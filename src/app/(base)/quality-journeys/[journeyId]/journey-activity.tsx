@@ -2,34 +2,94 @@
 
 import { Check, CircleAlert, LoaderCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { journeyStageName, journeyStages } from '@/lib/quality-journey/journey-stages'
 import { cn } from '@/lib/utils'
 import { useJourneyStatusFreshness, useJourneyStatusObservationContext } from './journey-status-observation'
 
+const journeyMilestones = [
+  { label: 'Brief', stages: ['INTAKE'] },
+  { label: 'Requirements', stages: ['ANALYSIS', 'ANALYSIS_REVIEW'] },
+  { label: 'Inspection', stages: ['DISCOVERY'] },
+  { label: 'Scenarios', stages: ['SCENARIO_DESIGN', 'SCENARIO_REVIEW'] },
+  { label: 'Preparation', stages: ['AUTOMATION'] },
+  { label: 'Execution', stages: ['EXECUTION'] },
+  { label: 'Results', stages: ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'] },
+]
+
+function milestoneIndex(stage: string) {
+  return Math.max(
+    0,
+    journeyMilestones.findIndex(milestone => milestone.stages.includes(stage)),
+  )
+}
+
+export function JourneyStageLabel({ stage, question }: { stage: string; question: boolean }) {
+  const { snapshot } = useJourneyStatusObservationContext()
+  const current = milestoneIndex(snapshot?.lifecycle.stage ?? stage)
+  const needsAnswer = snapshot ? snapshot.attention.unresolvedQuestionCount > 0 : question
+  return (
+    <p className="text-xs font-medium text-muted-foreground">
+      {needsAnswer && current === 1 ? 'Question' : journeyMilestones[current].label}
+    </p>
+  )
+}
+
+const milestoneCircle = {
+  complete: 'border-primary bg-primary text-primary-foreground',
+  current: 'border-primary ring-2 ring-primary/25',
+  upcoming: 'border-input',
+}
+
+function JourneyMilestone({
+  label,
+  state,
+  hasConnector,
+}: {
+  label: string
+  state: keyof typeof milestoneCircle
+  hasConnector: boolean
+}) {
+  const complete = state === 'complete'
+  const active = state === 'current'
+  return (
+    <li
+      aria-current={active ? 'step' : undefined}
+      aria-label={complete ? `${label}, complete` : undefined}
+      className={cn(
+        'relative flex min-w-0 flex-col items-center gap-1.5 text-center text-[0.625rem] leading-tight sm:text-xs',
+        active ? 'font-semibold text-selection' : 'text-muted-foreground',
+      )}
+    >
+      {hasConnector && (
+        <span
+          aria-hidden="true"
+          className={cn('absolute right-1/2 top-2.5 h-px w-full', state === 'upcoming' ? 'bg-border' : 'bg-primary')}
+        />
+      )}
+      <span
+        aria-hidden="true"
+        className={cn('z-[1] grid size-5 place-items-center rounded-full border bg-background', milestoneCircle[state])}
+      >
+        {complete && <Check className="size-3.5" />}
+        {active && <span className="size-1.5 rounded-full bg-primary" />}
+      </span>
+      <span className="max-w-full break-words">{label}</span>
+    </li>
+  )
+}
+
 export function JourneyStages({ stage }: { stage: string }) {
   const { snapshot } = useJourneyStatusObservationContext()
-  const current = journeyStages.indexOf(journeyStageName(snapshot?.lifecycle.stage ?? stage))
+  const observed = snapshot?.lifecycle.stage ?? stage
+  const current = observed === 'CLOSED' ? journeyMilestones.length : milestoneIndex(observed)
   return (
-    <ol aria-label="Journey stages" className="grid grid-cols-4 gap-1 sm:gap-2">
-      {journeyStages.map((label, index) => (
-        <li
-          aria-current={index === current ? 'step' : undefined}
-          aria-label={index < current ? `${label}, complete` : undefined}
+    <ol aria-label="Journey stages" className="grid max-w-[42rem] grid-cols-7">
+      {journeyMilestones.map(({ label }, index) => (
+        <JourneyMilestone
           key={label}
-          className={cn(
-            'flex min-w-0 items-center gap-2 border-t-2 px-0.5 py-2 text-xs leading-4 sm:px-1 sm:text-sm',
-            index === current
-              ? 'border-info font-semibold text-info'
-              : index < current
-                ? 'border-success-border text-secondary-foreground'
-                : 'border-border text-muted-foreground',
-          )}
-        >
-          {index < current ? (
-            <Check aria-hidden="true" className="hidden size-3.5 shrink-0 text-success sm:block" />
-          ) : null}
-          {label}
-        </li>
+          label={label}
+          state={index < current ? 'complete' : index === current ? 'current' : 'upcoming'}
+          hasConnector={index > 0}
+        />
       ))}
     </ol>
   )

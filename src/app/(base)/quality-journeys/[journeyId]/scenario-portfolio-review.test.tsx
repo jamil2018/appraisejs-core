@@ -57,7 +57,14 @@ describe('ScenarioPortfolioReview', () => {
             {
               stableScenarioId: 'scenario-1',
               scenarioRevisionId: 'scenario-r1',
-              behavioralIntentJson: JSON.stringify({ title: 'Checkout', requirementIds: ['REQ-1'] }),
+              behavioralIntentJson: JSON.stringify({
+                title: 'Checkout',
+                requirementIds: ['REQ-1'],
+                steps: [
+                  { stepId: 'step-1', action: 'Open checkout', expected: 'Checkout form appears' },
+                  { stepId: 'step-2', action: 'Place order', expected: 'Order is accepted' },
+                ],
+              }),
               enrichmentJson: JSON.stringify({ observationIds: ['obs-1'] }),
               layoutJson: JSON.stringify({ x: 10, y: 20 }),
               decisions: [],
@@ -76,7 +83,8 @@ describe('ScenarioPortfolioReview', () => {
     )
     expect(screen.getByTestId('scenario-readonly-flow')).toBeInTheDocument()
     expect(screen.getByTestId('flow')).toBeInTheDocument()
-    expect(screen.getAllByText('Checkout')).toHaveLength(2)
+    expect(screen.getAllByText('Checkout')).toHaveLength(3)
+    fireEvent.click(screen.getByRole('button', { name: 'Technical details' }))
     expect(screen.getByText('Requirements: REQ-1')).toBeInTheDocument()
     expect(screen.getByText(/Coverage rationale:/)).toBeInTheDocument()
     expect(screen.getByText('Signed-in shopper')).toBeInTheDocument()
@@ -86,6 +94,15 @@ describe('ScenarioPortfolioReview', () => {
     expect(screen.getByLabelText('Linear scenario dependency view')).toHaveTextContent('Checkout')
     expect(screen.getByLabelText('Linear scenario dependency view')).toHaveTextContent('Payment confirmation')
     expect(screen.getByLabelText('Linear scenario dependency view')).toHaveTextContent('precedes')
+    expect(screen.getByRole('region', { name: 'Checkout steps' })).toHaveTextContent('Checkout form appears')
+    fireEvent.click(screen.getByRole('button', { name: 'Flow' }))
+    fireEvent.click(screen.getByRole('button', { name: '2. Place order' }))
+    expect(screen.getByText('Step 2 · Place order')).toBeInTheDocument()
+    expect(screen.getByText('Expected outcome · Order is accepted')).toBeInTheDocument()
+    expect(screen.getByText(/Executable operations, parameters, and values are assigned/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand flow' }))
+    expect(screen.getByText('Step 1 · Open checkout')).toBeInTheDocument()
+    expect(screen.getByText('Step 2 · Place order')).toBeInTheDocument()
   })
   it('uses exact server actions for review decisions and focused comments', async () => {
     render(
@@ -201,6 +218,7 @@ describe('ScenarioPortfolioReview', () => {
     )
 
     expect(screen.getByText('1 scenario is pending. Existing durable decisions are preserved.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Pending scenario' }))
     expect(screen.getAllByRole('button', { name: 'Approve exact scenario' })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Approve pending scenarios' }))
     await waitFor(() =>

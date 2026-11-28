@@ -1,6 +1,6 @@
 'use client'
 
-import { Network } from 'lucide-react'
+import { ArrowRight, Check, ChevronRight, Network } from 'lucide-react'
 import { Background, Controls, ReactFlow, type Edge, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useRouter } from 'next/navigation'
@@ -77,6 +77,186 @@ function SharedSetupList({ setup }: { setup: unknown }) {
   )
 }
 
+type PlannedStep = { id: string; action: string; expected: string }
+
+function plannedSteps(intent: Record<string, unknown>): PlannedStep[] {
+  if (!Array.isArray(intent.steps)) return []
+  return intent.steps.flatMap(step => {
+    if (!step || typeof step !== 'object') return []
+    const record = step as Record<string, unknown>
+    if (typeof record.action !== 'string' || typeof record.expected !== 'string') return []
+    return [{ id: String(record.stepId ?? record.action), action: record.action, expected: record.expected }]
+  })
+}
+
+function ScenarioStepsView({ steps, title }: { steps: PlannedStep[]; title: string }) {
+  return (
+    <div
+      className="mt-3 overflow-x-auto rounded-lg border border-border/50"
+      role="region"
+      aria-label={`${title} steps`}
+      tabIndex={0}
+    >
+      <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
+        <thead className="bg-muted/50 text-xs text-muted-foreground">
+          <tr>
+            <th className="w-10 p-3">#</th>
+            <th className="p-3">Step</th>
+            <th className="p-3">Expected outcome</th>
+          </tr>
+        </thead>
+        <tbody>
+          {steps.map((step, index) => (
+            <tr className="border-t border-border/50" key={step.id}>
+              <td className="p-3 text-muted-foreground">{index + 1}</td>
+              <td className="p-3">{step.action}</td>
+              <td className="p-3">{step.expected}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!steps.length && <p className="p-3 text-sm text-muted-foreground">No planned steps are recorded.</p>}
+    </div>
+  )
+}
+
+function ScenarioFlowView({ steps }: { steps: PlannedStep[] }) {
+  const [selectedStep, setSelectedStep] = useState(0)
+  const [expandedFlow, setExpandedFlow] = useState(false)
+  const visibleSteps = expandedFlow ? steps : steps.slice(selectedStep, selectedStep + 1)
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="overflow-x-auto rounded-lg bg-background p-3" role="group" aria-label="Scenario step flow">
+        <div className="flex min-w-max items-center gap-2">
+          {steps.map((step, index) => (
+            <div className="flex items-center gap-2" key={step.id}>
+              {index > 0 && <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
+              <button
+                aria-pressed={selectedStep === index}
+                className="app-focus max-w-44 rounded-lg border border-border/60 bg-muted px-3 py-2 text-left text-xs aria-pressed:border-primary aria-pressed:bg-selection-surface aria-pressed:text-selection"
+                onClick={() => setSelectedStep(index)}
+                type="button"
+              >
+                {index + 1}. {step.action}
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+      {steps.length > 1 && (
+        <Button onClick={() => setExpandedFlow(!expandedFlow)} size="sm" variant="outline">
+          {expandedFlow ? 'Collapse flow' : 'Expand flow'}
+        </Button>
+      )}
+      <div className="space-y-3">
+        {visibleSteps.map((step, index) => (
+          <section className="rounded-lg border border-border/50 bg-background p-3 text-sm" key={step.id}>
+            <h4 className="font-medium">
+              Step {expandedFlow ? index + 1 : selectedStep + 1} · {step.action}
+            </h4>
+            <p className="mt-2 text-muted-foreground">Expected outcome · {step.expected}</p>
+          </section>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Executable operations, parameters, and values are assigned during automation preparation after scenario
+        approval.
+      </p>
+    </div>
+  )
+}
+
+function ScenarioTechnicalDetails({
+  scenario,
+  intent,
+  enrichment,
+  layout,
+}: {
+  scenario: Scenario
+  intent: Record<string, unknown>
+  enrichment: Record<string, unknown>
+  layout: Record<string, unknown>
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mt-5">
+      <button
+        aria-expanded={open}
+        className="app-focus group inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+        onClick={() => setOpen(!open)}
+        type="button"
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className="size-3.5 transition-transform duration-150 group-aria-expanded:rotate-90 motion-reduce:transition-none"
+        />
+        Technical details
+      </button>
+      <div
+        aria-hidden={!open}
+        className={`grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}
+      >
+        <div className="overflow-hidden">
+          <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+            <p className="break-all font-mono">
+              {scenario.stableScenarioId} · {scenario.scenarioRevisionId}
+            </p>
+            <p>Requirements: {list(intent.requirementIds).join(', ') || 'Exploratory'}</p>
+            {typeof intent.exploratoryRationale === 'string' && (
+              <p>Exploratory rationale: {intent.exploratoryRationale}</p>
+            )}
+            <p>Signals: {list(intent.expectedSignals).join(', ')}</p>
+            <p>Scout facts: {list(enrichment.observationIds).join(', ')}</p>
+            <p>Resource assumptions: {list(enrichment.resourceAssumptionIds).join(', ')}</p>
+            <p>Feasibility notes: {list(enrichment.feasibilityNotes).join(', ')}</p>
+            <p>
+              Sequence {String(layout.sequence ?? '?')} · Graph position: {String(layout.x ?? '?')},{' '}
+              {String(layout.y ?? '?')}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ScenarioReviewHeader({ title, decision }: { title: string; decision?: string }) {
+  const tone = decision === 'APPROVED' ? 'success' : decision === 'REJECTED' ? 'danger' : 'warning'
+  return (
+    <div className="flex justify-between gap-2">
+      <h3 className="text-base font-semibold text-foreground">{title}</h3>
+      <StatusBadge label={decision ?? 'Pending review'} tone={tone} />
+    </div>
+  )
+}
+
+function ScenarioPlan({ steps, title }: { steps: PlannedStep[]; title: string }) {
+  const [view, setView] = useState<'steps' | 'flow'>('steps')
+  return (
+    <>
+      <div aria-label="Scenario view" className="mt-5 flex gap-2">
+        <Button
+          aria-pressed={view === 'steps'}
+          onClick={() => setView('steps')}
+          size="sm"
+          variant={view === 'steps' ? 'default' : 'outline'}
+        >
+          Steps
+        </Button>
+        <Button
+          aria-pressed={view === 'flow'}
+          onClick={() => setView('flow')}
+          size="sm"
+          variant={view === 'flow' ? 'default' : 'outline'}
+        >
+          Flow
+        </Button>
+      </div>
+      {view === 'steps' ? <ScenarioStepsView steps={steps} title={title} /> : <ScenarioFlowView steps={steps} />}
+    </>
+  )
+}
+
 function ScenarioReviewCard({
   scenario,
   review,
@@ -88,23 +268,18 @@ function ScenarioReviewCard({
   onDecide: (scenarioRevisionId: string, decision: 'APPROVED' | 'REJECTED') => void
   onAddComment: (scenarioRevisionId: string) => void
 }) {
+  const intent = read(scenario.behavioralIntentJson)
+  const enrichment = read(scenario.enrichmentJson)
+  const layout = read(scenario.layoutJson)
+  const steps = plannedSteps(intent)
+  const title = typeof intent.title === 'string' ? intent.title : 'Scenario intent unavailable'
   return (
-    <article className="rounded-lg border p-3">
-      <div className="flex justify-between gap-2">
-        <p className="font-mono text-xs text-primary">{scenario.stableScenarioId}</p>
-        <StatusBadge
-          label={scenario.decisions[0]?.decision ?? 'Pending review'}
-          tone={
-            scenario.decisions[0]?.decision === 'APPROVED'
-              ? 'success'
-              : scenario.decisions[0]?.decision === 'REJECTED'
-                ? 'danger'
-                : 'warning'
-          }
-        />
-      </div>
-      <ScenarioMetadata scenario={scenario} />
-      {review && !scenario.decisions.length ? (
+    <article aria-label={title} className="rounded-xl border border-border/60 bg-card p-4 sm:p-5">
+      <ScenarioReviewHeader decision={scenario.decisions[0]?.decision} title={title} />
+      {typeof intent.narrative === 'string' && <p className="mt-3 text-sm text-foreground">{intent.narrative}</p>}
+      <ScenarioPlan steps={steps} title={title} />
+      <ScenarioTechnicalDetails enrichment={enrichment} intent={intent} layout={layout} scenario={scenario} />
+      {review && !scenario.decisions.length && (
         <ScenarioDecisionControls
           hasComment={review.hasComment}
           hasFeedback={review.hasFeedback}
@@ -113,51 +288,8 @@ function ScenarioReviewCard({
           onDecide={onDecide}
           scenarioRevisionId={scenario.scenarioRevisionId}
         />
-      ) : null}
+      )}
     </article>
-  )
-}
-
-function ScenarioMetadata({ scenario }: { scenario: Scenario }) {
-  const intent = read(scenario.behavioralIntentJson)
-  const enrichment = read(scenario.enrichmentJson)
-  const layout = read(scenario.layoutJson)
-  return (
-    <>
-      <p className="mt-2 text-sm font-medium">
-        {typeof intent.title === 'string' ? intent.title : 'Scenario intent unavailable'}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Requirements: {list(intent.requirementIds).join(', ') || 'Exploratory'}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">{String(intent.narrative ?? '')}</p>
-      {typeof intent.exploratoryRationale === 'string' ? (
-        <p className="mt-1 text-xs text-muted-foreground">Exploratory rationale: {intent.exploratoryRationale}</p>
-      ) : null}
-      <p className="mt-1 text-xs text-muted-foreground">Signals: {list(intent.expectedSignals).join(', ')}</p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Steps:{' '}
-        {Array.isArray(intent.steps)
-          ? intent.steps
-              .flatMap(step => {
-                const action =
-                  typeof step === 'object' && step ? String((step as Record<string, unknown>).action ?? '') : ''
-                return action ? [action] : []
-              })
-              .join(' → ')
-          : ''}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">Scout facts: {list(enrichment.observationIds).join(', ')}</p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Resource assumptions: {list(enrichment.resourceAssumptionIds).join(', ')}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Feasibility notes: {list(enrichment.feasibilityNotes).join(', ')}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Sequence {String(layout.sequence ?? '?')} · Graph position: {String(layout.x ?? '?')}, {String(layout.y ?? '?')}
-      </p>
-    </>
   )
 }
 
@@ -318,6 +450,7 @@ function PendingScenarioDecisionControls({
           onClick={() => onDecidePending('APPROVED')}
           size="sm"
         >
+          <Check aria-hidden="true" className="size-3.5" />
           Approve pending scenarios
         </Button>
         <Button
@@ -440,6 +573,7 @@ function ScenarioPortfolioReviewContent({
   const [comment, setComment] = useState('')
   const [blocking, setBlocking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const actionIds = useRef<Record<string, { commandId: string; idempotencyKey: string }>>({})
   const canReview = stage === 'SCENARIO_REVIEW' && Boolean(portfolio.reviewHash)
@@ -450,6 +584,8 @@ function ScenarioPortfolioReviewContent({
   const pendingScenarioRevisionIds = orderedScenarios.flatMap(scenario =>
     scenario.decisions.length ? [] : [scenario.scenarioRevisionId],
   )
+  const selectedScenario =
+    orderedScenarios.find(scenario => scenario.scenarioRevisionId === selectedScenarioId) ?? orderedScenarios[0]
   const nextIds = (key: string) => {
     if (!actionIds.current[key])
       actionIds.current[key] = { commandId: actionId(`scenario-${key}`), idempotencyKey: actionId(`scenario-${key}`) }
@@ -580,7 +716,7 @@ function ScenarioPortfolioReviewContent({
           Review the intended behavior, coverage, and any unresolved comments before Appraise prepares tests.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-5">
         <details className="text-muted-foreground">
           <summary className="cursor-pointer text-xs">Technical details</summary>
           <p className="mt-1 break-all font-mono text-[11px]">
@@ -615,10 +751,27 @@ function ScenarioPortfolioReviewContent({
           </div>
           <SharedSetupList setup={sharedSetup} />
         </details>
-        <div className="grid gap-3 md:grid-cols-2">
-          {orderedScenarios.map(scenario => (
+        <div className="space-y-4">
+          <div aria-label="Choose scenario" className="flex gap-2 overflow-x-auto pb-1">
+            {orderedScenarios.map(scenario => {
+              const intent = read(scenario.behavioralIntentJson)
+              return (
+                <Button
+                  aria-pressed={selectedScenario?.scenarioRevisionId === scenario.scenarioRevisionId}
+                  className="shrink-0"
+                  key={scenario.scenarioRevisionId}
+                  onClick={() => setSelectedScenarioId(scenario.scenarioRevisionId)}
+                  size="sm"
+                  variant={selectedScenario?.scenarioRevisionId === scenario.scenarioRevisionId ? 'default' : 'outline'}
+                >
+                  {typeof intent.title === 'string' ? intent.title : scenario.stableScenarioId}
+                </Button>
+              )
+            })}
+          </div>
+          {selectedScenario && (
             <ScenarioReviewCard
-              key={scenario.scenarioRevisionId}
+              key={selectedScenario.scenarioRevisionId}
               onAddComment={addComment}
               onDecide={decide}
               review={
@@ -630,9 +783,9 @@ function ScenarioPortfolioReviewContent({
                     }
                   : null
               }
-              scenario={scenario}
+              scenario={selectedScenario}
             />
-          ))}
+          )}
         </div>
         <ScenarioPortfolioReviewControls
           onAddComment={() => addComment()}

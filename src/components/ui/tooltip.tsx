@@ -30,7 +30,7 @@ function TooltipContent({
       >
         <Primitive.Popup
           className={cn(
-            'origin-[var(--transform-origin)] rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md transition-[opacity,transform] duration-150 data-[ending-style]:scale-95 data-[starting-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0',
+            'app-overlay-motion origin-[var(--transform-origin)] rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md',
             className,
           )}
           {...props}

@@ -58,6 +58,10 @@ Each scenario starts with a fresh browser context, even when the test plan shows
 
 ## Observe and recover
 
+The Journey detail keeps your brief, stage controls, and follow-up conversation in one scrollable thread. Open **Original brief** from the header to reread the saved objective. Use the active question card or send `Answer: …` from **Message the assistant**. Exact suggested answer text also works from the composer. The first follow-up creates a saved conversation for the Journey. Later visits resume that thread.
+
+During scenario review, **Steps** and **Flow** show the reviewed behavior and expected outcomes. Once Appraise prepares the executable tests, **Inspect prepared actions** shows operation IDs, available parameter values, and locator references. Sensitive values are hidden. The execution view uses the prepared capsules bound to the recorded run. The scenario decision and the run permission remain separate.
+
 Appraise distinguishes queued work, observed dispatch, human review, and interrupted activity. The stage bar shows the last recorded activity when the page opens and refreshes it while visible. A stalled criteria submission explains why approval is unavailable. A lost connection shows that current activity is unknown. If a reviewed revision changes, load the update before making a decision. Opening a legacy Journey offers in-place transfer after reconciliation.
 
 If criteria submission stalls, Appraise checks the original assignment before offering a recovery action. **Finish saving criteria** uses the saved proposal once, under the original assignment. If the assignment has expired, Appraise can still finish publication when it has a matching acceptance record. **Resume criteria revision** requests a fresh revision using the original brief and recorded answers when Appraise has verified that the previous worker finished without an accepted revision. Appraise preserves the failed attempt. Approval is available after Appraise publishes the revised criteria.

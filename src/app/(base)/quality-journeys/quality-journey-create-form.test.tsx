@@ -28,6 +28,14 @@ vi.mock('./quality-journey-actions', () => ({
 import { QualityJourneyCreateForm } from './quality-journey-create-form'
 import { getBriefFileContext, getBriefRecordContext } from '@/lib/quality-journey/record-context'
 
+async function chooseOption(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
+  if (!screen.queryByRole('combobox', { name: label })) {
+    await user.click(screen.getByRole('button', { name: 'Model and effort settings' }))
+  }
+  await user.click(screen.getByRole('combobox', { name: label }))
+  await user.click(await screen.findByRole('option', { name: option }))
+}
+
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto)
   vi.clearAllMocks()
@@ -52,11 +60,12 @@ describe('QualityJourneyCreateForm', () => {
     mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-claude' } })
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" />)
-    const worker = screen.getByRole('combobox', { name: 'Provider' })
-    expect(worker).toHaveValue('CODEX')
-    await user.selectOptions(worker, 'CLAUDE_CODE')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'sonnet')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Effort' }), 'high')
+    expect(screen.getByRole('button', { name: 'Model and effort settings' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Model and effort settings' }))
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('Codex')
+    await chooseOption(user, 'Provider', 'Claude Code')
+    await chooseOption(user, 'Model', 'Claude Sonnet')
+    await chooseOption(user, 'Effort', 'High')
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-claude?project=project-1'))
@@ -119,7 +128,7 @@ describe('QualityJourneyCreateForm', () => {
       />,
     )
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Provider' }), 'CLAUDE_CODE')
+    await chooseOption(user, 'Provider', 'Claude Code')
     expect(screen.getByText('Claude Code needs your sign-in.')).toBeVisible()
     expect(screen.getByRole('link', { name: 'Sign in to Claude Code' })).toHaveAttribute(
       'href',
@@ -147,8 +156,8 @@ describe('QualityJourneyCreateForm', () => {
         }}
       />,
     )
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'default')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Effort' }), 'default')
+    await chooseOption(user, 'Model', 'Provider default')
+    await chooseOption(user, 'Effort', 'Default')
     await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled(), { timeout: 1500 })
     expect(mocks.saveDraft).toHaveBeenLastCalledWith(
       expect.objectContaining({ managedWorkerModel: null, managedWorkerEffort: null }),

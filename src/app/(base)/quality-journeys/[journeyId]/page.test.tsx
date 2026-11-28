@@ -93,6 +93,10 @@ vi.mock('@/services/coordinator/quality-journey-closure-service', () => ({
     blockers: [],
   }),
 }))
+vi.mock('@/services/conversation/journey-conversation-service', () => ({
+  readJourneyConversation: vi.fn().mockResolvedValue(null),
+}))
+
 vi.mock('@/config/db-config', () => ({
   default: {
     environment: { findMany: vi.fn().mockResolvedValue([]) },
@@ -495,14 +499,12 @@ describe('QualityJourneyDetailPage', () => {
 
     expect(screen.getByRole('heading', { name: 'Checkout accepts cards' })).toBeVisible()
     expect(screen.getByRole('list', { name: 'Journey stages' })).toHaveTextContent(
-      'RequirementsScenariosTest runResults',
+      'BriefRequirementsInspectionScenariosPreparationExecutionResults',
     )
     expect(screen.queryByText('Operational control')).not.toBeInTheDocument()
     expect(screen.queryByText('Open required questions')).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Discuss in chat' })).toHaveAttribute(
-      'href',
-      '/conversations/new?kind=quality-journey&record=journey-1&project=project-1',
-    )
+    expect(screen.getByRole('button', { name: 'Original brief' })).toBeVisible()
+    expect(screen.getByRole('textbox', { name: 'Message the assistant' })).toBeVisible()
     expect(mocks.getJourney).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
   })
 
@@ -679,7 +681,9 @@ it('keeps the exact Journey return link when Claude Code needs sign-in', async (
       searchParams: Promise.resolve({ project: 'project-1' }),
     }),
   )
-  expect(screen.getByRole('status')).toHaveTextContent('The selected assistant needs setup')
+  expect(within(screen.getByRole('region', { name: 'Journey conversation' })).getByRole('status')).toHaveTextContent(
+    'The selected assistant needs setup',
+  )
   expect(screen.getByRole('link', { name: 'Sign in to Claude Code' })).toHaveAttribute('href', settingsHref)
   expect(screen.queryByText(/APPRAISE_|server owner|SHA-256/)).not.toBeInTheDocument()
   expect(mocks.managedReadiness).toHaveBeenCalledWith(

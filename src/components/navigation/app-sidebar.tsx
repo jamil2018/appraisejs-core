@@ -6,6 +6,7 @@ import {
   Folder,
   Layers3,
   MessagesSquare,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
@@ -13,8 +14,10 @@ import {
   Search,
   Settings,
   SquarePen,
+  Sun,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useTheme } from 'next-themes'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import Logo from '@/components/logo'
@@ -108,7 +111,7 @@ function workspaceSections([control, execution, library, system]: NavigationSect
 }
 
 const navLinkClass =
-  'app-nav-item app-focus flex min-h-7 min-w-0 items-center gap-2 rounded-xl px-2 py-0.5 text-left text-sm leading-5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
+  'app-nav-item app-focus flex min-h-8 min-w-0 items-center gap-2 rounded-xl px-2 py-1 text-left text-sm leading-5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
 
 function SidebarNavItem({
   item,
@@ -198,7 +201,7 @@ function RecentItems({
   })
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1">
       {term && groups.every(group => !group.items.length) ? (
         <p className="px-2 text-sm text-muted-foreground" role="status">
           No recent chats or Journeys found.
@@ -213,15 +216,15 @@ function RecentItems({
             className="group"
             data-project-journeys={project.id}
           >
-            <summary className="app-focus flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-xl px-2 text-sm font-medium hover:bg-muted [&::-webkit-details-marker]:hidden">
-              <ChevronRight
-                className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90"
-                aria-hidden="true"
-              />
+            <summary className="app-focus flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-xl px-2 text-sm font-normal text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden">
               <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="truncate" title={project.displayName}>
+              <span className="min-w-0 flex-1 truncate" title={project.displayName}>
                 {project.displayName}
               </span>
+              <ChevronRight
+                className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-[opacity,transform] duration-150 group-open:rotate-90 group-focus-within:opacity-100 group-hover:opacity-100 max-lg:opacity-100"
+                aria-hidden="true"
+              />
             </summary>
             <div className="space-y-px pl-3">
               {items.map(item => (
@@ -311,10 +314,19 @@ function SidebarSection({
   const chats = area === 'chats'
   return (
     <nav
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-color:var(--input)_transparent] [scrollbar-width:thin]"
+      className="flex min-h-0 flex-1 flex-col"
       aria-label={chats ? 'Recent chats and Journeys by project' : 'Section navigation'}
     >
-      {chats ? children : <SectionLinks area={area} sections={sections} pathname={pathname} projectId={projectId} />}
+      {chats ? (
+        <>
+          <h2 className="shrink-0 px-4 pb-1 pt-3 text-[15px] font-medium text-muted-foreground">Projects</h2>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">{children}</div>
+        </>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+          <SectionLinks area={area} sections={sections} pathname={pathname} projectId={projectId} />
+        </div>
+      )}
     </nav>
   )
 }
@@ -336,7 +348,7 @@ function SidebarRailLink({
             href={projectScopedHref(href, projectId)}
             aria-label={label}
             aria-current={area === id ? 'true' : undefined}
-            className="app-focus grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=true]:bg-selection-surface aria-[current=true]:text-selection data-[area=settings]:mt-auto"
+            className="app-focus grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=true]:bg-accent aria-[current=true]:text-foreground"
             data-area={id}
           />
         }
@@ -345,6 +357,33 @@ function SidebarRailLink({
       </TooltipTrigger>
       <TooltipContent role="tooltip" side="right" className="px-2 py-1">
         {label}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+function SidebarThemeControl() {
+  const { resolvedTheme, setTheme } = useTheme()
+  const lightTheme = resolvedTheme === 'light'
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-9 rounded-xl"
+            aria-label={lightTheme ? 'Switch to dark theme' : 'Switch to light theme'}
+            onClick={() => setTheme(lightTheme ? 'dark' : 'light')}
+          />
+        }
+      >
+        {lightTheme ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
+      </TooltipTrigger>
+      <TooltipContent role="tooltip" side="right" className="px-2 py-1">
+        {lightTheme ? 'Dark theme' : 'Light theme'}
       </TooltipContent>
     </Tooltip>
   )
@@ -370,7 +409,7 @@ function SidebarRail({
     <TooltipProvider delay={150}>
       <nav
         aria-label="App sections"
-        className="flex w-[3.25rem] shrink-0 flex-col items-center gap-1 border-r bg-background py-3"
+        className="flex w-[3.25rem] shrink-0 flex-col items-center gap-1 border-r border-border/60 bg-background py-3"
       >
         {areas.slice(0, 3).map(item => (
           <SidebarRailLink key={item.id} item={item} area={area} projectId={projectId} />
@@ -403,7 +442,10 @@ function SidebarRail({
             providerRunsEnabled={providerRunsEnabled}
           />
         )}
-        <SidebarRailLink item={areas[3]} area={area} projectId={projectId} />
+        <div className="mt-auto flex flex-col items-center gap-1">
+          <SidebarRailLink item={areas[3]} area={area} projectId={projectId} />
+          <SidebarThemeControl />
+        </div>
       </nav>
     </TooltipProvider>
   )
@@ -450,9 +492,9 @@ export default function AppSidebar({
       <div
         id="workspace-navigation-pane"
         data-collapsed={collapsed}
-        className="flex h-full w-[16.5rem] flex-col border-r bg-card data-[collapsed=true]:hidden"
+        className="flex h-full w-[14.5rem] flex-col border-r border-border/60 bg-card data-[collapsed=true]:hidden"
       >
-        <div className="shrink-0 space-y-1 border-b px-2.5 pb-2 pt-1.5">
+        <div className="shrink-0 space-y-1 border-b border-border/60 px-2.5 pb-2 pt-1.5">
           <div className="flex h-8 items-center justify-between">
             <Link
               href={projectScopedHref('/', projectId)}

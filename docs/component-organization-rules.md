@@ -41,21 +41,25 @@ These rules are the working baseline for Appraise UI refactors.
 
 ## Visual Language Contract
 
-AppraiseJS defaults to a dark graphite palette and offers Light appearance in Settings. The Journey brief, a populated Test Cases table, and a Run Report are the
-reference screens for form, table, and report density. Use shared semantic tokens for solid canvas, panels, fields,
-borders, text, focus, and interaction states. Use a saturated blue fill with dark text for the main action. Use blue markers for navigation,
-keyboard focus, selection, and active or informational states. Use vivid emerald for confirmed success, amber for
+AppraiseJS defaults to a dark graphite palette and offers Light appearance from the desktop rail and Settings. The
+approved Journey walkthrough, a populated Test Cases table, and a Run Report are the reference screens for chat,
+form, table, and report density. Use shared semantic tokens for solid canvas, panels, fields, borders, text, focus,
+and interaction states. Keep dark foreground text at the softer graphite level used in the approved Journey. Use a
+saturated blue fill with dark text for the main action. Use blue markers for keyboard focus, active decisions, and
+informational states. Keep selected navigation rows neutral. Use vivid emerald for confirmed success, amber for
 attention or decisions, and coral red for failures and destructive actions. Use solid tinted fills on actionable
 warnings and failures. Use distinct chart colors with readable data labels or summaries.
 
-- Use solid surfaces and dividers for the desktop rail and its second pane. Use `app-glass` for the mobile header
+- Use subtle solid dividers for the desktop rail and its second pane. Keep the Projects heading fixed above an
+  independently scrolling project list. Let each project title collapse its chats and Journeys, with a chevron visible
+  on hover and keyboard focus. Place the theme control at the bottom of the rail. Use `app-glass` for the mobile header
   and raised overlays. It owns the translucent fill, edge highlight, and
   backdrop blur, with an opaque fallback for increased contrast, reduced transparency, forced colors, and browsers without
   blur.
   Give each overlay one material surface. Use solid fills within content.
 - Use system sans for product text and the shared monospace stack for code, IDs, and logs. Use the 4px spacing grid,
-  32px compact and 36px standard controls, 44px mobile navigation targets, 8px control corners, and 12px panel corners.
-  Standard panels use 24px padding and compact panels use 16px.
+  32px compact and 36px standard controls, 44px mobile navigation targets, 8px control corners, and softly rounded
+  panel corners. Standard cards use 20px padding and compact panels use 16px. Use thin rounded scrollbars throughout.
 - Appraise owns the wrappers in `src/components/ui`. Use Base UI for interaction semantics and compose custom triggers
   through `render`. Use shared variants and tokens for state, emphasis, and density. Give buttons explicit submit intent
   and source Select labels from option data so closed controls display the saved label on first render.
@@ -83,8 +87,10 @@ warnings and failures. Use distinct chart colors with readable data labels or su
 - Align the Journey brief and detail panels to the app content edges. Keep explanatory prose readable within the
   panel and use compact padding and spacing around the current action.
 - Selects, multi-selects, Browse controls, and popovers should share compact control height, quiet borders, muted
-  placeholders, visible focus outlines, and the shared overlay material. Selected values must wrap safely
-  without forcing unexpected page overflow.
+  placeholders, visible keyboard focus, and the shared overlay material. Use the shared Select for app-styled option menus.
+  Inline settings can use the quiet Select trigger with a focused surface highlight. Keep a visible selection indicator in
+  the menu. Apply the shared overlay entry and exit motion and respect reduced-motion preferences. Selected values must
+  wrap safely without forcing unexpected page overflow.
 - Status labels must remain readable without color alone. Use the shared semantic status treatment for equivalent
   success, failure, warning, informational, and neutral states. Keep domain-specific mapping close to the feature,
   with text, icons, or visible markers that identify the same meaning without hue.
@@ -94,7 +100,8 @@ warnings and failures. Use distinct chart colors with readable data labels or su
   selected, and focused states.
 - Graph hosts should use the same solid graphite canvas, compact empty prompt, responsive minimum height, and
   labelled icon controls. Route-specific graph sizing is acceptable only when the workflow requires it.
-- Shared primitives should be changed only with representative route checks. For visual changes, capture the
+- Use quick control transitions and overlay entry and exit motion where they clarify state. Respect reduced-motion
+  preferences for every transition. Shared primitives should be changed only with representative route checks. For visual changes, capture the
   Dashboard, Journey brief, sidebar, a dense table, a run report, and the changed interactive state before and after the change.
 
 ## Test-case authoring projections

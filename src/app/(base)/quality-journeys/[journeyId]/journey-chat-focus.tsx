@@ -10,7 +10,10 @@ import { getQualityJourney } from '@/services/coordinator/quality-journey-servic
 import { getQualityJourneyTriage } from '@/services/coordinator/quality-journey-triage-service'
 import { ServiceError } from '@/services/shared/errors'
 import prisma from '@/config/db-config'
-import { chatScenarioReviewSchema } from '@/lib/conversation/scenario-review'
+import type { ChatAnalysisQuestion, ChatAnalysisReview } from '@/lib/conversation/analysis-review'
+import type { RunStopReview } from '@/lib/conversation/run-stop-review'
+import type { RunPermissionReview } from '@/lib/conversation/workspace-request'
+import { chatScenarioReviewSchema, type ChatScenarioReview } from '@/lib/conversation/scenario-review'
 import { readConversationExecution } from '@/services/conversation/conversation-execution-service'
 import { readConversationJourneyEvidence } from '@/services/conversation/conversation-journey-evidence'
 
@@ -33,6 +36,16 @@ import { toAnalysisRevisionView } from './quality-journey-view-model'
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { TriageReportPanel } from './triage-report-panel'
 
+type JourneyChatFocusView = {
+  observation: { projectId: string; journeyId: string; stage: string; version: number; stateHash: string }
+  card: React.ReactNode
+  analysisQuestion?: ChatAnalysisQuestion
+  analysisReview?: ChatAnalysisReview
+  scenarioReview?: ChatScenarioReview
+  runPermissionReview?: RunPermissionReview
+  runStopReview?: RunStopReview
+}
+
 export async function readJourneyChatFocus({
   projectId,
   journeyId,
@@ -41,7 +54,7 @@ export async function readJourneyChatFocus({
   projectId: string
   journeyId: string
   savedConversationId?: string
-}) {
+}): Promise<JourneyChatFocusView | null> {
   const scope = { journeyId, targetProjectId: projectId }
   const journey = await getQualityJourney(scope).catch(error => {
     if (error instanceof ServiceError && error.code === 'NOT_FOUND') return null
