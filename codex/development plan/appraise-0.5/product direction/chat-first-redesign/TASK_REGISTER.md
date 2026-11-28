@@ -208,6 +208,24 @@ record and verified the separate manual recovery on a copy with zero native disp
 - [ ] Run remaining lifecycle and checkout Journey qualification only for the engines and platforms that are intended to support those flows. Verify prior evidence still applies, including disconnect, expiry or revocation, interruption, and provider switching.
 - [x] Record the build, provider versions, fixtures, scope, and outcomes. The [status](STATUS.md) records the R12 artifact, live lookup matrix, reviewed two-page fixture, run permission, observed results, and unchanged UNKNOWN receipts.
 
+## Journey conversation follow-up
+
+### CF-20 · Bring Journey decisions into the conversation
+
+**Design approved. Production implementation checkpoint saved. Browser acceptance is open.**
+
+Keep the conversation at the center on desktop and mobile. Appraise presents observed activity, questions, facts,
+scenarios, run decisions, and results in the transcript. Users can click a control or ask for the same action in
+chat. Use the [Journey design direction](../../../../../docs/design/chat-first/journey-design-direction.md) and the
+existing Appraise decision authority.
+
+- [x] Research Codex desktop and relevant interaction patterns. Specify components, hierarchy, spacing, typography,
+      color, motion, keyboard and screen-reader behavior, and the prototype comparison.
+- [x] Verify the clickable public and sign-in checkout walkthrough with both clicked and typed actions.
+- [x] Review and approve the walkthrough before implementing the live conversation and Appraise-owned lifecycle integration.
+- [ ] Verify first use without coaching and the revised production flow on disposable SQLite. Qualify packaging and
+      intended live providers on the same final candidate under CF-17, CF-18, and CF-19.
+
 ## Handoff after each task
 
 The coordinator owns dependency transitions, shared source integration, and build evidence. The execution and UI

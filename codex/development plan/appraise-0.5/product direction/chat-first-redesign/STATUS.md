@@ -6,6 +6,39 @@ remaining implementation and release evidence. The pushed branch carries locally
 The current working tree adds managed Claude Code Journeys, a guided setup return, exact chat authoring and
 project switching, and recovery for run permission and cancellation.
 
+## Journey conversation follow-up
+
+The prior chat-first checkpoint merged to `appraise-0.5` in [PR #324](https://github.com/jamil2018/appraisejs-core/pull/324)
+at `b265f1e944d3d9cb2bd9250f55fee8ca7a87e15a`. All required checks passed on the reviewed PR head.
+`codex/journey-ux-redesign` starts from that merge.
+
+CF-20 records the [approved conversation design](../../../../../docs/design/chat-first/journey-design-direction.md)
+informed by Codex desktop screenshots and demo footage, comparable interaction patterns, and Appraise’s existing
+decision services. Independent design review accepted the revised direction for prototype testing.
+
+The [clickable checkout walkthrough](../../../../../docs/design/chat-first/journey-walkthrough.html) was exercised in
+the in-app Browser at 1280, 390, and 320 CSS px. The fixture walkthrough covered public and sign-in checkout,
+typed and clicked choices, both correction paths, acceptance of untouched facts, keyboard selection in Flow, and
+separate decisions for scenarios and execution. Updating the scope while review was open queued the change.
+An ambiguous typed run request left the run ready for a decision. An explicit approval started attempt 01.
+Reload restored that same simulated attempt and the unsent draft. A duplicate approval returned attempt 01.
+The assertion result, its expanded evidence, and the report-publication failure remained readable at 320 px with
+the composer in view. No console errors or warnings were observed in the final walkthrough. JavaScript syntax,
+Prettier, and diff whitespace checks passed.
+
+The opening-screen revision removes the initial review card and places the headline above a single composer.
+The action expands from an icon into **Start journey** as the user types. Attachments and model selection stay
+with the brief. Browser checks confirmed width and action text at 320 CSS px, a local Markdown attachment and
+model surviving reload and submission, and the sign-in fixture still available under **Demo options**.
+
+The follow-up composer check confirmed the model and effort popover fits at 320 CSS px, the attachment icon aligns
+with the prompt, and the compact blue action uses white text. Keyboard checks covered effort selection, reset,
+and Escape focus return. The selected model and effort survived reload and appeared in the submitted brief.
+
+These checks cover the fixture prototype. The user approved the design on November 29, 2026. The
+[implementation checkpoint](../../../../../docs/design/chat-first/implementation-handoff.md) records the
+production changes and remaining browser, build, and provider verification.
+
 ## macOS qualification resumed
 
 The first-use participant started from a fresh project on the exact R8 macOS build. They paused over whether to

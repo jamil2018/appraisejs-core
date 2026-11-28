@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Checkout walkthrough · Appraise</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="prototype.css" />
+    <link rel="stylesheet" href="journey-walkthrough.css?v=executable-flow" />
+    <script defer src="journey-checkout-fixture.js?v=executable-flow"></script>
+    <script defer src="journey-walkthrough.js?v=executable-flow"></script>
+  </head>
+  <body>
+    <a class="skip" href="#active-view">Skip to active view</a>
+    <div class="journey-shell">
+      <button type="button" class="nav-toggle quiet" aria-label="Journey navigation" popovertarget="workspace-nav">
+        <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+          <path d="M7.5 4v12" />
+        </svg>
+      </button>
+      <div id="workspace-nav" class="workspace-nav">
+        <nav class="journey-rail" aria-label="App sections">
+          <button
+            type="button"
+            id="rail-chats"
+            class="rail-button quiet"
+            aria-label="Chats"
+            aria-current="page"
+            title="Chats"
+          >
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M13.5 3H4.5A1.5 1.5 0 0 0 3 4.5V12l2.5-2H13.5a1.5 1.5 0 0 0 1.5-1.5v-4A1.5 1.5 0 0 0 13.5 3Z" />
+              <path d="M6 13v1.5A1.5 1.5 0 0 0 7.5 16H14l3 2V8" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            id="rail-collapse"
+            class="rail-button quiet"
+            aria-label="Collapse sidebar"
+            aria-controls="journey-nav"
+            aria-expanded="true"
+            title="Collapse sidebar"
+          >
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+              <path d="M7.5 4v12m4-4 2-2-2-2" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            id="theme-toggle"
+            class="rail-button quiet"
+            aria-label="Light theme"
+            title="Light theme"
+          >
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <g data-theme-icon="sun">
+                <circle cx="10" cy="10" r="3.5" />
+                <path
+                  d="M10 2v2m0 12v2M2 10h2m12 0h2M4.35 4.35l1.4 1.4m8.5 8.5 1.4 1.4m0-11.3-1.4 1.4m-8.5 8.5-1.4 1.4"
+                />
+              </g>
+              <path data-theme-icon="moon" d="M17 11.5A7 7 0 0 1 8.5 3a7 7 0 1 0 8.5 8.5Z" hidden />
+            </svg>
+          </button>
+        </nav>
+        <aside id="journey-nav" class="journey-nav" aria-label="Journey navigation">
+          <div class="app-brand"><img src="../../../public/logo.svg" width="24" height="24" alt="" />Appraise</div>
+          <button type="button" class="quiet restart" data-action="restart">
+            <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M9 4H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-4M9 11l1-3 5.5-5.5 2 2L12 10l-3 1Z" />
+            </svg>
+            New chat
+          </button>
+          <nav class="journey-projects" aria-label="Projects">
+            <h2>Projects</h2>
+            <div class="project-list">
+              <details class="project" open>
+                <summary class="project-name">
+                  <svg class="nav-icon project-icon" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M2.5 6V4.5h5l2 2h8V15H2.5V6Z" />
+                    <path d="M3 9h14" />
+                  </svg>
+                  Northstar Store
+                  <svg class="nav-icon project-chevron" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="m8 5 5 5-5 5" />
+                  </svg>
+                </summary>
+                <a id="saved-journey" href="#active-view" aria-current="page">New journey</a>
+              </details>
+            </div>
+          </nav>
+          <div class="nav-preferences">
+            <details id="demo-options" class="demo-options">
+              <summary>Demo options</summary>
+              <div class="demo-menu">
+                <button type="button" data-action="example">Use the checkout example</button>
+                <fieldset>
+                  <legend>Checkout fixture</legend>
+                  <label><input type="radio" name="fixture" value="public" checked /> Public checkout</label>
+                  <label><input type="radio" name="fixture" value="signin" /> Checkout with test-app sign-in</label>
+                </fieldset>
+              </div>
+            </details>
+          </div>
+        </aside>
+      </div>
+      <main id="journey" class="journey" data-stage="brief">
+        <header class="journey-header">
+          <div>
+            <p id="stage-label" class="stage-label">Brief</p>
+            <h1 id="journey-title">New journey</h1>
+          </div>
+          <button type="button" id="saved-brief" aria-haspopup="dialog" popovertarget="brief-popover" hidden>
+            Original brief
+          </button>
+        </header>
+        <section id="brief-popover" class="brief-popover" popover role="dialog" aria-labelledby="brief-title">
+          <div class="brief-surface">
+            <h2 id="brief-title" tabindex="-1" autofocus>Original brief</h2>
+            <div class="brief-popover-body" tabindex="0">
+              <div class="user-bubble brief-message">
+                <span class="sr-only">You</span>
+                <p id="brief-text"></p>
+              </div>
+              <ul class="brief-meta" aria-label="Brief settings">
+                <li id="brief-model" hidden></li>
+                <li id="brief-effort" hidden></li>
+                <li id="brief-speed" hidden></li>
+                <li id="brief-attachment" hidden></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+        <div class="journey-progress">
+          <ol class="stage-track" role="list" aria-label="Journey progress" id="stage-track"></ol>
+        </div>
+        <section class="conversation" aria-label="Journey conversation">
+          <div class="thread-pane">
+            <div class="thread-scroll" id="thread-scroll" tabindex="-1">
+              <div class="chat-column thread">
+                <ol id="messages" class="messages" aria-label="Conversation messages"></ol>
+                <section class="assistant-turn">
+                  <section
+                    id="active-view"
+                    class="active-view"
+                    aria-label="Current Journey card"
+                    tabindex="-1"
+                  ></section>
+                </section>
+                <ol id="later-messages" class="messages" aria-label="Follow-up messages" hidden></ol>
+              </div>
+            </div>
+            <button
+              type="button"
+              id="latest-cue"
+              class="thread-cue"
+              data-action="jump-latest"
+              aria-label="Jump to latest"
+              aria-controls="thread-scroll"
+              title="Jump to latest"
+              inert
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 3v10m-4-4 4 4 4-4" />
+              </svg>
+            </button>
+          </div>
+          <div class="composer-dock">
+            <form id="composer" class="composer">
+              <details id="queued-feedback" hidden>
+                <summary id="queue-label">Queued feedback</summary>
+                <ul id="queue-items"></ul>
+              </details>
+              <label for="message" class="sr-only">Message the assistant</label>
+              <textarea id="message" rows="1" placeholder="Evaluate anything" required></textarea>
+              <div id="attachment-chip" class="attachment-chip" hidden>
+                <span id="attachment-name"></span>
+                <button type="button" class="quiet" data-action="remove-attachment" aria-label="Remove attachment">
+                  <span aria-hidden="true">×</span>
+                </button>
+              </div>
+              <p class="composer-error" id="attachment-error" role="status" hidden></p>
+              <div class="composer-actions">
+                <button
+                  type="button"
+                  class="attach-button quiet"
+                  id="attach"
+                  aria-label="Attach a text file"
+                  title="Attach a text file"
+                  hidden
+                >
+                  <span class="attach-plus" aria-hidden="true"></span>
+                </button>
+                <input type="file" id="attachment" accept=".txt,.md,.json" hidden />
+                <div id="run-settings" class="run-settings" hidden>
+                  <button
+                    type="button"
+                    id="settings-trigger"
+                    aria-label="Model and effort"
+                    aria-expanded="false"
+                    aria-controls="settings-panel"
+                  >
+                    <span class="model-identity" data-provider="openai">
+                      <img src="journey-provider-icons/openai.svg" width="16" height="16" alt="" />
+                      <strong id="trigger-model">GPT-6.1 Sol</strong>
+                    </span>
+                    <span id="trigger-effort">Medium</span>
+                    <span class="settings-chevron" aria-hidden="true"></span>
+                  </button>
+                  <div class="settings-panel" id="settings-panel" inert data-fast-available="true">
+                    <div class="settings-top">
+                      <button
+                        type="button"
+                        class="quiet settings-icon-button fast-toggle"
+                        id="fast-toggle"
+                        aria-label="Fast mode"
+                        aria-pressed="false"
+                        title="Fast mode"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        class="model-identity"
+                        id="composer-model"
+                        aria-label="Model, GPT-6.1 Sol"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                        aria-controls="model-menu"
+                        data-provider="openai"
+                      >
+                        <img src="journey-provider-icons/openai.svg" width="14" height="14" alt="" />
+                        <span id="composer-model-label">GPT-6.1 Sol</span>
+                        <span class="settings-chevron" aria-hidden="true"></span>
+                      </button>
+                      <button
+                        type="button"
+                        class="quiet settings-icon-button reset-effort"
+                        id="reset-effort"
+                        aria-label="Reset effort"
+                        title="Reset effort"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M3 4v6h6M3 10a9 9 0 1 1 1.8 8.4" />
+                        </svg>
+                      </button>
+                    </div>
+                    <div class="model-menu" id="model-menu" role="menu" aria-label="Model" inert></div>
+                    <output id="effort-value" for="composer-effort">Medium</output>
+                    <div class="effort-scale">
+                      <div class="effort-track" aria-hidden="true"></div>
+                      <input
+                        id="composer-effort"
+                        type="range"
+                        min="0"
+                        max="2"
+                        step="1"
+                        value="1"
+                        aria-label="Effort"
+                        aria-valuetext="Medium"
+                      />
+                      <div class="effort-stops" aria-hidden="true"><i></i><i></i><i></i></div>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  class="primary send-button"
+                  id="send"
+                  aria-label="Start journey"
+                  data-has-draft="false"
+                  disabled
+                >
+                  <svg class="send-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                    <path d="M7 12V2m-4 4 4-4 4 4" />
+                  </svg>
+                  <span class="send-label" aria-hidden="true">Start journey</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </main>
+    </div>
+    <p class="sr-only" role="status" id="announcement"></p>
+  </body>
+</html>
