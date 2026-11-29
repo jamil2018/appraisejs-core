@@ -19,6 +19,8 @@ import {
   appManagedScenarioAutomationTools,
   type AppManagedScenarioAutomationRole,
 } from './app-managed-scenario-automation-contract'
+import { readExploreSuccessorEvidence } from './explore-preparation-recovery-record'
+import type { ExplorePreparationEvidence } from './explore-preparation-evidence'
 import { appManagedPreparationProjection } from './app-managed-scenario-automation-projection'
 import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
 import { managedJourneyProvider, type ManagedJourneyProvider } from './app-managed-provider-sender'
@@ -36,6 +38,15 @@ type Input = CoordinatorSessionBinding & {
 }
 function conflict(message: string): never {
   throw new ServiceError(message, 'CONFLICT')
+}
+
+function verifiedExploreInstructions(evidence: ExplorePreparationEvidence | null) {
+  if (!evidence) return []
+  return [
+    evidence.loadingRaceVerified
+      ? 'For this verified timing correction, Appraise applies the exact parameters and locators itself. Return the required scenarios and steps with exact scenarioKey, bindingId and sourceStepIndex from verifiedExploreMappings. Set parameters, testData and locatorRequirements to empty arrays on every step.'
+      : 'Appraise recovered authoritative publication evidence and verified the browser controls headlessly. Output every scenario and step in permissibleChoices.verifiedExploreMappings, preserving its exact binding choices, selector pairs and values. Those mappings intentionally use a locator even when no saved locator exists. Omit evidenceHash from output. Do not ask for a locator group, module, example, or inventory; the necessary inputs are supplied.',
+  ]
 }
 
 /** Observe an already-issued successor; this never issues authority or reconciles old native work. */
@@ -259,7 +270,8 @@ export async function prepareAppManagedScenarioAutomationTask(
       arguments: {},
       callId: `${prepared.keys.submit}:read`,
     })
-    const projection = appManagedPreparationProjection(request.role, context.result)
+    const evidence = request.role === 'AUTOMATOR' ? await readExploreSuccessorEvidence(claimed.attempt, client) : null
+    const projection = appManagedPreparationProjection(request.role, context.result, evidence ?? undefined)
     const claudeAutomator =
       request.role === 'AUTOMATOR' && request.provider === 'CLAUDE_CODE'
         ? bindClaudeManagedAutomatorScenarioChoices(
@@ -275,6 +287,7 @@ export async function prepareAppManagedScenarioAutomationTask(
       request.role === 'TEST_SCENARIO_DESIGNER'
         ? 'Author only scenarios supported by accepted Analysis and captured Discovery. Every scenario must cite at least one actual permissibleChoices.observationIds entry. Do not include unsupported or unobserved scenarios with empty observationIds; explain those coverage limitations in coverageRationale or feasibilityNotes without inventing evidence. If a scenario checks an application element or heading, put its approved page-opening setup in that scenario’s ordered behavioralIntent.steps before the check; a sharedSetup note or resource assumption alone does not establish a fresh browser page. Use only an observed approved route and explain infeasibility when no such setup is supported. Use unique scenarioKey values and refer to those keys in graph edges/shared setup. Appraise injects portfolio lineage, all artifact/step IDs, sorted reference arrays and layout. Choose requirementIds, observationIds and resourceAssumptionIds only from permissibleChoices. Produce scenarios for human review; do not approve them.'
         : `Map every approved scenario in permissibleChoices.scenarios exactly once using its scenarioKey. Preserve every approved source step in order. A compound source step may expand into multiple consecutive operations: set sourceStepIndex on every operation, covering every source index in order, with at most 128 operations ${claudeAutomator ? 'per scenario' : 'total'}. Omit sourceStepIndex everywhere only for exact one-to-one mapping. For each operation choose bindingId from permissibleChoices.bindings and fill parameters using exactly its input names/types/constraints. Appraise injects source step IDs, definition hashes and canonical operations. In each scenario, establish the application page with a supplied canonical navigation binding before waiting for an application element or asserting its text; a fresh browser page has no target route. Use only an approved route or environment reference, and report infeasibility if no such binding is available. Use empty testData and locatorRequirements unless the selected input actually requires them. Prepare tests only; do not execute tests or modify product code.`,
+      ...verifiedExploreInstructions(evidence),
       ...(claudeAutomator
         ? [
             'In this Claude Automator response, arguments.scenarios is a closed object keyed by every permissibleChoices.scenarios scenarioKey in order. Include every key exactly once, with no other keys. The value for each key is its steps array directly; do not emit an array of scenarios or repeat scenarioKey inside a value. Appraise converts this keyed object to the canonical array after strict validation.',

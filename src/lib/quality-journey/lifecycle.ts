@@ -192,6 +192,19 @@ export const qualityJourneyTransitions = [
     failureCodes: ['REMEDIATION_SCOPE_REQUIRED'],
   },
   {
+    from: 'REPORT_REVIEW',
+    command: 'START_REMEDIATION_CYCLE',
+    actor: 'RUNNER',
+    to: 'AUTOMATION',
+    requiredArtifacts: ['TEST_REPORT_ANALYSIS_REVISION'],
+    forbiddenCapabilities: [
+      'expand the approved scenario scope',
+      'rewrite predecessor cycle evidence',
+      'grant execution consent',
+    ],
+    failureCodes: ['REMEDIATION_SCOPE_REQUIRED'],
+  },
+  {
     from: 'DISCOVERY',
     command: 'RESUME_BLOCKER',
     actor: 'USER',

@@ -1,3 +1,7 @@
+import {
+  isManagedPreparationBindingRejection,
+  isVerifiedExploreEvidenceRejection,
+} from './managed-automator-preparation-rejection'
 import { createHash } from 'node:crypto'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { validateWorkerSpawnReceipt } from '@/lib/quality-journey/agent-factory'
@@ -86,6 +90,40 @@ type HistoricalDispatch = Prisma.QualityJourneyWorkAttemptGetPayload<{
   }
 }>
 
+type HistoricalPreparation = HistoricalDispatch &
+  Prisma.QualityJourneyWorkAttemptGetPayload<{
+    select: {
+      managedWorkerPoolDispatch: true
+      dispatchAdapterId: true
+      resultJson: true
+      resultHash: true
+      dispatchKey: true
+      failureJson: true
+    }
+  }>
+
+function isRecoverablePreparationRejection(attempt: HistoricalPreparation) {
+  if (
+    !attempt.managedWorkerPoolDispatch ||
+    attempt.status !== 'IN_PROGRESS' ||
+    attempt.dispatchAdapterId !== 'APP_SERVER_LOCAL_V1_PREPARATION_AUTOMATOR' ||
+    !attempt.failureJson
+  )
+    return false
+  if (
+    [
+      attempt.resultJson,
+      attempt.resultHash,
+      attempt.dispatchKey,
+      attempt.spawnRequestJson,
+      attempt.spawnReceiptJson,
+    ].some(Boolean)
+  )
+    return false
+  const failure = JSON.parse(attempt.failureJson)
+  return isManagedPreparationBindingRejection(failure) || isVerifiedExploreEvidenceRejection(failure)
+}
+
 function readHistoricalDispatchEvidence(attempt: HistoricalDispatch) {
   if (!attempt.spawnRequestJson || !attempt.spawnRequestHash || !attempt.spawnReceiptJson || !attempt.spawnReceiptHash)
     return null
@@ -113,7 +151,11 @@ export function isProvenHistoricalNonstart(attempt: HistoricalDispatch) {
   }
 }
 
-export async function readHistoricalProviderHubConflict(tx: Prisma.TransactionClient, scope?: Scope) {
+export async function readHistoricalProviderHubConflict(
+  tx: Prisma.TransactionClient,
+  scope?: Scope,
+  reconcilingRejectedAttemptId?: string,
+) {
   const conflictingRun = await tx.qualityJourneyProviderRun.findFirst({
     where: { status: 'CONFLICT', ...scopeFields(scope) },
     select: { id: true },
@@ -134,13 +176,23 @@ export async function readHistoricalProviderHubConflict(tx: Prisma.TransactionCl
       workItemId: true,
       assignmentId: true,
       status: true,
+      failureJson: true,
+      managedWorkerPoolDispatch: true,
+      dispatchAdapterId: true,
+      resultJson: true,
+      resultHash: true,
+      dispatchKey: true,
       spawnRequestJson: true,
       spawnRequestHash: true,
       spawnReceiptJson: true,
       spawnReceiptHash: true,
     },
   })
-  return historical.some(attempt => !isProvenHistoricalNonstart(attempt)) ? 'HISTORICAL_PROVIDER_DISPATCH' : null
+  const conflicts = historical.some(attempt => {
+    if (isProvenHistoricalNonstart(attempt)) return false
+    return !(scope && attempt.id === reconcilingRejectedAttemptId && isRecoverablePreparationRejection(attempt))
+  })
+  return conflicts ? 'HISTORICAL_PROVIDER_DISPATCH' : null
 }
 
 function scopeFields(scope?: Scope) {

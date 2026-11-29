@@ -1,3 +1,11 @@
+import { exploreEvidenceMismatch } from './managed-automator-preparation-rejection'
+import {
+  explorePreparationOperations,
+  exploreWaitOperation,
+  explorePreparationScenario,
+  type ExplorePreparationEvidence,
+} from './explore-preparation-evidence'
+import { exploreOperationInputs, readExploreSuccessorEvidence } from './explore-preparation-recovery-record'
 import {
   externalQualityJourneyAssignmentFields,
   projectExternalQualityJourneySubmission,
@@ -84,6 +92,7 @@ type ApprovedInput = {
   journey: QualityJourney
   portfolio: {
     id: string
+    cycleId: string
     artifactId: string
     artifactRevisionId: string
     discoveryRevisionId: string
@@ -317,7 +326,13 @@ async function automationResourceAuthority(value: ApprovedInput, db: Db): Promis
   )
   if (!destination)
     throw new ServiceError('Automator materialization requires a compatible frozen destination module.', 'CONFLICT')
-  const allowedResourceIds = [...new Set(bundle.reusable.map(resource => resource.resourceId))].sort()
+  const repair = value.remediation?.verifiedExploreRepair
+  const repairStep = `step:${exploreWaitOperation}:1`
+  const repairOperation = `operation:${exploreWaitOperation}:1`
+  const allowedResourceIds = [...new Set([
+    ...bundle.reusable.map(resource => resource.resourceId),
+    ...(repair ? [repairStep, repairOperation] : []),
+  ])].sort()
   const frozenScope = await db.qualityJourneyDiscoveryRevision.findUniqueOrThrow({
     where: { id: value.portfolio.discoveryRevisionId },
     select: { resourceScopeJson: true },
@@ -332,20 +347,46 @@ async function automationResourceAuthority(value: ApprovedInput, db: Db): Promis
   if (frozenResourceHashes.length !== allowedResourceIds.length)
     throw new ServiceError('Automator materialization has incomplete frozen Resource Explorer authority.', 'CONFLICT')
   const operationReferences = new Set(bundle.reusable.filter(resource => resource.resourceKind === 'OPERATION').map(resource => resource.resourceId))
+  if (repair) {
+    const operation = defaultOperationDefinitions.find(row => row.id === exploreWaitOperation && row.version === '1')
+    if (!operation || frozenResourceHashes.find(resource => resource.id === repairOperation)?.contentHash !== hash(operation))
+      throw new ServiceError('Timing repair requires the exact frozen wait operation.', 'CONFLICT')
+    operationReferences.add(repairOperation)
+  }
   // A manual successor may consume the exact canonical operation already pinned by
   // an approved READY definition, only with its original frozen Discovery hash.
-  const manual = value.journey.hostingMode === 'APP_SERVER_LOCAL_V1' ? await db.qualityJourneyWorkAttempt.findFirst({
-    where: { workItemId: { in: JSON.parse(value.journey.activeWorkItemIdsJson) as string[] }, replacesAttemptId: { not: null }, externalAdmittedAt: { not: null } },
-    orderBy: { attempt: 'desc' },
-  }) : null
-  let manualObservation = Boolean(manual)
-  if (manual) await assertOperatorAutomationLocatorAuthority({ journeyId: value.journey.id, targetProjectId: value.journey.targetProjectId, workItemId: manual.workItemId, attemptId: manual.id }, db)
-  else if (value.journey.hostingMode === 'APP_SERVER_LOCAL_V1') {
+  const manual =
+    value.journey.hostingMode === 'APP_SERVER_LOCAL_V1'
+      ? await db.qualityJourneyWorkAttempt.findFirst({
+          where: {
+            workItemId: { in: JSON.parse(value.journey.activeWorkItemIdsJson) as string[] },
+            replacesAttemptId: { not: null },
+            externalAdmittedAt: { not: null },
+          },
+          orderBy: { attempt: 'desc' },
+        })
+      : null
+  const directed = manual && (await readExploreSuccessorEvidence(manual, db))
+  let manualObservation = Boolean(manual && !directed)
+  if (manual && !directed)
+    await assertOperatorAutomationLocatorAuthority(
+      {
+        journeyId: value.journey.id,
+        targetProjectId: value.journey.targetProjectId,
+        workItemId: manual.workItemId,
+        attemptId: manual.id,
+      },
+      db,
+    )
+  else if (!manual && value.journey.hostingMode === 'APP_SERVER_LOCAL_V1') {
     // Read-only recovery observation never claims/admits work or grants
     // submission authority. Its leaf module has no mutation-service dependency.
     const recovery = await import('./app-managed-automation-manual-recovery-observation')
     const observedScope = { journeyId: value.journey.id, targetProjectId: value.journey.targetProjectId }
-    manualObservation = Boolean(await recovery.getAppManagedAutomatorManualRecovery(observedScope, db) ?? await recovery.observePendingManualAutomationRecovery(observedScope, db))
+    manualObservation = Boolean(
+      (await recovery.getAppManagedAutomatorManualRecovery(observedScope, db)) ??
+      (await recovery.observePendingManualAutomationRecovery(observedScope, db)),
+    )
   }
   if (manualObservation) {
     const definitions = await db.stepDefinition.findMany({ where: { status: 'ready', OR: bundle.reusable.filter(row => row.resourceKind === 'STEP_DEFINITION').map(row => {
@@ -375,9 +416,12 @@ async function automationResourceAuthority(value: ApprovedInput, db: Db): Promis
     destinationModuleId: bundle.destinationModuleId,
     allowedResourceIds,
     stepDefinitionReferences: new Set(
-      bundle.reusable
-        .filter(resource => resource.resourceKind === 'STEP_DEFINITION')
-        .map(resource => resource.resourceId),
+      [
+        ...bundle.reusable
+          .filter(resource => resource.resourceKind === 'STEP_DEFINITION')
+          .map(resource => resource.resourceId),
+        ...(repair ? [repairStep] : []),
+      ],
     ),
     locatorIds: new Set(
       bundle.reusable.filter(resource => resource.resourceKind === 'LOCATOR').map(resource => resource.resourceId),
@@ -534,7 +578,9 @@ export async function readInternalAutomatorAssignment(
   assertInternalScenarioAutomationAssignment(journey, item, 'AUTOMATOR', 'AUTOMATION')
   await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, item)
   const approved = await approvedInput(journey.id, journey.targetProjectId, tx)
-  const { revision } = await readCompletedInternalDiscovery(journey, tx)
+  // A correction retains the original approved scenario and Discovery lineage.
+  const discoveryCycleId = approved.remediation ? approved.portfolio.cycleId : journey.activeCycleId
+  const { revision } = await readCompletedInternalDiscovery(journey, tx, discoveryCycleId)
   if (
     approved.portfolio.discoveryRevisionId !== revision.id ||
     approved.portfolio.discoveryCompletionHash !== revision.completionHash
@@ -1599,6 +1645,62 @@ function throwTerminalReplayFailure(receipts: AutomationReplayReceipt[]) {
   }
 }
 
+function assertExactExploreEvidenceBindings(
+  scenarios: AutomationProposal[],
+  approved: ApprovedScenario[],
+  evidence: ExplorePreparationEvidence,
+) {
+  const plan = explorePreparationOperations(evidence)
+  for (const proposal of scenarios) {
+    const row = approved.find(candidate => candidate.scenarioRevisionId === proposal.scenarioRevisionId)!
+    const intent = parseAndValidateScenarioIntent(row, proposal)
+    const kind = explorePreparationScenario(intent)
+    const expected =
+      kind &&
+      plan[kind].flatMap((operations, index) =>
+        operations.map(operation => ({
+          operation: operation.operation,
+          source: intent.steps[index]!.stepId,
+          ...exploreOperationInputs(operation, proposal.scenarioRevisionId, evidence),
+        })),
+      )
+    const actual = proposal.steps.map(step => ({
+      operation: step.operation.id,
+      source: step.sourceScenarioStepId,
+      parameters: step.parameters,
+      locatorRequirements: step.locatorRequirements,
+      testData: step.testData,
+    }))
+    if (!expected || json(expected) !== json(actual))
+      throw new ServiceError(exploreEvidenceMismatch, 'CONFLICT')
+  }
+}
+
+async function assertOrdinaryReviewedLocatorBindings(
+  request: AutomationMaterializationRequest,
+  tx: Prisma.TransactionClient,
+) {
+  const reviewed = request.scenarios.flatMap(scenario =>
+    scenario.steps.flatMap(step =>
+      step.locatorRequirements.flatMap(({ reviewedSelector, requirementId }) =>
+        reviewedSelector ? [{ scenarioRevisionId: scenario.scenarioRevisionId, reviewedSelector, requirementId }] : [],
+      ),
+    ),
+  )
+  if (!reviewed.length) return
+  await assertOperatorAutomationLocatorAuthority(request, tx)
+  for (const { scenarioRevisionId, reviewedSelector, requirementId } of reviewed) {
+    if (
+      reviewedSelector.evidenceHash ||
+      requirementId !== operatorLocatorRequirementId(scenarioRevisionId, reviewedSelector)
+    )
+      throw new ServiceError(
+        'Supplemental selector identity does not bind its exact scenario and reviewed content.',
+        'CONFLICT',
+      )
+  }
+}
+
 async function authorizeMaterializationRequest(
   request: ReturnType<typeof automationMaterializationRequestSchema.parse>,
   tx: Prisma.TransactionClient,
@@ -1617,14 +1719,10 @@ async function authorizeMaterializationRequest(
   })
   const attempt = await tx.qualityJourneyWorkAttempt.findUnique({ where: { id: request.attemptId } })
   const authorizedAttempt = assertAuthorizedAutomatorAttempt(item, attempt)
-  if (request.scenarios.some(scenario => scenario.steps.some(step => step.locatorRequirements.some(locator => locator.reviewedSelector)))) {
-    await assertOperatorAutomationLocatorAuthority(request, tx)
-    for (const scenario of request.scenarios) for (const step of scenario.steps) for (const locator of step.locatorRequirements) {
-      if (locator.reviewedSelector && locator.requirementId !== operatorLocatorRequirementId(scenario.scenarioRevisionId, locator.reviewedSelector))
-        throw new ServiceError('Supplemental selector identity does not bind its exact scenario and reviewed content.', 'CONFLICT')
-    }
-  }
   const approvedRows = assertCompleteApprovedScenarioCoverage(request, approved)
+  const evidence = await readExploreSuccessorEvidence(authorizedAttempt, tx)
+  if (evidence) assertExactExploreEvidenceBindings(request.scenarios, approvedRows, evidence)
+  else await assertOrdinaryReviewedLocatorBindings(request, tx)
   const replay = await findTerminalAutomatorReplay(request, authorizedAttempt, approvedRows, tx)
   if (replay) return { approved, compiled, approvedRows, replay }
   assertCurrentAutomatorLease(request, authorizedAttempt)

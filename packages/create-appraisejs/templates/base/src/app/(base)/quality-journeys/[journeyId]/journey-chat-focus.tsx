@@ -461,16 +461,13 @@ export async function readJourneyChatFocus({
           </section>
         )}
         {savedConversationId && stage === 'REPORT_REVIEW' && triage.activeReportRevisionId && (
-          <details className="space-y-3 rounded-xl border p-3">
-            <summary className="app-focus cursor-pointer text-sm font-medium">Review results and remediation</summary>
-            <TriageReportPanel
-              projectId={projectId}
-              journeyId={journeyId}
-              stage={stage}
-              stateHash={observation.stateHash}
-              triage={triage}
-            />
-          </details>
+          <TriageReportPanel
+            projectId={projectId}
+            journeyId={journeyId}
+            stage={stage}
+            stateHash={observation.stateHash}
+            triage={triage}
+          />
         )}
         {closure && (
           <ClosurePanel

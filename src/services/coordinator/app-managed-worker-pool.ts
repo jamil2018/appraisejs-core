@@ -12,7 +12,7 @@ import {
 } from './quality-journey-provider-recovery'
 
 type Scope = { journeyId: string; targetProjectId: string }
-type Start = Scope & { expectedStateHash: string }
+type Start = Scope & { expectedStateHash: string; reconcilingRejectedAttemptId?: string }
 type PoolState = 'READY' | 'CAPACITY' | 'ACTIVE' | 'RECONCILIATION'
 export const appManagedWorkerCapacity = 3
 const setupLeaseMs = 300_000
@@ -31,7 +31,7 @@ export class AppManagedWorkerCapacityError extends ServiceError {
 }
 
 export async function readAppManagedWorkerAvailability(
-  scope: Scope,
+  scope: Scope & Pick<Start, 'reconcilingRejectedAttemptId'>,
   tx: Prisma.TransactionClient,
   now = new Date(),
 ): Promise<PoolState> {
@@ -39,7 +39,10 @@ export async function readAppManagedWorkerAvailability(
   const active = slots.filter(slot => slot.attemptId || (slot.setupExpiresAt && slot.setupExpiresAt > now))
   if (active.some(slot => slot.journeyId === scope.journeyId && slot.targetProjectId === scope.targetProjectId))
     return 'ACTIVE'
-  if ((await readHistoricalProviderHubConflict(tx, scope)) || (await hasUnreconciledProviderEffects(scope, tx)))
+  if (
+    (await readHistoricalProviderHubConflict(tx, scope, scope.reconcilingRejectedAttemptId)) ||
+    (await hasUnreconciledProviderEffects(scope, tx))
+  )
     return 'RECONCILIATION'
   if (active.length >= slots.length) return 'CAPACITY'
   return 'READY'

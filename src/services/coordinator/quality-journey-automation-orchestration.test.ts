@@ -94,7 +94,12 @@ function fixture(terminal = true) {
     qualityJourneyDiscoveryRevision: { findUnique: vi.fn(async () => ({ journeyId: request.journeyId, targetProjectId: request.targetProjectId,
       status: 'COMPLETED', resourceResolutionHash, resourceResolutionJson: json(bundle) })),
       findUniqueOrThrow: vi.fn(async () => ({ resourceScopeJson: json({ resources: [{ id: 'module:module-one', contentHash: H('b') }] }) })) },
-    qualityJourneyWorkItem: { findFirst: vi.fn(async () => ({ id: request.workItemId })) },
+    qualityJourneyWorkItem: {
+      findFirst: vi.fn(async () => ({ id: request.workItemId })),
+      findUnique: vi.fn(async () => ({
+        id: request.workItemId, journeyId: request.journeyId, cycleId: 'cycle-one', role: 'AUTOMATOR',
+      })),
+    },
     qualityJourneyWorkAttempt: { findUnique: vi.fn(async () => ({ id: request.attemptId, workItemId: request.workItemId, executionMode: 'MANAGED',
       ownerTokenHash: receipt.ownerTokenHash, leaseId: request.leaseId, leaseExpiresAt: new Date('2099-01-01T00:00:00Z'), spawnReceiptHash: H('c') })) },
     qualityJourneyAutomationRequestReceipt: { findUnique: vi.fn(async () => null) },

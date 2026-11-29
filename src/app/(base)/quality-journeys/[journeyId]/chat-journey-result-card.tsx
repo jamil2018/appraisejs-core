@@ -23,9 +23,11 @@ const unverifiedReasons: Record<NonNullable<ConversationJourneyEvidenceRun['reas
 }
 
 export function ChatJourneyResultCard({
+  id,
   runs,
   journeyHref,
 }: {
+  id?: string
   runs: readonly ConversationJourneyEvidenceRun[]
   journeyHref?: string
 }) {
@@ -44,7 +46,12 @@ export function ChatJourneyResultCard({
   ].filter(Boolean)
 
   return (
-    <article aria-label="Result and evidence" className="journey-chat-surface space-y-4 px-4 py-4 sm:px-5">
+    <article
+      aria-label="Result and evidence"
+      className="app-focus journey-chat-surface space-y-4 px-4 py-4 sm:px-5"
+      id={id}
+      tabIndex={id ? -1 : undefined}
+    >
       <div className="space-y-1">
         <h2 className="text-sm font-semibold">Result and evidence</h2>
         <p className="text-sm text-muted-foreground">

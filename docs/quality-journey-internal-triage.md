@@ -50,6 +50,19 @@ test success. Exact authenticated submission/outcome replay retains the existing
 completion or expiry; a changed payload cannot reuse its idempotency key. A completed gateway need not be reopened
 to read that outcome.
 
+For the supported public Explore timing failure, Appraise also checks for a verified script-only repair after publishing
+triage. It matches sealed failure reports to both exact previously prepared checks, verifies that the approved
+deployment initially has no article results and that the results become available after loading, and validates the
+publication inventory independently. Appraise issues one correction cycle with the same approved scenario revisions.
+The correction adds waits from the frozen operation catalog, retains the checks and the original failure evidence,
+and prepares fresh capsules. Appraise records the correction as verified by the Runner. The original report remains
+available. The corrected capsules require their own execution permission. Other failures continue through evidence
+review until Appraise can verify an appropriate repair.
+
+For reports still under review, Appraise shows any proposed correction inline before the detailed findings.
+Approving the correction needs no typed feedback and wakes preparation for the exact new cycle. A report revision still
+requires feedback. Running corrected tests still requires fresh execution consent.
+
 Human report revision, selective rerun approval, fresh exact-scope execution consent and closure use the existing
 Appraise controls. Revision issues successor Triager work with the preceding report and feedback. A rerun reserves a
 new immutable cycle from the approved predecessor and needs its own consent when its effects require it. Only actual

@@ -12,11 +12,18 @@ const inlineReviewStages = new Set(['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPOR
 
 function hasNewInlineWork(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
   const stage = snapshot.lifecycle.stage
+  if (scope.stage === 'EXECUTION' && stage === 'TRIAGE') return true
   if (stage !== scope.stage && inlineReviewStages.has(stage)) return true
-  const previous = scope.initialSnapshot?.attention
+  return hasNewJourneyAttention(scope.initialSnapshot?.attention, snapshot.attention)
+}
+
+function hasNewJourneyAttention(
+  previous: QualityJourneyStatusSnapshot['attention'] | undefined,
+  current: QualityJourneyStatusSnapshot['attention'],
+) {
   return (
-    snapshot.attention.unresolvedQuestionCount > (previous?.unresolvedQuestionCount ?? 0) ||
-    (snapshot.attention.awaitingExecutionConsent && !previous?.awaitingExecutionConsent)
+    current.unresolvedQuestionCount > (previous?.unresolvedQuestionCount ?? 0) ||
+    (current.awaitingExecutionConsent && !previous?.awaitingExecutionConsent)
   )
 }
 
@@ -240,7 +247,7 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
     (observation.snapshot.lifecycle.version > scope.version || observation.snapshot.lifecycle.stateHash !== stateHash),
   )
   const loadNewerVersion = useCallback(() => startTransition(refresh), [refresh, startTransition])
-  const enteredInlineReview = Boolean(observation.snapshot && hasNewInlineWork(scope, observation.snapshot))
+  const newInlineWork = Boolean(observation.snapshot && hasNewInlineWork(scope, observation.snapshot))
 
   const loaded = useRef<string | null>(null)
   useEffect(() => {
@@ -254,21 +261,14 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
       !newerVersionAvailable ||
       loaded.current === revision ||
       (!refreshChatSnapshot &&
-        !enteredInlineReview &&
+        !newInlineWork &&
         (['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW', 'DISCOVERY', 'EXECUTION'].includes(scope.stage) ||
           document.querySelector('main textarea, main input:not([type="hidden"]), main [contenteditable="true"]')))
     )
       return
     loaded.current = revision
     loadNewerVersion()
-  }, [
-    observation.snapshot,
-    newerVersionAvailable,
-    enteredInlineReview,
-    scope.stage,
-    loadNewerVersion,
-    refreshChatSnapshot,
-  ])
+  }, [observation.snapshot, newerVersionAvailable, newInlineWork, scope.stage, loadNewerVersion, refreshChatSnapshot])
 
   return (
     <JourneyStatusFreshnessContext.Provider value={{ newerVersionAvailable, loadingNewerVersion, loadNewerVersion }}>

@@ -85,6 +85,7 @@ const locatorRequirementSchema = z
           .regex(/^css=/)
           .refine(value => !value.includes('>>') && !/[\r\n]/.test(value)),
         reason: z.string().min(1).max(2000),
+        evidenceHash: digest.optional(),
       })
       .strict()
       .optional(),
@@ -125,12 +126,12 @@ export function preservesOrderedScenarioSteps(sourceIds: string[], operationSour
 
 export function operatorLocatorRequirementId(
   scenarioRevisionId: string,
-  reviewedSelector: { selector: string; reason: string },
+  reviewedSelector: { selector: string; reason: string; evidenceHash?: string },
 ) {
   return `operator-locator:${hashAutomationMaterialization({ scenarioRevisionId, reviewedSelector }).slice(7)}`
 }
 
-/** Shared by draft compilation and canonical acceptance; supplemental selectors never drive interactions. */
+/** Shared by draft compilation and canonical acceptance; interactive supplemental selectors require attempt-bound evidence. */
 export function validateAutomationLocatorSemantics(
   operationId: string,
   requirements: Array<z.infer<typeof locatorRequirementSchema>>,
@@ -138,6 +139,7 @@ export function validateAutomationLocatorSemantics(
   for (const requirement of requirements) {
     if (
       requirement.reviewedSelector &&
+      !requirement.reviewedSelector.evidenceHash &&
       ![
         'browser.assertions.visible',
         'browser.assertions.text',

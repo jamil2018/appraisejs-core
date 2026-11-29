@@ -96,6 +96,11 @@ submission. A separate manual assignment uses the steps available to the approve
 express an approved check, start a fresh review in a project with the required steps and locators. A manual assignment
 still needs reviewed mappings and separate permission before the prepared tests can run.
 
+For a configured public Explore Journey, Appraise can retry preparation automatically after a rejected agent response. It verifies the article list against the publication source and checks the search and article controls in a headless browser. Appraise uses the resulting evidence to prepare the approved scenarios. If the source cannot be verified, the Journey asks for the authoritative publication inventory. Test execution still requires separate permission.
+
+If a verified Explore test script checks results before articles finish loading, Appraise prepares corrected tests
+automatically. The original failures remain in Journey history. Review run permission to execute the corrected tests.
+
 ## Inspect the target page
 
 After criteria approval, Appraise automatically inspects the public page when the approved scope names one environment

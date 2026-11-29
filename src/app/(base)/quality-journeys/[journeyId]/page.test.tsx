@@ -32,6 +32,8 @@ const mocks = vi.hoisted(() => ({
   manualIssued: vi.fn(),
   manualChoices: vi.fn(),
   operatorTriage: vi.fn(),
+  readConversation: vi.fn(),
+  readEvidence: vi.fn(),
 }))
 
 vi.mock('@/services/coordinator/quality-journey-query-service', () => ({
@@ -94,7 +96,10 @@ vi.mock('@/services/coordinator/quality-journey-closure-service', () => ({
   }),
 }))
 vi.mock('@/services/conversation/journey-conversation-service', () => ({
-  readJourneyConversation: vi.fn().mockResolvedValue(null),
+  readJourneyConversation: mocks.readConversation,
+}))
+vi.mock('@/services/conversation/conversation-journey-evidence', () => ({
+  readConversationJourneyEvidence: mocks.readEvidence,
 }))
 
 vi.mock('@/config/db-config', () => ({
@@ -244,6 +249,8 @@ async function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.readConversation.mockResolvedValue(null)
+  mocks.readEvidence.mockResolvedValue(null)
   mocks.discoveryCaptureStatus.mockResolvedValue('MANUAL_REQUIRED')
   mocks.managedScoutEvidenceReview.mockResolvedValue(null)
   const readiness = {
@@ -585,6 +592,29 @@ describe('QualityJourneyDetailPage', () => {
     expect(
       within(screen.getByRole('region', { name: 'Current journey focus' })).getByText('Ready to review results'),
     ).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'View run results' })).not.toBeInTheDocument()
+  })
+
+  it('links directly to saved results from the Journey header while triage is underway', async () => {
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'TRIAGE', unresolvedQuestionIds: [] }))
+    mocks.getExecution.mockResolvedValue({
+      cycles: [{ id: 'cycle-1', status: 'COMPLETED', testRuns: [], evidence: [] }],
+      consents: [],
+      proposals: [],
+    })
+    mocks.readConversation.mockResolvedValue({ conversation: { id: 'conversation-1' }, messages: [] })
+    mocks.readEvidence.mockResolvedValue({
+      latestCycleId: 'cycle-1',
+      runs: [{ testRunId: 'run-1', title: 'Guest checkout', outcome: 'PASSED', steps: [] }],
+    })
+
+    await renderPage()
+
+    const link = screen.getByRole('link', { name: 'View run results' })
+    const results = screen.getByRole('article', { name: 'Result and evidence' })
+    expect(link.closest('header')).not.toBeNull()
+    expect(link).toHaveAttribute('href', `#${results.id}`)
+    expect(within(results).getByText('1 passed')).toBeVisible()
   })
 
   it('projects prepared automation without implying a TestRun exists', async () => {

@@ -70,6 +70,19 @@ describe('JourneyProgressNotice', () => {
     expect(mocks.refresh).toHaveBeenCalledOnce()
   })
 
+  it('loads recorded results when execution finishes and triage starts', async () => {
+    mocks.status.mockResolvedValue({
+      success: true,
+      data: snapshot({ lifecycle: { ...snapshot().lifecycle, stage: 'TRIAGE' } }),
+    })
+    render(view('project-1', 1, false, 'EXECUTION'))
+
+    await act(async () => {})
+    await act(async () => vi.advanceTimersByTimeAsync(10_000))
+
+    expect(mocks.refresh).toHaveBeenCalledOnce()
+  })
+
   it('checks on visible load, polls every ten seconds, and offers an accessible manual check', async () => {
     renderNotice()
 

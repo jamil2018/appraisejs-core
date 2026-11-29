@@ -540,7 +540,10 @@ async function registryStillCurrent(revision: Awaited<ReturnType<typeof getDisco
     artifactId: revision.analysisApprovalArtifactId,
     contentHash: revision.analysisApprovalContentHash,
   })
-  const compiled = scopes(frozen, revision.approvedRequirementSetHash, artifacts, journey)
+  const compiled = scopes(frozen, revision.approvedRequirementSetHash, artifacts, {
+    ...journey,
+    activeCycleId: revision.cycleId,
+  })
   const current = [
     [revision.environmentRegistryHash, compiled.environmentRegistryHash],
     [revision.locatorRegistryHash, compiled.locatorRegistryHash],
@@ -650,11 +653,15 @@ export async function readInternalDiscoveryAssignment(
 }
 
 /** Exact, accepted Discovery inputs for downstream managed scenario design. */
-export async function readCompletedInternalDiscovery(journey: QualityJourney, tx: Prisma.TransactionClient) {
+export async function readCompletedInternalDiscovery(
+  journey: QualityJourney,
+  tx: Prisma.TransactionClient,
+  expectedCycleId = journey.activeCycleId,
+) {
   const revision = await getDiscoveryRevision(journeyScope(journey), tx)
   if (
     revision.status !== 'COMPLETED' ||
-    revision.cycleId !== journey.activeCycleId ||
+    revision.cycleId !== expectedCycleId ||
     !revision.targetObservationJson ||
     !revision.resourceResolutionJson
   )

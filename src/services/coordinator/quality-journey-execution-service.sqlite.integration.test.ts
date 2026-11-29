@@ -766,23 +766,25 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
           value.client,
         ),
       ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
-      await expect(
-        submitDurableQualityJourneyCommand(
-          {
-            schemaVersion: 'appraise.quality-journey/v1',
-            command: 'START_REMEDIATION_CYCLE',
-            commandId: 'generic-remediation',
-            journeyId: value.journeyId,
-            targetProjectId: 'target-execution',
-            actor: 'USER',
-            expectedStateHash: value.stateHash,
-            idempotencyKey: 'generic-remediation',
-            inputArtifactRefs: [],
-            payload: { reportRevisionId: 'report-r1', remediationScope: 'do not bypass phase eight' },
-          },
-          value.client,
-        ),
-      ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+      for (const actor of ['USER', 'RUNNER'] as const) {
+        await expect(
+          submitDurableQualityJourneyCommand(
+            {
+              schemaVersion: 'appraise.quality-journey/v1',
+              command: 'START_REMEDIATION_CYCLE',
+              commandId: 'generic-remediation',
+              journeyId: value.journeyId,
+              targetProjectId: 'target-execution',
+              actor,
+              expectedStateHash: value.stateHash,
+              idempotencyKey: 'generic-remediation',
+              inputArtifactRefs: [],
+              payload: { reportRevisionId: 'report-r1', remediationScope: 'do not bypass phase eight' },
+            },
+            value.client,
+          ),
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+      }
       const requested = await startQualityJourneyExecution(startInput(value, 'cancel'), value.client)
       if (!('consentRequired' in requested)) throw new Error('fixture must request consent')
       const consent = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()

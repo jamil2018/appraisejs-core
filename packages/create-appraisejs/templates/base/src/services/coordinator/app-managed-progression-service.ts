@@ -6,6 +6,9 @@ import { ServiceError } from '@/services/shared/errors'
 import { startAppManagedAnalysis } from './app-managed-analysis-service'
 import { startAppManagedDiscovery } from './app-managed-discovery-service'
 import { startAppManagedScenarioAutomation } from './app-managed-scenario-automation-service'
+import { readExplorePreparationRecovery, recoverAppManagedExplorePreparation } from './app-managed-explore-preparation'
+import { readExploreTimingRepairCandidate } from './explore-timing-repair-proof'
+import { startAppManagedExploreTimingRepair } from './quality-journey-triage-service'
 import { startAppManagedTriage } from './app-managed-triage-service'
 import { readAppManagedDesignerSuccessor } from './app-managed-scenario-automation-task'
 import {
@@ -31,7 +34,9 @@ type Role =
   | 'SCENARIO_COVERAGE_REPAIR'
   | 'TEST_SCENARIO_DESIGNER'
   | 'AUTOMATOR'
+  | 'EXPLORE_PREPARATION_RECOVERY'
   | 'TRIAGER'
+  | 'VERIFIED_AUTOMATION_REPAIR'
 
 async function readContinuationCandidate(input: Input, client: PrismaClient) {
   return client.$transaction(async tx => {
@@ -62,6 +67,7 @@ async function readContinuationCandidate(input: Input, client: PrismaClient) {
     const eligible = (role: Role) =>
       work.find(item => item.role === role && item.status === 'ELIGIBLE' && item.currentAttempt === 0)
     let role: Role | null = null
+    let reconcilingRejectedAttemptId: string | undefined
     if (journey.stage === 'ANALYSIS') {
       if (eligible('REQUIREMENT_ANALYZER')) role = 'REQUIREMENT_ANALYZER'
       else {
@@ -108,15 +114,30 @@ async function readContinuationCandidate(input: Input, client: PrismaClient) {
       }
     } else if (journey.stage === 'SCENARIO_REVIEW' && session) {
       if (await readManagedScenarioCoverageRepair(journey, tx)) role = 'SCENARIO_COVERAGE_REPAIR'
-    } else if (journey.stage === 'AUTOMATION' && session && eligible('AUTOMATOR')) role = 'AUTOMATOR'
-    else if (
+    } else if (journey.stage === 'AUTOMATION' && session) {
+      if (eligible('AUTOMATOR')) role = 'AUTOMATOR'
+      else {
+        const item = work.find(row => row.role === 'AUTOMATOR')
+        const recovery = item && (await readExplorePreparationRecovery(journey, item, tx))
+        if (recovery?.status === 'NEEDS_EVIDENCE') {
+          role = 'EXPLORE_PREPARATION_RECOVERY'
+          reconcilingRejectedAttemptId = recovery.attempt.id
+        }
+        if (recovery?.status === 'READY_TO_RETRY') role = 'AUTOMATOR'
+      }
+    } else if (journey.stage === 'REPORT_REVIEW' && session) {
+      if (await readExploreTimingRepairCandidate(journey, tx)) role = 'VERIFIED_AUTOMATION_REPAIR'
+    } else if (
       journey.stage === 'TRIAGE' &&
       session &&
       !work.some(item => item.role === 'TRIAGER' && item.currentAttempt > 0)
     )
       role = 'TRIAGER'
     if (!role) return null
-    const availability = role === 'DISCOVERY_CAPTURE' ? 'READY' : await readAppManagedWorkerAvailability(input, tx)
+    const availability =
+      role === 'DISCOVERY_CAPTURE'
+        ? 'READY'
+        : await readAppManagedWorkerAvailability({ ...input, reconcilingRejectedAttemptId }, tx)
     return { input: { ...input, expectedStateHash: journey.stateHash, role }, availability }
   })
 }
@@ -146,20 +167,47 @@ async function queueWorker(input: Input, client: PrismaClient) {
   })
 }
 
-async function dispatchNext(next: Input & { role: Role }, client: PrismaClient) {
-  if (next.role === 'DISCOVERY_CAPTURE') await captureAppManagedAnonymousDiscovery(next, client)
-  else if (next.role === 'REQUIREMENT_ANALYZER') await startAppManagedAnalysis(next, client)
-  else if (next.role === 'SCOUT' || next.role === 'RESOURCE_EXPLORER')
-    await startAppManagedDiscovery({ ...next, role: next.role }, client)
-  else if (next.role === 'SCENARIO_COVERAGE_REPAIR') return repairManagedScenarioCoverage(next, client)
-  else if (next.role === 'TEST_SCENARIO_DESIGNER' || next.role === 'AUTOMATOR') {
-    const result = await startAppManagedScenarioAutomation({ ...next, role: next.role }, client)
-    if (result && !result.accepted && !result.retrying) return false
-  } else {
-    const triage = await startAppManagedTriage(next, client)
-    if (triage && 'awaitingOperator' in triage && triage.awaitingOperator) return false
+async function dispatchScenarioAutomation(
+  next: Input & { role: 'TEST_SCENARIO_DESIGNER' | 'AUTOMATOR' },
+  client: PrismaClient,
+) {
+  try {
+    const result = await startAppManagedScenarioAutomation(next, client)
+    return !result || result.accepted || Boolean(result.retrying)
+  } catch (error) {
+    if (!(error instanceof ServiceError) || error.code !== 'CONFLICT' || next.role !== 'AUTOMATOR') throw error
+    // The provider slot has been released. Only a proven, scoped rejection can move into evidence recovery.
+    if ((await readContinuationCandidate(next, client))?.input.role !== 'EXPLORE_PREPARATION_RECOVERY') throw error
+    return true
   }
-  return true
+}
+
+async function dispatchNext(next: Input & { role: Role }, client: PrismaClient) {
+  switch (next.role) {
+    case 'DISCOVERY_CAPTURE':
+      await captureAppManagedAnonymousDiscovery(next, client)
+      return true
+    case 'REQUIREMENT_ANALYZER':
+      await startAppManagedAnalysis(next, client)
+      return true
+    case 'SCOUT':
+    case 'RESOURCE_EXPLORER':
+      await startAppManagedDiscovery({ ...next, role: next.role }, client)
+      return true
+    case 'VERIFIED_AUTOMATION_REPAIR':
+      return startAppManagedExploreTimingRepair(next, client)
+    case 'EXPLORE_PREPARATION_RECOVERY':
+      return recoverAppManagedExplorePreparation(next, client)
+    case 'SCENARIO_COVERAGE_REPAIR':
+      return repairManagedScenarioCoverage(next, client)
+    case 'TEST_SCENARIO_DESIGNER':
+    case 'AUTOMATOR':
+      return dispatchScenarioAutomation({ ...next, role: next.role }, client)
+    case 'TRIAGER': {
+      const triage = await startAppManagedTriage(next, client)
+      return !(triage && 'awaitingOperator' in triage && triage.awaitingOperator)
+    }
+  }
 }
 
 /** Bounded local continuation. Review, authenticated access, consent and recovery remain explicit human gates. */

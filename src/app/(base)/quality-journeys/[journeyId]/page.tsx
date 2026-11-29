@@ -26,7 +26,7 @@ import { getQualityJourneyClosure } from '@/services/coordinator/quality-journey
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { CircleAlert, ShieldCheck } from 'lucide-react'
+import { CircleAlert, ListChecks, ShieldCheck } from 'lucide-react'
 import { notFound } from 'next/navigation'
 
 import { Button } from '@/components/ui/button'
@@ -620,6 +620,14 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
         <>
           {
             <section className="space-y-3" id="triage" tabIndex={-1}>
+              <TriageReportPanel
+                projectId={projectId}
+                journeyId={journeyId}
+                retainedNotes={retainedNotes}
+                stage={stage}
+                stateHash={stateHash}
+                triage={triage}
+              />
               {stage !== 'CLOSED' &&
               (execution.cycles.length > 0 ||
                 presentation.requestedExecutionConsentCount > 0 ||
@@ -642,14 +650,6 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
                   The recorded outcomes and evidence are available under Test results.
                 </p>
               ) : null}
-              <TriageReportPanel
-                projectId={projectId}
-                journeyId={journeyId}
-                retainedNotes={retainedNotes}
-                stage={stage}
-                stateHash={stateHash}
-                triage={triage}
-              />
             </section>
           }
           {stage === 'TRIAGE' ? null : (
@@ -869,6 +869,12 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                 <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{displayTitle}</h1>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {recordedResults.length > 0 && (
+                  <Button nativeButton={false} size="sm" variant="outline" render={<a href="#run-results" />}>
+                    <ListChecks aria-hidden="true" />
+                    View run results
+                  </Button>
+                )}
                 <OriginalBrief brief={requirementSummary} />
                 <JourneyRecoveryPanel
                   journeyId={journeyId}
@@ -1027,10 +1033,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             </section>
           ) : null}
           {!paused && !legacy && journey.blockers.length > 0 ? <BlockerCard blockers={journey.blockers} /> : null}
-          {recordedResults.length > 0 && <ChatJourneyResultCard runs={recordedResults} />}
-          {latestCycle && !showChatRun && ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
-            <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
-          )}
+          {recordedResults.length > 0 && <ChatJourneyResultCard id="run-results" runs={recordedResults} />}
           {!paused && !legacy ? (
             <JourneyCurrentWork
               detail={detail}
@@ -1040,6 +1043,9 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               runCard={showChatRun ? chatExecution.card : undefined}
             />
           ) : null}
+          {latestCycle && !showChatRun && ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+            <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
+          )}
           {prepared.length > 0 && (
             <details className="space-y-3">
               <summary className="app-focus w-fit cursor-pointer rounded-md text-sm font-medium text-selection">
