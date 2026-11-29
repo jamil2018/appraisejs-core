@@ -4,6 +4,14 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
+vi.mock('./scenario-flow-canvas', () => ({
+  ScenarioFlowCanvas: ({ items, onSelect }: { items: Array<{ title: string }>; onSelect: (index: number) => void }) =>
+    items.map(({ title }, index) => (
+      <button key={title} onClick={() => onSelect(index)}>
+        {index + 1}. {title}
+      </button>
+    )),
+}))
 vi.mock('@xyflow/react', () => ({
   Background: () => null,
   Controls: () => null,
@@ -100,7 +108,12 @@ describe('ScenarioPortfolioReview', () => {
     expect(screen.getByText('Step 2 · Place order')).toBeInTheDocument()
     expect(screen.getByText('Expected outcome · Order is accepted')).toBeInTheDocument()
     expect(screen.getByText(/Executable operations, parameters, and values are assigned/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Expand flow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Detailed' }))
+    expect(screen.queryByRole('region', { name: 'Detailed operation graph' })).not.toBeInTheDocument()
+    expect(screen.getByText(/Executable operations, parameters, and values are assigned/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Semantic' }))
+    expect(screen.getByText('Step 2 · Place order')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all step details' }))
     expect(screen.getByText('Step 1 · Open checkout')).toBeInTheDocument()
     expect(screen.getByText('Step 2 · Place order')).toBeInTheDocument()
   })

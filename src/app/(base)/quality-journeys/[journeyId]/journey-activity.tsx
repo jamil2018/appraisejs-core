@@ -82,7 +82,7 @@ export function JourneyStages({ stage }: { stage: string }) {
   const observed = snapshot?.lifecycle.stage ?? stage
   const current = observed === 'CLOSED' ? journeyMilestones.length : milestoneIndex(observed)
   return (
-    <ol aria-label="Journey stages" className="grid max-w-[42rem] grid-cols-7">
+    <ol aria-label="Journey stages" className="grid w-full grid-cols-7">
       {journeyMilestones.map(({ label }, index) => (
         <JourneyMilestone
           key={label}

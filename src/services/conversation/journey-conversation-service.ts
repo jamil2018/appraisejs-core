@@ -3,13 +3,13 @@ import type { PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
-import { getProjectConversation } from './conversation-service'
+import { getProjectConversation, journeyConversationPrefix } from './conversation-service'
 import { ServiceError } from '@/services/shared/errors'
 
 type JourneyConversationScope = { journeyId: string; targetProjectId: string }
 
 function journeyConversationKey({ journeyId, targetProjectId }: JourneyConversationScope) {
-  return { targetProjectId, initialIdempotencyKey: `journey-thread:${journeyId}` }
+  return { targetProjectId, initialIdempotencyKey: `${journeyConversationPrefix}${journeyId}` }
 }
 
 export async function readJourneyConversation(

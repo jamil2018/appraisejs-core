@@ -21,6 +21,7 @@ import { useTheme } from 'next-themes'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import Logo from '@/components/logo'
+import { useThemeHydrated } from '@/components/theme/theme-provider'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -364,7 +365,12 @@ function SidebarRailLink({
 
 function SidebarThemeControl() {
   const { resolvedTheme, setTheme } = useTheme()
-  const lightTheme = resolvedTheme === 'light'
+  const hydrated = useThemeHydrated()
+  const lightTheme = hydrated && resolvedTheme === 'light'
+  const next = lightTheme
+    ? { theme: 'dark', name: 'Dark theme', icon: Moon }
+    : { theme: 'light', name: 'Light theme', icon: Sun }
+  const Icon = next.icon
 
   return (
     <Tooltip>
@@ -375,15 +381,16 @@ function SidebarThemeControl() {
             variant="ghost"
             size="icon"
             className="size-9 rounded-xl"
-            aria-label={lightTheme ? 'Switch to dark theme' : 'Switch to light theme'}
-            onClick={() => setTheme(lightTheme ? 'dark' : 'light')}
+            disabled={!hydrated}
+            aria-label={`Switch to ${next.name.toLowerCase()}`}
+            onClick={() => setTheme(next.theme)}
           />
         }
       >
-        {lightTheme ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
+        <Icon aria-hidden="true" />
       </TooltipTrigger>
       <TooltipContent role="tooltip" side="right" className="px-2 py-1">
-        {lightTheme ? 'Dark theme' : 'Light theme'}
+        {next.name}
       </TooltipContent>
     </Tooltip>
   )

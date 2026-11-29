@@ -59,8 +59,8 @@ describe('runtime capsule file generators', () => {
     expect(source).toContain('export const preflight')
     const support = generateSupportFiles('file:///runtime.js', 'file:///hooks.js')
     expect(support.map(file => file.path)).toEqual(['support/world.mjs', 'support/hooks.mjs'])
-    expect(support.find(file => file.path === 'support/hooks.mjs')?.bytes.toString()).toBe(
-      "import 'file:///hooks.js'\n",
-    )
+    const hooks = support.find(file => file.path === 'support/hooks.mjs')?.bytes.toString()
+    expect(hooks).toMatch(/^import 'file:\/\/\/hooks.js'\n/)
+    expect(hooks).toContain('appraise.runtime.step/v1')
   })
 })

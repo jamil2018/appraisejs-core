@@ -24,6 +24,10 @@ vi.mock('@/actions/test-run/test-run-actions', () => ({
   cancelTestRunAction,
 }))
 
+vi.mock('./use-run-progress', () => ({
+  useRunProgress: () => ({ progress: null, unavailable: false, refresh: vi.fn() }),
+}))
+
 vi.mock('@/hooks/use-toast', () => ({
   toast,
 }))
@@ -115,9 +119,8 @@ describe('TestRunDetails', () => {
       await vi.advanceTimersByTimeAsync(2000)
     })
 
-    expect(screen.getByText('Finished')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Run cockpit' })).toBeInTheDocument()
     expect(screen.getAllByText('Completed').length).toBeGreaterThan(0)
-    expect(screen.getByText('1 of 1 tests finished')).toBeInTheDocument()
   })
 
   it('handles trace viewer launches and cancellation actions', async () => {

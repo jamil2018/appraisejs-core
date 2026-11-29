@@ -1,9 +1,11 @@
 import { z } from 'zod'
 
 import type { getQualityJourneyAutomationContext } from '@/services/coordinator/quality-journey-automation-service'
-import type { getQualityJourneyScenarioPortfolio } from '@/services/coordinator/quality-journey-scenario-service'
+import prisma from '@/config/db-config'
+import { defaultOperationDefinitions } from '@/lib/operation-catalog'
 
 import type { PreparedScenario } from './prepared-scenario-flow'
+import type { ScenarioFlowStep, ScenarioOperation } from './scenario-flow'
 
 const namedValue = z.object({ type: z.string(), value: z.unknown() })
 const preparedManifest = z.object({
@@ -12,14 +14,14 @@ const preparedManifest = z.object({
   steps: z.array(
     z.object({
       stepId: z.string(),
-      operation: z.object({ id: z.string() }),
+      operation: z.object({ id: z.string(), version: z.string().optional() }),
       parameters: z.array(namedValue.extend({ name: z.string() })),
       testData: z.array(namedValue.extend({ key: z.string() })),
       locatorRequirements: z.array(
         z.object({
           parameterName: z.string(),
           locatorId: z.string().optional(),
-          runtimeParameter: z.boolean().optional(),
+          reviewedSelector: z.object({ selector: z.string() }).optional(),
         }),
       ),
     }),
@@ -39,7 +41,7 @@ function parseRecord(json: string) {
 }
 
 const confidential =
-  /pass(?:word|code)|secret|bearer|token|credential|authorization|cookie|storage.?state|api.?key|private.?key|one.?time.?code/i
+  /pass(?:word|code)|secret|bearer|token|credential|authentication|authorization|cookie|storage.?state|api.?key|private.?key|one.?time.?code/i
 
 function isConfidentialValue(name: string, type: string, value: unknown, sensitiveTarget: boolean) {
   if (confidential.test(name) || confidential.test(type) || (sensitiveTarget && /value|text|data/i.test(name)))
@@ -51,10 +53,11 @@ function isConfidentialValue(name: string, type: string, value: unknown, sensiti
 }
 
 function safeUrl(value: string) {
-  if (!/^https?:\/\//i.test(value)) return JSON.stringify(value)
+  if (/^(?:\?|\/(?!\/)[^?#]*[?#])/.test(value)) return 'URL with private components'
+  if (!/^(?:https?:)?\/\//i.test(value)) return JSON.stringify(value)
   try {
-    const url = new URL(value)
-    return url.username || url.password || url.search || url.hash
+    const url = new URL(value, 'https://relative.invalid')
+    return [url.username, url.password, url.search, url.hash].some(Boolean)
       ? 'URL with private components'
       : JSON.stringify(value)
   } catch {
@@ -71,7 +74,10 @@ function safeValue(name: string, type: string, value: unknown, sensitiveTarget: 
 }
 
 type Materialization = Awaited<ReturnType<typeof getQualityJourneyAutomationContext>>['materializations'][number]
-type Portfolio = NonNullable<Awaited<ReturnType<typeof getQualityJourneyScenarioPortfolio>>['portfolio']>
+type SourceScenario = { scenarioRevisionId: string; stableScenarioId: string; behavioralIntentJson: string }
+type DisplayMaterialization = Pick<Materialization, 'status' | 'scenarioRevisionId'> & {
+  preparedCapsule: Pick<NonNullable<Materialization['preparedCapsule']>, 'id' | 'manifestJson'> | null
+}
 type ManifestStep = z.infer<typeof preparedManifest>['steps'][number]
 
 function sensitiveTarget(operation: ManifestStep) {
@@ -88,75 +94,98 @@ function sensitiveTarget(operation: ManifestStep) {
   )
 }
 
-function operationInputs(operation: ManifestStep) {
-  const protectValue = sensitiveTarget(operation)
-  return Object.fromEntries([
-    ...operation.parameters.map(parameter => [
-      parameter.name,
-      safeValue(parameter.name, parameter.type, parameter.value, protectValue),
-    ]),
-    ...operation.testData.map(data => [
-      `Test data · ${data.key}`,
-      safeValue(data.key, data.type, data.value, protectValue),
-    ]),
-    ...operation.locatorRequirements.map(locator => [
-      `Locator · ${locator.parameterName}`,
-      locator.locatorId ?? 'Resolved at runtime',
-    ]),
-  ])
-}
+const operationsByIdentity = new Map(
+  defaultOperationDefinitions.map(operation => [`${operation.id}@${operation.version}`, operation]),
+)
 
-function appendOperation(
-  steps: Map<string, PreparedScenario['steps'][number]>,
-  source: Map<string, { stepId: string; action: string; expected: string }>,
-  operation: ManifestStep,
-) {
-  let step = steps.get(operation.stepId)
-  if (!step) {
-    const planned = source.get(operation.stepId)
-    step = {
-      stepId: operation.stepId,
-      title: planned?.action ?? 'Prepared step',
-      expected: planned?.expected,
-      operations: [],
-    }
-    steps.set(operation.stepId, step)
-  }
-  step.operations.push({ operationId: operation.operation.id, inputs: operationInputs(operation) })
-}
-
-function scenarioDetails(record: Materialization, scenarios: Map<string, Portfolio['scenarios'][number]>) {
-  const scenario = scenarios.get(record.scenarioRevisionId)
-  const intent = scenario ? scenarioIntent.safeParse(parseRecord(scenario.behavioralIntentJson)).data : undefined
+function preparedOperation(step: ManifestStep, expectedAction: string | undefined): ScenarioOperation {
+  const { id, version } = step.operation
+  const definition = version ? operationsByIdentity.get(`${id}@${version}`) : undefined
+  const protectValue = sensitiveTarget(step) || confidential.test(expectedAction ?? '')
+  const label = definition?.title ?? id
   return {
-    title: intent?.title ?? scenario?.stableScenarioId ?? 'Prepared scenario',
-    source: new Map(intent?.steps.map(step => [step.stepId, step])),
+    stepId: step.stepId,
+    operationId: id,
+    version,
+    title: label[0]?.toUpperCase() + label.slice(1),
+    description: definition?.description,
+    signature: definition?.inputs.map(({ name, type, required }) => ({ name, type, optional: !required })),
+    inputs: [
+      ...step.parameters.map(parameter => ({
+        name: parameter.name,
+        type: parameter.type,
+        value: safeValue(parameter.name, parameter.type, parameter.value, protectValue),
+      })),
+      ...step.testData.map(data => ({
+        name: data.key,
+        type: data.type,
+        source: 'Test data' as const,
+        value: safeValue(data.key, data.type, data.value, protectValue),
+      })),
+      ...step.locatorRequirements.map(locator => ({
+        name: locator.parameterName,
+        type: 'locator',
+        source: 'Locator' as const,
+        value: locator.locatorId ?? (locator.reviewedSelector ? 'Reviewed runtime selector' : 'Resolved at runtime'),
+      })),
+    ],
   }
 }
 
-export function preparedScenarioData(
-  materializations: Materialization[],
-  portfolio: Portfolio | null,
-): PreparedScenario[] {
-  const scenarios = new Map(portfolio?.scenarios.map(scenario => [scenario.scenarioRevisionId, scenario]))
-  return materializations.flatMap(record => preparedScenarioFromRecord(record, scenarios))
+export function preparedScenarioData(materializations: DisplayMaterialization[], sourceScenarios: SourceScenario[]) {
+  const sources = new Map(sourceScenarios.map(scenario => [scenario.scenarioRevisionId, scenario]))
+  return materializations.flatMap(record => preparedScenarioFromRecord(record, sources))
+}
+
+function projectPreparedSteps(intent: z.infer<typeof scenarioIntent> | undefined, manifestSteps: ManifestStep[]) {
+  const steps = new Map<string, ScenarioFlowStep>(
+    intent?.steps.map(step => [step.stepId, { id: step.stepId, action: step.action, expected: step.expected }]),
+  )
+  const operations = manifestSteps.map(step => {
+    const planned = steps.get(step.stepId)
+    if (!planned) steps.set(step.stepId, { id: step.stepId, action: 'Prepared step', missingIntent: true })
+    return preparedOperation(step, planned?.action)
+  })
+
+  return { steps: [...steps.values()], operations }
+}
+
+function readPreparedManifest(json: string, revisionId: string) {
+  const manifest = preparedManifest.safeParse(parseRecord(json)).data
+  return manifest?.sourceScenarioRevisionId === revisionId && manifest.steps.length ? manifest : null
 }
 
 function preparedScenarioFromRecord(
-  record: Materialization,
-  scenarios: Map<string, Portfolio['scenarios'][number]>,
+  record: DisplayMaterialization,
+  sources: Map<string, SourceScenario>,
 ): PreparedScenario[] {
   if (record.status !== 'MATERIALIZED' || !record.preparedCapsule) return []
-  const manifest = preparedManifest.safeParse(parseRecord(record.preparedCapsule.manifestJson)).data
-  if (manifest?.sourceScenarioRevisionId !== record.scenarioRevisionId || !manifest.steps.length) return []
-  const { title, source } = scenarioDetails(record, scenarios)
-  const steps = new Map<string, PreparedScenario['steps'][number]>()
-  for (const operation of manifest.steps) appendOperation(steps, source, operation)
+  const manifest = readPreparedManifest(record.preparedCapsule.manifestJson, record.scenarioRevisionId)
+  if (!manifest) return []
+
+  const scenario = sources.get(record.scenarioRevisionId)
+  const intent = scenario ? scenarioIntent.safeParse(parseRecord(scenario.behavioralIntentJson)).data : undefined
+
   return [
     {
-      scenarioRevisionId: record.scenarioRevisionId,
-      title,
-      steps: [...steps.values()],
+      capsuleId: record.preparedCapsule.id,
+      title: intent?.title ?? scenario?.stableScenarioId ?? 'Prepared scenario',
+      ...projectPreparedSteps(intent, manifest.steps),
     },
   ]
+}
+
+export async function readPreparedScenarioData(
+  scope: { projectId: string; journeyId: string },
+  materializations: DisplayMaterialization[],
+) {
+  if (!materializations.length) return []
+  const sourceScenarios = await prisma.qualityJourneyScenarioRevision.findMany({
+    where: {
+      scenarioRevisionId: { in: [...new Set(materializations.map(record => record.scenarioRevisionId))] },
+      portfolioRevision: { targetProjectId: scope.projectId, journeyId: scope.journeyId },
+    },
+    select: { scenarioRevisionId: true, stableScenarioId: true, behavioralIntentJson: true },
+  })
+  return preparedScenarioData(materializations, sourceScenarios)
 }

@@ -4,6 +4,10 @@ import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
 
 const hash = z.string().regex(/^sha256:[0-9a-f]{64}$/)
 
+export function analysisApprovalReceiptText(revision: number) {
+  return `Test approach revision ${revision} approved.`
+}
+
 export const chatAnalysisReviewSchema = z
   .object({
     journeyId: qualityJourneyIdentifierSchema,

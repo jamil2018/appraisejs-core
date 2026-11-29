@@ -124,6 +124,15 @@ prepared capsule receipts through canonical operation and ready Step Definition 
 an uncertain submission before replay. Generated `automation/` output and human Step projections remain derived from
 canonical source; they are not Journey authoring inputs or direct agent edit targets. Preparation never grants
 execution consent or creates a TestRun. Autonomous product-code repair is outside the Automator assignment.
+
+Scenario review keeps the written Steps view and adds a two-layer Flow. The Semantic graph follows the published
+scenario step order. Each node shows its expected outcome and, once preparation exists, the operations bound to that
+step. The Detailed graph follows the prepared capsule's operation order. Each operation links back to its source step
+and shows its available catalog signature, frozen version, and recorded arguments through a display-safe projection.
+During review, the Detailed view explains when operation details will be available. Inspect prepared actions uses the
+active preparation or the capsules frozen by the latest execution cycle, with wording from their exact source scenario
+revisions. Opening either layer has no effect on scenario approval or run permission.
+
 Prepared Journey steps use a single allowed Gherkin keyword followed by the frozen scenario action. Materialization
 derives that keyword from the reviewed Step Invocation and rejects malformed or multiline actions. The frozen
 Discovery resource projection retains exact content hashes but supplies only the runtime capsule's `id` and

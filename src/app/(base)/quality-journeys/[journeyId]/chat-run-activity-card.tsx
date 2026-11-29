@@ -2,6 +2,7 @@ import Link from 'next/link'
 
 import { StatusBadge } from '@/components/ui/status-badge'
 import type { getQualityJourneyExecution } from '@/services/coordinator/quality-journey-execution-service'
+import { JourneyRunCockpit } from './journey-run-cockpit'
 import { JourneyRerunProposalForm, JourneyRunObservationControls } from './journey-execution-controls'
 
 type Execution = Awaited<ReturnType<typeof getQualityJourneyExecution>>
@@ -44,15 +45,13 @@ export function ChatRunActivityCard({
         <StatusBadge
           label={label(cycle.status)}
           tone={
-            cycle.status === 'COMPLETED'
-              ? 'success'
-              : cycle.status === 'FAILED'
-                ? 'danger'
-                : cycle.status === 'CANCELLING' || unknown
-                  ? 'warning'
-                  : ['RESERVED', 'RUNNING'].includes(cycle.status)
-                    ? 'info'
-                    : 'neutral'
+            cycle.status === 'FAILED'
+              ? 'danger'
+              : cycle.status === 'CANCELLING' || unknown
+                ? 'warning'
+                : ['RESERVED', 'RUNNING'].includes(cycle.status)
+                  ? 'info'
+                  : 'neutral'
           }
         />
       </div>
@@ -74,6 +73,7 @@ export function ChatRunActivityCard({
           action.
         </p>
       )}
+      <JourneyRunCockpit projectId={projectId} runs={cycle.testRuns} />
       <ul aria-label="Recorded test runs" className="space-y-2 text-sm">
         {cycle.testRuns.map((run, index) => (
           <li key={run.testRunId} className="flex flex-wrap items-center justify-between gap-2">

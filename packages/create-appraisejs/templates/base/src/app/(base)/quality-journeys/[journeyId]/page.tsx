@@ -24,8 +24,9 @@ import {
 } from '@/services/coordinator/app-managed-triage-recovery'
 import { getQualityJourneyClosure } from '@/services/coordinator/quality-journey-closure-service'
 import type { Metadata } from 'next'
+import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, CircleAlert, ShieldCheck } from 'lucide-react'
+import { CircleAlert, ShieldCheck } from 'lucide-react'
 import { notFound } from 'next/navigation'
 
 import { Button } from '@/components/ui/button'
@@ -45,7 +46,8 @@ import { getQualityJourneyAutomationContext } from '@/services/coordinator/quali
 import { getQualityJourneyExecution } from '@/services/coordinator/quality-journey-execution-service'
 import { getQualityJourneyTriage } from '@/services/coordinator/quality-journey-triage-service'
 import prisma from '@/config/db-config'
-import { JourneyActivity, JourneyStages } from './journey-activity'
+import { JourneyRunCockpit } from './journey-run-cockpit'
+import { JourneyActivity, JourneyStageLabel, JourneyStages } from './journey-activity'
 import { JourneyExecutionStatus } from './journey-execution-status'
 import { JourneyRecoveryPanel } from './journey-recovery-panel'
 import { ServiceError } from '@/services/shared/errors'
@@ -67,7 +69,31 @@ import { qualityJourneyLabel, toAnalysisRevisionView } from './quality-journey-v
 import { JourneyFocusCard } from './journey-focus-card'
 import { currentJourneyAnalysis, currentJourneyFocus } from './journey-focus-data'
 
-type PageProps = { params: Promise<{ journeyId: string }>; searchParams?: Promise<{ project?: string }> }
+import {
+  analysisApprovalReceiptText,
+  chatAnalysisQuestionSchema,
+  chatAnalysisReviewSchema,
+} from '@/lib/conversation/analysis-review'
+import { chatScenarioReviewSchema } from '@/lib/conversation/scenario-review'
+import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
+import { readJourneyConversation } from '@/services/conversation/journey-conversation-service'
+import { readConversationJourneyEvidence } from '@/services/conversation/conversation-journey-evidence'
+import { withProjectScope } from '@/lib/project-scope'
+import { ConversationComposer } from '../../conversations/conversation-composer'
+import { ConversationMessageItem } from '../../conversations/conversation-message'
+import { userMessageClass } from '../../conversations/conversation-message-styles'
+import { ConversationViewport } from '../../conversations/conversation-viewport'
+import { readJourneyChatFocus } from './journey-chat-focus'
+import { ChatJourneyResultCard } from './chat-journey-result-card'
+import { openJourneyConversationAction } from './journey-conversation-action'
+import { OriginalBrief } from './original-brief'
+import { PreparedScenarioFlow } from './prepared-scenario-flow'
+import { readPreparedScenarioData } from './prepared-scenario-data'
+
+type PageProps = {
+  params: Promise<{ journeyId: string }>
+  searchParams?: Promise<{ project?: string; before?: string }>
+}
 
 function LinkedFollowUpAction({
   visible,
@@ -367,19 +393,16 @@ type CurrentWorkProps = {
   presentation: ReturnType<typeof detailPresentation>
   projectId: string
   closure: Awaited<ReturnType<typeof getQualityJourneyClosure>>
+  runCard?: ReactNode
 }
 
 function JourneyHistory({ detail, projectId, closed }: { detail: Detail; projectId: string; closed: boolean }) {
-  const { journey, activeAnalysis, requirementSummary } = detail
+  const { journey, activeAnalysis } = detail
   const journeyId = journey.journey.journeyId
   return (
     <details id="history" className="border-t pt-3">
       <summary className="cursor-pointer text-sm font-medium">History</summary>
       <div className="mt-4 space-y-4">
-        <section>
-          <h2 className="font-semibold">Original brief</h2>
-          <p className="mt-2 whitespace-pre-wrap break-words text-sm">{requirementSummary}</p>
-        </section>
         {[...detail.previousAnalyses, ...(activeAnalysis ? [activeAnalysis] : [])].map(item => (
           <details key={item.analysisRevisionId}>
             <summary className="cursor-pointer text-sm">Requirements review {item.revision}</summary>
@@ -413,7 +436,7 @@ function JourneyHistory({ detail, projectId, closed }: { detail: Detail; project
   )
 }
 
-function JourneyCurrentWork({ detail, presentation, projectId, closure }: CurrentWorkProps) {
+function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard }: CurrentWorkProps) {
   const {
     journey,
     activeAnalysis,
@@ -455,16 +478,18 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure }: Curren
   )
   const run = (
     <section id="execution" tabIndex={-1}>
-      <JourneyExecutionStatus
-        execution={execution}
-        journeyId={journeyId}
-        targetProjectId={projectId}
-        stateHash={stateHash}
-        stage={stage}
-        environments={environments}
-        capsuleIds={presentation.capsuleIds}
-        scenarioTitles={scenarioTitles}
-      />
+      {runCard ?? (
+        <JourneyExecutionStatus
+          execution={execution}
+          journeyId={journeyId}
+          targetProjectId={projectId}
+          stateHash={stateHash}
+          stage={stage}
+          environments={environments}
+          capsuleIds={presentation.capsuleIds}
+          scenarioTitles={scenarioTitles}
+        />
+      )}
     </section>
   )
   switch (stage) {
@@ -634,13 +659,89 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure }: Curren
   }
 }
 
+async function shownPreparedCapsules(detail: Detail, projectId: string) {
+  const { stage, journeyId, activeCycleId } = detail.journey.journey
+  if (!detail.automation?.materializations.length) return new Set<string>()
+  if (stage === 'AUTOMATION')
+    return new Set(
+      detail.automation.materializations.flatMap(item =>
+        item.cycleId === activeCycleId && item.preparedCapsule?.status === 'PREPARED' ? [item.preparedCapsule.id] : [],
+      ),
+    )
+  const latest = detail.execution.cycles.at(-1)
+  if (!latest) return new Set<string>()
+  const cycle = await prisma.qualityJourneyExecutionCycle.findFirst({
+    where: { id: latest.id, journeyId, targetProjectId: projectId },
+    select: { preparedCapsulesJson: true },
+  })
+  const bindings = cycle ? (JSON.parse(cycle.preparedCapsulesJson) as Array<{ preparedCapsuleId: string }>) : []
+  return new Set(bindings.map(binding => binding.preparedCapsuleId))
+}
+
+function currentAnalysisReview(detail: Detail) {
+  const { journeyId, stage, stateHash, analysisReviewHash, activeRevisionIds } = detail.journey.journey
+  const analysis = detail.activeAnalysis
+  if (stage !== 'ANALYSIS_REVIEW' || !analysis || analysis.decision) return undefined
+  if (
+    analysis.publication?.reviewHash !== analysisReviewHash ||
+    analysis.analysisRevisionId !== activeRevisionIds.analysis
+  )
+    return undefined
+  return chatAnalysisReviewSchema.safeParse({
+    journeyId,
+    revisionId: analysis.analysisRevisionId,
+    reviewHash: analysisReviewHash,
+    stateHash,
+  }).data
+}
+
+function currentScenarioReview(detail: Detail) {
+  const { journeyId, stage, stateHash } = detail.journey.journey
+  const portfolio = detail.scenarios?.portfolio
+  if (stage !== 'SCENARIO_REVIEW' || !portfolio) return undefined
+  return chatScenarioReviewSchema.safeParse({
+    journeyId,
+    portfolioId: portfolio.artifactId,
+    portfolioRevisionId: portfolio.artifactRevisionId,
+    portfolioHash: portfolio.contentHash,
+    reviewHash: portfolio.reviewHash,
+    stateHash,
+    pendingScenarioRevisionIds: portfolio.scenarios
+      .filter(scenario => !scenario.decisions.length)
+      .map(scenario => scenario.scenarioRevisionId)
+      .sort(),
+  }).data
+}
+
+function journeyReviewBindings(detail: Detail, questionAvailable: boolean) {
+  const { journeyId, stateHash } = detail.journey.journey
+  const { activeAnalysis } = detail
+  const question = activeAnalysis?.questions.find(item => item.required && !item.answers.length)
+  return {
+    analysisQuestion:
+      questionAvailable && question && activeAnalysis
+        ? chatAnalysisQuestionSchema.safeParse({
+            journeyId,
+            revisionId: activeAnalysis.id,
+            questionId: question.questionId,
+            stateHash,
+          }).data
+        : undefined,
+    analysisReview: currentAnalysisReview(detail),
+    scenarioReview: currentScenarioReview(detail),
+  }
+}
+
 export default async function QualityJourneyDetailPage({ params, searchParams }: PageProps) {
   const [{ journeyId }, parameters] = await Promise.all([params, searchParams])
   const project = await requireActiveProject(parameters ? parameters.project : undefined)
-  const [detail, closure, initialSnapshot] = await Promise.all([
+  const before = Number(parameters?.before)
+  const beforeOrdinal = Number.isSafeInteger(before) && before > 0 ? before : undefined
+  const [detail, closure, initialSnapshot, thread] = await Promise.all([
     loadJourneyDetail(journeyId, project.id),
     getQualityJourneyClosure({ journeyId, targetProjectId: project.id }),
     getQualityJourneyStatusSnapshot({ journeyId, targetProjectId: project.id }),
+    readJourneyConversation({ journeyId, targetProjectId: project.id }, beforeOrdinal),
   ])
   const { activeAnalysis, answerable, journey, execution, requirementSummary } = detail
   const presentation = detailPresentation(detail, closure)
@@ -701,6 +802,46 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const availableAlternative =
     alternativeReadiness?.ready && managedJourneyFullyEnabled(alternativeProvider) ? alternativeProvider : null
 
+  const title = requirementSummary.split('\n')[0].slice(0, 100)
+  const threadPath = withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id)
+  const firstOrdinal = thread?.messages[0]?.ordinal ?? 1
+  const canReply = !paused && !legacy && !journey.blockers.length && !beforeOrdinal
+  const chatExecution =
+    canReply && thread && ['AUTOMATION', 'EXECUTION'].includes(stage)
+      ? await readJourneyChatFocus({ projectId: project.id, journeyId, savedConversationId: thread.conversation.id })
+      : null
+  const showChatRun =
+    chatExecution && (stage === 'EXECUTION' || presentation.allPrepared || 'runPermissionReview' in chatExecution)
+  const bindings = canReply ? journeyReviewBindings(detail, hasQuestion) : undefined
+  const latestCycle = execution.cycles.at(-1)
+  const evidence =
+    thread &&
+    ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) &&
+    latestCycle &&
+    ['COMPLETED', 'FAILED', 'CANCELLED'].includes(latestCycle.status)
+      ? await readConversationJourneyEvidence({
+          journeyId,
+          targetProjectId: project.id,
+          conversationId: thread.conversation.id,
+        }).catch(error => {
+          if (error instanceof ServiceError && error.code === 'CONFLICT') return null
+          throw error
+        })
+      : null
+  const recordedResults = evidence?.latestCycleId === latestCycle?.id ? (evidence?.runs ?? []) : []
+  const receiptInTranscript =
+    activeAnalysis &&
+    thread?.messages.some(
+      message =>
+        message.role === 'APPRAISE' && message.content === analysisApprovalReceiptText(activeAnalysis.revision),
+    )
+  const capsuleIds = await shownPreparedCapsules(detail, project.id)
+  const prepared = await readPreparedScenarioData(
+    { journeyId, projectId: project.id },
+    detail.automation?.materializations.filter(item => capsuleIds.has(item.preparedCapsule?.id ?? '')) ?? [],
+  )
+  const conversationPath = thread ? `/conversations/${thread.conversation.id}` : threadPath
+
   return (
     <JourneyStatusObservationProvider
       initialSnapshot={initialSnapshot}
@@ -710,40 +851,89 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       stateHash={journey.journey.stateHash}
       version={journey.journey.version}
     >
-      <div className="space-y-4">
-        <header className="space-y-2">
-          <Link
-            className="app-focus inline-flex min-h-8 items-center gap-2 rounded-md text-sm text-muted-foreground hover:text-foreground"
-            href={`/quality-journeys?project=${encodeURIComponent(project.id)}`}
-          >
-            <ArrowLeft aria-hidden="true" className="size-4" /> Quality Journeys
-          </Link>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h1 className="min-w-0 flex-[1_1_12rem] break-words text-2xl font-semibold tracking-tight sm:text-3xl">
-              {requirementSummary.split('\n')[0].slice(0, 100)}
-            </h1>
-            <JourneyRecoveryPanel
-              journeyId={journeyId}
-              status={journey.journey.status}
-              stateHash={journey.journey.stateHash}
-              version={journey.journey.version}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              nativeButton={false}
-              render={
-                <Link
-                  href={`/conversations/new?kind=quality-journey&record=${encodeURIComponent(journeyId)}&project=${encodeURIComponent(project.id)}`}
+      <ConversationViewport
+        label="Journey conversation"
+        followLatest={!beforeOrdinal}
+        header={
+          <header className="space-y-4 pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-[1_1_12rem] space-y-1">
+                <JourneyStageLabel stage={stage} question={hasQuestion} />
+                <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <OriginalBrief brief={requirementSummary} />
+                <JourneyRecoveryPanel
+                  journeyId={journeyId}
+                  status={journey.journey.status}
+                  stateHash={journey.journey.stateHash}
+                  version={journey.journey.version}
                 />
-              }
-            >
-              Discuss in chat
-            </Button>
-          </div>
-        </header>
-        <JourneyStages stage={stage} />
+              </div>
+            </div>
+            <JourneyStages stage={stage} />
+          </header>
+        }
+        composer={
+          <ConversationComposer
+            conversationId={thread?.conversation.id}
+            projectId={project.id}
+            initialContext={{ kind: 'QUALITY_JOURNEY', id: journeyId, title }}
+            journey={{
+              id: journeyId,
+              answerChoices: hasQuestion
+                ? activeAnalysis?.questions.find(question => question.required && !question.answers.length)
+                    ?.suggestedAnswers
+                : undefined,
+              open: openJourneyConversationAction.bind(null, project.id, journeyId),
+            }}
+            {...bindings}
+            runPermissionReview={
+              chatExecution && 'runPermissionReview' in chatExecution ? chatExecution.runPermissionReview : undefined
+            }
+            runStopReview={
+              chatExecution && 'runStopReview' in chatExecution
+                ? runStopReviewSchema.safeParse(chatExecution.runStopReview).data
+                : undefined
+            }
+          />
+        }
+      >
+        {firstOrdinal > 1 && (
+          <Link
+            className="app-focus w-fit rounded-lg text-sm text-selection hover:underline"
+            href={`${threadPath}&before=${firstOrdinal}`}
+          >
+            Older messages
+          </Link>
+        )}
+        {beforeOrdinal && (
+          <Link className="app-focus w-fit rounded-lg text-sm text-selection hover:underline" href={threadPath}>
+            Latest messages
+          </Link>
+        )}
+        <ol aria-label="Conversation messages" className="space-y-5">
+          {thread ? (
+            thread.messages.map(message => (
+              <ConversationMessageItem
+                key={message.id}
+                message={
+                  message.context?.kind === 'QUALITY_JOURNEY' && message.context.id === journeyId
+                    ? { ...message, context: null }
+                    : message
+                }
+                projectId={project.id}
+                conversationPath={conversationPath}
+              />
+            ))
+          ) : (
+            <li aria-label="Your original brief">
+              <p className={userMessageClass}>{requirementSummary}</p>
+            </li>
+          )}
+        </ol>
         {activeAnalysis?.decision?.decision === 'APPROVED' &&
+          !receiptInTranscript &&
           activeAnalysis.analysisRevisionId === journey.journey.activeRevisionIds.analysis && (
             <AnalysisApprovalReceipt revision={activeAnalysis.revision} />
           )}
@@ -755,8 +945,18 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           />
         ) : null}
         <section id="current-work" className="space-y-3" aria-label="Current journey focus">
-          {!paused && !legacy && !journey.blockers.length && focus.kind !== 'activity' ? (
-            <JourneyFocusCard focus={focus} />
+          {!paused &&
+          !legacy &&
+          !journey.blockers.length &&
+          focus.kind !== 'activity' &&
+          !(focus.kind === 'result-evidence' && recordedResults.length) ? (
+            <JourneyFocusCard focus={focus}>
+              {bindings?.analysisQuestion && (
+                <p className="text-sm text-muted-foreground">
+                  To reply in the conversation, start your message with <strong>Answer:</strong>.
+                </p>
+              )}
+            </JourneyFocusCard>
           ) : null}
           <div
             className={
@@ -816,12 +1016,33 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             </section>
           ) : null}
           {!paused && !legacy && journey.blockers.length > 0 ? <BlockerCard blockers={journey.blockers} /> : null}
+          {recordedResults.length > 0 && <ChatJourneyResultCard runs={recordedResults} />}
+          {latestCycle && !showChatRun && ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+            <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
+          )}
           {!paused && !legacy ? (
-            <JourneyCurrentWork detail={detail} presentation={presentation} projectId={project.id} closure={closure} />
+            <JourneyCurrentWork
+              detail={detail}
+              presentation={presentation}
+              projectId={project.id}
+              closure={closure}
+              runCard={showChatRun ? chatExecution.card : undefined}
+            />
           ) : null}
+          {prepared.length > 0 && (
+            <details className="space-y-3">
+              <summary className="app-focus w-fit cursor-pointer rounded-md text-sm font-medium text-selection">
+                Inspect prepared actions
+              </summary>
+              <PreparedScenarioFlow
+                key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
+                scenarios={prepared}
+              />
+            </details>
+          )}
         </section>
         <JourneyHistory detail={detail} projectId={project.id} closed={presentation.hasClosureReceipt} />
-      </div>
+      </ConversationViewport>
     </JourneyStatusObservationProvider>
   )
 }

@@ -1,0 +1,73 @@
+import type { TestRunResult, TestRunStatus } from '@prisma/client'
+import { z } from 'zod'
+
+const stepStates = ['RUNNING', 'PASSED', 'FAILED', 'SKIPPED', 'PENDING', 'UNDEFINED'] as const
+export type RunStepState = (typeof stepStates)[number]
+export type RunCaseState = 'RUNNING' | 'PASSED' | 'FAILED' | 'QUEUED' | 'CANCELLED' | 'NO_RESULT'
+
+export type RunProgressStep = { index: number; label: string; state: RunStepState; error?: string }
+
+export type RunProgress = {
+  name: string
+  status: TestRunStatus
+  result: TestRunResult
+  cases: Array<{ id: string; title: string; state: RunCaseState; currentStep?: string }>
+  selected: {
+    id: string
+    title: string
+    source: 'live' | 'report' | null
+    totalSteps: number
+    steps: RunProgressStep[]
+  } | null
+}
+
+const identifier = z.string().min(1).max(256)
+const runtimeStepEvent = z
+  .object({
+    event: z.literal('appraise.runtime.step/v1'),
+    data: z.object({
+      caseId: identifier,
+      suiteId: identifier,
+      attemptId: identifier,
+      index: z.number().int().nonnegative(),
+      total: z.number().int().positive().max(10_000),
+      title: z.string().max(240),
+      label: z.string().max(240),
+      status: z.enum(stepStates),
+    }),
+  })
+  .refine(event => event.data.index < event.data.total)
+
+export type LiveRunProgressCase = {
+  attemptId: string
+  title: string
+  totalSteps: number
+  steps: Map<number, RunProgressStep>
+}
+
+export function runProgressCaseKey(caseId: string, suiteId: string | null) {
+  return JSON.stringify([caseId, suiteId])
+}
+
+/** Observations only. Only the run record and its report can settle the final result. */
+export function readLiveRunProgress(lines: readonly string[]) {
+  const cases = new Map<string, LiveRunProgressCase>()
+  for (const line of lines.slice(-16_384)) {
+    const text = line.trim()
+    if (!text.startsWith('{"event":"appraise.runtime.step/v1",') || text.length > 4096) continue
+    try {
+      const event = runtimeStepEvent.safeParse(JSON.parse(text)).data
+      if (!event) continue
+      const { caseId, suiteId, attemptId, index, total, title, label, status } = event.data
+      const key = runProgressCaseKey(caseId, suiteId)
+      const previous = cases.get(key)
+      const current =
+        previous?.attemptId === attemptId ? previous : { attemptId, title, totalSteps: total, steps: new Map() }
+      current.steps.set(index, { index, label, state: status })
+      cases.set(key, current)
+    } catch {
+      // Other output, truncated lines, and older formats carry no step observation.
+    }
+  }
+  return cases
+}

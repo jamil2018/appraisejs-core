@@ -27,7 +27,7 @@ export function ChatJourneyResultCard({
   journeyHref,
 }: {
   runs: readonly ConversationJourneyEvidenceRun[]
-  journeyHref: string
+  journeyHref?: string
 }) {
   const evidence = selectEvidenceStep(runs)
 
@@ -55,22 +55,26 @@ export function ChatJourneyResultCard({
           )
         })}
       </ul>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {evidence && (
-          <Link
-            href={evidence.step.reportHref}
-            className="app-focus rounded-sm text-sm text-info underline underline-offset-4"
-          >
-            Show me where
-          </Link>
-        )}
-        <Link
-          href={journeyHref}
-          className="app-focus rounded-sm text-sm text-muted-foreground underline underline-offset-4"
-        >
-          Open Journey results
-        </Link>
-      </div>
+      {(evidence || journeyHref) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {evidence && (
+            <Link
+              href={evidence.step.reportHref}
+              className="app-focus rounded-sm text-sm text-info underline underline-offset-4"
+            >
+              Show me where
+            </Link>
+          )}
+          {journeyHref && (
+            <Link
+              href={journeyHref}
+              className="app-focus rounded-sm text-sm text-muted-foreground underline underline-offset-4"
+            >
+              Open Journey results
+            </Link>
+          )}
+        </div>
+      )}
     </article>
   )
 }

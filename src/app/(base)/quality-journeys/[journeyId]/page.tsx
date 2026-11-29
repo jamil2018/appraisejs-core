@@ -46,6 +46,7 @@ import { getQualityJourneyAutomationContext } from '@/services/coordinator/quali
 import { getQualityJourneyExecution } from '@/services/coordinator/quality-journey-execution-service'
 import { getQualityJourneyTriage } from '@/services/coordinator/quality-journey-triage-service'
 import prisma from '@/config/db-config'
+import { JourneyRunCockpit } from './journey-run-cockpit'
 import { JourneyActivity, JourneyStageLabel, JourneyStages } from './journey-activity'
 import { JourneyExecutionStatus } from './journey-execution-status'
 import { JourneyRecoveryPanel } from './journey-recovery-panel'
@@ -68,20 +69,26 @@ import { qualityJourneyLabel, toAnalysisRevisionView } from './quality-journey-v
 import { JourneyFocusCard } from './journey-focus-card'
 import { currentJourneyAnalysis, currentJourneyFocus } from './journey-focus-data'
 
-import { chatAnalysisQuestionSchema, chatAnalysisReviewSchema } from '@/lib/conversation/analysis-review'
+import {
+  analysisApprovalReceiptText,
+  chatAnalysisQuestionSchema,
+  chatAnalysisReviewSchema,
+} from '@/lib/conversation/analysis-review'
 import { chatScenarioReviewSchema } from '@/lib/conversation/scenario-review'
 import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { readJourneyConversation } from '@/services/conversation/journey-conversation-service'
+import { readConversationJourneyEvidence } from '@/services/conversation/conversation-journey-evidence'
 import { withProjectScope } from '@/lib/project-scope'
 import { ConversationComposer } from '../../conversations/conversation-composer'
 import { ConversationMessageItem } from '../../conversations/conversation-message'
 import { userMessageClass } from '../../conversations/conversation-message-styles'
 import { ConversationViewport } from '../../conversations/conversation-viewport'
 import { readJourneyChatFocus } from './journey-chat-focus'
+import { ChatJourneyResultCard } from './chat-journey-result-card'
 import { openJourneyConversationAction } from './journey-conversation-action'
 import { OriginalBrief } from './original-brief'
 import { PreparedScenarioFlow } from './prepared-scenario-flow'
-import { preparedScenarioData } from './prepared-scenario-data'
+import { readPreparedScenarioData } from './prepared-scenario-data'
 
 type PageProps = {
   params: Promise<{ journeyId: string }>
@@ -805,11 +812,33 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       : null
   const showChatRun =
     chatExecution && (stage === 'EXECUTION' || presentation.allPrepared || 'runPermissionReview' in chatExecution)
-  const bindings = canReply ? journeyReviewBindings(detail, hasQuestion) : {}
+  const bindings = canReply ? journeyReviewBindings(detail, hasQuestion) : undefined
+  const latestCycle = execution.cycles.at(-1)
+  const evidence =
+    thread &&
+    ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) &&
+    latestCycle &&
+    ['COMPLETED', 'FAILED', 'CANCELLED'].includes(latestCycle.status)
+      ? await readConversationJourneyEvidence({
+          journeyId,
+          targetProjectId: project.id,
+          conversationId: thread.conversation.id,
+        }).catch(error => {
+          if (error instanceof ServiceError && error.code === 'CONFLICT') return null
+          throw error
+        })
+      : null
+  const recordedResults = evidence?.latestCycleId === latestCycle?.id ? (evidence?.runs ?? []) : []
+  const receiptInTranscript =
+    activeAnalysis &&
+    thread?.messages.some(
+      message =>
+        message.role === 'APPRAISE' && message.content === analysisApprovalReceiptText(activeAnalysis.revision),
+    )
   const capsuleIds = await shownPreparedCapsules(detail, project.id)
-  const prepared = preparedScenarioData(
+  const prepared = await readPreparedScenarioData(
+    { journeyId, projectId: project.id },
     detail.automation?.materializations.filter(item => capsuleIds.has(item.preparedCapsule?.id ?? '')) ?? [],
-    presentation.portfolio,
   )
   const conversationPath = thread ? `/conversations/${thread.conversation.id}` : threadPath
 
@@ -888,7 +917,11 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             thread.messages.map(message => (
               <ConversationMessageItem
                 key={message.id}
-                message={message.ordinal === 1 ? { ...message, context: null } : message}
+                message={
+                  message.context?.kind === 'QUALITY_JOURNEY' && message.context.id === journeyId
+                    ? { ...message, context: null }
+                    : message
+                }
                 projectId={project.id}
                 conversationPath={conversationPath}
               />
@@ -900,6 +933,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           )}
         </ol>
         {activeAnalysis?.decision?.decision === 'APPROVED' &&
+          !receiptInTranscript &&
           activeAnalysis.analysisRevisionId === journey.journey.activeRevisionIds.analysis && (
             <AnalysisApprovalReceipt revision={activeAnalysis.revision} />
           )}
@@ -911,8 +945,18 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           />
         ) : null}
         <section id="current-work" className="space-y-3" aria-label="Current journey focus">
-          {!paused && !legacy && !journey.blockers.length && focus.kind !== 'activity' ? (
-            <JourneyFocusCard focus={focus} />
+          {!paused &&
+          !legacy &&
+          !journey.blockers.length &&
+          focus.kind !== 'activity' &&
+          !(focus.kind === 'result-evidence' && recordedResults.length) ? (
+            <JourneyFocusCard focus={focus}>
+              {bindings?.analysisQuestion && (
+                <p className="text-sm text-muted-foreground">
+                  To reply in the conversation, start your message with <strong>Answer:</strong>.
+                </p>
+              )}
+            </JourneyFocusCard>
           ) : null}
           <div
             className={
@@ -972,6 +1016,10 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             </section>
           ) : null}
           {!paused && !legacy && journey.blockers.length > 0 ? <BlockerCard blockers={journey.blockers} /> : null}
+          {recordedResults.length > 0 && <ChatJourneyResultCard runs={recordedResults} />}
+          {latestCycle && !showChatRun && ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+            <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
+          )}
           {!paused && !legacy ? (
             <JourneyCurrentWork
               detail={detail}
@@ -987,7 +1035,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                 Inspect prepared actions
               </summary>
               <PreparedScenarioFlow
-                key={JSON.stringify(prepared.map(scenario => scenario.scenarioRevisionId))}
+                key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
                 scenarios={prepared}
               />
             </details>

@@ -88,7 +88,10 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     const actionUrl = (url: URL) => url.pathname === chatPath
     let responseDropped = false
     await page.route(actionUrl, async route => {
-      if (route.request().method() !== 'POST') return route.continue()
+      const request = route.request()
+      const body = request.postData()
+      if (request.method() !== 'POST' || !body?.includes(requested.id) || !body.includes(requested.scopeHash))
+        return route.continue()
       await route.fetch({ maxRetries: 0 })
       await route.abort()
       responseDropped = true
@@ -122,6 +125,13 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await providers.getByRole('button', { name: 'Use ChatGPT for lookups' }).click()
     await expect(providers.getByText('Lookup provider · ChatGPT')).toBeVisible()
     await expect(activity).toBeVisible()
+    const liveCockpit = activity.getByRole('region', { name: 'Run cockpit' })
+    await expect(liveCockpit.getByRole('region', { name: 'Active tests' })).toContainText(/navigates to the base url/i)
+    await expect(liveCockpit.getByRole('region', { name: 'Test steps' })).toContainText('Running')
+    await expect(liveCockpit.getByRole('progressbar', { name: 'Completed tests' })).toHaveAttribute(
+      'aria-valuenow',
+      '0',
+    )
 
     releaseCheckout()
     await expect
@@ -183,6 +193,21 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await expect(stepEvidence.getByRole('img', { name: /Screenshot for/ })).toHaveAttribute('src', screenshotPath!)
 
     await page.goto(`/test-runs/${originalRun.testRunId}?project=${targetProjectId}`)
+    const cockpit = page.getByRole('region', { name: 'Run cockpit' })
+    await expect(cockpit.getByRole('progressbar', { name: 'Completed tests' })).toHaveAttribute('aria-valuenow', '1')
+    const timeline = cockpit.getByRole('region', { name: 'Test steps' })
+    await expect(timeline).toContainText('2 of 2 steps reported')
+    await expect(timeline).toContainText('Passed')
+    await expect(timeline).toContainText('Failed')
+    await expect(timeline.locator('pre')).toContainText('Target text did not contain')
+    await cockpit.getByRole('link', { name: 'View technical logs' }).click()
+    await expect(page.locator('#test-run-logs')).toHaveAttribute('open', '')
+    const progressUrl = '/api/test-runs/' + originalRun.testRunId + '/progress?targetProjectId='
+    const progressResponse = await page.request.get(progressUrl + targetProjectId)
+    expect(progressResponse.ok()).toBe(true)
+    const outsideScope = await page.request.get(progressUrl + 'target-execution-passed')
+    expect(outsideScope.status()).toBe(404)
+
     const manualReport = page.getByRole('link', { name: 'View Report' })
     await expect(manualReport).toHaveAttribute('href', `/reports/${report.id}?project=${targetProjectId}`)
     await manualReport.click()

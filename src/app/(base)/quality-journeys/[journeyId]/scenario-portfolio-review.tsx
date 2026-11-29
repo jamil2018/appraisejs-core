@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowRight, Check, ChevronRight, Network } from 'lucide-react'
+import { Check, ChevronRight, Network } from 'lucide-react'
 import { Background, Controls, ReactFlow, type Edge, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useRouter } from 'next/navigation'
@@ -11,6 +11,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
+
+import { ScenarioFlow, type ScenarioFlowStep } from './scenario-flow'
 
 import {
   commentQualityJourneyScenarioPortfolioAction,
@@ -77,9 +79,7 @@ function SharedSetupList({ setup }: { setup: unknown }) {
   )
 }
 
-type PlannedStep = { id: string; action: string; expected: string }
-
-function plannedSteps(intent: Record<string, unknown>): PlannedStep[] {
+function plannedSteps(intent: Record<string, unknown>): ScenarioFlowStep[] {
   if (!Array.isArray(intent.steps)) return []
   return intent.steps.flatMap(step => {
     if (!step || typeof step !== 'object') return []
@@ -89,7 +89,7 @@ function plannedSteps(intent: Record<string, unknown>): PlannedStep[] {
   })
 }
 
-function ScenarioStepsView({ steps, title }: { steps: PlannedStep[]; title: string }) {
+function ScenarioStepsView({ steps, title }: { steps: ScenarioFlowStep[]; title: string }) {
   return (
     <div
       className="mt-3 overflow-x-auto rounded-lg border border-border/50"
@@ -116,52 +116,6 @@ function ScenarioStepsView({ steps, title }: { steps: PlannedStep[]; title: stri
         </tbody>
       </table>
       {!steps.length && <p className="p-3 text-sm text-muted-foreground">No planned steps are recorded.</p>}
-    </div>
-  )
-}
-
-function ScenarioFlowView({ steps }: { steps: PlannedStep[] }) {
-  const [selectedStep, setSelectedStep] = useState(0)
-  const [expandedFlow, setExpandedFlow] = useState(false)
-  const visibleSteps = expandedFlow ? steps : steps.slice(selectedStep, selectedStep + 1)
-  return (
-    <div className="mt-3 space-y-3">
-      <div className="overflow-x-auto rounded-lg bg-background p-3" role="group" aria-label="Scenario step flow">
-        <div className="flex min-w-max items-center gap-2">
-          {steps.map((step, index) => (
-            <div className="flex items-center gap-2" key={step.id}>
-              {index > 0 && <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
-              <button
-                aria-pressed={selectedStep === index}
-                className="app-focus max-w-44 rounded-lg border border-border/60 bg-muted px-3 py-2 text-left text-xs aria-pressed:border-primary aria-pressed:bg-selection-surface aria-pressed:text-selection"
-                onClick={() => setSelectedStep(index)}
-                type="button"
-              >
-                {index + 1}. {step.action}
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-      {steps.length > 1 && (
-        <Button onClick={() => setExpandedFlow(!expandedFlow)} size="sm" variant="outline">
-          {expandedFlow ? 'Collapse flow' : 'Expand flow'}
-        </Button>
-      )}
-      <div className="space-y-3">
-        {visibleSteps.map((step, index) => (
-          <section className="rounded-lg border border-border/50 bg-background p-3 text-sm" key={step.id}>
-            <h4 className="font-medium">
-              Step {expandedFlow ? index + 1 : selectedStep + 1} · {step.action}
-            </h4>
-            <p className="mt-2 text-muted-foreground">Expected outcome · {step.expected}</p>
-          </section>
-        ))}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Executable operations, parameters, and values are assigned during automation preparation after scenario
-        approval.
-      </p>
     </div>
   )
 }
@@ -230,7 +184,7 @@ function ScenarioReviewHeader({ title, decision }: { title: string; decision?: s
   )
 }
 
-function ScenarioPlan({ steps, title }: { steps: PlannedStep[]; title: string }) {
+function ScenarioPlan({ steps, title }: { steps: ScenarioFlowStep[]; title: string }) {
   const [view, setView] = useState<'steps' | 'flow'>('steps')
   return (
     <>
@@ -252,7 +206,13 @@ function ScenarioPlan({ steps, title }: { steps: PlannedStep[]; title: string })
           Flow
         </Button>
       </div>
-      {view === 'steps' ? <ScenarioStepsView steps={steps} title={title} /> : <ScenarioFlowView steps={steps} />}
+      {view === 'steps' ? (
+        <ScenarioStepsView steps={steps} title={title} />
+      ) : (
+        <div className="mt-3">
+          <ScenarioFlow steps={steps} />
+        </div>
+      )}
     </>
   )
 }
