@@ -61,14 +61,16 @@ for (const migrationName of migrationNames) {
 
   const sql = readFileSync(migrationPath, 'utf8')
   const checksum = createHash('sha256').update(sql).digest('hex')
+  // This SQLite table rebuild must lower foreign-key enforcement before its own transaction.
+  const migrationOwnsTransaction = migrationName === '20261129010000_add_cursor_journey_provider'
 
-  db.exec('BEGIN')
+  if (!migrationOwnsTransaction) db.exec('BEGIN')
   try {
     db.exec(sql)
     insertMigration.run(randomUUID(), checksum, migrationName)
-    db.exec('COMMIT')
+    if (!migrationOwnsTransaction) db.exec('COMMIT')
   } catch (error) {
-    db.exec('ROLLBACK')
+    if (db.isTransaction) db.exec('ROLLBACK')
     throw error
   }
 }

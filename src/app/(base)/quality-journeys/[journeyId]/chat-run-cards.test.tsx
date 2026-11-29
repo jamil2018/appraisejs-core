@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { ChatRunActivityCard } from './chat-run-activity-card'
 import { ChatRunPermissionCard } from './chat-run-permission-card'
+
+vi.mock('@/components/test-run/use-run-progress', () => ({
+  useRunProgress: () => ({ progress: null, unavailable: false, refresh: vi.fn() }),
+}))
 
 const projectId = 'checkout-project'
 const journeyId = 'qjy_checkout'

@@ -32,6 +32,7 @@ describe('template sync utils', () => {
     expect(shouldExcludeTemplatePath('node_modules/react/index.js')).toBe(true)
     expect(shouldExcludeTemplatePath('automation/reports/latest.json')).toBe(true)
     expect(shouldExcludeTemplatePath('prisma/dev.sqlite3')).toBe(true)
+    expect(shouldExcludeTemplatePath('prisma/.appraisejs-local-analysis/owner.key')).toBe(true)
     expect(shouldExcludeTemplatePath('scripts/test-harness/m06/source-custody/source-custody-owner.mjs')).toBe(true)
     expect(shouldExcludeTemplatePath('test-harness/m06/service-custody/custody-service-owner.ts')).toBe(true)
     expect(shouldExcludeTemplatePath('src/lib/quality-journey/provider-source-database.sqlite.test.ts')).toBe(true)

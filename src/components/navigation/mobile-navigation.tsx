@@ -62,7 +62,7 @@ export default function MobileNavigation({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <div className="app-glass flex h-12 items-center justify-between border-b px-3">
+      <div className="app-glass flex h-12 items-center justify-between border-b border-border/60 px-3">
         <Link
           href={projectScopedHref('/', projectId)}
           aria-label="AppraiseJS home"
@@ -79,7 +79,7 @@ export default function MobileNavigation({
       <DialogContent className="left-0 top-0 h-dvh w-[min(20rem,calc(100vw-2.5rem))] max-w-none translate-x-0 translate-y-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-none border-y-0 border-l-0 p-0 sm:rounded-none">
         <DialogTitle className="sr-only">Navigation menu</DialogTitle>
         <DialogDescription className="sr-only">Navigate AppraiseJS or open the command palette.</DialogDescription>
-        <div className="border-b border-border px-4 py-3 pr-12">
+        <div className="border-b border-border/60 px-4 py-3 pr-12">
           <Logo compact />
         </div>
         <div className="px-3 py-2">

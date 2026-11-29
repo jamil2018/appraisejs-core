@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { Button } from '@/components/ui/button'
+import { managedWorkerProviderLabels } from '@/lib/quality-journey/managed-worker-preferences'
 import type { ManagedJourneyProvider } from '@/services/coordinator/app-managed-provider-sender'
 import { copyUnstartedManagedJourneyBriefWithAssistantAction } from './guided-copy-action'
 
@@ -21,7 +22,7 @@ export function CopyBriefWithAssistant({
   const [message, setMessage] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
   const consumed = useRef(false)
-  const name = provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'
+  const name = managedWorkerProviderLabels[provider]
 
   return (
     <div className="space-y-1">

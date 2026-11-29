@@ -2,9 +2,8 @@ import { getTestRunByIdAction } from '@/actions/test-run/test-run-actions'
 import { TestRunDetails } from '@/components/test-run/test-run-details'
 import { TestRunHeader } from '@/components/test-run/test-run-header'
 import { getTestRunDetailsData } from '@/components/test-run/test-run-details-helpers'
-import { LogViewer } from '@/components/test-run/log-viewer'
+import { TestRunLogPanel } from '@/components/test-run/test-run-log-panel'
 import { Metadata } from 'next'
-import { TestRunStatus } from '@prisma/client'
 
 export const metadata: Metadata = {
   title: 'Appraise | Test Run Details',
@@ -53,15 +52,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
       <div className="flex min-w-0 flex-col gap-4">
         <TestRunDetails testRun={testRun} />
 
-        <details
-          className="rounded-xl border border-border bg-card"
-          open={testRun.status === TestRunStatus.RUNNING || testRun.status === TestRunStatus.CANCELLING}
-        >
-          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Technical logs</summary>
-          <div className="border-t border-border p-3">
-            <LogViewer testRunId={testRun.runId} targetProjectId={project} status={testRun.status} />
-          </div>
-        </details>
+        <TestRunLogPanel runId={testRun.runId} projectId={testRun.targetProjectId} status={testRun.status} />
       </div>
     </>
   )

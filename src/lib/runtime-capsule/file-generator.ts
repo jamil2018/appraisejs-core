@@ -1,3 +1,4 @@
+import { generateRunProgressHooks } from './run-progress-hooks'
 import type { SelectedTestNode } from './selected-test-contract'
 
 function assertSingleLineGherkin(value: string, label: string) {
@@ -46,7 +47,7 @@ export function generateSupportFiles(runtimeImport: string, hooksImport: string)
     {
       path: 'support/hooks.mjs',
       role: 'support' as const,
-      bytes: Buffer.from(`import '${hooksImport}'\n`),
+      bytes: Buffer.from(`import '${hooksImport}'\n${generateRunProgressHooks(runtimeImport)}`),
     },
   ]
 }

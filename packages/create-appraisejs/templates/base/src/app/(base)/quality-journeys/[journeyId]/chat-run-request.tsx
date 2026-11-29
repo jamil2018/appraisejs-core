@@ -5,6 +5,7 @@ import { useId, useState, useTransition } from 'react'
 
 import { requestChatJourneyExecutionPermission } from '@/actions/conversation/chat-journey-execution-actions'
 import { Button } from '@/components/ui/button'
+import { JourneyEnvironmentSelect } from './journey-environment-select'
 import { useJourneyStatusFreshness } from './journey-status-observation'
 
 type RunRequestProps = {
@@ -44,19 +45,14 @@ export function ChatRunRequestForm({ conversationId, journeyId, expectedStateHas
       <label htmlFor={controlId} className="block text-sm font-medium">
         Environment
       </label>
-      <select
-        id={controlId}
-        className="flex h-9 w-full max-w-sm rounded-lg border border-input bg-background px-3 text-sm"
+      <JourneyEnvironmentSelect
+        controlId={controlId}
+        environments={environments}
         value={environmentId}
-        onChange={event => setEnvironmentId(event.target.value)}
+        onValueChange={setEnvironmentId}
         disabled={pending}
-      >
-        {environments.map(environment => (
-          <option key={environment.id} value={environment.id}>
-            {environment.name}
-          </option>
-        ))}
-      </select>
+        triggerClassName="max-w-sm"
+      />
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

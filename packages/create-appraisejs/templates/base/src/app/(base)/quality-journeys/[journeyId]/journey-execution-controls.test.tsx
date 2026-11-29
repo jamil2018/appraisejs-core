@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ action: vi.fn(), refresh: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }))
@@ -11,6 +12,7 @@ beforeEach(() => {
   mocks.action.mockResolvedValue({ success: true })
 })
 it('starts an approved rerun with the explicitly selected environment', async () => {
+  const user = userEvent.setup()
   render(
     <JourneyExecutionStartForm
       journeyId="journey"
@@ -23,8 +25,9 @@ it('starts an approved rerun with the explicitly selected environment', async ()
       ]}
     />,
   )
-  fireEvent.change(screen.getByLabelText('Execution environment'), { target: { value: 'env2' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Start approved rerun' }))
+  await user.click(screen.getByRole('combobox', { name: 'Execution environment' }))
+  await user.click(await screen.findByRole('option', { name: 'Second' }))
+  await user.click(screen.getByRole('button', { name: 'Start approved rerun' }))
   await waitFor(() =>
     expect(mocks.action).toHaveBeenCalledWith(
       'rerun',

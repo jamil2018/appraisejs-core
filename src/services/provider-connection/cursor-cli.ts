@@ -2,19 +2,28 @@ import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_proces
 import { createHash } from 'node:crypto'
 import { constants, createReadStream, rmSync } from 'node:fs'
 import { copyFile, lstat, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
-import { platform, tmpdir } from 'node:os'
+import { arch, homedir, platform, tmpdir } from 'node:os'
 import path from 'node:path'
+import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
 import { openProviderLookupEgress } from './claude-code-egress'
+import {
+  cursorReleaseArchitecture,
+  downloadCursorRelease,
+  maxCursorArchiveBytes,
+  resolveCursorRelease,
+} from './cursor-cli-release'
 import { startCursorCommand } from './cursor-process'
 import { cursorPrivateDirectory, withEncryptedCursorProfile } from './cursor-profile'
 
 const execute = promisify(execFile)
-const maxArchiveBytes = 512 * 1024 * 1024
 const maxOutputBytes = 256 * 1024
 const sandboxExecutable = '/usr/bin/sandbox-exec'
 const lookupMaxConnections = 32
+const releaseRefreshMs = 6 * 60 * 60_000
+const releaseRetryMs = 30_000
+const journeyRelayIdleMs = 195_000
 
 // Cursor's documented agent and authentication endpoints. MCPs, web fetches,
 // background agents, updates, and telemetry cannot use the lookup relay.
@@ -65,22 +74,31 @@ ${privateFiles}
 export type CursorAuthCommand = 'status' | 'login' | 'logout'
 export type CursorAuthReply = { exitCode: number; output: string }
 export type CursorCli = {
+  bundleSha256?: string
   auth: (command: CursorAuthCommand, signal?: AbortSignal) => Promise<CursorAuthReply>
   lookup: <T>(
     interact: (child: ChildProcessWithoutNullStreams, cwd: string) => Promise<T>,
     signal: AbortSignal,
+    options?: { journey: true },
   ) => Promise<T>
 }
 
-async function verifyArchive(source: string, archive: string, expectedDigest: string) {
-  const info = await stat(source)
-  if (!info.isFile() || info.size <= 0 || info.size > maxArchiveBytes) throw new Error('Invalid Cursor CLI archive.')
-  await copyFile(source, archive, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+async function verifyArchive(archive: string, expectedDigest: string) {
   const copied = await stat(archive)
-  if (copied.size <= 0 || copied.size > maxArchiveBytes) throw new Error('Invalid Cursor CLI archive.')
+  if (!copied.isFile() || copied.size <= 0 || copied.size > maxCursorArchiveBytes) {
+    throw new Error('Invalid Cursor CLI archive.')
+  }
   const digest = createHash('sha256')
   for await (const chunk of createReadStream(archive)) digest.update(chunk)
   if (digest.digest('hex') !== expectedDigest) throw new Error('Cursor CLI archive verification failed.')
+}
+
+async function copyPinnedArchive(source: string, archive: string) {
+  const file = await stat(source)
+  if (!file.isFile() || file.size <= 0 || file.size > maxCursorArchiveBytes) {
+    throw new Error('Invalid Cursor CLI archive.')
+  }
+  await copyFile(source, archive, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
 }
 
 function verifyTarEntries(output: string) {
@@ -96,11 +114,87 @@ function verifyTarEntries(output: string) {
   }
 }
 
-async function stageBundle(source: string, expectedDigest: string) {
+async function probeCursorAcp(bundle: string, node: string, entry: string) {
+  // Keep the path short enough for Cursor's local IPC socket paths.
+  const scratch = await mkdtemp(path.join(await realpath('/tmp'), 'appraise-cursor-probe-'))
+  try {
+    const { child, stop } = startCursorCommand(
+      process.execPath,
+      sandboxExecutable,
+      [
+        '-D',
+        `NODE=${node}`,
+        '-D',
+        `BUNDLE=${bundle}`,
+        '-D',
+        `PROFILE=${scratch}`,
+        '-D',
+        `SCRATCH=${scratch}`,
+        '-p',
+        `${authSandbox}\n(deny network*)\n(deny process-exec (literal "/usr/bin/open"))`,
+        node,
+        entry,
+        '--disable-auto-update',
+        '--mode',
+        'ask',
+        'acp',
+      ],
+      {
+        cwd: scratch,
+        env: {
+          NODE_ENV: 'production',
+          PATH: '/usr/bin:/bin',
+          HOME: scratch,
+          CURSOR_CONFIG_DIR: scratch,
+          CURSOR_DATA_DIR: scratch,
+          TMPDIR: scratch,
+          NODE_DISABLE_COMPILE_CACHE: '1',
+        },
+      },
+      AbortSignal.timeout(8_000),
+    )
+    const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
+    child.on('error', error => child.stdout.destroy(error))
+    child.stdin.on('error', error => child.stdout.destroy(error))
+    child.stderr.resume()
+    let bytes = 0
+    child.stdout.on('data', (chunk: Buffer) => {
+      bytes += chunk.length
+      if (bytes > maxOutputBytes) child.stdout.destroy(new Error('Cursor ACP probe exceeded its output budget.'))
+    })
+    const lines = createInterface({ input: child.stdout })
+    try {
+      child.stdin.write(
+        `${JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: { protocolVersion: 1, clientCapabilities: {} },
+        })}\n`,
+      )
+      for await (const line of lines) {
+        const reply = JSON.parse(line)
+        if (reply.id !== 1) continue
+        if (reply.jsonrpc === '2.0' && reply.error === undefined && reply.result?.protocolVersion === 1) return
+        break
+      }
+      throw new Error('Unsupported Cursor ACP protocol.')
+    } finally {
+      lines.close()
+      stop()
+      await closed
+    }
+  } finally {
+    await rm(scratch, { recursive: true, force: true })
+  }
+}
+
+async function stageBundle(writeArchive: (archive: string) => Promise<void>, expectedDigest: string, probe: boolean) {
   const bundle = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-cursor-bundle-'))
   const archive = path.join(bundle, 'cursor.tar.gz')
   try {
-    await verifyArchive(source, archive, expectedDigest)
+    await writeArchive(archive)
+    await verifyArchive(archive, expectedDigest)
 
     const tarOptions = {
       maxBuffer: 1024 * 1024,
@@ -113,16 +207,12 @@ async function stageBundle(source: string, expectedDigest: string) {
     await execute('/usr/bin/tar', ['-xf', archive, '--strip-components', '1', '-C', bundle], tarOptions)
     await rm(archive)
 
-    const node = await lstat(path.join(bundle, 'node'))
-    const entry = await lstat(path.join(bundle, 'index.js'))
+    const nodePath = path.join(bundle, 'node')
+    const entryPath = path.join(bundle, 'index.js')
+    const node = await lstat(nodePath)
+    const entry = await lstat(entryPath)
     if (!node.isFile() || !entry.isFile() || !(node.mode & 0o100)) throw new Error('Invalid Cursor CLI entry point.')
-    process.once('exit', () => {
-      try {
-        rmSync(bundle, { recursive: true, force: true })
-      } catch {
-        // The verified bundle is private to the local OS user.
-      }
-    })
+    if (probe) await probeCursorAcp(bundle, nodePath, entryPath)
     return bundle
   } catch (error) {
     await rm(bundle, { recursive: true, force: true })
@@ -130,48 +220,144 @@ async function stageBundle(source: string, expectedDigest: string) {
   }
 }
 
-const processState = globalThis as typeof globalThis & {
-  appraiseCursorBundle?: { pin: string; staged: Promise<string | undefined> }
+type StagedBundle = { directory: string; key: string; digest: string; active: number; retired: boolean }
+
+function cursorSource() {
+  if (platform() !== 'darwin') return
+  const source = process.env.APPRAISE_CURSOR_CLI_ARCHIVE
+  const digest = process.env.APPRAISE_CURSOR_CLI_SHA256
+  if (source !== undefined || digest !== undefined) {
+    if (source && path.isAbsolute(source) && digest && /^[a-f0-9]{64}$/.test(digest)) {
+      return { kind: 'pinned' as const, source, digest }
+    }
+  } else {
+    const architecture = cursorReleaseArchitecture(arch())
+    if (architecture) return { kind: 'release' as const, architecture }
+  }
 }
 
-async function resolveBundle() {
-  const archive = process.env.APPRAISE_CURSOR_CLI_ARCHIVE
-  const digest = process.env.APPRAISE_CURSOR_CLI_SHA256
-  if (platform() !== 'darwin' || !archive || !path.isAbsolute(archive) || !digest || !/^[a-f0-9]{64}$/.test(digest))
-    return
-  const pin = JSON.stringify([archive, digest])
-  if (processState.appraiseCursorBundle?.pin !== pin) {
-    processState.appraiseCursorBundle = { pin, staged: stageBundle(archive, digest).catch(() => undefined) }
+export async function cursorCanConnectWithoutProfile() {
+  if (cursorSource()?.kind !== 'release') return false
+  try {
+    await lstat(path.join(homedir(), '.appraise-cursor', 'encrypted-profile'))
+    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
   }
-  return processState.appraiseCursorBundle.staged
 }
+
+function createBundleResolver() {
+  let current: StagedBundle | undefined
+  let pending: Promise<StagedBundle | undefined> | undefined
+  let checkedSource = ''
+  let expiresAt = 0
+  let ready = false
+  const directories = new Set<string>()
+  process.once('exit', () => {
+    for (const directory of directories) {
+      try {
+        rmSync(directory, { recursive: true, force: true })
+      } catch {
+        // The verified stages are private to the local OS user.
+      }
+    }
+  })
+
+  async function discard(bundle: StagedBundle) {
+    if (!bundle.retired || bundle.active) return
+    await rm(bundle.directory, { recursive: true, force: true })
+      .then(() => directories.delete(bundle.directory))
+      .catch(() => undefined)
+  }
+
+  async function resolveBundle(): Promise<StagedBundle | undefined> {
+    const source = cursorSource()
+    if (!source) return
+    const sourceKey = JSON.stringify(source)
+    if (pending) {
+      if (sourceKey === checkedSource) return pending
+      await pending
+      return resolveBundle()
+    }
+    if (sourceKey === checkedSource && Date.now() < expiresAt) return ready ? current : undefined
+    checkedSource = sourceKey
+    pending = (async () => {
+      const image =
+        source.kind === 'release' ? { kind: source.kind, ...(await resolveCursorRelease(source.architecture)) } : source
+      const key = JSON.stringify(image)
+      if (current?.key === key) return current
+      const directory =
+        image.kind === 'pinned'
+          ? await stageBundle(archive => copyPinnedArchive(image.source, archive), image.digest, false)
+          : await stageBundle(archive => downloadCursorRelease(image.url, archive), image.digest, true)
+      directories.add(directory)
+      const previous = current
+      current = { directory, key, digest: image.digest, active: 0, retired: false }
+      if (previous) {
+        previous.retired = true
+        await discard(previous)
+      }
+      return current
+    })()
+      .catch(() => undefined)
+      .then(bundle => {
+        ready = Boolean(bundle)
+        expiresAt = Date.now() + (bundle ? releaseRefreshMs : releaseRetryMs)
+        pending = undefined
+        return bundle
+      })
+    return pending
+  }
+
+  async function withBundle<T>(bundle: StagedBundle, run: () => Promise<T>) {
+    if (bundle.retired) throw new Error('Cursor CLI changed before the operation started.')
+    bundle.active += 1
+    try {
+      return await run()
+    } finally {
+      bundle.active -= 1
+      await discard(bundle)
+    }
+  }
+
+  return { resolveBundle, withBundle }
+}
+
+const processState = globalThis as typeof globalThis & {
+  appraiseCursorBundleResolver?: ReturnType<typeof createBundleResolver>
+}
+const { resolveBundle, withBundle } = (processState.appraiseCursorBundleResolver ??= createBundleResolver())
 
 async function withCursorWorkspace<T>(
   run: (context: { cwd: string; profile: string; config: string; env: NodeJS.ProcessEnv }) => Promise<T>,
+  isolateSelection = false,
 ) {
   return withEncryptedCursorProfile(async profile => {
-    const config = await cursorPrivateDirectory(path.join(profile, '.cursor'))
     const privateTemp = await cursorPrivateDirectory(path.join(profile, '.tmp'))
     const cwd = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-cursor-'))
-    // Cursor's file-based credential store is inside the encrypted profile.
-    // Start with an explicit environment to exclude API keys and custom endpoints.
-    const env: NodeJS.ProcessEnv = {
-      NODE_ENV: 'production',
-      HOME: profile,
-      CURSOR_CONFIG_DIR: config,
-      CURSOR_DATA_DIR: config,
-      AGENT_CLI_CREDENTIAL_STORE: 'file',
-      CURSOR_INVOKED_AS: 'agent',
-      TMPDIR: privateTemp,
-      NODE_DISABLE_COMPILE_CACHE: '1',
-      PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-      LANG: 'en_US.UTF-8',
-      NO_COLOR: '1',
-    }
+    let ephemeralConfig: string | undefined
     try {
+      // Cursor persists ACP model switches. Keep Journey selection private to
+      // this operation while its file credential store still resolves from HOME.
+      if (isolateSelection) ephemeralConfig = await mkdtemp(path.join(profile, '.acp-'))
+      const config = ephemeralConfig ?? (await cursorPrivateDirectory(path.join(profile, '.cursor')))
+      const env: NodeJS.ProcessEnv = {
+        NODE_ENV: 'production',
+        HOME: profile,
+        CURSOR_CONFIG_DIR: config,
+        CURSOR_DATA_DIR: config,
+        AGENT_CLI_CREDENTIAL_STORE: 'file',
+        CURSOR_INVOKED_AS: 'agent',
+        TMPDIR: privateTemp,
+        NODE_DISABLE_COMPILE_CACHE: '1',
+        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+        LANG: 'en_US.UTF-8',
+        NO_COLOR: '1',
+      }
       return await run({ cwd, profile, config, env })
     } finally {
       await rm(cwd, { recursive: true, force: true }).catch(() => undefined)
+      if (ephemeralConfig) await rm(ephemeralConfig, { recursive: true, force: true })
     }
   })
 }
@@ -205,75 +391,18 @@ function collectAccountReply(child: ChildProcessWithoutNullStreams, stop: () => 
 }
 
 export async function resolveCursorCli(): Promise<CursorCli | undefined> {
-  const bundle = await resolveBundle()
-  if (!bundle) return undefined
+  const stage = await resolveBundle()
+  if (!stage) return undefined
+  const bundle = stage.directory
   const node = path.join(bundle, 'node')
   const entry = path.join(bundle, 'index.js')
   return {
+    bundleSha256: stage.digest,
     auth(command, signal) {
-      return withCursorWorkspace(({ cwd, env, profile }) => {
-        const { child, stop } = startCursorCommand(
-          node,
-          sandboxExecutable,
-          [
-            '-D',
-            `NODE=${node}`,
-            '-D',
-            `BUNDLE=${bundle}`,
-            '-D',
-            `PROFILE=${profile}`,
-            '-D',
-            `SCRATCH=${cwd}`,
-            '-p',
-            authSandbox,
-            node,
-            entry,
-            '--disable-auto-update',
-            command,
-            ...(command === 'status' ? ['--format', 'json'] : []),
-          ],
-          { cwd, env },
-          signal,
-        )
-        return collectAccountReply(child, stop, command === 'login' ? 300_000 : 8_000)
-      })
-    },
-    lookup(interact, signal) {
-      return withCursorWorkspace(async ({ cwd, env, profile, config }) => {
-        const workspaceConfig = await cursorPrivateDirectory(path.join(cwd, '.cursor'))
-        const permissions = {
-          allow: [],
-          deny: [
-            'Read(**)',
-            'Read(/**)',
-            `Read(${path.join(config, 'auth.json')})`,
-            'Write(**)',
-            'Write(/**)',
-            'Shell(*)',
-            'WebFetch(*)',
-            'Mcp(*:*)',
-          ],
-        }
-        // Cursor persists model selection in its private profile. The same
-        // denials also live in the workspace config enforced read-only below.
-        await writeFile(
-          path.join(config, 'cli-config.json'),
-          JSON.stringify({
-            version: 1,
-            editor: { vimMode: false },
-            permissions,
-          }),
-          { mode: 0o600, flag: constants.O_CREAT | constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW },
-        )
-        await writeFile(path.join(workspaceConfig, 'cli.json'), JSON.stringify({ permissions }), {
-          mode: 0o600,
-          flag: 'wx',
-        })
-        const egress = await openProviderLookupEgress(lookupDestinations, lookupMaxConnections)
-        try {
-          signal.throwIfAborted()
+      return withBundle(stage, () =>
+        withCursorWorkspace(({ cwd, env, profile }) => {
           const { child, stop } = startCursorCommand(
-            node,
+            process.execPath,
             sandboxExecutable,
             [
               '-D',
@@ -283,38 +412,106 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
               '-D',
               `PROFILE=${profile}`,
               '-D',
-              `WORKSPACE_CONFIG=${workspaceConfig}`,
-              '-D',
               `SCRATCH=${cwd}`,
-              '-D',
-              `EGRESS=localhost:${egress.port}`,
               '-p',
-              lookupSandbox,
+              authSandbox,
               node,
               entry,
               '--disable-auto-update',
-              '--mode',
-              'ask',
-              'acp',
+              command,
+              ...(command === 'status' ? ['--format', 'json'] : []),
             ],
-            {
-              cwd,
-              env: { ...env, HTTP_PROXY: egress.proxy, HTTPS_PROXY: egress.proxy, NODE_USE_ENV_PROXY: '1' },
-            },
+            { cwd, env },
             signal,
           )
-          child.stderr.resume()
-          const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
-          try {
-            return await interact(child, cwd)
-          } finally {
-            stop()
-            await closed
+          return collectAccountReply(child, stop, command === 'login' ? 300_000 : 8_000)
+        }),
+      )
+    },
+    lookup(interact, signal, options) {
+      return withBundle(stage, () =>
+        withCursorWorkspace(async ({ cwd, env, profile, config }) => {
+          const workspaceConfig = await cursorPrivateDirectory(path.join(cwd, '.cursor'))
+          const permissions = {
+            allow: [],
+            deny: [
+              'Read(**)',
+              'Read(/**)',
+              `Read(${path.join(profile, '.cursor', 'auth.json')})`,
+              'Write(**)',
+              'Write(/**)',
+              'Shell(*)',
+              'WebFetch(*)',
+              'Mcp(*:*)',
+            ],
           }
-        } finally {
-          egress.close()
-        }
-      })
+          // Cursor persists model selection in its private profile. The same
+          // denials also live in the workspace config enforced read-only below.
+          await writeFile(
+            path.join(config, 'cli-config.json'),
+            JSON.stringify({
+              version: 1,
+              editor: { vimMode: false },
+              permissions,
+            }),
+            { mode: 0o600, flag: constants.O_CREAT | constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW },
+          )
+          await writeFile(path.join(workspaceConfig, 'cli.json'), JSON.stringify({ permissions }), {
+            mode: 0o600,
+            flag: 'wx',
+          })
+          const egress = await openProviderLookupEgress(
+            lookupDestinations,
+            lookupMaxConnections,
+            options?.journey ? journeyRelayIdleMs : undefined,
+          )
+          try {
+            signal.throwIfAborted()
+            const { child, stop } = startCursorCommand(
+              process.execPath,
+              sandboxExecutable,
+              [
+                '-D',
+                `NODE=${node}`,
+                '-D',
+                `BUNDLE=${bundle}`,
+                '-D',
+                `PROFILE=${profile}`,
+                '-D',
+                `WORKSPACE_CONFIG=${workspaceConfig}`,
+                '-D',
+                `SCRATCH=${cwd}`,
+                '-D',
+                `EGRESS=localhost:${egress.port}`,
+                '-p',
+                lookupSandbox,
+                node,
+                entry,
+                '--disable-auto-update',
+                '--mode',
+                'ask',
+                'acp',
+              ],
+              {
+                cwd,
+                env: { ...env, HTTP_PROXY: egress.proxy, HTTPS_PROXY: egress.proxy, NODE_USE_ENV_PROXY: '1' },
+              },
+              signal,
+            )
+            child.stderr.resume()
+            const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
+            try {
+              return await interact(child, cwd)
+            } finally {
+              stop()
+              await closed
+              signal.throwIfAborted()
+            }
+          } finally {
+            egress.close()
+          }
+        }, options?.journey),
+      )
     },
   }
 }

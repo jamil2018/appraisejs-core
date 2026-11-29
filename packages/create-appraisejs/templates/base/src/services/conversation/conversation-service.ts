@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient, ProjectConversation, ProjectConversationMess
 import prisma from '@/config/db-config'
 import { ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
 import {
+  analysisApprovalReceiptText,
   chatAnalysisQuestionSchema,
   chatAnalysisReviewSchema,
   type ChatAnalysisQuestion,
@@ -53,7 +54,10 @@ import {
 } from '@/lib/conversation/workspace-request'
 import { isSharedResourceId } from '@/lib/quality-journey/shared-resource-contract'
 import { createModuleInTransaction, renameExactModuleInTransaction } from '@/services/module/module-service'
-import { createEnvironmentInTransaction, renameExactEnvironmentInTransaction } from '@/services/environment/environment-service'
+import {
+  createEnvironmentInTransaction,
+  renameExactEnvironmentInTransaction,
+} from '@/services/environment/environment-service'
 import {
   createLocatorGroupInTransaction,
   renameExactLocatorGroupInTransaction,
@@ -138,6 +142,7 @@ export type ConversationSummary = {
   createdAt: number
   updatedAt: number
 }
+export const journeyConversationPrefix = 'journey-thread:'
 export type ConversationMessage = {
   id: string
   conversationId: string
@@ -481,7 +486,7 @@ async function applyAnalysisTurn(
   if (!analysisReview) return undefined
   if (isAnalysisApprovalRequest(content)) {
     const { wake, revision } = await approveConversationAnalysis(tx, { ...scope, ...analysisReview })
-    return { wake, message: `Test approach revision ${revision} approved.` }
+    return { wake, message: analysisApprovalReceiptText(revision) }
   }
   const wake = await requestConversationAnalysisRevision(tx, { ...scope, ...analysisReview, feedback: content })
   return { wake, message: 'Revision requested. The updated checks will appear here when they’re ready for review.' }
@@ -495,6 +500,8 @@ export async function appendConversationTurn(
   const targetProjectId = validateProject(input.targetProjectId)
   const conversationId = input.conversationId === undefined ? undefined : validateUuid(input.conversationId)
   const idempotencyKey = bounded(input.idempotencyKey, 'Idempotency key', 128)
+  if (!conversationId && idempotencyKey.startsWith(journeyConversationPrefix))
+    return bad('The idempotency key is reserved for Journey conversations.')
   const content = chatContent(input.content, 'Message')
   const context = attachment(input.context)
   const isRename = input.renameAttachedCaseTo !== undefined
@@ -574,10 +581,25 @@ export async function appendConversationTurn(
     return bad('Quote the current environment name, its exact URL, and the new name.')
   if (
     isEnvironmentRename &&
-    (input.reply !== undefined || context !== undefined || isRename || isMembership || isNamedMembership ||
-      isSuiteRename || isTagRename || isModuleRename || isLocatorGroupCreate || isLocatorGroupRename ||
-      isModuleCreate || isTagCreate || isEnvironmentCreate || isSuiteCreate || isCaseCreate ||
-      input.analysisReview || input.analysisQuestion || input.scenarioReview || input.collaborationReview ||
+    (input.reply !== undefined ||
+      context !== undefined ||
+      isRename ||
+      isMembership ||
+      isNamedMembership ||
+      isSuiteRename ||
+      isTagRename ||
+      isModuleRename ||
+      isLocatorGroupCreate ||
+      isLocatorGroupRename ||
+      isModuleCreate ||
+      isTagCreate ||
+      isEnvironmentCreate ||
+      isSuiteCreate ||
+      isCaseCreate ||
+      input.analysisReview ||
+      input.analysisQuestion ||
+      input.scenarioReview ||
+      input.collaborationReview ||
       !exactEnvironmentRename ||
       exactEnvironmentRename.currentName !== submittedEnvironmentRename.currentName ||
       exactEnvironmentRename.baseUrl !== submittedEnvironmentRename.baseUrl ||
@@ -1066,7 +1088,8 @@ export async function appendConversationTurn(
       }
       if (exactEnvironmentRename) {
         const renamed = await renameExactEnvironmentInTransaction(tx, {
-          targetProjectId, ...exactEnvironmentRename,
+          targetProjectId,
+          ...exactEnvironmentRename,
         })
         finalResponse = {
           content: `Renamed the environment to “${renamed.name}”. Review Run permission again if it was already requested.`,
@@ -1160,7 +1183,7 @@ export async function appendConversationTurn(
 export async function listProjectConversations(
   input: { targetProjectId: string; limit?: number; cursor?: string },
   client: PrismaClient = prisma,
-): Promise<ConversationSummary[]> {
+): Promise<Array<ConversationSummary & { journeyId?: string }>> {
   const targetProjectId = validateProject(input.targetProjectId)
   const limit = input.limit ?? 30
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) return bad('Conversation list limit is invalid.')
@@ -1178,7 +1201,12 @@ export async function listProjectConversations(
     take: limit,
     ...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
   })
-  return rows.map(summary)
+  return rows.map(row => ({
+    ...summary(row),
+    journeyId: row.initialIdempotencyKey?.startsWith(journeyConversationPrefix)
+      ? row.initialIdempotencyKey.slice(journeyConversationPrefix.length)
+      : undefined,
+  }))
 }
 
 export async function getProjectConversation(
@@ -1257,6 +1285,12 @@ export async function listRecentProjectConversations(
       select: {
         id: true,
         conversations: {
+          where: {
+            OR: [
+              { initialIdempotencyKey: null },
+              { initialIdempotencyKey: { not: { startsWith: journeyConversationPrefix } } },
+            ],
+          },
           select: { id: true, title: true, updatedAt: true },
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
           take: 8,

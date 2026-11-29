@@ -45,7 +45,7 @@ it('shows current work while another tab advances a previously open criteria rev
       />
     </>,
   )
-  expect(screen.getByText('Scenarios')).toHaveAttribute('aria-current', 'step')
+  expect(screen.getByText('Scenarios').closest('li')).toHaveAttribute('aria-current', 'step')
   expect(screen.getByRole('status')).toHaveTextContent('Designing test scenarios')
   expect(screen.getByRole('button', { name: 'View update' })).toBeEnabled()
 })

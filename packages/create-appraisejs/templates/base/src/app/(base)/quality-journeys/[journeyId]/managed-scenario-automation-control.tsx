@@ -4,6 +4,10 @@ import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import {
+  managedWorkerProviderLabels,
+  type ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
+import {
   startQualityJourneyManagedScenarioAutomationAction,
   recoverQualityJourneyManagedScenarioAutomationAction,
   requestQualityJourneyManagedScenarioCorrectionAction,
@@ -21,7 +25,7 @@ function ManagedScenarioAutomationControlContent({
   journeyId: string
   stateHash: string
   enabled: boolean
-  provider?: 'CODEX' | 'CLAUDE_CODE'
+  provider?: ManagedWorkerProvider
   role: 'TEST_SCENARIO_DESIGNER' | 'AUTOMATOR'
   recovery?: { attemptId: string; candidateHash: string; detail: string } | null
   correction?: { attemptId: string; failureHash: string; detail: string } | null
@@ -63,7 +67,7 @@ function ManagedScenarioAutomationControlContent({
                     })
               setMessage(
                 result.success && correction
-                  ? `A distinct design assignment is ready. Start it with local ${provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'}; the rejected attempt remains preserved.`
+                  ? `A distinct design assignment is ready. Start it with local ${managedWorkerProviderLabels[provider]}; the rejected attempt remains preserved.`
                   : result.success
                     ? role === 'TEST_SCENARIO_DESIGNER'
                       ? 'Scenarios received. Review and approve the exact scenarios below.'
@@ -86,8 +90,8 @@ function ManagedScenarioAutomationControlContent({
             : recovery
               ? 'Recover retained proposal'
               : role === 'TEST_SCENARIO_DESIGNER'
-                ? `Design scenarios with local ${provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'}`
-                : `Prepare approved tests with local ${provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'}`}
+                ? `Design scenarios with local ${managedWorkerProviderLabels[provider]}`
+                : `Prepare approved tests with local ${managedWorkerProviderLabels[provider]}`}
       </Button>
       {correction ? (
         <p className="text-sm text-muted-foreground">
@@ -97,8 +101,8 @@ function ManagedScenarioAutomationControlContent({
       ) : null}
       {recovery ? (
         <p className="text-sm text-muted-foreground">
-          {recovery.detail} Recovery uses the retained proposal without another{' '}
-          {provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'} request.
+          {recovery.detail} Recovery uses the retained proposal without another {managedWorkerProviderLabels[provider]}{' '}
+          request.
         </p>
       ) : null}
       {!enabled ? (

@@ -165,6 +165,8 @@ test.describe('Navigation @navigation', () => {
   })
 
   test('appearance follows the saved theme across routes and reloads', async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
     await page.goto('/settings')
     const root = page.locator('html')
     await expect(root).toHaveClass(/\bdark\b/)
@@ -173,10 +175,12 @@ test.describe('Navigation @navigation', () => {
     await page.goto('/test-cases')
     await expect(root).toHaveClass(/\blight\b/)
     await expectPageHeading(page, 'Test Cases')
+    await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeEnabled()
     await page.goto('/settings')
     await expect(page.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await page.getByRole('button', { name: 'Dark', exact: true }).click()
     await expect(root).toHaveClass(/\bdark\b/)
+    expect(errors).toEqual([])
   })
 
   test('workspace screens fill wide displays and contain overflow on narrow screens', async ({ page }) => {

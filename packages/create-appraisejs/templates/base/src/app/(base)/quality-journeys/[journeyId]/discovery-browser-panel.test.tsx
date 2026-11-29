@@ -192,7 +192,8 @@ it('keeps credential and MFA entry out of Appraise actions', async () => {
   render(<DiscoveryBrowserPanel discovery={discovery} journeyId="journey-1" />)
 
   expect(screen.queryByLabelText(/password|credential|mfa code/i)).not.toBeInTheDocument()
-  await user.selectOptions(screen.getByLabelText('Access'), 'AUTHENTICATED_INTENT')
+  await user.click(screen.getByRole('combobox', { name: 'Access' }))
+  await user.click(await screen.findByRole('option', { name: 'Human sign-in required' }))
   await user.click(screen.getByRole('button', { name: 'Open target app' }))
 
   expect(mocks.start).toHaveBeenCalledWith({

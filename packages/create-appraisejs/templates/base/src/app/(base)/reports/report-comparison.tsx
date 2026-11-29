@@ -2,6 +2,7 @@ import Link from 'next/link'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { withProjectScope } from '@/lib/project-scope'
 import { compareProjectReports } from '@/services/report/report-comparison-service'
@@ -29,6 +30,8 @@ export async function ReportComparison({ projectId, reports, baselineReportId, c
       error = cause.message
     }
   }
+  const reportOptions = reports.map(report => ({ value: report.id, label: report.testRun.name }))
+
   return (
     <section aria-labelledby="compare-reports-heading" className="space-y-3 rounded-xl border bg-card p-4">
       <div>
@@ -47,24 +50,28 @@ export async function ReportComparison({ projectId, reports, baselineReportId, c
             ['candidate', 'Candidate report', candidateReportId],
           ] as const
         ).map(([name, label, selected]) => (
-          <label className="grid gap-1 text-sm" key={name}>
-            <span>{label}</span>
-            <select
-              className="app-focus min-h-9 min-w-0 rounded-md border bg-background px-2"
-              defaultValue={selected ?? ''}
+          <div className="grid min-w-0 gap-1 text-sm" key={name}>
+            <label htmlFor={`compare-${name}`}>{label}</label>
+            <Select
+              defaultValue={reportOptions.find(option => option.value === selected)?.value}
+              items={reportOptions}
               name={name}
               required
             >
-              <option disabled value="">
-                Choose a report
-              </option>
-              {reports.map(report => (
-                <option key={report.id} value={report.id}>
-                  {report.testRun.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger id={`compare-${name}`}>
+                <SelectValue placeholder="Choose a report" />
+              </SelectTrigger>
+              <SelectContent isEmpty={!reportOptions.length} emptyMessage="No reports available">
+                <SelectGroup>
+                  {reportOptions.map(report => (
+                    <SelectItem key={report.value} value={report.value}>
+                      {report.label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
         ))}
         <Button type="submit">Compare</Button>
       </form>

@@ -15,6 +15,13 @@ Both paths share capsule materialization, immutable blob storage, preflight, exe
 management, logs, and reports. A remote target uses its frozen non-secret environment packet; mutable environment
 state is never substituted after sealing.
 
+The Run cockpit on Test Run Details and in Journey activity separates live observations from saved report results.
+The Cucumber hooks emit bounded step start and finish observations with the exact suite, test case, and attempt IDs.
+Appraise reads those observations from the registered process and matches them against the scoped TestRun. The final
+result comes from the TestRun record, and saved step outcomes and failure messages come from its linked report.
+Older runs can show saved report steps without live observations. Technical logs remain available on Test Run Details.
+The lifecycle services own consent, launch, and evidence sealing.
+
 For a Journey capsule, the runtime reader verifies the complete frozen source and binding hashes before adapting
 legacy resource entries with provenance fields to runtime `id`/`contentHash` pairs. It similarly verifies a legacy
 bare step action before adding its frozen Step Invocation keyword for Gherkin generation. New Journey preparation

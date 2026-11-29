@@ -2,7 +2,6 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import schemaOrigin from './native-qualification-schemas/origin.json'
 import { nativeQualificationFeatures } from './native-qualification-configuration'
 import {
   classifyManagedAnalysisFailure,
@@ -19,12 +18,15 @@ const mocks = vi.hoisted(() => ({
   mkdtemp: vi.fn(),
   rm: vi.fn(),
   writeFile: vi.fn(),
-  digest: vi.fn(),
+  stageExecutable: vi.fn(),
   describe: vi.fn(),
   link: vi.fn(),
   unlink: vi.fn(),
 }))
-vi.mock('node:child_process', () => ({ spawn: mocks.spawn }))
+vi.mock('node:child_process', async importOriginal => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawn: mocks.spawn,
+}))
 vi.mock('node:fs/promises', () => ({
   lstat: mocks.lstat,
   realpath: mocks.realpath,
@@ -34,13 +36,10 @@ vi.mock('node:fs/promises', () => ({
   rm: mocks.rm,
   writeFile: mocks.writeFile,
 }))
-vi.mock('node:fs', () => ({
-  createReadStream: () =>
-    (async function* () {
-      yield Buffer.from('native')
-    })(),
+vi.mock('./managed-codex-executable', async importOriginal => ({
+  ...(await importOriginal<typeof import('./managed-codex-executable')>()),
+  stageManagedCodexExecutable: mocks.stageExecutable,
 }))
-vi.mock('node:crypto', () => ({ createHash: () => ({ update: vi.fn(), digest: mocks.digest }) }))
 vi.mock('./native-credential-topology', () => ({
   describeNativeCredential: mocks.describe,
   linkNativeCredential: mocks.link,
@@ -57,6 +56,7 @@ function childProcess() {
 }
 const esrch = () => Object.assign(new Error('absent'), { code: 'ESRCH' })
 const root = '/private/tmp/appraise-managed-analysis-unit'
+const stagedExecutable = `${root}/CodexCLI.app/Contents/MacOS/codex`
 let child: ReturnType<typeof childProcess>
 let kill: ReturnType<typeof vi.spyOn>
 beforeEach(() => {
@@ -70,7 +70,7 @@ beforeEach(() => {
     ino: 2,
   })
   mocks.realpath.mockImplementation(async value => value)
-  mocks.digest.mockReturnValue(schemaOrigin.nativeExecutableSha256)
+  mocks.stageExecutable.mockResolvedValue(stagedExecutable)
   mocks.mkdtemp.mockResolvedValue(root)
   mocks.describe.mockReturnValue({ path: '/original-codex/auth.json' })
   mocks.link.mockReturnValue({ path: `${root}/codex/auth.json` })
@@ -97,7 +97,7 @@ function onPrompt(action: () => void) {
 }
 
 describe('managed native Analysis sender without model execution', () => {
-  it('directly invokes only the pinned executable with isolated config/home, sends prompt through stdin, and returns final native text', async () => {
+  it('invokes the verified staged executable with isolated config and stdin and returns final native text', async () => {
     const prompt = 'Return the authored analysis JSON.'
     let received = ''
     child.stdin.on('data', chunk => {
@@ -119,11 +119,13 @@ describe('managed native Analysis sender without model execution', () => {
     await expect(runManagedAnalysis(prompt)).resolves.toBe('{"summary":"native result"}')
     expect(received).toBe(prompt)
     const [command, args, options] = mocks.spawn.mock.calls[0]
-    expect(command).toBe('/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex')
+    expect(command).toBe(stagedExecutable)
+    expect(mocks.stageExecutable.mock.invocationCallOrder[0]).toBeLessThan(mocks.describe.mock.invocationCallOrder[0]!)
     expect(args).toEqual(
       expect.arrayContaining(['exec', '--ignore-rules', '--ephemeral', '--skip-git-repo-check', '--json']),
     )
     expect(args).not.toContain(prompt)
+    expect(args.slice(args.indexOf('--sandbox'), args.indexOf('--sandbox') + 2)).toEqual(['--sandbox', 'read-only'])
     expect(args.at(-1)).toBe('-')
     const [configPath, config, writeOptions] = mocks.writeFile.mock.calls[0]
     expect(configPath).toBe(`${root}/codex/config.toml`)
@@ -132,6 +134,7 @@ describe('managed native Analysis sender without model execution', () => {
       expect(config).toContain(`features.${key} = ${value}\n`)
     expect(config).toContain('web_search = "disabled"\n')
     expect(config).toContain('mcp_servers = {}\n')
+    expect(config).toContain('features.plugins = false\n')
     expect(config).toContain('approval_policy = "never"\n')
     expect(args).not.toContain('--ignore-user-config')
     expect(options).toEqual({
@@ -153,7 +156,6 @@ describe('managed native Analysis sender without model execution', () => {
   })
 
   it('passes the optional response schema via a private file in the cleaned worker root', async () => {
-    mocks.digest.mockReturnValue('3b6d00deea5fabc50ad34be1872b8e4ead1638d23c68fabb7837edc07f0cf1e0')
     const schema = { type: 'object', properties: {}, additionalProperties: false }
     onPrompt(() =>
       reply([
@@ -190,9 +192,9 @@ describe('managed native Analysis sender without model execution', () => {
     expect(config).toContain('model_reasoning_effort = "high"\n')
   })
 
-  it('refuses a changed executable before credential access or launch', async () => {
-    mocks.digest.mockReturnValue('untrusted')
-    await expect(runManagedAnalysis('analysis')).rejects.toThrow(/supported Codex executable/)
+  it('refuses an unverifiable executable before credential access or launch', async () => {
+    mocks.stageExecutable.mockRejectedValue(new Error('private verification diagnostic'))
+    await expect(runManagedAnalysis('analysis')).rejects.toThrow(/compatibility check failed before inference/)
     expect(mocks.describe).not.toHaveBeenCalled()
     expect(mocks.spawn).not.toHaveBeenCalled()
   })
@@ -294,12 +296,34 @@ describe('managed native Analysis sender without model execution', () => {
     const operation = expect(
       runManagedAnalysis('analysis', undefined, { attemptId: 'exited-original' }),
     ).rejects.toThrow(/cleanup unverified/)
-    await vi.advanceTimersByTimeAsync(180_100)
+    await vi.advanceTimersByTimeAsync(182_100)
     await operation
     expect(kill.mock.calls.every((args: unknown[]) => args[1] === 0)).toBe(true)
     expect(observeManagedAnalysisCleanup('exited-original').state).toBe('UNKNOWN')
     expect(mocks.rm).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(61_000)
+  })
+
+  it('lets a closing native group drain without signals and keeps its completed result', async () => {
+    vi.useFakeTimers()
+    let live = true
+    kill.mockImplementation(() => {
+      if (live) return true
+      throw esrch()
+    })
+    onPrompt(() => {
+      child.emit('exit', 0)
+      reply([{ type: 'item.completed', item: { type: 'agent_message', text: '{}' } }, { type: 'turn.completed' }])
+      setTimeout(() => {
+        live = false
+      }, 70)
+    })
+    const result = expect(runManagedAnalysis('analysis')).resolves.toBe('{}')
+    await vi.advanceTimersByTimeAsync(100)
+    await result
+    expect(kill.mock.calls.every((args: unknown[]) => args[1] === 0)).toBe(true)
+    expect(mocks.unlink).toHaveBeenCalledOnce()
+    expect(mocks.rm).toHaveBeenCalledOnce()
   })
 
   it('keeps UNKNOWN when the root is replaced or root deletion fails after group exit', async () => {

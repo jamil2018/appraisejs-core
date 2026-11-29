@@ -1,0 +1,114 @@
+import { ArrowUpRight, Paperclip } from 'lucide-react'
+import Link from 'next/link'
+
+import {
+  workspaceRecordHref,
+  workspaceRecordLabel,
+  type ConversationRecord,
+} from '@/lib/conversation/workspace-records'
+import { withProjectScope } from '@/lib/project-scope'
+import type { ConversationMessage } from '@/services/conversation/conversation-service'
+
+import { CaseDeletionReviewCard } from './case-deletion-review-card'
+
+import { assistantMessageClass, userMessageClass } from './conversation-message-styles'
+
+function MessageRecord({
+  projectId,
+  conversationId,
+  conversationPath,
+  record,
+}: {
+  projectId: string
+  conversationId: string
+  conversationPath: string
+  record: ConversationRecord
+}) {
+  const attached = new URLSearchParams({ kind: 'test-case', record: record.id })
+  const recordHref = workspaceRecordHref(projectId, record)
+  const href =
+    record.kind === 'SETTINGS'
+      ? `${recordHref}&${new URLSearchParams({ returnTo: withProjectScope(conversationPath, projectId) })}`
+      : record.kind === 'LOCATOR' && record.destination === 'create'
+        ? `${recordHref}&${new URLSearchParams({ fromChat: conversationId })}`
+        : recordHref
+  return (
+    <div className="flex min-w-0 gap-1">
+      <Link
+        href={href}
+        className="app-focus flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm hover:bg-muted"
+      >
+        <span className="shrink-0 text-xs text-muted-foreground">{workspaceRecordLabel(record.kind)}</span>
+        <span className="min-w-0 flex-1 truncate" title={record.title}>
+          {record.title}
+        </span>
+        <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      </Link>
+      {record.kind === 'TEST_CASE' && !record.destination && (
+        <Link
+          href={withProjectScope(`${conversationPath}?${attached}`, projectId)}
+          title="Attach case"
+          aria-label={`Attach ${record.title}`}
+          className="app-focus inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <Paperclip aria-hidden="true" className="size-3.5" />
+          Attach
+        </Link>
+      )}
+    </div>
+  )
+}
+
+export function ConversationMessageItem({
+  message,
+  projectId,
+  conversationPath,
+  providerRead,
+}: {
+  message: ConversationMessage
+  projectId: string
+  conversationPath: string
+  providerRead?: React.ReactNode
+}) {
+  const fromUser = message.role === 'USER'
+  return (
+    <li data-role={message.role} className="flex min-w-0 flex-col gap-2 data-[role=USER]:items-end">
+      <span className="sr-only">{fromUser ? 'You' : 'Appraise'}</span>
+      <div className="min-w-0 max-w-full space-y-2">
+        <p className={fromUser ? userMessageClass : assistantMessageClass}>{message.content}</p>
+        {message.context && (
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate" title={message.context.title}>
+              {message.context.title}
+            </span>
+          </p>
+        )}
+        {message.records.length > 0 && (
+          <ul aria-label="Matching project records" className="space-y-1">
+            {message.records.map(record => (
+              <li key={`${record.kind}:${record.id}:${record.reportStepId ?? ''}:${record.destination ?? ''}`}>
+                <MessageRecord
+                  record={record}
+                  projectId={projectId}
+                  conversationId={message.conversationId}
+                  conversationPath={conversationPath}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {message.role === 'APPRAISE' && message.caseDeletionReview && (
+          <CaseDeletionReviewCard
+            key={message.caseDeletionReview.hash}
+            review={message.caseDeletionReview}
+            projectId={projectId}
+            conversationId={message.conversationId}
+            messageId={message.id}
+          />
+        )}
+      </div>
+      {providerRead}
+    </li>
+  )
+}

@@ -6,38 +6,51 @@ Test Run does not advance a Journey. See [lifecycle flow](agent-lifecycle-flow.m
 [hosting/session contracts](quality-journey-host-sessions.md).
 
 Start from one brief. Describe what should happen, choose a provider and model, and set its effort if you want
-to change the default. You can attach one small `.txt`, `.md`, or `.json` file. The composer shows its save
-status next to **Start journey**. When the selected provider needs setup, the link opens a guide for that
-provider and returns to the saved brief. On the Journey page, answer the current question or review the suggested
+to change the default. You can attach one small `.txt`, `.md`, or `.json` file. The composer keeps edits local
+while you work and saves the brief when you leave it inside Appraise. On tab close or reload, the browser attempts
+a background save. Choose **Save draft** to confirm the write before closing the tab. **Start journey** saves the latest brief before starting. When the selected provider
+needs setup, the link opens a guide for that provider and returns to the saved brief. On the Journey page, answer the current question or review the suggested
 tests. **History** holds the original brief and prior work.
 
 ## Start a local server with managed workers
 
-On a supported Mac, the **Provider** field on the Journey brief chooses the assistant for the Journey's six agent
-roles. The saved Journey retains its provider, model, and effort across pause and reconnect. The project chat's
-lookup provider is selected separately.
+On a supported Mac, select **Codex**, **Claude Code**, or **Cursor** in the Journey brief. The **Model** field shows
+options reported by the selected provider's CLI. The saved Journey retains its provider and model across pause and
+reconnect. Reasoning effort can be selected separately for Codex and Claude Code. Cursor includes it in its model
+variants. The project chat's lookup provider is selected separately.
 
-To use Codex, use the existing Codex CLI login on the machine hosting AppraiseJS. From the migrated AppraiseJS project directory, start the managed workflow on loopback using the project's configured database.
+The local Appraise server starts checking provider connections and loading model choices in the background at startup.
+It checks connections about every two minutes and refreshes connected model lists about every five minutes. Changes
+made through provider setup refresh the affected cache. Journey pages use the latest cached choices and can open
+while the first check is still running. An open composer checks for cached updates every five seconds while visible
+and when you return to its tab. Connection and model updates preserve your brief and selections. Starting a Journey
+or dispatching work still checks the provider directly.
+
+Codex is enabled for all managed Journey stages by default. It uses the existing Codex CLI login on the machine hosting
+AppraiseJS. Start from the migrated AppraiseJS project directory with the project's configured database.
+Compatible ChatGPT desktop updates are recognized through the bundled CLI's OpenAI signature and supported `exec`
+options. Appraise checks the staged bundle before passing it the Journey input or local login.
 
 ```sh
-APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED=true \
-APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED=true \
-APPRAISE_LOCAL_CODEX_SCENARIO_AUTOMATION_ENABLED=true \
-APPRAISE_LOCAL_CODEX_TRIAGE_ENABLED=true \
 node scripts/start-local.mjs dev --hostname 127.0.0.1 --port 35968
 ```
 
-To use Claude Code, configure the [verified macOS executable and digest](design/chat-first/provider-proof.md#enable-claude-code-on-macos)
-and start Appraise on loopback with `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true`. Choose **Claude Code** in the brief.
+To use Claude Code, [install the native macOS CLI](design/chat-first/provider-proof.md#enable-claude-code-on-macos)
+and start Appraise on loopback with `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true`. Appraise verifies Anthropic's
+signature and the required CLI options. Choose **Claude Code** in the brief.
 Appraise opens the provider's setup guide if sign-in is needed. A connected Claude Code profile can serve both
 project lookups and managed Journeys. Recovering or reconnecting an interrupted attempt preserves the original
 provider and attempt.
 
-When the server is already running with these settings, open its existing Journey. Appraise schedules eligible work and waits for human review, browser access, or permission when the stage requires it.
+For Cursor, [connect your Cursor account](design/chat-first/provider-proof.md#enable-cursor-on-macos) and choose
+**Cursor** in the brief. Appraise verifies the vendor release and checks ACP compatibility automatically.
+
+Open an existing Journey to continue eligible work. Appraise checks the selected provider's setup and waits for human
+review, browser access, or permission when the stage requires it.
 
 ## Run a journey
 
-1. Open **Quality Journeys → New journey**. Write the requirement in your own words and choose **Start journey**. Drafts save as you type. A short brief such as “Check guest checkout” is sufficient.
+1. Open **Quality Journeys → New journey**. Write the requirement in your own words and choose **Start journey**. Appraise saves your edits when you leave the brief. A short brief such as “Check guest checkout” is sufficient.
 2. Watch the stage bar and the activity underneath. The agent can inspect static document labels at an unambiguous registered environment. Authentication, redirects and client-rendered content can limit what it observes. If Appraise needs a product decision, choose a suggested answer or write your own.
 3. Read the acceptance criteria and exclusions. Choose **Request change** beside an item, write the correction and choose **Send change**. Appraise starts revising that item immediately. Read the revised wording before choosing **Approve criteria**. Complete any project setup shown for the intended environment and destination.
 4. When discovery needs browser evidence, open the offered target, sign in there if required, and choose **Save page inspection**. If the scope offers multiple pages, inspect the pages relevant to the brief and choose **Continue with inspected pages**. Appraise uses the captured pages you reviewed. Approve the scenarios you want to run.
@@ -57,6 +70,10 @@ New tests that wait for a page element or compare its text must open the intende
 Each scenario starts with a fresh browser context, even when the test plan shows shared setup or dependencies.
 
 ## Observe and recover
+
+The Journey detail keeps your brief, stage controls, and follow-up conversation in one scrollable thread. Open **Original brief** from the header to reread the saved objective. Use the active question card or send `Answer: …` from **Message the assistant**. Exact suggested answer text also works from the composer. The first follow-up creates a saved conversation for the Journey. Later visits resume that thread.
+
+During scenario review, **Steps** and **Flow** show the reviewed behavior and expected outcomes. Once Appraise prepares the executable tests, **Inspect prepared actions** shows operation IDs, available parameter values, and locator references. Sensitive values are hidden. The execution view uses the prepared capsules bound to the recorded run. The scenario decision and the run permission remain separate.
 
 Appraise distinguishes queued work, observed dispatch, human review, and interrupted activity. The stage bar shows the last recorded activity when the page opens and refreshes it while visible. A stalled criteria submission explains why approval is unavailable. A lost connection shows that current activity is unknown. If a reviewed revision changes, load the update before making a decision. Opening a legacy Journey offers in-place transfer after reconciliation.
 

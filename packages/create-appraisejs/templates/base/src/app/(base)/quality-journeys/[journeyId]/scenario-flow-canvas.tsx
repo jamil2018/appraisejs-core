@@ -1,0 +1,166 @@
+'use client'
+
+import {
+  Background,
+  Controls,
+  Handle,
+  MarkerType,
+  Position,
+  ReactFlow,
+  useReactFlow,
+  type Edge,
+  type Node,
+  type NodeProps,
+} from '@xyflow/react'
+import '@xyflow/react/dist/style.css'
+import { useRef, useState, type FocusEvent } from 'react'
+
+import { cn } from '@/lib/utils'
+
+import { scenarioFlowIcons, type ScenarioFlowIcon } from './scenario-flow-icons'
+
+const nodeWidth = 152
+const nodeSpacing = 196
+const initialZoom = 0.9
+
+export type ScenarioFlowNode = {
+  title: string
+  subtitle?: string
+  kind: ScenarioFlowIcon
+}
+
+type FlowNode = Node<
+  ScenarioFlowNode & { index: number; active: boolean; last: boolean; onSelect: (index: number) => void },
+  'scenario'
+>
+
+function ScenarioNode({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<FlowNode>) {
+  const Icon = scenarioFlowIcons[data.kind]
+  const { getNode, getZoom, setCenter } = useReactFlow<FlowNode>()
+
+  function revealFocusedNode(event: FocusEvent<HTMLButtonElement>) {
+    if (!event.currentTarget.matches(':focus-visible')) return
+    const canvas = event.currentTarget.closest('[data-scenario-flow-canvas]')?.getBoundingClientRect()
+    if (!canvas) return
+    const node = event.currentTarget.getBoundingClientRect()
+    if (node.left >= canvas.left && node.right <= canvas.right) return
+    void setCenter(positionAbsoluteX + nodeWidth / 2, positionAbsoluteY + (getNode(id)?.measured?.height ?? 104) / 2, {
+      zoom: getZoom(),
+    })
+  }
+
+  return (
+    <>
+      {data.index > 0 && (
+        <Handle
+          className="pointer-events-none size-2 border-2 border-muted-foreground bg-background"
+          isConnectable={false}
+          position={Position.Left}
+          type="target"
+        />
+      )}
+      <button
+        aria-label={`${data.index + 1}. ${data.title}`}
+        aria-pressed={data.active}
+        className={cn(
+          'app-focus nodrag nopan pointer-events-auto relative flex h-[104px] w-full flex-col gap-1 rounded-xl border bg-card p-3 text-left shadow-sm transition-colors',
+          data.active ? 'border-selection-border bg-selection-surface' : 'border-border hover:border-input',
+        )}
+        onClick={() => data.onSelect(data.index)}
+        onFocus={revealFocusedNode}
+        title={data.title}
+        type="button"
+      >
+        <span className="flex w-full items-center justify-between gap-2">
+          <Icon aria-hidden="true" className={cn('size-5', data.active ? 'text-selection' : 'text-muted-foreground')} />
+          <span className="font-mono text-[11px] text-muted-foreground">{data.index + 1}</span>
+        </span>
+        <span className="line-clamp-2 w-full break-words text-xs font-semibold leading-snug">{data.title}</span>
+        {data.subtitle && (
+          <span className="w-full truncate text-[11px] text-muted-foreground" title={data.subtitle}>
+            {data.subtitle}
+          </span>
+        )}
+      </button>
+      {!data.last && (
+        <Handle
+          className="pointer-events-none size-2 border-2 border-muted-foreground bg-background"
+          isConnectable={false}
+          position={Position.Right}
+          type="source"
+        />
+      )}
+    </>
+  )
+}
+
+const nodeTypes = { scenario: ScenarioNode }
+const edgeColor = 'rgb(var(--muted-foreground-rgb) / 0.6)'
+
+type CanvasProps = {
+  items: ScenarioFlowNode[]
+  label: string
+  selectedIndex: number
+  onSelect: (index: number) => void
+}
+
+export function ScenarioFlowCanvas({ items, label, selectedIndex, onSelect }: CanvasProps) {
+  const canvas = useRef<HTMLDivElement>(null)
+  const [initialIndex] = useState(selectedIndex)
+  const nodes: FlowNode[] = items.map((item, index) => ({
+    id: `node-${index}`,
+    type: 'scenario',
+    position: { x: index * nodeSpacing, y: 0 },
+    width: nodeWidth,
+    data: { ...item, index, active: index === selectedIndex, last: index === items.length - 1, onSelect },
+  }))
+  const edges: Edge[] = nodes.slice(1).map((target, index) => ({
+    id: `sequence-${index}`,
+    source: nodes[index].id,
+    target: target.id,
+    type: 'straight',
+    style: { stroke: edgeColor, strokeWidth: 1.5 },
+    markerEnd: { type: MarkerType.ArrowClosed, color: edgeColor, width: 14, height: 14 },
+  }))
+
+  return (
+    <div
+      aria-label={label}
+      className="min-w-0 overflow-hidden rounded-xl border border-border bg-background"
+      data-scenario-flow-canvas
+      ref={canvas}
+      role="region"
+    >
+      <div className="h-48 sm:h-56">
+        <ReactFlow
+          aria-label={label}
+          className="[--xy-controls-box-shadow:none] [--xy-controls-button-background-color-hover:rgb(var(--muted-rgb))] [--xy-controls-button-background-color:rgb(var(--card-rgb))] [--xy-controls-button-border-color:rgb(var(--border-rgb))] [--xy-controls-button-color:rgb(var(--foreground-rgb))] [&_.react-flow__controls]:overflow-hidden [&_.react-flow__controls]:rounded-md [&_.react-flow__controls]:border [&_.react-flow__controls_button:focus-visible]:outline-2 [&_.react-flow__controls_button:focus-visible]:-outline-offset-2 [&_.react-flow__controls_button:focus-visible]:outline-ring"
+          defaultViewport={{ x: 24, y: 46, zoom: initialZoom }}
+          edges={edges}
+          edgesFocusable={false}
+          elementsSelectable={false}
+          maxZoom={1.5}
+          minZoom={0.2}
+          nodes={nodes}
+          nodesConnectable={false}
+          nodesDraggable={false}
+          nodesFocusable={false}
+          nodeTypes={nodeTypes}
+          onInit={({ setViewport }) => {
+            const graphWidth = ((items.length - 1) * nodeSpacing + nodeWidth) * initialZoom
+            const overflow = Math.max(0, graphWidth + 48 - (canvas.current?.clientWidth ?? graphWidth))
+            const offset = Math.min(initialIndex * nodeSpacing * initialZoom, overflow)
+            if (offset > 0) void setViewport({ x: 24 - offset, y: 46, zoom: initialZoom })
+          }}
+          preventScrolling={false}
+          proOptions={{ hideAttribution: true }}
+          zoomOnDoubleClick={false}
+          zoomOnScroll={false}
+        >
+          <Background color="rgb(var(--muted-foreground-rgb) / 0.35)" gap={20} size={1.25} />
+          <Controls orientation="horizontal" position="bottom-right" showInteractive={false} />
+        </ReactFlow>
+      </div>
+    </div>
+  )
+}

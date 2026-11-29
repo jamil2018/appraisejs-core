@@ -29,7 +29,7 @@ function PopoverContent({
       >
         <Primitive.Popup
           className={cn(
-            'app-glass w-72 origin-[var(--transform-origin)] rounded-xl border p-4 text-popover-foreground outline-none transition-[opacity,transform] duration-150 data-[ending-style]:scale-95 data-[starting-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0',
+            'app-glass app-overlay-motion w-72 origin-[var(--transform-origin)] rounded-xl border p-4 text-popover-foreground outline-none',
             className,
           )}
           {...props}

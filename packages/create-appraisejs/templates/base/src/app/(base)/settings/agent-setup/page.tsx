@@ -7,14 +7,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import prisma from '@/config/db-config'
 import { requireActiveProject } from '@/lib/active-project'
 import {
-  getManagedJourneyReadinessForProvider,
-  managedJourneyReadinessStage,
-  managedJourneyFullyEnabled,
-} from '@/services/coordinator/app-managed-journey-readiness'
+  managedWorkerProviderLabels,
+  managedWorkerProviderSchema,
+  managedWorkerProviders,
+} from '@/lib/quality-journey/managed-worker-preferences'
+import { observeManagedJourneyProviderChoice } from '@/services/coordinator/app-managed-journey-provider-cache'
+import { getManagedJourneyReadinessForProvider } from '@/services/coordinator/app-managed-journey-readiness'
 import { managedJourneyProvider, type ManagedJourneyProvider } from '@/services/coordinator/app-managed-provider-sender'
+import { getCursorConnection } from '@/services/provider-connection/cursor-connection-service'
 
 import { CopyBriefWithAssistant } from '../../quality-journeys/[journeyId]/copy-brief-with-assistant'
 import { ClaudeCodeSettings } from '../claude-code-settings'
+import { CursorSettings } from '../cursor-settings'
 import { AgentSetupRefresh } from './refresh'
 
 export const metadata: Metadata = { title: 'Set up a Journey assistant' }
@@ -49,51 +53,49 @@ async function journeyForReturn(returnTo: string | null, projectId: string) {
   if (!journeyId || journeyId === 'new') return undefined
   const journey = await prisma.qualityJourney.findFirst({
     where: { id: journeyId, targetProjectId: projectId },
-    select: {
-      stage: true,
-      managedWorkerProvider: true,
-      activeDiscoveryRevision: { select: { status: true } },
-    },
+    select: { managedWorkerProvider: true },
   })
-  return journey
-    ? {
-        journeyId,
-        stage: managedJourneyReadinessStage(journey.stage, journey.activeDiscoveryRevision?.status),
-        provider: managedJourneyProvider(journey),
-      }
-    : undefined
+  return journey ? { journeyId, provider: managedJourneyProvider(journey) } : undefined
 }
 
 export default async function AgentSetupPage({ searchParams }: { searchParams?: Promise<Search> }) {
   const params = (await searchParams) ?? {}
-  if (params.provider !== 'CODEX' && params.provider !== 'CLAUDE_CODE') notFound()
+  const requested = managedWorkerProviderSchema.safeParse(params.provider)
+  if (!requested.success) notFound()
   const project = await requireActiveProject(params.project)
   const returnTo = safeReturnTo(params.returnTo, project.id)
   const backHref = returnTo ?? `/quality-journeys/new?project=${encodeURIComponent(project.id)}`
   const savedJourney = await journeyForReturn(returnTo, project.id)
-  const provider: ManagedJourneyProvider = savedJourney?.provider ?? params.provider
-  const scope = { targetProjectId: project.id, returnTo: backHref, stage: savedJourney?.stage }
+  const provider: ManagedJourneyProvider = savedJourney?.provider ?? requested.data
+  const scope = { targetProjectId: project.id, returnTo: backHref }
   const selected = await getManagedJourneyReadinessForProvider(scope, provider)
-  const alternateProvider = provider === 'CODEX' ? 'CLAUDE_CODE' : 'CODEX'
-  const other = selected.ready ? null : await getManagedJourneyReadinessForProvider(scope, alternateProvider)
-  const alternateHref =
-    other?.ready && managedJourneyFullyEnabled(alternateProvider)
-      ? alternateDraftHref(returnTo, alternateProvider)
-      : null
-  const alternateCopyAvailable =
+  const { ready, state, reason, actionLabel } = selected
+  observeManagedJourneyProviderChoice(provider, { ready, state, reason, actionLabel })
+  const alternatives = selected.ready
+    ? []
+    : await Promise.all(
+        managedWorkerProviders
+          .filter(candidate => candidate !== provider)
+          .map(async candidate => ({
+            provider: candidate,
+            readiness: await getManagedJourneyReadinessForProvider(scope, candidate),
+          })),
+      )
+  const readyAlternatives = alternatives.filter(candidate => candidate.readiness.ready)
+  const canCopyBrief =
     !selected.ready &&
     savedJourney &&
-    other?.ready &&
-    managedJourneyFullyEnabled(alternateProvider) &&
     (await prisma.qualityJourneyWorkAttempt.count({
       where: { workItem: { journeyId: savedJourney.journeyId, targetProjectId: project.id } },
     })) === 0
-  const name = provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'
-  const alternateName = alternateProvider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'
+  const name = managedWorkerProviderLabels[provider]
   const showClaudeControls =
     provider === 'CLAUDE_CODE' && ['sign_in', 'install', 'check_connection'].includes(selected.state)
   const claudeStatus =
     showClaudeControls && selected.connectionStatus ? { ...selected.connectionStatus, message: undefined } : null
+  const showCursorControls =
+    provider === 'CURSOR' && ['sign_in', 'install', 'check_connection'].includes(selected.state)
+  const cursorStatus = showCursorControls ? await getCursorConnection() : null
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
@@ -149,6 +151,15 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
               <AgentSetupRefresh />
             </div>
           ) : null}
+          {cursorStatus ? (
+            <div className="space-y-3">
+              <p className="text-sm">Use the connection control below, then check again.</p>
+              <div className="rounded-lg border border-border">
+                <CursorSettings initialStatus={cursorStatus} />
+              </div>
+              <AgentSetupRefresh />
+            </div>
+          ) : null}
           {selected.ready ? (
             <Button nativeButton={false} render={<Link href={backHref} />}>
               Continue your brief
@@ -159,21 +170,27 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
               is ready.
             </p>
           ) : null}
-          {!selected.ready && alternateHref ? (
-            <Button nativeButton={false} variant="outline" render={<Link href={alternateHref} />}>
-              Use {alternateName} for this brief
-            </Button>
-          ) : null}
-          {alternateCopyAvailable ? (
-            <CopyBriefWithAssistant
-              journeyId={savedJourney.journeyId}
-              projectId={project.id}
-              provider={alternateProvider}
-            />
-          ) : null}
-          {!selected.ready && !other?.ready ? (
+          {readyAlternatives.map(alternative => {
+            const href = alternateDraftHref(returnTo, alternative.provider)
+            return href ? (
+              <Button key={alternative.provider} nativeButton={false} variant="outline" render={<Link href={href} />}>
+                Use {managedWorkerProviderLabels[alternative.provider]} for this brief
+              </Button>
+            ) : null
+          })}
+          {canCopyBrief && savedJourney
+            ? readyAlternatives.map(alternative => (
+                <CopyBriefWithAssistant
+                  key={alternative.provider}
+                  journeyId={savedJourney.journeyId}
+                  projectId={project.id}
+                  provider={alternative.provider}
+                />
+              ))
+            : null}
+          {!selected.ready && readyAlternatives.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Neither assistant is ready for Journeys in this workspace yet. Your saved brief is still available.
+              No assistant is ready for Journeys in this workspace yet. Your saved brief is still available.
             </p>
           ) : null}
           {!selected.ready ? (

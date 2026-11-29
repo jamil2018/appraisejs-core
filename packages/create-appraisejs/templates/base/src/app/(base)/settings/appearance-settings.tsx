@@ -2,8 +2,8 @@
 
 import { Moon, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
-import { useSyncExternalStore } from 'react'
 
+import { useThemeHydrated } from '@/components/theme/theme-provider'
 import { Button } from '@/components/ui/button'
 
 const appearances = [
@@ -11,13 +11,9 @@ const appearances = [
   { value: 'light', label: 'Light', Icon: Sun },
 ] as const
 
-const subscribe = () => () => undefined
-const clientMounted = () => true
-const serverMounted = () => false
-
 export function AppearanceSettings() {
   const { theme, setTheme } = useTheme()
-  const mounted = useSyncExternalStore(subscribe, clientMounted, serverMounted)
+  const mounted = useThemeHydrated()
 
   return (
     <div aria-label="Theme" className="flex flex-wrap items-center gap-2" role="group">

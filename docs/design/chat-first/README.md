@@ -6,6 +6,28 @@ Phase 1 starts from `appraise-0.5` at `40e1296f`. This folder contains the
 
 The [two-tier navigation concept](navigation.md) captures the current direction for design review.
 
+## Journey conversation redesign
+
+[Journey design direction](journey-design-direction.md) records the Codex desktop interaction and visual research,
+the Appraise component and motion choices, and the criteria for checking the design. The
+[checkout walkthrough](journey-walkthrough.html) uses fixture data to demonstrate the conversation and its inline
+decisions. Open **Demo options** for the example brief and the public or sign-in fixture. The opening composer accepts
+one local text attachment. Open the model picker to choose a model and adjust effort for the saved brief. The picker
+simulates Fast mode for GPT-6.1 Sol and Claude Opus. Use the model dropdown to see provider icons and the active model’s
+checkmark. The dropdown supports keyboard navigation and returns focus to its trigger after a choice. The Projects pane
+keeps its heading above a scrollable list of collapsible groups. The left icon rail holds the theme toggle. After starting, open **Original brief** to revisit the first
+message and its saved settings in a popover attached to the button. The follow-up composer uses the same compact
+controls, with **Message the assistant** as its placeholder. Try typing “Use the travel mug,” then click through a fact
+review. In scenarios, open **Flow** and select a step to inspect the operation IDs, parameter names, and values. Use
+**Expand flow** to inspect all steps. The approved plan drives the in-memory checkout simulation. Try typing “Show the
+order number scenario” and “Show step 3 in Flow.” Approve the displayed
+scope and reload during the run. Ask “Show me why it failed” when Results appears.
+
+The model picker uses the [Lobe Icons](https://github.com/lobehub/lobe-icons) OpenAI and Claude
+marks under the [MIT license](journey-provider-icons/LICENSE).
+
+The broad chat-first prototype below covers the other workspace surfaces.
+
 ## Walk through checkout
 
 Open `prototype.html` in a browser. It uses a fictional Northstar Store project and sample data in the current tab.
@@ -38,7 +60,7 @@ label in reduced-motion mode.
 The live workspace has a collapsible desktop navigation pane, a project-scoped Journey brief and return queue, and
 compact collections for authoring, configuration, execution, and reports. Compact tables with a project scope restore
 their view within the same browser tab. **Use in a Journey** on a case, run, or report brings its verified record into
-the new brief. An edited brief autosaves its record reference alongside the objective. Reports lead with confirmed
+the new brief. Saving a brief retains the record reference alongside the objective. Reports lead with confirmed
 results and failed checks. Settings offers persistent Dark and Light appearances, the Codex diagnostic, and a local
 ChatGPT authorization flow on macOS and Linux.
 

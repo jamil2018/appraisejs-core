@@ -1,6 +1,10 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { z } from 'zod'
+import {
+  managedWorkerModelOptions,
+  type ManagedWorkerModelOption,
+} from '@/lib/quality-journey/managed-worker-preferences'
 
 const maxResponseBytes = 256 * 1024
 const maxMessageLength = 4096
@@ -130,4 +134,194 @@ export async function requestCursorLookup(
   } finally {
     lines.close()
   }
+}
+
+const journeyResponseBytes = 2 * 1024 * 1024
+const journeyMessageBytes = 1024 * 1024
+const journeyPromptBytes = 2 * 1024 * 1024
+const journeySchemaBytes = 64 * 1024
+
+const modelsSession = newSession.extend({
+  models: z
+    .object({
+      availableModels: z.array(
+        z.object({
+          modelId: z.string(),
+          name: z.string().optional(),
+          displayName: z.string().optional(),
+        }),
+      ),
+      currentModelId: z.string().optional(),
+    })
+    .nullish(),
+})
+
+type JourneyRequest = {
+  prompt: string
+  outputSchema?: object
+  model?: string
+}
+
+export function assertCursorJourneyRequest(prompt: string, schema?: object) {
+  if (!prompt.trim() || Buffer.byteLength(prompt) > journeyPromptBytes) {
+    throw new Error('Cursor Journey prompt is invalid.')
+  }
+  const serialized = schema === undefined ? undefined : JSON.stringify(schema)
+  if (serialized && Buffer.byteLength(serialized) > journeySchemaBytes) {
+    throw new Error('Cursor Journey schema is too large.')
+  }
+  return serialized
+}
+
+async function withCursorSession<T>(
+  child: ChildProcessWithoutNullStreams,
+  cwd: string,
+  signal: AbortSignal,
+  handle: (
+    session: z.infer<typeof modelsSession>,
+    request: (method: string, params: object) => Promise<unknown>,
+  ) => Promise<T>,
+  collect?: (packet: z.infer<typeof envelope>, rejectTool: () => void) => void,
+): Promise<T> {
+  let receivedBytes = 0
+  let requestId = 0
+  let requestedTool = false
+  const rejectTool = () => {
+    requestedTool = true
+  }
+  child.on('error', error => child.stdout.destroy(error))
+  child.stdin.on('error', error => child.stdout.destroy(error))
+  child.stdout.on('data', (chunk: Buffer) => {
+    receivedBytes += chunk.length
+    if (receivedBytes > journeyResponseBytes)
+      child.stdout.destroy(new Error('Cursor ACP exceeded its response budget.'))
+  })
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
+  const replies = lines[Symbol.asyncIterator]()
+
+  function send(packet: Record<string, unknown>) {
+    signal.throwIfAborted()
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...packet })}\n`)
+  }
+
+  async function request(method: string, params: object): Promise<unknown> {
+    const id = ++requestId
+    send({ id, method, params })
+    for (;;) {
+      signal.throwIfAborted()
+      const next = await replies.next()
+      if (next.done) throw new Error('Cursor ACP closed before replying.')
+      const packet = envelope.parse(JSON.parse(next.value))
+      if (packet.method && packet.id != null) {
+        rejectTool()
+        if (packet.method === 'session/request_permission') {
+          send({ id: packet.id, result: { outcome: { outcome: 'cancelled' } } })
+        } else {
+          send({ id: packet.id, error: { code: -32601, message: 'Client method unavailable' } })
+        }
+        continue
+      }
+      collect?.(packet, rejectTool)
+      if (packet.id !== id) continue
+      if (packet.error !== undefined) throw new Error(`Cursor ACP could not complete ${method}.`)
+      if (requestedTool) throw new Error('Cursor ACP requested a tool.')
+      return packet.result
+    }
+  }
+
+  try {
+    const initialized = await request('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: {},
+      clientInfo: { name: 'appraisejs', version: '0.5' },
+    })
+    z.object({ protocolVersion: z.literal(1) }).parse(initialized)
+    const session = modelsSession.parse(await request('session/new', { cwd, mcpServers: [] }))
+    return await handle(session, request)
+  } finally {
+    lines.close()
+  }
+}
+
+export async function requestCursorModelOptions(
+  child: ChildProcessWithoutNullStreams,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<ManagedWorkerModelOption[]> {
+  return withCursorSession(child, cwd, signal, async session => {
+    if (!session.models) throw new Error('Cursor ACP did not report model options.')
+    return managedWorkerModelOptions(
+      'CURSOR',
+      session.models.availableModels.map(model => ({ value: model.modelId, label: model.name ?? model.displayName })),
+    )
+  })
+}
+
+export async function requestCursorJourney(
+  child: ChildProcessWithoutNullStreams,
+  cwd: string,
+  signal: AbortSignal,
+  input: JourneyRequest,
+): Promise<string> {
+  const serializedSchema = assertCursorJourneyRequest(input.prompt, input.outputSchema)
+  let message = ''
+  let messageBytes = 0
+  let activeSession: string | undefined
+
+  const result = await withCursorSession(
+    child,
+    cwd,
+    signal,
+    async (session, request) => {
+      activeSession = session.sessionId
+      if (session.modes.currentModeId !== 'ask') {
+        if (!session.modes.availableModes.some(mode => mode.id === 'ask')) {
+          throw new Error('Cursor ACP Ask mode is unavailable.')
+        }
+        z.object({}).parse(await request('session/set_mode', { sessionId: session.sessionId, modeId: 'ask' }))
+      }
+      if (input.model && input.model !== session.models?.currentModelId) {
+        if (!session.models?.availableModels.some(model => model.modelId === input.model)) {
+          throw new Error('The selected Cursor model is unavailable.')
+        }
+        z.object({}).parse(await request('session/set_model', { sessionId: session.sessionId, modelId: input.model }))
+      }
+      const instructions = serializedSchema
+        ? `Return exactly one JSON object matching this schema. Do not use tools or access files. Schema: ${serializedSchema}\n\n${input.prompt}`
+        : `Return exactly one JSON object. Do not use tools or access files.\n\n${input.prompt}`
+      return z.object({ stopReason: z.literal('end_turn') }).parse(
+        await request('session/prompt', {
+          sessionId: session.sessionId,
+          prompt: [{ type: 'text', text: instructions }],
+        }),
+      )
+    },
+    (packet, rejectTool) => {
+      if (packet.method !== 'session/update') return
+      const update = updateSchema.parse(packet.params)
+      if (update.update.sessionUpdate === 'tool_call' || update.update.sessionUpdate === 'tool_call_update') {
+        rejectTool()
+      }
+      if (!activeSession) return
+      if (update.sessionId !== activeSession) throw new Error('Cursor ACP sent an update for a different session.')
+      if (update.update.sessionUpdate !== 'agent_message_chunk' || update.update.content?.type !== 'text') return
+      const chunk = update.update.content.text ?? ''
+      messageBytes += Buffer.byteLength(chunk)
+      if (messageBytes > journeyMessageBytes) {
+        throw new Error('Cursor ACP returned too much Journey output.')
+      }
+      message += chunk
+    },
+  )
+  void result
+  let proposal: unknown
+  try {
+    proposal = JSON.parse(message)
+  } catch {
+    throw new Error('Cursor Journey response is invalid JSON.')
+  }
+  if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal)) {
+    throw new Error('Cursor Journey response must be a JSON object.')
+  }
+  return message
 }

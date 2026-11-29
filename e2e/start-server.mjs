@@ -1,5 +1,6 @@
-import { rmSync } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 
 const port = process.argv[2] ?? '3200'
@@ -38,12 +39,17 @@ if (sqlitePath) {
 
 run(process.execPath, ['e2e/apply-migrations.mjs'])
 
+const fixtureCodexHome = mkdtempSync(join(tmpdir(), 'appraise-e2e-codex-'))
+process.once('exit', () => rmSync(fixtureCodexHome, { recursive: true, force: true }))
+
 const server = spawn('npx', ['next', 'start', '-p', port], {
   cwd: process.cwd(),
   stdio: 'inherit',
   shell: process.platform === 'win32',
   env: {
     ...process.env,
+    CODEX_HOME: fixtureCodexHome,
+    APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED: 'false',
     DATABASE_URL: databaseUrl,
     ENVIRONMENT: 'local',
     NEXT_TELEMETRY_DISABLED: '1',

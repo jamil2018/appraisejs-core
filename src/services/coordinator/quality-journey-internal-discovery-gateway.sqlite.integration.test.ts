@@ -861,7 +861,6 @@ describe('M09 internal Scenario Designer and Automator gateway', () => {
 
 describe('app-managed Scenario Designer and Automator dispatch', () => {
   async function localFixture() {
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_SCENARIO_AUTOMATION_ENABLED', 'true')
     const operation = defaultOperationDefinitions.find(
       candidate => candidate.id === 'browser.navigation.assertion.assert.url.route.equals',
     )!
@@ -933,9 +932,6 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
   it('publishes accepted scenarios for exact human review and materializes approved tests without execution consent', async () => {
     const f = await localFixture()
     const original = await f.input('TEST_SCENARIO_DESIGNER')
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_SCENARIO_AUTOMATION_ENABLED', 'false')
-    await expect(startAppManagedScenarioAutomation(original, f.client)).rejects.toThrow('server owner')
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_SCENARIO_AUTOMATION_ENABLED', 'true')
     await expect(
       startAppManagedScenarioAutomation({ ...original, expectedStateHash: digest('f') }, f.client),
     ).rejects.toThrow('changed')
@@ -1039,7 +1035,6 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       where: { id: f.scope.journeyId },
       data: { managedWorkerProvider: 'CLAUDE_CODE' },
     })
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_SCENARIO_AUTOMATION_ENABLED', 'false')
     vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
     localSender.claudeBind.mockImplementation(async () => ({
       identity: {

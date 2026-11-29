@@ -726,6 +726,7 @@ enum QualityJourneyDraftStatus {
 enum QualityJourneyManagedWorkerProvider {
   CODEX
   CLAUDE_CODE
+  CURSOR
 }
 
 /// Mutable, project-scoped workspace intake. It is deliberately separate from

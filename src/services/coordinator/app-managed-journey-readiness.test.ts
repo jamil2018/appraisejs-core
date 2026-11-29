@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ inspectCodex: vi.fn(), claudeStatus: vi.fn() }))
+const mocks = vi.hoisted(() => ({ inspectCodex: vi.fn(), claudeStatus: vi.fn(), cursorStatus: vi.fn() }))
 
 vi.mock('@/lib/quality-journey/codex-app-server/managed-analysis-sender', () => ({
   inspectManagedCodexPrerequisites: mocks.inspectCodex,
 }))
 vi.mock('@/services/provider-connection/claude-code-connection-service', () => ({
   getClaudeCodeConnection: mocks.claudeStatus,
+}))
+vi.mock('@/services/provider-connection/cursor-connection-service', () => ({
+  getCursorConnection: mocks.cursorStatus,
 }))
 
 import { getManagedJourneyProviderReadiness } from './app-managed-journey-readiness'
@@ -18,33 +21,31 @@ const scope = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  for (const name of [
-    'APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED',
-    'APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED',
-    'APPRAISE_LOCAL_CODEX_SCENARIO_AUTOMATION_ENABLED',
-    'APPRAISE_LOCAL_CODEX_TRIAGE_ENABLED',
-    'APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED',
-  ])
-    vi.stubEnv(name, 'true')
+  vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
   mocks.inspectCodex.mockResolvedValue({ usableForDispatch: true, state: 'candidate' })
   mocks.claudeStatus.mockResolvedValue({ state: 'connected' })
+  mocks.cursorStatus.mockResolvedValue({ state: 'connected' })
 })
 afterEach(() => vi.unstubAllEnvs())
 
-it('reports both providers ready only after their read-only preflights pass', async () => {
+it('reports all three providers ready only after their read-only preflights pass', async () => {
   const result = await getManagedJourneyProviderReadiness(scope)
   expect(result.CODEX.ready).toBe(true)
   expect(result.CLAUDE_CODE.ready).toBe(true)
+  expect(result.CURSOR.ready).toBe(true)
   expect(mocks.inspectCodex).toHaveBeenCalledOnce()
   expect(mocks.claudeStatus).toHaveBeenCalledOnce()
+  expect(mocks.cursorStatus).toHaveBeenCalledOnce()
 })
 
-it('withholds Codex when any Journey role is unavailable without probing or exposing configuration', async () => {
-  vi.stubEnv('APPRAISE_LOCAL_CODEX_TRIAGE_ENABLED', 'false')
+it('makes a ready Codex available by default and only probes Claude Code when enabled', async () => {
+  vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', undefined)
   const result = await getManagedJourneyProviderReadiness(scope)
-  expect(result.CODEX).toMatchObject({ ready: false, state: 'unavailable', actionLabel: 'See options' })
-  expect(result.CODEX.reason).not.toMatch(/APPRAISE_|server|CLI/i)
-  expect(mocks.inspectCodex).not.toHaveBeenCalled()
+  expect(result.CODEX).toMatchObject({ ready: true, state: 'ready' })
+  expect(result.CLAUDE_CODE).toMatchObject({ ready: false, state: 'unavailable', actionLabel: 'See options' })
+  expect(result.CURSOR).toMatchObject({ ready: true, state: 'ready' })
+  expect(mocks.inspectCodex).toHaveBeenCalledOnce()
+  expect(mocks.claudeStatus).not.toHaveBeenCalled()
 })
 
 it('routes an observed Claude sign-in need to guided setup and keeps Codex availability separate', async () => {

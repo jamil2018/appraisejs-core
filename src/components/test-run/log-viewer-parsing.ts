@@ -17,10 +17,13 @@ export function parseLogMessages(data: unknown): LogMessage[] {
     return []
   }
 
-  return data.filter(isLogMessage).map(log => ({
-    ...log,
-    timestamp: log.timestamp instanceof Date ? log.timestamp : new Date(log.timestamp),
-  }))
+  return data
+    .filter(isLogMessage)
+    .filter(log => !log.message.trimStart().startsWith('{"event":"appraise.runtime.step/v1",'))
+    .map(log => ({
+      ...log,
+      timestamp: log.timestamp instanceof Date ? log.timestamp : new Date(log.timestamp),
+    }))
 }
 
 export function createLogMessage(type: LogMessage['type'], message: string, timestamp = new Date()): LogMessage {

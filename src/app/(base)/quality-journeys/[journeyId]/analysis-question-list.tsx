@@ -97,7 +97,7 @@ function AnswerForm({
           <span className="sr-only">: {question.prompt}</span>
         </Label>
         <Textarea
-          className="min-h-20"
+          className="min-h-12"
           id={`analysis-answer-${question.id}`}
           onChange={event => onAnswerChange(question.questionId, event.target.value)}
           placeholder="Write your answer"

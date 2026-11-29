@@ -52,7 +52,6 @@ vi.mock(import('@/services/provider-connection/claude-code-journey-sender'), asy
 }))
 const fixtures: Awaited<ReturnType<typeof prepareM10AutomationFixture>>[] = []
 beforeEach(() => {
-  vi.stubEnv('APPRAISE_LOCAL_CODEX_TRIAGE_ENABLED', 'true')
   sender.run.mockReset()
   sender.claudeRun.mockReset()
   sender.claudeBind.mockReset().mockImplementation(async () => ({
@@ -153,13 +152,12 @@ function output(prompt: string) {
 }
 
 describe('local managed Triager on migrated SQLite', () => {
-  it('uses Claude for the sealed report with Codex triage disabled and preserves its dispatch identity', async () => {
+  it('uses Claude for the sealed report and preserves its dispatch identity', async () => {
     const f = await ready()
     await f.client.qualityJourney.update({
       where: { id: f.scope.journeyId },
       data: { managedWorkerProvider: 'CLAUDE_CODE' },
     })
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_TRIAGE_ENABLED', 'false')
     vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
     sender.claudeRun.mockImplementation(output)
     await expect(startAppManagedTriage(f.input, f.client)).resolves.toMatchObject({ accepted: true })

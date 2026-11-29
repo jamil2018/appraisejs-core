@@ -1,5 +1,6 @@
 'use client'
 
+import { PencilLine } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -59,7 +60,7 @@ export function AnalysisCriteriaReview({
       (prior.statement !== statement ||
         ('acceptanceSignals' in prior && JSON.stringify(prior.acceptanceSignals) !== JSON.stringify(signals)))
     return (
-      <li className="space-y-3 rounded-md border p-4" key={key}>
+      <li className="space-y-3 rounded-xl border border-border bg-muted/45 p-4" key={key}>
         <div className="flex items-start justify-between gap-3">
           <p className="text-sm leading-6">{statement}</p>
           {previous && (!prior || changed) ? <Badge variant="outline">{!prior ? 'Added' : 'Changed'}</Badge> : null}
@@ -99,7 +100,7 @@ export function AnalysisCriteriaReview({
           </Button>
         ) : null}
         {editable && editing === key ? (
-          <div className="space-y-2">
+          <div className="space-y-2 motion-safe:duration-150 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1">
             <Label htmlFor={`feedback-${key}`}>Your requested change</Label>
             <Textarea
               disabled={isPending}
@@ -114,6 +115,7 @@ export function AnalysisCriteriaReview({
               disabled={isPending || !feedback[key]?.trim()}
               onClick={() => onSendChange(key)}
             >
+              {!isPending && <PencilLine aria-hidden="true" />}
               {isPending ? 'Sending…' : 'Send change'}
             </Button>
           </div>

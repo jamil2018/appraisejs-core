@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   getJourney: vi.fn(),
   getScenarios: vi.fn(),
   getAutomation: vi.fn(),
+  getExecution: vi.fn(),
+  getFrozenExecution: vi.fn(),
+  getScenarioSources: vi.fn(),
   getTriage: vi.fn(),
   notFound: vi.fn(),
   project: vi.fn(),
@@ -24,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   attempts: vi.fn(),
   discoveryCaptureStatus: vi.fn(),
   managedScoutEvidenceReview: vi.fn(),
-  managedReadiness: vi.fn(),
+  providerChoices: vi.fn(),
   manualRecovery: vi.fn(),
   manualIssued: vi.fn(),
   manualChoices: vi.fn(),
@@ -74,11 +77,8 @@ vi.mock('@/services/coordinator/app-managed-discovery-capture', () => ({
 vi.mock('@/services/coordinator/app-managed-discovery-evidence', () => ({
   getManagedScoutEvidenceReview: mocks.managedScoutEvidenceReview,
 }))
-vi.mock('@/services/coordinator/app-managed-journey-readiness', () => ({
-  getManagedJourneyReadinessForProvider: mocks.managedReadiness,
-  managedJourneyFullyEnabled: () => true,
-  managedJourneyReadinessStage: (stage: string, status?: string | null) =>
-    stage === 'DISCOVERY' && status === 'COMPLETED' ? 'SCENARIO_DESIGN' : stage,
+vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({
+  readManagedJourneyProviderChoices: mocks.providerChoices,
 }))
 vi.mock('@/services/coordinator/app-managed-triage-recovery', () => ({
   getAppManagedTriageRecovery: mocks.triageRecovery,
@@ -93,6 +93,10 @@ vi.mock('@/services/coordinator/quality-journey-closure-service', () => ({
     blockers: [],
   }),
 }))
+vi.mock('@/services/conversation/journey-conversation-service', () => ({
+  readJourneyConversation: vi.fn().mockResolvedValue(null),
+}))
+
 vi.mock('@/config/db-config', () => ({
   default: {
     environment: { findMany: vi.fn().mockResolvedValue([]) },
@@ -101,10 +105,12 @@ vi.mock('@/config/db-config', () => ({
       findFirst: vi.fn().mockResolvedValue({ contentJson: JSON.stringify({ objective: 'Checkout accepts cards' }) }),
     },
     qualityJourneyCoordinatorHandoff: { findFirst: vi.fn().mockResolvedValue(null) },
+    qualityJourneyExecutionCycle: { findFirst: mocks.getFrozenExecution },
+    qualityJourneyScenarioRevision: { findMany: mocks.getScenarioSources },
   },
 }))
 vi.mock('@/services/coordinator/quality-journey-execution-service', () => ({
-  getQualityJourneyExecution: vi.fn().mockResolvedValue({ cycles: [], consents: [], proposals: [] }),
+  getQualityJourneyExecution: mocks.getExecution,
 }))
 vi.mock('../quality-journey-status-actions', () => ({ readQualityJourneyStatusAction: mocks.readStatus }))
 vi.mock('../quality-journey-execution-actions', () => ({ qualityJourneyExecutionAction: vi.fn() }))
@@ -250,12 +256,13 @@ beforeEach(() => {
       actionLabel: null,
       settingsHref: '',
     },
+    CURSOR: { provider: 'CURSOR', ready: true, state: 'ready', reason: null, actionLabel: null, settingsHref: '' },
   }
-  mocks.managedReadiness.mockImplementation((_: unknown, provider: 'CODEX' | 'CLAUDE_CODE') =>
-    Promise.resolve(readiness[provider]),
-  )
+  mocks.providerChoices.mockReturnValue({ readiness, availableModels: {}, refreshing: false })
   mocks.readStatus.mockResolvedValue(null)
   mocks.project.mockResolvedValue(project)
+  mocks.getExecution.mockResolvedValue({ cycles: [], consents: [], proposals: [] })
+  mocks.getScenarioSources.mockResolvedValue([])
   mocks.discoverySetup.mockResolvedValue({ ready: true, missing: [] })
   mocks.preparationRecovery.mockResolvedValue(null)
   mocks.designCorrection.mockResolvedValue(null)
@@ -495,14 +502,12 @@ describe('QualityJourneyDetailPage', () => {
 
     expect(screen.getByRole('heading', { name: 'Checkout accepts cards' })).toBeVisible()
     expect(screen.getByRole('list', { name: 'Journey stages' })).toHaveTextContent(
-      'RequirementsScenariosTest runResults',
+      'BriefRequirementsInspectionScenariosPreparationExecutionResults',
     )
     expect(screen.queryByText('Operational control')).not.toBeInTheDocument()
     expect(screen.queryByText('Open required questions')).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Discuss in chat' })).toHaveAttribute(
-      'href',
-      '/conversations/new?kind=quality-journey&record=journey-1&project=project-1',
-    )
+    expect(screen.getByRole('button', { name: 'Original brief' })).toBeVisible()
+    expect(screen.getByRole('textbox', { name: 'Message the assistant' })).toBeVisible()
     expect(mocks.getJourney).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
   })
 
@@ -548,6 +553,81 @@ describe('QualityJourneyDetailPage', () => {
     expect(screen.getByText('1 of 1 approved scenarios ready to run.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /open live run/i })).not.toBeInTheDocument()
     expect(mocks.getAutomation).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
+  })
+
+  it('shows only the prepared operations frozen by the latest execution cycle', async () => {
+    const user = userEvent.setup()
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'TRIAGE', unresolvedQuestionIds: [] }))
+    mocks.getScenarios.mockResolvedValue({ portfolio: { scenarios: [] } })
+    const cycle = (id: string) => ({ id, status: 'COMPLETED', testRuns: [], evidence: [] })
+    mocks.getExecution.mockResolvedValue({
+      cycles: [cycle('original-run'), cycle('rerun')],
+      consents: [],
+      proposals: [],
+    })
+    mocks.getFrozenExecution.mockResolvedValueOnce({
+      preparedCapsulesJson: JSON.stringify([{ preparedCapsuleId: 'frozen-preparation' }]),
+    })
+    const operation = (id: string) => ({
+      stepId: 'checkout-step',
+      operation: { id },
+      parameters: [],
+      testData: [],
+      locatorRequirements: [],
+    })
+    const materialization = (id: string, steps: Array<ReturnType<typeof operation>>) => ({
+      status: 'MATERIALIZED',
+      scenarioRevisionId: 'checkout-revision',
+      preparedCapsule: {
+        id,
+        manifestJson: JSON.stringify({
+          kind: 'PREPARED_RUNTIME_CAPSULE',
+          sourceScenarioRevisionId: 'checkout-revision',
+          steps,
+        }),
+      },
+    })
+    mocks.getAutomation.mockResolvedValue({
+      scenarioRevisionIds: ['checkout-revision'],
+      materializations: [
+        materialization('frozen-preparation', [
+          operation('browser.navigation.reload'),
+          operation('browser.assertions.text'),
+        ]),
+        materialization('later-preparation', [operation('browser.forms.fill')]),
+      ],
+    })
+
+    mocks.getScenarioSources.mockResolvedValueOnce([
+      {
+        scenarioRevisionId: 'checkout-revision',
+        stableScenarioId: 'checkout',
+        behavioralIntentJson: JSON.stringify({
+          title: 'Earlier checkout',
+          steps: [{ stepId: 'checkout-step', action: 'Recheck confirmation', expected: 'Order is visible' }],
+        }),
+      },
+    ])
+    await renderPage()
+    await user.click(screen.getByText('Inspect prepared actions'))
+    expect(screen.getByText('Earlier checkout')).toBeVisible()
+    const list = screen.getByRole('list', { name: 'Operations for Recheck confirmation' })
+    expect(within(list).getAllByRole('button')).toHaveLength(2)
+    expect(list).toHaveTextContent('Browser.navigation.reload')
+    expect(list).toHaveTextContent('Browser.assertions.text')
+    expect(list).not.toHaveTextContent('Browser.forms.fill')
+    expect(screen.getByText('Expected outcome · Order is visible')).toBeVisible()
+    expect(mocks.getScenarioSources).toHaveBeenCalledWith({
+      where: {
+        scenarioRevisionId: { in: ['checkout-revision'] },
+        portfolioRevision: { journeyId: 'journey-1', targetProjectId: project.id },
+      },
+      select: { scenarioRevisionId: true, stableScenarioId: true, behavioralIntentJson: true },
+    })
+    expect(mocks.getFrozenExecution).toHaveBeenCalledWith({
+      where: { id: 'rerun', journeyId: 'journey-1', targetProjectId: project.id },
+      select: { preparedCapsulesJson: true },
+    })
   })
 
   it('selects the latest unpublished successor during analysis so Q&A can continue after a revision request', async () => {
@@ -669,27 +749,31 @@ it('keeps the exact Journey return link when Claude Code needs sign-in', async (
       actionLabel: 'Sign in to Claude Code',
       settingsHref,
     },
+    CURSOR: {
+      provider: 'CURSOR',
+      ready: false,
+      state: 'unavailable',
+      reason: 'Cursor unavailable',
+      actionLabel: null,
+      settingsHref: '',
+    },
   }
-  mocks.managedReadiness.mockImplementation((_: unknown, provider: 'CODEX' | 'CLAUDE_CODE') =>
-    Promise.resolve(readiness[provider]),
-  )
+  mocks.providerChoices.mockReturnValue({ readiness, availableModels: {}, refreshing: false })
   render(
     await QualityJourneyDetailPage({
       params: Promise.resolve({ journeyId: 'journey-1' }),
       searchParams: Promise.resolve({ project: 'project-1' }),
     }),
   )
-  expect(screen.getByRole('status')).toHaveTextContent('The selected assistant needs setup')
+  expect(within(screen.getByRole('region', { name: 'Journey conversation' })).getByRole('status')).toHaveTextContent(
+    'The selected assistant needs setup',
+  )
   expect(screen.getByRole('link', { name: 'Sign in to Claude Code' })).toHaveAttribute('href', settingsHref)
   expect(screen.queryByText(/APPRAISE_|server owner|SHA-256/)).not.toBeInTheDocument()
-  expect(mocks.managedReadiness).toHaveBeenCalledWith(
-    {
-      targetProjectId: 'project-1',
-      returnTo: '/quality-journeys/journey-1?project=project-1#current-work',
-      stage: 'ANALYSIS',
-    },
-    'CLAUDE_CODE',
-  )
+  expect(mocks.providerChoices).toHaveBeenCalledWith({
+    targetProjectId: 'project-1',
+    returnTo: '/quality-journeys/journey-1?project=project-1#current-work',
+  })
 })
 
 it('shows legacy migration ownership without desktop controls and retains history', async () => {

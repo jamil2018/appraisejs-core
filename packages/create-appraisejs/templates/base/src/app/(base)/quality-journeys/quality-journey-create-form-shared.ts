@@ -1,5 +1,9 @@
 import type { QualityJourneyRequirement } from '@/lib/quality-journey/requirement-values'
-import type { ManagedWorkerEffort, ManagedWorkerModel } from '@/lib/quality-journey/managed-worker-preferences'
+import type {
+  ManagedWorkerEffort,
+  ManagedWorkerModel,
+  ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
 import {
   getBriefFileContext,
   withBriefFileContext,
@@ -10,7 +14,7 @@ import {
 
 export type IntakeState = {
   objective: string
-  managedWorkerProvider: 'CODEX' | 'CLAUDE_CODE'
+  managedWorkerProvider: ManagedWorkerProvider
   managedWorkerModel?: ManagedWorkerModel | null
   managedWorkerEffort?: ManagedWorkerEffort | null
   attachedFile: BriefFile | null
@@ -26,7 +30,7 @@ export type DraftSnapshot = {
   currentStep: number
   requirement: Partial<QualityJourneyRequirement>
   predecessorJourneyId?: string
-  managedWorkerProvider?: 'CODEX' | 'CLAUDE_CODE'
+  managedWorkerProvider?: ManagedWorkerProvider
   managedWorkerModel?: ManagedWorkerModel
   managedWorkerEffort?: ManagedWorkerEffort
 }

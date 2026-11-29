@@ -1,20 +1,27 @@
 'use client'
 
-import { ArrowLeft, ArrowUp, Check, Paperclip } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Check, ChevronDown, Paperclip, Plus } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useAutoResizeTextarea } from '@/components/ui/use-auto-resize-textarea'
 import {
   defaultManagedWorkerModel,
   managedWorkerEfforts,
   managedWorkerOptions,
+  managedWorkerProviderLabels,
+  managedWorkerProviders,
   type ManagedWorkerEffort,
   type ManagedWorkerModel,
+  type ManagedWorkerProvider,
 } from '@/lib/quality-journey/managed-worker-preferences'
+import type { JourneyProviderChoiceScope, JourneyProviderChoices } from '@/lib/quality-journey/journey-provider-choices'
 import {
   getBriefRecordContext,
   journeyRecordLabels,
@@ -22,10 +29,11 @@ import {
   withoutBriefFileContext,
   type JourneyRecordContext,
 } from '@/lib/quality-journey/record-context'
-import type { ManagedJourneyProviderReadiness } from '@/services/coordinator/app-managed-journey-readiness'
-
 import type { DraftSnapshot } from './quality-journey-create-form-shared'
+import { useJourneyProviderChoices } from './use-journey-provider-choices'
 import { useQualityJourneyCreateIntake } from './use-quality-journey-create-intake'
+
+const emptyProviderChoices: JourneyProviderChoices = { readiness: {}, availableModels: {}, refreshing: false }
 
 async function readBriefFile(file: File) {
   if (!/\.(txt|md|json)$/i.test(file.name)) throw new Error('Choose a .txt, .md, or .json file.')
@@ -43,15 +51,26 @@ async function readBriefFile(file: File) {
   return { name: file.name, content }
 }
 
+const providerOptions = managedWorkerProviders.map(provider => ({
+  value: provider,
+  label: managedWorkerProviderLabels[provider],
+}))
+const effortOptions = [
+  { value: 'default', label: 'Default' },
+  ...managedWorkerEfforts.map(effort => ({ value: effort, label: effort.charAt(0).toUpperCase() + effort.slice(1) })),
+]
+
 function DraftSaveStatus({
   saveConflict,
   saveStatus,
   onRetry,
+  onSave,
   onSaveAsNewDraft,
 }: {
   saveConflict: boolean
   saveStatus: 'idle' | 'dirty' | 'saving' | 'saved' | 'failed'
   onRetry: () => void
+  onSave: () => void
   onSaveAsNewDraft: () => void
 }) {
   const message =
@@ -60,12 +79,12 @@ function DraftSaveStatus({
       : saveStatus === 'saved'
         ? 'Saved to this workspace'
         : saveStatus === 'dirty'
-          ? 'Saving shortly…'
+          ? 'Unsaved changes'
           : saveStatus === 'failed'
             ? saveConflict
               ? 'A newer version was saved.'
               : 'Couldn’t save your brief.'
-            : 'Autosaves after your first edit.'
+            : 'Drafts save when you leave.'
   return (
     <div className="min-w-0">
       <p className="flex items-center gap-1.5 text-xs leading-5 text-muted-foreground" role="status">
@@ -84,6 +103,10 @@ function DraftSaveStatus({
       ) : saveStatus === 'failed' ? (
         <Button className="mt-3" onClick={onRetry} size="sm" type="button" variant="outline">
           Retry save
+        </Button>
+      ) : saveStatus === 'dirty' ? (
+        <Button className="mt-1 h-6 px-2 text-xs" onClick={onSave} size="sm" type="button" variant="ghost">
+          Save draft
         </Button>
       ) : null}
     </div>
@@ -117,16 +140,22 @@ export function QualityJourneyCreateForm({
   preferredProvider,
   draft,
   recordContext,
-  providerReadiness,
+  initialProviderChoices = emptyProviderChoices,
+  providerScope,
 }: {
   projectId: string
   predecessorJourneyId?: string
-  preferredProvider?: 'CODEX' | 'CLAUDE_CODE'
+  preferredProvider?: ManagedWorkerProvider
   draft?: DraftSnapshot
   recordContext?: JourneyRecordContext
-  providerReadiness?: Record<'CODEX' | 'CLAUDE_CODE', ManagedJourneyProviderReadiness>
+  initialProviderChoices?: JourneyProviderChoices
+  providerScope?: JourneyProviderChoiceScope
 }) {
-  const { push } = useRouter()
+  const { push, refresh } = useRouter()
+  const providerChoices =
+    useJourneyProviderChoices(initialProviderChoices, providerScope ?? { targetProjectId: projectId }, {
+      keepFresh: true,
+    }) ?? initialProviderChoices
   const fileInput = useRef<HTMLInputElement>(null)
   const [readingFile, setReadingFile] = useState(false)
   const { actions, isPending, requirement, saveConflict, saveStatus, state, update, updateView } =
@@ -136,9 +165,34 @@ export function QualityJourneyCreateForm({
       preferredProvider,
       projectId,
       push,
+      refresh,
       recordContext,
     })
-  const selectedReadiness = providerReadiness?.[state.managedWorkerProvider]
+  const objectiveRef = useAutoResizeTextarea(state.objective)
+  const selectedReadiness = providerChoices.readiness[state.managedWorkerProvider]
+  const selectedModels = providerChoices.availableModels[state.managedWorkerProvider]
+  const knownModels = selectedModels ?? managedWorkerOptions[state.managedWorkerProvider]
+  const savedModelMissing =
+    Boolean(state.managedWorkerModel) && !knownModels.some(option => option.value === state.managedWorkerModel)
+  const modelUnavailable = selectedModels !== undefined && savedModelMissing
+  const modelOptions = [
+    {
+      value: 'default',
+      label: defaultManagedWorkerModel[state.managedWorkerProvider]
+        ? `Default (${defaultManagedWorkerModel[state.managedWorkerProvider]})`
+        : 'Provider default',
+    },
+    ...knownModels,
+    ...(savedModelMissing && state.managedWorkerModel
+      ? [
+          {
+            value: state.managedWorkerModel,
+            label: modelUnavailable ? `Unavailable (${state.managedWorkerModel})` : state.managedWorkerModel,
+            disabled: modelUnavailable,
+          },
+        ]
+      : []),
+  ]
   if (draft?.status === 'ARCHIVED')
     return (
       <section className="rounded-xl border border-border bg-card p-6">
@@ -181,7 +235,7 @@ export function QualityJourneyCreateForm({
         ) : null}
       </header>
       <form
-        className="space-y-2 rounded-[1.125rem] border border-border bg-popover p-2 focus-within:border-input"
+        className="space-y-2 rounded-[1.125rem] border border-border bg-card p-2 focus-within:border-input"
         onSubmit={event => {
           event.preventDefault()
           actions.submit()
@@ -193,13 +247,14 @@ export function QualityJourneyCreateForm({
           </Label>
           <Textarea
             aria-describedby="quality-journey-brief-help"
-            className="min-h-20 resize-y border-transparent bg-transparent px-2 py-1.5 text-base shadow-none"
+            className="max-h-44 min-h-7 resize-none overflow-y-auto border-transparent bg-transparent px-2 py-1.5 text-sm leading-5 shadow-none focus-visible:outline-none"
             disabled={isPending}
             id="quality-journey-objective"
             maxLength={8000}
             onChange={event => update({ objective: event.target.value, error: null })}
-            placeholder="For example: Check that a shopper can place an order, including payment failures and returning to checkout."
-            rows={3}
+            placeholder="Evaluate anything"
+            ref={objectiveRef}
+            rows={1}
             value={state.objective}
           />
           <p className="sr-only" id="quality-journey-brief-help">
@@ -254,83 +309,6 @@ export function QualityJourneyCreateForm({
           tabIndex={-1}
           type="file"
         />
-        <div className="grid gap-2 px-2 pb-1 sm:grid-cols-3">
-          <div className="space-y-1">
-            <Label htmlFor="quality-journey-provider" className="text-xs text-muted-foreground">
-              Provider
-            </Label>
-            <select
-              className="app-focus block min-h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-              disabled={isPending}
-              id="quality-journey-provider"
-              onChange={event =>
-                update({
-                  managedWorkerProvider: event.target.value as 'CODEX' | 'CLAUDE_CODE',
-                  managedWorkerModel: null,
-                  error: null,
-                })
-              }
-              value={state.managedWorkerProvider}
-            >
-              <option value="CODEX">Codex</option>
-              <option value="CLAUDE_CODE">Claude Code</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="quality-journey-model" className="text-xs text-muted-foreground">
-              Model
-            </Label>
-            <select
-              className="app-focus block min-h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-              disabled={isPending}
-              id="quality-journey-model"
-              onChange={event =>
-                update({
-                  managedWorkerModel:
-                    event.target.value === 'default' ? null : (event.target.value as ManagedWorkerModel),
-                  error: null,
-                })
-              }
-              value={state.managedWorkerModel ?? 'default'}
-            >
-              <option value="default">
-                {defaultManagedWorkerModel[state.managedWorkerProvider]
-                  ? `Default (${defaultManagedWorkerModel[state.managedWorkerProvider]})`
-                  : 'Provider default'}
-              </option>
-              {managedWorkerOptions[state.managedWorkerProvider].map(option => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="quality-journey-effort" className="text-xs text-muted-foreground">
-              Effort
-            </Label>
-            <select
-              className="app-focus block min-h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-              disabled={isPending}
-              id="quality-journey-effort"
-              onChange={event =>
-                update({
-                  managedWorkerEffort:
-                    event.target.value === 'default' ? null : (event.target.value as ManagedWorkerEffort),
-                  error: null,
-                })
-              }
-              value={state.managedWorkerEffort ?? 'default'}
-            >
-              <option value="default">Default</option>
-              {managedWorkerEfforts.map(effort => (
-                <option key={effort} value={effort}>
-                  {effort.charAt(0).toUpperCase() + effort.slice(1)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
         {selectedReadiness && !selectedReadiness.ready ? (
           <p className="flex flex-wrap items-center gap-x-2 px-2 text-xs text-warning" role="status">
             {selectedReadiness.reason}
@@ -350,6 +328,11 @@ export function QualityJourneyCreateForm({
             ) : null}
           </p>
         ) : null}
+        {modelUnavailable ? (
+          <p className="px-2 text-xs text-warning" role="status">
+            The saved model is unavailable. Choose another model before starting.
+          </p>
+        ) : null}
         {state.error ? (
           <p className="text-sm text-destructive" role="alert">
             {state.error}
@@ -360,34 +343,148 @@ export function QualityJourneyCreateForm({
             aria-label="Attach a text file"
             disabled={isPending}
             onClick={() => fileInput.current?.click()}
-            size="sm"
+            size="icon"
             title="Attach a text file (.txt, .md, or .json, up to 6 KB)"
             type="button"
             variant="ghost"
+            className="size-8 rounded-full border border-border p-0"
           >
-            <Paperclip aria-hidden="true" className="size-4" />
-            Attach file
+            <Plus aria-hidden="true" className="size-4" />
           </Button>
+          <Popover>
+            <PopoverTrigger
+              aria-label="Model and effort settings"
+              className="app-focus inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs text-foreground transition-colors hover:bg-muted"
+              disabled={isPending}
+              type="button"
+            >
+              <span className="max-w-28 truncate">
+                {modelOptions.find(option => option.value === (state.managedWorkerModel ?? 'default'))?.label}
+              </span>
+              {state.managedWorkerProvider !== 'CURSOR' ? (
+                <span className="text-muted-foreground">{state.managedWorkerEffort ?? 'Default'}</span>
+              ) : null}
+              <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+            </PopoverTrigger>
+            <PopoverContent align="end" side="top" className="w-72 p-3">
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <Label htmlFor="quality-journey-provider" className="text-xs text-muted-foreground">
+                    Provider
+                  </Label>
+                  <Select
+                    disabled={isPending}
+                    items={providerOptions}
+                    onValueChange={value =>
+                      update({
+                        managedWorkerProvider: value as ManagedWorkerProvider,
+                        managedWorkerModel: null,
+                        managedWorkerEffort: null,
+                        error: null,
+                      })
+                    }
+                    value={state.managedWorkerProvider}
+                  >
+                    <SelectTrigger id="quality-journey-provider" variant="quiet">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {providerOptions.map(option => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="quality-journey-model" className="text-xs text-muted-foreground">
+                    Model
+                  </Label>
+                  <Select
+                    disabled={isPending}
+                    items={modelOptions}
+                    onValueChange={value =>
+                      update({
+                        managedWorkerModel: value === 'default' ? null : (value as ManagedWorkerModel),
+                        error: null,
+                      })
+                    }
+                    value={state.managedWorkerModel ?? 'default'}
+                  >
+                    <SelectTrigger id="quality-journey-model" variant="quiet">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {modelOptions.map(option => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {state.managedWorkerProvider !== 'CURSOR' ? (
+                  <div className="space-y-1">
+                    <Label htmlFor="quality-journey-effort" className="text-xs text-muted-foreground">
+                      Effort
+                    </Label>
+                    <Select
+                      disabled={isPending}
+                      items={effortOptions}
+                      onValueChange={value =>
+                        update({
+                          managedWorkerEffort: value === 'default' ? null : (value as ManagedWorkerEffort),
+                          error: null,
+                        })
+                      }
+                      value={state.managedWorkerEffort ?? 'default'}
+                    >
+                      <SelectTrigger id="quality-journey-effort" variant="quiet">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {effortOptions.map(option => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+              </div>
+            </PopoverContent>
+          </Popover>
           <DraftSaveStatus
+            onSave={() => void actions.enqueueSave()}
             onRetry={() => void actions.enqueueSave()}
             onSaveAsNewDraft={actions.saveAsNewDraft}
             saveConflict={saveConflict}
             saveStatus={saveStatus}
           />
           <Button
-            className="ml-auto rounded-full"
+            aria-label="Start journey"
+            className="ml-auto h-8 gap-1 rounded-full px-2.5 text-xs"
             disabled={
               isPending ||
               readingFile ||
               saveConflict ||
+              modelUnavailable ||
               !requirement.objective ||
               Boolean(selectedReadiness && !selectedReadiness.ready)
             }
             size="sm"
             type="submit"
           >
-            {isPending ? 'Starting…' : 'Start journey'}
             <ArrowUp aria-hidden="true" className="size-4" />
+            <span className="hidden sm:inline">{isPending ? 'Starting…' : 'Start journey'}</span>
           </Button>
         </div>
       </form>

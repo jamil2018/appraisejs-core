@@ -31,7 +31,7 @@ function DropdownMenuContent({
       >
         <Primitive.Popup
           className={cn(
-            'app-glass max-h-[var(--available-height)] min-w-32 origin-[var(--transform-origin)] overflow-y-auto overflow-x-hidden rounded-xl border p-1 text-popover-foreground outline-none transition-[opacity,transform] duration-150 data-[ending-style]:scale-95 data-[starting-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0',
+            'app-glass app-overlay-motion max-h-[var(--available-height)] min-w-32 origin-[var(--transform-origin)] overflow-y-auto overflow-x-hidden rounded-xl border p-1 text-popover-foreground outline-none',
             className,
           )}
           {...props}

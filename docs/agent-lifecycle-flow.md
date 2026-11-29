@@ -1,10 +1,10 @@
-> Current M13 continuation: B1 readiness, B2 existing-login presence and the limited D3 startup categories have accepted
+> Historical M13 continuation checkpoint: B1 readiness, B2 existing-login presence and the limited D3 startup categories had accepted
 > observations. Integrated offline checks and source review passed separately. Actual role and recovery qualification
-> remains incomplete; spent failures and historical UNKNOWN native/turn evidence remain preserved. Production dispatch
-> remains disabled. Follow the [integrated backlog](../tasks/codex-app-server-journeys/M13-INTEGRATED-IMPLEMENTATION.md)
-> and the local runtime evidence authority chain. Older checkpoint paragraphs retain their historical scopes.
+> was incomplete. Spent failures and UNKNOWN native/turn evidence remained preserved. Production dispatch was
+> disabled in that checkpoint. See the [M13 backlog](../tasks/codex-app-server-journeys/M13-INTEGRATED-IMPLEMENTATION.md)
+> and the [current operator guide](quality-journey-operator-guide.md).
 
-> Current repository checkpoint: M06 PR #307 and M07 PR #308 are merged. [M08 internal Discovery](quality-journey-internal-discovery.md)
+> Historical M08 checkpoint: M06 PR #307 and M07 PR #308 are merged. [M08 internal Discovery](quality-journey-internal-discovery.md)
 > is implemented for disposable managed Journeys. `runtimeQualified=false`. The M06 STOP and spent attempts
 > remain historical evidence. Earlier checkpoints below describe their own qualification scopes.
 
@@ -40,8 +40,9 @@ The UI and canonical requirement contract accept an objective alone. Starting co
 records rather than private per-user records. Confirmed drafts are immutable, and archive is recoverable rather than
 destructive.
 
-New public Journeys use app-managed hosting. Confirmation carries the selected managed worker from the exact saved
-draft into the Journey. Existing records default to Codex. The project chat lookup provider can change independently.
+New public Journeys use app-managed hosting. Confirmation carries the selected Codex, Claude Code, or Cursor provider
+and model from the exact saved draft into the Journey. Existing records default to Codex. The project chat lookup
+provider can change independently.
 The worker can return structured proposals through its assigned role gateway. Appraise owns accepted artifacts, human
 decisions, and execution consent. An interrupted dispatch stays attached to the original attempt.
 The local Journey page supports migration for eligible unowned legacy Journeys.
@@ -124,6 +125,15 @@ prepared capsule receipts through canonical operation and ready Step Definition 
 an uncertain submission before replay. Generated `automation/` output and human Step projections remain derived from
 canonical source; they are not Journey authoring inputs or direct agent edit targets. Preparation never grants
 execution consent or creates a TestRun. Autonomous product-code repair is outside the Automator assignment.
+
+Scenario review keeps the written Steps view and adds a two-layer Flow. The Semantic graph follows the published
+scenario step order. Each node shows its expected outcome and, once preparation exists, the operations bound to that
+step. The Detailed graph follows the prepared capsule's operation order. Each operation links back to its source step
+and shows its available catalog signature, frozen version, and recorded arguments through a display-safe projection.
+During review, the Detailed view explains when operation details will be available. Inspect prepared actions uses the
+active preparation or the capsules frozen by the latest execution cycle, with wording from their exact source scenario
+revisions. Opening either layer has no effect on scenario approval or run permission.
+
 Prepared Journey steps use a single allowed Gherkin keyword followed by the frozen scenario action. Materialization
 derives that keyword from the reviewed Step Invocation and rejects malformed or multiline actions. The frozen
 Discovery resource projection retains exact content hashes but supplies only the runtime capsule's `id` and
@@ -330,7 +340,7 @@ work state; it does not prove that an external Codex process is alive or resumed
 
 Existing handoff records remain available for historical inspection. Desktop issuance, launch, takeover, and
 redemption are retired from the operator workflow. New public Journeys are app-managed. Use the Journey page
-to pause and migrate an eligible unowned legacy Journey. The opt-in local Codex controls and required human gates are documented in the [operator guide](quality-journey-operator-guide.md).
+to pause and migrate an eligible unowned legacy Journey. Local provider setup and required human gates are documented in the [operator guide](quality-journey-operator-guide.md).
 
 ## Operational pause and owned cleanup
 

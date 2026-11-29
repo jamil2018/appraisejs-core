@@ -49,7 +49,12 @@ export default async function ConversationsPage({
           {chats.map(chat => (
             <li key={chat.id}>
               <Link
-                href={withProjectScope(`/conversations/${chat.id}`, scope.id)}
+                href={withProjectScope(
+                  chat.journeyId
+                    ? `/quality-journeys/${encodeURIComponent(chat.journeyId)}`
+                    : `/conversations/${chat.id}`,
+                  scope.id,
+                )}
                 className="app-focus flex min-h-11 items-center justify-between gap-3 rounded-lg px-4 py-2 text-sm hover:bg-muted"
               >
                 <span className="min-w-0 truncate" title={chat.title}>
