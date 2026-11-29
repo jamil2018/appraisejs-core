@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/ui/status-badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
 
 import {
@@ -177,40 +178,53 @@ export function DiscoveryBrowserPanel({
             ) : (
               <div className="space-y-1">
                 <Label htmlFor="discovery-environment">Environment</Label>
-                <select
-                  id="discovery-environment"
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                <Select
+                  items={discovery.environments.map(environment => ({
+                    value: environment.id,
+                    label: environment.name,
+                  }))}
                   value={environmentId}
-                  onChange={event => {
-                    setEnvironmentId(event.target.value)
-                    setAuthFlowId(
-                      discovery.authFlows?.find(flow => flow.environmentId === event.target.value)?.flowId ?? '',
-                    )
+                  onValueChange={value => {
+                    setEnvironmentId(value)
+                    setAuthFlowId(discovery.authFlows?.find(flow => flow.environmentId === value)?.flowId ?? '')
                   }}
                 >
-                  {discovery.environments.map(environment => (
-                    <option key={environment.id} value={environment.id}>
-                      {environment.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="discovery-environment">
+                    <SelectValue placeholder="Choose environment" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {discovery.environments.map(environment => (
+                        <SelectItem key={environment.id} value={environment.id}>
+                          {environment.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </div>
             )}
             {accessMode === 'AUTHENTICATED_INTENT' ? (
               <div className="space-y-1 md:col-span-3">
                 <Label htmlFor="discovery-auth-flow">Authorized sign-in flow</Label>
-                <select
-                  id="discovery-auth-flow"
-                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                <Select
+                  items={availableAuthFlows.map(flow => ({ value: flow.flowId, label: flow.flowId }))}
                   value={authFlowId}
-                  onChange={event => setAuthFlowId(event.target.value)}
+                  onValueChange={setAuthFlowId}
                 >
-                  {availableAuthFlows.map(flow => (
-                    <option key={flow.flowId} value={flow.flowId}>
-                      {flow.flowId}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="discovery-auth-flow">
+                    <SelectValue placeholder="Choose sign-in flow" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {availableAuthFlows.map(flow => (
+                        <SelectItem key={flow.flowId} value={flow.flowId}>
+                          {flow.flowId}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </div>
             ) : null}
             {discovery.routes.length === 1 ? (
@@ -218,31 +232,46 @@ export function DiscoveryBrowserPanel({
             ) : (
               <div className="space-y-1">
                 <Label htmlFor="discovery-route">Page</Label>
-                <select
-                  id="discovery-route"
-                  className="h-9 w-full rounded-lg border border-input bg-background px-3 font-mono text-sm"
+                <Select
+                  items={discovery.routes.map(route => ({ value: route, label: route }))}
                   value={routeId}
-                  onChange={event => setRouteId(event.target.value)}
+                  onValueChange={setRouteId}
                 >
-                  {discovery.routes.map(route => (
-                    <option key={route} value={route}>
-                      {route}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="discovery-route" className="font-mono">
+                    <SelectValue placeholder="Choose page" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {discovery.routes.map(route => (
+                        <SelectItem key={route} value={route} className="font-mono">
+                          {route}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </div>
             )}
             <div className="space-y-1">
               <Label htmlFor="discovery-access">Access</Label>
-              <select
-                id="discovery-access"
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              <Select
+                items={[
+                  { value: 'ANONYMOUS', label: 'Anonymous' },
+                  { value: 'AUTHENTICATED_INTENT', label: 'Human sign-in required' },
+                ]}
                 value={accessMode}
-                onChange={event => setAccessMode(event.target.value as typeof accessMode)}
+                onValueChange={value => setAccessMode(value as typeof accessMode)}
               >
-                <option value="ANONYMOUS">Anonymous</option>
-                <option value="AUTHENTICATED_INTENT">Human sign-in required</option>
-              </select>
+                <SelectTrigger id="discovery-access">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="ANONYMOUS">Anonymous</SelectItem>
+                    <SelectItem value="AUTHENTICATED_INTENT">Human sign-in required</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
             </div>
             <Button
               className="md:col-span-3"

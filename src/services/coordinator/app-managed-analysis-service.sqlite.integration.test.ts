@@ -94,7 +94,6 @@ vi.mock(import('@/services/provider-connection/claude-code-journey-sender'), asy
 }))
 const fixtures: Awaited<ReturnType<typeof createProviderFixture>>[] = []
 beforeEach(() => {
-  vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
   sender.run.mockReset()
   sender.claudeRun.mockReset()
   sender.claudeBind.mockReset().mockImplementation(async () => ({
@@ -782,11 +781,8 @@ describe('local managed Analysis dispatch', () => {
     expect(await f.client.qualityJourneyAnalysisRevision.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
   })
 
-  it('checks server owner enablement and target scope before consuming work', async () => {
+  it('checks target scope before consuming work', async () => {
     const f = await ready()
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'false')
-    await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('server owner')
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
     await expect(
       startAppManagedAnalysis({ ...f.input, targetProjectId: 'another-project' }, f.client),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' })

@@ -1,0 +1,142 @@
+import type { JourneyProviderChoices, JourneyProviderChoiceScope } from '@/lib/quality-journey/journey-provider-choices'
+import {
+  managedWorkerProviders,
+  type ManagedWorkerModelOption,
+  type ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
+
+import { fetchManagedJourneyModelOptions } from './app-managed-journey-models'
+import {
+  getManagedJourneyProviderObservation,
+  presentManagedJourneyProviderReadiness,
+  type ManagedJourneyProviderObservation,
+} from './app-managed-journey-readiness'
+
+const connectionLifetimeMs = 2 * 60_000
+const catalogLifetimeMs = 5 * 60_000
+const retryAfterMs = 30_000
+
+type Entry = {
+  observation?: ManagedJourneyProviderObservation
+  models?: ManagedWorkerModelOption[]
+  checkAfter: number
+  modelsAfter: number
+  pending?: Promise<void>
+}
+
+export function createManagedJourneyProviderCache({
+  probe,
+  fetchModels,
+  now = Date.now,
+}: {
+  probe: typeof getManagedJourneyProviderObservation
+  fetchModels: typeof fetchManagedJourneyModelOptions
+  now?: () => number
+}) {
+  const entries = new Map<ManagedWorkerProvider, Entry>()
+
+  function refresh(provider: ManagedWorkerProvider, entry: Entry) {
+    if (entry.pending) return
+    const checkConnection = entry.checkAfter <= now()
+    if (!checkConnection && !(entry.observation?.ready && entry.modelsAfter <= now())) return
+
+    entry.pending = Promise.resolve()
+      .then(async () => {
+        if (checkConnection) {
+          const observation = await probe(provider)
+          if (entries.get(provider) !== entry) return
+          entry.observation = observation
+          entry.checkAfter = now() + (observation.state === 'check_connection' ? retryAfterMs : connectionLifetimeMs)
+          if (!observation.ready) {
+            entry.models = undefined
+            entry.modelsAfter = 0
+          }
+        }
+        if (!entry.observation?.ready || entry.modelsAfter > now()) return
+        const models = await fetchModels(provider)
+        if (entries.get(provider) !== entry) return
+        if (models !== undefined) entry.models = models
+        entry.modelsAfter = now() + (models === undefined ? retryAfterMs : catalogLifetimeMs)
+      })
+      .catch(() => {
+        if (entry.checkAfter <= now()) entry.checkAfter = now() + retryAfterMs
+        if (entry.modelsAfter <= now()) entry.modelsAfter = now() + retryAfterMs
+      })
+      .finally(() => {
+        entry.pending = undefined
+      })
+  }
+
+  function ensure(provider: ManagedWorkerProvider) {
+    let entry = entries.get(provider)
+    if (!entry) {
+      entry = { checkAfter: 0, modelsAfter: 0 }
+      entries.set(provider, entry)
+    }
+    refresh(provider, entry)
+    return entry
+  }
+
+  function read(scope: JourneyProviderChoiceScope): JourneyProviderChoices {
+    const choices: JourneyProviderChoices = { readiness: {}, availableModels: {}, refreshing: false }
+    for (const provider of managedWorkerProviders) {
+      const entry = ensure(provider)
+      if (entry.observation) {
+        const { ready, state, reason, actionLabel } = entry.observation
+        choices.readiness[provider] = presentManagedJourneyProviderReadiness(scope, provider, {
+          ready,
+          state,
+          reason,
+          actionLabel,
+        })
+      }
+      if (entry.models !== undefined) choices.availableModels[provider] = entry.models
+      if (entry.pending) choices.refreshing = true
+    }
+    return choices
+  }
+
+  function observe(provider: ManagedWorkerProvider, observation: ManagedJourneyProviderObservation) {
+    const current = entries.get(provider)
+    const checkAfter = now() + (observation.ready ? connectionLifetimeMs : retryAfterMs)
+    if (observation.ready && current?.observation?.ready) {
+      current.observation = observation
+      current.checkAfter = checkAfter
+      refresh(provider, current)
+      return
+    }
+    const entry: Entry = { observation, checkAfter, modelsAfter: 0 }
+    entries.set(provider, entry)
+    refresh(provider, entry)
+  }
+
+  return {
+    read,
+    warm() {
+      for (const provider of managedWorkerProviders) ensure(provider)
+    },
+    invalidate(provider: ManagedWorkerProvider) {
+      entries.delete(provider)
+    },
+    observe,
+  }
+}
+
+const processCache = globalThis as typeof globalThis & {
+  appraiseManagedJourneyProviderCache?: ReturnType<typeof createManagedJourneyProviderCache>
+  appraiseManagedJourneyProviderTimer?: ReturnType<typeof setInterval>
+}
+const cache = (processCache.appraiseManagedJourneyProviderCache ??= createManagedJourneyProviderCache({
+  probe: getManagedJourneyProviderObservation,
+  fetchModels: fetchManagedJourneyModelOptions,
+}))
+
+export const readManagedJourneyProviderChoices = cache.read
+export function startManagedJourneyProviderRefresh() {
+  if (processCache.appraiseManagedJourneyProviderTimer) return
+  cache.warm()
+  processCache.appraiseManagedJourneyProviderTimer = setInterval(cache.warm, retryAfterMs)
+  processCache.appraiseManagedJourneyProviderTimer.unref()
+}
+export const invalidateManagedJourneyProviderChoices = cache.invalidate
+export const observeManagedJourneyProviderChoice = cache.observe

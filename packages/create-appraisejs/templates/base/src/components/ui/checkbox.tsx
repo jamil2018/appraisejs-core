@@ -22,7 +22,7 @@ function Checkbox({ className, checked, defaultChecked, onCheckedChange, ...prop
   return (
     <CheckboxPrimitive.Root
       className={cn(
-        'app-focus peer flex size-4 shrink-0 items-center justify-center rounded border border-input bg-background text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 data-[checked]:border-primary data-[indeterminate]:border-primary data-[checked]:bg-primary data-[indeterminate]:bg-primary',
+        'app-focus peer flex size-4 shrink-0 items-center justify-center rounded border border-input bg-background text-primary-foreground transition-[background-color,border-color,transform] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 data-[checked]:scale-[1.04] data-[checked]:border-primary data-[indeterminate]:border-primary data-[checked]:bg-primary data-[indeterminate]:bg-primary motion-reduce:transition-none',
         className,
       )}
       checked={checked === undefined ? undefined : checked === true}

@@ -134,7 +134,7 @@ export type M10OfflineDispatchEvent = Readonly<{
   arguments: Record<string, unknown>
   directInvoke: () => Promise<unknown>
 }>
-export type M10OfflineDispatch = (event: M10OfflineDispatchEvent) => Promise<unknown>
+type M10OfflineDispatch = (event: M10OfflineDispatchEvent) => Promise<unknown>
 type ExistingApprovedJourney = {
   client: PrismaClient
   workspace: string

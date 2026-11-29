@@ -3,14 +3,13 @@ import prisma from '@/config/db-config'
 import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { ServiceError } from '@/services/shared/errors'
-import { assertClaudeCodeJourneyRequest } from '@/services/provider-connection/claude-code-cli'
 import { parseManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
 import {
+  assertManagedJourneyRequest,
   assertManagedProviderAtReservation,
   bindManagedJourneySender,
   managedJourneyProvider,
-  managedJourneyRoleEnabled,
-  type ManagedJourneyProvider,
+  managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
 import { managedDiscoveryRoleSchema } from './app-managed-discovery-contract'
 import {
@@ -21,10 +20,6 @@ import { prepareAppManagedDiscoveryTask } from './app-managed-discovery-task'
 import { readScopedQualityJourney } from './quality-journey-coordinator-session'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
 import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
-
-export function appManagedDiscoveryEnabled(provider: ManagedJourneyProvider = 'CODEX') {
-  return managedJourneyRoleEnabled(provider, process.env.APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED === 'true')
-}
 
 function sanitizedDiscoveryRefusal(error: unknown): string {
   let current = error
@@ -50,7 +45,7 @@ export async function startAppManagedDiscovery(
   const journey = await readScopedQualityJourney(input, client)
   const provider = managedJourneyProvider(journey)
   const preferences = parseManagedWorkerPreferences(provider, journey)
-  if (!appManagedDiscoveryEnabled(provider))
+  if (!managedJourneyProviderEnabled(provider))
     throw new ServiceError(
       'The selected local Discovery provider has not been enabled by this Appraise server owner.',
       'CONFLICT',
@@ -78,8 +73,8 @@ export async function startAppManagedDiscovery(
   let consumed = false
   let stage = 'RESERVATION'
   try {
-    if (provider === 'CLAUDE_CODE')
-      assertClaudeCodeJourneyRequest(task.prompt, managedDiscoveryNativeOutputSchema(input.role))
+    if (provider !== 'CODEX')
+      assertManagedJourneyRequest(provider, task.prompt, managedDiscoveryNativeOutputSchema(input.role))
     await client.$transaction(async tx => {
       const hub = await tx.qualityJourneyProviderSlot.upsert({
         where: { id: 'HUB' },

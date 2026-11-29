@@ -44,8 +44,6 @@ vi.mock(import('@/services/provider-connection/claude-code-journey-sender'), asy
 }))
 const fixtures: Awaited<ReturnType<typeof createProviderFixture>>[] = []
 beforeEach(() => {
-  vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
-  vi.stubEnv('APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED', 'true')
   sender.run.mockReset()
   sender.verify.mockReset().mockResolvedValue(undefined)
   sender.claudeRun.mockReset()
@@ -319,7 +317,7 @@ async function capture(f: Awaited<ReturnType<typeof discoveryReady>>, snapshotId
   return captured
 }
 describe('app-managed Discovery dispatch', () => {
-  it('uses Claude for Scout and Resource Explorer with Codex Discovery disabled and no Codex verification', async () => {
+  it('uses Claude for Scout and Resource Explorer without verifying Codex', async () => {
     const f = await discoveryReady()
     await capture(f)
     sender.verify.mockClear()
@@ -327,7 +325,6 @@ describe('app-managed Discovery dispatch', () => {
       where: { id: f.scope.journeyId },
       data: { managedWorkerProvider: 'CLAUDE_CODE' },
     })
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED', 'false')
     vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
     sender.claudeRun.mockImplementation(async (prompt: string) => discoveryOutput(prompt))
     await expect(startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER' }, f.client)).resolves.toMatchObject({
@@ -349,13 +346,12 @@ describe('app-managed Discovery dispatch', () => {
     expect(sender.run).not.toHaveBeenCalled()
   })
 
-  it('keeps automatic anonymous capture available for Claude when Codex Discovery is disabled', async () => {
+  it('supports automatic anonymous capture for Claude when enabled', async () => {
     const f = await discoveryReady()
     await f.client.qualityJourney.update({
       where: { id: f.scope.journeyId },
       data: { managedWorkerProvider: 'CLAUDE_CODE' },
     })
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED', 'false')
     vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
     expect(await getAppManagedAnonymousDiscoveryCaptureStatus(f.input, f.client)).toBe('READY')
     const launch = vi.fn()
@@ -368,7 +364,7 @@ describe('app-managed Discovery dispatch', () => {
     expect(sender.run).not.toHaveBeenCalled() // Capture never calls a model.
   })
 
-  it('requires the Claude Journey flag for automatic capture even when Codex Discovery is enabled', async () => {
+  it('requires Claude enablement for automatic capture', async () => {
     const f = await discoveryReady()
     await f.client.qualityJourney.update({
       where: { id: f.scope.journeyId },
@@ -699,13 +695,8 @@ describe('app-managed Discovery dispatch', () => {
         .resourceResolutionHash,
     ).toBeNull()
   })
-  it('requires separate server owner enablement and current target scope', async () => {
+  it('requires the current target scope', async () => {
     const f = await discoveryReady()
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED', 'false')
-    await expect(startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER' }, f.client)).rejects.toThrow(
-      'server owner',
-    )
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED', 'true')
     await expect(
       startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER', targetProjectId: 'other-project' }, f.client),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' })

@@ -6,10 +6,17 @@ import { z } from 'zod'
 
 import { environmentSchema } from '@/constants/form-opts/environment-form-opts'
 import { hashQualityJourneyRequirement, qualityJourneyRequirementSchema } from '@/lib/quality-journey'
-import { managedWorkerEffortSchema, managedWorkerModelSchema } from '@/lib/quality-journey/managed-worker-preferences'
+import {
+  managedWorkerEffortSchema,
+  managedWorkerModelSchema,
+  managedWorkerOptions,
+  managedWorkerProviderSchema,
+  type ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { scheduleAppManagedJourneyContinuation } from '@/services/coordinator/app-managed-progression-service'
 import { getManagedJourneyReadinessForProvider } from '@/services/coordinator/app-managed-journey-readiness'
+import { getManagedJourneyModelOptions } from '@/services/coordinator/app-managed-journey-models'
 import {
   answerQualityJourneyAnalysisQuestion,
   decideQualityJourneyAnalysis,
@@ -51,14 +58,13 @@ const createJourneySchema = z
     requirement: qualityJourneyRequirementSchema,
     predecessorJourneyId: id.optional(),
     idempotencyKey: id,
-    managedWorkerProvider: z.enum(['CODEX', 'CLAUDE_CODE']).optional(),
+    managedWorkerProvider: managedWorkerProviderSchema.optional(),
     managedWorkerModel: managedWorkerModelSchema.optional(),
     managedWorkerEffort: managedWorkerEffortSchema.optional(),
   })
   .strict()
 
 const draftRequirementSchema = qualityJourneyRequirementSchema.partial().strict()
-const managedWorkerProviderSchema = z.enum(['CODEX', 'CLAUDE_CODE'])
 const workerPreferencesSchema = {
   managedWorkerModel: managedWorkerModelSchema.nullable().optional(),
   managedWorkerEffort: managedWorkerEffortSchema.nullable().optional(),
@@ -168,10 +174,11 @@ async function mutateQualityJourneyDraft<T extends { draftId: string }>(
   input: unknown,
   schema: z.ZodType<T>,
   operation: (value: T & { targetProjectId: string }) => Promise<unknown>,
+  targetProjectId?: string,
 ): Promise<ActionResponse> {
   try {
     const value = schema.parse(input)
-    const project = await requireActiveProjectForMutation()
+    const project = await requireActiveProjectForMutation(targetProjectId)
     const draft = await operation({ ...value, targetProjectId: project.id })
     revalidatePath('/quality-journeys')
     revalidatePath(`/quality-journeys/drafts/${value.draftId}`)
@@ -192,10 +199,23 @@ async function scheduleStartedJourney(journeyId: string, targetProjectId: string
   }
 }
 
-async function requireManagedJourneyReady(targetProjectId: string, provider: 'CODEX' | 'CLAUDE_CODE') {
+async function requireManagedJourneyReady(targetProjectId: string, provider: ManagedWorkerProvider) {
   const readiness = await getManagedJourneyReadinessForProvider({ targetProjectId }, provider)
   if (!readiness.ready)
     throw new ServiceError(readiness.reason ?? 'Set up the selected provider before starting this Journey.', 'CONFLICT')
+}
+
+async function requireAvailableModel(provider: ManagedWorkerProvider, model?: string | null) {
+  if (!model) return
+  const available = await getManagedJourneyModelOptions(provider)
+  if (!(available ?? managedWorkerOptions[provider]).some(option => option.value === model)) {
+    throw new ServiceError(
+      available
+        ? 'The selected model is no longer available. Choose another model before starting.'
+        : 'Appraise could not verify the selected model. Choose a listed model or try again.',
+      'CONFLICT',
+    )
+  }
 }
 
 export async function createQualityJourneyAction(input: unknown): Promise<ActionResponse> {
@@ -203,6 +223,7 @@ export async function createQualityJourneyAction(input: unknown): Promise<Action
     const value = createJourneySchema.parse(input)
     const project = await requireActiveProjectForMutation()
     await requireManagedJourneyReady(project.id, value.managedWorkerProvider ?? 'CODEX')
+    await requireAvailableModel(value.managedWorkerProvider ?? 'CODEX', value.managedWorkerModel)
     const requirement = value.requirement
     const created = await createAppManagedJourney({
       targetProjectId: project.id,
@@ -255,10 +276,13 @@ export async function createQualityJourneyAction(input: unknown): Promise<Action
   }
 }
 
-export async function createQualityJourneyDraftAction(input: unknown): Promise<ActionResponse> {
+export async function createQualityJourneyDraftAction(
+  input: unknown,
+  targetProjectId?: string,
+): Promise<ActionResponse> {
   try {
     const value = createDraftSchema.parse(input)
-    const project = await requireActiveProjectForMutation()
+    const project = await requireActiveProjectForMutation(targetProjectId)
     const result = await createQualityJourneyDraft({ ...value, targetProjectId: project.id })
     revalidatePath('/quality-journeys')
     return { status: result.replayed ? 200 : 201, success: true, data: result }
@@ -277,8 +301,18 @@ export async function getQualityJourneyDraftAction(input: unknown): Promise<Acti
   }
 }
 
-export async function saveQualityJourneyDraftAction(input: unknown): Promise<ActionResponse> {
-  return mutateQualityJourneyDraft(input, saveDraftSchema, saveQualityJourneyDraft)
+export async function saveQualityJourneyDraftAction(
+  input: unknown,
+  targetProjectId?: string,
+  recoverCommittedSave = false,
+): Promise<ActionResponse> {
+  return mutateQualityJourneyDraft(
+    input,
+    saveDraftSchema,
+    value =>
+      saveQualityJourneyDraft({ ...value, ...(recoverCommittedSave === true ? { recoverCommittedSave: true } : {}) }),
+    targetProjectId,
+  )
 }
 
 export async function archiveQualityJourneyDraftAction(input: unknown): Promise<ActionResponse> {
@@ -294,7 +328,10 @@ export async function confirmQualityJourneyDraftAction(input: unknown): Promise<
     const value = confirmDraftSchema.parse(input)
     const project = await requireActiveProjectForMutation()
     const draft = await getQualityJourneyDraft({ draftId: value.draftId, targetProjectId: project.id })
-    if (draft.status === 'ACTIVE') await requireManagedJourneyReady(project.id, draft.managedWorkerProvider)
+    if (draft.status === 'ACTIVE') {
+      await requireManagedJourneyReady(project.id, draft.managedWorkerProvider)
+      await requireAvailableModel(draft.managedWorkerProvider, draft.managedWorkerModel)
+    }
     const result = await confirmQualityJourneyDraft({ ...value, targetProjectId: project.id })
     const continuationError = await scheduleStartedJourney(result.journeyId, project.id)
     revalidatePath('/quality-journeys')

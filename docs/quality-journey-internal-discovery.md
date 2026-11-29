@@ -2,9 +2,9 @@
 
 On supported Chromium captures the receipt can also record the presence of visible email inputs, password inputs, submit controls and headings. These fixed categories carry no element text, selectors or field values. Appraise checks the original scoped document during capture. Older receipts retain the facts originally collected.
 
-Managed Journey continuation starts Scout and Resource Explorer through these same scoped submissions. Discovery status changes refresh the activity panel even when the lifecycle hash does not change. Their server opt-in is `APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED=true`. See the [operator guide](quality-journey-operator-guide.md).
+Managed Journey continuation starts Scout and Resource Explorer through these same scoped submissions. Discovery status changes refresh the activity panel even when the lifecycle hash does not change. Codex is enabled by default and Appraise checks its local setup before worker dispatch. See the [operator guide](quality-journey-operator-guide.md).
 
-Before claiming Scout or Resource Explorer work, Appraise checks the local worker executable. The managed JSONL sender supports the pinned macOS Codex 0.169.1 build and the signed 0.171.0-alpha.13 build. If an earlier attempt stopped at this executable check, Appraise can verify that no worker started and no submission was accepted, then create a fresh Discovery revision using the existing approved criteria. An unknown outcome after worker launch still requires reconciliation.
+Before claiming Scout or Resource Explorer work, Appraise stages the bundled macOS Codex CLI privately, verifies its OpenAI Developer ID signature, and checks that it supports the required `codex exec` options. The managed JSONL sender launches a separately verified private copy for each attempt. If an earlier attempt stopped at the executable check, Appraise can verify that no worker started and no submission was accepted, then create a fresh Discovery revision using the existing approved criteria. An unknown outcome after worker launch still requires reconciliation.
 
 An explicitly selected `APP_SERVER_LOCAL_V1` Journey can admit Scout and Resource Explorer to an in-process,
 attempt-scoped gateway for disposable verification. Appraise's exact Analysis approval creates the Discovery revision and

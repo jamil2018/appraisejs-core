@@ -7,6 +7,7 @@ const EXCLUDED_DIRS = new Set([
   '.appraisejs-chatgpt',
   '.appraise-claude-code',
   '.appraise-cursor',
+  '.appraisejs-local-analysis',
 ])
 const EXCLUDED_EXTENSIONS = new Set(['.db', '.sqlite', '.sqlite3', '.tsbuildinfo'])
 const EXCLUDED_PATH_PREFIXES = ['automation/reports/']

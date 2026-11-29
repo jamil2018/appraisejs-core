@@ -13,10 +13,12 @@ const mocks = vi.hoisted(() => ({
   confirmDraft: vi.fn(),
   restoreDraft: vi.fn(),
   ensureEnvironment: vi.fn(),
+  readChoices: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }))
 vi.mock('@/hooks/use-toast', () => ({ toast: mocks.toast }))
+vi.mock('./use-journey-provider-choices', () => ({ useJourneyProviderChoices: mocks.readChoices }))
 vi.mock('./quality-journey-actions', () => ({
   createQualityJourneyDraftAction: mocks.createDraft,
   saveQualityJourneyDraftAction: mocks.saveDraft,
@@ -28,9 +30,18 @@ vi.mock('./quality-journey-actions', () => ({
 import { QualityJourneyCreateForm } from './quality-journey-create-form'
 import { getBriefFileContext, getBriefRecordContext } from '@/lib/quality-journey/record-context'
 
+async function chooseOption(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
+  if (!screen.queryByRole('combobox', { name: label })) {
+    await user.click(screen.getByRole('button', { name: 'Model and effort settings' }))
+  }
+  await user.click(screen.getByRole('combobox', { name: label }))
+  await user.click(await screen.findByRole('option', { name: option }))
+}
+
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto)
   vi.clearAllMocks()
+  mocks.readChoices.mockImplementation(initial => initial)
   mocks.createDraft.mockResolvedValue({
     success: true,
     data: { replayed: false, draft: { id: 'draft-1', version: 1, draftHash: `sha256:${'a'.repeat(64)}` } },
@@ -48,15 +59,107 @@ afterEach(() => {
 })
 
 describe('QualityJourneyCreateForm', () => {
+  it('does not declare a saved model unavailable before its catalog loads', () => {
+    render(
+      <QualityJourneyCreateForm
+        projectId="project-1"
+        draft={{
+          id: 'draft-1',
+          version: 1,
+          draftHash: `sha256:${'a'.repeat(64)}`,
+          currentStep: 0,
+          requirement: { objective: 'Check checkout.' },
+          managedWorkerProvider: 'CODEX',
+          managedWorkerModel: 'gpt-6.3-sol',
+        }}
+        initialProviderChoices={{ readiness: {}, availableModels: {}, refreshing: true }}
+      />,
+    )
+    expect(screen.queryByText(/saved model is unavailable/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Model and effort settings' })).toHaveTextContent('gpt-6.3-sol')
+    expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled()
+  })
+
+  it('keeps the brief and provider selection while background choices arrive', async () => {
+    const user = userEvent.setup()
+    const initialProviderChoices = { readiness: {}, availableModels: {}, refreshing: true }
+    const view = render(
+      <QualityJourneyCreateForm projectId="project-1" initialProviderChoices={initialProviderChoices} />,
+    )
+    await user.type(screen.getByLabelText('What do you want to validate?'), 'Check guest checkout.')
+    await chooseOption(user, 'Provider', 'Claude Code')
+    expect(screen.queryByText(/needs your sign-in/i)).not.toBeInTheDocument()
+
+    mocks.readChoices.mockReturnValue({
+      refreshing: false,
+      readiness: {
+        CLAUDE_CODE: {
+          provider: 'CLAUDE_CODE',
+          ready: true,
+          state: 'ready',
+          reason: null,
+          actionLabel: null,
+          settingsHref: '/settings/agent-setup?provider=CLAUDE_CODE',
+        },
+      },
+      availableModels: { CLAUDE_CODE: [{ value: 'fable', label: 'Claude Fable' }] },
+    })
+    view.rerender(<QualityJourneyCreateForm projectId="project-1" initialProviderChoices={initialProviderChoices} />)
+
+    expect(screen.getByLabelText('What do you want to validate?')).toHaveValue('Check guest checkout.')
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('Claude Code')
+    await chooseOption(user, 'Model', 'Claude Fable')
+    expect(screen.getByLabelText('What do you want to validate?')).toHaveValue('Check guest checkout.')
+    expect(mocks.createDraft).not.toHaveBeenCalled()
+    expect(mocks.saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('shows each provider catalog and prevents a saved unavailable model from starting', async () => {
+    const user = userEvent.setup()
+    render(
+      <QualityJourneyCreateForm
+        projectId="project-1"
+        draft={{
+          id: 'draft-1',
+          version: 1,
+          draftHash: `sha256:${'a'.repeat(64)}`,
+          currentStep: 0,
+          requirement: { objective: 'Check checkout.' },
+          managedWorkerProvider: 'CODEX',
+          managedWorkerModel: 'gpt-6.1-sol',
+        }}
+        initialProviderChoices={{
+          readiness: {},
+          refreshing: false,
+          availableModels: {
+            CODEX: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }],
+            CLAUDE_CODE: [{ value: 'fable', label: 'Claude Fable' }],
+            CURSOR: [{ value: 'composer-2', label: 'Composer 2' }],
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText('The saved model is unavailable. Choose another model before starting.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Start journey' })).toBeDisabled()
+    await chooseOption(user, 'Model', 'GPT-6.2 Sol')
+    expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled()
+    await chooseOption(user, 'Provider', 'Claude Code')
+    await chooseOption(user, 'Model', 'Claude Fable')
+    await chooseOption(user, 'Provider', 'Cursor')
+    expect(screen.queryByRole('combobox', { name: 'Effort' })).not.toBeInTheDocument()
+    await chooseOption(user, 'Model', 'Composer 2')
+  })
+
   it('saves an explicit Claude Code selection with the brief before confirmation', async () => {
     mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-claude' } })
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" />)
-    const worker = screen.getByRole('combobox', { name: 'Provider' })
-    expect(worker).toHaveValue('CODEX')
-    await user.selectOptions(worker, 'CLAUDE_CODE')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'sonnet')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Effort' }), 'high')
+    expect(screen.getByRole('button', { name: 'Model and effort settings' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Model and effort settings' }))
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('Codex')
+    await chooseOption(user, 'Provider', 'Claude Code')
+    await chooseOption(user, 'Model', 'Claude Sonnet')
+    await chooseOption(user, 'Effort', 'High')
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-claude?project=project-1'))
@@ -98,35 +201,47 @@ describe('QualityJourneyCreateForm', () => {
     render(
       <QualityJourneyCreateForm
         projectId="project-1"
-        providerReadiness={{
-          CODEX: {
-            provider: 'CODEX',
-            ready: true,
-            state: 'ready',
-            reason: null,
-            actionLabel: null,
-            settingsHref: '/settings/agent-setup?provider=CODEX',
-          },
-          CLAUDE_CODE: {
-            provider: 'CLAUDE_CODE',
-            ready: false,
-            state: 'sign_in',
-            reason: 'Claude Code needs your sign-in.',
-            actionLabel: 'Sign in to Claude Code',
-            settingsHref: '/settings/agent-setup?provider=CLAUDE_CODE',
+        initialProviderChoices={{
+          refreshing: false,
+          availableModels: {},
+          readiness: {
+            CODEX: {
+              provider: 'CODEX',
+              ready: true,
+              state: 'ready',
+              reason: null,
+              actionLabel: null,
+              settingsHref: '/settings/agent-setup?provider=CODEX',
+            },
+            CLAUDE_CODE: {
+              provider: 'CLAUDE_CODE',
+              ready: false,
+              state: 'sign_in',
+              reason: 'Claude Code needs your sign-in.',
+              actionLabel: 'Sign in to Claude Code',
+              settingsHref: '/settings/agent-setup?provider=CLAUDE_CODE',
+            },
+            CURSOR: {
+              provider: 'CURSOR',
+              ready: false,
+              state: 'sign_in',
+              reason: 'Cursor needs your sign-in.',
+              actionLabel: 'Sign in to Cursor',
+              settingsHref: '/settings/agent-setup?provider=CURSOR',
+            },
           },
         }}
       />,
     )
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Provider' }), 'CLAUDE_CODE')
+    await chooseOption(user, 'Provider', 'Claude Code')
     expect(screen.getByText('Claude Code needs your sign-in.')).toBeVisible()
     expect(screen.getByRole('link', { name: 'Sign in to Claude Code' })).toHaveAttribute(
       'href',
       '/settings/agent-setup?provider=CLAUDE_CODE',
     )
     expect(screen.getByRole('button', { name: 'Start journey' })).toBeDisabled()
-    await waitFor(() => expect(mocks.createDraft).toHaveBeenCalled(), { timeout: 1500 })
+    expect(mocks.createDraft).not.toHaveBeenCalled()
     expect(mocks.confirmDraft).not.toHaveBeenCalled()
   })
 
@@ -147,22 +262,25 @@ describe('QualityJourneyCreateForm', () => {
         }}
       />,
     )
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Model' }), 'default')
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Effort' }), 'default')
-    await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled(), { timeout: 1500 })
+    await chooseOption(user, 'Model', 'Provider default')
+    await chooseOption(user, 'Effort', 'Default')
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled())
     expect(mocks.saveDraft).toHaveBeenLastCalledWith(
       expect.objectContaining({ managedWorkerModel: null, managedWorkerEffort: null }),
     )
   })
 
-  it('autosaves the latest partial brief without starting a Journey', async () => {
+  it('saves the latest partial brief when requested without starting a Journey', async () => {
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" />)
-    await user.type(screen.getByLabelText('What do you want to validate?'), 'First thought, refined before autosave.')
-    await waitFor(() => expect(mocks.createDraft).toHaveBeenCalledOnce(), { timeout: 1500 })
+    await user.type(screen.getByLabelText('What do you want to validate?'), 'First thought, refined before saving.')
+    expect(mocks.createDraft).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(mocks.createDraft).toHaveBeenCalledOnce())
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
-        requirement: { objective: 'First thought, refined before autosave.' },
+        requirement: { objective: 'First thought, refined before saving.' },
       }),
     )
     expect(mocks.confirmDraft).not.toHaveBeenCalled()
@@ -171,10 +289,10 @@ describe('QualityJourneyCreateForm', () => {
   it('does not create a draft merely by visiting', () => {
     render(<QualityJourneyCreateForm projectId="project-1" />)
     expect(mocks.createDraft).not.toHaveBeenCalled()
-    expect(screen.getByText(/autosaves after your first edit/i)).toBeInTheDocument()
+    expect(screen.getByText(/drafts save when you leave/i)).toBeInTheDocument()
   })
 
-  it('retains a verified record reference in the exact autosaved brief', async () => {
+  it('retains a verified record reference in the exact saved brief', async () => {
     const reference = {
       source: 'appraise.record/v1' as const,
       kind: 'test-case' as const,
@@ -187,7 +305,9 @@ describe('QualityJourneyCreateForm', () => {
     expect(mocks.createDraft).not.toHaveBeenCalled()
 
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Verify the confirmation page.')
-    await waitFor(() => expect(mocks.createDraft).toHaveBeenCalledOnce(), { timeout: 1500 })
+    expect(mocks.createDraft).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(mocks.createDraft).toHaveBeenCalledOnce())
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         requirement: { objective: 'Verify the confirmation page.', context: JSON.stringify(reference) },
@@ -211,7 +331,9 @@ describe('QualityJourneyCreateForm', () => {
     )
     expect(await screen.findByText('notes.md')).toBeVisible()
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check the checkout title.')
-    await waitFor(() => expect(mocks.createDraft).toHaveBeenCalledOnce(), { timeout: 1500 })
+    expect(mocks.createDraft).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(mocks.createDraft).toHaveBeenCalledOnce())
     const saved = mocks.createDraft.mock.calls[0][0].requirement
     expect(getBriefFileContext(saved.context)?.file).toEqual({
       name: 'notes.md',
@@ -228,7 +350,8 @@ describe('QualityJourneyCreateForm', () => {
     )
     expect(screen.getByText('notes.md')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Remove file' }))
-    await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled(), { timeout: 1500 })
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled())
     expect(mocks.saveDraft).toHaveBeenLastCalledWith(
       expect.objectContaining({
         requirement: { objective: 'Check the checkout title.', context: JSON.stringify(reference) },
@@ -250,6 +373,7 @@ describe('QualityJourneyCreateForm', () => {
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" />)
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Keep this edit.')
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
     expect(await screen.findByRole('button', { name: 'Load saved version' }, { timeout: 1500 })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Retry save' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save my edits as a new draft' })).toBeInTheDocument()
@@ -277,7 +401,8 @@ describe('QualityJourneyCreateForm', () => {
     )
     await user.clear(screen.getByLabelText('What do you want to validate?'))
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Updated goal')
-    await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled(), { timeout: 1500 })
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled())
     expect(mocks.saveDraft).toHaveBeenLastCalledWith(
       expect.objectContaining({
         requirement: { ...requirement, objective: 'Updated goal' },

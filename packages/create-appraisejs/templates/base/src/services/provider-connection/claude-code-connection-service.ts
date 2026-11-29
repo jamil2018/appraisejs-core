@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
 import { ServiceError } from '@/services/shared/errors'
-import type { ManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
+import {
+  managedWorkerModelOptions,
+  type ManagedWorkerPreferences,
+} from '@/lib/quality-journey/managed-worker-preferences'
 
 import {
   type ClaudeCodeCli,
@@ -37,6 +40,15 @@ const subscriptionAuth = z.object({
   apiProvider: z.literal('firstParty'),
   email: z.string().trim().min(1),
   subscriptionType: z.enum(['free', 'pro', 'max', 'ultra', 'team', 'enterprise']),
+})
+
+const modelListReply = z.object({
+  type: z.literal('control_response'),
+  response: z.object({
+    subtype: z.literal('success'),
+    request_id: z.literal('appraise-models'),
+    response: z.object({ models: z.array(z.object({ value: z.string(), displayName: z.string() })).max(200) }),
+  }),
 })
 
 const subscriptionRequired: ClaudeCodeConnectionStatus = {
@@ -206,12 +218,40 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     }
   }
 
+  async function modelOptions() {
+    if (operation) return
+    const startedAt = revision
+    const cli = await resolveCli()
+    if (!cli) return
+    const subscription = await readSession(cli)
+      .then(identifySubscription)
+      .catch(() => undefined)
+    if (!subscription || operation || revision !== startedAt) return
+    activeReads += 1
+    try {
+      const reply = await cli.run('models')
+      if (reply.exitCode !== 0 || revision !== startedAt) return
+      for (const line of reply.output.trim().split('\n')) {
+        const packet = modelListReply.safeParse(JSON.parse(line))
+        if (packet.success) {
+          return managedWorkerModelOptions(
+            'CLAUDE_CODE',
+            packet.data.response.response.models.map(model => ({ value: model.value, label: model.displayName })),
+          )
+        }
+      }
+    } finally {
+      activeReads -= 1
+    }
+  }
+
   return {
     status,
     signIn: () => changeSession('login'),
     signOut: () => changeSession('logout'),
     bindLookup,
     bindJourney,
+    modelOptions,
   }
 }
 
@@ -225,3 +265,4 @@ export const startClaudeCodeSignIn = connection.signIn
 export const disconnectClaudeCode = connection.signOut
 export const bindClaudeCodeLookup = connection.bindLookup
 export const bindClaudeCodeJourney = connection.bindJourney
+export const getClaudeCodeModelOptions = connection.modelOptions

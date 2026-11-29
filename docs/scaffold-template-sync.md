@@ -54,6 +54,7 @@ baselines and release-readiness contract they reference.
 
 Every `graphify-out/` directory is excluded from the prepared template. Repository graphs support AppraiseJS
 development and should not increase the installed scaffold or published `create-appraisejs` package size.
+Appraise's local managed-worker owner key directory is excluded from template preparation, including under `prisma/`.
 
 Repository-only parity harnesses that reach across package boundaries are also excluded from the prepared template.
 For example, the Scenario Portfolio MCP parity corpus compares root canonical source with the independently published

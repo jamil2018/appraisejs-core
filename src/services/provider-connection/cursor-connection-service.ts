@@ -1,8 +1,14 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
+import type {
+  ManagedWorkerModelOption,
+  ManagedWorkerPreferences,
+} from '@/lib/quality-journey/managed-worker-preferences'
 import { ServiceError } from '@/services/shared/errors'
 
-import { type CursorCli, resolveCursorCli } from './cursor-cli'
+import { requestCursorJourney, requestCursorModelOptions } from './cursor-acp'
+import { cursorCanConnectWithoutProfile, type CursorCli, resolveCursorCli } from './cursor-cli'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
 
 export type CursorConnectionStatus = {
@@ -29,7 +35,7 @@ const accountStatus = z.object({
 })
 
 function verifiedAccount(status: z.infer<typeof accountStatus>) {
-  if (status.status !== 'authenticated' && !status.isAuthenticated) return undefined
+  if (status.status !== 'authenticated') return undefined
   const { userId, email } = status.userInfo ?? {}
   const authorized = [status.isAuthenticated, status.hasAccessToken, status.hasRefreshToken].every(Boolean)
   if (!authorized || (!userId && !email)) throw new Error('Cursor did not verify a browser account.')
@@ -55,15 +61,22 @@ function observedStatus(observed: 'disconnected' | 'failed'): CursorConnectionSt
   return { state: 'failed', message: 'Cursor could not check your sign-in.' }
 }
 
-export function createCursorConnection(resolveCli: () => Promise<CursorCli | undefined>) {
+export function createCursorConnection(
+  resolveCli: () => Promise<CursorCli | undefined>,
+  canConnectWithoutProfile: () => Promise<boolean> = async () => false,
+) {
   let operation: 'login' | 'logout' | undefined
   let failure: CursorConnectionStatus | undefined
   let revision = 0
   let activeReads = 0
+  let catalog: { account: string; digest?: string; expiresAt: number; options: ManagedWorkerModelOption[] } | undefined
 
   async function status(): Promise<CursorConnectionStatus> {
     if (operation) return { state: 'authorizing' }
     const startedAt = revision
+    if (await canConnectWithoutProfile()) {
+      return startedAt === revision ? (failure ?? { state: 'disconnected' }) : status()
+    }
     const cli = await resolveCli()
     if (startedAt !== revision) return status()
     if (!cli) return unavailable
@@ -82,6 +95,7 @@ export function createCursorConnection(resolveCli: () => Promise<CursorCli | und
     operation = command
     revision += 1
     failure = undefined
+    catalog = undefined
 
     async function finish(cli: CursorCli) {
       try {
@@ -102,6 +116,16 @@ export function createCursorConnection(resolveCli: () => Promise<CursorCli | und
       }
     }
 
+    if (command === 'login' && (await canConnectWithoutProfile())) {
+      void resolveCli()
+        .catch(() => undefined)
+        .then(cli => {
+          if (cli) return finish(cli)
+          failure = { state: 'failed', message: 'Cursor’s verified CLI could not be prepared. Try again.' }
+          operation = undefined
+        })
+      return { state: 'authorizing' }
+    }
     const cli = await resolveCli()
     if (!cli) {
       operation = undefined
@@ -115,10 +139,10 @@ export function createCursorConnection(resolveCli: () => Promise<CursorCli | und
     return failure ?? { state: 'disconnected' }
   }
 
-  async function bindLookup() {
+  async function bindRead<Result, Failed>(failed: Failed) {
     const disconnected = () => new ServiceError('Connect Cursor in Settings before sending a lookup.', 'CONFLICT')
     const boundRevision = revision
-    return bindVerifiedNativeLookup<CursorCli, boolean, false>({
+    return bindVerifiedNativeLookup<CursorCli, Result, Failed>({
       resolveCli,
       identify: readAccount,
       current: () => !operation && boundRevision === revision,
@@ -126,19 +150,96 @@ export function createCursorConnection(resolveCli: () => Promise<CursorCli | und
         activeReads += delta
       },
       unavailable: disconnected,
-      failed: false,
+      failed,
     })
   }
 
-  return { status, signIn: () => changeSession('login'), signOut: () => changeSession('logout'), bindLookup }
+  async function modelOptions() {
+    if (operation) return
+    const startedAt = revision
+    const cli = await resolveCli()
+    if (!cli || operation || startedAt !== revision) return
+    activeReads += 1
+    try {
+      const account = await readAccount(cli)
+      if (!account || operation || startedAt !== revision) return
+      if (catalog?.account === account && catalog.digest === cli.bundleSha256 && Date.now() < catalog.expiresAt) {
+        return catalog.options
+      }
+      const signal = AbortSignal.timeout(30_000)
+      const options = await cli.lookup((child, cwd) => requestCursorModelOptions(child, cwd, signal), signal)
+      catalog = { account, digest: cli.bundleSha256, expiresAt: Date.now() + 60_000, options }
+      return options
+    } finally {
+      activeReads -= 1
+    }
+  }
+
+  async function bindJourney() {
+    const disconnected = () =>
+      new ServiceError('Connect Cursor in Settings before starting a Journey role.', 'CONFLICT')
+    const boundRevision = revision
+    if (operation) throw disconnected()
+    const cli = await resolveCli()
+    if (!cli?.bundleSha256 || !/^[a-f0-9]{64}$/.test(cli.bundleSha256)) throw disconnected()
+    const account = await readAccount(cli).catch(() => undefined)
+    if (!account || operation || revision !== boundRevision) throw disconnected()
+    const identity = {
+      bundleSha256: cli.bundleSha256,
+      accountFingerprint: createHash('sha256').update('appraise.cursor.account.v1\0').update(account).digest('hex'),
+      protocol: 'cursor-acp/v1' as const,
+    }
+    let consumed = false
+    return {
+      identity,
+      async run(prompt: string, outputSchema?: object, preferences: ManagedWorkerPreferences = {}) {
+        if (consumed || operation || revision !== boundRevision) throw disconnected()
+        consumed = true
+        activeReads += 1
+        try {
+          const current = await resolveCli()
+          if (!current || current.bundleSha256 !== identity.bundleSha256) throw disconnected()
+          const currentAccount = await readAccount(current).catch(() => undefined)
+          if (currentAccount !== account || operation || revision !== boundRevision) throw disconnected()
+          const signal = AbortSignal.timeout(180_000)
+          return await current.lookup(
+            (child, cwd) =>
+              requestCursorJourney(child, cwd, signal, {
+                prompt,
+                outputSchema,
+                model: preferences.managedWorkerModel ?? undefined,
+              }),
+            signal,
+            { journey: true },
+          )
+        } finally {
+          activeReads -= 1
+        }
+      },
+    }
+  }
+
+  return {
+    status,
+    signIn: () => changeSession('login'),
+    signOut: () => changeSession('logout'),
+    bindLookup: () => bindRead<boolean, false>(false),
+    modelOptions,
+    bindJourney,
+  }
 }
 
 const processState = globalThis as typeof globalThis & {
   appraiseCursorConnection?: ReturnType<typeof createCursorConnection>
 }
-const connection = (processState.appraiseCursorConnection ??= createCursorConnection(resolveCursorCli))
+const connection = (processState.appraiseCursorConnection ??= createCursorConnection(
+  resolveCursorCli,
+  cursorCanConnectWithoutProfile,
+))
 
 export const getCursorConnection = connection.status
 export const startCursorSignIn = connection.signIn
 export const disconnectCursor = connection.signOut
 export const bindCursorLookup = connection.bindLookup
+export const getCursorModelOptions = connection.modelOptions
+export const bindCursorJourney = connection.bindJourney

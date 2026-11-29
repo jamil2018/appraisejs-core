@@ -4,13 +4,12 @@ import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { z } from 'zod'
 import { ServiceError } from '@/services/shared/errors'
-import { assertClaudeCodeJourneyRequest } from '@/services/provider-connection/claude-code-cli'
 import {
+  assertManagedJourneyRequest,
   assertManagedProviderAtReservation,
   bindManagedJourneySender,
   managedJourneyProvider,
-  managedJourneyRoleEnabled,
-  type ManagedJourneyProvider,
+  managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
 import { readAnalysisPageEvidence } from './app-managed-analysis-page-evidence'
 import { prepareAppManagedAnalysisTask } from './app-managed-analysis-task'
@@ -29,10 +28,6 @@ import {
   activateQualityJourneyCoordinatorSession,
   registerQualityJourneyCoordinatorSession,
 } from './quality-journey-session-service'
-
-export function appManagedAnalysisEnabled(provider: ManagedJourneyProvider = 'CODEX') {
-  return managedJourneyRoleEnabled(provider, process.env.APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED === 'true')
-}
 
 type Input = { journeyId: string; targetProjectId: string; expectedStateHash: string }
 
@@ -90,7 +85,7 @@ export async function startAppManagedAnalysis(input: Input, client: PrismaClient
   const journey = await readScopedQualityJourney(input, client)
   const provider = managedJourneyProvider(journey)
   const preferences = parseManagedWorkerPreferences(provider, journey)
-  if (!appManagedAnalysisEnabled(provider))
+  if (!managedJourneyProviderEnabled(provider))
     throw new ServiceError(
       'The selected local Analysis provider has not been enabled by this Appraise server owner.',
       'CONFLICT',
@@ -128,8 +123,8 @@ export async function startAppManagedAnalysis(input: Input, client: PrismaClient
   try {
     // Three bounded pages contain at most 24 short labels and a 2,048-character path each.
     // Reserve more than their maximum serialized size before any consumed dispatch marker.
-    if (provider === 'CLAUDE_CODE')
-      assertClaudeCodeJourneyRequest([prompt, evidenceInstruction, 'x'.repeat(128 * 1024)].join('\n\n'))
+    if (provider !== 'CODEX')
+      assertManagedJourneyRequest(provider, [prompt, evidenceInstruction, 'x'.repeat(128 * 1024)].join('\n\n'))
     await client.$transaction(async tx => {
       // First write serializes all local reservations across processes before inspecting historical dispatches.
       const hub = await tx.qualityJourneyProviderSlot.upsert({
@@ -200,7 +195,7 @@ export async function startAppManagedAnalysis(input: Input, client: PrismaClient
     )
     await recordActivity({ kind: 'WRITING' })
     const nativePrompt = [prompt, evidenceInstruction, canonicalContractJson(evidence)].join('\n\n')
-    if (provider === 'CLAUDE_CODE') assertClaudeCodeJourneyRequest(nativePrompt)
+    assertManagedJourneyRequest(provider, nativePrompt)
     stage = 'NATIVE_SEND'
     nativeSendStarted = true
     const raw = await sender.run(nativePrompt)

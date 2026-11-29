@@ -134,7 +134,7 @@ export async function createQualityJourneyDraft(
         requirement,
         currentStep,
         predecessorJourneyId: input.predecessorJourneyId ?? null,
-        ...(managedWorkerProvider === 'CLAUDE_CODE' ? { managedWorkerProvider } : {}),
+        ...(managedWorkerProvider !== 'CODEX' ? { managedWorkerProvider } : {}),
         ...(preferences.managedWorkerModel ? { managedWorkerModel: preferences.managedWorkerModel } : {}),
         ...(preferences.managedWorkerEffort ? { managedWorkerEffort: preferences.managedWorkerEffort } : {}),
       })
@@ -227,7 +227,7 @@ export async function copyQualityJourneyBriefToDraft(
       requirement: JSON.parse(revision.contentJson),
       managedWorkerProvider: input.guidedCopyProvider ?? journey.managedWorkerProvider,
       managedWorkerModel: input.guidedCopyProvider ? undefined : preferences.managedWorkerModel,
-      managedWorkerEffort: preferences.managedWorkerEffort,
+      managedWorkerEffort: input.guidedCopyProvider === 'CURSOR' ? undefined : preferences.managedWorkerEffort,
       ...(input.guidedCopyProvider ? { guidedCopySourceJourneyId: input.journeyId } : {}),
       currentStep: 0,
     },
@@ -259,6 +259,7 @@ export async function saveQualityJourneyDraft(
     currentStep: number
     predecessorJourneyId?: string
     managedWorkerProvider?: QualityJourneyManagedWorkerProvider
+    recoverCommittedSave?: boolean
   } & ManagedWorkerPreferences,
   client: Db = prisma,
 ) {
@@ -303,6 +304,15 @@ export async function saveQualityJourneyDraft(
   if (changed.count !== 1) {
     const current = await scopedDraft(input, client)
     if (current.status !== 'ACTIVE') throw new ServiceError('Confirmed or archived drafts cannot be saved.', 'CONFLICT')
+    // The exact next version may have committed before the departure response was interrupted.
+    if (
+      input.recoverCommittedSave &&
+      current.version === nextVersion &&
+      current.draftHash === values.draftHash &&
+      current.currentStep === values.currentStep
+    ) {
+      return projection(current)
+    }
     throw new ServiceError(
       'A newer saved version is available. Load it or save your edits as a new draft.',
       'CONFLICT',

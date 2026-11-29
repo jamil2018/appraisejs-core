@@ -2,23 +2,128 @@ import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import prisma from '../src/config/db-config'
+import type { JourneyProviderChoices } from '../src/lib/quality-journey/journey-provider-choices'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
 import { hashQualityJourneyExecutionValue as hash, hashQualityJourneyRequirement } from '../src/lib/quality-journey'
 import { confirmQualityJourneyDraft } from '../src/services/coordinator/quality-journey-draft-service'
 import { createAppManagedJourney } from '../src/services/coordinator/quality-journey-service'
 
-async function projectFixture() {
+async function projectFixture(displayName = 'Disposable brief browser test') {
   const targetProjectId = randomUUID()
   await createTargetProjectFixture(prisma, {
     id: targetProjectId,
     kind: 'LOCAL_WORKSPACE',
     canonicalIdentity: `e2e-brief:${targetProjectId}`,
     canonicalPath: `/tmp/${targetProjectId}`,
-    displayName: 'Disposable brief browser test',
+    displayName,
     fingerprint: hash(targetProjectId),
   })
   return targetProjectId
 }
+
+test('Journey saves the final brief in its original project when switching projects @smoke', async ({ page }) => {
+  const source = await projectFixture('Source brief project')
+  const destination = await projectFixture('Destination brief project')
+  await page.goto(`/quality-journeys/new?project=${source}`)
+  const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
+  await brief.fill('Initial checkout brief.')
+  await brief.fill('Verify the final checkout title.')
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(0)
+
+  await page.getByRole('combobox', { name: 'Active project' }).click()
+  await page.getByRole('option', { name: 'Destination brief project' }).click()
+  await expect(page).toHaveURL(`/quality-journeys/new?project=${destination}`)
+  await expect.poll(() => prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(1)
+  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId: source } })
+  expect(JSON.parse(saved.requirementJson)).toEqual({ objective: 'Verify the final checkout title.' })
+  expect(saved.version).toBe(1)
+  expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: destination } })).toBe(0)
+})
+
+test('Journey saves a brief when the browser reloads the page @smoke', async ({ page }) => {
+  const targetProjectId = await projectFixture()
+  await page.goto(`/quality-journeys/new?project=${targetProjectId}`)
+  const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
+  await brief.click()
+  await brief.fill('Persist this brief through a browser reload.')
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
+
+  page.on('dialog', dialog => dialog.accept())
+  await page.reload()
+  await expect.poll(() => prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(1)
+  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId } })
+  await page.goto(`/quality-journeys/drafts/${saved.id}?project=${targetProjectId}`)
+  await expect(brief).toHaveValue('Persist this brief through a browser reload.')
+})
+
+test('an open Journey brief keeps its edits when a provider disconnects and reconnects @smoke', async ({ page }) => {
+  const targetProjectId = await projectFixture()
+  const path = `/quality-journeys/new?project=${targetProjectId}&assistant=CURSOR`
+  const modelOption = { value: 'cursor-e2e-model', label: 'Cursor Fixture Model' }
+  const readyCursor = {
+    provider: 'CURSOR',
+    ready: true,
+    state: 'ready',
+    reason: null,
+    actionLabel: null,
+    settingsHref: '',
+  } as const
+  let choices: JourneyProviderChoices = {
+    readiness: { CURSOR: readyCursor },
+    availableModels: { CURSOR: [modelOption] },
+    refreshing: false,
+  }
+  await page.route('**/api/quality-journeys/provider-choices?*', route => route.fulfill({ json: choices }))
+  await page.goto(path)
+
+  const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
+  await brief.fill('Check guest checkout.')
+  await page.getByRole('button', { name: 'Model and effort settings' }).click()
+  const model = page.getByRole('combobox', { name: 'Model', exact: true })
+  await model.click()
+  await page.getByRole('option', { name: modelOption.label, exact: true }).click()
+  const documentStart = await page.evaluate(() => performance.timeOrigin)
+
+  choices = {
+    readiness: {
+      CURSOR: {
+        ...readyCursor,
+        ready: false,
+        state: 'sign_in',
+        reason: 'Cursor needs your sign-in.',
+        actionLabel: 'Sign in to Cursor',
+        settingsHref: '/settings/agent-setup?provider=CURSOR',
+      },
+    },
+    availableModels: {},
+    refreshing: false,
+  }
+  const start = page.getByRole('button', { name: 'Start journey', exact: true })
+  await expect(page.getByRole('link', { name: 'Sign in to Cursor' })).toBeVisible()
+  await expect(start).toBeDisabled()
+  await brief.click()
+  await brief.fill('Check guest checkout and its page title.')
+
+  choices = {
+    readiness: { CURSOR: readyCursor },
+    availableModels: { CURSOR: [modelOption, { value: 'cursor-e2e-new-model', label: 'New Cursor Fixture Model' }] },
+    refreshing: false,
+  }
+  await expect(start).toBeEnabled()
+  await expect(brief).toHaveValue('Check guest checkout and its page title.')
+  await expect(page.getByRole('link', { name: 'Sign in to Cursor' })).toHaveCount(0)
+  const settings = page.getByRole('button', { name: 'Model and effort settings' })
+  await expect(settings).toContainText(modelOption.label)
+  await settings.click()
+  await expect(page.getByRole('combobox', { name: 'Provider', exact: true })).toContainText('Cursor')
+  await model.click()
+  await expect(page.getByRole('option', { name: 'New Cursor Fixture Model', exact: true })).toBeVisible()
+  await expect(page).toHaveURL(path)
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart)
+  expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
+})
 
 async function expectWorkspaceAlignment(panel: Locator, width: 'compact' | 'full') {
   await expect(panel).toBeVisible()
@@ -67,7 +172,6 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
   context,
   baseURL,
 }) => {
-  test.skip(process.env.APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED === 'true', 'This fixture uses an unavailable Codex.')
   const targetProjectId = await projectFixture()
   await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
   const errors: string[] = []
@@ -87,11 +191,11 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
   await expectWorkspaceAlignment(page.locator('form').filter({ has: brief }), 'compact')
   await page.setViewportSize({ width: 320, height: 900 })
   await brief.fill('Check guest checkout.')
-  await expect(page.getByText('Saved to this workspace', { exact: true })).toBeVisible()
-  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId, status: 'ACTIVE' } })
-  expect(JSON.parse(saved.requirementJson)).toEqual({ objective: await brief.inputValue() })
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
   expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(0)
-  const setup = page.getByRole('link', { name: 'See options', exact: true })
+  const setup = page.getByRole('link', { name: /^(Set up Codex|Sign in to Codex)$/ })
+  await expect(setup).toBeVisible()
   await brief.focus()
   await page.keyboard.press('Tab')
   await expect(setup).toBeFocused()
@@ -110,6 +214,8 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
   await expect(setup).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByText('Set up Codex', { exact: true })).toBeVisible()
+  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId, status: 'ACTIVE' } })
+  expect(JSON.parse(saved.requirementJson)).toEqual({ objective: 'Check guest checkout.' })
   const draftPath = `/quality-journeys/drafts/${saved.id}?project=${targetProjectId}`
   const returnLink = page.getByRole('link', { name: 'Return to your brief' }).first()
   await expect(returnLink).toHaveAttribute('href', draftPath)
@@ -188,6 +294,9 @@ test('Claude stays selected after reopening the brief and cannot fall back to Co
   await page.getByRole('button', { name: 'Model and effort settings' }).click()
   await page.getByRole('combobox', { name: 'Provider', exact: true }).click()
   await page.getByRole('option', { name: 'Claude Code' }).click()
+  await page.keyboard.press('Escape')
+  expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
+  await page.getByRole('link', { name: 'Quality Journeys', exact: true }).click()
   await expect
     .poll(() => prisma.qualityJourneyDraft.findFirst({ where: { targetProjectId, status: 'ACTIVE' } }))
     .toMatchObject({ managedWorkerProvider: 'CLAUDE_CODE' })

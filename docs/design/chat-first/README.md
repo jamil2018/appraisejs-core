@@ -60,7 +60,7 @@ label in reduced-motion mode.
 The live workspace has a collapsible desktop navigation pane, a project-scoped Journey brief and return queue, and
 compact collections for authoring, configuration, execution, and reports. Compact tables with a project scope restore
 their view within the same browser tab. **Use in a Journey** on a case, run, or report brings its verified record into
-the new brief. An edited brief autosaves its record reference alongside the objective. Reports lead with confirmed
+the new brief. Saving a brief retains the record reference alongside the objective. Reports lead with confirmed
 results and failed checks. Settings offers persistent Dark and Light appearances, the Codex diagnostic, and a local
 ChatGPT authorization flow on macOS and Linux.
 

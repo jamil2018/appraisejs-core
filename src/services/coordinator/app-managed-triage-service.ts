@@ -4,13 +4,12 @@ import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { ServiceError } from '@/services/shared/errors'
-import { assertClaudeCodeJourneyRequest } from '@/services/provider-connection/claude-code-cli'
 import {
+  assertManagedJourneyRequest,
   assertManagedProviderAtReservation,
   bindManagedJourneySender,
   managedJourneyProvider,
-  managedJourneyRoleEnabled,
-  type ManagedJourneyProvider,
+  managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
 import { appManagedAnalysisCredential } from './app-managed-analysis-credential'
 import { compileAppManagedTriageOutput } from './app-managed-triage-contract'
@@ -28,9 +27,6 @@ import {
   type OperatorFinding,
 } from './app-managed-operator-triage'
 
-export function appManagedTriageEnabled(provider: ManagedJourneyProvider = 'CODEX') {
-  return managedJourneyRoleEnabled(provider, process.env.APPRAISE_LOCAL_CODEX_TRIAGE_ENABLED === 'true')
-}
 type Input = { journeyId: string; targetProjectId: string; expectedStateHash: string }
 function conflict(message: string): never {
   throw new ServiceError(message, 'CONFLICT')
@@ -153,7 +149,7 @@ export async function startAppManagedTriage(input: Input, client: PrismaClient =
   const journey = await readScopedQualityJourney(input, client)
   const provider = managedJourneyProvider(journey)
   const preferences = parseManagedWorkerPreferences(provider, journey)
-  if (!appManagedTriageEnabled(provider))
+  if (!managedJourneyProviderEnabled(provider))
     conflict('The selected local triage provider must be enabled by the Appraise server owner.')
   const { owner, cycleId } = await getTriageOwner(input, client)
   if (
@@ -167,7 +163,7 @@ export async function startAppManagedTriage(input: Input, client: PrismaClient =
   const task = await triageTask(owner, client, 'native')
   const marker = 'APP_SERVER_LOCAL_V1_TRIAGE'
   try {
-    if (provider === 'CLAUDE_CODE') assertClaudeCodeJourneyRequest(task.prompt)
+    assertManagedJourneyRequest(provider, task.prompt)
     await client.$transaction(async tx => {
       const hub = await tx.qualityJourneyProviderSlot.upsert({
         where: { id: 'HUB' },

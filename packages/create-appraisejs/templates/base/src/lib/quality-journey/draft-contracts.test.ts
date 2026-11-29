@@ -11,11 +11,17 @@ it('binds a draft hash to its version and predecessor', () => {
   )
 })
 
-it('binds Claude Code to the draft while retaining the legacy Codex digest', () => {
+it('binds each provider to the draft while retaining the legacy Codex digest', () => {
   const input = { requirement: { objective: 'Check checkout' }, version: 1 }
   expect(hashQualityJourneyDraft({ ...input, managedWorkerProvider: 'CODEX' })).toBe(hashQualityJourneyDraft(input))
   expect(hashQualityJourneyDraft({ ...input, managedWorkerProvider: 'CLAUDE_CODE' })).not.toBe(
     hashQualityJourneyDraft(input),
+  )
+  expect(hashQualityJourneyDraft({ ...input, managedWorkerProvider: 'CURSOR' })).not.toBe(
+    hashQualityJourneyDraft(input),
+  )
+  expect(hashQualityJourneyDraft({ ...input, managedWorkerProvider: 'CURSOR' })).not.toBe(
+    hashQualityJourneyDraft({ ...input, managedWorkerProvider: 'CLAUDE_CODE' }),
   )
 })
 

@@ -1,0 +1,96 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { PassThrough } from 'node:stream'
+import { expect, it, vi } from 'vitest'
+
+vi.mock('node:os', async importOriginal => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  platform: () => 'darwin',
+  arch: () => 'arm64',
+}))
+
+vi.mock('./cursor-process', () => ({
+  startCursorCommand: vi.fn(() => {
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+    })
+    child.stdin.once('data', () => {
+      queueMicrotask(() => child.stdout.write('{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}\n'))
+    })
+    return {
+      child,
+      stop: () => {
+        child.stdout.end()
+        child.emit('close')
+      },
+    }
+  }),
+}))
+
+import { resolveCursorCli } from './cursor-cli'
+import { startCursorCommand } from './cursor-process'
+
+it('verifies once for concurrent callers, rejects a bad update, and adopts a compatible release after retry', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'appraise-cursor-upgrade-test-'))
+  vi.stubEnv('APPRAISE_CURSOR_CLI_ARCHIVE', undefined)
+  vi.stubEnv('APPRAISE_CURSOR_CLI_SHA256', undefined)
+  let now = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const stage = path.join(root, 'dist-package')
+  const archivePath = path.join(root, 'cursor.tar.gz')
+
+  async function createRelease(entry: string) {
+    await writeFile(path.join(stage, 'index.js'), entry)
+    execFileSync('/usr/bin/tar', ['-czf', archivePath, '-C', root, 'dist-package'])
+    const bytes = await readFile(archivePath)
+    return { bytes, digest: createHash('sha256').update(bytes).digest('hex') }
+  }
+
+  try {
+    await mkdir(stage)
+    await writeFile(path.join(stage, 'node'), 'test executable', { mode: 0o700 })
+    let version = '2026.11.22-e9042b2'
+    let release = await createRelease('test ACP v1')
+    let checksum = release.digest
+    const fetchRelease = vi.fn(async (url: string) => {
+      if (url === 'https://cursor.com/install') {
+        return new Response(
+          `DOWNLOAD_URL="https://downloads.cursor.com/lab/${version}/\${OS}/\${ARCH}/agent-cli-package.tar.gz"\n`,
+        )
+      }
+      if (url.endsWith('.sha256')) return new Response(`${checksum}  agent-cli-package.tar.gz\n`)
+      return new Response(new Uint8Array(release.bytes))
+    })
+    vi.stubGlobal('fetch', fetchRelease)
+
+    const [first, concurrent] = await Promise.all([resolveCursorCli(), resolveCursorCli()])
+    expect(first).toBeDefined()
+    expect(concurrent).toBeDefined()
+    expect(fetchRelease).toHaveBeenCalledTimes(3)
+    expect(startCursorCommand).toHaveBeenCalledTimes(1)
+
+    now += 6 * 60 * 60_000 + 1
+    version = '2026.11.29-cf2ee38'
+    release = await createRelease('compatible ACP upgrade')
+    checksum = '0'.repeat(64)
+    await expect(resolveCursorCli()).resolves.toBeUndefined()
+    expect(startCursorCommand).toHaveBeenCalledTimes(1)
+
+    checksum = release.digest
+    now += 30_001
+    await expect(resolveCursorCli()).resolves.toBeDefined()
+    expect(startCursorCommand).toHaveBeenCalledTimes(2)
+    await expect(first?.auth('status')).rejects.toThrow('CLI changed before the operation started')
+  } finally {
+    clock.mockRestore()
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+    await rm(root, { recursive: true, force: true })
+  }
+})

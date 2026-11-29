@@ -57,11 +57,16 @@ The preview keeps earlier attempts attached to their original messages and engin
 ## Enable Claude Code on macOS
 
 Confirm coverage under [Anthropic's terms for running Claude Code in your product](https://code.claude.com/docs/en/legal-and-compliance#can-customers-offer-claude-code-in-their-products).
-Use [Anthropic's native release verification instructions](https://code.claude.com/docs/en/setup) to verify an
-unmodified macOS binary that supports `--safe-mode` and structured print output. Set
-`APPRAISE_CLAUDE_CODE_EXECUTABLE` to its absolute path and `APPRAISE_CLAUDE_CODE_SHA256` to the lowercase digest
-from the verified release manifest. Reverify and update the pin when upgrading. Appraise checks the installed image
-before starting Claude Code and leaves the provider unavailable without this configuration.
+Install the [native Claude Code CLI](https://code.claude.com/docs/en/setup). Appraise discovers `~/.local/bin/claude`
+or uses the absolute path in `APPRAISE_CLAUDE_CODE_EXECUTABLE`. On macOS it verifies Anthropic's Developer ID and
+the Claude Code signing identifier on a private copy, then checks the required print, tool restriction, and
+structured output flags before opening the account profile. A later resolution recognizes a compatible installed
+update. Each Journey dispatch still binds the exact executable digest and account it selected.
+
+For a deployment that requires an exact release, set both `APPRAISE_CLAUDE_CODE_EXECUTABLE` and
+`APPRAISE_CLAUDE_CODE_SHA256` to the absolute path and verified lowercase release digest. Remove the digest to
+enable signature-based updates. An invalid explicit pin prevents startup of the provider. Signature-based
+selection trusts Anthropic's future signed releases to perform Claude Code's account commands.
 
 In **Settings → Agent setup**, select **Connect Claude Code** and complete Anthropic's sign-in as prompted.
 Claude Code manages sign-in and sign-out through its own commands, using a private `CLAUDE_CONFIG_DIR` under the
@@ -128,12 +133,18 @@ On that same final build, ChatGPT Responses, Claude Code `2.1.332`, and Cursor C
 completed a fresh reviewed project lookup. The matching case in a separate project stayed out of the result.
 Reopening retained one original completed attempt for each provider.
 
-## Enable Cursor lookups on macOS
+## Enable Cursor on macOS
 
-Obtain the matching macOS CLI archive via the [official Cursor installer](https://cursor.com/docs/cli/installation).
-Pin the archive from a trusted source in `APPRAISE_CURSOR_CLI_ARCHIVE` (absolute path) and
-`APPRAISE_CURSOR_CLI_SHA256` (lowercase SHA-256 digest) and restart Appraise. Appraise verifies the private
-staged bundle before using it. An ordinary Cursor desktop or CLI installation uses its own profile.
+On macOS, Appraise stages its own Cursor CLI when you connect. It reads the release version from the
+[official Cursor installer](https://cursor.com/docs/cli/installation) as text, downloads the matching archive from
+Cursor's release host, and verifies its [published SHA-256 checksum](https://prod.cursor.com/docs/release-notes).
+An offline ACP handshake checks that the verified archive supports the protocol Appraise uses. The server rechecks
+release metadata after six hours when a connection is used. A failed verification keeps the new bundle unavailable.
+An operation already using a staged bundle can finish on that bundle.
+
+For an exact release, set both `APPRAISE_CURSOR_CLI_ARCHIVE` (absolute path) and `APPRAISE_CURSOR_CLI_SHA256`
+(verified lowercase SHA-256 digest). Remove both overrides to follow verified Cursor releases. An ordinary Cursor
+desktop or CLI installation uses its own profile.
 
 In **Settings → Agent setup**, select **Connect Cursor** and complete Cursor's browser sign-in. Cursor owns
 the account session in an isolated AES-256 encrypted macOS profile. The volume passphrase is held in
@@ -143,6 +154,12 @@ The account launcher is scoped to the private profile, scratch files, and system
 supervises the Cursor process group and detaches the encrypted volume after use. A macOS fixture killed
 the Appraise parent while a synthetic child held the mount, then verified that the volume detached and its
 test data reopened.
+
+Choose **Cursor** in a Quality Journey brief to use it for the six managed roles. Appraise shows the models
+reported by your connected Cursor account. Its ACP session uses Ask mode, disables tools, and returns one JSON
+proposal for Appraise's role gateway to validate. Appraise records the selected bundle, account fingerprint, and
+model with the attempt. Cursor model changes are scoped to the role's private configuration. Existing Journey
+reviews and run permission continue to apply.
 
 Appraise holds a private SQLite lock across each encrypted-profile lease. On macOS 27.2.1 an interrupted
 lease could leave its encrypted disk image attached after the volume was unmounted, causing the next process to

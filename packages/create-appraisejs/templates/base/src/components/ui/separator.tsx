@@ -16,7 +16,7 @@ function Separator({
       role={decorative ? 'presentation' : 'separator'}
       orientation={orientation}
       className={cn(
-        'shrink-0 bg-border',
+        'shrink-0 bg-border/60',
         orientation === 'horizontal' ? 'h-[1px] w-full' : 'h-full w-[1px]',
         className,
       )}

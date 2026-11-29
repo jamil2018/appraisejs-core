@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { qualityJourneyRequirementSchema, type QualityJourneyRequirement } from './requirement-contracts'
-import type { ManagedWorkerPreferences } from './managed-worker-preferences'
+import type { ManagedWorkerPreferences, ManagedWorkerProvider } from './managed-worker-preferences'
 
 const qualityJourneyDraftRequirementSchema = qualityJourneyRequirementSchema.partial().strict()
 export type QualityJourneyDraftRequirement = z.infer<typeof qualityJourneyDraftRequirementSchema>
@@ -18,7 +18,7 @@ export function hashQualityJourneyDraft(
     predecessorJourneyId?: string
     version: number
     advisorySeedDigest?: string
-    managedWorkerProvider?: 'CODEX' | 'CLAUDE_CODE'
+    managedWorkerProvider?: ManagedWorkerProvider
   } & ManagedWorkerPreferences,
 ): string {
   return `sha256:${createHash('sha256')
@@ -28,7 +28,9 @@ export function hashQualityJourneyDraft(
         version: input.version,
         requirement: input.requirement,
         predecessorJourneyId: input.predecessorJourneyId ?? null,
-        ...(input.managedWorkerProvider === 'CLAUDE_CODE' ? { managedWorkerProvider: 'CLAUDE_CODE' } : {}),
+        ...(input.managedWorkerProvider && input.managedWorkerProvider !== 'CODEX'
+          ? { managedWorkerProvider: input.managedWorkerProvider }
+          : {}),
         ...(input.managedWorkerModel ? { managedWorkerModel: input.managedWorkerModel } : {}),
         ...(input.managedWorkerEffort ? { managedWorkerEffort: input.managedWorkerEffort } : {}),
         ...(input.advisorySeedDigest ? { advisorySeedDigest: input.advisorySeedDigest } : {}),

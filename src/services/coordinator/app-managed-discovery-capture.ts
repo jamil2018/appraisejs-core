@@ -4,8 +4,7 @@ import prisma from '@/config/db-config'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { ServiceError } from '@/services/shared/errors'
 import { assertCurrentCoordinatorSession, readScopedQualityJourney } from './quality-journey-coordinator-session'
-import { managedJourneyProvider } from './app-managed-provider-sender'
-import { appManagedDiscoveryEnabled } from './app-managed-discovery-service'
+import { managedJourneyProvider, managedJourneyProviderEnabled } from './app-managed-provider-sender'
 import { readInternalDiscoveryAssignment } from './quality-journey-discovery-service'
 import {
   captureQualityJourneyDiscoveryBrowserReceipt,
@@ -126,7 +125,7 @@ export async function captureAppManagedAnonymousDiscovery(
   runtime?: DiscoveryBrowserRuntime,
 ) {
   const provider = managedJourneyProvider(await readScopedQualityJourney(input, client))
-  if (!appManagedDiscoveryEnabled(provider))
+  if (!managedJourneyProviderEnabled(provider))
     throw new ServiceError(
       'Automatic target inspection has not been enabled by this Appraise server owner.',
       'CONFLICT',
@@ -172,7 +171,7 @@ export async function getAppManagedAnonymousDiscoveryCaptureStatus(
   try {
     const provider = managedJourneyProvider(await readScopedQualityJourney(input, client))
     const status = (await client.$transaction(tx => readAppManagedAnonymousDiscoveryCapture(input, tx))).status
-    return status === 'READY' && !appManagedDiscoveryEnabled(provider) ? 'MANUAL_REQUIRED' : status
+    return status === 'READY' && !managedJourneyProviderEnabled(provider) ? 'MANUAL_REQUIRED' : status
   } catch (error) {
     if (error instanceof ServiceError && error.code === 'CONFLICT') return 'RECOVERY_REQUIRED'
     throw error
