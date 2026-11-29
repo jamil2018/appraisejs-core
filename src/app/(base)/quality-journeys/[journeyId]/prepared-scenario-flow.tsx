@@ -21,15 +21,15 @@ export function PreparedScenarioFlow({ scenarios }: { scenarios: PreparedScenari
   if (!scenario) return null
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="journey-chat-surface gap-4">
+      <CardHeader className="pb-0">
         <CardTitle className="flex items-center gap-2 text-base">
           <Network aria-hidden="true" className="size-4 text-primary" />
           Prepared actions
         </CardTitle>
         {scenarios.length === 1 && <CardDescription className="break-words">{scenario.title}</CardDescription>}
       </CardHeader>
-      <CardContent className="min-w-0 space-y-4">
+      <CardContent className="min-w-0 space-y-5">
         {scenarios.length > 1 && (
           <div aria-label="Choose prepared scenario" className="flex flex-wrap gap-2" role="group">
             {scenarios.map(item => (

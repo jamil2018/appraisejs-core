@@ -1,7 +1,7 @@
 'use client'
 
 import { PencilLine } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -39,6 +39,7 @@ export function AnalysisCriteriaReview({
   onSendChange,
   editable,
   isPending,
+  reviewAction,
 }: {
   analysis: AnalysisRevisionView
   previous?: AnalysisRevisionView
@@ -48,6 +49,7 @@ export function AnalysisCriteriaReview({
   onSendChange: (key: string) => void
   editable: boolean
   isPending: boolean
+  reviewAction?: ReactNode
 }) {
   const [editing, setEditing] = useState<string | null>(null)
   const priorRequirements = new Map(previous?.requirements.map(row => [row.requirementId, row]))
@@ -60,7 +62,7 @@ export function AnalysisCriteriaReview({
       (prior.statement !== statement ||
         ('acceptanceSignals' in prior && JSON.stringify(prior.acceptanceSignals) !== JSON.stringify(signals)))
     return (
-      <li className="space-y-3 rounded-xl border border-border bg-muted/45 p-4" key={key}>
+      <li className="space-y-3 rounded-xl border border-border/50 bg-muted/40 p-3.5" key={key}>
         <div className="flex items-start justify-between gap-3">
           <p className="text-sm leading-6">{statement}</p>
           {previous && (!prior || changed) ? <Badge variant="outline">{!prior ? 'Added' : 'Changed'}</Badge> : null}
@@ -100,8 +102,10 @@ export function AnalysisCriteriaReview({
           </Button>
         ) : null}
         {editable && editing === key ? (
-          <div className="space-y-2 motion-safe:duration-150 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1">
-            <Label htmlFor={`feedback-${key}`}>Your requested change</Label>
+          <div className="space-y-2 border-t border-border/40 pt-3 motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1">
+            <Label className="text-xs text-muted-foreground" htmlFor={`feedback-${key}`}>
+              Your requested change
+            </Label>
             <Textarea
               disabled={isPending}
               id={`feedback-${key}`}
@@ -132,9 +136,9 @@ export function AnalysisCriteriaReview({
       row => !analysis.obligations.some(current => current.obligationId === row.obligationId),
     ) ?? []
   return (
-    <Card>
+    <Card className="journey-chat-surface">
       <CardHeader className="p-4 pb-3">
-        <CardTitle className="text-lg">
+        <CardTitle className="text-base">
           <h2 className="app-focus w-fit rounded-md" tabIndex={-1}>
             Acceptance criteria
           </h2>
@@ -145,7 +149,7 @@ export function AnalysisCriteriaReview({
             : 'Review what will be tested and the observable results that count as success.'}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4 p-4 pt-0">
+      <CardContent className="space-y-5 p-4 pt-0">
         {analysis.obligations.length ? (
           <section aria-label="Acceptance criteria review">
             <ul className="space-y-3">
@@ -183,6 +187,7 @@ export function AnalysisCriteriaReview({
             <DocumentList title="How we will know it works" items={analysis.acceptanceSignals} />
           </div>
         </details>
+        {reviewAction}
       </CardContent>
     </Card>
   )

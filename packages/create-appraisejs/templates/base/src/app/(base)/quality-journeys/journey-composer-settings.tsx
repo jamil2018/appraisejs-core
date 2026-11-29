@@ -1,0 +1,198 @@
+'use client'
+
+import { ChevronDown, RotateCcw } from 'lucide-react'
+
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  defaultManagedWorkerModel,
+  managedWorkerEfforts,
+  managedWorkerProviderLabels,
+  managedWorkerProviderSchema,
+  managedWorkerProviders,
+  type ManagedWorkerEffort,
+  type ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
+
+const providers = managedWorkerProviders.map(value => ({ value, label: managedWorkerProviderLabels[value] }))
+const providerIcons = { CODEX: 'openai', CLAUDE_CODE: 'claude', CURSOR: 'cursor' }
+const effortLabels = { low: 'Low', medium: 'Medium', high: 'High' }
+const efforts = [null, ...managedWorkerEfforts] as const
+
+function ProviderIcon({ provider }: { provider: ManagedWorkerProvider }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="size-3.5 shrink-0 bg-current [mask-position:center] [mask-repeat:no-repeat] [mask-size:contain]"
+      style={{ maskImage: `url(/journey-provider-icons/${providerIcons[provider]}.svg)` }}
+    />
+  )
+}
+
+type ModelOption = { value: string; label: string; disabled?: boolean }
+
+function displayModel(provider: ManagedWorkerProvider, selected: string | null, models: ModelOption[]) {
+  const explicit = selected && models.find(model => model.value === selected)?.label
+  const defaultId = defaultManagedWorkerModel[provider]
+  const suggested = defaultId && models.find(model => model.value === defaultId)?.label
+  const label = explicit || suggested || managedWorkerProviderLabels[provider]
+  return label.replace(/^(GPT-\d+(?:\.\d+)?)-(Sol|Astra|Luna)$/, '$1 $2')
+}
+
+type JourneyComposerSettingsProps = {
+  provider: ManagedWorkerProvider
+  models: ModelOption[]
+  model: string | null
+  effort: ManagedWorkerEffort | null
+  disabled: boolean
+  onProviderChange: (value: ManagedWorkerProvider) => void
+  onModelChange: (value: string | null) => void
+  onEffortChange: (value: ManagedWorkerEffort | null) => void
+}
+
+function EffortControl({
+  effort,
+  disabled,
+  onEffortChange,
+}: Pick<JourneyComposerSettingsProps, 'effort' | 'disabled' | 'onEffortChange'>) {
+  const label = effort ? effortLabels[effort] : 'Provider default'
+  const position = efforts.indexOf(effort)
+  return (
+    <div className="min-w-0 space-y-1.5 pt-1">
+      <div className="text-center text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="journey-effort-scale">
+        <div className="journey-effort-track" aria-hidden="true">
+          <span style={{ width: `${(position / (efforts.length - 1)) * 100}%` }} />
+        </div>
+        <input
+          aria-label="Effort"
+          aria-valuetext={label}
+          className="app-focus journey-effort-slider"
+          disabled={disabled}
+          min={0}
+          max={efforts.length - 1}
+          step={1}
+          type="range"
+          value={position}
+          onChange={event => onEffortChange(efforts[Number(event.currentTarget.value)])}
+        />
+      </div>
+      <div aria-hidden="true" className="flex justify-between px-2">
+        {efforts.map(value => (
+          <span key={value ?? 'default'} className="size-1 rounded-full bg-input" />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function JourneyComposerSettings({
+  provider,
+  models,
+  model,
+  effort,
+  disabled,
+  onProviderChange,
+  onModelChange,
+  onEffortChange,
+}: JourneyComposerSettingsProps) {
+  const supportsEffort = provider !== 'CURSOR'
+  const label = displayModel(provider, model, models)
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label="Model and effort settings"
+        className="app-focus group inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-foreground transition-colors hover:bg-accent data-[popup-open]:bg-accent sm:gap-2 sm:px-2.5"
+        disabled={disabled}
+        title={label}
+        type="button"
+      >
+        <ProviderIcon provider={provider} />
+        <span className="min-w-0 truncate text-[13px] font-semibold">{label}</span>
+        {supportsEffort && (
+          <span className="hidden shrink-0 text-[11px] text-muted-foreground min-[370px]:inline">
+            {effort ? effortLabels[effort] : 'Default'}
+          </span>
+        )}
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3 shrink-0 text-muted-foreground transition-transform group-data-[popup-open]:rotate-180"
+        />
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        side="top"
+        sideOffset={9}
+        className="max-h-[var(--available-height)] w-[min(16.5rem,calc(100vw-2rem))] space-y-2 overflow-y-auto rounded-[0.875rem] border-border p-3"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          <ProviderIcon provider={provider} />
+          <Select
+            disabled={disabled}
+            items={models}
+            onValueChange={value => onModelChange(value === 'default' ? null : value)}
+            value={model ?? 'default'}
+          >
+            <SelectTrigger
+              aria-label="Model"
+              variant="quiet"
+              className="h-8 min-w-0 px-1.5 text-xs font-semibold [&_svg]:size-3 [&_svg]:-rotate-90"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              <SelectGroup>
+                {models.map(option => (
+                  <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          {supportsEffort && (
+            <Button
+              aria-label="Reset effort"
+              title="Reset effort"
+              className="size-7 shrink-0 rounded-full"
+              disabled={disabled || effort === null}
+              onClick={() => onEffortChange(null)}
+              size="icon"
+              variant="ghost"
+              type="button"
+            >
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+            </Button>
+          )}
+        </div>
+        {supportsEffort && <EffortControl effort={effort} disabled={disabled} onEffortChange={onEffortChange} />}
+        <div className="flex items-center gap-2 border-t border-border/60 pt-1.5">
+          <span className="shrink-0 text-xs text-muted-foreground">Provider</span>
+          <Select
+            disabled={disabled}
+            items={providers}
+            onValueChange={value => onProviderChange(managedWorkerProviderSchema.parse(value))}
+            value={provider}
+          >
+            <SelectTrigger aria-label="Provider" variant="quiet" className="h-7 min-w-0 px-1.5 text-xs [&_svg]:size-3">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              <SelectGroup>
+                {providers.map(option => (
+                  <SelectItem key={option.value} value={option.value}>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <ProviderIcon provider={option.value} />
+                      <span className="truncate">{option.label}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}

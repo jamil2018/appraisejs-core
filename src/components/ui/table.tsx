@@ -10,7 +10,7 @@ function Table({
 }: React.ComponentProps<'table'> & { scrollLabel: string; scrollRef?: React.Ref<HTMLDivElement> }) {
   return (
     <div
-      className="app-focus relative w-full overflow-x-auto overscroll-x-contain rounded-lg"
+      className="app-focus relative w-full overflow-x-auto overscroll-x-contain rounded-lg focus-visible:outline-offset-[-2px]"
       ref={scrollRef}
       tabIndex={0}
       role="region"
@@ -33,7 +33,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
   return (
     <tr
       className={cn(
-        'border-b border-border/60 transition-colors hover:bg-accent/50 data-[state=selected]:bg-accent',
+        'border-b border-border/70 transition-colors hover:bg-accent/40 data-[state=selected]:bg-accent',
         className,
       )}
       {...props}
@@ -45,7 +45,7 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
   return (
     <th
       className={cn(
-        'h-9 px-3 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
+        'h-9 px-3 text-left align-middle text-xs font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0',
         className,
       )}
       {...props}
@@ -54,15 +54,7 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
 }
 
 function TableCell({ className, ...props }: React.ComponentProps<'td'>) {
-  return (
-    <td
-      className={cn(
-        'px-3 py-2 align-middle [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
-        className,
-      )}
-      {...props}
-    />
-  )
+  return <td className={cn('px-3 py-2 align-middle [&:has([role=checkbox])]:pr-0', className)} {...props} />
 }
 
 export { Table, TableHeader, TableBody, TableHead, TableRow, TableCell }

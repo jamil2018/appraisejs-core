@@ -78,6 +78,9 @@ describe('AnalysisReviewControls', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Approve criteria' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Approve criteria' }).closest('.journey-chat-surface')).toContainElement(
+      screen.getByRole('heading', { name: 'Acceptance criteria' }),
+    )
     expect(screen.getByText(/Complete the Discovery setup/)).toBeInTheDocument()
     await userEvent.click(screen.getByText('Scope and context'))
     await userEvent.click(screen.getByRole('button', { name: 'Request change: Pay by card.' }))
@@ -407,7 +410,7 @@ describe('AnalysisReviewControls', () => {
     expect(screen.getByLabelText('Your requested change')).toHaveValue('Include declined cards.')
   })
 
-  it('shows one essential question with selectable suggestions and supports a different answer', async () => {
+  it('shows one essential question and records a suggested answer through the exact answer action', async () => {
     const user = userEvent.setup()
     render(
       <AnalysisReviewControls
@@ -429,13 +432,18 @@ describe('AnalysisReviewControls', () => {
     )
     expect(screen.getByRole('heading', { name: 'Which payment method is in scope?' })).toBeVisible()
     expect(screen.queryByText('Which currency?')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Cards only · Recommended' }))
+    await user.click(screen.getByRole('button', { name: 'Cards only, recommended' }))
     expect(screen.getByLabelText('Your answer: Which payment method is in scope?')).toHaveValue('Cards only')
-    expect(mocks.answer).not.toHaveBeenCalled()
-    await user.clear(screen.getByLabelText(/^Your answer:/))
-    await user.type(screen.getByLabelText(/^Your answer:/), 'Bank transfers only.')
-    await user.click(screen.getByRole('button', { name: 'Record answer' }))
-    expect(mocks.answer).toHaveBeenCalledWith(expect.objectContaining({ answer: 'Bank transfers only.' }))
+    expect(mocks.answer).toHaveBeenCalledOnce()
+    expect(mocks.answer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        analysisRevisionId: 'analysis-revision-1',
+        questionId: 'payment-method',
+        answer: 'Cards only',
+        answerId: expect.stringMatching(/^analysis-answer:/),
+        idempotencyKey: expect.stringMatching(/^analysis-answer-request:/),
+      }),
+    )
   })
   it('shows durable feedback beside revised wording in a fresh browser context', () => {
     sessionStorage.clear()

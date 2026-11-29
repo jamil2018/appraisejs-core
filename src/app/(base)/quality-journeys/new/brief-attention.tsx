@@ -1,6 +1,8 @@
-import { ArrowUpRight, CircleAlert, SquarePen } from 'lucide-react'
+import { ArrowUpRight, CircleAlert, History, SquarePen } from 'lucide-react'
 import Link from 'next/link'
 
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { withProjectScope } from '@/lib/project-scope'
 import {
   listRecentJourneyNavigation,
@@ -32,7 +34,9 @@ function BriefAttentionRow({ item, projectId }: { item: JourneyNavigationItem; p
         <span className="min-w-0 flex-1 truncate" title={item.title}>
           {item.title}
         </span>
-        <span className="shrink-0 text-xs text-muted-foreground">{attention.get(item.status) ?? 'Saved brief'}</span>
+        <span className="shrink-0 text-right text-xs text-muted-foreground">
+          {attention.get(item.status) ?? 'Saved brief'}
+        </span>
         <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>
     </li>
@@ -47,15 +51,18 @@ export async function BriefAttention({ projectId }: { projectId: string }) {
   if (items.length === 0) return null
 
   return (
-    <section className="mx-auto mt-6 max-w-3xl border-t border-border pt-3" aria-labelledby="continue-your-work">
-      <h2 className="mb-1 text-sm font-semibold" id="continue-your-work">
-        Continue your work
-      </h2>
-      <ul>
-        {items.map(item => (
-          <BriefAttentionRow key={item.id} item={item} projectId={projectId} />
-        ))}
-      </ul>
-    </section>
+    <Popover>
+      <PopoverTrigger render={<Button size="sm" type="button" variant="ghost" />}>
+        <History aria-hidden="true" />
+        <span>Continue your work</span>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(25rem,calc(100vw-2rem))] p-2" aria-label="Recent Journey work">
+        <ul>
+          {items.map(item => (
+            <BriefAttentionRow key={item.id} item={item} projectId={projectId} />
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
   )
 }

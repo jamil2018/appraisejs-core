@@ -30,21 +30,59 @@ export function ChatJourneyResultCard({
   journeyHref?: string
 }) {
   const evidence = selectEvidenceStep(runs)
+  const counts = {
+    passed: runs.filter(run => run.outcome === 'PASSED').length,
+    failed: runs.filter(run => run.outcome === 'FAILED').length,
+    skipped: runs.filter(run => run.outcome === 'SKIPPED').length,
+    unverified: runs.filter(run => run.outcome === 'UNVERIFIED').length,
+  }
+  const outcomeSummary = [
+    counts.passed && `${counts.passed} passed`,
+    counts.failed && `${counts.failed} failed`,
+    counts.skipped && `${counts.skipped} skipped`,
+    counts.unverified && `${counts.unverified} unverified`,
+  ].filter(Boolean)
 
   return (
-    <article aria-label="Result and evidence" className="space-y-3 rounded-xl border border-border bg-card px-4 py-3">
-      <h2 className="text-sm font-semibold">Result and evidence</h2>
-      <ul aria-label="Recorded results" className="divide-y divide-border text-sm">
-        {runs.map(run => {
+    <article aria-label="Result and evidence" className="journey-chat-surface space-y-4 px-4 py-4 sm:px-5">
+      <div className="space-y-1">
+        <h2 className="text-sm font-semibold">Result and evidence</h2>
+        <p className="text-sm text-muted-foreground">
+          {outcomeSummary.length ? outcomeSummary.join(' · ') : 'No recorded results yet.'}
+        </p>
+      </div>
+      <ul aria-label="Recorded results" className="space-y-2 text-sm">
+        {runs.map((run, index) => {
           const failure = run.outcome === 'FAILED' ? run.steps.find(step => step.status === 'FAILED') : undefined
           const skipped = run.outcome !== 'UNVERIFIED' ? run.steps.filter(step => step.status === 'SKIPPED').length : 0
           return (
-            <li key={run.testRunId} className="space-y-1 py-2 first:pt-0 last:pb-0">
-              <div className="flex flex-wrap items-start gap-2">
-                {run.title && <span className="min-w-0 flex-1 break-words font-medium">{run.title}</span>}
+            <li key={run.testRunId} className="space-y-2 rounded-xl border border-border/35 bg-muted/30 px-3 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 break-words font-medium">{run.title ?? `Test run ${index + 1}`}</span>
                 <StatusBadge {...outcomes[run.outcome]} />
               </div>
-              {failure && <p className="break-words">{failure.label}</p>}
+              {failure && (
+                <div className="space-y-1 border-l-2 border-danger-border/60 pl-3">
+                  <p className="break-words font-medium">{failure.label}</p>
+                  {failure.errorMessage && <p className="break-words text-muted-foreground">{failure.errorMessage}</p>}
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                    <Link
+                      href={failure.reportHref}
+                      className="app-focus rounded-sm text-info underline underline-offset-4"
+                    >
+                      Step evidence
+                    </Link>
+                    {failure.screenshotHref && (
+                      <Link
+                        href={failure.screenshotHref}
+                        className="app-focus rounded-sm text-info underline underline-offset-4"
+                      >
+                        Screenshot
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
               {skipped > 0 && (
                 <p className="text-muted-foreground">
                   {skipped === 1 ? '1 step skipped.' : `${skipped} steps skipped.`}

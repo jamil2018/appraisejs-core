@@ -416,7 +416,7 @@ function SidebarRail({
     <TooltipProvider delay={150}>
       <nav
         aria-label="App sections"
-        className="flex w-[3.25rem] shrink-0 flex-col items-center gap-1 border-r border-border/60 bg-background py-3"
+        className="flex w-[3.25rem] shrink-0 flex-col items-center gap-1 border-r border-border/35 bg-background py-3"
       >
         {areas.slice(0, 3).map(item => (
           <SidebarRailLink key={item.id} item={item} area={area} projectId={projectId} />
@@ -499,9 +499,9 @@ export default function AppSidebar({
       <div
         id="workspace-navigation-pane"
         data-collapsed={collapsed}
-        className="flex h-full w-[14.5rem] flex-col border-r border-border/60 bg-card data-[collapsed=true]:hidden"
+        className="flex h-full w-[14.5rem] flex-col border-r border-border/35 bg-card data-[collapsed=true]:hidden"
       >
-        <div className="shrink-0 space-y-1 border-b border-border/60 px-2.5 pb-2 pt-1.5">
+        <div className="shrink-0 space-y-1 border-b border-border/35 px-2.5 pb-2 pt-1.5">
           <div className="flex h-8 items-center justify-between">
             <Link
               href={projectScopedHref('/', projectId)}

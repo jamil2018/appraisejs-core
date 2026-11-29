@@ -84,7 +84,7 @@ export default function ProjectManagement({
   }, [projects, query])
 
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 p-4 pb-3">
         <div className="flex min-w-0 flex-col gap-1.5">
           <CardTitle>Registered projects</CardTitle>
@@ -117,13 +117,16 @@ export default function ProjectManagement({
         </div>
 
         {projects.length === 0 ? (
-          <div className="flex min-h-24 flex-col items-center justify-center gap-2 text-center">
+          <div className="app-surface flex min-h-24 flex-col items-center justify-center gap-2 rounded-lg p-4 text-center">
             <FolderGit2 aria-hidden="true" className="size-8 text-muted-foreground" />
             <p className="font-medium">No projects registered</p>
             <p className="text-sm text-muted-foreground">Register a local workspace or remote target to begin.</p>
           </div>
         ) : filteredProjects.length === 0 ? (
-          <div className="flex min-h-16 items-center justify-center text-sm text-muted-foreground" role="status">
+          <div
+            className="app-surface flex min-h-16 items-center justify-center rounded-lg p-4 text-sm text-muted-foreground"
+            role="status"
+          >
             No projects match “{query}”.
           </div>
         ) : (
@@ -164,7 +167,7 @@ function safeReturnPath(returnTo?: string, projectId?: string) {
 function AgentSetupGuidance({ project, returnTo }: { project?: Project; returnTo?: string }) {
   const readiness = project?.preflight
   return (
-    <section className="rounded-lg border border-primary/25 bg-primary/[0.04] p-4" aria-labelledby="agent-setup-title">
+    <section className="app-surface rounded-lg p-4" aria-labelledby="agent-setup-title">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-3xl space-y-2">
           <h2 className="font-semibold" id="agent-setup-title">
@@ -307,7 +310,7 @@ function AgentPreflightDialog({
         <div className="grid gap-3">
           {Object.entries(receipt.preflight.layers).map(([key, layer]) => (
             <div
-              className="flex items-start justify-between gap-4 rounded-lg border border-border bg-secondary p-3"
+              className="flex min-w-0 items-start justify-between gap-4 rounded-lg border border-border bg-secondary/30 p-3"
               key={key}
             >
               <div className="min-w-0">

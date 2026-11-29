@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { webcrypto } from 'node:crypto'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -146,7 +146,7 @@ describe('QualityJourneyCreateForm', () => {
     await chooseOption(user, 'Provider', 'Claude Code')
     await chooseOption(user, 'Model', 'Claude Fable')
     await chooseOption(user, 'Provider', 'Cursor')
-    expect(screen.queryByRole('combobox', { name: 'Effort' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('slider', { name: 'Effort' })).not.toBeInTheDocument()
     await chooseOption(user, 'Model', 'Composer 2')
   })
 
@@ -159,7 +159,9 @@ describe('QualityJourneyCreateForm', () => {
     expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('Codex')
     await chooseOption(user, 'Provider', 'Claude Code')
     await chooseOption(user, 'Model', 'Claude Sonnet')
-    await chooseOption(user, 'Effort', 'High')
+    const effort = screen.getByRole('slider', { name: 'Effort' })
+    fireEvent.change(effort, { target: { value: '3' } })
+    expect(effort).toHaveAttribute('aria-valuetext', 'High')
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-claude?project=project-1'))
@@ -263,7 +265,7 @@ describe('QualityJourneyCreateForm', () => {
       />,
     )
     await chooseOption(user, 'Model', 'Provider default')
-    await chooseOption(user, 'Effort', 'Default')
+    await user.click(screen.getByRole('button', { name: 'Reset effort' }))
     await user.click(screen.getByRole('button', { name: 'Save draft' }))
     await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled())
     expect(mocks.saveDraft).toHaveBeenLastCalledWith(

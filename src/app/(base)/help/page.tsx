@@ -20,7 +20,7 @@ export default async function HelpPage({ searchParams }: { searchParams?: Promis
   const project = await resolveActiveProject({ urlProjectId: params?.project, cookieProjectId })
   const scoped = (href: string) => (project ? withProjectScope(href, project.id) : href)
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <div>
         <PageHeader>
           <span className="flex items-center gap-2">
@@ -30,7 +30,7 @@ export default async function HelpPage({ searchParams }: { searchParams?: Promis
         <HeaderSubtitle>Get started with Journeys, manual authoring, and agent setup.</HeaderSubtitle>
       </div>
 
-      <Card className="border-primary/25 bg-primary/[0.035]">
+      <Card className="min-w-0">
         <CardHeader className="p-4 pb-3">
           <CardTitle>A worked example: checkout confidence</CardTitle>
         </CardHeader>

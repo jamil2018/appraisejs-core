@@ -25,13 +25,16 @@ function TabsList({
   return (
     <TabsPrimitive.List
       activateOnFocus
-      className={cn('inline-flex h-9 items-center gap-1 rounded-lg bg-muted p-1 text-muted-foreground', className)}
+      className={cn(
+        'inline-flex min-h-9 max-w-full items-center gap-1 rounded-xl bg-muted/70 p-1 text-muted-foreground',
+        className,
+      )}
       {...props}
     />
   )
 }
 const tabsTriggerVariants = cva(
-  'app-focus inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-transparent transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50 data-[active]:border-selection-border data-[active]:bg-selection-surface data-[active]:text-selection',
+  'app-focus inline-flex items-center justify-center whitespace-nowrap rounded-lg border border-transparent transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50 data-[active]:border-selection-border/55 data-[active]:bg-selection-surface data-[active]:text-selection',
   {
     variants: { size: { default: 'h-8 px-3 text-sm font-medium', compact: 'h-8 px-3 text-xs font-medium' } },
     defaultVariants: { size: 'default' },

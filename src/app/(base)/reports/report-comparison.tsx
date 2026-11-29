@@ -33,16 +33,20 @@ export async function ReportComparison({ projectId, reports, baselineReportId, c
   const reportOptions = reports.map(report => ({ value: report.id, label: report.testRun.name }))
 
   return (
-    <section aria-labelledby="compare-reports-heading" className="space-y-3 rounded-xl border bg-card p-4">
+    <section aria-labelledby="compare-reports-heading" className="app-subtle-surface space-y-4 rounded-xl border p-4">
       <div>
-        <h2 className="font-semibold" id="compare-reports-heading">
+        <h2 className="text-sm font-semibold" id="compare-reports-heading">
           Compare two reports
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Compare recorded run and case outcomes within this project.
         </p>
       </div>
-      <form action="/reports" className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" method="get">
+      <form
+        action="/reports"
+        className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
+        method="get"
+      >
         <input name="project" type="hidden" value={projectId} />
         {(
           [
@@ -73,7 +77,9 @@ export async function ReportComparison({ projectId, reports, baselineReportId, c
             </Select>
           </div>
         ))}
-        <Button type="submit">Compare</Button>
+        <Button type="submit" variant="secondary">
+          Compare
+        </Button>
       </form>
       {error && (
         <Alert variant="destructive">
@@ -90,15 +96,15 @@ export async function ReportComparison({ projectId, reports, baselineReportId, c
                 ['Candidate', comparison.candidate],
               ] as const
             ).map(([label, item]) => (
-              <div className="rounded-lg border p-3" key={item.reportId}>
-                <p className="text-xs text-muted-foreground">{label}</p>
+              <div className="rounded-lg border border-border bg-card p-3" key={item.reportId}>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>
                 <Link
                   className="app-focus font-medium text-primary hover:underline"
                   href={reportHref(projectId, item.reportId)}
                 >
                   {item.name}
                 </Link>
-                <p>
+                <p className="mt-1 text-xs text-muted-foreground">
                   {item.status} · {item.result} · evidence {item.evidenceHealth}
                 </p>
               </div>

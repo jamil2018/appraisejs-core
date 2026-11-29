@@ -169,10 +169,12 @@ export function AnalysisReviewControls({
   })
   const { analysisRevisionId, artifactId, contentHash } = analysis
 
-  function recordAnswer(question: AnalysisRevisionView['questions'][number]) {
-    const answer = answers[`${analysisRevisionId}:${question.questionId}`]?.trim()
+  function recordAnswer(question: AnalysisRevisionView['questions'][number], selectedAnswer?: string) {
+    if (!canAnswer || isPending) return
+    const answer = (selectedAnswer ?? answers[`${analysisRevisionId}:${question.questionId}`])?.trim()
     if (!answer) return
     const latest = question.answers.at(-1)
+    if (answer === latest?.answer.trim()) return
     // Exact retries retain identity; a new revision, answer head or edited payload is a new operation.
     const action = idsForAction(
       ids,
@@ -314,8 +316,19 @@ export function AnalysisReviewControls({
         feedback={criteriaFeedback}
         onFeedbackChange={updateFeedback}
         onSendChange={requestRevision}
-        editable={canReview}
+        editable={canReview && draftOwner === journeyId}
         isPending={isPending}
+        reviewAction={
+          <ExactAnalysisReview
+            approvalBlockedReason={discoveryReady ? undefined : 'Complete the Discovery setup above before approval.'}
+            analysis={analysis}
+            canReview={canReview}
+            error={error}
+            isPending={isPending}
+            onApprove={approve}
+            unresolvedQuestionIds={unresolvedQuestionIds}
+          />
+        }
       />
       {analysis.questions.length ? (
         <AnalysisQuestionList
@@ -337,7 +350,7 @@ export function AnalysisReviewControls({
         />
       ) : null}
       {previousAnalyses.length ? (
-        <details className="rounded-md border p-4">
+        <details className="rounded-xl px-1 py-2 text-muted-foreground">
           <summary className="cursor-pointer text-sm font-medium">
             Previous versions and answers ({previousAnalyses.length})
           </summary>
@@ -362,15 +375,6 @@ export function AnalysisReviewControls({
           </div>
         </details>
       ) : null}
-      <ExactAnalysisReview
-        approvalBlockedReason={discoveryReady ? undefined : 'Complete the Discovery setup above before approval.'}
-        analysis={analysis}
-        canReview={canReview}
-        error={error}
-        isPending={isPending}
-        onApprove={approve}
-        unresolvedQuestionIds={unresolvedQuestionIds}
-      />
     </section>
   )
 }

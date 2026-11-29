@@ -47,22 +47,20 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
         )
       : undefined
   return (
-    <>
-      <QualityJourneyCreateForm
-        key={JSON.stringify([
-          project.id,
-          params.predecessor,
-          context,
-          requestedProvider.success ? requestedProvider.data : null,
-        ])}
-        predecessorJourneyId={params.predecessor}
-        preferredProvider={preferredProvider}
-        projectId={project.id}
-        initialProviderChoices={initialProviderChoices}
-        providerScope={providerScope}
-        recordContext={context}
-      />
-      {context ? null : <BriefAttention projectId={project.id} />}
-    </>
+    <QualityJourneyCreateForm
+      key={JSON.stringify([
+        project.id,
+        params.predecessor,
+        context,
+        requestedProvider.success ? requestedProvider.data : null,
+      ])}
+      predecessorJourneyId={params.predecessor}
+      preferredProvider={preferredProvider}
+      projectId={project.id}
+      initialProviderChoices={initialProviderChoices}
+      providerScope={providerScope}
+      recordContext={context}
+      headerAction={context ? undefined : <BriefAttention projectId={project.id} />}
+    />
   )
 }

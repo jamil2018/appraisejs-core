@@ -34,6 +34,7 @@ const run: ConversationJourneyEvidenceRun = {
       status: 'FAILED',
       errorMessage: 'The order number was not visible.',
       reportHref: '/reports/report-a?project=project-a&step=order-number#step-evidence',
+      screenshotHref: '/api/reports/report-a/steps/order-number/screenshot',
     },
     {
       id: 'follow-up',
@@ -58,9 +59,13 @@ describe('saved Journey result card', () => {
     )
     const result = within(screen.getByRole('article', { name: 'Result and evidence' }))
     expect(result.getByText('Failed')).toBeVisible()
+    expect(result.getByText('1 failed · 1 unverified')).toBeVisible()
     expect(result.getByText('1 step skipped.')).toBeVisible()
     expect(result.getByText('Unverified')).toBeVisible()
     expect(result.getByText('Then confirmation includes an order number')).toBeVisible()
+    expect(result.getByText('The order number was not visible.')).toBeVisible()
+    expect(result.getByRole('link', { name: 'Step evidence' })).toHaveAttribute('href', run.steps[1].reportHref)
+    expect(result.getByRole('link', { name: 'Screenshot' })).toHaveAttribute('href', run.steps[1].screenshotHref)
     expect(result.getByRole('link', { name: 'Show me where' })).toHaveAttribute('href', run.steps[1].reportHref)
   })
 

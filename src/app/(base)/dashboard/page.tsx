@@ -38,7 +38,7 @@ const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: s
   const agentReady = preflightReceipts[activeProject.id]?.ready ?? null
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div className="space-y-1">
         <PageHeader>
           <span className="flex items-center gap-3">
@@ -84,7 +84,7 @@ const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: s
               />
             </DataCardGrid>
           </div>
-          <QuickActionsDrawer projectId={activeProject.id} />
+          <QuickActionsDrawer projectId={activeProject.id} showJourneyAction={false} />
         </div>
         <ExecutionHealthPanel featureData={testSuiteExecutionData} />
       </div>

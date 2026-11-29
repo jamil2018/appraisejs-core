@@ -29,11 +29,11 @@ export default async function TestSuites() {
     ...card,
     icon:
       card.legend === 'Empty test suite(s)' ? (
-        <EmptyTube className="size-12 rounded-sm bg-muted p-2" />
+        <EmptyTube className="size-9 rounded-lg bg-secondary p-2" />
       ) : card.legend === 'Latest test suite' ? (
-        <TubePlus className="size-12 rounded-sm bg-muted p-2" />
+        <TubePlus className="size-9 rounded-lg bg-secondary p-2" />
       ) : (
-        <Tag className="size-12 rounded-sm bg-muted p-2" />
+        <Tag className="size-9 rounded-lg bg-secondary p-2" />
       ),
   }))
 
@@ -48,7 +48,7 @@ export default async function TestSuites() {
         <CollectionEmpty title="No test suites yet" />
       ) : (
         <>
-          <details className="rounded-xl border border-border bg-card px-4 py-2 text-sm">
+          <details className="app-subtle-surface rounded-xl px-4 py-2 text-sm">
             <summary className="app-focus cursor-pointer font-medium">Suite overview</summary>
             <InfoGrid infoCards={infoCards} />
           </details>

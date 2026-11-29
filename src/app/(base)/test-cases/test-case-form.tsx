@@ -415,10 +415,12 @@ function TemplateSelectionStep({
     <div className="flex flex-col gap-4">
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
         <div className="min-w-0">
-          <Card className="border-border bg-secondary">
+          <Card className="app-surface">
             <CardHeader className="p-4">
-              <CardTitle className="text-base text-primary">Template Selection</CardTitle>
-              <CardDescription>Choose the template that should seed the new test case</CardDescription>
+              <CardTitle className="text-base text-foreground">Template Selection</CardTitle>
+              <CardDescription className="text-xs">
+                Choose the template that should seed the new test case
+              </CardDescription>
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <div className="flex flex-col gap-2">
@@ -449,10 +451,12 @@ function TemplateSelectionStep({
           </Card>
         </div>
         <div className="min-w-0">
-          <Card className="border-border bg-secondary">
+          <Card className="app-subtle-surface">
             <CardHeader className="p-4">
-              <CardTitle className="text-base text-primary">Selected Template</CardTitle>
-              <CardDescription>Review what will be prefilled before moving into the form</CardDescription>
+              <CardTitle className="text-sm text-foreground">Selected Template</CardTitle>
+              <CardDescription className="text-xs">
+                Review what will be prefilled before moving into the form
+              </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 p-4 pt-0">
               <SelectedTemplateSummary
@@ -464,9 +468,9 @@ function TemplateSelectionStep({
           </Card>
         </div>
       </div>
-      <div className="mb-4 flex flex-col gap-2">
-        <Button onClick={onContinue} className="w-fit px-6 hover:bg-primary/90">
-          <span className="font-bold">Continue</span>
+      <div className="flex flex-col gap-2">
+        <Button onClick={onContinue} className="w-fit px-6">
+          <span>Continue</span>
           <ArrowRight className="size-4" />
         </Button>
       </div>
@@ -633,7 +637,7 @@ function DetailsStep({
     <div className="flex flex-col gap-3">
       <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]" id="meta">
         <div className="min-w-0">
-          <Card className="border-border bg-card shadow-none">
+          <Card className="app-surface">
             <CardHeader className="p-3">
               <CardTitle className="text-sm font-semibold">Test Case Details</CardTitle>
             </CardHeader>
@@ -658,7 +662,6 @@ function DetailsStep({
                   name="description"
                   value={description}
                   onChange={onDescriptionChange}
-                  className="bg-background"
                   aria-invalid={Boolean(errors.description?.length)}
                   aria-describedby="description-error"
                 />
@@ -686,11 +689,11 @@ function DetailsStep({
         {hasTemplateSelectionStep ? (
           <Button variant="outline" onClick={onBack} className="w-fit px-6">
             <ArrowLeft className="size-4" />
-            <span className="font-bold">Back</span>
+            <span>Back</span>
           </Button>
         ) : null}
-        <Button onClick={onContinue} className="w-fit px-6 hover:bg-primary/90">
-          <span className="font-bold">Continue</span>
+        <Button onClick={onContinue} className="w-fit px-6">
+          <span>Continue</span>
           <ArrowRight className="size-4" />
         </Button>
       </div>
@@ -791,9 +794,9 @@ function TagSelectionField({ availableTags, selectedTags, onChange, onCreateClic
 
 function QuickTipsPanel() {
   return (
-    <details className="rounded-lg border border-border bg-card px-3 py-2">
+    <details className="app-subtle-surface rounded-lg px-3 py-2">
       <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-        <Info className="size-4 text-primary" aria-hidden />
+        <Info className="size-4 text-muted-foreground" aria-hidden />
         Quick tips
       </summary>
       <ol className="mt-3 flex list-none flex-col gap-3 border-t border-border pt-3">
@@ -804,7 +807,7 @@ function QuickTipsPanel() {
             </span>
             <span className="flex flex-col gap-1">
               <span className="text-sm font-semibold">{tip.title}</span>
-              <span className="text-sm text-muted-foreground">{tip.description}</span>
+              <span className="text-xs leading-5 text-muted-foreground">{tip.description}</span>
             </span>
           </li>
         ))}

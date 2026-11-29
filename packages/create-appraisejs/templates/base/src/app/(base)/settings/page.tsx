@@ -46,7 +46,7 @@ export default async function SettingsPage({
   const returnTo = safeReturnTo(params?.returnTo, project?.id)
 
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PageHeader>Settings</PageHeader>
         {returnTo ? (
@@ -59,30 +59,34 @@ export default async function SettingsPage({
           </Link>
         ) : null}
       </div>
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4">
-        <h2 className="text-sm font-semibold">Appearance</h2>
-        <AppearanceSettings />
-      </section>
-      <section className="flex flex-col gap-2" aria-labelledby="workspace-settings">
-        <h2 className="text-sm font-semibold" id="workspace-settings">
-          Workspace
-        </h2>
-        <div className="divide-y divide-border rounded-xl border bg-card">
-          <SettingsLink href={scoped('/projects')} title="Manage projects" />
-          <SettingsLink href={scoped('/environments')} title="Manage environments" />
+      <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <div className="min-w-0 space-y-5">
+          <section className="app-surface flex flex-wrap items-center justify-between gap-3 rounded-xl p-4">
+            <h2 className="text-sm font-semibold">Appearance</h2>
+            <AppearanceSettings />
+          </section>
+          <section className="flex flex-col gap-2" aria-labelledby="workspace-settings">
+            <h2 className="text-sm font-semibold" id="workspace-settings">
+              Workspace
+            </h2>
+            <div className="app-surface divide-y divide-border rounded-xl">
+              <SettingsLink href={scoped('/projects')} title="Manage projects" />
+              <SettingsLink href={scoped('/environments')} title="Manage environments" />
+            </div>
+          </section>
         </div>
-      </section>
-      <section className="flex flex-col gap-2" aria-labelledby="agent-settings">
-        <h2 className="text-sm font-semibold" id="agent-settings">
-          Agent setup
-        </h2>
-        <div className="divide-y divide-border rounded-xl border bg-card">
-          <ChatGptSettings initialStatus={chatGptStatus} profiles={chatGptProfiles} />
-          <SettingsLink href={scoped('/projects?agentSetup=codex')} title="Codex diagnostic" />
-          <ClaudeCodeSettings initialStatus={claudeCodeStatus} />
-          <CursorSettings initialStatus={cursorStatus} />
-        </div>
-      </section>
+        <section className="flex flex-col gap-2" aria-labelledby="agent-settings">
+          <h2 className="text-sm font-semibold" id="agent-settings">
+            Agent setup
+          </h2>
+          <div className="app-surface divide-y divide-border rounded-xl">
+            <ChatGptSettings initialStatus={chatGptStatus} profiles={chatGptProfiles} />
+            <SettingsLink href={scoped('/projects?agentSetup=codex')} title="Codex diagnostic" />
+            <ClaudeCodeSettings initialStatus={claudeCodeStatus} />
+            <CursorSettings initialStatus={cursorStatus} />
+          </div>
+        </section>
+      </div>
     </div>
   )
 }

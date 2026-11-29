@@ -92,11 +92,12 @@ const ViewReport = async ({
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
+          <p aria-hidden="true" className="mb-1 text-xs font-medium text-muted-foreground">
+            Run report
+          </p>
           <PageHeader className="mb-2 break-words">
-            <div>
-              <span>Test Run Report: </span>
-              <span>{report.testRun.name}</span>
-            </div>
+            <span className="text-muted-foreground">Test Run Report: </span>
+            {report.testRun.name}
           </PageHeader>
           <div className="flex flex-wrap gap-x-3 gap-y-1">
             {testRun.completedAt && (
@@ -224,8 +225,14 @@ const ViewReport = async ({
           </div>
         ) : null}
       </section>
-      <section aria-labelledby="report-artifacts-heading" className="rounded-xl border bg-card p-4">
-        <h2 id="report-artifacts-heading" className="font-semibold">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <ReportMetricCard title="Total Tests" value={totalTests.toString()} />
+        <ReportMetricCard title="Passed" value={passedTests.toString()} />
+        <ReportMetricCard title="Failed" value={failedTests.toString()} />
+        <ReportMetricCard title="Untested" value={untestedTests.toString()} />
+      </div>
+      <section aria-labelledby="report-artifacts-heading" className="app-subtle-surface rounded-xl border p-4">
+        <h2 id="report-artifacts-heading" className="text-sm font-semibold">
           Run evidence and diagnostics
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -256,23 +263,17 @@ const ViewReport = async ({
         </h2>
         <ReportViewTable report={report} />
       </section>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <ReportMetricCard title="Total Tests" value={totalTests.toString()} />
-        <ReportMetricCard title="Passed" value={passedTests.toString()} />
-        <ReportMetricCard title="Failed" value={failedTests.toString()} />
-        <ReportMetricCard title="Untested" value={untestedTests.toString()} />
-      </div>
       <div className="grid gap-4">
-        <Card className="flex min-w-0 flex-col border-border bg-card shadow-none">
+        <Card className="flex min-w-0 flex-col shadow-none">
           <CardHeader className="shrink-0 p-4">
             <div className="flex items-center gap-2">
-              <ChartLine className="size-5" />
+              <ChartLine aria-hidden="true" className="size-4 text-muted-foreground" />
               <CardTitle className="text-base font-semibold">Visualizations</CardTitle>
             </div>
           </CardHeader>
           <CardContent className="flex min-h-[20rem] flex-1 flex-col overflow-hidden p-4 pt-0">
             <Tabs defaultValue="overview" className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <TabsList className="grid w-full grid-cols-3 bg-secondary p-1">
+              <TabsList className="grid w-full grid-cols-3 bg-secondary/60 p-1">
                 <TabsTrigger value="overview">Overview</TabsTrigger>
                 <TabsTrigger value="feature">Feature</TabsTrigger>
                 <TabsTrigger value="duration">Duration</TabsTrigger>
@@ -290,8 +291,10 @@ const ViewReport = async ({
           </CardContent>
         </Card>
       </div>
-      <details className="rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Run configuration</summary>
+      <details className="app-subtle-surface rounded-xl border border-border">
+        <summary className="app-focus cursor-pointer rounded-xl px-4 py-3 text-sm font-medium">
+          Run configuration
+        </summary>
         <div className="border-t border-border p-4">
           <dl className="flex flex-col gap-3 text-sm text-muted-foreground">
             {[

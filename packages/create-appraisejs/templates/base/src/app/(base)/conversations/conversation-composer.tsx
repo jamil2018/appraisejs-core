@@ -1,13 +1,13 @@
 'use client'
 
-import { ArrowUp, Paperclip, X } from 'lucide-react'
+import { Paperclip, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react'
 
 import { submitConversationMessage } from '@/actions/conversation/conversation-actions'
 import { CollaborationReviewCard } from '@/components/collaboration/collaboration-review-card'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import { ComposerSendButton } from '@/components/ui/composer-send-button'
 import { useAutoResizeTextarea } from '@/components/ui/use-auto-resize-textarea'
 import type { ChatAnalysisQuestion, ChatAnalysisReview } from '@/lib/conversation/analysis-review'
 import type { ChatContext } from '@/lib/conversation/chat-context'
@@ -129,7 +129,7 @@ export function ConversationComposer({
     runStopReview,
   }
   const { newerVersionAvailable } = useJourneyStatusFreshness()
-  const messageRef = useAutoResizeTextarea(content)
+  const messageRef = useAutoResizeTextarea(content, 144)
   useEffect(() => {
     if (conversationId) journeyConversationId.current = conversationId
   }, [conversationId])
@@ -274,18 +274,18 @@ export function ConversationComposer({
       <form
         id={chatComposerFormId}
         onSubmit={send}
-        className="space-y-2 rounded-2xl border border-border bg-card p-2 focus-within:border-input"
+        className="journey-chat-surface journey-composer grid min-w-0 gap-2"
       >
         {context && !journey && <AttachedRecord context={context} onRemove={() => setAttachmentRemoved(true)} />}
         <label className="sr-only" htmlFor="conversation-message">
           Message the assistant
         </label>
-        <Textarea
+        <textarea
           id="conversation-message"
           rows={1}
           maxLength={8000}
           placeholder="Message the assistant"
-          className="max-h-44 min-h-7 resize-none overflow-y-auto border-transparent bg-transparent px-2 py-1.5 text-sm leading-5 shadow-none focus-visible:outline-none"
+          className="journey-composer-field"
           ref={messageRef}
           value={content}
           onChange={event => {
@@ -305,17 +305,13 @@ export function ConversationComposer({
             {error}
           </p>
         )}
-        <div className="flex items-center justify-end gap-2 px-1 pb-1">
-          <Button
-            aria-label={pending ? 'Saving…' : 'Send message'}
-            size="sm"
-            type="submit"
-            className="h-8 gap-1 rounded-full px-2.5 text-xs"
+        <div className="mt-1 flex items-center justify-end">
+          <ComposerSendButton
+            accessibleLabel={pending ? 'Saving…' : 'Send message'}
+            label={pending ? 'Saving…' : 'Send'}
+            hasDraft={Boolean(content.trim())}
             disabled={pending || !content.trim()}
-          >
-            <ArrowUp aria-hidden="true" className="size-4" />
-            <span className="hidden sm:inline">{pending ? 'Saving…' : 'Send'}</span>
-          </Button>
+          />
         </div>
       </form>
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">

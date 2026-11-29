@@ -112,10 +112,10 @@ export const TestSuiteForm = ({
   )
   return (
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
-      <Card className="min-w-0 border-border bg-card">
+      <Card className="app-surface min-w-0">
         <CardHeader className="p-4">
-          <CardTitle className="text-xl font-bold text-primary">Test Suite Details</CardTitle>
-          <CardDescription>Enter the details for your test suite</CardDescription>
+          <CardTitle className="text-base font-semibold text-foreground">Test Suite Details</CardTitle>
+          <CardDescription className="text-xs">Enter the details for your test suite</CardDescription>
         </CardHeader>
         <CardContent className="p-4 pt-0">
           <TanStackForm onSubmit={() => form.handleSubmit()}>
@@ -128,9 +128,7 @@ export const TestSuiteForm = ({
               {field => {
                 return (
                   <div className="mb-4 flex min-w-0 flex-col gap-2">
-                    <Label htmlFor={field.name} className="font-bold">
-                      Name
-                    </Label>
+                    <Label htmlFor={field.name}>Name</Label>
                     <Input
                       className="w-full"
                       id={field.name}
@@ -148,11 +146,9 @@ export const TestSuiteForm = ({
               {field => {
                 return (
                   <div className="mb-4 flex min-w-0 flex-col gap-2">
-                    <Label htmlFor={field.name} className="font-bold">
-                      Description
-                    </Label>
+                    <Label htmlFor={field.name}>Description</Label>
                     <Textarea
-                      className="h-24 w-full bg-background"
+                      className="h-24 w-full"
                       id={field.name}
                       name={field.name}
                       value={field.state.value}
@@ -168,9 +164,7 @@ export const TestSuiteForm = ({
               {field => {
                 return (
                   <div className="mb-4 flex min-w-0 flex-col gap-2">
-                    <Label htmlFor={field.name} className="font-bold">
-                      Test Cases
-                    </Label>
+                    <Label htmlFor={field.name}>Test Cases</Label>
                     <TestCasePicker
                       testCases={testCases}
                       selectedIds={field.state.value ?? []}
@@ -189,15 +183,13 @@ export const TestSuiteForm = ({
               {field => {
                 return (
                   <div className="mb-4 flex min-w-0 flex-col gap-2">
-                    <Label htmlFor={field.name} className="font-bold">
-                      Module
-                    </Label>
+                    <Label htmlFor={field.name}>Module</Label>
                     <Select
                       items={moduleOptions}
                       value={field.state.value || null}
                       onValueChange={value => field.handleChange(value)}
                     >
-                      <SelectTrigger id={field.name} className="w-full bg-background">
+                      <SelectTrigger id={field.name} className="w-full">
                         <SelectValue placeholder="Select a module" />
                       </SelectTrigger>
                       <SelectContent className="w-full" isEmpty={moduleOptions.length === 0}>
@@ -217,9 +209,7 @@ export const TestSuiteForm = ({
               {field => {
                 return (
                   <div className="mb-4 flex min-w-0 flex-col gap-2">
-                    <Label htmlFor={field.name} className="font-bold">
-                      Tags
-                    </Label>
+                    <Label htmlFor={field.name}>Tags</Label>
                     <MultiSelectWithPreview
                       id={field.name}
                       options={tagOptions}
@@ -238,9 +228,9 @@ export const TestSuiteForm = ({
             </form.Field>
             <form.Subscribe selector={formState => [formState.canSubmit, formState.isSubmitting]}>
               {([canSubmit, isSubmitting]) => (
-                <Button type="submit" disabled={!canSubmit || isSubmitting} className="hover:bg-primary/90">
+                <Button type="submit" disabled={!canSubmit || isSubmitting}>
                   <Save className="size-4" />
-                  <span className="font-bold">{isSubmitting ? '...' : 'Save'}</span>
+                  <span>{isSubmitting ? '...' : 'Save'}</span>
                 </Button>
               )}
             </form.Subscribe>
@@ -248,22 +238,22 @@ export const TestSuiteForm = ({
         </CardContent>
       </Card>
       <aside className="min-w-0 xl:sticky xl:top-4">
-        <Card className="border-border bg-card">
+        <Card className="app-subtle-surface">
           <CardHeader className="p-4">
-            <CardTitle className="flex items-center gap-2 text-xl text-primary">
-              <Info className="size-5" />
-              <span className="font-bold">Quick Tips</span>
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <Info className="size-4 text-muted-foreground" aria-hidden />
+              <span>Quick Tips</span>
             </CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-4 p-4 pt-0">
+          <CardContent className="flex flex-col gap-3 p-4 pt-0">
             {testSuiteQuickTips.map((tip, index) => (
               <div key={tip.title} className="flex items-start gap-3">
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-info-surface text-info">
                   {index + 1}
                 </span>
                 <div className="flex min-w-0 flex-col gap-1">
-                  <span className="text-base font-bold">{tip.title}</span>
-                  <span className="text-sm text-muted-foreground">{tip.description}</span>
+                  <span className="text-sm font-medium text-foreground">{tip.title}</span>
+                  <span className="text-xs leading-5 text-muted-foreground">{tip.description}</span>
                 </div>
               </div>
             ))}

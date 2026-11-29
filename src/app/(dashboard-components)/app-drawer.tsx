@@ -22,12 +22,12 @@ const attentionTone = {
   danger: {
     text: 'text-danger',
     surface:
-      'data-[state=actionable]:border-danger-border data-[state=actionable]:bg-danger-surface enabled:hover:border-danger',
+      'data-[state=actionable]:border-danger-border/35 data-[state=actionable]:bg-danger-surface/70 enabled:hover:bg-danger-surface',
   },
   warning: {
     text: 'text-warning',
     surface:
-      'data-[state=actionable]:border-warning-border data-[state=actionable]:bg-warning-surface enabled:hover:border-warning',
+      'data-[state=actionable]:border-warning-border/35 data-[state=actionable]:bg-warning-surface/70 enabled:hover:bg-warning-surface',
   },
 }
 
@@ -50,7 +50,7 @@ const AppDrawerItem = ({
       aria-label={`${item.title}: ${item.count}. ${emptyEvidence ? 'No completed-run evidence yet' : isHealthy ? item.healthyDescription : item.description}`}
       type="button"
       className={cn(
-        'app-focus group flex min-h-20 w-full min-w-0 flex-col justify-between gap-2 rounded-lg border bg-field p-2.5 text-left transition-colors disabled:cursor-not-allowed',
+        'app-focus group flex min-h-20 w-full min-w-0 flex-col justify-between gap-2 rounded-xl border border-border/35 bg-muted/55 p-3 text-left transition-colors disabled:cursor-not-allowed',
         tone.surface,
       )}
     >
@@ -137,7 +137,7 @@ export default function AppDrawer({
   ]
 
   return (
-    <Card>
+    <Card className="border-border/60">
       <CardHeader className="px-4 pb-3 pt-4">
         <CardTitle className="text-base font-semibold text-foreground">{title}</CardTitle>
       </CardHeader>

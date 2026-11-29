@@ -781,6 +781,16 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     : []
 
   const title = requirementSummary.split('\n')[0].slice(0, 100)
+  const titleWords = requirementSummary
+    .split('\n', 1)[0]
+    .replace(/https?:\/\/\S+/gi, '')
+    .split(/(?<=[.!?])\s+/, 1)[0]
+    .trim()
+  const displayTitle =
+    (titleWords.length > 76 ? `${titleWords.slice(0, 77).replace(/\s+\S*$/, '')}…` : titleWords) || 'Quality Journey'
+  const focusHasDecisionCard =
+    (focus.destination === 'analysis' && Boolean(activeAnalysis)) ||
+    (focus.kind === 'review-changes' && stage === 'SCENARIO_REVIEW')
   const threadPath = withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id)
   const firstOrdinal = thread?.messages[0]?.ordinal ?? 1
   const canReply = !paused && !legacy && !journey.blockers.length && !beforeOrdinal
@@ -837,7 +847,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-[1_1_12rem] space-y-1">
                 <JourneyStageLabel stage={stage} question={hasQuestion} />
-                <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
+                <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{displayTitle}</h1>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <OriginalBrief brief={requirementSummary} />
@@ -928,13 +938,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           !journey.blockers.length &&
           focus.kind !== 'activity' &&
           !(focus.kind === 'result-evidence' && recordedResults.length) ? (
-            <JourneyFocusCard focus={focus}>
-              {bindings?.analysisQuestion && (
-                <p className="text-sm text-muted-foreground">
-                  To reply in the conversation, start your message with <strong>Answer:</strong>.
-                </p>
-              )}
-            </JourneyFocusCard>
+            <JourneyFocusCard focus={focus} onlyWhenStale={focusHasDecisionCard} />
           ) : null}
           <div
             className={

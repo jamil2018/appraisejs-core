@@ -42,7 +42,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams?: Pr
   }))
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <PageHeader>Projects</PageHeader>
       <ProjectManagement
         agentSetup={resolvedSearchParams?.agentSetup}

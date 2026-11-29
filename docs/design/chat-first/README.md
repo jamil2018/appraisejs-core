@@ -23,8 +23,8 @@ review. In scenarios, open **Flow** and select a step to inspect the operation I
 order number scenario” and “Show step 3 in Flow.” Approve the displayed
 scope and reload during the run. Ask “Show me why it failed” when Results appears.
 
-The model picker uses the [Lobe Icons](https://github.com/lobehub/lobe-icons) OpenAI and Claude
-marks under the [MIT license](journey-provider-icons/LICENSE).
+The model picker uses [Lobe Icons](https://github.com/lobehub/lobe-icons) marks under the
+[MIT license](journey-provider-icons/LICENSE). The app bundles OpenAI, Claude, and Cursor marks locally.
 
 The broad chat-first prototype below covers the other workspace surfaces.
 
@@ -57,12 +57,16 @@ label in reduced-motion mode.
 
 ## Feature branch
 
-The live workspace has a collapsible desktop navigation pane, a project-scoped Journey brief and return queue, and
-compact collections for authoring, configuration, execution, and reports. Compact tables with a project scope restore
-their view within the same browser tab. **Use in a Journey** on a case, run, or report brings its verified record into
-the new brief. Saving a brief retains the record reference alongside the objective. Reports lead with confirmed
-results and failed checks. Settings offers persistent Dark and Light appearances, the Codex diagnostic, and a local
-ChatGPT authorization flow on macOS and Linux.
+The workspace uses the walkthrough’s graphite surfaces, quiet dividers, compact headings, and blue primary actions.
+Shared cards, fields, tables, tabs, and dialogs apply the same treatment to authoring, configuration, execution,
+reports, integrations, and settings. Tables can scroll within their own region at narrow widths.
+
+The Journey opening keeps the brief composer in the first viewport. **Continue your work** opens recent drafts and
+pending reviews from the header. The project sidebar gives direct access to these records as well. Compact tables
+with a project scope restore their view within the same browser tab. **Use in a Journey** on a case, run, or
+report brings its verified record into the new brief. Saving a brief retains that reference alongside the objective.
+Reports place confirmed outcomes and counts before configuration and diagnostics. Settings offers persistent Dark
+and Light appearances, the Codex diagnostic, and a local ChatGPT authorization flow on macOS and Linux.
 
 **New chat** opens a saved project conversation. Appraise can find cases, suites, templates, modules, tags,
 environments, locators, locator groups, runs, and reports locally. Creation requests open the scoped editor for
