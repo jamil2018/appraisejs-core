@@ -1894,7 +1894,11 @@ function normalizedJourneyCreation(input: CreateQualityJourneyInput) {
   const hostingMode = requestedHostingMode ?? 'EXTERNAL_LEGACY'
   if (requestedHostingMode !== undefined && !['EXTERNAL_LEGACY', 'APP_SERVER_LOCAL_V1'].includes(requestedHostingMode))
     throw new ServiceError('Quality Journey hosting mode is invalid.', 'VALIDATION')
-  if (managedWorkerProvider !== 'CODEX' && managedWorkerProvider !== 'CLAUDE_CODE')
+  if (
+    managedWorkerProvider !== 'CODEX' &&
+    managedWorkerProvider !== 'CLAUDE_CODE' &&
+    managedWorkerProvider !== 'CURSOR'
+  )
     throw new ServiceError('Quality Journey managed worker is invalid.', 'VALIDATION')
   let preferences: ReturnType<typeof parseManagedWorkerPreferences>
   try {
@@ -1907,7 +1911,7 @@ function normalizedJourneyCreation(input: CreateQualityJourneyInput) {
     ...legacyInput,
     requirement,
     ...(hostingMode === 'APP_SERVER_LOCAL_V1' ? { hostingMode } : {}),
-    ...(managedWorkerProvider === 'CLAUDE_CODE' ? { managedWorkerProvider } : {}),
+    ...(managedWorkerProvider !== 'CODEX' ? { managedWorkerProvider } : {}),
     ...(preferences.managedWorkerModel ? { managedWorkerModel: preferences.managedWorkerModel } : {}),
     ...(preferences.managedWorkerEffort ? { managedWorkerEffort: preferences.managedWorkerEffort } : {}),
   })
@@ -1938,8 +1942,8 @@ export async function createQualityJourneyInTransaction(
   const { requirement, requestHash, managedWorkerProvider, preferences } = normalizedJourneyCreation(input)
   // Exact retries retain the original caller intent across server default changes.
   const hostingMode = input.hostingMode ?? defaultHostingMode
-  if (managedWorkerProvider === 'CLAUDE_CODE' && hostingMode !== 'APP_SERVER_LOCAL_V1')
-    throw new ServiceError('Claude Code requires an Appraise-managed Journey.', 'VALIDATION')
+  if (managedWorkerProvider !== 'CODEX' && hostingMode !== 'APP_SERVER_LOCAL_V1')
+    throw new ServiceError('The selected provider requires an Appraise-managed Journey.', 'VALIDATION')
   if (hostingMode !== 'APP_SERVER_LOCAL_V1' && (preferences.managedWorkerModel || preferences.managedWorkerEffort))
     throw new ServiceError('Model and effort choices require an Appraise-managed Journey.', 'VALIDATION')
   const existing = await tx.qualityJourney.findUnique({

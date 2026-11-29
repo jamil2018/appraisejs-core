@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   find: vi.fn(),
@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   followup: vi.fn(),
   designerSuccessor: vi.fn(),
   after: vi.fn(),
-  enabled: true,
   captureStatus: vi.fn(),
   capture: vi.fn(),
 }))
@@ -22,19 +21,15 @@ vi.mock('./app-managed-discovery-capture', () => ({
 vi.mock('next/server', () => ({ after: mocks.after }))
 vi.mock('@/config/db-config', () => ({ default: {} }))
 vi.mock('./app-managed-analysis-service', () => ({
-  appManagedAnalysisEnabled: () => mocks.enabled,
   startAppManagedAnalysis: mocks.analysis,
 }))
 vi.mock('./app-managed-discovery-service', () => ({
-  appManagedDiscoveryEnabled: () => mocks.enabled,
   startAppManagedDiscovery: mocks.discovery,
 }))
 vi.mock('./app-managed-scenario-automation-service', () => ({
-  appManagedScenarioAutomationEnabled: () => mocks.enabled,
   startAppManagedScenarioAutomation: mocks.preparation,
 }))
 vi.mock('./app-managed-triage-service', () => ({
-  appManagedTriageEnabled: () => mocks.enabled,
   startAppManagedTriage: mocks.triage,
 }))
 vi.mock('./quality-journey-discovery-service', () => ({ readInternalDiscoveryAssignment: mocks.readDiscovery }))
@@ -69,13 +64,13 @@ const journey = {
 }
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.enabled = true
   mocks.captureStatus.mockResolvedValue({ status: 'MANUAL_REQUIRED', request: null })
   mocks.find.mockResolvedValue(journey)
   mocks.followup.mockResolvedValue({ expected: null })
   mocks.designerSuccessor.mockResolvedValue(null)
   mocks.readDiscovery.mockResolvedValue({})
 })
+afterEach(() => vi.unstubAllEnvs())
 
 describe('managed continuation', () => {
   it.each([
@@ -116,8 +111,9 @@ describe('managed continuation', () => {
     expect(mocks.analysis).toHaveBeenCalledWith(expect.objectContaining(input), client)
   })
 
-  it('requires server-owner enablement', async () => {
-    mocks.enabled = false
+  it('requires server-owner enablement for a Claude Journey', async () => {
+    vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', undefined)
+    mocks.find.mockResolvedValue({ ...journey, managedWorkerProvider: 'CLAUDE_CODE' })
     expect(await readAppManagedJourneyContinuation(input, client)).toBeNull()
   })
 

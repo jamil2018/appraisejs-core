@@ -35,9 +35,10 @@ test.describe('Runs and reports @runs', () => {
   test('test run detail shows status and report navigation', async ({ page }) => {
     await page.goto(`/test-runs/${seededIds.testRun}`)
     await expectPageHeading(page, 'Test Run Details')
-    await expect(page.getByText('E2E Completed Run')).toBeVisible()
-    await expect(page.getByText('Finished', { exact: true }).first()).toBeVisible()
-    await expect(page.getByText('E2E seeded login works')).toBeVisible()
+    await expect(page.getByText('E2E Completed Run').first()).toBeVisible()
+    const cockpit = page.getByRole('region', { name: 'Run cockpit' })
+    await expect(cockpit.getByText('1 of 1 tests finished')).toBeVisible()
+    await expect(cockpit.getByText('E2E seeded login works').first()).toBeVisible()
 
     await page.getByRole('link', { name: /View Report/ }).click()
     await expectPageHeading(page, /Test Run Report:/)

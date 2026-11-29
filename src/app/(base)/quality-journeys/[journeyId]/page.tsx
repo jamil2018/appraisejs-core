@@ -1,11 +1,11 @@
 import { getAppManagedAnonymousDiscoveryCaptureStatus } from '@/services/coordinator/app-managed-discovery-capture'
 import { getManagedScoutEvidenceReview } from '@/services/coordinator/app-managed-discovery-evidence'
+import { readManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 import {
-  getManagedJourneyReadinessForProvider,
-  managedJourneyReadinessStage,
-  managedJourneyFullyEnabled,
-} from '@/services/coordinator/app-managed-journey-readiness'
-import { managedJourneyProvider } from '@/services/coordinator/app-managed-provider-sender'
+  managedJourneyProvider,
+  managedJourneyProviderEnabled,
+} from '@/services/coordinator/app-managed-provider-sender'
+import { JourneyProviderReadinessRefresh } from './journey-provider-readiness-refresh'
 import { ClosurePanel } from './closure-panel'
 import { ManagedJourneyOwnershipControl } from './managed-journey-ownership-control'
 import { ManagedJourneyProgression } from './managed-journey-progression'
@@ -32,6 +32,7 @@ import { notFound } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { requireActiveProject } from '@/lib/active-project'
+import { managedWorkerProviders } from '@/lib/quality-journey/managed-worker-preferences'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { getQualityJourneyAnalysis } from '@/services/coordinator/quality-journey-analysis-service'
 import { getQualityJourneyDiscovery } from '@/services/coordinator/quality-journey-discovery-service'
@@ -451,7 +452,8 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
     environments,
   } = detail
   const { stage, journeyId, stateHash } = journey.journey
-  const workerProvider = journey.journey.managedWorkerProvider
+  const workerProvider = managedJourneyProvider(journey.journey)
+  const workerEnabled = managedJourneyProviderEnabled(workerProvider)
   const triageWork =
     stage === 'TRIAGE' && !triage.activeReportRevisionId
       ? journey.workItems.find(item => item.role === 'TRIAGER' && journey.journey.activeWorkItemIds.includes(item.id))
@@ -530,11 +532,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
               resourceAccepted={!presentation.explorerFailed}
               journeyId={journeyId}
               stateHash={stateHash}
-              enabled={
-                workerProvider === 'CLAUDE_CODE'
-                  ? process.env.APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED === 'true'
-                  : process.env.APPRAISE_LOCAL_CODEX_DISCOVERY_ENABLED === 'true'
-              }
+              enabled={workerEnabled}
               provider={workerProvider}
             />
           ) : null}
@@ -551,11 +549,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
               recovery={preparationRecovery}
               journeyId={journeyId}
               stateHash={stateHash}
-              enabled={
-                workerProvider === 'CLAUDE_CODE'
-                  ? process.env.APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED === 'true'
-                  : process.env.APPRAISE_LOCAL_CODEX_SCENARIO_AUTOMATION_ENABLED === 'true'
-              }
+              enabled={workerEnabled}
               provider={workerProvider}
               role="TEST_SCENARIO_DESIGNER"
             />
@@ -588,11 +582,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
                   recovery={preparationRecovery}
                   journeyId={journeyId}
                   stateHash={stateHash}
-                  enabled={
-                    workerProvider === 'CLAUDE_CODE'
-                      ? process.env.APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED === 'true'
-                      : process.env.APPRAISE_LOCAL_CODEX_SCENARIO_AUTOMATION_ENABLED === 'true'
-                  }
+                  enabled={workerEnabled}
                   provider={workerProvider}
                   role="AUTOMATOR"
                 />
@@ -749,20 +739,12 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const journeyReturnTo = `/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(project.id)}#current-work`
 
   const stage = journey.journey.stage
-  const discoveryStatus = detail.discovery?.revisions.find(
-    revision => revision.id === detail.discovery?.activeDiscoveryRevisionId,
-  )?.status
-  const readinessStage = managedJourneyReadinessStage(stage, discoveryStatus)
   const assistantStage = ['ANALYSIS', 'DISCOVERY', 'SCENARIO_DESIGN', 'AUTOMATION', 'TRIAGE'].includes(stage)
   const selectedProvider = managedJourneyProvider(journey.journey)
-  const selectedReadiness =
-    managedActive && assistantStage
-      ? await getManagedJourneyReadinessForProvider(
-          { targetProjectId: project.id, returnTo: journeyReturnTo, stage: readinessStage },
-          selectedProvider,
-        )
-      : null
-  const agentEnabled = selectedReadiness?.ready ?? false
+  const providerScope = { targetProjectId: project.id, returnTo: journeyReturnTo }
+  const providerChoices = managedActive && assistantStage ? readManagedJourneyProviderChoices(providerScope) : null
+  const selectedReadiness = providerChoices?.readiness[selectedProvider]
+  const agentEnabled = selectedReadiness?.ready
   const activeRunStates = new Set(execution.cycles.map(cycle => cycle.status))
   let executionActivity: string | undefined
   if (stage === 'EXECUTION') {
@@ -780,7 +762,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const showAgentSetup =
     managedActive &&
     assistantStage &&
-    !agentEnabled &&
+    selectedReadiness?.ready === false &&
     !hasQuestion &&
     !journey.blockers.length &&
     !presentation.allPrepared &&
@@ -791,16 +773,12 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     initialSnapshot?.runtimeStatus !== 'RECOVERY' &&
     initialSnapshot?.runtimeStatus !== 'RUNNING' &&
     !initialSnapshot?.activity?.running
-  const alternativeProvider = selectedProvider === 'CODEX' ? 'CLAUDE_CODE' : 'CODEX'
-  const alternativeReadiness =
-    showAgentSetup && detail.attempts.length === 0
-      ? await getManagedJourneyReadinessForProvider(
-          { targetProjectId: project.id, returnTo: journeyReturnTo, stage: readinessStage },
-          alternativeProvider,
-        )
-      : null
-  const availableAlternative =
-    alternativeReadiness?.ready && managedJourneyFullyEnabled(alternativeProvider) ? alternativeProvider : null
+  const checkAlternatives = showAgentSetup && detail.attempts.length === 0
+  const availableAlternatives = checkAlternatives
+    ? managedWorkerProviders.filter(
+        provider => provider !== selectedProvider && providerChoices?.readiness[provider]?.ready,
+      )
+    : []
 
   const title = requirementSummary.split('\n')[0].slice(0, 100)
   const threadPath = withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id)
@@ -963,6 +941,14 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               showAgentSetup ? 'space-y-2 rounded-xl border border-warning-border bg-warning-surface p-4' : undefined
             }
           >
+            {providerChoices?.refreshing && (
+              <JourneyProviderReadinessRefresh
+                initial={providerChoices}
+                scope={providerScope}
+                provider={selectedProvider}
+                checkAlternatives={checkAlternatives}
+              />
+            )}
             <JourneyActivity
               stage={stage}
               status={journey.journey.status}
@@ -992,13 +978,14 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                     {selectedReadiness.actionLabel ?? 'Check assistant setup'}
                   </Button>
                 ) : null}
-                {availableAlternative ? (
+                {availableAlternatives.map(alternative => (
                   <CopyBriefWithAssistant
+                    key={alternative}
                     journeyId={journeyId}
                     projectId={project.id}
-                    provider={availableAlternative}
+                    provider={alternative}
                   />
-                ) : null}
+                ))}
               </div>
             ) : null}
           </div>

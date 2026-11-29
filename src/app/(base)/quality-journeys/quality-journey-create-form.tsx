@@ -15,9 +15,13 @@ import {
   defaultManagedWorkerModel,
   managedWorkerEfforts,
   managedWorkerOptions,
+  managedWorkerProviderLabels,
+  managedWorkerProviders,
   type ManagedWorkerEffort,
   type ManagedWorkerModel,
+  type ManagedWorkerProvider,
 } from '@/lib/quality-journey/managed-worker-preferences'
+import type { JourneyProviderChoiceScope, JourneyProviderChoices } from '@/lib/quality-journey/journey-provider-choices'
 import {
   getBriefRecordContext,
   journeyRecordLabels,
@@ -25,10 +29,11 @@ import {
   withoutBriefFileContext,
   type JourneyRecordContext,
 } from '@/lib/quality-journey/record-context'
-import type { ManagedJourneyProviderReadiness } from '@/services/coordinator/app-managed-journey-readiness'
-
 import type { DraftSnapshot } from './quality-journey-create-form-shared'
+import { useJourneyProviderChoices } from './use-journey-provider-choices'
 import { useQualityJourneyCreateIntake } from './use-quality-journey-create-intake'
+
+const emptyProviderChoices: JourneyProviderChoices = { readiness: {}, availableModels: {}, refreshing: false }
 
 async function readBriefFile(file: File) {
   if (!/\.(txt|md|json)$/i.test(file.name)) throw new Error('Choose a .txt, .md, or .json file.')
@@ -46,10 +51,10 @@ async function readBriefFile(file: File) {
   return { name: file.name, content }
 }
 
-const providerOptions = [
-  { value: 'CODEX', label: 'Codex' },
-  { value: 'CLAUDE_CODE', label: 'Claude Code' },
-]
+const providerOptions = managedWorkerProviders.map(provider => ({
+  value: provider,
+  label: managedWorkerProviderLabels[provider],
+}))
 const effortOptions = [
   { value: 'default', label: 'Default' },
   ...managedWorkerEfforts.map(effort => ({ value: effort, label: effort.charAt(0).toUpperCase() + effort.slice(1) })),
@@ -59,11 +64,13 @@ function DraftSaveStatus({
   saveConflict,
   saveStatus,
   onRetry,
+  onSave,
   onSaveAsNewDraft,
 }: {
   saveConflict: boolean
   saveStatus: 'idle' | 'dirty' | 'saving' | 'saved' | 'failed'
   onRetry: () => void
+  onSave: () => void
   onSaveAsNewDraft: () => void
 }) {
   const message =
@@ -72,12 +79,12 @@ function DraftSaveStatus({
       : saveStatus === 'saved'
         ? 'Saved to this workspace'
         : saveStatus === 'dirty'
-          ? 'Saving shortly…'
+          ? 'Unsaved changes'
           : saveStatus === 'failed'
             ? saveConflict
               ? 'A newer version was saved.'
               : 'Couldn’t save your brief.'
-            : 'Autosaves after your first edit.'
+            : 'Drafts save when you leave.'
   return (
     <div className="min-w-0">
       <p className="flex items-center gap-1.5 text-xs leading-5 text-muted-foreground" role="status">
@@ -96,6 +103,10 @@ function DraftSaveStatus({
       ) : saveStatus === 'failed' ? (
         <Button className="mt-3" onClick={onRetry} size="sm" type="button" variant="outline">
           Retry save
+        </Button>
+      ) : saveStatus === 'dirty' ? (
+        <Button className="mt-1 h-6 px-2 text-xs" onClick={onSave} size="sm" type="button" variant="ghost">
+          Save draft
         </Button>
       ) : null}
     </div>
@@ -129,16 +140,22 @@ export function QualityJourneyCreateForm({
   preferredProvider,
   draft,
   recordContext,
-  providerReadiness,
+  initialProviderChoices = emptyProviderChoices,
+  providerScope,
 }: {
   projectId: string
   predecessorJourneyId?: string
-  preferredProvider?: 'CODEX' | 'CLAUDE_CODE'
+  preferredProvider?: ManagedWorkerProvider
   draft?: DraftSnapshot
   recordContext?: JourneyRecordContext
-  providerReadiness?: Record<'CODEX' | 'CLAUDE_CODE', ManagedJourneyProviderReadiness>
+  initialProviderChoices?: JourneyProviderChoices
+  providerScope?: JourneyProviderChoiceScope
 }) {
-  const { push } = useRouter()
+  const { push, refresh } = useRouter()
+  const providerChoices =
+    useJourneyProviderChoices(initialProviderChoices, providerScope ?? { targetProjectId: projectId }, {
+      keepFresh: true,
+    }) ?? initialProviderChoices
   const fileInput = useRef<HTMLInputElement>(null)
   const [readingFile, setReadingFile] = useState(false)
   const { actions, isPending, requirement, saveConflict, saveStatus, state, update, updateView } =
@@ -148,10 +165,16 @@ export function QualityJourneyCreateForm({
       preferredProvider,
       projectId,
       push,
+      refresh,
       recordContext,
     })
   const objectiveRef = useAutoResizeTextarea(state.objective)
-  const selectedReadiness = providerReadiness?.[state.managedWorkerProvider]
+  const selectedReadiness = providerChoices.readiness[state.managedWorkerProvider]
+  const selectedModels = providerChoices.availableModels[state.managedWorkerProvider]
+  const knownModels = selectedModels ?? managedWorkerOptions[state.managedWorkerProvider]
+  const savedModelMissing =
+    Boolean(state.managedWorkerModel) && !knownModels.some(option => option.value === state.managedWorkerModel)
+  const modelUnavailable = selectedModels !== undefined && savedModelMissing
   const modelOptions = [
     {
       value: 'default',
@@ -159,7 +182,16 @@ export function QualityJourneyCreateForm({
         ? `Default (${defaultManagedWorkerModel[state.managedWorkerProvider]})`
         : 'Provider default',
     },
-    ...managedWorkerOptions[state.managedWorkerProvider],
+    ...knownModels,
+    ...(savedModelMissing && state.managedWorkerModel
+      ? [
+          {
+            value: state.managedWorkerModel,
+            label: modelUnavailable ? `Unavailable (${state.managedWorkerModel})` : state.managedWorkerModel,
+            disabled: modelUnavailable,
+          },
+        ]
+      : []),
   ]
   if (draft?.status === 'ARCHIVED')
     return (
@@ -296,6 +328,11 @@ export function QualityJourneyCreateForm({
             ) : null}
           </p>
         ) : null}
+        {modelUnavailable ? (
+          <p className="px-2 text-xs text-warning" role="status">
+            The saved model is unavailable. Choose another model before starting.
+          </p>
+        ) : null}
         {state.error ? (
           <p className="text-sm text-destructive" role="alert">
             {state.error}
@@ -324,7 +361,9 @@ export function QualityJourneyCreateForm({
               <span className="max-w-28 truncate">
                 {modelOptions.find(option => option.value === (state.managedWorkerModel ?? 'default'))?.label}
               </span>
-              <span className="text-muted-foreground">{state.managedWorkerEffort ?? 'Default'}</span>
+              {state.managedWorkerProvider !== 'CURSOR' ? (
+                <span className="text-muted-foreground">{state.managedWorkerEffort ?? 'Default'}</span>
+              ) : null}
               <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
             </PopoverTrigger>
             <PopoverContent align="end" side="top" className="w-72 p-3">
@@ -338,8 +377,9 @@ export function QualityJourneyCreateForm({
                     items={providerOptions}
                     onValueChange={value =>
                       update({
-                        managedWorkerProvider: value as 'CODEX' | 'CLAUDE_CODE',
+                        managedWorkerProvider: value as ManagedWorkerProvider,
                         managedWorkerModel: null,
+                        managedWorkerEffort: null,
                         error: null,
                       })
                     }
@@ -388,39 +428,42 @@ export function QualityJourneyCreateForm({
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1">
-                  <Label htmlFor="quality-journey-effort" className="text-xs text-muted-foreground">
-                    Effort
-                  </Label>
-                  <Select
-                    disabled={isPending}
-                    items={effortOptions}
-                    onValueChange={value =>
-                      update({
-                        managedWorkerEffort: value === 'default' ? null : (value as ManagedWorkerEffort),
-                        error: null,
-                      })
-                    }
-                    value={state.managedWorkerEffort ?? 'default'}
-                  >
-                    <SelectTrigger id="quality-journey-effort" variant="quiet">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {effortOptions.map(option => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </div>
+                {state.managedWorkerProvider !== 'CURSOR' ? (
+                  <div className="space-y-1">
+                    <Label htmlFor="quality-journey-effort" className="text-xs text-muted-foreground">
+                      Effort
+                    </Label>
+                    <Select
+                      disabled={isPending}
+                      items={effortOptions}
+                      onValueChange={value =>
+                        update({
+                          managedWorkerEffort: value === 'default' ? null : (value as ManagedWorkerEffort),
+                          error: null,
+                        })
+                      }
+                      value={state.managedWorkerEffort ?? 'default'}
+                    >
+                      <SelectTrigger id="quality-journey-effort" variant="quiet">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {effortOptions.map(option => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
               </div>
             </PopoverContent>
           </Popover>
           <DraftSaveStatus
+            onSave={() => void actions.enqueueSave()}
             onRetry={() => void actions.enqueueSave()}
             onSaveAsNewDraft={actions.saveAsNewDraft}
             saveConflict={saveConflict}
@@ -433,6 +476,7 @@ export function QualityJourneyCreateForm({
               isPending ||
               readingFile ||
               saveConflict ||
+              modelUnavailable ||
               !requirement.objective ||
               Boolean(selectedReadiness && !selectedReadiness.ready)
             }

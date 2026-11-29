@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import { requireActiveProjectForMutation } from '@/lib/active-project'
+import { managedWorkerProviderSchema } from '@/lib/quality-journey/managed-worker-preferences'
 import {
   copyUnstartedManagedJourneyBriefWithAssistant,
   readGuidedCopyReplay,
@@ -24,7 +25,7 @@ const inputSchema = z
       .min(1)
       .max(200)
       .regex(/^[A-Za-z0-9._:-]+$/),
-    provider: z.enum(['CODEX', 'CLAUDE_CODE']),
+    provider: managedWorkerProviderSchema,
   })
   .strict()
 

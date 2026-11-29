@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   attempts: vi.fn(),
   discoveryCaptureStatus: vi.fn(),
   managedScoutEvidenceReview: vi.fn(),
-  managedReadiness: vi.fn(),
+  providerChoices: vi.fn(),
   manualRecovery: vi.fn(),
   manualIssued: vi.fn(),
   manualChoices: vi.fn(),
@@ -77,11 +77,8 @@ vi.mock('@/services/coordinator/app-managed-discovery-capture', () => ({
 vi.mock('@/services/coordinator/app-managed-discovery-evidence', () => ({
   getManagedScoutEvidenceReview: mocks.managedScoutEvidenceReview,
 }))
-vi.mock('@/services/coordinator/app-managed-journey-readiness', () => ({
-  getManagedJourneyReadinessForProvider: mocks.managedReadiness,
-  managedJourneyFullyEnabled: () => true,
-  managedJourneyReadinessStage: (stage: string, status?: string | null) =>
-    stage === 'DISCOVERY' && status === 'COMPLETED' ? 'SCENARIO_DESIGN' : stage,
+vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({
+  readManagedJourneyProviderChoices: mocks.providerChoices,
 }))
 vi.mock('@/services/coordinator/app-managed-triage-recovery', () => ({
   getAppManagedTriageRecovery: mocks.triageRecovery,
@@ -259,10 +256,9 @@ beforeEach(() => {
       actionLabel: null,
       settingsHref: '',
     },
+    CURSOR: { provider: 'CURSOR', ready: true, state: 'ready', reason: null, actionLabel: null, settingsHref: '' },
   }
-  mocks.managedReadiness.mockImplementation((_: unknown, provider: 'CODEX' | 'CLAUDE_CODE') =>
-    Promise.resolve(readiness[provider]),
-  )
+  mocks.providerChoices.mockReturnValue({ readiness, availableModels: {}, refreshing: false })
   mocks.readStatus.mockResolvedValue(null)
   mocks.project.mockResolvedValue(project)
   mocks.getExecution.mockResolvedValue({ cycles: [], consents: [], proposals: [] })
@@ -753,10 +749,16 @@ it('keeps the exact Journey return link when Claude Code needs sign-in', async (
       actionLabel: 'Sign in to Claude Code',
       settingsHref,
     },
+    CURSOR: {
+      provider: 'CURSOR',
+      ready: false,
+      state: 'unavailable',
+      reason: 'Cursor unavailable',
+      actionLabel: null,
+      settingsHref: '',
+    },
   }
-  mocks.managedReadiness.mockImplementation((_: unknown, provider: 'CODEX' | 'CLAUDE_CODE') =>
-    Promise.resolve(readiness[provider]),
-  )
+  mocks.providerChoices.mockReturnValue({ readiness, availableModels: {}, refreshing: false })
   render(
     await QualityJourneyDetailPage({
       params: Promise.resolve({ journeyId: 'journey-1' }),
@@ -768,14 +770,10 @@ it('keeps the exact Journey return link when Claude Code needs sign-in', async (
   )
   expect(screen.getByRole('link', { name: 'Sign in to Claude Code' })).toHaveAttribute('href', settingsHref)
   expect(screen.queryByText(/APPRAISE_|server owner|SHA-256/)).not.toBeInTheDocument()
-  expect(mocks.managedReadiness).toHaveBeenCalledWith(
-    {
-      targetProjectId: 'project-1',
-      returnTo: '/quality-journeys/journey-1?project=project-1#current-work',
-      stage: 'ANALYSIS',
-    },
-    'CLAUDE_CODE',
-  )
+  expect(mocks.providerChoices).toHaveBeenCalledWith({
+    targetProjectId: 'project-1',
+    returnTo: '/quality-journeys/journey-1?project=project-1#current-work',
+  })
 })
 
 it('shows legacy migration ownership without desktop controls and retains history', async () => {

@@ -424,6 +424,10 @@
     {
       "name": "20261128030000_add_conversation_case_deletion_review",
       "checksum": "f45b6f43468748599e4286dfd97309c6d5469a155f8faa5006e8896096ab400a"
+    },
+    {
+      "name": "20261129010000_add_cursor_journey_provider",
+      "checksum": "8aa7ba0f23b2df382a02173c1456edcd7c65c76b300b1838ace8f2f240a91293"
     }
   ]
 }

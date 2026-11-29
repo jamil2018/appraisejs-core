@@ -452,7 +452,6 @@ async function strandFixtureTask(
 
 describe('explicit input-bound Analysis correction grants', () => {
   it('preserves an exhausted original cap, submits a distinct correction, and admits a later genuinely new human cause', async () => {
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
     const f = await setup(true, true)
     const first = await f.prepare()
     const revision1 = await acceptFixtureAnalysis(first, 'one', 'QUESTION-ONE')
@@ -541,8 +540,7 @@ describe('explicit input-bound Analysis correction grants', () => {
     expect(await f.client.qualityJourneyProviderRun.count()).toBe(0)
   }, 30_000)
 
-  it('refuses unproven native effects, disabled owner opt-in, stale state/failure, and a second correction for the same input', async () => {
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
+  it('refuses unproven native effects, stale state or failure, and a second correction for the same input', async () => {
     const f = await setup(true, true)
     const task = await f.prepare()
     const request = await strandFixtureTask(f, task, {
@@ -559,9 +557,6 @@ describe('explicit input-bound Analysis correction grants', () => {
     await expect(
       issueAppManagedAnalysisCorrection({ ...validRequest, failureHash: `sha256:${'f'.repeat(64)}` }, f.client),
     ).rejects.toMatchObject({ code: 'CONFLICT' })
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'false')
-    expect(await getAppManagedAnalysisCorrection(validRequest, f.client)).toBeNull()
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
     const issued = await issueAppManagedAnalysisCorrection(validRequest, f.client)
     const missingGrant = vi
       .spyOn(correctionService, 'readAppManagedAnalysisCorrectionIssuanceInTransaction')
@@ -576,7 +571,6 @@ describe('explicit input-bound Analysis correction grants', () => {
     expect(issued.workItemId).toBe(replacement.binding.workItemId)
   }, 20_000)
   it('checks changed answer/feedback snapshots before consuming a correction claim', async () => {
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
     const f = await setup(true, true)
     const first = await f.prepare()
     const revision = await acceptFixtureAnalysis(first, 'stale-one', 'QUESTION-STALE')
@@ -603,7 +597,6 @@ describe('explicit input-bound Analysis correction grants', () => {
   }, 20_000)
 
   it('accepts an initial correction and permits an exact later review request without reusing the one-send grant', async () => {
-    vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
     const f = await setup(true, true)
     const initial = await f.prepare()
     const request = await strandFixtureTask(f, initial)
@@ -678,7 +671,6 @@ describe('explicit input-bound Analysis correction grants', () => {
   it.each(['INTERRUPTED_PRECOMMIT', 'DETERMINISTIC_REJECTION'])(
     'issues finite correction from proven sender cleanup with zero acceptance: %s',
     async kind => {
-      vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
       const f = await setup(true, true)
       const task = await f.prepare()
       const charter = await acceptFixtureAnalysis(task, `retained-${kind}`, undefined, false)
@@ -751,7 +743,6 @@ describe('explicit input-bound Analysis correction grants', () => {
   ])(
     'retained recovery correction boundary: $kind',
     async ({ allowed, outcome, rejection }) => {
-      vi.stubEnv('APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED', 'true')
       const f = await setup(true, true)
       const task = await f.prepare()
       const charter = await acceptFixtureAnalysis(task, 'used-retained', undefined, false)

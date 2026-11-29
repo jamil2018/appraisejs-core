@@ -6,13 +6,12 @@ import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { observeManagedAnalysisCleanup } from '@/lib/quality-journey/codex-app-server/managed-analysis-sender'
 import { ServiceError } from '@/services/shared/errors'
-import { assertClaudeCodeJourneyRequest } from '@/services/provider-connection/claude-code-cli'
 import {
+  assertManagedJourneyRequest,
   assertManagedProviderAtReservation,
   bindManagedJourneySender,
   managedJourneyProvider,
-  managedJourneyRoleEnabled,
-  type ManagedJourneyProvider,
+  managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
 import { appManagedAnalysisCredential } from './app-managed-analysis-credential'
 import {
@@ -29,9 +28,6 @@ import {
   startQualityJourneyScenarioDesign,
 } from './quality-journey-scenario-service'
 
-export function appManagedScenarioAutomationEnabled(provider: ManagedJourneyProvider = 'CODEX') {
-  return managedJourneyRoleEnabled(provider, process.env.APPRAISE_LOCAL_CODEX_SCENARIO_AUTOMATION_ENABLED === 'true')
-}
 type Input = {
   journeyId: string
   targetProjectId: string
@@ -75,7 +71,7 @@ function preparationRejection(error: unknown): unknown {
 export async function startAppManagedScenarioAutomation(input: Input, client: PrismaClient = prisma) {
   const journey = await readScopedQualityJourney(input, client)
   const provider = managedJourneyProvider(journey)
-  if (!appManagedScenarioAutomationEnabled(provider))
+  if (!managedJourneyProviderEnabled(provider))
     conflict('The selected local preparation provider must be enabled by the Appraise server owner.')
   if (
     journey.hostingMode !== 'APP_SERVER_LOCAL_V1' ||
@@ -137,7 +133,7 @@ export async function startAppManagedScenarioAutomation(input: Input, client: Pr
   )
   const marker = `APP_SERVER_LOCAL_V1_PREPARATION_${input.role}`
   try {
-    if (provider === 'CLAUDE_CODE') assertClaudeCodeJourneyRequest(task.prompt, task.nativeOutputSchema)
+    assertManagedJourneyRequest(provider, task.prompt, task.nativeOutputSchema)
     await client.$transaction(async tx => {
       const hub = await tx.qualityJourneyProviderSlot.upsert({
         where: { id: 'HUB' },

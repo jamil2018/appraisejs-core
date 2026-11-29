@@ -230,6 +230,42 @@ describe('Quality Journey drafts', () => {
     }
   })
 
+  it('confirms one Cursor Journey with its selected model and replays the exact draft confirmation', async () => {
+    const client = await fixture()
+    try {
+      const requirement = { objective: 'Check guest checkout' }
+      const { draft } = await createQualityJourneyDraft(
+        {
+          targetProjectId: 'draft-project',
+          idempotencyKey: 'cursor-worker',
+          requirement,
+          managedWorkerProvider: 'CURSOR',
+          managedWorkerModel: 'composer-2',
+        },
+        client,
+      )
+      const confirmation = {
+        draftId: draft.id,
+        targetProjectId: 'draft-project',
+        expectedVersion: draft.version,
+        expectedDraftHash: draft.draftHash,
+        requirementHash: hashQualityJourneyRequirement(requirement),
+      }
+      const confirmed = await confirmQualityJourneyDraft(confirmation, client)
+      expect(await confirmQualityJourneyDraft(confirmation, client)).toEqual({
+        replayed: true,
+        journeyId: confirmed.journeyId,
+      })
+      expect(await client.qualityJourney.findUniqueOrThrow({ where: { id: confirmed.journeyId } })).toMatchObject({
+        managedWorkerProvider: 'CURSOR',
+        managedWorkerModel: 'composer-2',
+      })
+      expect(await client.qualityJourney.count()).toBe(1)
+    } finally {
+      await client.$disconnect()
+    }
+  })
+
   it('refuses to adopt a preexisting Codex Journey with the same confirmation key', async () => {
     const client = await fixture()
     try {
@@ -310,6 +346,22 @@ describe('Quality Journey drafts', () => {
           client,
         ),
       ).rejects.toMatchObject({ code: 'CONFLICT' })
+      const departedWrite = {
+        draftId: created.draft.id,
+        targetProjectId: 'draft-project',
+        expectedVersion: created.draft.version,
+        requirement,
+        currentStep: 3,
+        recoverCommittedSave: true,
+      }
+      await expect(saveQualityJourneyDraft(departedWrite, client)).resolves.toMatchObject({
+        id: saved.id,
+        version: saved.version,
+        draftHash: saved.draftHash,
+      })
+      await expect(saveQualityJourneyDraft({ ...departedWrite, currentStep: 2 }, client)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      })
       const confirmed = await confirmQualityJourneyDraft(
         {
           draftId: saved.id,

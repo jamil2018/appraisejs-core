@@ -5,32 +5,47 @@ import {
   inspectManagedCodexPrerequisites,
   runManagedAnalysis,
 } from '@/lib/quality-journey/codex-app-server/managed-analysis-sender'
+import { assertClaudeCodeJourneyRequest } from '@/services/provider-connection/claude-code-cli'
+import { assertCursorJourneyRequest } from '@/services/provider-connection/cursor-acp'
 import {
   bindClaudeCodeJourneySender,
   classifyClaudeCodeJourneyFailure,
 } from '@/services/provider-connection/claude-code-journey-sender'
+import { bindCursorJourney } from '@/services/provider-connection/cursor-connection-service'
 import { ServiceError } from '@/services/shared/errors'
 import type { Prisma } from '@prisma/client'
 import {
   parseManagedWorkerPreferences,
   type ManagedWorkerPreferences,
+  type ManagedWorkerProvider,
 } from '@/lib/quality-journey/managed-worker-preferences'
 
-export type ManagedJourneyProvider = 'CODEX' | 'CLAUDE_CODE'
+export type ManagedJourneyProvider = ManagedWorkerProvider
 const claudeDispatchIdentity = z.object({
   executableSha256: z.string().regex(/^[a-f0-9]{64}$/),
   accountFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   protocol: z.literal('claude-code-print/v1'),
 })
+const cursorDispatchIdentity = z.object({
+  bundleSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  accountFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  protocol: z.literal('cursor-acp/v1'),
+})
 
 export function managedJourneyProvider(journey: { managedWorkerProvider?: string | null }): ManagedJourneyProvider {
   if (journey.managedWorkerProvider === 'CLAUDE_CODE') return 'CLAUDE_CODE'
+  if (journey.managedWorkerProvider === 'CURSOR') return 'CURSOR'
   if (journey.managedWorkerProvider === 'CODEX' || journey.managedWorkerProvider == null) return 'CODEX'
   throw new ServiceError('The Journey has an unsupported managed worker provider.', 'CONFLICT')
 }
 
-export function managedJourneyRoleEnabled(provider: ManagedJourneyProvider, codexEnabled: boolean) {
-  return provider === 'CLAUDE_CODE' ? process.env.APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED === 'true' : codexEnabled
+export function managedJourneyProviderEnabled(provider: ManagedJourneyProvider) {
+  return provider !== 'CLAUDE_CODE' || process.env.APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED === 'true'
+}
+
+export function assertManagedJourneyRequest(provider: ManagedJourneyProvider, prompt: string, schema?: object) {
+  if (provider === 'CLAUDE_CODE') assertClaudeCodeJourneyRequest(prompt, schema)
+  if (provider === 'CURSOR') assertCursorJourneyRequest(prompt, schema)
 }
 
 export async function assertManagedProviderAtReservation(
@@ -77,6 +92,23 @@ export async function bindManagedJourneySender(
         return sender.run(prompt, outputSchema, preferences)
       },
       failureDetail: classifyClaudeCodeJourneyFailure,
+    }
+  }
+  if (provider === 'CURSOR') {
+    const sender = await bindCursorJourney()
+    const identity = cursorDispatchIdentity.parse(sender.identity)
+    return {
+      provider,
+      managedDispatchIdentityJson: canonicalContractJson({
+        provider,
+        ...identity,
+        ...(preferences.managedWorkerModel ? { model: preferences.managedWorkerModel } : {}),
+      }),
+      run: (prompt: string, outputSchema?: object, custody?: { attemptId: string }) => {
+        void custody
+        return sender.run(prompt, outputSchema, preferences)
+      },
+      failureDetail: () => 'Cursor sender did not complete; the original outcome may be unknown.',
     }
   }
   const prerequisites = await inspectManagedCodexPrerequisites()

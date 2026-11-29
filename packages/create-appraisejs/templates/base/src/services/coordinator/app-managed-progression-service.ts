@@ -3,13 +3,10 @@ import { after } from 'next/server'
 import { registerAppManagedRuntimeWake } from './app-managed-runtime-wake'
 import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
-import { appManagedAnalysisEnabled, startAppManagedAnalysis } from './app-managed-analysis-service'
-import { appManagedDiscoveryEnabled, startAppManagedDiscovery } from './app-managed-discovery-service'
-import {
-  appManagedScenarioAutomationEnabled,
-  startAppManagedScenarioAutomation,
-} from './app-managed-scenario-automation-service'
-import { appManagedTriageEnabled, startAppManagedTriage } from './app-managed-triage-service'
+import { startAppManagedAnalysis } from './app-managed-analysis-service'
+import { startAppManagedDiscovery } from './app-managed-discovery-service'
+import { startAppManagedScenarioAutomation } from './app-managed-scenario-automation-service'
+import { startAppManagedTriage } from './app-managed-triage-service'
 import { readAppManagedDesignerSuccessor } from './app-managed-scenario-automation-task'
 import {
   captureAppManagedAnonymousDiscovery,
@@ -17,7 +14,7 @@ import {
 } from './app-managed-discovery-capture'
 import { readInternalDiscoveryAssignment } from './quality-journey-discovery-service'
 import { observeQualityJourneyAnalysisFollowupInTransaction } from './quality-journey-service'
-import { managedJourneyProvider } from './app-managed-provider-sender'
+import { managedJourneyProvider, managedJourneyProviderEnabled } from './app-managed-provider-sender'
 
 type Input = { journeyId: string; targetProjectId: string; expectedStateHash: string }
 type Role =
@@ -46,6 +43,7 @@ export async function readAppManagedJourneyContinuation(input: Input, client: Pr
       JSON.parse(journey.unresolvedQuestionIdsJson).length
     )
       return null
+    if (!managedJourneyProviderEnabled(provider)) return null
     const session = journey.currentCoordinatorSession
     if (
       session &&
@@ -58,7 +56,7 @@ export async function readAppManagedJourneyContinuation(input: Input, client: Pr
     const eligible = (role: Role) =>
       work.find(item => item.role === role && item.status === 'ELIGIBLE' && item.currentAttempt === 0)
     let role: Role | null = null
-    if (journey.stage === 'ANALYSIS' && appManagedAnalysisEnabled(provider)) {
+    if (journey.stage === 'ANALYSIS') {
       if (eligible('REQUIREMENT_ANALYZER')) role = 'REQUIREMENT_ANALYZER'
       else {
         const followup = await observeQualityJourneyAnalysisFollowupInTransaction(input, tx)
@@ -70,9 +68,8 @@ export async function readAppManagedJourneyContinuation(input: Input, client: Pr
       }
     } else if (journey.stage === 'DISCOVERY' && session) {
       const discovery = journey.activeDiscoveryRevision
-      if (discovery?.status === 'COMPLETED' && appManagedScenarioAutomationEnabled(provider))
-        role = 'TEST_SCENARIO_DESIGNER'
-      else if (appManagedDiscoveryEnabled(provider)) {
+      if (discovery?.status === 'COMPLETED') role = 'TEST_SCENARIO_DESIGNER'
+      else {
         const capture = await readAppManagedAnonymousDiscoveryCapture(input, tx)
         if (capture.status === 'READY') role = 'DISCOVERY_CAPTURE'
         // Authenticated access and ambiguous targets still wait for human input.
@@ -92,7 +89,6 @@ export async function readAppManagedJourneyContinuation(input: Input, client: Pr
     } else if (
       journey.stage === 'SCENARIO_DESIGN' &&
       session &&
-      appManagedScenarioAutomationEnabled(provider) &&
       work.some(item => item.role === 'TEST_SCENARIO_DESIGNER')
     ) {
       if (eligible('TEST_SCENARIO_DESIGNER')) role = 'TEST_SCENARIO_DESIGNER'
@@ -104,17 +100,10 @@ export async function readAppManagedJourneyContinuation(input: Input, client: Pr
           if (!(error instanceof ServiceError && error.code === 'CONFLICT')) throw error
         }
       }
-    } else if (
-      journey.stage === 'AUTOMATION' &&
-      session &&
-      appManagedScenarioAutomationEnabled(provider) &&
-      eligible('AUTOMATOR')
-    )
-      role = 'AUTOMATOR'
+    } else if (journey.stage === 'AUTOMATION' && session && eligible('AUTOMATOR')) role = 'AUTOMATOR'
     else if (
       journey.stage === 'TRIAGE' &&
       session &&
-      appManagedTriageEnabled(provider) &&
       !work.some(item => item.role === 'TRIAGER' && item.currentAttempt > 0)
     )
       role = 'TRIAGER'

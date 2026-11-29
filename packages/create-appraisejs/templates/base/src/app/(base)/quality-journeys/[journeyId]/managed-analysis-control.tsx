@@ -3,6 +3,10 @@
 import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
+import {
+  managedWorkerProviderLabels,
+  type ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
 import { startQualityJourneyManagedAnalysisAction } from '../quality-journey-managed-analysis-actions'
 
 export function ManagedAnalysisControl({
@@ -14,7 +18,7 @@ export function ManagedAnalysisControl({
   journeyId: string
   stateHash: string
   enabled: boolean
-  provider?: 'CODEX' | 'CLAUDE_CODE'
+  provider?: ManagedWorkerProvider
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -46,18 +50,16 @@ export function ManagedAnalysisControl({
           })
         }}
       >
-        {pending
-          ? 'Analyzing your brief…'
-          : `Analyze brief with local ${provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'}`}
+        {pending ? 'Analyzing your brief…' : `Analyze brief with local ${managedWorkerProviderLabels[provider]}`}
       </Button>
       {!enabled ? (
         <p className="text-sm text-muted-foreground">
-          {provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'} is unavailable for this step. Check assistant setup on
-          the Journey page.
+          {managedWorkerProviderLabels[provider]} is unavailable for this step. Check assistant setup on the Journey
+          page.
         </p>
       ) : null}
       <p className="text-sm text-muted-foreground">
-        {provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'} proposes a test approach for you to review and approve.
+        {managedWorkerProviderLabels[provider]} proposes a test approach for you to review and approve.
       </p>
       {message ? (
         <p role="status" className="text-sm">

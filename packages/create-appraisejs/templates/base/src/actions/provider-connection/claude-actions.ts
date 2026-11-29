@@ -1,19 +1,31 @@
 'use server'
 
 import {
+  invalidateManagedJourneyProviderChoices,
+  observeManagedJourneyProviderChoice,
+} from '@/services/coordinator/app-managed-journey-provider-cache'
+import { observeNativeJourneyConnection } from '@/services/coordinator/app-managed-journey-readiness'
+import {
   disconnectClaudeCode,
   getClaudeCodeConnection,
   startClaudeCodeSignIn,
 } from '@/services/provider-connection/claude-code-connection-service'
 
+function observeConnection(status: Awaited<ReturnType<typeof getClaudeCodeConnection>>) {
+  observeManagedJourneyProviderChoice('CLAUDE_CODE', observeNativeJourneyConnection('CLAUDE_CODE', status))
+  return status
+}
+
 export async function readClaudeCodeConnection() {
-  return getClaudeCodeConnection()
+  return observeConnection(await getClaudeCodeConnection())
 }
 
 export async function beginClaudeCodeConnection() {
-  return startClaudeCodeSignIn()
+  invalidateManagedJourneyProviderChoices('CLAUDE_CODE')
+  return observeConnection(await startClaudeCodeSignIn())
 }
 
 export async function disconnectClaudeCodeConnection() {
-  return disconnectClaudeCode()
+  invalidateManagedJourneyProviderChoices('CLAUDE_CODE')
+  return observeConnection(await disconnectClaudeCode())
 }

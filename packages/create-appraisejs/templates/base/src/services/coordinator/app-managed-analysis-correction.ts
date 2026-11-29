@@ -6,6 +6,7 @@ import { assignmentManifestSchema } from '@/lib/quality-journey'
 import { hashCanonical as hash } from '@/lib/quality-journey/analysis-contracts'
 import { ServiceError } from '@/services/shared/errors'
 import { appManagedAnalysisOutputSchema } from './app-managed-analysis-contract'
+import { managedJourneyProvider, managedJourneyProviderEnabled } from './app-managed-provider-sender'
 import {
   assertCoordinatorAttemptSession,
   assertCoordinatorRecoverySession,
@@ -98,11 +99,7 @@ function postReturnFailure(value: unknown, expired: boolean) {
 
 async function localOwner(scope: Scope, tx: Prisma.TransactionClient) {
   const journey = await readScopedQualityJourney(scope, tx)
-  if (
-    journey.managedWorkerProvider === 'CLAUDE_CODE'
-      ? process.env.APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED !== 'true'
-      : process.env.APPRAISE_LOCAL_CODEX_ANALYSIS_ENABLED !== 'true'
-  )
+  if (!managedJourneyProviderEnabled(managedJourneyProvider(journey)))
     deny('Local Analysis has not been enabled by the server owner.')
   if (
     journey.hostingMode !== 'APP_SERVER_LOCAL_V1' ||

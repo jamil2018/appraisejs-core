@@ -4,6 +4,10 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import {
+  managedWorkerProviderLabels,
+  type ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
+import {
   requestQualityJourneyExplorerCorrectionAction,
   requestQualityJourneyScoutCorrectionAction,
   createQualityJourneyDiscoveryCorrectionAction,
@@ -13,7 +17,7 @@ export function ManagedDiscoveryControl(props: {
   journeyId: string
   stateHash: string
   enabled: boolean
-  provider?: 'CODEX' | 'CLAUDE_CODE'
+  provider?: ManagedWorkerProvider
   scoutAccepted?: boolean
   resourceAccepted?: boolean
   correctionReady?: boolean
@@ -30,8 +34,8 @@ export function ManagedDiscoveryControl(props: {
       )}
       {!props.enabled ? (
         <p className="text-sm text-muted-foreground">
-          {props.provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'} is unavailable for this step. Check assistant
-          setup on the Journey page.
+          {managedWorkerProviderLabels[props.provider ?? 'CODEX']} is unavailable for this step. Check assistant setup
+          on the Journey page.
         </p>
       ) : null}
     </div>

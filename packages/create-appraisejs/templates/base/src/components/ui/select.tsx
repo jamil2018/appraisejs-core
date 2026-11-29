@@ -25,13 +25,20 @@ const SelectGroup = SelectPrimitive.Group
 function SelectTrigger({
   className,
   children,
+  variant = 'field',
   ...props
-}: Omit<React.ComponentProps<typeof SelectPrimitive.Trigger>, 'className'> & { className?: string }) {
+}: Omit<React.ComponentProps<typeof SelectPrimitive.Trigger>, 'className'> & {
+  className?: string
+  variant?: 'field' | 'quiet'
+}) {
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       className={cn(
-        'app-field app-focus group flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span]:line-clamp-1',
+        'group flex h-9 w-full items-center justify-between gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground [&>span]:line-clamp-1',
+        variant === 'field'
+          ? 'app-field app-focus border'
+          : 'border border-transparent bg-transparent text-foreground outline-none transition-colors hover:bg-accent focus-visible:border-transparent focus-visible:bg-selection-surface focus-visible:outline-none forced-colors:focus-visible:outline forced-colors:focus-visible:outline-2',
         className,
       )}
       {...props}
@@ -70,7 +77,7 @@ function SelectContent({
       >
         <SelectPrimitive.Popup
           className={cn(
-            'app-glass max-h-[var(--available-height)] min-w-[var(--anchor-width)] origin-[var(--transform-origin)] overflow-hidden rounded-xl border text-popover-foreground outline-none',
+            'app-glass app-overlay-motion max-h-[var(--available-height)] min-w-[var(--anchor-width)] origin-[var(--transform-origin)] overflow-hidden rounded-xl border text-popover-foreground outline-none',
             className,
           )}
           {...props}

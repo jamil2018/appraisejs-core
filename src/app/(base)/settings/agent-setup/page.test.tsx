@@ -2,27 +2,39 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ManagedJourneyProviderReadiness } from '@/services/coordinator/app-managed-journey-readiness'
+import type { ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker-preferences'
 
-const mocks = vi.hoisted(() => ({ project: vi.fn(), readiness: vi.fn(), claudeStatus: vi.fn(), notFound: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  project: vi.fn(),
+  readiness: vi.fn(),
+  cacheObservation: vi.fn(),
+  claudeStatus: vi.fn(),
+  cursorStatus: vi.fn(),
+  notFound: vi.fn(),
+}))
 vi.mock('@/lib/active-project', () => ({ requireActiveProject: mocks.project }))
+vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({
+  observeManagedJourneyProviderChoice: mocks.cacheObservation,
+}))
 vi.mock('@/services/coordinator/app-managed-journey-readiness', () => ({
   getManagedJourneyReadinessForProvider: mocks.readiness,
-  managedJourneyFullyEnabled: () => true,
-  managedJourneyReadinessStage: (stage: string, status?: string | null) =>
-    stage === 'DISCOVERY' && status === 'COMPLETED' ? 'SCENARIO_DESIGN' : stage,
 }))
 vi.mock('@/services/provider-connection/claude-code-connection-service', () => ({
   getClaudeCodeConnection: mocks.claudeStatus,
 }))
+vi.mock('@/services/provider-connection/cursor-connection-service', () => ({
+  getCursorConnection: mocks.cursorStatus,
+}))
 vi.mock('@/services/coordinator/quality-journey-service', () => ({ getQualityJourney: vi.fn() }))
 vi.mock('next/navigation', () => ({ notFound: mocks.notFound }))
 vi.mock('../claude-code-settings', () => ({ ClaudeCodeSettings: () => <p>Claude Code sign-in controls</p> }))
+vi.mock('../cursor-settings', () => ({ CursorSettings: () => <p>Cursor sign-in controls</p> }))
 vi.mock('./refresh', () => ({ AgentSetupRefresh: () => <button>Check again</button> }))
 
 import AgentSetupPage from './page'
 
 const draftHref = '/quality-journeys/drafts/draft-1?project=project-1&from=chat'
-const ready = (provider: 'CODEX' | 'CLAUDE_CODE'): ManagedJourneyProviderReadiness => ({
+const ready = (provider: ManagedWorkerProvider): ManagedJourneyProviderReadiness => ({
   provider,
   ready: true,
   state: 'ready',
@@ -30,7 +42,7 @@ const ready = (provider: 'CODEX' | 'CLAUDE_CODE'): ManagedJourneyProviderReadine
   actionLabel: null,
   settingsHref: '',
 })
-const blocked = (provider: 'CODEX' | 'CLAUDE_CODE'): ManagedJourneyProviderReadiness => ({
+const blocked = (provider: ManagedWorkerProvider): ManagedJourneyProviderReadiness => ({
   provider,
   ready: false,
   state: 'unavailable',
@@ -39,17 +51,16 @@ const blocked = (provider: 'CODEX' | 'CLAUDE_CODE'): ManagedJourneyProviderReadi
   settingsHref: '',
 })
 
-function setReadiness(values: Record<'CODEX' | 'CLAUDE_CODE', ManagedJourneyProviderReadiness>) {
-  mocks.readiness.mockImplementation((_: unknown, provider: 'CODEX' | 'CLAUDE_CODE') =>
-    Promise.resolve(values[provider]),
-  )
+function setReadiness(values: Record<ManagedWorkerProvider, ManagedJourneyProviderReadiness>) {
+  mocks.readiness.mockImplementation((_: unknown, provider: ManagedWorkerProvider) => Promise.resolve(values[provider]))
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.project.mockResolvedValue({ id: 'project-1' })
   mocks.claudeStatus.mockResolvedValue({ state: 'connected' })
-  setReadiness({ CODEX: ready('CODEX'), CLAUDE_CODE: ready('CLAUDE_CODE') })
+  mocks.cursorStatus.mockResolvedValue({ state: 'connected' })
+  setReadiness({ CODEX: ready('CODEX'), CLAUDE_CODE: ready('CLAUDE_CODE'), CURSOR: ready('CURSOR') })
 })
 
 it('returns to the exact scoped draft only when the selected Journey provider is ready', async () => {
@@ -60,15 +71,19 @@ it('returns to the exact scoped draft only when the selected Journey provider is
   )
   expect(screen.getByRole('link', { name: 'Continue your brief' })).toHaveAttribute('href', draftHref)
   expect(screen.getByRole('link', { name: 'Return to your brief' })).toHaveAttribute('href', draftHref)
-  expect(mocks.readiness).toHaveBeenCalledWith(
-    { targetProjectId: 'project-1', returnTo: draftHref, stage: undefined },
-    'CLAUDE_CODE',
-  )
+  expect(mocks.readiness).toHaveBeenCalledWith({ targetProjectId: 'project-1', returnTo: draftHref }, 'CLAUDE_CODE')
+  expect(mocks.cacheObservation).toHaveBeenCalledWith('CLAUDE_CODE', {
+    ready: true,
+    state: 'ready',
+    reason: null,
+    actionLabel: null,
+  })
 })
 
 it('does not mistake a connected lookup status for managed Journey readiness', async () => {
   setReadiness({
     CODEX: ready('CODEX'),
+    CURSOR: blocked('CURSOR'),
     CLAUDE_CODE: {
       ...blocked('CLAUDE_CODE'),
       state: 'sign_in',
@@ -89,8 +104,31 @@ it('does not mistake a connected lookup status for managed Journey readiness', a
   )
 })
 
+it('shows Cursor connection controls and other ready providers for a saved brief', async () => {
+  setReadiness({
+    CODEX: ready('CODEX'),
+    CLAUDE_CODE: blocked('CLAUDE_CODE'),
+    CURSOR: {
+      ...blocked('CURSOR'),
+      state: 'sign_in',
+      reason: 'Cursor needs your sign-in.',
+      connectionStatus: { state: 'disconnected' },
+    },
+  })
+  render(
+    await AgentSetupPage({
+      searchParams: Promise.resolve({ project: 'project-1', provider: 'CURSOR', returnTo: draftHref }),
+    }),
+  )
+  expect(screen.getByText('Cursor sign-in controls')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Use Codex for this brief' })).toHaveAttribute(
+    'href',
+    `${draftHref}&assistant=CODEX`,
+  )
+})
+
 it('does not send a blocked Codex user to the unrelated diagnostic as a cure', async () => {
-  setReadiness({ CODEX: blocked('CODEX'), CLAUDE_CODE: ready('CLAUDE_CODE') })
+  setReadiness({ CODEX: blocked('CODEX'), CLAUDE_CODE: ready('CLAUDE_CODE'), CURSOR: blocked('CURSOR') })
   render(
     await AgentSetupPage({
       searchParams: Promise.resolve({ project: 'project-1', provider: 'CODEX', returnTo: draftHref }),
@@ -102,7 +140,7 @@ it('does not send a blocked Codex user to the unrelated diagnostic as a cure', a
 })
 
 it('refuses a cross-project return and keeps a safe project-scoped path', async () => {
-  setReadiness({ CODEX: blocked('CODEX'), CLAUDE_CODE: blocked('CLAUDE_CODE') })
+  setReadiness({ CODEX: blocked('CODEX'), CLAUDE_CODE: blocked('CLAUDE_CODE'), CURSOR: blocked('CURSOR') })
   render(
     await AgentSetupPage({
       searchParams: Promise.resolve({

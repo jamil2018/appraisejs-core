@@ -1,9 +1,10 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { requireActiveProject } from '@/lib/active-project'
+import { managedWorkerProviderSchema, managedWorkerProviders } from '@/lib/quality-journey/managed-worker-preferences'
 import { journeyRecordReferenceSchema } from '@/lib/quality-journey/record-context'
 import { loadJourneyRecordContext } from '@/services/coordinator/quality-journey-record-context'
-import { getManagedJourneyProviderReadiness } from '@/services/coordinator/app-managed-journey-readiness'
+import { readManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { QualityJourneyCreateForm } from '../quality-journey-create-form'
 import { BriefAttention } from './brief-attention'
 
@@ -32,24 +33,33 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
   if (params.predecessor) returnParams.set('predecessor', params.predecessor)
   if (params.kind) returnParams.set('kind', params.kind)
   if (params.record) returnParams.set('record', params.record)
-  const providerReadiness = await getManagedJourneyProviderReadiness({
+  const providerScope = {
     targetProjectId: project.id,
     returnTo: `/quality-journeys/new?${returnParams}`,
-  })
-  const preferredProvider =
-    (params.assistant === 'CODEX' || params.assistant === 'CLAUDE_CODE') && providerReadiness[params.assistant].ready
-      ? params.assistant
-      : !providerReadiness.CODEX.ready && providerReadiness.CLAUDE_CODE.ready
-        ? 'CLAUDE_CODE'
-        : undefined
+  }
+  const initialProviderChoices = readManagedJourneyProviderChoices(providerScope)
+  const requestedProvider = managedWorkerProviderSchema.safeParse(params.assistant)
+  const preferredProvider = requestedProvider.success
+    ? requestedProvider.data
+    : initialProviderChoices.readiness.CODEX?.ready === false
+      ? managedWorkerProviders.find(
+          provider => initialProviderChoices.readiness[provider]?.ready && provider !== 'CODEX',
+        )
+      : undefined
   return (
     <>
       <QualityJourneyCreateForm
-        key={JSON.stringify([project.id, params.predecessor, context, preferredProvider])}
+        key={JSON.stringify([
+          project.id,
+          params.predecessor,
+          context,
+          requestedProvider.success ? requestedProvider.data : null,
+        ])}
         predecessorJourneyId={params.predecessor}
         preferredProvider={preferredProvider}
         projectId={project.id}
-        providerReadiness={providerReadiness}
+        initialProviderChoices={initialProviderChoices}
+        providerScope={providerScope}
         recordContext={context}
       />
       {context ? null : <BriefAttention projectId={project.id} />}

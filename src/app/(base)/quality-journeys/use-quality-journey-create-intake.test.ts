@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   toast: vi.fn(),
   ensureEnvironment: vi.fn(),
+  fetch: vi.fn(),
 }))
 
 vi.mock('@/lib/quality-journey/requirement-browser', () => ({ hashQualityJourneyRequirementForBrowser: mocks.hash }))
@@ -57,9 +58,13 @@ beforeEach(() => {
     data: { draft: { ...draft, version: 5, draftHash: `sha256:${'b'.repeat(64)}` } },
   })
   mocks.confirm.mockResolvedValue({ success: true, data: { journeyId: 'journey-1' } })
+  mocks.fetch.mockResolvedValue({ json: async () => ({ success: true, data: { draft } }) })
+  vi.stubGlobal('fetch', mocks.fetch)
 })
 
-afterEach(() => {
+afterEach(async () => {
+  await act(async () => cleanup())
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -138,7 +143,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     expect(mocks.confirm).toHaveBeenNthCalledWith(2, original)
     expect(mocks.push).toHaveBeenCalledOnce()
   })
-  it('recovers the first autosave with its original payload before saving later edits', async () => {
+  it('recovers the first save with its original payload before saving later edits', async () => {
     mocks.create.mockRejectedValueOnce(new Error('Lost draft response')).mockResolvedValueOnce({
       success: true,
       data: { draft: { ...draft, version: 1 } },
@@ -157,5 +162,102 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     expect(mocks.create.mock.calls[0]![0].requirement).toEqual({ objective: 'First brief' })
     expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ requirement: { objective: 'Refined brief' } }))
     expect(result.current.saveStatus).toBe('saved')
+  })
+})
+
+describe('Quality Journey draft departure', () => {
+  it('keeps edits local and saves only the final brief and model on departure', async () => {
+    const { result, unmount } = renderHook(() =>
+      useQualityJourneyCreateIntake({ projectId: 'project-1', push: mocks.push }),
+    )
+    act(() => result.current.update({ objective: 'Early draft' }))
+    await act(async () => vi.advanceTimersByTimeAsync(2_000))
+    act(() =>
+      result.current.update({ objective: 'Latest brief', managedWorkerProvider: 'CURSOR', managedWorkerModel: 'auto' }),
+    )
+    await act(async () => vi.advanceTimersByTimeAsync(2_000))
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.save).not.toHaveBeenCalled()
+    expect(mocks.fetch).not.toHaveBeenCalled()
+
+    await act(async () => unmount())
+    expect(mocks.fetch).toHaveBeenCalledOnce()
+    const [url, options] = mocks.fetch.mock.calls[0]!
+    expect(url).toBe('/api/quality-journeys/drafts?project=project-1')
+    expect(options.keepalive).toBe(true)
+    expect(JSON.parse(options.body)).toMatchObject({
+      kind: 'create',
+      input: {
+        requirement: { objective: 'Latest brief' },
+        managedWorkerProvider: 'CURSOR',
+        managedWorkerModel: 'auto',
+      },
+    })
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
+
+  it('skips draft creation and unload warnings for model-only changes to an empty brief', async () => {
+    const { result, unmount } = renderHook(() =>
+      useQualityJourneyCreateIntake({ projectId: 'project-1', push: mocks.push }),
+    )
+    act(() => result.current.update({ managedWorkerProvider: 'CLAUDE_CODE', managedWorkerModel: 'sonnet' }))
+    const unload = new Event('beforeunload', { cancelable: true })
+    expect(window.dispatchEvent(unload)).toBe(true)
+    await act(async () => unmount())
+    expect(mocks.fetch).not.toHaveBeenCalled()
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it('updates an existing draft with the original version after deciding on a model', async () => {
+    const { result, unmount } = renderIntake()
+    act(() => result.current.update({ managedWorkerModel: 'gpt-6.2-sol' }))
+    await act(async () => unmount())
+    const [, options] = mocks.fetch.mock.calls[0]!
+    expect(JSON.parse(options.body)).toMatchObject({
+      kind: 'save',
+      input: { draftId: draft.id, expectedVersion: draft.version, managedWorkerModel: 'gpt-6.2-sol' },
+    })
+  })
+
+  it('does not duplicate an explicit save that finishes during departure', async () => {
+    const save = deferred<unknown>()
+    mocks.save.mockReturnValueOnce(save.promise)
+    const { result, unmount } = renderIntake()
+    act(() => result.current.update({ objective: 'Latest brief' }))
+    await act(async () => {
+      void result.current.actions.enqueueSave()
+    })
+    unmount()
+    await act(async () => save.resolve({ success: true, data: { draft: { ...draft, version: 5 } } }))
+    expect(mocks.save).toHaveBeenCalledOnce()
+    expect(mocks.fetch).not.toHaveBeenCalled()
+  })
+
+  it('retains the original pending draft mutation for retry after a failed departure save', async () => {
+    mocks.fetch.mockRejectedValueOnce(new Error('Connection lost'))
+    const { result, unmount } = renderHook(() =>
+      useQualityJourneyCreateIntake({ projectId: 'project-1', push: mocks.push }),
+    )
+    act(() => result.current.update({ objective: 'Recover this brief' }))
+    await act(async () => unmount())
+    const { action } = mocks.toast.mock.calls[0]![0]
+    expect(action.props.children).toBe('Retry save')
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+    await act(async () => action.props.onClick())
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
+    expect(mocks.fetch.mock.calls[1]).toEqual(mocks.fetch.mock.calls[0])
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+  })
+
+  it('warns before unloading while an in-app departure save is still pending', async () => {
+    const write = deferred<unknown>()
+    mocks.fetch.mockReturnValueOnce(write.promise)
+    const { result, unmount } = renderIntake()
+    act(() => result.current.update({ objective: 'Pending brief' }))
+    await act(async () => unmount())
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+
+    await act(async () => write.resolve({ json: async () => ({ success: true, data: { draft } }) }))
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
   })
 })

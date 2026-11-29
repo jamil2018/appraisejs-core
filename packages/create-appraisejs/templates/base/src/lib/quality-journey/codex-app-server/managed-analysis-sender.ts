@@ -1,17 +1,16 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import { chmod, lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
+import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
+import { z } from 'zod'
 
 import { describeNativeCredential, linkNativeCredential, unlinkNativeCredential } from './native-credential-topology'
+import { managedCodexExecArgs, stageManagedCodexExecutable } from './managed-codex-executable'
 import { nativeQualificationFeatures, nativeQualificationModel } from './native-qualification-configuration'
-import schemaOrigin from './native-qualification-schemas/origin.json'
-import type { ManagedWorkerPreferences } from '../managed-worker-preferences'
+import { managedWorkerModelOptions, type ManagedWorkerPreferences } from '../managed-worker-preferences'
 
-const executable = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
 const timeoutMs = 180_000
 const maxBytes = 1_048_576
 const cleanupMs = 2_000
@@ -139,21 +138,6 @@ function nativeFailure(value: unknown, fallback = 'native turn failed'): string 
   return grammar ? `${fallback} (${grammar})` : matched.length ? `${fallback} (${matched.join(', ')})` : fallback
 }
 
-// The managed sender consumes exec JSONL. The app-server protocol keeps its separate schema pin.
-const managedExecDigests = new Set([
-  schemaOrigin.nativeExecutableSha256,
-  '3b6d00deea5fabc50ad34be1872b8e4ead1638d23c68fabb7837edc07f0cf1e0', // OpenAI-signed macOS 0.171.0-alpha.13
-])
-
-async function verifyManagedAnalysisExecutable() {
-  const metadata = await lstat(executable)
-  if (!metadata.isFile() || metadata.isSymbolicLink() || !(metadata.mode & 0o111)) throw refused('executable refused')
-  if ((await realpath(executable)) !== executable) throw refused('executable refused')
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(executable)) hash.update(chunk)
-  if (!managedExecDigests.has(hash.digest('hex'))) throw refused('requires a supported Codex executable')
-}
-
 function describeManagedCodexCredential() {
   const credential = describeNativeCredential(
     path.join(process.env.CODEX_HOME ?? path.join(homedir(), '.codex'), 'auth.json'),
@@ -162,13 +146,18 @@ function describeManagedCodexCredential() {
   return credential
 }
 
-/** Read-only local prerequisites. A present credential does not prove a live provider session. */
+/** Offline local prerequisites. A present credential does not prove a live provider session. */
 export async function inspectManagedCodexPrerequisites(): Promise<{
   usableForDispatch: boolean
   state: 'candidate' | 'executable_unavailable' | 'credential_missing' | 'credential_unusable'
 }> {
   try {
-    await verifyManagedAnalysisExecutable()
+    const root = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-codex-compatibility-'))
+    try {
+      await stageManagedCodexExecutable(root)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   } catch {
     return { usableForDispatch: false, state: 'executable_unavailable' }
   }
@@ -204,9 +193,85 @@ function configuration(preferences: ManagedWorkerPreferences = {}) {
     'analytics.enabled': 'false',
     'feedback.enabled': 'false',
     'history.persistence': '"none"',
+    // The CLI otherwise starts plugin marketplace Git processes outside the requested turn.
+    'features.plugins': 'false',
     ...Object.fromEntries(
       Object.entries(nativeQualificationFeatures(true)).map(([key, value]) => [`features.${key}`, String(value)]),
     ),
+  }
+}
+
+async function prepareManagedCodex(custody: Custody, preferences: ManagedWorkerPreferences) {
+  const { root } = custody
+  await chmod(root, 0o700)
+  const executable = await stageManagedCodexExecutable(root).catch(() => {
+    throw refused('signed Codex compatibility check failed before inference')
+  })
+  const credential = describeManagedCodexCredential()
+  const home = path.join(root, 'home')
+  const codexHome = path.join(root, 'codex')
+  const temporary = path.join(root, 'tmp')
+  const cwd = path.join(root, 'cwd')
+  for (const directory of [home, codexHome, temporary, cwd]) await mkdir(directory, { mode: 0o700 })
+  await writeFile(
+    path.join(codexHome, 'config.toml'),
+    Object.entries(configuration(preferences))
+      .map(([key, value]) => `${key} = ${value}`)
+      .join('\n') + '\n',
+    { mode: 0o600, flag: 'wx' },
+  )
+  custody.link = linkNativeCredential(credential, path.join(codexHome, 'auth.json'))
+  const env = { HOME: home, CODEX_HOME: codexHome, TMPDIR: temporary, LANG: 'C.UTF-8', NODE_ENV: 'production' as const }
+  return { executable, cwd, env }
+}
+
+async function consumeModelCatalog(child: ChildProcessWithoutNullStreams) {
+  const timer = setTimeout(() => child.stdout.destroy(new Error('Codex model catalog timed out.')), 8_000)
+  const wireReply = z.object({
+    id: z.number().optional(),
+    result: z.unknown().optional(),
+    error: z.unknown().optional(),
+  })
+  const catalog = z.object({
+    data: z.array(z.object({ model: z.string(), displayName: z.string(), hidden: z.boolean().optional() })).max(100),
+    nextCursor: z.string().min(1).max(1024).nullish(),
+  })
+  let bytes = 0
+  let requestId = 1
+  const models: { value: string; label: string }[] = []
+  const send = (packet: object) => child.stdin.write(`${JSON.stringify(packet)}\n`)
+  child.on('error', error => child.stdout.destroy(error))
+  child.stdin.on('error', error => child.stdout.destroy(error))
+  child.stderr.resume()
+  child.stdout.on('data', (chunk: Buffer) => {
+    bytes += chunk.byteLength
+    if (bytes > 256 * 1024) child.stdout.destroy(new Error('Codex model catalog exceeded its output budget.'))
+  })
+  const lines = createInterface({ input: child.stdout })
+  try {
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'appraisejs', version: '0.5' } } })
+    for await (const line of lines) {
+      const packet = wireReply.parse(JSON.parse(line))
+      if (packet.id !== requestId) continue
+      if (packet.error !== undefined || packet.result === undefined) throw new Error('Codex model catalog unavailable.')
+      if (requestId === 1) {
+        send({ method: 'initialized', params: {} })
+        send({ id: ++requestId, method: 'model/list', params: { includeHidden: false, limit: 100 } })
+        continue
+      }
+      const result = catalog.parse(packet.result)
+      models.push(...result.data.filter(row => !row.hidden).map(row => ({ value: row.model, label: row.displayName })))
+      if (!result.nextCursor || requestId === 3) return managedWorkerModelOptions('CODEX', models)
+      send({
+        id: ++requestId,
+        method: 'model/list',
+        params: { includeHidden: false, limit: 100, cursor: result.nextCursor },
+      })
+    }
+    throw new Error('Codex model catalog unavailable.')
+  } finally {
+    clearTimeout(timer)
+    lines.close()
   }
 }
 
@@ -240,7 +305,10 @@ async function stop(child: ChildProcessWithoutNullStreams, closed: () => boolean
   if (!pid) return
   if (!groupAlive(pid)) return
   // A persisted PID or an already closed leader cannot authorize another signal.
-  if (closed()) throw refused('cleanup unverified')
+  if (closed()) {
+    if (await waitForGroup(pid)) return
+    throw refused('cleanup unverified')
+  }
   signalGroup(pid, 'SIGTERM')
   if (await waitForGroup(pid)) return
   if (closed()) throw refused('cleanup unverified')
@@ -318,6 +386,35 @@ function retainCleanup(custody: Custody) {
     if (!custody.verified && Date.now() < deadline) setTimeout(poll, 250).unref()
   }
   setTimeout(poll, 250).unref()
+}
+
+/** Read the signed host's model catalog in the same isolated profile used for dispatch. */
+export async function listManagedCodexModels() {
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-codex-models-'))
+  const meta = await lstat(root)
+  const custody: Custody = {
+    root,
+    identity: { dev: String(meta.dev), ino: String(meta.ino) },
+    exited: false,
+    closed: false,
+    verified: false,
+  }
+  try {
+    const { executable, cwd, env } = await prepareManagedCodex(custody, {})
+    const child = spawn(executable, ['app-server'], { cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    custody.child = child
+    child.once('exit', () => (custody.exited = true))
+    child.once('close', () => (custody.closed = true))
+    return await consumeModelCatalog(child)
+  } finally {
+    try {
+      if (custody.child) await stop(custody.child, () => custody.exited || custody.closed)
+      await removePrivateRoot(custody)
+    } catch {
+      retainCleanup(custody)
+      throw new Error('Codex model catalog cleanup could not be verified.')
+    }
+  }
 }
 
 function consume(child: ChildProcessWithoutNullStreams, prompt: string): Promise<string> {
@@ -416,9 +513,7 @@ export async function runManagedAnalysis(
   if (binding && (!/^[A-Za-z0-9._:-]{1,200}$/.test(binding.attemptId) || consumedAttempts.has(binding.attemptId)))
     throw refused('attempt custody already consumed or invalid')
   if (binding) consumedAttempts.add(binding.attemptId)
-  await verifyManagedAnalysisExecutable()
-  const credential = describeManagedCodexCredential()
-  const root = await mkdtemp(path.join(tmpdir(), 'appraise-managed-analysis-'))
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-managed-analysis-'))
   const metadata = await lstat(root)
   const custody: Custody = {
     root,
@@ -430,21 +525,8 @@ export async function runManagedAnalysis(
   if (binding) retainedCustody.set(binding.attemptId, custody)
   let cleanupVerified = true
   try {
-    await chmod(root, 0o700)
-    const home = path.join(root, 'home')
-    const codexHome = path.join(root, 'codex')
-    const temporary = path.join(root, 'tmp')
-    const cwd = path.join(root, 'cwd')
-    for (const directory of [home, codexHome, temporary, cwd]) await mkdir(directory, { mode: 0o700 })
-    await writeFile(
-      path.join(codexHome, 'config.toml'),
-      Object.entries(configuration(preferences))
-        .map(([key, value]) => `${key} = ${value}`)
-        .join('\n') + '\n',
-      { mode: 0o600, flag: 'wx' },
-    )
-    custody.link = linkNativeCredential(credential, path.join(codexHome, 'auth.json'))
-    const args = ['exec', '--ignore-rules', '--ephemeral', '--skip-git-repo-check', '--json', '--color', 'never']
+    const { executable, cwd, env } = await prepareManagedCodex(custody, preferences)
+    const args: string[] = [...managedCodexExecArgs]
     if (outputSchema) {
       const schemaPath = path.join(root, 'response-schema.json')
       const serialized = JSON.stringify(outputSchema)
@@ -455,7 +537,7 @@ export async function runManagedAnalysis(
     args.push('-')
     const child = spawn(executable, args, {
       cwd,
-      env: { HOME: home, CODEX_HOME: codexHome, TMPDIR: temporary, LANG: 'C.UTF-8', NODE_ENV: 'production' },
+      env,
       detached: true,
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],

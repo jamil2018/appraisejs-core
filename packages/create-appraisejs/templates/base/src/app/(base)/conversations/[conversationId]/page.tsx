@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, Paperclip } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -7,11 +7,6 @@ import { z } from 'zod'
 import PageHeader from '@/components/typography/page-header'
 import { requireActiveProject } from '@/lib/active-project'
 import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
-import {
-  workspaceRecordHref,
-  workspaceRecordLabel,
-  type ConversationRecord,
-} from '@/lib/conversation/workspace-records'
 import { parseWorkspaceRequest } from '@/lib/conversation/workspace-request'
 import type { RunPermissionReview } from '@/lib/conversation/workspace-request'
 import { withProjectScope } from '@/lib/project-scope'
@@ -38,8 +33,9 @@ import { ServiceError } from '@/services/shared/errors'
 import { readJourneyChatFocus } from '../../quality-journeys/[journeyId]/journey-chat-focus'
 import { JourneyStatusObservationProvider } from '../../quality-journeys/[journeyId]/journey-status-observation'
 import { loadChatAttachment, type ContextParams } from '../chat-attachment'
-import { CaseDeletionReviewCard } from '../case-deletion-review-card'
 import { ConversationComposer } from '../conversation-composer'
+import { ConversationMessageItem } from '../conversation-message'
+import { ConversationViewport } from '../conversation-viewport'
 import {
   ConversationProviderControls,
   ConversationReadStatus,
@@ -47,106 +43,6 @@ import {
 } from '../conversation-provider-controls'
 
 export const metadata: Metadata = { title: 'Chat' }
-
-function MessageRecord({
-  projectId,
-  conversationId,
-  conversationPath,
-  record,
-}: {
-  projectId: string
-  conversationId: string
-  conversationPath: string
-  record: ConversationRecord
-}) {
-  const attached = new URLSearchParams({ kind: 'test-case', record: record.id })
-  const recordHref = workspaceRecordHref(projectId, record)
-  const href =
-    record.kind === 'SETTINGS'
-      ? `${recordHref}&${new URLSearchParams({ returnTo: withProjectScope(conversationPath, projectId) })}`
-      : record.kind === 'LOCATOR' && record.destination === 'create'
-        ? `${recordHref}&${new URLSearchParams({ fromChat: conversationId })}`
-        : recordHref
-  return (
-    <div className="flex min-w-0 gap-1">
-      <Link
-        href={href}
-        className="app-focus flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-sm hover:bg-muted"
-      >
-        <span className="shrink-0 text-xs text-muted-foreground">{workspaceRecordLabel(record.kind)}</span>
-        <span className="min-w-0 flex-1 truncate" title={record.title}>
-          {record.title}
-        </span>
-        <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-      </Link>
-      {record.kind === 'TEST_CASE' && !record.destination && (
-        <Link
-          href={withProjectScope(`${conversationPath}?${attached}`, projectId)}
-          title="Attach case"
-          aria-label={`Attach ${record.title}`}
-          className="app-focus inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <Paperclip aria-hidden="true" className="size-3.5" />
-          Attach
-        </Link>
-      )}
-    </div>
-  )
-}
-
-function Message({
-  message,
-  projectId,
-  conversationPath,
-  providerRead,
-}: {
-  message: ConversationMessage
-  projectId: string
-  conversationPath: string
-  providerRead?: React.ReactNode
-}) {
-  const fromUser = message.role === 'USER'
-  return (
-    <li data-role={message.role} className="group flex min-w-0 flex-col gap-2 data-[role=USER]:items-end">
-      <span className="text-xs font-medium text-muted-foreground">{fromUser ? 'You' : 'Appraise'}</span>
-      <div className="min-w-0 max-w-full space-y-2 rounded-2xl group-data-[role=USER]:bg-muted group-data-[role=USER]:px-3 group-data-[role=USER]:py-2">
-        <p className="whitespace-pre-wrap break-words text-base [overflow-wrap:anywhere]">{message.content}</p>
-        {message.context && (
-          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate" title={message.context.title}>
-              {message.context.title}
-            </span>
-          </p>
-        )}
-        {message.records.length > 0 && (
-          <ul aria-label="Matching project records" className="space-y-1">
-            {message.records.map(record => (
-              <li key={`${record.kind}:${record.id}:${record.reportStepId ?? ''}:${record.destination ?? ''}`}>
-                <MessageRecord
-                  record={record}
-                  projectId={projectId}
-                  conversationId={message.conversationId}
-                  conversationPath={conversationPath}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-        {message.role === 'APPRAISE' && message.caseDeletionReview && (
-          <CaseDeletionReviewCard
-            key={message.caseDeletionReview.hash}
-            review={message.caseDeletionReview}
-            projectId={projectId}
-            conversationId={message.conversationId}
-            messageId={message.id}
-          />
-        )}
-      </div>
-      {providerRead}
-    </li>
-  )
-}
 
 const location = z.object({
   conversationId: z.string().uuid(),
@@ -225,29 +121,48 @@ export default async function ConversationPage({
   const attempts = new Map(readState.attempts.map(attempt => [attempt.messageId, attempt]))
   const path = `/conversations/${conversation.id}`
   const first = messages[0]?.ordinal ?? 1
+  const composer = (
+    <ConversationComposer
+      key={JSON.stringify([conversation.id, context])}
+      conversationId={conversation.id}
+      projectId={scope.id}
+      initialContext={context}
+      analysisReview={journeyFocus?.analysisReview}
+      scenarioReview={journeyFocus?.scenarioReview}
+      collaborationReview={collaborationReview ?? undefined}
+      analysisQuestion={journeyFocus?.analysisQuestion}
+      runPermissionReview={runPermissionReview}
+      runStopReview={runStopReview}
+    />
+  )
   const chat = (
-    <div className="mx-auto flex min-h-[calc(100dvh-6rem)] max-w-3xl flex-col gap-5 lg:min-h-[calc(100dvh-2.5rem)]">
-      <header className="space-y-2">
-        <Link
-          href={withProjectScope('/conversations', scope.id)}
-          className="app-focus inline-flex items-center gap-2 rounded-lg text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft aria-hidden="true" className="size-4" /> Chats
-        </Link>
-        <PageHeader className="break-words">{conversation.title}</PageHeader>
-        <ConversationProviderControls
-          scope={providerScope}
-          provider={readState.readProvider}
-          engine={selectedEngine}
-          nativeAvailable={nativeAvailable}
-          profile={profile}
-          claudeConnected={claudeConnected}
-          cursorConnected={cursorConnected}
-          blocked={readState.blocked}
-        />
-      </header>
-      {journeyFocus?.card}
-      <div className="flex flex-1 flex-wrap items-start gap-2 text-sm text-primary">
+    <ConversationViewport
+      label="Chat messages"
+      followLatest={!before}
+      header={
+        <header className="mx-auto max-w-[50rem] space-y-2">
+          <Link
+            href={withProjectScope('/conversations', scope.id)}
+            className="app-focus inline-flex items-center gap-2 rounded-lg text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft aria-hidden="true" className="size-4" /> Chats
+          </Link>
+          <PageHeader className="break-words">{conversation.title}</PageHeader>
+          <ConversationProviderControls
+            scope={providerScope}
+            provider={readState.readProvider}
+            engine={selectedEngine}
+            nativeAvailable={nativeAvailable}
+            profile={profile}
+            claudeConnected={claudeConnected}
+            cursorConnected={cursorConnected}
+            blocked={readState.blocked}
+          />
+        </header>
+      }
+      composer={collaborationReview ? null : composer}
+    >
+      <div className="flex flex-wrap items-start gap-3 text-sm text-selection">
         {first > 1 && (
           <Link
             className="app-focus rounded-lg hover:underline"
@@ -263,7 +178,7 @@ export default async function ConversationPage({
         )}
         <ol className="flex w-full min-w-0 flex-col gap-5 text-foreground" aria-label="Messages">
           {messages.map(message => (
-            <Message
+            <ConversationMessageItem
               key={message.id}
               message={message}
               projectId={scope.id}
@@ -285,21 +200,9 @@ export default async function ConversationPage({
           ))}
         </ol>
       </div>
-      <div className={collaborationReview ? 'pb-2' : 'sticky bottom-0 bg-background pb-2'}>
-        <ConversationComposer
-          key={JSON.stringify([conversation.id, context])}
-          conversationId={conversation.id}
-          projectId={scope.id}
-          initialContext={context}
-          analysisReview={journeyFocus?.analysisReview}
-          scenarioReview={journeyFocus?.scenarioReview}
-          collaborationReview={collaborationReview ?? undefined}
-          analysisQuestion={journeyFocus?.analysisQuestion}
-          runPermissionReview={runPermissionReview}
-          runStopReview={runStopReview}
-        />
-      </div>
-    </div>
+      {journeyFocus?.card}
+      {collaborationReview ? composer : null}
+    </ConversationViewport>
   )
   return savedConversationId && journeyFocus ? (
     <JourneyStatusObservationProvider {...journeyFocus.observation} refreshChatSnapshot>

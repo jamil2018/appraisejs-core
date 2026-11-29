@@ -1,6 +1,6 @@
 # Internal Triager and lifecycle (M10)
 
-The local Triager uses the sealed, cycle-bound input described below. The server owner enables the local worker with `APPRAISE_LOCAL_CODEX_TRIAGE_ENABLED=true`. See the [operator guide](quality-journey-operator-guide.md).
+The local Triager uses the sealed, cycle-bound input described below. Codex is enabled by default and Appraise checks its local setup before worker dispatch. See the [operator guide](quality-journey-operator-guide.md).
 
 Local submission retains the strictly validated native report proposal and its content hash after verified sender
 cleanup, before canonical submission. If that handoff fails, the Journey offers one canonical-only recovery bound to
@@ -58,7 +58,7 @@ revision and state and rechecks approved Analysis, execution, blockers and unres
 
 The M08 browser-evidence and access-parking rules, staged E2 invalidation fence, M07 polling/project isolation/exact
 forms, and M09 approval/resource/consent boundaries remain applicable. Runtime and provider
-qualification beyond the disposable guest checkout, live protected access and public managed opt-in remain open. The [operator guide](quality-journey-operator-guide.md) records the local checkout result and remaining human decision. [M11](../tasks/codex-app-server-journeys/M11-VERIFICATION.md) verifies deferred internal publication through pause and fresh-client resume; its synthetic terminal-state fixture does not qualify physical runtime execution. The M06 STOP
+qualification beyond the disposable guest checkout and live protected access remain open. The [operator guide](quality-journey-operator-guide.md) records the local checkout result and remaining human decision. [M11](../tasks/codex-app-server-journeys/M11-VERIFICATION.md) verifies deferred internal publication through pause and fresh-client resume; its synthetic terminal-state fixture does not qualify physical runtime execution. The M06 STOP
 and spent-attempt evidence retain their original meaning.
 
 A completed manual preparation successor also permits operator review inside Appraise. The operator previews the assigned cycle’s sealed Cucumber steps without claiming a worker lease. Appraise verifies the report bytes against the frozen receipt and checks current ownership after reading. Saving the operator’s findings acquires the scoped assignment, reads the sealed evidence through the worker gateway, and submits against the reviewed input hash. A target defect attribution requires complete evidence of a failed test. Appraise derives the run, scenario, and requirement links and publishes the report through canonical triage submission. An unresolved native worker remains fenced throughout review.

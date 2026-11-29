@@ -99,7 +99,7 @@ type Activity = {
   stage: string
   revision: boolean
   readyToRun: boolean
-  analyzingEnabled: boolean
+  analyzingEnabled: boolean | undefined
   reviewing: boolean
   status: string
   legacy: boolean
@@ -160,7 +160,7 @@ function activityLabel(state: Activity, runtime?: string | null, role?: string, 
     return work[state.stage] ?? 'Agent working'
   }
   if (
-    !state.analyzingEnabled &&
+    state.analyzingEnabled === false &&
     ['ANALYSIS', 'DISCOVERY', 'SCENARIO_DESIGN', 'AUTOMATION', 'TRIAGE'].includes(state.stage)
   )
     return agentSetupLabel

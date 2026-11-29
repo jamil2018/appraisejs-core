@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   confirmDraft: vi.fn(),
   getDraft: vi.fn(),
   providerReadiness: vi.fn(),
+  modelOptions: vi.fn(),
   requireActiveProjectForMutation: vi.fn(),
   createAppManagedJourney: vi.fn(),
   getQualityJourney: vi.fn(),
@@ -26,6 +27,9 @@ vi.mock('@/services/coordinator/quality-journey-draft-service', () => ({
 }))
 vi.mock('@/services/coordinator/app-managed-journey-readiness', () => ({
   getManagedJourneyReadinessForProvider: mocks.providerReadiness,
+}))
+vi.mock('@/services/coordinator/app-managed-journey-models', () => ({
+  getManagedJourneyModelOptions: mocks.modelOptions,
 }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: mocks.requireActiveProjectForMutation }))
@@ -73,6 +77,7 @@ beforeEach(() => {
   mocks.confirmDraft.mockResolvedValue({ replayed: false, journeyId: 'journey-1' })
   mocks.getDraft.mockResolvedValue({ status: 'ACTIVE', managedWorkerProvider: 'CODEX' })
   mocks.providerReadiness.mockResolvedValue({ ready: true })
+  mocks.modelOptions.mockResolvedValue(undefined)
   mocks.scheduleContinuation.mockReset()
   mocks.answerQualityJourneyAnalysisQuestion.mockResolvedValue({ replayed: false, answer: { answerId: 'answer-1' } })
   mocks.decideQualityJourneyAnalysis.mockResolvedValue({ outcome: 'COMMITTED' })
@@ -81,6 +86,18 @@ beforeEach(() => {
 })
 
 describe('Quality Journey route actions', () => {
+  it('rejects a selected model removed from the provider catalog before creating a Journey', async () => {
+    mocks.modelOptions.mockResolvedValue([{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }])
+    const result = await createQualityJourneyAction({
+      requirement: { objective: 'Check checkout.' },
+      idempotencyKey: 'journey-removed-model',
+      managedWorkerProvider: 'CODEX',
+      managedWorkerModel: 'gpt-6.1-sol',
+    })
+    expect(result).toMatchObject({ success: false })
+    expect(mocks.createAppManagedJourney).not.toHaveBeenCalled()
+  })
+
   it('creates a target-scoped journey then submits the immutable requirement transition', async () => {
     await expect(
       createQualityJourneyAction({

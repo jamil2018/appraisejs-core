@@ -4,6 +4,10 @@ import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import {
+  managedWorkerProviderLabels,
+  type ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
+import {
   startQualityJourneyManagedTriageAction,
   recoverQualityJourneyManagedTriageAction,
 } from '../quality-journey-managed-triage-actions'
@@ -12,7 +16,7 @@ type ManagedTriageControlProps = {
   journeyId: string
   stateHash: string
   enabled: boolean
-  provider?: 'CODEX' | 'CLAUDE_CODE'
+  provider?: ManagedWorkerProvider
   recovery?: { attemptId: string; candidateHash: string } | null
 }
 
@@ -63,17 +67,17 @@ export function ManagedTriageControl({
           ? 'Reviewing sealed evidence…'
           : recovery
             ? 'Recover the saved report without another AI request'
-            : `Analyze sealed run evidence with local ${provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'}`}
+            : `Analyze sealed run evidence with local ${managedWorkerProviderLabels[provider]}`}
       </Button>
       {!enabled && !recovery ? (
         <p className="text-sm text-muted-foreground">
-          {provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'} is unavailable for this step. Check assistant setup on
-          the Journey page.
+          {managedWorkerProviderLabels[provider]} is unavailable for this step. Check assistant setup on the Journey
+          page.
         </p>
       ) : null}
       <p className="text-sm text-muted-foreground">
-        {provider === 'CLAUDE_CODE' ? 'Claude Code' : 'Codex'} proposes a report from sealed run evidence. Report review
-        and Journey closure remain your decisions.
+        {managedWorkerProviderLabels[provider]} proposes a report from sealed run evidence. Report review and Journey
+        closure remain your decisions.
       </p>
       {message ? (
         <p role="status" className="text-sm">

@@ -33,7 +33,7 @@ function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
   return (
     <tr
       className={cn(
-        'border-b border-border transition-colors hover:bg-accent/50 data-[state=selected]:bg-selection-surface',
+        'border-b border-border/60 transition-colors hover:bg-accent/50 data-[state=selected]:bg-accent',
         className,
       )}
       {...props}

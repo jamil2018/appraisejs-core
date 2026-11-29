@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { qualityJourneyExecutionAction } from '../quality-journey-execution-actions'
+import { JourneyEnvironmentSelect } from './journey-environment-select'
 
 type Action = Parameters<typeof qualityJourneyExecutionAction>[0]
 
@@ -112,18 +113,12 @@ export function JourneyExecutionStartForm({
     <div className="flex flex-wrap items-end gap-3">
       <div className="space-y-1">
         <Label htmlFor={environmentControlId}>Execution environment</Label>
-        <select
-          id={environmentControlId}
-          className="flex h-9 w-full rounded-lg border border-input bg-background px-3 text-sm"
+        <JourneyEnvironmentSelect
+          controlId={environmentControlId}
+          environments={environments}
           value={environmentId}
-          onChange={event => setEnvironmentId(event.target.value)}
-        >
-          {environments.map(environment => (
-            <option key={environment.id} value={environment.id}>
-              {environment.name}
-            </option>
-          ))}
-        </select>
+          onValueChange={setEnvironmentId}
+        />
       </div>
       {environmentId ? (
         <JourneyExecutionCommand
