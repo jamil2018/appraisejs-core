@@ -24,6 +24,8 @@ import {
   recoverAppManagedAnalysisRetained,
 } from './app-managed-analysis-retained-recovery'
 import { ServiceError } from '@/services/shared/errors'
+import { getQualityJourneyAnalysisDiscoverySetup } from './quality-journey-managed-discovery-setup'
+import { getQualityJourneyDiscovery, revalidateQualityJourneyDiscovery } from './quality-journey-discovery-service'
 
 const sender = vi.hoisted(() => ({
   run: vi.fn(),
@@ -121,14 +123,18 @@ afterEach(async () => {
   await Promise.all(fixtures.splice(0).map(f => f.cleanup()))
 })
 
-async function ready(existing?: Awaited<ReturnType<typeof createProviderFixture>>, key = 'real-ui-analysis') {
+async function ready(
+  existing?: Awaited<ReturnType<typeof createProviderFixture>>,
+  key = 'real-ui-analysis',
+  objective = 'A shopper can pay for an order.',
+) {
   const f = existing ?? (await createProviderFixture())
   if (!existing) fixtures.push(f)
   const created = await createAppManagedJourney(
     {
       targetProjectId: f.scope.targetProjectId,
       idempotencyKey: key,
-      requirement: { objective: 'A shopper can pay for an order.', context: 'Cards only.' },
+      requirement: { objective, context: 'Cards only.' },
     },
     f.client,
   )
@@ -213,7 +219,118 @@ function output(prompt: string, requiredQuestion = false) {
   })
 }
 
+async function registerExistingDiscoverySetup(
+  fixture: Awaited<ReturnType<typeof createProviderFixture>>,
+  { reuse, explicit, pageUrl }: { reuse: boolean; explicit: boolean; pageUrl: string },
+) {
+  if (!reuse) return null
+  const {
+    client,
+    scope: { targetProjectId },
+  } = fixture
+  const environment = await client.environment.create({
+    data: {
+      targetProjectId,
+      name: 'Staging',
+      baseUrl: explicit ? new URL(pageUrl).origin : pageUrl,
+    },
+  })
+  if (explicit) {
+    const destination = await client.module.create({ data: { targetProjectId, name: 'Checkout' } })
+    await client.locatorGroup.create({
+      data: { targetProjectId, name: 'Cart', route: '/cart', moduleId: destination.id },
+    })
+  }
+  return environment
+}
+
 describe('local managed Analysis dispatch', () => {
+  it.each([
+    { reuse: false, explicit: false },
+    { reuse: true, explicit: false },
+    { reuse: true, explicit: true },
+  ])(
+    'provisions and freezes an exact page at approval (existing environment: $reuse, URL in brief: $explicit)',
+    async ({ reuse, explicit }) => {
+      const pageUrl = 'https://checkout.example.test/pay'
+      const f = await ready(undefined, 'real-ui-analysis', explicit ? `Test payment at ${pageUrl}` : undefined)
+      sender.run.mockImplementation((prompt: string) => output(prompt))
+      await startAppManagedAnalysis(f.input, f.client)
+      const beforeApproval = await getQualityJourney(f.scope, f.client)
+      const revision = (await getQualityJourneyAnalysis(f.scope, f.client)).revisions[0]
+      const previousEnvironment = await registerExistingDiscoverySetup(f, { reuse, explicit, pageUrl })
+      expect(await getQualityJourneyAnalysisDiscoverySetup(f.scope, f.client)).toEqual(
+        reuse
+          ? { ready: true, missing: [], suggestedTargetUrl: pageUrl }
+          : { ready: false, missing: [], needsTargetUrl: true },
+      )
+      const decision = {
+        ...f.scope,
+        schemaVersion: 'appraise.quality-journey/v1',
+        actor: 'USER',
+        command: 'DECIDE_ANALYSIS',
+        commandId: 'approve-with-page',
+        idempotencyKey: 'approve-with-page',
+        expectedStateHash: beforeApproval.journey.stateHash,
+        inputArtifactRefs: [
+          {
+            kind: 'ANALYSIS_CHARTER_REVISION',
+            artifactId: revision.artifact.artifactId,
+            revisionId: revision.artifactRevisionId,
+            contentHash: revision.contentHash,
+          },
+        ],
+        payload: { revisionId: revision.artifactRevisionId, contentHash: revision.contentHash, decision: 'APPROVED' },
+      }
+      const approve = (value: typeof decision) =>
+        analysisService.decideQualityJourneyAnalysis(value, f.client, trustedHumanCoordinatorSession)
+      if (!reuse) {
+        await expect(approve(decision)).rejects.toThrow('Which page should this Journey check?')
+        expect(await f.client.module.count()).toBe(0)
+        expect(await f.client.qualityJourneyAnalysisDecision.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
+      }
+      const targetDecision = {
+        ...decision,
+        payload: { ...decision.payload, ...(!reuse ? { discoveryTargetUrl: pageUrl } : {}) },
+      }
+      await expect(approve(targetDecision)).resolves.toMatchObject({
+        outcome: 'COMMITTED',
+        successorStage: 'DISCOVERY',
+      })
+      await expect(approve(targetDecision)).resolves.toMatchObject({ outcome: 'COMMITTED', replayed: true })
+      const environment = await f.client.environment.findFirstOrThrow({
+        where: { targetProjectId: f.scope.targetProjectId },
+      })
+      if (previousEnvironment) expect(environment.id).toBe(previousEnvironment.id)
+      const route = await f.client.locatorGroup.findFirstOrThrow({
+        where: { targetProjectId: f.scope.targetProjectId, route: '/pay' },
+      })
+      expect(route.route).toBe('/pay')
+      expect(await f.client.environment.count({ where: { targetProjectId: f.scope.targetProjectId } })).toBe(1)
+      expect(await f.client.locatorGroup.count({ where: { targetProjectId: f.scope.targetProjectId } })).toBe(
+        explicit ? 2 : 1,
+      )
+      expect(await f.client.module.count({ where: { targetProjectId: f.scope.targetProjectId } })).toBe(1)
+      const discovery = (await getQualityJourneyDiscovery(f.scope, f.client)).revisions[0]
+      expect(JSON.parse(discovery.scoutScopeJson)).toMatchObject({
+        environmentIds: [environment.id],
+        locatorGroupIds: [route.id],
+        routes: ['/pay'],
+      })
+      await f.client.environment.create({
+        data: { targetProjectId: f.scope.targetProjectId, name: 'Unrelated', baseUrl: 'https://another.example.test' },
+      })
+      await expect(
+        revalidateQualityJourneyDiscovery(
+          { ...f.scope, expectedActiveDiscoveryRevisionId: discovery.id },
+          f.client,
+          trustedHumanCoordinatorSession,
+        ),
+      ).resolves.toBeDefined()
+      expect(await f.client.qualityJourneyExecutionConsent.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
+    },
+  )
+
   it('binds Claude before claim and records its immutable sender identity with the role marker', async () => {
     const f = await ready()
     vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')

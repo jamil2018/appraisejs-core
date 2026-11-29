@@ -1,7 +1,8 @@
+import Link from 'next/link'
 import { getOperatorTriageAvailable } from '@/services/coordinator/app-managed-triage-service'
 import { getQualityJourneyAnalysis } from '@/services/coordinator/quality-journey-analysis-service'
 import { getQualityJourneyClosure } from '@/services/coordinator/quality-journey-closure-service'
-import { getQualityJourneyDiscoveryPrerequisites } from '@/services/coordinator/quality-journey-discovery-prerequisites'
+import { getQualityJourneyAnalysisDiscoverySetup } from '@/services/coordinator/quality-journey-managed-discovery-setup'
 import { getQualityJourneyDiscovery } from '@/services/coordinator/quality-journey-discovery-service'
 import { getQualityJourneyExecution } from '@/services/coordinator/quality-journey-execution-service'
 import { qualityJourneyRemediationScope } from '@/services/coordinator/quality-journey-remediation-scope'
@@ -374,14 +375,12 @@ export async function readJourneyChatFocus({
       revisionId: activeAnalysis.analysisRevisionId,
       reviewHash,
     }
+    const setup = await getQualityJourneyAnalysisDiscoverySetup({ journeyId, targetProjectId: projectId })
     const base = {
       ...expected,
       revision: activeAnalysis.revision,
       includedScope: activeAnalysis.scope.included,
-      approvable:
-        !activeAnalysis.decision &&
-        journey.journey.unresolvedQuestionIds.length === 0 &&
-        (await getQualityJourneyDiscoveryPrerequisites(projectId)).ready,
+      approvable: !activeAnalysis.decision && journey.journey.unresolvedQuestionIds.length === 0 && setup.ready,
     }
     const predecessor = analysis.revisions.find(item => item.id === revision.predecessorRevisionId)
     const event = analysisReviewEvent(
@@ -398,8 +397,28 @@ export async function readJourneyChatFocus({
     )
     return {
       observation,
-      analysisReview: { journeyId, revisionId: expected.revisionId, reviewHash, stateHash: observation.stateHash },
-      card: <ChatAnalysisReviewCard events={[event]} expected={expected} />,
+      analysisReview: {
+        journeyId,
+        revisionId: expected.revisionId,
+        reviewHash,
+        stateHash: observation.stateHash,
+        ...(setup.suggestedTargetUrl ? { discoveryTargetUrl: setup.suggestedTargetUrl } : {}),
+      },
+      card: (
+        <>
+          <ChatAnalysisReviewCard events={[event]} expected={expected} />
+          {setup.needsTargetUrl ? (
+            <Link
+              className="text-sm text-primary underline underline-offset-4"
+              href={`/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(projectId)}#analysis`}
+            >
+              Choose the page this Journey should check
+            </Link>
+          ) : setup.suggestedTargetUrl ? (
+            <p className="break-all text-sm text-muted-foreground">Page to check · {setup.suggestedTargetUrl}</p>
+          ) : null}
+        </>
+      ),
     }
   }
   if (savedConversationId && focus.kind === 'proposed-checks') return { observation, card: null }

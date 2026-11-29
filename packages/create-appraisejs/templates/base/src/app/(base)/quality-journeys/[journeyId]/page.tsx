@@ -36,7 +36,7 @@ import { managedWorkerProviders } from '@/lib/quality-journey/managed-worker-pre
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { getQualityJourneyAnalysis } from '@/services/coordinator/quality-journey-analysis-service'
 import { getQualityJourneyDiscovery } from '@/services/coordinator/quality-journey-discovery-service'
-import { getQualityJourneyDiscoveryPrerequisites } from '@/services/coordinator/quality-journey-discovery-prerequisites'
+import { getQualityJourneyAnalysisDiscoverySetup } from '@/services/coordinator/quality-journey-managed-discovery-setup'
 import {
   getAppManagedPreparationRecovery,
   getAppManagedScenarioDesignCorrection,
@@ -151,7 +151,9 @@ async function loadJourneySupplementalArtifacts(journeyId: string, projectId: st
 
 async function loadDesignStageContext(journeyId: string, projectId: string, stage: string) {
   const [discoverySetup, preparationRecovery, designCorrection] = await Promise.all([
-    ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) ? getQualityJourneyDiscoveryPrerequisites(projectId) : null,
+    ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage)
+      ? getQualityJourneyAnalysisDiscoverySetup({ journeyId, targetProjectId: projectId })
+      : null,
     ['SCENARIO_DESIGN', 'SCENARIO_REVIEW', 'AUTOMATION'].includes(stage)
       ? getAppManagedPreparationRecovery({
           journeyId,
@@ -502,6 +504,9 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
         <section id="analysis" tabIndex={-1} className="space-y-3">
           <AnalysisReviewControls
             discoveryReady={discoverySetup?.ready ?? true}
+            needsTargetUrl={discoverySetup?.needsTargetUrl}
+            suggestedTargetUrl={discoverySetup?.suggestedTargetUrl}
+            targetProjectId={projectId}
             previousAnalyses={detail.previousAnalyses}
             analysis={activeAnalysis}
             answerable={answerable}
@@ -512,7 +517,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
             unresolvedQuestionIds={journey.journey.unresolvedQuestionIds}
           />
 
-          {discoverySetup && !discoverySetup.ready && !journey.journey.unresolvedQuestionIds.length ? (
+          {discoverySetup && discoverySetup.missing.length > 0 && !journey.journey.unresolvedQuestionIds.length ? (
             <DiscoverySetupPanel prerequisites={discoverySetup} projectId={projectId} />
           ) : null}
         </section>

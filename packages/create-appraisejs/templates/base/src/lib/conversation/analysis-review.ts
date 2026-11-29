@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
+import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
 
 const hash = z.string().regex(/^sha256:[0-9a-f]{64}$/)
 
@@ -14,6 +15,7 @@ export const chatAnalysisReviewSchema = z
     revisionId: qualityJourneyIdentifierSchema,
     reviewHash: hash,
     stateHash: hash,
+    discoveryTargetUrl: discoveryTargetUrlSchema.optional(),
   })
   .strict()
 

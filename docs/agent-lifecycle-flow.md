@@ -86,6 +86,12 @@ question and bind the displayed lifecycle state. Typed approval and the optional
 transactional Analysis decision used by the manual Journey, with the same publication and Discovery prerequisites.
 Appraise saves the chat turn atomically with each accepted answer or decision.
 
+When app-managed Discovery lacks an environment or route, Analysis review can ask for the page URL. Appraise
+can suggest the configured page from a single eligible environment. The exact approval transaction reuses or
+creates the environment, destination module, and locator group through the project services. Discovery freezes
+the selected environment and route from the approval artifact. Other Analysis reviews can continue using
+the project's existing setup. A page choice does not grant execution consent.
+
 After preparation, **Review run permission** records the exact execution scope for the saved Journey chat. The
 **Run permission** card shows the prepared tests, target environment, browser, and effects before the user selects
 **Allow and run these tests**. Appraise grants and consumes that exact consent through the Journey execution service

@@ -138,8 +138,8 @@ vi.mock('./managed-discovery-control', () => ({
     </p>
   ),
 }))
-vi.mock('@/services/coordinator/quality-journey-discovery-prerequisites', () => ({
-  getQualityJourneyDiscoveryPrerequisites: mocks.discoverySetup,
+vi.mock('@/services/coordinator/quality-journey-managed-discovery-setup', () => ({
+  getQualityJourneyAnalysisDiscoverySetup: mocks.discoverySetup,
 }))
 vi.mock('@/services/coordinator/app-managed-scenario-automation-recovery', () => ({
   getAppManagedPreparationRecovery: mocks.preparationRecovery,
@@ -531,8 +531,8 @@ describe('QualityJourneyDetailPage', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled()
     expect(screen.queryByText('Automatic progression')).not.toBeInTheDocument()
   })
-  it('shows missing Discovery setup in the Journey project before Analysis approval', async () => {
-    mocks.discoverySetup.mockResolvedValue({ ready: false, missing: ['module', 'locator-group'] })
+  it('asks for the page to test before approving an unconfigured managed Journey', async () => {
+    mocks.discoverySetup.mockResolvedValue({ ready: false, missing: [], needsTargetUrl: true })
     mocks.getAnalysis.mockResolvedValue({
       revisions: [
         {
@@ -550,10 +550,9 @@ describe('QualityJourneyDetailPage', () => {
       journey({ activeRevisionIds: { analysis: 'analysis-1' }, unresolvedQuestionIds: [] }),
     )
     await renderPage()
-    expect(mocks.discoverySetup).toHaveBeenCalledWith('project-1')
-    expect(screen.getByText('Set up Discovery before approval')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Create module' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Create environment' })).not.toBeInTheDocument()
+    expect(mocks.discoverySetup).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
+    expect(screen.getByRole('textbox', { name: 'Which page should this Journey check?' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Create module' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Approve criteria' })).toBeDisabled()
   })
 
