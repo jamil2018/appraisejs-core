@@ -1,3 +1,4 @@
+import { releaseAppManagedWorkerAfterCleanup } from './app-managed-worker-pool'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import prisma from '@/config/db-config'
@@ -209,17 +210,20 @@ export async function recoverAppManagedTriage(
       })
       if (!accepted.receipt.accepted) deny('The retained report has no canonical acceptance.')
     }
-    await client.qualityJourneyWorkAttempt.updateMany({
-      where: { id: attempt.id, dispatchAdapterId: 'APP_SERVER_LOCAL_V1_TRIAGE' },
-      data: {
-        dispatchReservedAt: null,
-        dispatchStartedAt: null,
-        failureJson: canonicalContractJson({
-          ...state,
-          canonicalRecoveryUsed: true,
-          canonicalRecoveryOutcome: 'ACCEPTED',
-        }),
-      },
+    await client.$transaction(async tx => {
+      await tx.qualityJourneyWorkAttempt.updateMany({
+        where: { id: attempt.id, dispatchAdapterId: 'APP_SERVER_LOCAL_V1_TRIAGE' },
+        data: {
+          dispatchReservedAt: null,
+          dispatchStartedAt: null,
+          failureJson: canonicalContractJson({
+            ...state,
+            canonicalRecoveryUsed: true,
+            canonicalRecoveryOutcome: 'ACCEPTED',
+          }),
+        },
+      })
+      await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
     })
     return { accepted: true, nativeSend: false }
   } catch {

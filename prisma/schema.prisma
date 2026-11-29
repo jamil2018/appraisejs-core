@@ -611,6 +611,8 @@ model ProjectConversationRead {
 }
 
 model QualityJourney {
+  managedWorkerSlot                 QualityJourneyManagedWorkerSlot?
+  managedWorkerWait                 QualityJourneyManagedWorkerWait?
   closure                           QualityJourneyClosure?
   activeTriageReportId              String?                                      @unique
   activeTriageReport                QualityJourneyTriageReport?                  @relation("ActiveTriageReport", fields: [activeTriageReportId], references: [id], onDelete: Restrict)
@@ -1685,6 +1687,7 @@ model QualityJourneyWorkAuthorization {
 }
 
 model QualityJourneyWorkAttempt {
+  managedWorkerSlot          QualityJourneyManagedWorkerSlot?
   id                         String                                    @id
   workItemId                 String
   attempt                    Int
@@ -1713,6 +1716,7 @@ model QualityJourneyWorkAttempt {
   dispatchKey                String?                                   @unique
   dispatchAdapterId          String?
   managedDispatchIdentityJson String?
+  managedWorkerPoolDispatch  Boolean                                   @default(false)
   dispatchReservedAt         DateTime?
   dispatchStartedAt          DateTime?
   spawnReceiptId             String?
@@ -3382,6 +3386,31 @@ model QualityJourneyProviderSlot {
   reservedAt     DateTime?
   run            QualityJourneyProviderRun?            @relation(fields: [providerRunId], references: [id], onDelete: Restrict)
   intent         QualityJourneyProviderDispatchIntent? @relation(fields: [intentId], references: [id], onDelete: Restrict)
+}
+
+/// Direct native app-managed dispatch. One reservation per Journey in a fixed-size database pool.
+model QualityJourneyManagedWorkerSlot {
+  id              Int                        @id
+  reservationId   String?                    @unique
+  journeyId       String?                    @unique
+  targetProjectId String?
+  attemptId       String?                    @unique
+  setupExpiresAt  DateTime?
+  journey         QualityJourney?            @relation(fields: [journeyId, targetProjectId], references: [id, targetProjectId], onDelete: Restrict, onUpdate: Restrict)
+  attempt         QualityJourneyWorkAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([journeyId, targetProjectId])
+}
+
+model QualityJourneyManagedWorkerWait {
+  journeyId         String         @id
+  targetProjectId   String
+  expectedStateHash String
+  queuedAt          DateTime       @default(now())
+  journey           QualityJourney @relation(fields: [journeyId, targetProjectId], references: [id, targetProjectId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([journeyId, targetProjectId])
+  @@index([queuedAt, journeyId])
 }
 
 /// Bounded digests and exact native handles only; no prompts, transcripts or credentials.

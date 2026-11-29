@@ -1144,7 +1144,11 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       const attempt = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
         where: { dispatchAdapterId: 'APP_SERVER_LOCAL_V1_PREPARATION_TEST_SCENARIO_DESIGNER' },
       })
-      expect(localSender.run.mock.calls[0][2]).toEqual({ attemptId: attempt.id })
+      expect(localSender.run.mock.calls[0][2]).toEqual({
+        attemptId: attempt.id,
+        signal: expect.any(AbortSignal),
+        reportProgress: expect.any(Function),
+      })
       expect(localSender.cleanup).toHaveBeenCalledWith(attempt.id)
       expect(JSON.parse(attempt.failureJson!)).toMatchObject({
         state: 'UNKNOWN',

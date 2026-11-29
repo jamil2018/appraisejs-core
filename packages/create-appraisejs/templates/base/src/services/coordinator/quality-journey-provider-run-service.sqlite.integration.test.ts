@@ -12,6 +12,7 @@ import {
   trustedProviderReconciliation,
 } from '@/lib/quality-journey/provider-intent-contract'
 import { refreshQualityJourneyWorkAuthorizationInTransaction } from './quality-journey-service'
+import { withAppManagedWorker } from './app-managed-worker-pool'
 import {
   armQualityJourneyProviderIntent as arm,
   consumeQualityJourneyProviderSendPermit as consumeCurrent,
@@ -203,6 +204,47 @@ describe('managed provider intent committed SQLite boundaries', () => {
     const results = await Promise.allSettled(entries.map(request => arm(request, f.connect())))
     expect(results.filter(r => r.status === 'fulfilled' && r.value.permit)).toHaveLength(1)
     expect(await f.client.qualityJourneyProviderRun.count({ where: { turnsReserved: 1 } })).toBe(1)
+  })
+
+  it('fences the direct pool and HUB from simultaneously owning the same Journey', async () => {
+    const f = await fixture()
+    const p = await prepared(f)
+    const request = { ...f.binding, intentId: p.intent.id, claimOwner: 'other-transport' }
+    const claimed = await claim(request, f.client)
+    const armRequest = { ...request, claimEpoch: claimed.intent.claimEpoch }
+    const current = await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })
+    const scope = { ...f.scope, expectedStateHash: current.stateHash }
+    await withAppManagedWorker(scope, f.connect(), async () => {
+      await expect(arm(armRequest, f.client)).rejects.toThrow('already has a managed worker')
+    })
+    expect(await arm(armRequest, f.client)).toMatchObject({ replayed: false })
+    await expect(withAppManagedWorker(scope, f.connect(), async () => undefined)).rejects.toThrow('reconciliation')
+  })
+
+  it('keeps same-Journey HUB admission fenced after a pooled worker frees capacity with an unresolved result', async () => {
+    const f = await fixture()
+    const p = await prepared(f)
+    const request = { ...f.binding, intentId: p.intent.id, claimOwner: 'other-transport' }
+    const claimed = await claim(request, f.client)
+    const original = await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({
+      where: { id: f.binding.attemptId },
+    })
+    await f.client.qualityJourneyWorkAttempt.create({
+      data: {
+        id: 'unresolved-pooled-attempt',
+        attempt: original.attempt + 1,
+        workItemId: original.workItemId,
+        leaseId: 'unresolved-pooled-lease',
+        leaseExpiresAt: original.leaseExpiresAt,
+        ownerTokenHash: original.ownerTokenHash,
+        heartbeatSeconds: original.heartbeatSeconds,
+        status: 'EXPIRED',
+        managedWorkerPoolDispatch: true,
+        dispatchReservedAt: new Date(),
+        dispatchStartedAt: new Date(),
+      },
+    })
+    await expect(arm({ ...request, claimEpoch: claimed.intent.claimEpoch }, f.client)).rejects.toThrow('reconciliation')
   })
 
   it('keeps a post-send lost acknowledgement uncertain with exactly one simulated sink invocation', async () => {

@@ -15,6 +15,11 @@ import {
 import { readInternalDiscoveryAssignment } from './quality-journey-discovery-service'
 import { observeQualityJourneyAnalysisFollowupInTransaction } from './quality-journey-service'
 import { managedJourneyProvider, managedJourneyProviderEnabled } from './app-managed-provider-sender'
+import {
+  appManagedWorkerCapacity,
+  AppManagedWorkerCapacityError,
+  readAppManagedWorkerAvailability,
+} from './app-managed-worker-pool'
 
 type Input = { journeyId: string; targetProjectId: string; expectedStateHash: string }
 type Role =
@@ -26,8 +31,7 @@ type Role =
   | 'AUTOMATOR'
   | 'TRIAGER'
 
-/** Observe eligibility only. Canonical role services recheck all authority before reserving a native send. */
-export async function readAppManagedJourneyContinuation(input: Input, client: PrismaClient = prisma) {
+async function readContinuationCandidate(input: Input, client: PrismaClient) {
   return client.$transaction(async tx => {
     const journey = await tx.qualityJourney.findFirst({
       where: { id: input.journeyId, targetProjectId: input.targetProjectId },
@@ -107,8 +111,49 @@ export async function readAppManagedJourneyContinuation(input: Input, client: Pr
       !work.some(item => item.role === 'TRIAGER' && item.currentAttempt > 0)
     )
       role = 'TRIAGER'
-    return role ? { ...input, expectedStateHash: journey.stateHash, role } : null
+    if (!role) return null
+    const availability = role === 'DISCOVERY_CAPTURE' ? 'READY' : await readAppManagedWorkerAvailability(input, tx)
+    return { input: { ...input, expectedStateHash: journey.stateHash, role }, availability }
   })
+}
+
+/** Observe eligibility only. Canonical role services recheck all authority before reserving a native send. */
+export async function readAppManagedJourneyContinuation(input: Input, client: PrismaClient = prisma) {
+  const candidate = await readContinuationCandidate(input, client)
+  return candidate?.availability === 'READY' ? candidate.input : null
+}
+
+async function queueWorker(input: Input, client: PrismaClient) {
+  await client.$transaction(async tx => {
+    const current = await tx.qualityJourney.findFirst({
+      where: { id: input.journeyId, targetProjectId: input.targetProjectId, status: 'ACTIVE' },
+      select: { stateHash: true },
+    })
+    if (current?.stateHash !== input.expectedStateHash) return
+    await tx.qualityJourneyManagedWorkerWait.upsert({
+      where: { journeyId_targetProjectId: { journeyId: input.journeyId, targetProjectId: input.targetProjectId } },
+      create: {
+        journeyId: input.journeyId,
+        targetProjectId: input.targetProjectId,
+        expectedStateHash: input.expectedStateHash,
+      },
+      update: { expectedStateHash: input.expectedStateHash },
+    })
+  })
+}
+
+async function dispatchNext(next: Input & { role: Role }, client: PrismaClient) {
+  if (next.role === 'DISCOVERY_CAPTURE') await captureAppManagedAnonymousDiscovery(next, client)
+  else if (next.role === 'REQUIREMENT_ANALYZER') await startAppManagedAnalysis(next, client)
+  else if (next.role === 'SCOUT' || next.role === 'RESOURCE_EXPLORER')
+    await startAppManagedDiscovery({ ...next, role: next.role }, client)
+  else if (next.role === 'TEST_SCENARIO_DESIGNER' || next.role === 'AUTOMATOR')
+    await startAppManagedScenarioAutomation({ ...next, role: next.role }, client)
+  else {
+    const triage = await startAppManagedTriage(next, client)
+    if (triage && 'awaitingOperator' in triage && triage.awaitingOperator) return false
+  }
+  return true
 }
 
 /** Bounded local continuation. Review, authenticated access, consent and recovery remain explicit human gates. */
@@ -116,17 +161,19 @@ export async function continueAppManagedJourney(input: Input, client: PrismaClie
   let current = input
   const completed: Role[] = []
   for (let remaining = 6; remaining > 0; remaining--) {
-    const next = await readAppManagedJourneyContinuation(current, client)
-    if (!next) break
-    if (next.role === 'DISCOVERY_CAPTURE') await captureAppManagedAnonymousDiscovery(next, client)
-    else if (next.role === 'REQUIREMENT_ANALYZER') await startAppManagedAnalysis(next, client)
-    else if (next.role === 'SCOUT' || next.role === 'RESOURCE_EXPLORER')
-      await startAppManagedDiscovery({ ...next, role: next.role }, client)
-    else if (next.role === 'TEST_SCENARIO_DESIGNER' || next.role === 'AUTOMATOR')
-      await startAppManagedScenarioAutomation({ ...next, role: next.role }, client)
-    else {
-      const triage = await startAppManagedTriage(next, client)
-      if (triage && 'awaitingOperator' in triage && triage.awaitingOperator) break
+    const candidate = await readContinuationCandidate(current, client)
+    if (candidate?.availability === 'CAPACITY') {
+      await queueWorker(current, client)
+      return { completed, waitingForWorker: true as const }
+    }
+    if (candidate?.availability !== 'READY') break
+    const next = candidate.input
+    try {
+      if (!(await dispatchNext(next, client))) break
+    } catch (error) {
+      if (!(error instanceof AppManagedWorkerCapacityError)) throw error
+      await queueWorker(current, client)
+      return { completed, waitingForWorker: true as const }
     }
     completed.push(next.role)
     const journey = await client.qualityJourney.findFirstOrThrow({
@@ -136,6 +183,73 @@ export async function continueAppManagedJourney(input: Input, client: PrismaClie
     current = { ...input, expectedStateHash: journey.stateHash }
   }
   return { completed }
+}
+
+const queueState = globalThis as typeof globalThis & {
+  appraiseManagedWorkerQueueTimer?: ReturnType<typeof setInterval>
+  appraiseManagedWorkerQueueBusy?: boolean
+  appraiseManagedWorkerQueueInFlight?: Set<string>
+}
+
+async function removeQueuedWorker(input: Input, client: PrismaClient) {
+  await client.qualityJourneyManagedWorkerWait.deleteMany({
+    where: {
+      journeyId: input.journeyId,
+      targetProjectId: input.targetProjectId,
+      expectedStateHash: input.expectedStateHash,
+    },
+  })
+}
+
+/** Processes pending capacity waits even when the originating Journey page has been closed. */
+export async function drainAppManagedWorkerQueue(client: PrismaClient = prisma) {
+  if (queueState.appraiseManagedWorkerQueueBusy) return
+  queueState.appraiseManagedWorkerQueueBusy = true
+  const inFlight = (queueState.appraiseManagedWorkerQueueInFlight ??= new Set())
+  try {
+    const pending = await client.qualityJourneyManagedWorkerWait.findMany({
+      orderBy: [{ queuedAt: 'asc' }, { journeyId: 'asc' }],
+      take: 24,
+    })
+    let started = 0
+    for (const request of pending) {
+      if (inFlight.has(request.journeyId)) continue
+      const candidate = await readContinuationCandidate(request, client)
+      if (candidate?.availability === 'CAPACITY') break
+      if (!candidate || candidate.availability === 'RECONCILIATION') {
+        await removeQueuedWorker(request, client)
+        continue
+      }
+      if (candidate.availability !== 'READY') continue
+      inFlight.add(request.journeyId)
+      void continueAppManagedJourney(request, client)
+        .then(async result => {
+          if (!result.waitingForWorker || result.completed.length) await removeQueuedWorker(request, client)
+        })
+        .catch(async error => {
+          // A sibling process may already own this request. The next scan observes that result.
+          const latest = await readContinuationCandidate(request, client)
+          if (latest?.availability !== 'ACTIVE' && latest?.availability !== 'CAPACITY') {
+            await removeQueuedWorker(request, client)
+            console.error('Managed Journey queue stopped', {
+              code: error instanceof ServiceError ? error.code : 'UNEXPECTED',
+            })
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => inFlight.delete(request.journeyId))
+      if (++started >= appManagedWorkerCapacity) break
+    }
+  } finally {
+    queueState.appraiseManagedWorkerQueueBusy = false
+  }
+}
+
+export function startAppManagedWorkerQueue() {
+  if (queueState.appraiseManagedWorkerQueueTimer) return
+  const wake = () => void drainAppManagedWorkerQueue().catch(() => undefined)
+  queueState.appraiseManagedWorkerQueueTimer = setInterval(wake, 2_000).unref()
+  wake()
 }
 
 /** Process-owned completion callbacks have no Next request context. Their wake still uses durable eligibility. */

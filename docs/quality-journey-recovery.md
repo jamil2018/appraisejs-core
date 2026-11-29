@@ -27,3 +27,13 @@ Captured external-only desktop attempts without a provider run retain their esta
 recovery behavior. Resume reads canonical attempts and requires complete sender/process/private-root receipts for
 every captured provider-owned attempt, even when unrelated external-only targets leave the aggregate status UNKNOWN.
 Missing captured rows refuse. Hosting transfer still requires confirmed cleanup for the full captured set.
+
+The direct app-managed worker pool is database-backed and has three slots. It reserves one slot per Journey before
+claiming work. A setup reservation can expire before dispatch. Arming binds the exact attempt and records its consumed
+dispatch marker in the same transaction. Once armed, a slot survives timeout and restart until Appraise verifies
+original cleanup. If a transport or its cleanup never returns, Appraise stops waiting after three and a half minutes,
+records an unknown outcome, and discards any late result. Late verified cleanup can still free that slot. Failed
+canonical handoffs remain attached to the original Journey even when native cleanup frees the slot. Each uncertain
+worker occupies only its own slot. Older unresolved attempts are checked against their owning
+Journey for app-managed dispatch. The separate provider-intent HUB still enforces its own reconciliation rules, and
+both paths fence starts on the same Journey.

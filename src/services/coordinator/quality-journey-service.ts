@@ -34,6 +34,7 @@ import {
   assertProviderReplacementSafe,
   assertHistoricalHubQuiescent,
 } from './quality-journey-provider-recovery'
+import type { AppManagedWorkerReservation } from './app-managed-worker-pool'
 import { assertQualityJourneyMutable, assertQualityJourneyRecoverable } from './quality-journey-terminal'
 import {
   assertCurrentCoordinatorSession,
@@ -3374,19 +3375,21 @@ function externalClaimOutcome(
 export async function claimExternalQualityJourneyWork(
   input: ExternalQualityJourneyWorkClaimInput,
   client: PrismaClient = prisma,
+  worker?: AppManagedWorkerReservation,
 ) {
-  return claimExternalWork(input, client)
+  return claimExternalWork(input, client, undefined, worker)
 }
 
 /** Trusted bounded scheduler entry: exact work is compared before any role selection or claim CAS. */
 export async function claimExternalQualityJourneyAnalysisFollowup(
   input: ExternalQualityJourneyWorkClaimInput & { expected: AnalysisFollowupExpectedWork },
   client: PrismaClient = prisma,
+  worker?: AppManagedWorkerReservation,
 ) {
   if (input.role !== 'REQUIREMENT_ANALYZER')
     throw new ServiceError('Analysis follow-up requires the Analyzer role.', 'UNAUTHORIZED')
   const expected = analysisFollowupExpectedWorkSchema.parse(input.expected)
-  return claimExternalWork(input, client, expected)
+  return claimExternalWork(input, client, expected, worker)
 }
 
 function assertExpectedAnalysisClaimStage(
@@ -3496,6 +3499,7 @@ async function assertCurrentAnalysisFollowupClaim(
   item: QualityJourneyWorkItem,
   authorization: QualityJourneyWorkAuthorization,
   tx: Prisma.TransactionClient,
+  worker?: AppManagedWorkerReservation,
 ) {
   if (authorization.id !== expected.authorizationId)
     throw new ServiceError('Analysis follow-up authorization is stale.', 'CONFLICT')
@@ -3512,13 +3516,14 @@ async function assertCurrentAnalysisFollowupClaim(
   )
     throw new ServiceError('Analysis follow-up canonical inputs changed.', 'CONFLICT')
   assertAnalysisFollowupAttemptBudget(await readAnalysisFollowupAttemptBudget(item, authorization, tx))
-  await assertAnalysisClaimHubQuiescent(tx)
+  if (!worker) await assertAnalysisClaimHubQuiescent(tx)
 }
 
 async function claimExternalWork(
   input: ExternalQualityJourneyWorkClaimInput,
   client: PrismaClient,
   expected?: AnalysisFollowupExpectedWork,
+  worker?: AppManagedWorkerReservation,
 ) {
   const leaseSeconds = Math.min(Math.max(input.leaseSeconds ?? 120, 30), 900)
   if (input.principal.assurance !== 'PROJECT_CREDENTIAL_ONLY')
@@ -3532,6 +3537,7 @@ async function claimExternalWork(
   }
   return client.$transaction(async tx => {
     return withJourneyBusinessWriteJoinInTransaction(tx, input, input, async beforeWrite => {
+      await worker?.assertSetup(tx)
       const existing = await tx.qualityJourneyExternalWorkClaimReceipt.findUnique({
         where: {
           journeyId_targetProjectId_principalId_protocol_idempotencyKey: {
@@ -3558,7 +3564,7 @@ async function claimExternalWork(
       const { journey, item } = await readExternalClaimWork(input, expected, tx, beforeWrite)
       await assertSpecializedTriagerClaim(item, journey, tx)
       const authorization = await readIssuedClaimAuthorization(item, tx)
-      if (expected) await assertCurrentAnalysisFollowupClaim(input, expected, item, authorization, tx)
+      if (expected) await assertCurrentAnalysisFollowupClaim(input, expected, item, authorization, tx, worker)
       if (
         authorization.externalAdmissionProtocol &&
         (authorization.externalAdmissionProtocol !== externalAnalyzerAdmissionProtocol ||

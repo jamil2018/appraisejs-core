@@ -31,6 +31,7 @@ import { getCursorConnection } from '@/services/provider-connection/cursor-conne
 import { ServiceError } from '@/services/shared/errors'
 
 import { readJourneyChatFocus } from '../../quality-journeys/[journeyId]/journey-chat-focus'
+import { JourneyAgentMessages } from '../../quality-journeys/[journeyId]/journey-agent-messages'
 import { JourneyStatusObservationProvider } from '../../quality-journeys/[journeyId]/journey-status-observation'
 import { loadChatAttachment, type ContextParams } from '../chat-attachment'
 import { ConversationComposer } from '../conversation-composer'
@@ -198,6 +199,7 @@ export default async function ConversationPage({
               }
             />
           ))}
+          {!before && savedConversationId && journeyFocus && <JourneyAgentMessages />}
         </ol>
       </div>
       {journeyFocus?.card}

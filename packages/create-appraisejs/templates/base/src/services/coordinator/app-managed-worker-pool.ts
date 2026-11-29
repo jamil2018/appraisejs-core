@@ -1,0 +1,200 @@
+import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { Prisma, type PrismaClient } from '@prisma/client'
+import { ServiceError } from '@/services/shared/errors'
+import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
+import { recordAppManagedWorkerProgress } from './app-managed-worker-progress'
+import {
+  assertManagedJourneyProviderQuiescent,
+  hasUnreconciledProviderEffects,
+  readHistoricalProviderHubConflict,
+} from './quality-journey-provider-recovery'
+
+type Scope = { journeyId: string; targetProjectId: string }
+type Start = Scope & { expectedStateHash: string }
+type PoolState = 'READY' | 'CAPACITY' | 'ACTIVE' | 'RECONCILIATION'
+export const appManagedWorkerCapacity = 3
+const setupLeaseMs = 300_000
+const dispatchDeadlineMs = 210_000
+const clearSlot = { reservationId: null, journeyId: null, targetProjectId: null, attemptId: null, setupExpiresAt: null }
+const transientWriteFailures = new Set(['P1008', 'P2028', 'P2034'])
+
+function conflict(message: string): never {
+  throw new ServiceError(message, 'CONFLICT')
+}
+
+export class AppManagedWorkerCapacityError extends ServiceError {
+  constructor() {
+    super('All managed Journey workers are busy or awaiting cleanup.', 'CONFLICT')
+  }
+}
+
+export async function readAppManagedWorkerAvailability(
+  scope: Scope,
+  tx: Prisma.TransactionClient,
+  now = new Date(),
+): Promise<PoolState> {
+  const slots = await tx.qualityJourneyManagedWorkerSlot.findMany({ orderBy: { id: 'asc' } })
+  const active = slots.filter(slot => slot.attemptId || (slot.setupExpiresAt && slot.setupExpiresAt > now))
+  if (active.some(slot => slot.journeyId === scope.journeyId && slot.targetProjectId === scope.targetProjectId))
+    return 'ACTIVE'
+  if ((await readHistoricalProviderHubConflict(tx, scope)) || (await hasUnreconciledProviderEffects(scope, tx)))
+    return 'RECONCILIATION'
+  if (active.length >= slots.length) return 'CAPACITY'
+  return 'READY'
+}
+
+export type AppManagedWorkerReservation = {
+  assertSetup: (tx: Prisma.TransactionClient) => Promise<void>
+  arm: (tx: Prisma.TransactionClient, attemptId: string) => Promise<void>
+  run: <T>(
+    operation: (signal: AbortSignal, reportProgress: ReportManagedProviderProgress) => Promise<T>,
+    cleanupVerified: () => boolean,
+  ) => Promise<T>
+}
+
+/** Reserve capacity before any work claim. A setup lease alone never authorizes a native send. */
+export async function withAppManagedWorker<T>(
+  scope: Start,
+  client: PrismaClient,
+  operation: (reservation: AppManagedWorkerReservation) => Promise<T>,
+): Promise<T> {
+  const reservationId = randomUUID()
+  await client.$transaction(async tx => {
+    // SQLite serializes writers. Take the write lock before reading or allocating any slot.
+    await tx.qualityJourneyManagedWorkerSlot.updateMany({ where: { id: 1 }, data: { id: 1 } })
+    const journey = await tx.qualityJourney.findFirst({
+      where: { id: scope.journeyId, targetProjectId: scope.targetProjectId },
+      select: { status: true, hostingMode: true, stateHash: true },
+    })
+    if (!journey) throw new ServiceError('Quality Journey was not found in the active project.', 'NOT_FOUND')
+    if (journey.stateHash !== scope.expectedStateHash) conflict('The Journey changed. Reload before dispatch.')
+    if (journey.status !== 'ACTIVE' || journey.hostingMode !== 'APP_SERVER_LOCAL_V1')
+      conflict('Managed dispatch requires the exact active app-owned Journey.')
+    const now = new Date()
+    const availability = await readAppManagedWorkerAvailability(scope, tx, now)
+    if (availability === 'ACTIVE') conflict('This Journey already has a managed worker or requires reconciliation.')
+    if (availability === 'RECONCILIATION')
+      conflict('This Journey has a provider dispatch that requires reconciliation.')
+    if (availability === 'CAPACITY') throw new AppManagedWorkerCapacityError()
+    await tx.qualityJourneyManagedWorkerSlot.updateMany({
+      where: { attemptId: null, setupExpiresAt: { lte: now } },
+      data: clearSlot,
+    })
+    const slot = await tx.qualityJourneyManagedWorkerSlot.findFirst({
+      where: { reservationId: null },
+      orderBy: { id: 'asc' },
+      select: { id: true },
+    })
+    if (!slot) conflict('No managed Journey worker is available.')
+    const allocated = await tx.qualityJourneyManagedWorkerSlot.updateMany({
+      where: { id: slot.id, reservationId: null },
+      data: {
+        reservationId,
+        journeyId: scope.journeyId,
+        targetProjectId: scope.targetProjectId,
+        setupExpiresAt: new Date(now.getTime() + setupLeaseMs),
+      },
+    })
+    if (allocated.count !== 1) throw new AppManagedWorkerCapacityError()
+  })
+
+  let canRelease = true
+  let armedAttemptId: string | undefined
+  const release = async () => {
+    for (let retry = 0; ; retry++) {
+      try {
+        await client.qualityJourneyManagedWorkerSlot.updateMany({ where: { reservationId }, data: clearSlot })
+        return
+      } catch (error) {
+        if (
+          retry === 2 ||
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          !transientWriteFailures.has(error.code)
+        )
+          throw error
+        await delay(100 * (retry + 1), undefined, { ref: false })
+      }
+    }
+  }
+  const setup = () => ({
+    reservationId,
+    journeyId: scope.journeyId,
+    targetProjectId: scope.targetProjectId,
+    attemptId: null,
+    setupExpiresAt: { gt: new Date() },
+  })
+  try {
+    return await operation({
+      async assertSetup(tx) {
+        if (!(await tx.qualityJourneyManagedWorkerSlot.count({ where: setup() })))
+          conflict('The managed worker setup reservation is no longer current.')
+      },
+      async arm(tx, attemptId) {
+        await assertManagedJourneyProviderQuiescent(scope, tx)
+        const updated = await tx.qualityJourneyManagedWorkerSlot.updateMany({
+          where: setup(),
+          data: { attemptId, setupExpiresAt: null },
+        })
+        if (updated.count !== 1) conflict('The managed worker setup reservation is no longer current.')
+        armedAttemptId = attemptId
+      },
+      async run(send, cleanupVerified) {
+        const attemptScope = armedAttemptId ? { ...scope, attemptId: armedAttemptId } : null
+        if (attemptScope) recordAppManagedWorkerProgress(attemptScope, 'DISPATCHING')
+        canRelease = false
+        const controller = new AbortController()
+        let deadline: ReturnType<typeof setTimeout> | undefined
+        let timedOut = false
+        const recordCleanup = (verified: boolean) => {
+          if (!verified) return
+          if (timedOut) void release().catch(() => console.error('Could not release a cleaned managed Journey worker.'))
+          else canRelease = true
+        }
+        const native = (async () => {
+          try {
+            const outcome = await send(controller.signal, kind => {
+              if (attemptScope && !controller.signal.aborted) recordAppManagedWorkerProgress(attemptScope, kind)
+            })
+            if (attemptScope && !controller.signal.aborted)
+              recordAppManagedWorkerProgress(attemptScope, 'CHECKING_RESPONSE')
+            recordCleanup(true)
+            return outcome
+          } catch (error) {
+            recordCleanup(cleanupVerified())
+            throw error
+          }
+        })()
+        try {
+          return await Promise.race([
+            native,
+            new Promise<never>((_, reject) => {
+              deadline = setTimeout(() => {
+                timedOut = true
+                reject(new ServiceError('Managed dispatch exceeded its deadline. The outcome is unknown.', 'CONFLICT'))
+                controller.abort()
+              }, dispatchDeadlineMs).unref()
+            }),
+          ])
+        } finally {
+          clearTimeout(deadline)
+        }
+      },
+    })
+  } finally {
+    // An ambiguous send keeps only its own slot. Exact recovery may release it later.
+    if (canRelease) await release()
+  }
+}
+
+/** Call inside the transaction that proves original cleanup. Never release by age or by Journey ID alone. */
+export async function releaseAppManagedWorkerAfterCleanup(
+  scope: Scope,
+  attemptId: string,
+  tx: Prisma.TransactionClient,
+) {
+  await tx.qualityJourneyManagedWorkerSlot.updateMany({
+    where: { journeyId: scope.journeyId, targetProjectId: scope.targetProjectId, attemptId },
+    data: clearSlot,
+  })
+}

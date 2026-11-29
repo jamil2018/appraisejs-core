@@ -22,7 +22,7 @@ import { ManagedPreparationOutputError } from './app-managed-scenario-automation
 import { prepareAppManagedScenarioAutomationTask } from './app-managed-scenario-automation-task'
 import { assertCurrentCoordinatorSession, readScopedQualityJourney } from './quality-journey-coordinator-session'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
+import { withAppManagedWorker, type AppManagedWorkerReservation } from './app-managed-worker-pool'
 import {
   publishQualityJourneyScenarioPortfolio,
   startQualityJourneyScenarioDesign,
@@ -69,6 +69,14 @@ function preparationRejection(error: unknown): unknown {
 
 /** A single explicit local request; the durable marker is consumed before native effects. */
 export async function startAppManagedScenarioAutomation(input: Input, client: PrismaClient = prisma) {
+  return withAppManagedWorker(input, client, worker => runAppManagedScenarioAutomation(input, client, worker))
+}
+
+async function runAppManagedScenarioAutomation(
+  input: Input,
+  client: PrismaClient,
+  worker: AppManagedWorkerReservation,
+) {
   const journey = await readScopedQualityJourney(input, client)
   const provider = managedJourneyProvider(journey)
   if (!managedJourneyProviderEnabled(provider))
@@ -130,18 +138,13 @@ export async function startAppManagedScenarioAutomation(input: Input, client: Pr
       provider,
     },
     client,
+    worker,
   )
   const marker = `APP_SERVER_LOCAL_V1_PREPARATION_${input.role}`
   try {
     assertManagedJourneyRequest(provider, task.prompt, task.nativeOutputSchema)
     await client.$transaction(async tx => {
-      const hub = await tx.qualityJourneyProviderSlot.upsert({
-        where: { id: 'HUB' },
-        create: { id: 'HUB' },
-        update: { version: { increment: 1 } },
-      })
-      if (hub.intentId || hub.providerRunId) conflict('The local worker requires reconciliation before reuse.')
-      await assertHistoricalHubQuiescent(tx)
+      await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
       await assertManagedProviderAtReservation(tx, input, provider, preferences)
       const reserved = await tx.qualityJourneyWorkAttempt.updateMany({
@@ -155,6 +158,7 @@ export async function startAppManagedScenarioAutomation(input: Input, client: Pr
         data: {
           dispatchAdapterId: marker,
           managedDispatchIdentityJson: sender.managedDispatchIdentityJson,
+          managedWorkerPoolDispatch: true,
           dispatchReservedAt: new Date(),
           dispatchStartedAt: new Date(),
           failureJson: canonicalContractJson({ state: 'UNKNOWN', reason: `LOCAL_${provider}_PREPARATION_CONSUMED` }),
@@ -171,7 +175,11 @@ export async function startAppManagedScenarioAutomation(input: Input, client: Pr
   let compiledCall: unknown
   let normalizedOutput: unknown
   try {
-    const raw = await sender.run(task.prompt, task.nativeOutputSchema, { attemptId: task.binding.attemptId })
+    const raw = await worker.run(
+      (signal, reportProgress) =>
+        sender.run(task.prompt, task.nativeOutputSchema, { attemptId: task.binding.attemptId, signal, reportProgress }),
+      () => sender.cleanupVerified(task.binding.attemptId),
+    )
     stage = 'OUTPUT_VALIDATION'
     if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new ManagedPreparationOutputError('OUTPUT_TOO_LARGE')
     let parsed: unknown

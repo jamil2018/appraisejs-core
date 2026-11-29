@@ -1,3 +1,4 @@
+import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
@@ -192,7 +193,10 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         prompt: string,
         outputSchema?: object,
         preferences: ManagedWorkerPreferences = {},
+        signal?: AbortSignal,
+        reportProgress?: ReportManagedProviderProgress,
       ): Promise<ClaudeCodeReply> {
+        signal?.throwIfAborted()
         if (consumed || operation || revision !== boundRevision) throw unavailableSession()
         consumed = true
         activeReads += 1
@@ -205,9 +209,12 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
           if (!currentSubscription || currentSubscription !== subscription || operation || revision !== boundRevision) {
             throw unavailableSession()
           }
+          signal?.throwIfAborted()
           return await current.run('journey', {
             input: prompt,
             journeySchema: outputSchema,
+            ...(signal ? { signal } : {}),
+            ...(reportProgress ? { reportJourneyProgress: reportProgress } : {}),
             ...(preferences.managedWorkerModel ? { journeyModel: preferences.managedWorkerModel } : {}),
             ...(preferences.managedWorkerEffort ? { journeyEffort: preferences.managedWorkerEffort } : {}),
           })

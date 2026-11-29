@@ -1,3 +1,4 @@
+import type { AppManagedWorkerReservation } from './app-managed-worker-pool'
 import { appManagedAnalysisAnswerResolutionContract } from './app-managed-analysis-contract'
 import { readAppManagedAnalysisCorrectionIssuanceInTransaction } from './app-managed-analysis-correction'
 import type { PrismaClient } from '@prisma/client'
@@ -96,14 +97,18 @@ function operationKeys(
  */
 export async function prepareAppManagedAnalysisTask(
   input: AppManagedAnalysisTaskInput,
-  options: { client: PrismaClient; canonicalDefinitions: readonly CanonicalMcpDefinition[] },
+  options: {
+    client: PrismaClient
+    canonicalDefinitions: readonly CanonicalMcpDefinition[]
+    worker?: AppManagedWorkerReservation
+  },
 ) {
   if (input.coordinatorHandoffId)
     throw new ServiceError('Managed Analysis requires the current app-owned session.', 'UNAUTHORIZED')
   const request = requestSchema.parse(structuredClone(input))
   if (request.principal.principalId !== request.coordinatorPrincipalId)
     throw new ServiceError('Managed Analysis principal must own the current session.', 'UNAUTHORIZED')
-  const { client } = options
+  const { client, worker } = options
   // Validate the complete scoped registry before consuming an attempt.
   const canonicalDefinitions = structuredClone(options.canonicalDefinitions)
   createManagedWorkerRegistrationProfile('REQUIREMENT_ANALYZER', canonicalDefinitions)
@@ -183,9 +188,12 @@ export async function prepareAppManagedAnalysisTask(
     // A prepared, armed, spent or UNKNOWN run is never replaced by preparation replay.
     if (!followup && (await tx.qualityJourneyProviderRun.count({ where: { journeyId: journey.id } })))
       conflict('The Analysis task already has provider history; original sender recovery is required.')
-    const slot = await tx.qualityJourneyProviderSlot.findUnique({ where: { id: 'HUB' } })
-    if (slot?.intentId || slot?.providerRunId) conflict('The provider hub requires reconciliation before Analysis.')
-    await assertHistoricalHubQuiescent(tx)
+    if (worker) await worker.assertSetup(tx)
+    else {
+      const slot = await tx.qualityJourneyProviderSlot.findUnique({ where: { id: 'HUB' } })
+      if (slot?.intentId || slot?.providerRunId) conflict('The provider hub requires reconciliation before Analysis.')
+      await assertHistoricalHubQuiescent(tx)
+    }
     return {
       keys,
       revision,
@@ -203,8 +211,8 @@ export async function prepareAppManagedAnalysisTask(
     idempotencyKey: prepared.keys.claim,
   }
   const claimed = prepared.expected
-    ? await claimExternalQualityJourneyAnalysisFollowup({ ...claimInput, expected: prepared.expected }, client)
-    : await claimExternalQualityJourneyWork(claimInput, client)
+    ? await claimExternalQualityJourneyAnalysisFollowup({ ...claimInput, expected: prepared.expected }, client, worker)
+    : await claimExternalQualityJourneyWork(claimInput, client, worker)
   const assignment = assignmentManifestSchema.parse(claimed.assignment)
   const requirements = assignment.inputArtifacts.filter(ref => ref.kind === 'JOURNEY_REVISION')
   if (

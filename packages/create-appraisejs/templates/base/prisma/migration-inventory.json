@@ -428,6 +428,10 @@
     {
       "name": "20261129010000_add_cursor_journey_provider",
       "checksum": "8aa7ba0f23b2df382a02173c1456edcd7c65c76b300b1838ace8f2f240a91293"
+    },
+    {
+      "name": "20261129020000_add_managed_journey_worker_pool",
+      "checksum": "e86abd2719cd549271c7672dbb0f527ff951c55e924276ed93ef71b3e75b19e4"
     }
   ]
 }

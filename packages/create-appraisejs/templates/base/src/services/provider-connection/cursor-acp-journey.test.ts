@@ -1,7 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 
 import { requestCursorJourney, requestCursorModelOptions } from './cursor-acp'
 
@@ -71,6 +71,7 @@ it('reads the authenticated session model catalog without prompting', async () =
 })
 
 it('selects an available model in Ask mode and returns one clean JSON proposal', async () => {
+  const reportProgress = vi.fn()
   const { child, sent } = sessionChild((packet, send) => {
     standardReply(packet, send)
     if (packet.method === 'session/prompt') {
@@ -95,8 +96,10 @@ it('selects an available model in Ask mode and returns one clean JSON proposal',
     prompt: 'Create approved tests',
     outputSchema: { type: 'object', properties: { steps: { type: 'array' } } },
     model: 'composer-2',
+    reportProgress,
   })
   expect(response).toBe('{"steps":[]}')
+  expect(reportProgress.mock.calls).toEqual([['RESPONSE_STARTED']])
   expect(sent.map(packet => packet.method)).toEqual([
     'initialize',
     'session/new',
@@ -106,6 +109,51 @@ it('selects an available model in Ask mode and returns one clean JSON proposal',
   ])
   expect(sent[3].params).toEqual({ sessionId: 'session-1', modelId: 'composer-2' })
   expect(JSON.stringify(sent[4].params)).toContain('Create approved tests')
+})
+
+it('publishes only tagged assistant text before the prompt completes', async () => {
+  const observed = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const reportProgress = vi.fn(update => {
+    if (typeof update !== 'string') observed.resolve()
+  })
+  const { child } = sessionChild((packet, send) => {
+    standardReply(packet, send)
+    if (packet.method !== 'session/prompt') return
+    const update = (sessionUpdate: string, text: string) =>
+      send({
+        method: 'session/update',
+        params: { sessionId: 'session-1', update: { sessionUpdate, content: { type: 'text', text } } },
+      })
+    update('agent_thought_chunk', '[Journey update]Private thinking[/Journey update]')
+    update('agent_message_chunk', '\n[Journey ')
+    update('agent_message_chunk', 'update] I’m checking the reservation flow. [/Journey ')
+    update('agent_message_chunk', 'update]')
+    void finish.promise.then(() => {
+      update('agent_message_chunk', '\n{"criteria":["[Journey update]Inside JSON[/Journey update]"]}')
+      send({ id: packet.id, result: { stopReason: 'end_turn' } })
+    })
+  })
+  const reply = requestCursorJourney(child, '/private/tmp/appraise-cursor', new AbortController().signal, {
+    prompt: 'Review the reservation brief',
+    reportProgress,
+  })
+  try {
+    await Promise.race([
+      observed.promise,
+      reply.then(() => {
+        throw new Error('Prompt finished before commentary')
+      }),
+    ])
+    expect(reportProgress.mock.calls).toEqual([
+      ['RESPONSE_STARTED'],
+      [{ kind: 'COMMENTARY', text: 'I’m checking the reservation flow.' }],
+    ])
+  } finally {
+    finish.resolve()
+  }
+  await expect(reply).resolves.toBe('{"criteria":["[Journey update]Inside JSON[/Journey update]"]}')
+  expect(reportProgress).toHaveBeenCalledTimes(2)
 })
 
 it('refuses a model absent from the account catalog before prompting', async () => {

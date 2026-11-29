@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ findMany: vi.fn(), findFirst: vi.fn() }))
+const mocks = vi.hoisted(() => ({ findMany: vi.fn(), findFirst: vi.fn(), workerAvailability: vi.fn() }))
 
 vi.mock('@/config/db-config', () => {
   const qualityJourney = { findMany: mocks.findMany, findFirst: mocks.findFirst }
@@ -12,10 +12,16 @@ vi.mock('@/config/db-config', () => {
   }
 })
 
+vi.mock('./app-managed-worker-pool', () => ({
+  readAppManagedWorkerAvailability: mocks.workerAvailability,
+}))
+
 import { getQualityJourneyStatusSnapshot, listQualityJourneys } from './quality-journey-query-service'
+import { recordAppManagedWorkerProgress } from './app-managed-worker-progress'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.workerAvailability.mockResolvedValue('READY')
 })
 
 describe('listQualityJourneys', () => {
@@ -176,6 +182,55 @@ describe('getQualityJourneyStatusSnapshot', () => {
       expect.objectContaining({ where: { id: 'journey-1', targetProjectId: 'project-1' } }),
     )
     expect(mocks.findFirst.mock.calls[0][0].select).not.toHaveProperty('targetProject')
+  })
+
+  it('reports a shared provider hold for an unclaimed Analyzer without exposing prior dispatch data', async () => {
+    mocks.workerAvailability.mockResolvedValue('RECONCILIATION')
+    mocks.findFirst.mockResolvedValue({
+      id: 'journey-1',
+      targetProjectId: 'project-1',
+      stage: 'ANALYSIS',
+      status: 'ACTIVE',
+      hostingMode: 'APP_SERVER_LOCAL_V1',
+      currentCoordinatorSessionId: 'session-1',
+      activeCycleId: 'cycle-1',
+      activeWorkItemIdsJson: '["work-1"]',
+      version: 1,
+      stateHash: 'sha256:state',
+      activeRevisionIdsJson: '{}',
+      unresolvedQuestionIdsJson: '[]',
+      blockers: [],
+      executionConsents: [],
+      providerRuns: [],
+      workItems: [
+        {
+          id: 'work-1',
+          cycleId: 'cycle-1',
+          role: 'REQUIREMENT_ANALYZER',
+          status: 'ELIGIBLE',
+          currentAttempt: 0,
+          attempts: [],
+          updatedAt: new Date('2026-11-29T08:00:00Z'),
+        },
+      ],
+    })
+    const scope = { journeyId: 'journey-1', targetProjectId: 'project-1' }
+    const blocked = await getQualityJourneyStatusSnapshot(scope)
+    expect(blocked).toMatchObject({
+      runtimeStatus: 'QUEUED',
+      activity: null,
+      attention: { providerReconciliationRequired: true },
+    })
+    expect(JSON.stringify(blocked)).not.toContain('HISTORICAL_PROVIDER_DISPATCH')
+
+    mocks.workerAvailability.mockResolvedValue('CAPACITY')
+    expect((await getQualityJourneyStatusSnapshot(scope)).attention).toMatchObject({
+      managedWorkerCapacityReached: true,
+    })
+    mocks.workerAvailability.mockResolvedValue('READY')
+    expect((await getQualityJourneyStatusSnapshot(scope)).attention).not.toHaveProperty(
+      'providerReconciliationRequired',
+    )
   })
 
   it('fails closed when the journey does not belong to the requested project', async () => {
@@ -422,9 +477,30 @@ describe('getQualityJourneyStatusSnapshot', () => {
       executionConsents: [],
       workItems: [{ ...item, status: 'COMPLETED', attempts: [attempt] }],
     }
+    const scope = { journeyId: 'journey-1', targetProjectId: 'project-1' }
+    const worker = { ...scope, attemptId: attempt.id }
+    recordAppManagedWorkerProgress(worker, 'TURN_STARTED')
+    recordAppManagedWorkerProgress(worker, 'TURN_STARTED')
+    recordAppManagedWorkerProgress({ ...worker, targetProjectId: 'other-project' }, 'RESPONSE_STARTED')
+    const commentary = { kind: 'COMMENTARY', text: 'I’m checking the checkout requirements.' } as const
+    recordAppManagedWorkerProgress(worker, commentary)
+    recordAppManagedWorkerProgress(worker, commentary)
+    recordAppManagedWorkerProgress(worker, { kind: 'COMMENTARY', text: 'x'.repeat(481) })
+    recordAppManagedWorkerProgress(
+      { ...worker, targetProjectId: 'other-project' },
+      { ...commentary, text: 'Other project' },
+    )
+    recordAppManagedWorkerProgress({ ...worker, attemptId: 'other-attempt' }, { ...commentary, text: 'Other attempt' })
+    recordAppManagedWorkerProgress({ ...worker, journeyId: 'other-journey' }, { ...commentary, text: 'Other Journey' })
     mocks.findFirst.mockResolvedValue(record)
-    const snapshot = await getQualityJourneyStatusSnapshot({ journeyId: 'journey-1', targetProjectId: 'project-1' })
+    const snapshot = await getQualityJourneyStatusSnapshot(scope)
     expect(snapshot.activity).toMatchObject({ id: 'local-attempt', running: false, needsRecovery: false })
+    expect(snapshot.agentProgress).toEqual({
+      attemptId: attempt.id,
+      active: false,
+      events: ['ASSIGNMENT_PREPARED', 'TURN_STARTED', 'RESULT_RECORDED'],
+      messages: [commentary.text],
+    })
     expect(snapshot.runtimeStatus).toBe('WAITING')
     expect(snapshot.attention.activeWork).toEqual([])
     expect(JSON.stringify(snapshot)).not.toContain('failureJson')
@@ -451,9 +527,9 @@ describe('getQualityJourneyStatusSnapshot', () => {
     expect(
       (await getQualityJourneyStatusSnapshot({ journeyId: 'journey-1', targetProjectId: 'project-1' })).activity,
     ).toMatchObject({ running: true, phase: observed })
+    mocks.findFirst.mockResolvedValue({ ...record, activeWorkItemIdsJson: '[]' })
+    expect((await getQualityJourneyStatusSnapshot(scope)).agentProgress?.events).toContain('RESULT_RECORDED')
     mocks.findFirst.mockResolvedValue({ ...record, currentCoordinatorSession: { generation: 3 } })
-    expect(
-      (await getQualityJourneyStatusSnapshot({ journeyId: 'journey-1', targetProjectId: 'project-1' })).activity,
-    ).toBeNull()
+    expect(await getQualityJourneyStatusSnapshot(scope)).not.toHaveProperty('agentProgress')
   })
 })

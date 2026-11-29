@@ -1,3 +1,4 @@
+import { releaseAppManagedWorkerAfterCleanup } from './app-managed-worker-pool'
 import type { PrismaClient, QualityJourneyWorkAttempt } from '@prisma/client'
 import { z } from 'zod'
 import prisma from '@/config/db-config'
@@ -211,9 +212,12 @@ export async function recoverAppManagedAnalysisRetained(
       const accepted = await delivery.invoke({ ...state.candidate, callId: state.submissionIdempotencyKey })
       if (!accepted.receipt.accepted) deny('The retained Analysis has no canonical acceptance.')
     }
-    await client.qualityJourneyWorkAttempt.updateMany({
-      where: { id: attempt.id, dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS' },
-      data: { dispatchReservedAt: null, dispatchStartedAt: null },
+    await client.$transaction(async tx => {
+      await tx.qualityJourneyWorkAttempt.updateMany({
+        where: { id: attempt.id, dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS' },
+        data: { dispatchReservedAt: null, dispatchStartedAt: null },
+      })
+      await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
     })
     const publication = await publishAppManagedAnalysis(input, owner, attempt.id, client)
     await client.qualityJourneyWorkAttempt.updateMany({

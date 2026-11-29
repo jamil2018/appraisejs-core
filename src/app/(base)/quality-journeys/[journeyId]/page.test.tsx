@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -281,6 +281,66 @@ beforeEach(() => {
 })
 
 describe('QualityJourneyDetailPage', () => {
+  it('streams scoped agent progress into the message board as it arrives', async () => {
+    let receive: ((event: MessageEvent<string>) => void) | undefined
+    class TestEventSource {
+      close() {}
+      set onmessage(handler: (event: MessageEvent<string>) => void) {
+        receive = handler
+      }
+    }
+    vi.stubGlobal('EventSource', TestEventSource)
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'ANALYSIS', status: 'ACTIVE', unresolvedQuestionIds: [] }))
+    const snapshot = {
+      journeyId: 'journey-1',
+      targetProjectId: project.id,
+      runtimeStatus: 'RUNNING',
+      closed: false,
+      lifecycle: { version: 1, stage: 'ANALYSIS', status: 'ACTIVE', stateHash: digest('a') },
+      attention: { activeBlockers: [], unresolvedQuestionCount: 0 },
+      agentProgress: { attemptId: 'running-attempt', active: true, events: ['ASSIGNMENT_PREPARED', 'DISPATCHING'] },
+    }
+    try {
+      const view = await renderPage()
+      try {
+        expect(receive).toBeDefined()
+        const push = (data: object) => act(() => receive?.(new MessageEvent('message', { data: JSON.stringify(data) })))
+        const board = within(screen.getByRole('list', { name: 'Conversation messages' }))
+        push({ ...snapshot, targetProjectId: 'another-project', observedAt: '2026-11-29T10:00:00.000Z' })
+        expect(board.queryByRole('log', { name: 'Agent progress' })).toBeNull()
+        push({ ...snapshot, observedAt: '2026-11-29T10:00:01.000Z' })
+        const progress = board.getByRole('log', { name: 'Agent progress' })
+        expect(progress).toHaveTextContent('Appraise is handing the assignment to the agent.')
+        expect(progress).not.toHaveTextContent('The agent is sending a response.')
+        const messages = board.getByRole('log', { name: 'Agent messages' })
+        const commentary = 'I’m checking which parts of the brief need clarification.'
+        push({
+          ...snapshot,
+          observedAt: '2026-11-29T10:00:02.000Z',
+          agentProgress: { ...snapshot.agentProgress, messages: [commentary] },
+        })
+        expect(messages).toHaveTextContent(commentary)
+        expect(progress).not.toHaveTextContent('The agent is sending a response.')
+        push({
+          ...snapshot,
+          observedAt: '2026-11-29T10:00:03.000Z',
+          agentProgress: {
+            ...snapshot.agentProgress,
+            events: [...snapshot.agentProgress.events, 'RESPONSE_STARTED'],
+            messages: [commentary],
+          },
+        })
+        expect(progress).toHaveTextContent('The agent is sending a response.')
+        expect(within(messages).getAllByText(commentary)).toHaveLength(1)
+        expect(within(progress).getAllByText('Appraise prepared the agent’s assignment.')).toHaveLength(1)
+      } finally {
+        view.unmount()
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('shows only eligible manual preparation and operator report controls', async () => {
     mocks.getJourney.mockResolvedValue(journey({ stage: 'AUTOMATION', status: 'ACTIVE', unresolvedQuestionIds: [] }))
     mocks.manualIssued.mockResolvedValue({ eventId: 'manual-recovery' })

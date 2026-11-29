@@ -19,6 +19,7 @@ type ObservationControl = {
   inFlight: boolean
   pollDelay: number
   nextAutomaticCheck: number
+  lastStreamUpdate: number
 }
 
 type JourneyStatusFreshness = {
@@ -42,6 +43,7 @@ function initialControl(): ObservationControl {
     inFlight: false,
     pollDelay: INITIAL_POLL_DELAY_MS,
     nextAutomaticCheck: 0,
+    lastStreamUpdate: Number.NEGATIVE_INFINITY,
   }
 }
 
@@ -50,7 +52,8 @@ function mayCheck(control: ObservationControl, manual: boolean): boolean {
 }
 
 function automaticCheckIsDue(control: ObservationControl, manual: boolean): boolean {
-  return manual || Date.now() >= control.nextAutomaticCheck
+  const now = Date.now()
+  return manual || (now >= control.nextAutomaticCheck && now - control.lastStreamUpdate >= INITIAL_POLL_DELAY_MS)
 }
 
 async function readSnapshot(journeyId: string, projectId: string): Promise<QualityJourneyStatusSnapshot | null> {
@@ -76,6 +79,7 @@ function nextState(current: ObservationState, snapshot: QualityJourneyStatusSnap
     snapshot.lifecycle.stateHash !== current.snapshot.lifecycle.stateHash
   )
     return { ...current, isChecking: false, isOutdated: true }
+  if (current.snapshot && current.snapshot.observedAt > snapshot.observedAt) return { ...current, isChecking: false }
   return {
     snapshot,
     isChecking: false,
@@ -89,6 +93,7 @@ type ObservationScope = {
   stage: string
   version: number
   initialSnapshot?: QualityJourneyStatusSnapshot | null
+  liveProgress?: boolean
 }
 
 function useJourneyStatusObservation({ journeyId, projectId, stage, version, initialSnapshot }: ObservationScope) {
@@ -117,12 +122,23 @@ function useJourneyStatusObservation({ journeyId, projectId, stage, version, ini
     [journeyId, projectId, stopped, version],
   )
 
+  const receiveSnapshot = useCallback(
+    (update: QualityJourneyStatusSnapshot) => {
+      if (update.journeyId !== journeyId || update.targetProjectId !== projectId || update.lifecycle.version < version)
+        return
+      control.current.lastStreamUpdate = Date.now()
+      setState(current => nextState(current, update))
+    },
+    [journeyId, projectId, version],
+  )
+
   return {
     ...state,
     snapshot,
     lastCheckedAt: snapshot?.observedAt ?? null,
     automaticPollingStopped: stopped,
     checkForUpdates,
+    receiveSnapshot,
   }
 }
 
@@ -152,6 +168,40 @@ function useVisibleJourneyStatusPolling({
   }, [checkForUpdates, refreshChatSnapshot, stopped])
 }
 
+function useLiveJourneyStatus(
+  { journeyId, projectId }: ObservationScope,
+  enabled: boolean,
+  receiveSnapshot: (update: QualityJourneyStatusSnapshot) => void,
+) {
+  useEffect(() => {
+    if (!enabled || typeof EventSource === 'undefined') return
+    const url = `/api/quality-journeys/${encodeURIComponent(journeyId)}/progress?project=${encodeURIComponent(projectId)}`
+    let source: EventSource | undefined
+    const reconcileVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        source?.close()
+        source = undefined
+      } else if (!source) {
+        source = new EventSource(url)
+        source.onmessage = event => {
+          try {
+            const update = JSON.parse(event.data) as QualityJourneyStatusSnapshot | null
+            if (update?.lifecycle && typeof update.observedAt === 'string') receiveSnapshot(update)
+          } catch {
+            // A malformed update cannot replace the last confirmed snapshot.
+          }
+        }
+      }
+    }
+    reconcileVisibility()
+    document.addEventListener('visibilitychange', reconcileVisibility)
+    return () => {
+      source?.close()
+      document.removeEventListener('visibilitychange', reconcileVisibility)
+    }
+  }, [enabled, journeyId, projectId, receiveSnapshot])
+}
+
 type ProviderProps = ObservationScope & { stateHash: string; refreshChatSnapshot?: boolean; children: ReactNode }
 
 export function JourneyStatusObservationProvider(props: ProviderProps) {
@@ -165,6 +215,13 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
     checkForUpdates: observation.checkForUpdates,
     refreshChatSnapshot,
   })
+  useLiveJourneyStatus(
+    scope,
+    Boolean(
+      scope.liveProgress && !observation.automaticPollingStopped && observation.snapshot?.lifecycle.status !== 'PAUSED',
+    ),
+    observation.receiveSnapshot,
+  )
   const { refresh } = useRouter()
   const [loadingNewerVersion, startTransition] = useTransition()
   const newerVersionAvailable = Boolean(

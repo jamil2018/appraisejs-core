@@ -49,6 +49,7 @@ import { getQualityJourneyTriage } from '@/services/coordinator/quality-journey-
 import prisma from '@/config/db-config'
 import { JourneyRunCockpit } from './journey-run-cockpit'
 import { JourneyActivity, JourneyStageLabel, JourneyStages } from './journey-activity'
+import { JourneyAgentMessages } from './journey-agent-messages'
 import { JourneyExecutionStatus } from './journey-execution-status'
 import { JourneyRecoveryPanel } from './journey-recovery-panel'
 import { ServiceError } from '@/services/shared/errors'
@@ -833,6 +834,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   return (
     <JourneyStatusObservationProvider
       initialSnapshot={initialSnapshot}
+      liveProgress={managedActive}
       journeyId={journeyId}
       projectId={project.id}
       stage={journey.journey.stage}
@@ -919,6 +921,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               <p className={userMessageClass}>{requirementSummary}</p>
             </li>
           )}
+          {!beforeOrdinal && !legacy && <JourneyAgentMessages />}
         </ol>
         {activeAnalysis?.decision?.decision === 'APPROVED' &&
           !receiptInTranscript &&

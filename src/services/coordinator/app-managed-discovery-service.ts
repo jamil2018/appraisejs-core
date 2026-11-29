@@ -19,7 +19,7 @@ import {
 import { prepareAppManagedDiscoveryTask } from './app-managed-discovery-task'
 import { readScopedQualityJourney } from './quality-journey-coordinator-session'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
+import { withAppManagedWorker, type AppManagedWorkerReservation } from './app-managed-worker-pool'
 
 function sanitizedDiscoveryRefusal(error: unknown): string {
   let current = error
@@ -37,9 +37,21 @@ function sanitizedDiscoveryRefusal(error: unknown): string {
 }
 
 /** One explicit local request. Consumed or uncertain native sends are never replayed. */
-export async function startAppManagedDiscovery(
-  input: { journeyId: string; targetProjectId: string; expectedStateHash: string; role: 'SCOUT' | 'RESOURCE_EXPLORER' },
-  client: PrismaClient = prisma,
+type DiscoveryInput = {
+  journeyId: string
+  targetProjectId: string
+  expectedStateHash: string
+  role: 'SCOUT' | 'RESOURCE_EXPLORER'
+}
+
+export async function startAppManagedDiscovery(input: DiscoveryInput, client: PrismaClient = prisma) {
+  return withAppManagedWorker(input, client, worker => runAppManagedDiscovery(input, client, worker))
+}
+
+async function runAppManagedDiscovery(
+  input: DiscoveryInput,
+  client: PrismaClient,
+  worker: AppManagedWorkerReservation,
 ) {
   managedDiscoveryRoleSchema.parse(input.role)
   const journey = await readScopedQualityJourney(input, client)
@@ -68,6 +80,7 @@ export async function startAppManagedDiscovery(
       coordinatorPrincipalId: session.ownerPrincipalId,
     },
     client,
+    worker,
   )
   const adapter = `APP_SERVER_LOCAL_V1_DISCOVERY_${input.role}`
   let consumed = false
@@ -76,14 +89,7 @@ export async function startAppManagedDiscovery(
     if (provider !== 'CODEX')
       assertManagedJourneyRequest(provider, task.prompt, managedDiscoveryNativeOutputSchema(input.role))
     await client.$transaction(async tx => {
-      const hub = await tx.qualityJourneyProviderSlot.upsert({
-        where: { id: 'HUB' },
-        create: { id: 'HUB' },
-        update: { version: { increment: 1 } },
-      })
-      if (hub.intentId || hub.providerRunId)
-        throw new ServiceError('The local Codex worker requires reconciliation before reuse.', 'CONFLICT')
-      await assertHistoricalHubQuiescent(tx)
+      await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
       await assertManagedProviderAtReservation(tx, input, provider, preferences)
       const result = await tx.qualityJourneyWorkAttempt.updateMany({
@@ -97,6 +103,7 @@ export async function startAppManagedDiscovery(
         data: {
           dispatchAdapterId: adapter,
           managedDispatchIdentityJson: sender.managedDispatchIdentityJson,
+          managedWorkerPoolDispatch: true,
           dispatchReservedAt: new Date(),
           dispatchStartedAt: new Date(),
           failureJson: canonicalContractJson({
@@ -113,7 +120,15 @@ export async function startAppManagedDiscovery(
     })
     consumed = true
     stage = 'NATIVE_SEND'
-    const raw = await sender.run(task.prompt, managedDiscoveryNativeOutputSchema(input.role))
+    const raw = await worker.run(
+      (signal, reportProgress) =>
+        sender.run(task.prompt, managedDiscoveryNativeOutputSchema(input.role), {
+          attemptId: task.binding.attemptId,
+          signal,
+          reportProgress,
+        }),
+      () => sender.cleanupVerified(task.binding.attemptId),
+    )
     stage = 'OUTPUT_VALIDATION'
     if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Discovery output exceeds the allowed bound.')
     const selection = JSON.parse(raw)

@@ -37,7 +37,14 @@ import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { TriageReportPanel } from './triage-report-panel'
 
 type JourneyChatFocusView = {
-  observation: { projectId: string; journeyId: string; stage: string; version: number; stateHash: string }
+  observation: {
+    projectId: string
+    journeyId: string
+    stage: string
+    version: number
+    stateHash: string
+    liveProgress: boolean
+  }
   card: React.ReactNode
   analysisQuestion?: ChatAnalysisQuestion
   analysisReview?: ChatAnalysisReview
@@ -65,6 +72,7 @@ export async function readJourneyChatFocus({
     projectId,
     journeyId,
     stage: journey.journey.stage,
+    liveProgress: journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' && journey.journey.status === 'ACTIVE',
     version: journey.journey.version,
     stateHash: journey.journey.stateHash,
   }

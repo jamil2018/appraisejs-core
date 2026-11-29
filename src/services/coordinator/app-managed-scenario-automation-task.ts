@@ -1,3 +1,4 @@
+import type { AppManagedWorkerReservation } from './app-managed-worker-pool'
 import type { Prisma, PrismaClient, QualityJourney, QualityJourneyWorkItem } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { assignmentManifestSchema } from '@/lib/quality-journey'
@@ -5,7 +6,6 @@ import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { ServiceError } from '@/services/shared/errors'
 import { assertCurrentCoordinatorSession, type CoordinatorSessionBinding } from './quality-journey-coordinator-session'
 import { createManagedQualityJourneyRoleDelivery } from './quality-journey-managed-role-delivery'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
 import { readInternalScenarioDesignerAssignment } from './quality-journey-scenario-service'
 import { readInternalAutomatorAssignment } from './quality-journey-automation-service'
 import {
@@ -153,7 +153,11 @@ export async function readAppManagedDesignerSuccessor(
 }
 
 /** Prepare only an exact current Designer/Automator assignment; no provider or native effects. */
-export async function prepareAppManagedScenarioAutomationTask(input: Input, client: PrismaClient) {
+export async function prepareAppManagedScenarioAutomationTask(
+  input: Input,
+  client: PrismaClient,
+  worker: AppManagedWorkerReservation,
+) {
   const request = structuredClone(input)
   const tools = appManagedScenarioAutomationTools[request.role]
   const nativeOutput = appManagedPreparationNativeSchema(request.role)
@@ -224,14 +228,13 @@ export async function prepareAppManagedScenarioAutomationTask(input: Input, clie
       conflict('The original preparation requires recovery.')
     if (await tx.qualityJourneyProviderRun.count({ where: { workItemId: item.id } }))
       conflict('This assignment has provider history and requires recovery.')
-    const slot = await tx.qualityJourneyProviderSlot.findUnique({ where: { id: 'HUB' } })
-    if (slot?.intentId || slot?.providerRunId) conflict('The provider hub requires reconciliation before preparation.')
-    await assertHistoricalHubQuiescent(tx)
+    await worker.assertSetup(tx)
     return { keys, item, expectedAttempt, replacement, successor }
   })
   const claimed = await claimExternalQualityJourneyWork(
     { ...request, idempotencyKey: prepared.keys.claim, leaseSeconds: 900 },
     client,
+    worker,
   )
   const assignment = assignmentManifestSchema.parse(claimed.assignment)
   if (
