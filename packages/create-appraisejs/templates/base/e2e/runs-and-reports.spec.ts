@@ -33,7 +33,11 @@ test.describe('Runs and reports @runs', () => {
   })
 
   test('test run detail shows status and report navigation', async ({ page }) => {
-    await page.goto(`/test-runs/${seededIds.testRun}`)
+    await page.context().clearCookies({ name: 'appraise-active-project' })
+    await page.goto(`/test-runs?project=${seededIds.targetProject}`)
+    await page.getByRole('button', { name: 'Actions for E2E Completed Run' }).click()
+    await page.getByRole('menuitem', { name: 'View' }).click()
+    await expect(page).toHaveURL(`/test-runs/${seededIds.testRun}?project=${seededIds.targetProject}`)
     await expectPageHeading(page, 'Test Run Details')
     await expect(page.getByText('E2E Completed Run').first()).toBeVisible()
     const cockpit = page.getByRole('region', { name: 'Run cockpit' })

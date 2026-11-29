@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Compass, Flame } from 'lucide-react'
 import { TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
 import { getEvidenceHealthMeta } from '@/components/test-run/test-run-details-helpers'
+import { withProjectScope } from '@/lib/project-scope'
 
 const BrowserEngineIcon = {
   [BrowserEngine.CHROMIUM]: (
@@ -139,7 +140,7 @@ export const testRunTableCols: ColumnDef<
         <div>
           <TableActions
             rowName={testRunData.name}
-            viewLink={`/test-runs/${testRunData.id}`}
+            viewLink={withProjectScope(`/test-runs/${encodeURIComponent(testRunData.id)}`, testRunData.targetProjectId)}
             deleteHandler={() => deleteTestRunAction([testRunData.id])}
             cancelHandler={() => cancelTestRunAction(testRunData.runId)}
             showCancelButton={
