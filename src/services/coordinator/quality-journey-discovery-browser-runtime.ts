@@ -197,6 +197,27 @@ class CdpPage {
     // Content extraction is intentionally absent from the discovery runtime.
     return ''
   }
+  async capturePreview(expectedUrl: string) {
+    const before = await this.captureDocumentIdentity(expectedUrl)
+    const { cssVisualViewport } = await this.owner.send<{
+      cssVisualViewport: { clientWidth: number; clientHeight: number }
+    }>('Page.getLayoutMetrics', {}, this.sessionId)
+    const width = cssVisualViewport.clientWidth
+    const height = cssVisualViewport.clientHeight
+    if (!(width > 0 && height > 0)) return null
+    const { data } = await this.owner.send<{ data?: string }>(
+      'Page.captureScreenshot',
+      {
+        format: 'jpeg',
+        quality: 55,
+        captureBeyondViewport: false,
+        clip: { x: 0, y: 0, width, height, scale: Math.min(1, 640 / width, 400 / height) },
+      },
+      this.sessionId,
+    )
+    await this.assertCaptureDocument(before.documentIdentity, expectedUrl)
+    return data && data.length <= 256_000 ? data : null
+  }
   async captureControlPresence(expectedUrl: string) {
     const before = await this.captureDocumentIdentity(expectedUrl)
     const world = await this.owner.send<{ executionContextId?: number }>(

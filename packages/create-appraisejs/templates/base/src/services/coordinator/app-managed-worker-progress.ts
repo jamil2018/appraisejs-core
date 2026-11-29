@@ -31,14 +31,8 @@ export function recordAppManagedWorkerProgress(
     next = { updated: now, events: [...events, update], messages }
   } else {
     const message = update.text.trim()
-    if (
-      !message ||
-      message.length > messageLengthLimit ||
-      messages.length >= messageLimit ||
-      messages.includes(message)
-    )
-      return
-    next = { updated: now, events, messages: [...messages, message] }
+    if (!message || message.length > messageLengthLimit || messages.includes(message)) return
+    next = { updated: now, events, messages: [...messages.slice(1 - messageLimit), message] }
   }
   progress.delete(key)
   progress.set(key, next)
@@ -46,6 +40,7 @@ export function recordAppManagedWorkerProgress(
     const oldest = progress.keys().next()
     if (!oldest.done) progress.delete(oldest.value)
   }
+  return typeof update === 'string' ? undefined : next.messages?.at(-1)
 }
 
 export function readAppManagedWorkerProgress(scope: Scope) {

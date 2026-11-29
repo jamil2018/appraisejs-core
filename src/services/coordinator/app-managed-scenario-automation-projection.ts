@@ -13,6 +13,7 @@ import {
 } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 import type { readInternalScenarioDesignerAssignment } from './quality-journey-scenario-service'
 import type { readInternalAutomatorAssignment } from './quality-journey-automation-service'
+import { ManagedScenarioCoverageError, missingScenarioRequirements } from './managed-scenario-coverage'
 import {
   appManagedScenarioAutomationOutputSchema,
   type AppManagedScenarioAutomationRole,
@@ -24,6 +25,30 @@ type DesignerContext = Awaited<ReturnType<typeof readInternalScenarioDesignerAss
 type AutomatorContext = Awaited<ReturnType<typeof readInternalAutomatorAssignment>>
 function deny(message: string): never {
   throw new ServiceError(message, 'CONFLICT')
+}
+function rejectedScenarioIntents(context: DesignerContext) {
+  const revision = context.revisionContext
+  const decisions = revision?.feedback?.decisions as Array<{ scenarioRevisionId: string; decision: string }> | undefined
+  const rejected = new Set(decisions?.filter(row => row.decision === 'REJECTED').map(row => row.scenarioRevisionId))
+  return new Set(
+    revision?.portfolio.scenarios
+      .filter(scenario => rejected.has(scenario.scenarioRevisionId))
+      .map(scenario => hashCanonical(scenario.behavioralIntent)),
+  )
+}
+function assertManagedScenarioCoverage(
+  context: DesignerContext,
+  requiredIds: string[],
+  scenarios: Array<{ behavioralIntent: { requirementIds?: string[] } }>,
+) {
+  const rejected = rejectedScenarioIntents(context)
+  const missing = missingScenarioRequirements(
+    requiredIds,
+    scenarios
+      .filter(scenario => !rejected.has(hashCanonical(scenario.behavioralIntent)))
+      .flatMap(scenario => scenario.behavioralIntent.requirementIds ?? []),
+  )
+  if (missing.length) throw new ManagedScenarioCoverageError(missing)
 }
 const sorted = (values: string[]) => [...new Set(values)].sort()
 const generatedId = (kind: string, ...parts: unknown[]) => `${kind}:${hashCanonical(parts).slice(7)}`
@@ -193,6 +218,7 @@ export function appManagedPreparationProjection(role: AppManagedScenarioAutomati
             `${b.sourceScenarioRevisionId}\0${b.targetScenarioRevisionId}\0${b.relation}`,
           ),
         )
+      assertManagedScenarioCoverage(designer, requirementIds, scenarios)
       const portfolio = scenarioPortfolioSchema.parse({
         schemaVersion: 'appraise.quality-journey/v1',
         journeyId: 'projection',

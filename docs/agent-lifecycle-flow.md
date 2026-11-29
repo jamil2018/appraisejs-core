@@ -120,6 +120,11 @@ actions; the project-credential coordinator and MCP routes cannot submit them. T
 does not authenticate a separate natural-person reviewer or prove an independent Codex task. Treat the local action
 boundary and exact-version fence as enforced, and reviewer identity or independence as unverified.
 
+Managed Designer drafts must cover every approved requirement before submission. Appraise supplies the missing
+requirement IDs to a new Designer assignment within the original attempt budget. A previously published managed
+portfolio that cannot cover the requirements also gets an Appraise-owned revision request. The next complete
+portfolio appears directly in the chat for human review.
+
 In disposable managed Journeys, the [internal Designer and Automator profiles](quality-journey-internal-scenario-automation.md)
 read their exact assignments and submit through the same specialized Appraise services. Scenario publication, human
 review, and execution consent still use their respective Appraise controls.
@@ -188,6 +193,9 @@ permanently fences publication; late results are acquired by that same flight an
 Pending or unproved cleanup remains `UNKNOWN` beyond the caller deadline, with late handlers retained. Fixed failure
 category, phase and elapsed time are separate from cleanup observation; raw abort reasons and native launch details
 are not diagnostics. No numeric PID reconstruction supplies probe-cleanup authority.
+
+Anonymous inspection uses headless Chromium. The Journey can show a short-lived preview of its admitted page.
+Protected sign-in opens a browser only when a user selects the authorized sign-in flow.
 Immediately before the initial navigation, Appraise reloads the mutable frozen authority and checks that its exact
 original ownership row is still `LAUNCHING` with matching process, generation, session and Journey scope. A pause or
 unknown ownership observed during a pending launch therefore rejects the late browser before navigation. Existing
@@ -309,6 +317,8 @@ In a saved Journey chat, **Approve pending scenarios** uses the displayed portfo
 state hash, and complete pending scenario set. Appraise records the decision and chat turn in the same transaction.
 The manual controls on the same card retain individual scenario decisions and review comments. Target inspection
 opens the scoped Discovery control for the current Journey, including any protected sign-in or exact return.
+Visible managed-agent commentary appends to the saved Journey conversation in message order and streams to the open
+board. Live status indicators remain separate from the saved transcript.
 
 The removed Quality Plan and Assessment routes, operations, resources, and aliases are unavailable. Requests receive
 ordinary not-found behavior; there are no redirects, compatibility projections, imports, or data-preservation paths.

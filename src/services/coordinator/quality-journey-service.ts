@@ -1,4 +1,5 @@
 import { appManagedAnalysisCorrectionIssuanceSchema } from './app-managed-analysis-correction-contract'
+import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
 import { recordSubmissionPayloadIdentity } from './quality-journey-submission-payload-observation'
 import { contendSharedResourceDomainsForJourneyCreation } from './quality-journey-shared-resource-guard-service'
 import {
@@ -2790,17 +2791,9 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
         throw new ServiceError('The exact rejected Designer assignment is not eligible for correction.', 'CONFLICT')
       await assertCoordinatorAttemptSession({ ...input, attemptId: attempt.id }, tx)
       const failure = JSON.parse(attempt.failureJson)
-      if (
-        hash(failure) !== input.expectedFailureHash ||
-        failure.senderCleanupVerified !== true ||
-        failure.stage !== 'OUTPUT_VALIDATION' ||
-        failure.canonicalSubmissionStarted !== false ||
-        !Array.isArray(failure.rejection?.issues) ||
-        failure.rejection.kind !== 'SCHEMA' ||
-        !failure.rejection.issues.length
-      )
+      if (hash(failure) !== input.expectedFailureHash || !isDesignerPreSubmissionRejection(failure))
         throw new ServiceError(
-          'A distinct Designer assignment requires proven sender cleanup and pre-submission schema rejection.',
+          'A distinct Designer assignment requires proven sender cleanup and pre-submission rejection.',
           'CONFLICT',
         )
       const [acceptances, portfolios, providerRuns] = await Promise.all([
@@ -2822,12 +2815,24 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
       )
         throw new ServiceError('The original Designer may have canonical or unresolved provider effects.', 'CONFLICT')
       const authorization = await readIssuedClaimAuthorization(attempt.workItem, tx)
-      await assertClaimBudgetAvailable(authorization, tx)
+      const exhausted = await isClaimBudgetExhausted(authorization, tx)
+      if (exhausted && failure.rejection.kind !== 'COVERAGE')
+        throw new ServiceError('Quality Journey work has exhausted its maximum attempt budget.', 'CONFLICT')
       const readiness = getInternalScenarioAutomationReadiness('TEST_SCENARIO_DESIGNER')
       if (!readiness) throw new ServiceError('Designer readiness is unavailable.', 'CONFLICT')
       await readiness(journey, attempt.workItem, tx)
       await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, input)
       await beforeWrite(tx, input)
+      if (exhausted) {
+        await blockDesignerCoverageExhausted(journey, attempt, tx)
+        return {
+          eventId: null,
+          predecessorAttemptId: attempt.id,
+          successorAttempt: null,
+          workItemId: attempt.workItemId,
+          nativeSend: false,
+        }
+      }
       // Archive the exact original failure and dispatch timestamps before clearing only the reconciled hub occupancy.
       const sequence = (await tx.qualityJourneyEvent.count({ where: { journeyId: journey.id } })) + 1
       const eventId = `qje_designer_replacement_${hash({ attemptId: attempt.id, failureHash: input.expectedFailureHash }).slice(7, 31)}`
@@ -2876,6 +2881,24 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
       }
     }),
   )
+}
+
+async function blockDesignerCoverageExhausted(
+  journey: QualityJourney,
+  attempt: QualityJourneyWorkAttempt,
+  tx: Prisma.TransactionClient,
+) {
+  const now = new Date()
+  const changed = await tx.qualityJourneyWorkAttempt.updateMany({
+    where: { id: attempt.id, status: 'IN_PROGRESS', failureJson: attempt.failureJson },
+    data: { status: 'FAILED', completedAt: now, dispatchReservedAt: null, dispatchStartedAt: null },
+  })
+  if (changed.count !== 1) throw new ServiceError('The rejected Designer changed concurrently.', 'CONFLICT')
+  await tx.qualityJourneyWorkItem.update({
+    where: { id: attempt.workItemId },
+    data: { status: 'BLOCKED', version: { increment: 1 } },
+  })
+  await createAttemptBudgetBlocker(tx, journey, attempt)
 }
 
 export async function resumeQualityJourney(
@@ -3055,11 +3078,18 @@ async function assertClaimBudgetAvailable(
   authorization: Pick<QualityJourneyWorkAuthorization, 'id' | 'maxAttempts'>,
   tx: Prisma.TransactionClient,
 ) {
+  if (await isClaimBudgetExhausted(authorization, tx))
+    throw new ServiceError('Quality Journey work has exhausted its maximum attempt budget.', 'CONFLICT')
+}
+
+async function isClaimBudgetExhausted(
+  authorization: Pick<QualityJourneyWorkAuthorization, 'id' | 'maxAttempts'>,
+  tx: Prisma.TransactionClient,
+) {
   const authorizationAttemptCount = await tx.qualityJourneyWorkAttempt.count({
     where: { authorizationId: authorization.id },
   })
-  if (authorizationAttemptCount >= authorization.maxAttempts)
-    throw new ServiceError('Quality Journey work has exhausted its maximum attempt budget.', 'CONFLICT')
+  return authorizationAttemptCount >= authorization.maxAttempts
 }
 
 async function deriveClaimInput(item: QualityJourneyWorkItem, authorization: FactoryAuthorization, db: Db) {

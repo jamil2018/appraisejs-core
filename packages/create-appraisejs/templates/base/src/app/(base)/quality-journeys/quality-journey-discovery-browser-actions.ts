@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 import { reconnectDiscoveryBrowser } from '@/services/coordinator/quality-journey-discovery-browser-reconnect'
 import { sealManagedScoutEvidenceReview } from '@/services/coordinator/app-managed-discovery-evidence'
-import { requireActiveProjectForMutation } from '@/lib/active-project'
+import { requireActiveProject, requireActiveProjectForMutation } from '@/lib/active-project'
 import {
   authorizeQualityJourneyDiscoveryBrowserExactReturn,
   captureQualityJourneyDiscoveryBrowserReceipt,
@@ -13,6 +13,7 @@ import {
   confirmQualityJourneyDiscoveryBrowserAccess,
   logoutQualityJourneyDiscoveryBrowserSession,
   markQualityJourneyDiscoveryBrowserMissingAccess,
+  readAnonymousDiscoveryBrowserPreview,
   replaceQualityJourneyDiscoveryBrowserContext,
   revokeQualityJourneyDiscoveryBrowserSession,
   startQualityJourneyDiscoveryBrowserSession,
@@ -43,6 +44,13 @@ const managedReview = binding.extend({ reviewHash: z.string().regex(/^sha256:[a-
 
 function failure(error: unknown): ActionResponse {
   return error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
+}
+
+export async function readJourneyBrowserPreviewAction(input: unknown) {
+  const scope = binding.extend({ projectId: id }).parse(input)
+  const project = await requireActiveProject(scope.projectId)
+  if (project.id !== scope.projectId) return null
+  return readAnonymousDiscoveryBrowserPreview({ ...scope, targetProjectId: project.id })
 }
 
 async function mutate<T>(

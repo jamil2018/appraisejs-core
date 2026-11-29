@@ -4,10 +4,11 @@ const mocks = vi.hoisted(() => ({ findMany: vi.fn(), findFirst: vi.fn(), workerA
 
 vi.mock('@/config/db-config', () => {
   const qualityJourney = { findMany: mocks.findMany, findFirst: mocks.findFirst }
+  const tx = { qualityJourney, projectConversation: { findUnique: async () => null } }
   return {
     default: {
       qualityJourney,
-      $transaction: (read: (tx: { qualityJourney: typeof qualityJourney }) => unknown) => read({ qualityJourney }),
+      $transaction: (read: (client: typeof tx) => unknown) => read(tx),
     },
   }
 })

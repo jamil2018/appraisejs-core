@@ -4,6 +4,7 @@ import { Prisma, type PrismaClient } from '@prisma/client'
 import { ServiceError } from '@/services/shared/errors'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { recordAppManagedWorkerProgress } from './app-managed-worker-progress'
+import { appendJourneyAgentMessage } from '@/services/conversation/journey-conversation-thread-storage'
 import {
   assertManagedJourneyProviderQuiescent,
   hasUnreconciledProviderEffects,
@@ -146,6 +147,7 @@ export async function withAppManagedWorker<T>(
         const controller = new AbortController()
         let deadline: ReturnType<typeof setTimeout> | undefined
         let timedOut = false
+        let pendingMessages = Promise.resolve()
         const recordCleanup = (verified: boolean) => {
           if (!verified) return
           if (timedOut) void release().catch(() => console.error('Could not release a cleaned managed Journey worker.'))
@@ -154,7 +156,13 @@ export async function withAppManagedWorker<T>(
         const native = (async () => {
           try {
             const outcome = await send(controller.signal, kind => {
-              if (attemptScope && !controller.signal.aborted) recordAppManagedWorkerProgress(attemptScope, kind)
+              if (!attemptScope || controller.signal.aborted) return
+              const message = recordAppManagedWorkerProgress(attemptScope, kind)
+              if (message) {
+                pendingMessages = pendingMessages
+                  .then(() => appendJourneyAgentMessage(attemptScope, message, client))
+                  .catch(() => console.error('Could not save scoped Journey agent commentary.'))
+              }
             })
             if (attemptScope && !controller.signal.aborted)
               recordAppManagedWorkerProgress(attemptScope, 'CHECKING_RESPONSE')
@@ -178,6 +186,7 @@ export async function withAppManagedWorker<T>(
           ])
         } finally {
           clearTimeout(deadline)
+          if (!timedOut) await pendingMessages
         }
       },
     })

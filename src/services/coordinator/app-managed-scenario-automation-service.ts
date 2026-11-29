@@ -23,6 +23,8 @@ import { prepareAppManagedScenarioAutomationTask } from './app-managed-scenario-
 import { assertCurrentCoordinatorSession, readScopedQualityJourney } from './quality-journey-coordinator-session'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
 import { withAppManagedWorker, type AppManagedWorkerReservation } from './app-managed-worker-pool'
+import { ManagedScenarioCoverageError } from './managed-scenario-coverage'
+import { requestQualityJourneyRejectedDesignerReplacement } from './quality-journey-service'
 import {
   publishQualityJourneyScenarioPortfolio,
   startQualityJourneyScenarioDesign,
@@ -228,8 +230,10 @@ async function runAppManagedScenarioAutomation(
       data: { dispatchReservedAt: null, dispatchStartedAt: null, failureJson: null },
     })
     if (cleared.count !== 1) conflict('Accepted preparation needs recovery-marker reconciliation.')
-    return { role: input.role, accepted: true }
+    return { role: input.role, accepted: true as const }
   } catch (error) {
+    if (error instanceof ManagedScenarioCoverageError)
+      return replaceIncompleteScenarioDraft(input, owner, task.binding.attemptId, error, client)
     await client.qualityJourneyWorkAttempt.updateMany({
       where: { id: task.binding.attemptId, dispatchAdapterId: marker },
       data: {
@@ -265,6 +269,37 @@ async function runAppManagedScenarioAutomation(
   } finally {
     task.delivery.fence()
   }
+}
+
+async function replaceIncompleteScenarioDraft(
+  input: Input,
+  owner: import('./quality-journey-coordinator-session').CoordinatorSessionBinding,
+  attemptId: string,
+  error: ManagedScenarioCoverageError,
+  client: PrismaClient,
+) {
+  const failure = {
+    state: 'REJECTED',
+    stage: 'OUTPUT_VALIDATION',
+    senderCleanupVerified: true,
+    canonicalSubmissionStarted: false,
+    rejection: { kind: 'COVERAGE', missingRequirementIds: error.missingRequirementIds },
+  }
+  const stored = await client.qualityJourneyWorkAttempt.updateMany({
+    where: {
+      id: attemptId,
+      status: 'IN_PROGRESS',
+      dispatchAdapterId: 'APP_SERVER_LOCAL_V1_PREPARATION_TEST_SCENARIO_DESIGNER',
+    },
+    data: { failureJson: canonicalContractJson(failure) },
+  })
+  if (stored.count !== 1) conflict('The incomplete Designer draft must be reconciled before continuing.')
+  const journey = await readScopedQualityJourney(input, client)
+  const replacement = await requestQualityJourneyRejectedDesignerReplacement(
+    { ...owner, attemptId, expectedFailureHash: hashCanonical(failure), expectedStateHash: journey.stateHash },
+    client,
+  )
+  return { role: input.role, accepted: false as const, retrying: replacement.successorAttempt !== null }
 }
 
 export async function publishAppManagedScenarios(

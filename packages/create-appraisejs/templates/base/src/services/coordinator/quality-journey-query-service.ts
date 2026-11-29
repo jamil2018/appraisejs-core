@@ -4,6 +4,7 @@ import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
 import { readAppManagedWorkerAvailability } from './app-managed-worker-pool'
 import { readAppManagedWorkerProgress } from './app-managed-worker-progress'
+import { readRecentJourneyAgentMessages } from '@/services/conversation/journey-conversation-thread-storage'
 import type { ManagedWorkerProgressKind } from '@/lib/quality-journey/managed-progress'
 
 type JsonRecord = Record<string, string>
@@ -103,6 +104,7 @@ export type QualityJourneyStatusSnapshot = {
   runtimeStatus: JourneyRuntimeStatus | null
   observedAt: string
   closed: boolean
+  agentMessages?: Array<{ id: string; ordinal: number; content: string }>
   agentProgress?: {
     attemptId: string
     events: ManagedWorkerProgressKind[]
@@ -489,7 +491,7 @@ export async function getQualityJourneyStatusSnapshot(input: {
   journeyId: string
   targetProjectId: string
 }): Promise<QualityJourneyStatusSnapshot> {
-  const { journey, now, closed, runtimeStatus, unresolvedQuestionCount, workerAvailability } =
+  const { journey, now, closed, runtimeStatus, unresolvedQuestionCount, workerAvailability, agentMessages } =
     await prisma.$transaction(async tx => {
       const journey = await tx.qualityJourney.findFirst({
         where: { id: input.journeyId, targetProjectId: input.targetProjectId },
@@ -505,7 +507,9 @@ export async function getQualityJourneyStatusSnapshot(input: {
         awaitsInitialAnalysis(journey, runtimeStatus) || runtimeStatus === 'QUEUED'
           ? await readAppManagedWorkerAvailability(input, tx, now)
           : null
-      return { journey, now, closed, runtimeStatus, unresolvedQuestionCount, workerAvailability }
+      const agentMessages =
+        journey.hostingMode === 'APP_SERVER_LOCAL_V1' ? await readRecentJourneyAgentMessages(input, tx) : undefined
+      return { journey, now, closed, runtimeStatus, unresolvedQuestionCount, workerAvailability, agentMessages }
     })
   const managed = journey.hostingMode === 'APP_SERVER_LOCAL_V1'
   const activity = managed ? currentManagedActivity(journey, now) : null
@@ -520,6 +524,7 @@ export async function getQualityJourneyStatusSnapshot(input: {
     observedAt: now.toISOString(),
     closed,
     activity,
+    agentMessages,
     ...(agentProgress ? { agentProgress } : {}),
     lifecycle: {
       stage: journey.stage,

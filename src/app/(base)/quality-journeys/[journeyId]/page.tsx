@@ -62,6 +62,7 @@ import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-
 import { JourneyStatusObservationProvider } from './journey-status-observation'
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { DiscoveryBrowserPanel } from './discovery-browser-panel'
+import { JourneyBrowserPreview } from './journey-browser-preview'
 import { CopyBriefWithAssistant } from './copy-brief-with-assistant'
 import { DiscoverySetupPanel } from './discovery-setup-panel'
 import { ManagedDiscoveryControl } from './managed-discovery-control'
@@ -522,12 +523,22 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
           ) : null}
         </section>
       ) : null
-    case 'DISCOVERY':
+    case 'DISCOVERY': {
+      const browser = discoveryBrowserView(discovery, environments)
       return (
         <section id="discovery" tabIndex={-1}>
+          {browser ? (
+            <JourneyBrowserPreview
+              key={browser.id}
+              journeyId={journeyId}
+              projectId={projectId}
+              discoveryRevisionId={browser.id}
+              inspecting={detail.discoveryCaptureStatus === 'INSPECTING'}
+            />
+          ) : null}
           <DiscoveryBrowserPanel
             journeyId={journeyId}
-            discovery={discoveryBrowserView(discovery, environments)}
+            discovery={browser}
             automaticStatus={detail.discoveryCaptureStatus ?? undefined}
             managedReview={detail.managedScoutEvidenceReview}
           />
@@ -544,6 +555,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
           ) : null}
         </section>
       )
+    }
     case 'SCENARIO_DESIGN':
     case 'SCENARIO_REVIEW':
       return (
@@ -926,7 +938,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               <p className={userMessageClass}>{requirementSummary}</p>
             </li>
           )}
-          {!beforeOrdinal && !legacy && <JourneyAgentMessages />}
+          {!beforeOrdinal && !legacy && <JourneyAgentMessages lastSavedOrdinal={thread?.messages.at(-1)?.ordinal} />}
         </ol>
         {activeAnalysis?.decision?.decision === 'APPROVED' &&
           !receiptInTranscript &&

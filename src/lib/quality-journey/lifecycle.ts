@@ -156,6 +156,15 @@ export const qualityJourneyTransitions = [
     failureCodes: ['REVISION_SUPERSEDED'],
   },
   {
+    from: 'SCENARIO_REVIEW',
+    command: 'REQUEST_SCENARIO_REVISION',
+    actor: 'RUNNER',
+    to: 'SCENARIO_DESIGN',
+    requiredArtifacts: ['SCENARIO_PORTFOLIO_REVISION'],
+    forbiddenCapabilities: ['mutate reviewed scenario revision', 'record human scenario decisions'],
+    failureCodes: ['REVISION_SUPERSEDED'],
+  },
+  {
     from: 'AUTOMATION',
     command: 'RETRY_AUTOMATION',
     actor: 'RUNNER',

@@ -58,6 +58,7 @@ type BrowserPage = {
   url(): string
   mainFrame(): BrowserFrame
   title(): Promise<string>
+  capturePreview?(expectedUrl: string): Promise<string | null>
   captureControlPresence?(expectedUrl: string): Promise<DiscoveryControlPresenceSnapshot>
   assertCaptureDocument?(documentIdentity: string, expectedUrl: string): Promise<void>
   on(
@@ -87,7 +88,13 @@ export type DiscoveryBrowserRuntime = {
   redirectInterception?: 'INITIAL_REQUEST_ONLY' | 'EVERY_HOP'
 }
 
-const defaultRuntime: DiscoveryBrowserRuntime = createQualityJourneyDiscoveryBrowserRuntime()
+const anonymousRuntime: DiscoveryBrowserRuntime = createQualityJourneyDiscoveryBrowserRuntime({ headless: true })
+const authenticatedRuntime: DiscoveryBrowserRuntime = createQualityJourneyDiscoveryBrowserRuntime({ headless: false })
+
+function selectDiscoveryRuntime(accessMode: 'ANONYMOUS' | 'AUTHENTICATED_INTENT', override?: DiscoveryBrowserRuntime) {
+  if (override) return override
+  return accessMode === 'ANONYMOUS' ? anonymousRuntime : authenticatedRuntime
+}
 
 const id = qualityJourneyIdentifierSchema
 const routeId = z.string().trim().min(1).max(2_000).regex(/^\//)
@@ -130,6 +137,7 @@ const browserOwner = globalThis as typeof globalThis & {
     processInstanceId: string
     sessions: Map<string, Session>
     startupClosures: Map<string, StartupClosure>
+    previews?: Map<string, { discoveryRevisionId: string; image: string; expiresAt: number }>
   }
 }
 const { processInstanceId, sessions, startupClosures } = (browserOwner.appraiseJourneyDiscoveryBrowserOwner ??= {
@@ -137,6 +145,44 @@ const { processInstanceId, sessions, startupClosures } = (browserOwner.appraiseJ
   sessions: new Map<string, Session>(),
   startupClosures: new Map<string, StartupClosure>(),
 })
+const browserPreviews = (browserOwner.appraiseJourneyDiscoveryBrowserOwner.previews ??= new Map())
+
+function previewKey(journeyId: string, targetProjectId: string) {
+  return JSON.stringify([targetProjectId, journeyId])
+}
+
+/** Bounded, short-lived frames are available only for anonymous inspection. */
+export function readAnonymousDiscoveryBrowserPreview(input: {
+  journeyId: string
+  targetProjectId: string
+  discoveryRevisionId: string
+}) {
+  const key = previewKey(input.journeyId, input.targetProjectId)
+  const preview = browserPreviews.get(key)
+  if (!preview) return null
+  if (preview.expiresAt <= Date.now()) {
+    browserPreviews.delete(key)
+    return null
+  }
+  return preview.discoveryRevisionId === input.discoveryRevisionId ? preview.image : null
+}
+
+async function recordAnonymousBrowserPreview(session: Session) {
+  if (session.accessMode !== 'ANONYMOUS' || session.authPolicyHash || !session.page.capturePreview) return
+  const expectedUrl = session.page.url()
+  if (!allowedRequest(expectedUrl, 'GET', session, true, 'about:blank', 'DOCUMENT')) return
+  const image = await session.page.capturePreview(expectedUrl)
+  if (!image || !isLiveSessionState(session.state) || session.page.url() !== expectedUrl) return
+  storeAnonymousBrowserPreview(session, image)
+}
+
+function storeAnonymousBrowserPreview(session: Session, image: string) {
+  const key = previewKey(session.journeyId, session.targetProjectId)
+  browserPreviews.delete(key)
+  browserPreviews.set(key, { discoveryRevisionId: session.discoveryRevisionId, image, expiresAt: Date.now() + 90_000 })
+  const oldest = browserPreviews.keys().next().value
+  if (browserPreviews.size > 16 && oldest) browserPreviews.delete(oldest)
+}
 const cleanupScopeSchema = z.object({ journeyId: id, targetProjectId: id }).strict()
 
 type CleanupState = 'NOT_REQUESTED' | 'REQUESTED' | 'PENDING' | 'RUNTIME_CLOSE_CONFIRMED' | 'UNKNOWN'
@@ -1561,17 +1607,18 @@ async function cleanupFailedBrowserStart(
   await closeStartupResources(startup)
 }
 
-/** Starts a one-process, headed, non-persistent browser context. Its strict
+/** Starts a one-process, non-persistent browser context. Its strict
  * input deliberately has no credentials, cookies, storage state, URL, or JS. */
 export async function startQualityJourneyDiscoveryBrowserSession(
   input: unknown,
   client: Db = prisma,
-  runtime: DiscoveryBrowserRuntime = defaultRuntime,
+  runtimeOverride?: DiscoveryBrowserRuntime,
   generation = 1,
   /** Trusted internal reservation only; never accepted from browser or model input. */
   reservedSessionId?: string,
 ) {
   const request = startSchema.parse(input)
+  const runtime = selectDiscoveryRuntime(request.accessMode, runtimeOverride)
   assertNoUnresolvedOwnedCleanup(request.journeyId, request.targetProjectId)
   const sessionId =
     reservedSessionId ??
@@ -1682,6 +1729,7 @@ export async function startQualityJourneyDiscoveryBrowserSession(
     await persistOwnershipStatus(ownership, 'LIVE', request)
     sessions.set(session.id, session)
     scheduleExpiry(session)
+    await recordAnonymousBrowserPreview(session).catch(() => undefined)
     return projection(session)
   } catch (error) {
     await cleanupFailedBrowserStart(session, request, ownership, browser, context, page)
@@ -2213,7 +2261,7 @@ export async function assertOwnedQualityJourneyDiscoveryBrowserCleanupReconciled
 export async function replaceQualityJourneyDiscoveryBrowserContext(
   input: unknown,
   client: Db = prisma,
-  runtime: DiscoveryBrowserRuntime = defaultRuntime,
+  runtime?: DiscoveryBrowserRuntime,
 ) {
   const request = sessionInputSchema.parse(input)
   const previous = await getLiveSession(request)
@@ -2453,4 +2501,5 @@ export async function clearQualityJourneyDiscoveryBrowserSessionsForTest() {
   await Promise.all([...startupClosures.values()].map(closeStartupResources))
   sessions.clear()
   startupClosures.clear()
+  browserPreviews.clear()
 }

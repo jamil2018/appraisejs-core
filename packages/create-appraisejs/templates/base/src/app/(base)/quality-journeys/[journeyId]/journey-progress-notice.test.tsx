@@ -43,12 +43,12 @@ describe('JourneyProgressNotice', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
   })
 
-  function view(projectId = 'project-1', version = 2, refreshChatSnapshot = false) {
+  function view(projectId = 'project-1', version = 2, refreshChatSnapshot = false, stage = 'SCENARIO_REVIEW') {
     return (
       <JourneyStatusObservationProvider
         journeyId="journey-1"
         projectId={projectId}
-        stage="SCENARIO_REVIEW"
+        stage={stage}
         stateHash="sha256:state"
         version={version}
         refreshChatSnapshot={refreshChatSnapshot}
@@ -63,6 +63,12 @@ describe('JourneyProgressNotice', () => {
   function renderNotice() {
     return render(view())
   }
+
+  it('loads newly ready scenario review directly while the message composer is present', async () => {
+    render(view('project-1', 1, false, 'SCENARIO_DESIGN'))
+    await act(async () => {})
+    expect(mocks.refresh).toHaveBeenCalledOnce()
+  })
 
   it('checks on visible load, polls every ten seconds, and offers an accessible manual check', async () => {
     renderNotice()

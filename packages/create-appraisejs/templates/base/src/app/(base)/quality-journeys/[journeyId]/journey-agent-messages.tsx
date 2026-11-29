@@ -13,32 +13,34 @@ const messages: Record<ManagedWorkerProgressKind, string> = {
   RESULT_RECORDED: 'Appraise saved the result.',
 }
 
-export function JourneyAgentMessages() {
+export function JourneyAgentMessages({ lastSavedOrdinal = 0 }: { lastSavedOrdinal?: number }) {
   const { snapshot, isOutdated } = useJourneyStatusObservationContext()
   const progress = snapshot?.agentProgress
-  if (!progress?.events.length) return null
+  const live = snapshot?.agentMessages?.filter(message => message.ordinal > lastSavedOrdinal)
+  const commentary = live ?? progress?.messages?.map(text => ({ id: `${progress.attemptId}:${text}`, content: text }))
+  if (!progress?.events.length && !commentary?.length) return null
 
   return (
     <li data-role="APPRAISE" className="min-w-0 space-y-1.5">
       <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-        {progress.active && !isOutdated && (
+        {progress?.active && !isOutdated && (
           <span aria-hidden="true" className="size-1.5 rounded-full bg-info motion-safe:animate-pulse" />
         )}
-        {progress.messages?.length ? 'Agent' : 'Agent progress'}
+        {commentary?.length ? 'Agent' : 'Agent progress'}
       </p>
       <div role="log" aria-label="Agent messages" aria-relevant="additions">
-        {progress.messages?.map(message => (
+        {commentary?.map(message => (
           <p
-            key={`${progress.attemptId}:${message}`}
+            key={message.id}
             className="mb-2 whitespace-pre-wrap break-words text-sm leading-relaxed motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in"
           >
-            {message}
+            {message.content}
           </p>
         ))}
       </div>
       <div role="log" aria-label="Agent progress" aria-relevant="additions">
         <ol className="space-y-1 text-xs leading-relaxed text-muted-foreground">
-          {progress.events.map(event => (
+          {progress?.events.map(event => (
             <li
               key={`${progress.attemptId}:${event}`}
               className="motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in"

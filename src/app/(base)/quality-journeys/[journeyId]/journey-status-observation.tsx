@@ -8,6 +8,17 @@ import type { QualityJourneyStatusSnapshot } from '@/services/coordinator/qualit
 
 const INITIAL_POLL_DELAY_MS = 10_000
 const MAX_POLL_DELAY_MS = 60_000
+const inlineReviewStages = new Set(['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW'])
+
+function hasNewInlineWork(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
+  const stage = snapshot.lifecycle.stage
+  if (stage !== scope.stage && inlineReviewStages.has(stage)) return true
+  const previous = scope.initialSnapshot?.attention
+  return (
+    snapshot.attention.unresolvedQuestionCount > (previous?.unresolvedQuestionCount ?? 0) ||
+    (snapshot.attention.awaitingExecutionConsent && !previous?.awaitingExecutionConsent)
+  )
+}
 
 type ObservationState = {
   snapshot: QualityJourneyStatusSnapshot | null
@@ -229,6 +240,7 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
     (observation.snapshot.lifecycle.version > scope.version || observation.snapshot.lifecycle.stateHash !== stateHash),
   )
   const loadNewerVersion = useCallback(() => startTransition(refresh), [refresh, startTransition])
+  const enteredInlineReview = Boolean(observation.snapshot && hasNewInlineWork(scope, observation.snapshot))
 
   const loaded = useRef<string | null>(null)
   useEffect(() => {
@@ -242,13 +254,21 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
       !newerVersionAvailable ||
       loaded.current === revision ||
       (!refreshChatSnapshot &&
+        !enteredInlineReview &&
         (['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW', 'DISCOVERY', 'EXECUTION'].includes(scope.stage) ||
           document.querySelector('main textarea, main input:not([type="hidden"]), main [contenteditable="true"]')))
     )
       return
     loaded.current = revision
     loadNewerVersion()
-  }, [observation.snapshot, newerVersionAvailable, scope.stage, loadNewerVersion, refreshChatSnapshot])
+  }, [
+    observation.snapshot,
+    newerVersionAvailable,
+    enteredInlineReview,
+    scope.stage,
+    loadNewerVersion,
+    refreshChatSnapshot,
+  ])
 
   return (
     <JourneyStatusFreshnessContext.Provider value={{ newerVersionAvailable, loadingNewerVersion, loadNewerVersion }}>

@@ -1,3 +1,4 @@
+import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient, ProjectConversation, ProjectConversationMessage } from '@prisma/client'
 
@@ -142,7 +143,6 @@ export type ConversationSummary = {
   createdAt: number
   updatedAt: number
 }
-export const journeyConversationPrefix = 'journey-thread:'
 export type ConversationMessage = {
   id: string
   conversationId: string

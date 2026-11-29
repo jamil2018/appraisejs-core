@@ -13,6 +13,7 @@ import {
   readAppManagedAnonymousDiscoveryCapture,
 } from './app-managed-discovery-capture'
 import { readInternalDiscoveryAssignment } from './quality-journey-discovery-service'
+import { readManagedScenarioCoverageRepair, repairManagedScenarioCoverage } from './quality-journey-scenario-service'
 import { observeQualityJourneyAnalysisFollowupInTransaction } from './quality-journey-service'
 import { managedJourneyProvider, managedJourneyProviderEnabled } from './app-managed-provider-sender'
 import {
@@ -27,6 +28,7 @@ type Role =
   | 'REQUIREMENT_ANALYZER'
   | 'SCOUT'
   | 'RESOURCE_EXPLORER'
+  | 'SCENARIO_COVERAGE_REPAIR'
   | 'TEST_SCENARIO_DESIGNER'
   | 'AUTOMATOR'
   | 'TRIAGER'
@@ -104,6 +106,8 @@ async function readContinuationCandidate(input: Input, client: PrismaClient) {
           if (!(error instanceof ServiceError && error.code === 'CONFLICT')) throw error
         }
       }
+    } else if (journey.stage === 'SCENARIO_REVIEW' && session) {
+      if (await readManagedScenarioCoverageRepair(journey, tx)) role = 'SCENARIO_COVERAGE_REPAIR'
     } else if (journey.stage === 'AUTOMATION' && session && eligible('AUTOMATOR')) role = 'AUTOMATOR'
     else if (
       journey.stage === 'TRIAGE' &&
@@ -147,9 +151,11 @@ async function dispatchNext(next: Input & { role: Role }, client: PrismaClient) 
   else if (next.role === 'REQUIREMENT_ANALYZER') await startAppManagedAnalysis(next, client)
   else if (next.role === 'SCOUT' || next.role === 'RESOURCE_EXPLORER')
     await startAppManagedDiscovery({ ...next, role: next.role }, client)
-  else if (next.role === 'TEST_SCENARIO_DESIGNER' || next.role === 'AUTOMATOR')
-    await startAppManagedScenarioAutomation({ ...next, role: next.role }, client)
-  else {
+  else if (next.role === 'SCENARIO_COVERAGE_REPAIR') return repairManagedScenarioCoverage(next, client)
+  else if (next.role === 'TEST_SCENARIO_DESIGNER' || next.role === 'AUTOMATOR') {
+    const result = await startAppManagedScenarioAutomation({ ...next, role: next.role }, client)
+    if (result && !result.accepted && !result.retrying) return false
+  } else {
     const triage = await startAppManagedTriage(next, client)
     if (triage && 'awaitingOperator' in triage && triage.awaitingOperator) return false
   }

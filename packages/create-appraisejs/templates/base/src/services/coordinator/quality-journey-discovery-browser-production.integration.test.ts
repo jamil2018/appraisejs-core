@@ -13,6 +13,7 @@ import {
   clearQualityJourneyDiscoveryBrowserSessionsForTest,
   confirmQualityJourneyDiscoveryBrowserAccess,
   getQualityJourneyDiscoveryBrowserSession,
+  readAnonymousDiscoveryBrowserPreview,
   revokeQualityJourneyDiscoveryBrowserSession,
   startQualityJourneyDiscoveryBrowserSession,
 } from './quality-journey-discovery-browser-service'
@@ -69,6 +70,7 @@ async function fixture(
   headless: boolean,
   configure?: (servers: Awaited<ReturnType<typeof productionFixtureServers>>) => void,
   delayWebSocketObservation = false,
+  anonymous = false,
 ) {
   const owner = caseOwner
   const startedAt = performance.now()
@@ -86,7 +88,7 @@ async function fixture(
   const servers = await owner.acquire(() => productionFixtureServers())
   mark('servers:ready')
   configure?.(servers)
-  const client = productionFixtureClient(servers.targetOrigin, servers.policy)
+  const client = productionFixtureClient(servers.targetOrigin, anonymous ? null : servers.policy)
   let transport!: Awaited<ReturnType<typeof launchDiscoveryBrowserTransport>>
   let seedSession = ''
   const targetTypes: string[] = []
@@ -203,8 +205,7 @@ async function fixture(
       workItemId: 'work-1',
       environmentId: 'environment-1',
       routeId: '/checkout',
-      accessMode: 'AUTHENTICATED_INTENT',
-      authFlowId: 'test-login',
+      ...(anonymous ? { accessMode: 'ANONYMOUS' } : { accessMode: 'AUTHENTICATED_INTENT', authFlowId: 'test-login' }),
     },
     client as never,
     runtime,
@@ -252,6 +253,23 @@ async function fixture(
     trace,
   }
 }
+
+it(
+  'captures a small project-scoped preview of a real headless anonymous page',
+  async () => {
+    const f = await fixture(true, undefined, false, true)
+    expect(f.trace).toContain('Page.captureScreenshot')
+    const image = readAnonymousDiscoveryBrowserPreview(productionScope)
+    expect(image?.length).toBeGreaterThan(100)
+    expect(image?.length).toBeLessThanOrEqual(256_000)
+    expect(Buffer.from(image ?? '', 'base64').subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
+    expect(readAnonymousDiscoveryBrowserPreview({ ...productionScope, targetProjectId: 'another-project' })).toBeNull()
+    expect(
+      readAnonymousDiscoveryBrowserPreview({ ...productionScope, discoveryRevisionId: 'another-revision' }),
+    ).toBeNull()
+  },
+  nativeCaseTimeoutMs,
+)
 
 describe.each([true, false])(
   'production discovery CDP adapter (headless=%s)',
