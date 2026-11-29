@@ -1,15 +1,15 @@
-# Graph Report - scripts  (2026-11-28)
+# Graph Report - scripts  (2026-11-29)
 
 ## Corpus Check
 - cluster-only mode — file stats not available
 
 ## Summary
-- 17482 nodes · 42931 edges · 683 communities (618 shown, 65 thin omitted)
+- 17482 nodes · 42931 edges · 685 communities (619 shown, 66 thin omitted)
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 159 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7ded6652`
+- Built from commit: `87b57fad`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -524,6 +524,7 @@
 - [[_COMMUNITY_scoped-entry.mjs  scoped-worker-entry.mjs|scoped-entry.mjs / scoped-worker-entry.mjs]]
 - [[_COMMUNITY_scoped-entry.mjs  scoped-worker-entry.mjs|scoped-entry.mjs / scoped-worker-entry.mjs]]
 - [[_COMMUNITY_scoped-entry.mjs  scoped-worker-entry.mjs|scoped-entry.mjs / scoped-worker-entry.mjs]]
+- [[_COMMUNITY_Community 510|Community 510]]
 - [[_COMMUNITY_scoped-entry.mjs  scoped-worker-entry.mjs|scoped-entry.mjs / scoped-worker-entry.mjs]]
 - [[_COMMUNITY_scoped-entry.mjs  scoped-worker-entry.mjs|scoped-entry.mjs / scoped-worker-entry.mjs]]
 - [[_COMMUNITY_scoped-entry.mjs  scoped-worker-entry.mjs|scoped-entry.mjs / scoped-worker-entry.mjs]]
@@ -686,6 +687,7 @@
 - [[_COMMUNITY_Community 681|Community 681]]
 - [[_COMMUNITY_Community 682|Community 682]]
 - [[_COMMUNITY_Community 683|Community 683]]
+- [[_COMMUNITY_Community 684|Community 684]]
 
 ## God Nodes (most connected - your core abstractions)
 1. `digest()` - 896 edges
@@ -714,7 +716,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (683 total, 65 thin omitted)
+## Communities (685 total, 66 thin omitted)
 
 ### Community 0 - "readClaimBytes / r44-evidence.mjs"
 Cohesion: 0.02
@@ -753,12 +755,12 @@ Cohesion: 0.04
 Nodes (83): ownDirectory(), writeMatrixCaseReceipt(), buildMatrixCaseOperations(), readMatrixChildReceipt(), readMatrixChildReceipt(), readMatrixChildReceipt(), readMatrixChildReceipt(), readMatrixChildReceipt() (+75 more)
 
 ### Community 9 - "manifest.mjs / entrypoint.mjs"
-Cohesion: 0.04
-Nodes (121): ownDirectory(), writeMatrixCaseReceipt(), POLICY, fullT2Maximum(), fullT2RecoveryBudget(), RETAINED_R28_CEILINGS, fullT2Maximum(), fullT2RecoveryBudget() (+113 more)
+Cohesion: 0.03
+Nodes (122): ownDirectory(), writeMatrixCaseReceipt(), POLICY, fullT2Maximum(), fullT2RecoveryBudget(), RETAINED_R28_CEILINGS, fullT2Maximum(), fullT2RecoveryBudget() (+114 more)
 
 ### Community 10 - "manifest.mjs / entrypoint.mjs"
 Cohesion: 0.03
-Nodes (101): createMatrixAuditSession(), createB14PermissionEvidence(), createMatrixJournalAdapter(), canonicalOutcome(), consistentOwnedExit(), initialize(), runPreparedT2Matrix(), sha() (+93 more)
+Nodes (112): createMatrixAuditSession(), createB14PermissionEvidence(), prepareTrustedCase(), createMatrixJournalAdapter(), createTrustedLauncher(), canonicalOutcome(), consistentOwnedExit(), initialize() (+104 more)
 
 ### Community 11 - "POLICY_DIGEST / entrypoint.mjs"
 Cohesion: 0.07
@@ -809,8 +811,8 @@ Cohesion: 0.05
 Nodes (34): JsonLines, line(), runtimeUnavailable(), EmptyDenial, OfflineMcp, requireNativeMapping(), canonical(), completeManifest() (+26 more)
 
 ### Community 23 - "workspace-runner.mjs / policy.mjs"
-Cohesion: 0.05
-Nodes (53): FixtureTerminalScope, runServiceController(), serviceControllerResult(), assertInstalledExpectation(), createServiceMatrixExpect(), ServiceFixtureExpect, ambiguous, crashes (+45 more)
+Cohesion: 0.07
+Nodes (31): FixtureTerminalScope, runServiceController(), serviceControllerResult(), assertInstalledExpectation(), createServiceMatrixExpect(), ServiceFixtureExpect, createServiceMatrix(), freshRemainingServiceCases (+23 more)
 
 ### Community 24 - "policy.mjs / r35-evidence.mjs"
 Cohesion: 0.06
@@ -829,8 +831,8 @@ Cohesion: 0.10
 Nodes (31): cucumberRuntimeArtifactFingerprint(), cucumberRuntimeInputFingerprint(), cucumberRuntimeReceiptIsCurrent(), fingerprintEntries(), inputPaths, walk(), assertBounded(), CI_COMPOSITE_ALIASES (+23 more)
 
 ### Community 28 - "script-session.mjs / finite-responses.mjs"
-Cohesion: 0.06
-Nodes (38): prepareTrustedCase(), createTrustedLauncher(), createB14NativeSession(), exact(), inspectP00RequiredMcpError(), receiptBase(), sha(), verifyP00Completion() (+30 more)
+Cohesion: 0.05
+Nodes (36): createB14NativeSession(), exact(), inspectP00RequiredMcpError(), receiptBase(), sha(), verifyP00Completion(), syntheticB14Output(), syntheticB14PermissionEvidence() (+28 more)
 
 ### Community 29 - "codex-app-server-m02-ta-matrix-r10.test.mjs / workspace-runner.mjs"
 Cohesion: 0.19
@@ -838,7 +840,7 @@ Nodes (16): validateChildPathDiagnostics(), validateGitReadinessSummary(), check
 
 ### Community 30 - "matrix-runner.mjs / late-case-diagnostic.mjs"
 Cohesion: 0.05
-Nodes (51): buildR36CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), CHILD_PATH_CLASSES, entryKeys, nameClasses (+43 more)
+Nodes (52): buildR36CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), CHILD_PATH_CLASSES, entryKeys, nameClasses (+44 more)
 
 ### Community 31 - "matrix-runner.mjs / policy.mjs"
 Cohesion: 0.09
@@ -865,8 +867,8 @@ Cohesion: 0.10
 Nodes (23): CHILD_PATH_CLASSES, entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), GIT_FILE_PIN, checkParents() (+15 more)
 
 ### Community 37 - "protocol-p00.mjs / storage.mjs"
-Cohesion: 0.07
-Nodes (40): ownDirectory(), writeMatrixCaseReceipt(), CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameClasses, NAMES, pathClasses (+32 more)
+Cohesion: 0.12
+Nodes (21): CHILD_PATH_CLASSES, entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), GIT_READINESS_FAILURE_REASONS, checkParents() (+13 more)
 
 ### Community 38 - "requireTA04Absent / r21-evidence.mjs"
 Cohesion: 0.09
@@ -941,8 +943,8 @@ Cohesion: 0.07
 Nodes (23): arch, area(), binary, build, children, configurationRecord(), emptySystemLayer(), here (+15 more)
 
 ### Community 56 - "record-swarm-run.mjs / harness-telemetry.mjs"
-Cohesion: 0.06
-Nodes (58): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+50 more)
+Cohesion: 0.15
+Nodes (24): AUTHORITY_PINS, CASES, consistentOwnedExit(), countsValid(), expectedNames(), fail(), FAILED_DIAGNOSTIC, INDEX (+16 more)
 
 ### Community 57 - "r32-evidence.mjs / r29-evidence.mjs"
 Cohesion: 0.08
@@ -981,8 +983,8 @@ Cohesion: 0.10
 Nodes (25): buildR29CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), ownDirectory(), writeMatrixCaseReceipt(), prepareTrustedCase() (+17 more)
 
 ### Community 66 - "Community 66"
-Cohesion: 0.16
-Nodes (21): exact(), verifyWorkspaceMcpReceipt(), cases, closeAnchors(), createOwnedScratchProofIssuer(), exactInteger(), fail(), metadata() (+13 more)
+Cohesion: 0.15
+Nodes (23): AUTHORITY_PINS, CASES, consistentOwnedExit(), expectedNames(), fail(), FAILED_DIAGNOSTIC, INDEX, KINDS (+15 more)
 
 ### Community 67 - "provider-failure.mjs / script-session.mjs"
 Cohesion: 0.07
@@ -1081,8 +1083,8 @@ Cohesion: 0.12
 Nodes (6): Fixture, owned_file(), PhaseHistoryCleanupTest, private(), Disposable, offline tests for the fixed T2/T3 retention cleanup boundary., sha()
 
 ### Community 91 - "PhaseHistoryCleanupTest / .run"
-Cohesion: 0.03
-Nodes (71): POLICY_DIGEST, buildR23CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), BUILD, HERE (+63 more)
+Cohesion: 0.04
+Nodes (39): POLICY_DIGEST, buildR23CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), BUILD, HERE (+31 more)
 
 ### Community 92 - "step-file-parser.ts / check-operation-projection-drift.ts"
 Cohesion: 0.07
@@ -1353,8 +1355,8 @@ Cohesion: 0.20
 Nodes (15): decodeWithDiagnostic(), emitDiagnostic(), checkedString(), exactKeys(), FiniteBufferedResponses, makeCustomToolEvents(), makeTerminalEvents(), scriptDigest() (+7 more)
 
 ### Community 159 - "phase-journal.mjs / DurablePhaseJournal"
-Cohesion: 0.06
-Nodes (40): buildR41CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), TrustedCaseCoordinator, ownDirectory(), writeMatrixCaseReceipt() (+32 more)
+Cohesion: 0.04
+Nodes (74): buildR41CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), TrustedCaseCoordinator, ownDirectory(), writeMatrixCaseReceipt() (+66 more)
 
 ### Community 160 - "journal.mjs / DurableT1Journal"
 Cohesion: 0.12
@@ -1541,8 +1543,8 @@ Cohesion: 0.19
 Nodes (12): apply(), casesFor(), clone(), conservativeHostBudget(), DurablePhaseJournal, EFFECT_KINDS, exactTime(), initial() (+4 more)
 
 ### Community 206 - "prior-evidence.mjs / runtime-effects.mjs"
-Cohesion: 0.18
-Nodes (13): apply(), casesFor(), clone(), conservativeHostBudget(), DurablePhaseJournal, EFFECT_KINDS, exactTime(), initial() (+5 more)
+Cohesion: 0.19
+Nodes (12): apply(), casesFor(), clone(), conservativeHostBudget(), DurablePhaseJournal, EFFECT_KINDS, exactTime(), initial() (+4 more)
 
 ### Community 207 - "policy.mjs / manifest.mjs"
 Cohesion: 0.08
@@ -1625,8 +1627,8 @@ Cohesion: 0.07
 Nodes (51): GIT_FILE_PIN, states, validateProcessStateDiagnostic(), AUTHORITY_PINS, CASES, consistentOwnedExit(), countsValid(), expectedNames() (+43 more)
 
 ### Community 227 - "protocol-p00.mjs / TrustedMatrixAppServerPeer"
-Cohesion: 0.09
-Nodes (30): buildR43CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), createGitReadinessGate(), fail(), failureNames (+22 more)
+Cohesion: 0.08
+Nodes (32): buildR43CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), createGitReadinessGate(), fail(), failureNames (+24 more)
 
 ### Community 228 - "policy.mjs / manifest.mjs"
 Cohesion: 0.17
@@ -1638,7 +1640,7 @@ Nodes (17): buildR48CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), BU
 
 ### Community 230 - "protocol-p00.mjs / TrustedMatrixAppServerPeer"
 Cohesion: 0.13
-Nodes (26): validateChildPathDiagnostics(), AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail() (+18 more)
+Nodes (25): AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS (+17 more)
 
 ### Community 231 - "protocol-p00.mjs / TrustedMatrixAppServerPeer"
 Cohesion: 0.15
@@ -1678,7 +1680,7 @@ Nodes (13): approvalFields, nullableString(), only(), permissionRequestId(), PRO
 
 ### Community 240 - "r41-evidence.mjs / validateProcessStateDiagnostic"
 Cohesion: 0.13
-Nodes (25): AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS (+17 more)
+Nodes (26): validateProcessStateDiagnostic(), AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail() (+18 more)
 
 ### Community 241 - "r36-evidence.mjs / verifyR36Predecessor"
 Cohesion: 0.15
@@ -1849,8 +1851,8 @@ Cohesion: 0.15
 Nodes (13): CountedJsonLines, approvalFields, b14Workspace, nullableString(), only(), permissionRequestId(), PROTOCOL_FAILURE_CATEGORIES, record() (+5 more)
 
 ### Community 283 - "codex-app-server-m02-ta-runtime-r8.test.mjs / preparation-receipt.mjs"
-Cohesion: 0.03
-Nodes (96): CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), createGitReadinessGate() (+88 more)
+Cohesion: 0.04
+Nodes (74): CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), createGitReadinessGate() (+66 more)
 
 ### Community 284 - "instrumentScopedServerTransport / scoped-entry.mjs"
 Cohesion: 0.15
@@ -1870,7 +1872,7 @@ Nodes (13): captureParents(), checkParents(), classes, createProviderFailureReco
 
 ### Community 288 - "entrypoint.mjs / dispatchMatrixEntrypoint"
 Cohesion: 0.08
-Nodes (43): AUTHORITY_PINS, CASES, consistentOwnedExit(), expectedNames(), fail(), FAILED_DIAGNOSTIC, INDEX, KINDS (+35 more)
+Nodes (42): AUTHORITY_PINS, CASES, consistentOwnedExit(), expectedNames(), fail(), FAILED_DIAGNOSTIC, INDEX, KINDS (+34 more)
 
 ### Community 289 - "late-case-diagnostic.mjs / writeLateCaseFailure"
 Cohesion: 0.19
@@ -2049,8 +2051,8 @@ Cohesion: 0.15
 Nodes (21): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+13 more)
 
 ### Community 333 - "run-fallow-commit.mjs / run-react-doctor-commit.mjs"
-Cohesion: 0.15
-Nodes (16): assertActivationCanonicalUnknown(), assertActivationDatabaseHold(), assertActivationRetainedOutcome(), assertActivationSourceTransition(), Message, fixtureDateTime(), fixtureOriginalTemporal(), runActivationRefusal() (+8 more)
+Cohesion: 0.08
+Nodes (32): assertActivationCanonicalUnknown(), assertActivationDatabaseHold(), assertActivationRetainedOutcome(), assertActivationSourceTransition(), Message, fixtureDateTime(), fixtureOriginalTemporal(), ambiguous (+24 more)
 
 ### Community 334 - "qualify-p0-r2f-auth.mjs / runArm"
 Cohesion: 0.22
@@ -2089,12 +2091,12 @@ Cohesion: 0.17
 Nodes (18): AUTHORITY_PINS, CONSUMED, fail(), INDEX, KINDS, MANIFEST, ownedFile(), PENDING (+10 more)
 
 ### Community 343 - "git-readiness.mjs / host-file.mjs"
-Cohesion: 0.24
+Cohesion: 0.20
 Nodes (12): createTrustedLauncher(), canonicalOutcome(), consistentOwnedExit(), initialize(), runPreparedT2Matrix(), sha(), T2, turn() (+4 more)
 
 ### Community 344 - "Community 344"
-Cohesion: 0.07
-Nodes (41): CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), R30_INSTALLED_HOST_FILE (+33 more)
+Cohesion: 0.08
+Nodes (23): buildR24CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), prepareTrustedCase(), AUTHORITY, BUILD (+15 more)
 
 ### Community 345 - "r48-evidence.mjs / verifyR48Predecessor"
 Cohesion: 0.14
@@ -2114,7 +2116,7 @@ Nodes (17): classifyTA04ArchiveMapping(), exactFile(), FIXED, R19_MANIFEST, R20,
 
 ### Community 349 - "manifest.mjs / filePin"
 Cohesion: 0.15
-Nodes (23): AUTHORITY_PINS, CASES, consistentOwnedExit(), expectedNames(), fail(), FAILED_DIAGNOSTIC, INDEX, KINDS (+15 more)
+Nodes (22): createChildPathDiagnostics(), exact(), verifyWorkspaceMcpReceipt(), cases, closeAnchors(), createOwnedScratchProofIssuer(), exactInteger(), fail() (+14 more)
 
 ### Community 350 - "policy.mjs / manifest.mjs"
 Cohesion: 0.16
@@ -2130,7 +2132,7 @@ Nodes (21): verifyR48HistoricalClosure(), readPrepared(), prepareR51MatrixManife
 
 ### Community 353 - "git-readiness.mjs / host-file.mjs"
 Cohesion: 0.05
-Nodes (111): readStableFile(), verifyR33HistoricalClosure(), readPrepared(), serializeR35Preparation(), verifyR35HistoricalClosure(), prepareR36MatrixManifest(), buildR36PreparationEnvelope(), HERE (+103 more)
+Nodes (120): serializeR23Preparation(), readStableFile(), verifyR23HistoricalClosure(), INDEX, R23_COUNTS, readFrozenR23(), REPO, TERMINAL (+112 more)
 
 ### Community 354 - "git-readiness.mjs / host-file.mjs"
 Cohesion: 0.18
@@ -2197,8 +2199,8 @@ Cohesion: 0.15
 Nodes (12): createPreChangeExternalAssignment(), { DatabaseSync }, fixtureTarget, insert(), migrationRoot, recordAppliedMigration(), seedHistoricalRows(), snapshot() (+4 more)
 
 ### Community 370 - "prior-evidence.mjs / verifyConsumedR19"
-Cohesion: 0.16
-Nodes (16): assertServiceCallbackReceipt(), acknowledgement, failureReceipt, fixture(), identity, result, terminalFixture(), terminalScope (+8 more)
+Cohesion: 0.11
+Nodes (22): assertServiceCallbackReceipt(), acknowledgement, failureReceipt, fixture(), identity, result, terminalFixture(), terminalScope (+14 more)
 
 ### Community 371 - "matrix-runner.mjs / runPreparedT2Matrix"
 Cohesion: 0.18
@@ -2241,8 +2243,8 @@ Cohesion: 0.19
 Nodes (18): AUTHORITY_PINS, fail(), INDEX, MANIFEST, ownedFile(), PENDING, privateDirectory(), R48_COUNTS (+10 more)
 
 ### Community 381 - "provider-failure.mjs / writeReceipt"
-Cohesion: 0.24
-Nodes (12): createTrustedLauncher(), canonicalOutcome(), consistentOwnedExit(), initialize(), runPreparedT2Matrix(), sha(), T2, turn() (+4 more)
+Cohesion: 0.21
+Nodes (14): createChildPathDiagnostics(), R29_INSTALLED_HOST_FILE, createTrustedLauncher(), canonicalOutcome(), consistentOwnedExit(), initialize(), runPreparedT2Matrix(), sha() (+6 more)
 
 ### Community 382 - "codex-app-server-m02-ta-matrix-r22-cases.test.mjs / b14-request.mjs"
 Cohesion: 0.25
@@ -2521,8 +2523,8 @@ Cohesion: 0.21
 Nodes (13): captureParents(), checkParents(), classes, createProviderFailureRecorder(), FAILURE_CLASSES, FAILURE_STAGES, ownDirectory(), ownFile() (+5 more)
 
 ### Community 451 - "prior-t2.mjs / verifyAcceptedT2Evidence"
-Cohesion: 0.20
-Nodes (13): BUILD_BUNDLE, GENERATED_PRISMA, HERE, inside(), MIGRATIONS, PACKAGE, PRISMA_CLIENT, privateDir() (+5 more)
+Cohesion: 0.09
+Nodes (30): ownDirectory(), writeMatrixCaseReceipt(), createChildPathDiagnostics(), R43_INSTALLED_HOST_FILE, createTrustedLauncher(), canonicalOutcome(), consistentOwnedExit(), initialize() (+22 more)
 
 ### Community 452 - "owned-scratch-proof.mjs / metadata"
 Cohesion: 0.20
@@ -2561,8 +2563,8 @@ Cohesion: 0.15
 Nodes (11): classifyNativeSessionError(), directoryErrorReasons, errorReasons, exactErrors, NATIVE_SESSION_DIAGNOSTIC_REASONS, NATIVE_SESSION_DIAGNOSTIC_STAGES, NATIVE_SESSION_ROUTE_REASONS, ownData() (+3 more)
 
 ### Community 461 - "Community 461"
-Cohesion: 0.36
-Nodes (7): owned(), runMatrixScopedEntry(), sha(), writeMatrixChildReceipt(), allowedRoots, readOwnedBootstrap(), runScopedWorkerEntry()
+Cohesion: 0.16
+Nodes (21): exact(), verifyWorkspaceMcpReceipt(), cases, closeAnchors(), createOwnedScratchProofIssuer(), exactInteger(), fail(), metadata() (+13 more)
 
 ### Community 462 - "TrustedCaseCoordinator / .#check"
 Cohesion: 0.21
@@ -2689,8 +2691,8 @@ Cohesion: 0.20
 Nodes (13): BUILD_BUNDLE, GENERATED_PRISMA, HERE, inside(), MIGRATIONS, PACKAGE, PRISMA_CLIENT, privateDir() (+5 more)
 
 ### Community 493 - "Community 493"
-Cohesion: 0.24
-Nodes (12): createTrustedLauncher(), canonicalOutcome(), consistentOwnedExit(), initialize(), runPreparedT2Matrix(), sha(), T2, turn() (+4 more)
+Cohesion: 0.07
+Nodes (41): CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), R30_INSTALLED_HOST_FILE (+33 more)
 
 ### Community 494 - "TrustedCaseCoordinator / .#check"
 Cohesion: 0.20
@@ -2701,8 +2703,8 @@ Cohesion: 0.18
 Nodes (10): classifyNativeSessionError(), errorReasons, exactErrors, NATIVE_SESSION_DIAGNOSTIC_REASONS, NATIVE_SESSION_DIAGNOSTIC_STAGES, NATIVE_SESSION_ROUTE_REASONS, ownData(), reasons (+2 more)
 
 ### Community 496 - "Community 496"
-Cohesion: 0.24
-Nodes (6): defaultBundle, bundle11, prepareNativePatch11(), expected, root, upstreamSource
+Cohesion: 0.23
+Nodes (13): createChildPathDiagnostics(), createTrustedLauncher(), canonicalOutcome(), consistentOwnedExit(), initialize(), runPreparedT2Matrix(), sha(), T2 (+5 more)
 
 ### Community 497 - "scoped-entry.mjs / scoped-worker-entry.mjs"
 Cohesion: 0.18
@@ -2748,6 +2750,10 @@ Nodes (31): ownDirectory(), writeMatrixCaseReceipt(), readMatrixChildReceipt(), 
 Cohesion: 0.25
 Nodes (10): caseIds, privateRegular(), REPO, safeCopy(), safeSource(), sha(), T2_ACTUAL_REVIEW, T2_ARCHIVE (+2 more)
 
+### Community 510 - "Community 510"
+Cohesion: 0.24
+Nodes (6): defaultBundle, bundle11, prepareNativePatch11(), expected, root, upstreamSource
+
 ### Community 511 - "scoped-entry.mjs / scoped-worker-entry.mjs"
 Cohesion: 0.35
 Nodes (10): ensureGitInclude(), getLocalConfig(), isGitRepository(), log(), main(), quiet, repoRoot, runGit() (+2 more)
@@ -2765,8 +2771,8 @@ Cohesion: 0.20
 Nodes (13): BUILD_BUNDLE, GENERATED_PRISMA, HERE, inside(), MIGRATIONS, PACKAGE, PRISMA_CLIENT, privateDir() (+5 more)
 
 ### Community 520 - "Community 520"
-Cohesion: 0.14
-Nodes (14): createTrustedLauncher(), canonicalOutcome(), consistentOwnedExit(), initialize(), runPreparedT2Matrix(), sha(), T2, turn() (+6 more)
+Cohesion: 0.27
+Nodes (12): checkAncestor(), checkPrivateDirectory(), clean(), ORIGINAL_BUNDLE, PACKAGE_ROOTS, REPO, ROOT_PACKAGE, sha() (+4 more)
 
 ### Community 521 - "TrustedCaseCoordinator / .#check"
 Cohesion: 0.20
@@ -2898,7 +2904,7 @@ Nodes (7): owned(), runMatrixScopedEntry(), sha(), writeMatrixChildReceipt(), al
 
 ### Community 553 - "Community 553"
 Cohesion: 0.27
-Nodes (12): checkAncestor(), checkPrivateDirectory(), clean(), ORIGINAL_BUNDLE, PACKAGE_ROOTS, REPO, ROOT_PACKAGE, sha() (+4 more)
+Nodes (9): BRIDGE, buildT1CanonicalVariant(), FIXTURE, HERE, R4_CANONICAL_BUILD, R4_CANONICAL_BUNDLE, REPO, sha() (+1 more)
 
 ### Community 555 - "mcp-manifest-diagnostic.py / extract_model"
 Cohesion: 0.36
@@ -3069,8 +3075,8 @@ Cohesion: 0.33
 Nodes (3): databasePath, db, workspace
 
 ### Community 665 - "Community 665"
-Cohesion: 0.27
-Nodes (9): BRIDGE, buildT1CanonicalVariant(), FIXTURE, HERE, R4_CANONICAL_BUILD, R4_CANONICAL_BUNDLE, REPO, sha() (+1 more)
+Cohesion: 0.36
+Nodes (7): owned(), runMatrixScopedEntry(), sha(), writeMatrixChildReceipt(), allowedRoots, readOwnedBootstrap(), runScopedWorkerEntry()
 
 ### Community 666 - "Community 666"
 Cohesion: 0.70
@@ -3147,14 +3153,14 @@ Nodes (3): allowed, fail(), writeT1PreparationReceipt()
 ## Knowledge Gaps
 - **4795 isolated node(s):** `root`, `registry`, `fixtureRoot`, `delay`, `root` (+4790 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **65 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **66 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `digest()` connect `git-readiness.mjs / host-file.mjs` to `readClaimBytes / r44-evidence.mjs`, `r27-evidence.mjs / verifyR27Predecessor`, `r28-success-evidence.mjs / verifyR28Predecessor`, `r30-evidence.mjs / verifyR30Predecessor`, `r29-evidence.mjs / verifyR29Predecessor`, `harness-review.mjs / harness-artifact.mjs`, `verifyMcpChildReceipt / mcp-readiness.mjs`, `manifest.mjs / entrypoint.mjs`, `TrustedCaseCoordinator / .#check`, `notification-envelope.mjs / inspectNotificationEnvelope`, `plans.mjs / composition.mjs`, `native-contracts.mjs / applyNativeContractConfiguration`, `matrix-runner.mjs / policy.mjs`, `codec.mjs / decodeCodeModeContinuation`, `entrypoint.mjs / manifest.mjs`, `t1-runner.mjs / codex-app-server-m02-ta-runtime-r9.test.mjs`, `workspace-runner.mjs / manifest.mjs`, `child-path-diagnostic.mjs / CHILD_PATH_CLASSES`, `policy.mjs / r35-evidence.mjs`, `policy.mjs / entrypoint.mjs`, `process-state-diagnostic.mjs / GIT_FILE_PIN`, `script-session.mjs / finite-responses.mjs`, `p0-r2d-canonical-bridge.ts / invokeSyntheticGateway`, `p0-r2f-profiles.ts / createP0R2fProfiles`, `matrix-runner.mjs / policy.mjs`, `matrix-runner.mjs / late-case-diagnostic.mjs`, `startup-failure.mjs / writeStartupFailure`, `harness-selection.mjs / resolveModelSelection`, `startup-failure.mjs / writeStartupFailure`, `mcp-elicitation-probe.py / inspect_tool_manifest`, `R33 processState diagnostic / Frozen owned-host observer`, `M02 owned Code Mode host observer / assertLiveHostBeforeCaseComplete`, `qualify-p0-r2d-interlock.mjs / p0-r2d-interlock-experiment.mjs`, `build-prisma-graph.mjs / addLink`, `matrix-runner.mjs / policy.mjs`, `manifest.mjs / entrypoint.mjs`, `record-swarm-run.mjs / harness-telemetry.mjs`, `r32-evidence.mjs / r29-evidence.mjs`, `late-case-diagnostic.mjs / git-readiness.mjs`, `late-case-diagnostic.mjs / git-readiness.mjs`, `provider-failure.mjs / script-session.mjs`, `PRIOR_ROOT`, `provider-failure.mjs / script-session.mjs`, `PRIOR_ROOT`, `PRIOR_ROOT`, `PRIOR_ROOT`, `swarm-ledger-lock.mjs / swarm-ledger.mjs`, `createOwnedHostObserver / R23_INSTALLED_HOST_FILE`, `PhaseHistoryCleanupTest / .run`, `manifest.mjs / r21-evidence.mjs`, `matrix-runner.mjs / late-case-diagnostic.mjs`, `napi_env / napi_value`, `update-graphify-graphs.mjs / graphify-freshness.mjs`, `manifest.mjs / preparation.mjs`, `harness-pilot.mjs / assert`, `sealed-capture.mjs / provider-route-gate.mjs`, `matrix-runner.mjs / codex-app-server-m02-ta-matrix-r22-composed.test.mjs`, `entrypoint.mjs / matrix-stage.mjs`, `entrypoint.mjs / preparation.mjs`, `entrypoint.mjs / preparation.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `managed-journey-provider-qualification.mjs / managed-journey-provider-qualification.test.mjs`, `policy.mjs / manifest.mjs`, `protocol.mjs / TrustedMatrixAppServerPeer`, `canonical / script-session.mjs`, `policy.mjs / manifest.mjs`, `t1-runner.mjs / runT1`, `r29-evidence.mjs / r28-success-evidence.mjs`, `database-compatibility.mjs / database-compatibility.test.ts`, `t1-runner.mjs / runT1`, `qualify-p0-r2f-schema.mjs / runArm`, `matrix-runner.mjs / matrix-stage.mjs`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `script-session.mjs / continuation-diagnostic.mjs`, `Community 656`, `script-session.mjs / continuation-diagnostic.mjs`, `protocol.mjs / TrustedMatrixAppServerPeer`, `protocol.mjs / TrustedMatrixAppServerPeer`, `protocol.mjs / TrustedMatrixAppServerPeer`, `protocol.mjs / TrustedMatrixAppServerPeer`, `runtime-effects.mjs / TrustedCaseCoordinator`, `phase-journal.mjs / DurablePhaseJournal`, `journal.mjs / DurableT1Journal`, `journal.mjs / DurableT1Journal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `r51-evidence.mjs / verifyFullT2Predecessor`, `r22-evidence.mjs / verifyR22Predecessor`, `codex-app-server-m02-ta-r25-composed.test.mjs / receipts.mjs`, `policy.mjs / runtime-effects.mjs`, `native-session.mjs / native-plans.mjs`, `qualify-p0-r2c-dynamic-tools.mjs / p0-r2c-dynamic-tools-experiment.mjs`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `policy.mjs / manifest.mjs`, `provider-failure.mjs / continuation-diagnostic.mjs`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `r37-evidence.mjs / validateProcessStateDiagnostic`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r41-evidence.mjs / validateProcessStateDiagnostic`, `r36-evidence.mjs / verifyR36Predecessor`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r41-evidence.mjs / verifyR41Predecessor`, `r36-evidence.mjs / verifyR36Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `r36-evidence.mjs / verifyR36Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r36-evidence.mjs / verifyR36Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `r36-evidence.mjs / verifyR36Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r37-evidence.mjs / verifyR37Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `protocol.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `codex-app-server-m02-ta-r23-investigation-01.test.mjs / receipts.mjs`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyR37Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyR37Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `codex-app-server-m02-ta-workspace-r10.test.mjs / manifest.mjs`, `DurablePhaseJournal / ._append`, `instrumentScopedServerTransport / scoped-entry.mjs`, `script-session.mjs / finite-responses.mjs`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `inspectNotificationEnvelope / notification-envelope.mjs`, `phase-history-cleanup.py / cleanup_once`, `phase-history-cleanup.py / cleanup_once`, `phase-history-cleanup.py / cleanup_once`, `git-readiness.mjs / host-file.mjs`, `matrix-runner.mjs / runPreparedT2Matrix`, `native-descriptor-capture-r9.mjs / .capture`, `r37-evidence.mjs / verifyFullT2Predecessor`, `r41-evidence.mjs / verifyFullT2Predecessor`, `check-agent-harness.mjs / checkRootRelativeReferences`, `policy.mjs / manifest.mjs`, `script-session.mjs / finite-responses.mjs`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `script-session.mjs / finite-responses.mjs`, `script-session.mjs / finite-responses.mjs`, `script-session.mjs / finite-responses.mjs`, `codex-app-server-m02-ta-runtime-r5.test.mjs / preparation-receipt.mjs`, `r34-evidence.mjs / verifyFullT2Predecessor`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r35-evidence.mjs / verifyR35Predecessor`, `r35-evidence.mjs / verifyR35Predecessor`, `r35-evidence.mjs / verifyR35Predecessor`, `r35-evidence.mjs / verifyR35Predecessor`, `r35-evidence.mjs / verifyR35Predecessor`, `prior-t2.mjs / verifyAcceptedT2Evidence`, `r52-evidence.mjs / verifyT3Predecessor`, `git-readiness.mjs / host-file.mjs`, `matrix-runner.mjs / runPreparedT2Matrix`, `git-readiness.mjs / host-file.mjs`, `manifest.mjs / prepareWorkspaceManifest`, `dev-with-mcp.mjs / handleProcessExit`, `manifest.mjs / filePin`, `policy.mjs / manifest.mjs`, `provider-failure.mjs / launcher.mjs`, `Community 352`, `policy.mjs / runtime-effects.mjs`, `collect.mjs / collectOfflineSdkProfiles`, `entrypoint.mjs / dispatchWorkspaceEntrypoint`, `cucumber-runtime-fingerprint.mjs / executeValidationPlan`, `matrix-runner.mjs / runPreparedT2Matrix`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `git-readiness.mjs / host-file.mjs`, `isPassiveRateLimitsParams / rate-limit-advisory.mjs`, `manifest.mjs / preparation.mjs`, `manifest.mjs / canonical-build.mjs`, `r28-success-evidence.mjs / verifyR28Predecessor`, `provider-failure.mjs / writeReceipt`, `protocol.mjs / TrustedAppServerPeer`, `quality-journey-compatibility.sqlite.integration.test.ts / SqlDatabase`, `quality-journey-integrity.ts / check-quality-journey-integrity.ts`, `native-pilot-process-groups.mjs / signalProcessGroup`, `executeCodex / runCase`, `benchmark-harness-fingerprint.mjs / frozenLegacyHash`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `owned-scratch-proof.mjs / metadata`, `preparation.mjs / serializeR33Preparation`, `t1-scoped-entry.mjs / scoped-worker-entry.mjs`, `t1-module-stage.mjs / stageT1Modules`, `check-generic-planning-boundary.mjs / collectEntry`, `scoped-entry.mjs / scoped-worker-entry.mjs`, `scoped-entry.mjs / scoped-worker-entry.mjs`, `scoped-entry.mjs / scoped-worker-entry.mjs`?**
+- **Why does `digest()` connect `git-readiness.mjs / host-file.mjs` to `readClaimBytes / r44-evidence.mjs`, `r27-evidence.mjs / verifyR27Predecessor`, `r28-success-evidence.mjs / verifyR28Predecessor`, `r30-evidence.mjs / verifyR30Predecessor`, `r29-evidence.mjs / verifyR29Predecessor`, `harness-review.mjs / harness-artifact.mjs`, `verifyMcpChildReceipt / mcp-readiness.mjs`, `manifest.mjs / entrypoint.mjs`, `manifest.mjs / entrypoint.mjs`, `TrustedCaseCoordinator / .#check`, `plans.mjs / composition.mjs`, `native-contracts.mjs / applyNativeContractConfiguration`, `matrix-runner.mjs / policy.mjs`, `codec.mjs / decodeCodeModeContinuation`, `entrypoint.mjs / manifest.mjs`, `t1-runner.mjs / codex-app-server-m02-ta-runtime-r9.test.mjs`, `workspace-runner.mjs / manifest.mjs`, `child-path-diagnostic.mjs / CHILD_PATH_CLASSES`, `notification-envelope.mjs / inspectNotificationEnvelope`, `policy.mjs / r35-evidence.mjs`, `policy.mjs / entrypoint.mjs`, `process-state-diagnostic.mjs / GIT_FILE_PIN`, `script-session.mjs / finite-responses.mjs`, `p0-r2d-canonical-bridge.ts / invokeSyntheticGateway`, `p0-r2f-profiles.ts / createP0R2fProfiles`, `matrix-runner.mjs / policy.mjs`, `matrix-runner.mjs / late-case-diagnostic.mjs`, `startup-failure.mjs / writeStartupFailure`, `harness-selection.mjs / resolveModelSelection`, `startup-failure.mjs / writeStartupFailure`, `mcp-elicitation-probe.py / inspect_tool_manifest`, `R33 processState diagnostic / Frozen owned-host observer`, `M02 owned Code Mode host observer / assertLiveHostBeforeCaseComplete`, `qualify-p0-r2d-interlock.mjs / p0-r2d-interlock-experiment.mjs`, `build-prisma-graph.mjs / addLink`, `matrix-runner.mjs / policy.mjs`, `record-swarm-run.mjs / harness-telemetry.mjs`, `r32-evidence.mjs / r29-evidence.mjs`, `late-case-diagnostic.mjs / git-readiness.mjs`, `late-case-diagnostic.mjs / git-readiness.mjs`, `provider-failure.mjs / script-session.mjs`, `PRIOR_ROOT`, `Community 66`, `provider-failure.mjs / script-session.mjs`, `PRIOR_ROOT`, `PRIOR_ROOT`, `PRIOR_ROOT`, `swarm-ledger-lock.mjs / swarm-ledger.mjs`, `createOwnedHostObserver / R23_INSTALLED_HOST_FILE`, `PhaseHistoryCleanupTest / .run`, `manifest.mjs / r21-evidence.mjs`, `matrix-runner.mjs / late-case-diagnostic.mjs`, `napi_env / napi_value`, `update-graphify-graphs.mjs / graphify-freshness.mjs`, `manifest.mjs / preparation.mjs`, `harness-pilot.mjs / assert`, `sealed-capture.mjs / provider-route-gate.mjs`, `matrix-runner.mjs / codex-app-server-m02-ta-matrix-r22-composed.test.mjs`, `entrypoint.mjs / matrix-stage.mjs`, `entrypoint.mjs / preparation.mjs`, `entrypoint.mjs / preparation.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `managed-journey-provider-qualification.mjs / managed-journey-provider-qualification.test.mjs`, `policy.mjs / manifest.mjs`, `protocol.mjs / TrustedMatrixAppServerPeer`, `canonical / script-session.mjs`, `policy.mjs / manifest.mjs`, `t1-runner.mjs / runT1`, `r29-evidence.mjs / r28-success-evidence.mjs`, `database-compatibility.mjs / database-compatibility.test.ts`, `t1-runner.mjs / runT1`, `qualify-p0-r2f-schema.mjs / runArm`, `matrix-runner.mjs / matrix-stage.mjs`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `script-session.mjs / continuation-diagnostic.mjs`, `Community 656`, `script-session.mjs / continuation-diagnostic.mjs`, `protocol.mjs / TrustedMatrixAppServerPeer`, `protocol.mjs / TrustedMatrixAppServerPeer`, `protocol.mjs / TrustedMatrixAppServerPeer`, `protocol.mjs / TrustedMatrixAppServerPeer`, `runtime-effects.mjs / TrustedCaseCoordinator`, `phase-journal.mjs / DurablePhaseJournal`, `journal.mjs / DurableT1Journal`, `journal.mjs / DurableT1Journal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `r51-evidence.mjs / verifyFullT2Predecessor`, `r22-evidence.mjs / verifyR22Predecessor`, `codex-app-server-m02-ta-r25-composed.test.mjs / receipts.mjs`, `policy.mjs / runtime-effects.mjs`, `native-session.mjs / native-plans.mjs`, `qualify-p0-r2c-dynamic-tools.mjs / p0-r2c-dynamic-tools-experiment.mjs`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `policy.mjs / manifest.mjs`, `provider-failure.mjs / continuation-diagnostic.mjs`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `r37-evidence.mjs / validateProcessStateDiagnostic`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r41-evidence.mjs / validateProcessStateDiagnostic`, `r36-evidence.mjs / verifyR36Predecessor`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r41-evidence.mjs / verifyR41Predecessor`, `r36-evidence.mjs / verifyR36Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `r36-evidence.mjs / verifyR36Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r36-evidence.mjs / verifyR36Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `r36-evidence.mjs / verifyR36Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r37-evidence.mjs / verifyR37Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `protocol.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `codex-app-server-m02-ta-r23-investigation-01.test.mjs / receipts.mjs`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyR37Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyR37Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `codex-app-server-m02-ta-workspace-r10.test.mjs / manifest.mjs`, `DurablePhaseJournal / ._append`, `instrumentScopedServerTransport / scoped-entry.mjs`, `script-session.mjs / finite-responses.mjs`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `inspectNotificationEnvelope / notification-envelope.mjs`, `phase-history-cleanup.py / cleanup_once`, `phase-history-cleanup.py / cleanup_once`, `phase-history-cleanup.py / cleanup_once`, `git-readiness.mjs / host-file.mjs`, `matrix-runner.mjs / runPreparedT2Matrix`, `native-descriptor-capture-r9.mjs / .capture`, `r37-evidence.mjs / verifyFullT2Predecessor`, `r41-evidence.mjs / verifyFullT2Predecessor`, `check-agent-harness.mjs / checkRootRelativeReferences`, `policy.mjs / manifest.mjs`, `script-session.mjs / finite-responses.mjs`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `script-session.mjs / finite-responses.mjs`, `script-session.mjs / finite-responses.mjs`, `script-session.mjs / finite-responses.mjs`, `codex-app-server-m02-ta-runtime-r5.test.mjs / preparation-receipt.mjs`, `r34-evidence.mjs / verifyFullT2Predecessor`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r35-evidence.mjs / verifyR35Predecessor`, `r35-evidence.mjs / verifyR35Predecessor`, `r35-evidence.mjs / verifyR35Predecessor`, `r35-evidence.mjs / verifyR35Predecessor`, `r35-evidence.mjs / verifyR35Predecessor`, `prior-t2.mjs / verifyAcceptedT2Evidence`, `r52-evidence.mjs / verifyT3Predecessor`, `git-readiness.mjs / host-file.mjs`, `matrix-runner.mjs / runPreparedT2Matrix`, `git-readiness.mjs / host-file.mjs`, `Community 344`, `manifest.mjs / prepareWorkspaceManifest`, `dev-with-mcp.mjs / handleProcessExit`, `policy.mjs / manifest.mjs`, `provider-failure.mjs / launcher.mjs`, `Community 352`, `policy.mjs / runtime-effects.mjs`, `collect.mjs / collectOfflineSdkProfiles`, `entrypoint.mjs / dispatchWorkspaceEntrypoint`, `cucumber-runtime-fingerprint.mjs / executeValidationPlan`, `matrix-runner.mjs / runPreparedT2Matrix`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `git-readiness.mjs / host-file.mjs`, `isPassiveRateLimitsParams / rate-limit-advisory.mjs`, `manifest.mjs / preparation.mjs`, `manifest.mjs / canonical-build.mjs`, `r28-success-evidence.mjs / verifyR28Predecessor`, `provider-failure.mjs / writeReceipt`, `protocol.mjs / TrustedAppServerPeer`, `quality-journey-compatibility.sqlite.integration.test.ts / SqlDatabase`, `quality-journey-integrity.ts / check-quality-journey-integrity.ts`, `native-pilot-process-groups.mjs / signalProcessGroup`, `executeCodex / runCase`, `benchmark-harness-fingerprint.mjs / frozenLegacyHash`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `owned-scratch-proof.mjs / metadata`, `preparation.mjs / serializeR33Preparation`, `t1-scoped-entry.mjs / scoped-worker-entry.mjs`, `t1-module-stage.mjs / stageT1Modules`, `check-generic-planning-boundary.mjs / collectEntry`, `scoped-entry.mjs / scoped-worker-entry.mjs`, `scoped-entry.mjs / scoped-worker-entry.mjs`, `scoped-entry.mjs / scoped-worker-entry.mjs`?**
   _High betweenness centrality (0.347) - this node is a cross-community bridge._
-- **Why does `casePolicy()` connect `sha256 / preparation.mjs` to `scoped-entry.mjs / scoped-worker-entry.mjs`, `scoped-entry.mjs / scoped-worker-entry.mjs`, `r29-evidence.mjs / verifyR29Predecessor`, `outerMaximum / auditRequestMaximum`, `TrustedCaseCoordinator / .#check`, `policy.mjs / digest`, `preparation.mjs / writeMatrixPreparation`, `manifest.mjs / entrypoint.mjs`, `manifest.mjs / entrypoint.mjs`, `codex-app-server-m02-ta-matrix-entrypoint-r10.test.mjs / MATRIX_MANIFEST`, `plans.mjs / composition.mjs`, `TrustedCaseCoordinator / .#check`, `notification-envelope.mjs / inspectNotificationEnvelope`, `codec.mjs / decodeCodeModeContinuation`, `entrypoint.mjs / manifest.mjs`, `t1-runner.mjs / codex-app-server-m02-ta-runtime-r9.test.mjs`, `setup-graphify.mjs / findCommand`, `CleanupTests / codex_app_server_m02_p6_cleanup_test.py`, `policy.mjs / r35-evidence.mjs`, `process-state-diagnostic.mjs / GIT_FILE_PIN`, `prior-attempt.mjs / verifyPriorAttempt`, `harness-selection.mjs / resolveModelSelection`, `startup-failure.mjs / writeStartupFailure`, `startup-failure.mjs / writeStartupFailure`, `startup-failure.mjs / writeStartupFailure`, `startup-failure.mjs / writeStartupFailure`, `protocol-p00.mjs / storage.mjs`, `M02 owned Code Mode host observer / assertLiveHostBeforeCaseComplete`, `history-r34-evidence.mjs / history-r35-evidence.mjs`, `protect-seeded-files.ts / setSeededTemplateFilesTracked`, `Community 554`, `mcp-manifest-diagnostic.py / extract_model`, `permission-denial-probe.py / empty_grant`, `evidence.mjs / evidence`, `Owned host native addon / Parent birth identity pin`, `harness-diagnostic.mjs / probe`, `install-playwright.ts / main`, `agent-setup-capabilities.test.ts / repoRoot`, `r32-evidence.mjs / r29-evidence.mjs`, `late-case-diagnostic.mjs / git-readiness.mjs`, `entrypoint.mjs / r54-evidence.mjs`, `provider-failure.mjs / script-session.mjs`, `Community 66`, `PRIOR_ROOT`, `PRIOR_ROOT`, `provider-failure.mjs / script-session.mjs`, `workspace-runner.mjs / policy.mjs`, `PhaseHistoryCleanupTest / .run`, `policy.mjs / r33-evidence.mjs`, `PRIOR_ROOT`, `matrix-runner.mjs / late-case-diagnostic.mjs`, `PRIOR_ROOT`, `late-case-diagnostic.mjs / git-readiness.mjs`, `matrix-runner.mjs / policy.mjs`, `git-readiness.mjs / late-case-diagnostic.mjs`, `qualify-managed-journey-provider.mjs / managed-journey-isolated-launch.mjs`, `PhaseHistoryCleanupTest / .run`, `createOwnedHostObserver / R23_INSTALLED_HOST_FILE`, `PhaseHistoryCleanupTest / .run`, `harness-validation.test.mjs / run-harness-validation.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `managed-journey-provider-qualification.mjs / managed-journey-provider-qualification.test.mjs`, `policy.mjs / manifest.mjs`, `protocol.mjs / TrustedMatrixAppServerPeer`, `canonical / script-session.mjs`, `policy.mjs / manifest.mjs`, `t1-runner.mjs / runT1`, `database-compatibility.mjs / database-compatibility.test.ts`, `qualify-p0-r2f-schema.mjs / runArm`, `Community 650`, `Community 652`, `Community 653`, `Community 654`, `Community 655`, `Community 656`, `script-session.mjs / continuation-diagnostic.mjs`, `matrix-runner.mjs / matrix-stage.mjs`, `Community 659`, `protocol.mjs / TrustedMatrixAppServerPeer`, `Community 666`, `protocol.mjs / TrustedMatrixAppServerPeer`, `Community 667`, `runtime-effects.mjs / TrustedCaseCoordinator`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `journal.mjs / DurableT1Journal`, `journal.mjs / DurableT1Journal`, `policy.mjs / digest`, `journal.mjs / DurableT1Journal`, `Community 668`, `policy.mjs / digest`, `policy.mjs / digest`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `r51-evidence.mjs / verifyFullT2Predecessor`, `r22-evidence.mjs / verifyR22Predecessor`, `policy.mjs / manifest.mjs`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r36-evidence.mjs / verifyR36Predecessor`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r36-evidence.mjs / verifyR36Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `codex-app-server-m02-ta-r23-investigation-01.test.mjs / receipts.mjs`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyR37Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyR37Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `policy.mjs / manifest.mjs`, `r37-evidence.mjs / verifyR37Predecessor`, `codex-app-server-m02-ta-workspace-r10.test.mjs / manifest.mjs`, `DurablePhaseJournal / ._append`, `codex-app-server-m02-ta-runtime-r8.test.mjs / preparation-receipt.mjs`, `instrumentScopedServerTransport / scoped-entry.mjs`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyFullT2Predecessor`, `script-session.mjs / finite-responses.mjs`, `script-session.mjs / finite-responses.mjs`, `manifest.mjs / prepareR29MatrixManifest`, `matrix-runner.mjs / runPreparedT2Matrix`, `Community 344`, `git-readiness.mjs / host-file.mjs`, `policy.mjs / runtime-effects.mjs`, `entrypoint.mjs / dispatchWorkspaceEntrypoint`, `r28-success-evidence.mjs / verifyR28Predecessor`, `protocol.mjs / TrustedAppServerPeer`, `protocol.mjs / TrustedAppServerPeer`, `native-pilot-process-groups.mjs / signalProcessGroup`, `executeCodex / runCase`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `native-session-diagnostic.mjs / classifyNativeSessionError`, `matrix-stage.mjs / stageMatrixModules`, `owned-scratch-proof.mjs / metadata`, `server-transport-audit.mjs / scoped-entry.mjs`, `preparation.mjs / prepareR46MatrixManifest`, `t1-module-stage.mjs / stageT1Modules`, `t1-scoped-entry.mjs / scoped-worker-entry.mjs`, `t1-module-stage.mjs / stageT1Modules`, `t1-scoped-entry.mjs / scoped-worker-entry.mjs`, `preparation.mjs / verifyWorkspacePreparation`, `managed-journey-recovery-qualification.mjs / managed-journey-recovery-qualification.test.mjs`, `check-capsule-only-cutover.mjs / collect`, `TrustedCaseCoordinator / .#check`, `Community 461`, `TrustedCaseCoordinator / .#check`, `Community 484`, `scoped-entry.mjs / scoped-worker-entry.mjs`, `scoped-entry.mjs / scoped-worker-entry.mjs`?**
+- **Why does `casePolicy()` connect `sha256 / preparation.mjs` to `scoped-entry.mjs / scoped-worker-entry.mjs`, `scoped-entry.mjs / scoped-worker-entry.mjs`, `r29-evidence.mjs / verifyR29Predecessor`, `outerMaximum / auditRequestMaximum`, `TrustedCaseCoordinator / .#check`, `policy.mjs / digest`, `preparation.mjs / writeMatrixPreparation`, `manifest.mjs / entrypoint.mjs`, `manifest.mjs / entrypoint.mjs`, `codex-app-server-m02-ta-matrix-entrypoint-r10.test.mjs / MATRIX_MANIFEST`, `plans.mjs / composition.mjs`, `TrustedCaseCoordinator / .#check`, `notification-envelope.mjs / inspectNotificationEnvelope`, `codec.mjs / decodeCodeModeContinuation`, `entrypoint.mjs / manifest.mjs`, `t1-runner.mjs / codex-app-server-m02-ta-runtime-r9.test.mjs`, `setup-graphify.mjs / findCommand`, `CleanupTests / codex_app_server_m02_p6_cleanup_test.py`, `policy.mjs / r35-evidence.mjs`, `process-state-diagnostic.mjs / GIT_FILE_PIN`, `prior-attempt.mjs / verifyPriorAttempt`, `harness-selection.mjs / resolveModelSelection`, `startup-failure.mjs / writeStartupFailure`, `startup-failure.mjs / writeStartupFailure`, `startup-failure.mjs / writeStartupFailure`, `startup-failure.mjs / writeStartupFailure`, `M02 owned Code Mode host observer / assertLiveHostBeforeCaseComplete`, `history-r34-evidence.mjs / history-r35-evidence.mjs`, `protect-seeded-files.ts / setSeededTemplateFilesTracked`, `Community 554`, `mcp-manifest-diagnostic.py / extract_model`, `permission-denial-probe.py / empty_grant`, `evidence.mjs / evidence`, `Owned host native addon / Parent birth identity pin`, `harness-diagnostic.mjs / probe`, `install-playwright.ts / main`, `agent-setup-capabilities.test.ts / repoRoot`, `r32-evidence.mjs / r29-evidence.mjs`, `late-case-diagnostic.mjs / git-readiness.mjs`, `entrypoint.mjs / r54-evidence.mjs`, `provider-failure.mjs / script-session.mjs`, `PRIOR_ROOT`, `PRIOR_ROOT`, `provider-failure.mjs / script-session.mjs`, `workspace-runner.mjs / policy.mjs`, `PhaseHistoryCleanupTest / .run`, `policy.mjs / r33-evidence.mjs`, `PRIOR_ROOT`, `matrix-runner.mjs / late-case-diagnostic.mjs`, `PRIOR_ROOT`, `late-case-diagnostic.mjs / git-readiness.mjs`, `matrix-runner.mjs / policy.mjs`, `git-readiness.mjs / late-case-diagnostic.mjs`, `qualify-managed-journey-provider.mjs / managed-journey-isolated-launch.mjs`, `PhaseHistoryCleanupTest / .run`, `createOwnedHostObserver / R23_INSTALLED_HOST_FILE`, `PhaseHistoryCleanupTest / .run`, `harness-validation.test.mjs / run-harness-validation.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `protocol-p00.mjs / permission-request-diagnostic.mjs`, `managed-journey-provider-qualification.mjs / managed-journey-provider-qualification.test.mjs`, `policy.mjs / manifest.mjs`, `protocol.mjs / TrustedMatrixAppServerPeer`, `canonical / script-session.mjs`, `policy.mjs / manifest.mjs`, `t1-runner.mjs / runT1`, `database-compatibility.mjs / database-compatibility.test.ts`, `qualify-p0-r2f-schema.mjs / runArm`, `Community 650`, `Community 652`, `Community 653`, `Community 654`, `Community 655`, `Community 656`, `script-session.mjs / continuation-diagnostic.mjs`, `matrix-runner.mjs / matrix-stage.mjs`, `Community 659`, `protocol.mjs / TrustedMatrixAppServerPeer`, `Community 665`, `Community 666`, `protocol.mjs / TrustedMatrixAppServerPeer`, `Community 667`, `runtime-effects.mjs / TrustedCaseCoordinator`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `journal.mjs / DurableT1Journal`, `journal.mjs / DurableT1Journal`, `policy.mjs / digest`, `journal.mjs / DurableT1Journal`, `Community 668`, `policy.mjs / digest`, `policy.mjs / digest`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `phase-journal.mjs / DurablePhaseJournal`, `r51-evidence.mjs / verifyFullT2Predecessor`, `r22-evidence.mjs / verifyR22Predecessor`, `policy.mjs / manifest.mjs`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r36-evidence.mjs / verifyR36Predecessor`, `provider-failure.mjs / continuation-diagnostic.mjs`, `r36-evidence.mjs / verifyR36Predecessor`, `r43-evidence.mjs / verifyR43Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `protocol-p00.mjs / TrustedMatrixAppServerPeer`, `codex-app-server-m02-ta-r23-investigation-01.test.mjs / receipts.mjs`, `late-case-diagnostic.mjs / writeLateCaseFailure`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyR37Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyR37Predecessor`, `r37-evidence.mjs / verifyR37Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `r41-evidence.mjs / verifyR41Predecessor`, `policy.mjs / manifest.mjs`, `r37-evidence.mjs / verifyR37Predecessor`, `codex-app-server-m02-ta-workspace-r10.test.mjs / manifest.mjs`, `DurablePhaseJournal / ._append`, `codex-app-server-m02-ta-runtime-r8.test.mjs / preparation-receipt.mjs`, `instrumentScopedServerTransport / scoped-entry.mjs`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `r37-evidence.mjs / verifyFullT2Predecessor`, `script-session.mjs / finite-responses.mjs`, `script-session.mjs / finite-responses.mjs`, `manifest.mjs / prepareR29MatrixManifest`, `matrix-runner.mjs / runPreparedT2Matrix`, `Community 344`, `manifest.mjs / filePin`, `git-readiness.mjs / host-file.mjs`, `policy.mjs / runtime-effects.mjs`, `entrypoint.mjs / dispatchWorkspaceEntrypoint`, `r28-success-evidence.mjs / verifyR28Predecessor`, `protocol.mjs / TrustedAppServerPeer`, `protocol.mjs / TrustedAppServerPeer`, `native-pilot-process-groups.mjs / signalProcessGroup`, `executeCodex / runCase`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `matrix-stage.mjs / stageMatrixModules`, `native-session-diagnostic.mjs / classifyNativeSessionError`, `matrix-stage.mjs / stageMatrixModules`, `owned-scratch-proof.mjs / metadata`, `server-transport-audit.mjs / scoped-entry.mjs`, `preparation.mjs / prepareR46MatrixManifest`, `t1-module-stage.mjs / stageT1Modules`, `t1-scoped-entry.mjs / scoped-worker-entry.mjs`, `t1-module-stage.mjs / stageT1Modules`, `t1-scoped-entry.mjs / scoped-worker-entry.mjs`, `preparation.mjs / verifyWorkspacePreparation`, `managed-journey-recovery-qualification.mjs / managed-journey-recovery-qualification.test.mjs`, `check-capsule-only-cutover.mjs / collect`, `prior-t2.mjs / verifyAcceptedT2Evidence`, `TrustedCaseCoordinator / .#check`, `Community 461`, `TrustedCaseCoordinator / .#check`, `Community 484`, `Community 493`, `scoped-entry.mjs / scoped-worker-entry.mjs`, `scoped-entry.mjs / scoped-worker-entry.mjs`?**
   _High betweenness centrality (0.175) - this node is a cross-community bridge._
 - **Why does `readFileSync()` connect `entrypoint.mjs / preparation.mjs` to `canonical-fixture.ts / codex-app-server-m02-ta-bridge.test.ts`, `entrypoint.mjs / preparation.mjs`, `r36-evidence.mjs / verifyR36Predecessor`, `journal.mjs / DurableT1Journal`, `matrix-runner.mjs / late-case-diagnostic.mjs`, `parseStrictJson / native-route-gate.mjs`, `matrix-runner.mjs / late-case-diagnostic.mjs`, `entrypoint.mjs / dispatchMatrixEntrypoint`, `phase-journal.mjs / DurablePhaseJournal`, `git-readiness.mjs / verifyR34HostFile`, `inspectNotificationEnvelope / notification-envelope.mjs`, `policy.mjs / codex-app-server-m02-ta-composition.test.mjs`, `r29-evidence.mjs / r32-evidence.mjs`, `script-session.mjs / finite-responses.mjs`, `provider-failure.mjs / script-session.mjs`, `entrypoint.mjs / dispatchWorkspaceEntrypoint`, `run-fallow-commit.mjs / run-react-doctor-commit.mjs`, `qualify-p0-r2f-auth.mjs / runArm`, `TrustedCaseCoordinator / .#check`, `entrypoint.mjs / preparation.mjs`, `provider-failure.mjs / createProviderFailureRecorder`?**
   _High betweenness centrality (0.083) - this node is a cross-community bridge._

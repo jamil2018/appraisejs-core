@@ -1,18 +1,18 @@
 # Graph Report - prisma
 
 ## Corpus Check
-- 107 files from prisma/schema.prisma and migrations
+- 108 files from prisma/schema.prisma and migrations
 - Verdict: schema-aware graph generated because Graphify AST extraction does not currently produce Prisma/SQL nodes.
 
 ## Summary
-- 2787 nodes · 6526 edges · 367 communities
+- 2791 nodes · 6532 edges · 370 communities
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS
 - Token cost: 0 input · 0 output
 
 ## God Nodes (most connected - your core abstractions)
 1. `String` - 1185 edges
-2. `schema.prisma` - 292 edges
-3. `QualityJourney` - 284 edges
+2. `schema.prisma` - 293 edges
+3. `QualityJourney` - 285 edges
 4. `DateTime` - 274 edges
 5. `Int` - 170 edges
 6. `TargetProject` - 151 edges
@@ -42,7 +42,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (367 total)
+## Communities (370 total)
 ### Community 0 - "schema.prisma"
 Nodes (3): schema.prisma, datasource db (sqlite), Prisma client generator
 
@@ -173,7 +173,7 @@ Nodes (15): QualityJourneyOwnedBrowser, QualityJourneyOwnedBrowser.id, QualityJo
 Nodes (4): QualityJourneyDraftStatus, QualityJourneyDraftStatus.ACTIVE, QualityJourneyDraftStatus.ARCHIVED, QualityJourneyDraftStatus.CONFIRMED
 
 ### Community 43 - "QualityJourneyManagedWorkerProvider"
-Nodes (3): QualityJourneyManagedWorkerProvider, QualityJourneyManagedWorkerProvider.CODEX, QualityJourneyManagedWorkerProvider.CLAUDE_CODE
+Nodes (4): QualityJourneyManagedWorkerProvider, QualityJourneyManagedWorkerProvider.CODEX, QualityJourneyManagedWorkerProvider.CLAUDE_CODE, QualityJourneyManagedWorkerProvider.CURSOR
 
 ### Community 44 - "QualityJourneyDraft"
 Nodes (27): QualityJourneyDraft, QualityJourneyDraft.id, QualityJourneyDraft.targetProjectId, QualityJourneyDraft.createIdempotencyKey, QualityJourneyDraft.createRequestHash, QualityJourneyDraft.managedWorkerProvider, QualityJourneyDraft.managedWorkerModel, QualityJourneyDraft.managedWorkerEffort (+more)
@@ -1143,6 +1143,15 @@ Nodes (1): 20261128020000_add_journey_worker_preferences
 
 ### Community 366 - "20261128030000_add_conversation_case_deletion_review"
 Nodes (1): 20261128030000_add_conversation_case_deletion_review
+
+### Community 367 - "20261129010000_add_cursor_journey_provider"
+Nodes (1): 20261129010000_add_cursor_journey_provider
+
+### Community 368 - "old_QualityJourney"
+Nodes (1): old_QualityJourney
+
+### Community 369 - "old_QualityJourneyDraft"
+Nodes (1): old_QualityJourneyDraft
 
 ## Suggested Questions
 - Which models connect a Quality Journey to its execution and evidence records?
