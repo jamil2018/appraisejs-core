@@ -37,18 +37,28 @@ try {
     migration_name TEXT NOT NULL, logs TEXT, rolled_back_at DATETIME,
     started_at DATETIME NOT NULL DEFAULT current_timestamp, applied_steps_count INTEGER UNSIGNED NOT NULL DEFAULT 0
   )`)
+  const recordMigration = entry =>
+    insert('_prisma_migrations', {
+      id: entry.name,
+      checksum: entry.checksum,
+      migration_name: entry.name,
+      finished_at: now,
+      started_at: now,
+      applied_steps_count: 1,
+    })
   const apply = entry => {
+    const sql = readFileSync(path.join('prisma/migrations', entry.name, 'migration.sql'), 'utf8')
+    // The table rebuild disables foreign keys before opening its own SQLite transaction.
+    if (entry.name === '20261129010000_add_cursor_journey_provider') {
+      db.exec(sql)
+      recordMigration(entry)
+      return
+    }
+
     db.exec('BEGIN')
     try {
-      db.exec(readFileSync(path.join('prisma/migrations', entry.name, 'migration.sql'), 'utf8'))
-      insert('_prisma_migrations', {
-        id: entry.name,
-        checksum: entry.checksum,
-        migration_name: entry.name,
-        finished_at: now,
-        started_at: now,
-        applied_steps_count: 1,
-      })
+      db.exec(sql)
+      recordMigration(entry)
       db.exec('COMMIT')
     } catch (error) {
       db.exec('ROLLBACK')
@@ -303,6 +313,8 @@ try {
   })
   const before = historical()
   for (const entry of inventory.slice(position)) apply(entry)
+  assert.equal(all('PRAGMA foreign_keys')[0].foreign_keys, 1)
+  assert.deepEqual(all('PRAGMA foreign_key_check'), [])
   assert.deepEqual(
     historical(),
     before,
