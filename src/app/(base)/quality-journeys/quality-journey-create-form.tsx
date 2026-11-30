@@ -16,6 +16,7 @@ import {
   type ManagedWorkerProvider,
 } from '@/lib/quality-journey/managed-worker-preferences'
 import type { JourneyProviderChoiceScope, JourneyProviderChoices } from '@/lib/quality-journey/journey-provider-choices'
+import { briefFileAccept, readBriefFile } from '@/lib/quality-journey/read-brief-file'
 import {
   getBriefRecordContext,
   journeyRecordLabels,
@@ -29,22 +30,6 @@ import { useJourneyProviderChoices } from './use-journey-provider-choices'
 import { useQualityJourneyCreateIntake } from './use-quality-journey-create-intake'
 
 const emptyProviderChoices: JourneyProviderChoices = { readiness: {}, availableModels: {}, refreshing: false }
-
-async function readBriefFile(file: File) {
-  if (!/\.(txt|md|json)$/i.test(file.name)) throw new Error('Choose a .txt, .md, or .json file.')
-  if (!file.size || file.size > 6_000 || file.name.length > 128)
-    throw new Error('Choose a text file under 6 KB with a short name.')
-  const content = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result ?? ''))
-    reader.onerror = () => reject(new Error('The selected file could not be read.'))
-    reader.onabort = () => reject(new Error('The selected file could not be read.'))
-    reader.readAsText(file, 'utf-8')
-  })
-  if (!content.trim() || content.length > 6_000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(content))
-    throw new Error('Choose a readable text file under 6 KB.')
-  return { name: file.name, content }
-}
 
 function DraftSaveStatus({
   saveConflict,
@@ -286,7 +271,7 @@ export function QualityJourneyCreateForm({
           ) : null}
         </div>
         <input
-          accept=".txt,.md,.json,text/plain,text/markdown,application/json"
+          accept={briefFileAccept}
           aria-hidden="true"
           aria-label="Text file"
           className="sr-only"

@@ -13,15 +13,29 @@ const recordContextSchema = journeyRecordReferenceSchema.extend({
   title: z.string().min(1).max(512),
 })
 
+const briefFileFields = { name: z.string().min(1).max(128), content: z.string().min(1).max(6_000) }
+
 const briefFileContextSchema = z
   .object({
     source: z.literal('appraise.brief-file/v1'),
     originalContext: z.string().max(8_000).nullable(),
-    file: z.object({ name: z.string().min(1).max(128), content: z.string().min(1).max(6_000) }).strict(),
+    file: z.object(briefFileFields).strict(),
   })
   .strict()
 
 export type BriefFile = z.infer<typeof briefFileContextSchema>['file']
+
+export const journeyMessageFileSchema = z
+  .object({
+    name: briefFileFields.name.regex(/^[^\u0000-\u001f/\\]+\.(txt|md|json)$/i),
+    content: briefFileFields.content.refine(
+      text =>
+        text.trim() &&
+        !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text) &&
+        new TextEncoder().encode(text).length <= 6_000,
+    ),
+  })
+  .strict()
 
 export function getBriefFileContext(context?: string) {
   if (!context?.startsWith('{')) return undefined

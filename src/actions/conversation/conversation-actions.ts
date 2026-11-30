@@ -46,6 +46,7 @@ import {
   parseWorkspaceRequest,
 } from '@/lib/conversation/workspace-request'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
+import { journeyMessageFileSchema } from '@/lib/quality-journey/record-context'
 import { answerAuthoringWorkspaceRequest } from '@/services/conversation/authoring-workspace-requests'
 import {
   prepareConversationCollaboration,
@@ -85,6 +86,7 @@ const order = z
     conversationId: z.string().uuid().optional(),
     idempotencyKey: z.string().uuid(),
     content: z.string().trim().min(1).max(8000),
+    file: journeyMessageFileSchema.optional(),
     analysisReview: chatAnalysisReviewSchema.optional(),
     analysisQuestion: chatAnalysisQuestionSchema.optional(),
     scenarioReview: chatScenarioReviewSchema.optional(),
@@ -278,8 +280,14 @@ async function answerLocalWorkspaceRequest(
 
 export async function submitConversationMessage(input: unknown) {
   const result = order.safeParse(input)
-  if (!result.success) return { success: false as const, error: 'Enter a message of 1–8,000 characters.' }
-  const { projectId, conversationId, idempotencyKey, content } = result.data
+  if (!result.success)
+    return {
+      success: false as const,
+      error: result.error.issues.some(issue => issue.path[0] === 'file')
+        ? 'Attach a readable .txt, .md, or .json file up to 6 KB.'
+        : 'Enter a message of 1–8,000 characters.',
+    }
+  const { projectId, conversationId, idempotencyKey, content, file } = result.data
   const evidenceRequest = isJourneyEvidenceRequest(content)
   const switchProjectName = parseExactProjectSwitch(content)
   try {
@@ -323,6 +331,10 @@ export async function submitConversationMessage(input: unknown) {
     const collaborationReview = collaborationRequest?.kind === 'DECIDE' ? result.data.collaborationReview : undefined
     const runPermissionReview = isRunPermissionApprovalRequest(content) ? result.data.runPermissionReview : undefined
     const runStopReview = isRunStopRequest(content) ? result.data.runStopReview : undefined
+    if (file && (result.data.context?.kind !== 'QUALITY_JOURNEY' || !conversationId))
+      throw new ServiceError('Attach this file from its Journey conversation.', 'VALIDATION', 400)
+    if (file && (isRunPermissionApprovalRequest(content) || isRunStopRequest(content)))
+      throw new ServiceError('Send the file separately from the run request.', 'VALIDATION', 400)
     if ((isRunStopRequest(content) || result.data.runStopReview) && !runStopReview)
       throw new ServiceError('Open the current run activity in this saved Journey chat.', 'CONFLICT')
     if (result.data.runPermissionReview && !runPermissionReview)
@@ -336,6 +348,7 @@ export async function submitConversationMessage(input: unknown) {
       conversationId,
       idempotencyKey,
       content,
+      ...(file ? { file } : {}),
       analysisReview,
       analysisQuestion,
       scenarioReview,
