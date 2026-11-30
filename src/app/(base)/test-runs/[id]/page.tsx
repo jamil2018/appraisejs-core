@@ -3,6 +3,7 @@ import { TestRunDetails } from '@/components/test-run/test-run-details'
 import { TestRunHeader } from '@/components/test-run/test-run-header'
 import { getTestRunDetailsData } from '@/components/test-run/test-run-details-helpers'
 import { TestRunLogPanel } from '@/components/test-run/test-run-log-panel'
+import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
 import { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -12,12 +13,12 @@ export const metadata: Metadata = {
 
 interface TestRunDetailPageProps {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ project?: string }>
+  searchParams: Promise<{ project?: string; view?: string }>
 }
 
 export default async function TestRunDetailPage({ params, searchParams }: TestRunDetailPageProps) {
   const { id } = await params
-  const { project } = await searchParams
+  const { project, view } = await searchParams
   const response = await getTestRunByIdAction(id, project)
 
   if (response.error || !response.data) {
@@ -47,7 +48,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
 
   return (
     <>
-      <TestRunHeader initialTestRun={testRun} />
+      <TestRunHeader initialTestRun={testRun} artifactView={view === journeyArtifactView} />
 
       <div className="flex min-w-0 flex-col gap-4">
         <TestRunDetails testRun={testRun} />

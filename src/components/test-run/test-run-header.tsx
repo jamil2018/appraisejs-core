@@ -14,9 +14,10 @@ import { useTestRunHeader } from './use-test-run-header'
 
 type TestRunHeaderProps = {
   initialTestRun: TestRunDetailsData
+  artifactView?: boolean
 }
 
-export function TestRunHeader({ initialTestRun }: TestRunHeaderProps) {
+export function TestRunHeader({ initialTestRun, artifactView = false }: TestRunHeaderProps) {
   const { testRun } = useTestRunHeader({ initialTestRun })
   const failedCases = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.FAILED)
   const passedCount = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.PASSED).length
@@ -39,18 +40,22 @@ export function TestRunHeader({ initialTestRun }: TestRunHeaderProps) {
           <p className="text-sm text-muted-foreground">{testRun.name}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'test-run', id: testRun.id }} />
-          <Button
-            nativeButton={false}
-            variant="secondary"
-            size="sm"
-            render={
-              <Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'test-run', id: testRun.id })} />
-            }
-          >
-            Use in a Journey
-          </Button>
-          <ViewReportButton testRunStatus={testRun.status} reports={testRun.reports} />
+          {!artifactView && (
+            <>
+              <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'test-run', id: testRun.id }} />
+              <Button
+                nativeButton={false}
+                variant="secondary"
+                size="sm"
+                render={
+                  <Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'test-run', id: testRun.id })} />
+                }
+              >
+                Use in a Journey
+              </Button>
+            </>
+          )}
+          <ViewReportButton testRunStatus={testRun.status} reports={testRun.reports} artifactView={artifactView} />
         </div>
       </div>
       <section aria-labelledby="test-run-outcome-heading" className="rounded-xl border border-border bg-card p-4">

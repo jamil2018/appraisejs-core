@@ -140,6 +140,9 @@ export default async function ConversationPage({
     <ConversationViewport
       label="Chat messages"
       followLatest={!before}
+      journeyArtifacts={
+        journeyFocus ? { journeyId: journeyFocus.observation.journeyId, projectId: scope.id } : undefined
+      }
       header={
         <header className="mx-auto max-w-[50rem] space-y-2">
           <Link

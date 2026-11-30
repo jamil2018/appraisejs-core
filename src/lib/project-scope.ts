@@ -5,6 +5,7 @@ export const APPRAISE_REQUEST_TARGET_HEADER = 'x-appraise-request-target'
 const PROJECT_SCOPED_ROUTE_SEGMENTS = new Set([
   'dashboard',
   'environments',
+  'knowledge',
   'locator-groups',
   'locators',
   'modules',

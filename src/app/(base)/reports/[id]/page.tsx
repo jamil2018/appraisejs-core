@@ -16,6 +16,7 @@ import { getReportByIdAction } from '@/actions/reports/report-actions'
 import { notFound } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
+import { journeyArtifactView, journeyArtifactViewerHref } from '@/lib/quality-journey/artifact-viewer'
 import { reportStepEvidenceHref, reportStepScreenshotHref } from '@/lib/report-step-evidence'
 import { cn } from '@/lib/utils'
 import { withProjectScope } from '@/lib/project-scope'
@@ -58,9 +59,10 @@ const ViewReport = async ({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ step?: string | string[] }>
+  searchParams: Promise<{ step?: string | string[]; view?: string }>
 }) => {
-  const [{ id }, { step: selectedStepId }] = await Promise.all([params, searchParams])
+  const [{ id }, { step: selectedStepId, view }] = await Promise.all([params, searchParams])
+  const artifactView = view === journeyArtifactView
 
   // Fetch report data
   const reportResponse = await getReportByIdAction(id)
@@ -114,17 +116,21 @@ const ViewReport = async ({
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'report', id: report.id }} />
-          <Button
-            nativeButton={false}
-            variant="secondary"
-            size="sm"
-            render={<Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'report', id: report.id })} />}
-          >
-            Use in a Journey
-          </Button>
-        </div>
+        {!artifactView && (
+          <div className="flex flex-wrap items-center gap-2">
+            <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'report', id: report.id }} />
+            <Button
+              nativeButton={false}
+              variant="secondary"
+              size="sm"
+              render={
+                <Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'report', id: report.id })} />
+              }
+            >
+              Use in a Journey
+            </Button>
+          </div>
+        )}
       </div>
       {selectedStep && selectedCase && (
         <section
@@ -210,7 +216,10 @@ const ViewReport = async ({
                     <span className="font-medium">{item.testRunTestCase.testCase.title}</span>
                     {failedStep ? (
                       <Link
-                        href={reportStepEvidenceHref(testRun.targetProjectId, report.id, failedStep.id)}
+                        href={journeyArtifactViewerHref(
+                          reportStepEvidenceHref(testRun.targetProjectId, report.id, failedStep.id),
+                          artifactView,
+                        )}
                         className="app-focus block w-fit break-words rounded-sm text-info underline underline-offset-4"
                       >
                         Failed step: {failedStep.keyword} {failedStep.name}
@@ -241,7 +250,10 @@ const ViewReport = async ({
         <div className="mt-3 flex flex-wrap gap-3 text-sm">
           <Link
             className="app-focus rounded-sm text-primary underline underline-offset-4"
-            href={withProjectScope(`/test-runs/${encodeURIComponent(testRun.id)}`, testRun.targetProjectId)}
+            href={journeyArtifactViewerHref(
+              withProjectScope(`/test-runs/${encodeURIComponent(testRun.id)}`, testRun.targetProjectId),
+              artifactView,
+            )}
           >
             View run diagnostics
           </Link>

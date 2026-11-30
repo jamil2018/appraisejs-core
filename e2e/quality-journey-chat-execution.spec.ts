@@ -6,15 +6,15 @@ import path from 'node:path'
 import { PrismaClient } from '@prisma/client'
 import { expect, test } from '@playwright/test'
 
-function checkoutFixture<T>(...args: string[]): T {
+function journeyFixture<T>(fixture: 'chat-execution' | 'analysis', ...args: string[]): T {
   const output = execFileSync(
     process.execPath,
-    ['--import', 'tsx', 'e2e/helpers/quality-journey-chat-execution-fixture.ts', ...args],
+    ['--import', 'tsx', `e2e/helpers/quality-journey-${fixture}-fixture.ts`, ...args],
     { encoding: 'utf8' },
   )
   const prefix = 'APPRAISE_E2E_FIXTURE='
   const result = output.split('\n').find(line => line.startsWith(prefix))
-  if (!result) throw new Error('The checkout fixture did not return its saved scope.')
+  if (!result) throw new Error('The Journey fixture did not return its saved scope.')
   return JSON.parse(result.slice(prefix.length)) as T
 }
 
@@ -56,18 +56,85 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     const address = target.address()
     if (!address || typeof address === 'string') throw new Error('Checkout fixture has no local address.')
     const targetUrl = `http://127.0.0.1:${address.port}/checkout`
-    const prepared = checkoutFixture<{
+    const prepared = journeyFixture<{
       targetProjectId: string
       journeyId: string
       conversationId: string
+      testCaseId: string
       preparedRuntimeCapsuleIds: string[]
-    }>('seed', workspace, targetUrl)
+    }>('chat-execution', 'seed', workspace, targetUrl)
     const { targetProjectId, journeyId, conversationId } = prepared
     const where = { targetProjectId, journeyId }
     await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
     const chatPath = `/conversations/${conversationId}`
     const chatUrl = `${chatPath}?project=${targetProjectId}`
     await page.goto(chatUrl)
+    const navigation = page.locator('#workspace-navigation-pane')
+    const leftResize = navigation.getByRole('separator', { name: 'Resize left sidebar' })
+    await leftResize.press('Home')
+    const initialLeftWidth = Number(await leftResize.getAttribute('aria-valuenow'))
+    await expect(navigation).toHaveCSS('width', `${initialLeftWidth}px`)
+    const brand = navigation.getByRole('link', { name: 'AppraiseJS home' })
+    await expect(brand.getByText('Appraise', { exact: true })).toBeInViewport({ ratio: 1 })
+    await leftResize.press('ArrowRight')
+    await expect(leftResize).toHaveAttribute('aria-valuenow', String(initialLeftWidth + 16))
+    const search = navigation.getByRole('button', { name: 'Search recent chats and Journeys' })
+    expect(await search.evaluate(element => element.nextElementSibling?.getAttribute('aria-label'))).toBe(
+      'Collapse sidebar',
+    )
+    await navigation.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await expect(navigation).toBeHidden()
+    const expand = page.getByRole('button', { name: 'Expand sidebar' })
+    const rail = page.getByRole('navigation', { name: 'App sections' })
+    const [railBox, expandBox] = await Promise.all([rail.boundingBox(), expand.boundingBox()])
+    expect(expandBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width)
+    expect(expandBox!.y - railBox!.y).toBeLessThan(24)
+    await expand.click()
+    await expect(leftResize).toHaveAttribute('aria-valuenow', String(initialLeftWidth + 16))
+    const artifacts = page.getByRole('complementary', { name: 'Journey artifacts' })
+    for (const section of ['Brief', 'Requirements', 'Scenarios', 'Runs', 'Reports']) {
+      await expect(artifacts.getByRole('region', { name: section })).toBeVisible()
+    }
+    const brief = artifacts.getByRole('region', { name: 'Brief' })
+    const artifactViewer = page.getByRole('complementary', { name: 'Artifact viewer' })
+    const closeViewer = artifactViewer.getByRole('button', { name: 'Close artifact viewer' })
+    await brief.getByRole('link', { name: 'Original brief' }).click()
+    const briefFrame = artifactViewer.frameLocator('iframe[title="Original brief details"]')
+    await expect(briefFrame.getByText('Guest checkout', { exact: true })).toBeVisible()
+    await closeViewer.click()
+    const runs = artifacts.getByRole('region', { name: 'Runs' })
+    const reports = artifacts.getByRole('region', { name: 'Reports' })
+    await expect(runs).toContainText('No test runs yet.')
+    await expect(reports).toContainText('No reports yet.')
+    const scenario = artifacts.getByRole('region', { name: 'Scenarios' }).getByRole('link', { name: /Guest checkout/ })
+    const draft = page.getByRole('textbox', { name: 'Message the assistant' })
+    await draft.fill('Draft while reading the scenario')
+    await expect(scenario).toHaveAttribute('href', `/test-cases/${prepared.testCaseId}?project=${targetProjectId}`)
+    await scenario.click()
+    const scenarioFrame = artifactViewer.frameLocator('iframe[title="Guest checkout details"]')
+    await expect(scenarioFrame.getByRole('heading', { name: 'Guest checkout', exact: true })).toBeVisible()
+    await expect(scenarioFrame.getByRole('navigation', { name: 'App sections' })).toHaveCount(0)
+    await expect(artifacts).toBeHidden()
+    await expect(page).toHaveURL(new URL(chatUrl, baseURL!).toString())
+    await expect(draft).toHaveValue('Draft while reading the scenario')
+    const rightResize = artifactViewer.getByRole('separator', { name: 'Resize right sidebar' })
+    const initialRightWidth = Number(await rightResize.getAttribute('aria-valuenow'))
+    await expect.poll(async () => (await artifactViewer.boundingBox())?.width).toBe(initialRightWidth)
+    const handle = (await rightResize.boundingBox())!
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(handle.x + handle.width / 2 - 30, handle.y + handle.height / 2, { steps: 3 })
+    await page.mouse.up()
+    await expect(rightResize).toHaveAttribute('aria-valuenow', String(initialRightWidth + 30))
+    expect((await artifactViewer.boundingBox())!.width).toBe(initialRightWidth + 30)
+    await artifactViewer.getByRole('button', { name: 'Close artifact viewer' }).click()
+    await expect(artifactViewer).toHaveCount(0)
+    await expect(artifacts).toBeVisible()
+    await expect(scenario).toBeFocused()
+    await scenario.click()
+    await expect(rightResize).toHaveAttribute('aria-valuenow', String(initialRightWidth + 30))
+    await artifactViewer.getByRole('button', { name: 'Close artifact viewer' }).click()
+    await draft.clear()
     await page.getByRole('button', { name: 'Review run permission' }).click()
     const permission = page.getByRole('article', { name: 'Run permission' })
     await expect(permission.getByRole('button', { name: 'Allow and run these tests' })).toBeEnabled()
@@ -80,8 +147,10 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await expect(permission).toContainText(requested.scopeHash)
     await expect(permission).toContainText('Chromium')
 
-    // Keep a second tab on the original permission while the first loses the action response.
+    // Keep the original review in the second tab while the first loses the action response.
+    // Background Journeys stop observing progress, so this tab can still submit the stale review.
     const duplicate = await context.newPage()
+    await duplicate.addInitScript(() => Object.defineProperty(document, 'visibilityState', { value: 'hidden' }))
     await duplicate.goto(chatUrl)
     const staleButton = duplicate.getByRole('button', { name: 'Allow and run these tests' })
     await expect(staleButton).toBeEnabled()
@@ -121,6 +190,8 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
       'href',
       `/test-runs/${originalRun.testRunId}?project=${targetProjectId}`,
     )
+    const runHref = `/test-runs/${originalRun.testRunId}?project=${targetProjectId}`
+    await expect(runs.getByRole('link', { name: /Guest checkout/ })).toHaveAttribute('href', runHref)
     const providers = page.getByRole('region', { name: 'Lookup provider' })
     await providers.getByRole('button', { name: 'Use ChatGPT for lookups' }).click()
     await expect(providers.getByText('Lookup provider · ChatGPT')).toBeVisible()
@@ -142,6 +213,13 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
       })
     await expect(activity).toContainText('Failed', { timeout: 20_000 })
     const report = await client.report.findFirstOrThrow({ where: { testRunId: originalRun.testRunId } })
+    const reportHref = `/reports/${report.id}?project=${targetProjectId}`
+    await expect(reports.getByRole('link', { name: /Guest checkout/ })).toHaveAttribute('href', reportHref, {
+      timeout: 20_000,
+    })
+    const foreignProject = await client.targetProject.findFirstOrThrow({ where: { id: { not: targetProjectId } } })
+    const artifactsUrl = `/api/quality-journeys/${journeyId}/artifacts?project=${encodeURIComponent(foreignProject.id)}`
+    expect((await page.request.get(artifactsUrl)).status()).toBe(404)
     const steps = await client.reportStep.findMany({
       where: { reportScenario: { reportFeature: { reportId: report.id } } },
       orderBy: { order: 'asc' },
@@ -222,7 +300,9 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await expect(page).toHaveURL(new URL(evidenceHref, baseURL!).toString())
     await expect(page.getByRole('region', { name: 'Step evidence' })).toContainText('Order number:')
 
-    expect(checkoutFixture('pause', journeyId, targetProjectId)).toEqual({ operationalStatus: 'PAUSED' })
+    expect(journeyFixture('chat-execution', 'pause', journeyId, targetProjectId)).toEqual({
+      operationalStatus: 'PAUSED',
+    })
     await page.goto(chatUrl)
     await expect(activity).toContainText('The Journey is paused.')
     await expect(activity).toContainText('Failed')
@@ -230,10 +310,61 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
       'href',
       `/test-runs/${originalRun.testRunId}?project=${targetProjectId}`,
     )
+    await page.setViewportSize({ width: 390, height: 844 })
+    const composer = page.getByRole('textbox', { name: 'Message' })
+    await composer.fill('Draft kept while browsing artifacts')
+    const openArtifacts = page.getByRole('button', { name: 'Journey artifacts' })
+    await openArtifacts.click()
+    const sheet = page.getByRole('dialog', { name: 'Journey artifacts' })
+    const reportLink = sheet.getByRole('region', { name: 'Reports' }).getByRole('link')
+    await expect(reportLink).toHaveAttribute('href', reportHref)
+    await reportLink.click()
+    const reportViewer = page.getByRole('dialog', { name: 'Guest checkout', exact: true })
+    const reportFrame = reportViewer.frameLocator('iframe[title="Guest checkout details"]')
+    await expect(reportFrame.getByRole('heading', { name: /Test Run Report/ })).toBeVisible()
+    await expect(sheet).toBeHidden()
+    await expect(page).toHaveURL(new URL(chatUrl, baseURL!).toString())
+    await page.keyboard.press('Escape')
+    await expect(reportViewer).toBeHidden()
+    await expect(sheet).toBeVisible()
+    await expect(reportLink).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+    await expect(openArtifacts).toBeFocused()
+    await expect(composer).toHaveValue('Draft kept while browsing artifacts')
     expect(await client.qualityJourneyExecutionCycle.count({ where })).toBe(1)
     expect(await client.qualityJourneyExecutionConsent.count({ where })).toBe(1)
     expect(await client.runtimeCapsuleExecutionAttempt.count({ where: { testRunId: originalRun.testRunId } })).toBe(1)
     expect(checkoutVisits).toBe(1)
+
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await navigation.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await page.reload()
+    await expect(expand).toBeVisible()
+    await reports.getByRole('link', { name: /Guest checkout/ }).click()
+    await expect(rightResize).toHaveAttribute('aria-valuenow', String(initialRightWidth + 30))
+
+    const second = journeyFixture<{ journey: { journeyId: string } }>(
+      'analysis',
+      JSON.stringify({ targetProjectId, questions: [] }),
+    )
+    await page.goto(`/quality-journeys/${second.journey.journeyId}?project=${targetProjectId}`)
+    await expect(expand).toBeVisible()
+    const requirements = artifacts.getByRole('region', { name: 'Requirements' })
+    const requirementLink = requirements.getByRole('link', { name: /Requirements · Revision 1/ })
+    await expect(requirementLink).toHaveAttribute('href', /^\/knowledge\/requirements\//)
+    await requirementLink.click()
+    const requirementFrame = artifactViewer.frameLocator('iframe[title="Requirements · Revision 1 details"]')
+    await expect(requirementFrame.getByRole('heading', { name: 'Requirements', exact: true })).toBeVisible()
+    await expect(rightResize).toHaveAttribute('aria-valuenow', String(initialRightWidth + 30))
+    await expand.click()
+    await expect(leftResize).toHaveAttribute('aria-valuenow', String(initialLeftWidth + 16))
+    await page.getByRole('navigation', { name: 'App sections' }).getByRole('link', { name: 'Workspace' }).click()
+    await page.getByRole('link', { name: 'Project knowledge', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Project knowledge', exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('region', { name: 'Requirements' }).getByRole('link', { name: /Revision 1/ }),
+    ).toHaveCount(1)
   } finally {
     releaseCheckout()
     if (target.listening) await new Promise<void>(resolve => target.close(() => resolve()))
@@ -268,12 +399,12 @@ test('typed run permission starts one passing checkout only after the exact card
     })
     const address = target.address()
     if (!address || typeof address === 'string') throw new Error('Checkout fixture has no local address.')
-    const prepared = checkoutFixture<{
+    const prepared = journeyFixture<{
       targetProjectId: string
       journeyId: string
       conversationId: string
       preparedRuntimeCapsuleIds: string[]
-    }>('seed', workspace, `http://127.0.0.1:${address.port}/checkout`, 'passed')
+    }>('chat-execution', 'seed', workspace, `http://127.0.0.1:${address.port}/checkout`, 'passed')
     const { targetProjectId, journeyId, conversationId } = prepared
     const where = { targetProjectId, journeyId }
     await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])

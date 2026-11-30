@@ -73,7 +73,32 @@ Each scenario starts with a fresh browser context, even when the test plan shows
 
 ## Observe and recover
 
-The Journey detail keeps your brief, stage controls, and follow-up conversation in one scrollable thread. Open **Original brief** from the header to reread the saved objective. Use the active question card or send `Answer: …` from **Message the assistant**. Exact suggested answer text also works from the composer. The first follow-up creates a saved conversation for the Journey. Later visits resume that thread.
+The Journey detail keeps your brief, stage controls, and follow-up conversation in one scrollable thread. Reread the saved objective under **Brief** in **Journey artifacts**. Use the active question card or send `Answer: …` from **Message the assistant**. Exact suggested answer text also works from the composer. The first follow-up creates a saved conversation for the Journey. Later visits resume that thread.
+
+**Journey artifacts** gives you a direct way to find the original **Brief**, generated **Requirements**, **Scenarios**,
+**Runs**, and **Reports** in the Journey and its saved chat. The panel opens beside the conversation on wide screens.
+On smaller screens, open it above the conversation. Select any artifact to open its record in the right sidebar
+or in a sheet on smaller screens. The desktop viewer expands before fading in its contents. On close, the content
+fades out before the sidebar narrows. Closing the viewer restores the list and returns focus to the selected
+artifact. The conversation and composer draft stay in place. The list refreshes while visible and includes earlier
+revisions and runs.
+
+Open **Knowledge** in the workspace to browse the project's saved Journey requirements across Journeys. Each
+revision shows its own criteria, scope, and review status. A prepared scenario opens the AppraiseJS test case
+recorded for that revision. Scenarios awaiting preparation show their saved steps and expected outcomes. Runs and
+reports open their existing records. Review and approval controls stay in the Journey workflow.
+
+Use **Attach file** in the Journey composer to save a .txt, .md, or .json file up to 6 KB with a message.
+Open the filename in the conversation to read the saved text. Review decisions use the text you type.
+
+Each project in the desktop sidebar shows its five most recent **Chats** and **Journeys** in their respective sections.
+Choose **View all chats** or **View all Journeys** below the recent items to open the full list.
+Hover over a project name or focus it with the keyboard to reveal **New chat** and **New Journey**.
+
+Drag the inner edge of either desktop sidebar to resize it, or focus its resize handle and use the arrow keys.
+Collapse the left navigation pane with the button beside Search. After it collapses, use the floating button
+beside the top of the left rail to expand it. The contents fade out before the pane narrows and fade back in after
+it expands. The browser remembers both widths and the left sidebar's collapsed state across reloads and Journeys.
 
 Appraise can run up to three managed Journey workers at once, with one active dispatch per Journey. When all workers are busy, the Journey waits for a worker. The server resumes queued work after a slot opens, including when the Journey page is closed. If cleanup cannot be verified after an interruption, Appraise retains that worker's slot and puts the affected Journey into recovery. Other slots remain available.
 
