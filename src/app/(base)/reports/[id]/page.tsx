@@ -20,6 +20,8 @@ import { journeyArtifactView, journeyArtifactViewerHref } from '@/lib/quality-jo
 import { reportStepEvidenceHref, reportStepScreenshotHref } from '@/lib/report-step-evidence'
 import { cn } from '@/lib/utils'
 import { withProjectScope } from '@/lib/project-scope'
+import { ApprovedAssertion } from './approved-assertion'
+import { ReportEvidenceFocus } from './report-evidence-focus'
 import {
   browserIcons,
   durationByFeatureBarChartConfig,
@@ -82,6 +84,12 @@ const ViewReport = async ({
       : undefined
   const selectedStep = selectedCase?.reportScenario?.steps.find(step => step.id === selectedStepId)
   if (selectedStepId !== undefined && !selectedStep) notFound()
+  const reportHref = journeyArtifactViewerHref(
+    withProjectScope(`/reports/${encodeURIComponent(id)}`, testRun.targetProjectId),
+    artifactView,
+  )
+  const linkedFailedStep = selectedCase?.reportScenario?.steps.find(step => step.status === 'FAILED')
+  const returnAnchor = linkedFailedStep ? `failed-report-step-${linkedFailedStep.id}` : 'report-outcome'
 
   const { totalTests, passedTests, failedTests, untestedTests } = getReportMetrics(report)
   const outcome = getReportOutcome(report)
@@ -92,6 +100,7 @@ const ViewReport = async ({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      <ReportEvidenceFocus stepId={selectedStep?.id} />
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p aria-hidden="true" className="mb-1 text-xs font-medium text-muted-foreground">
@@ -136,8 +145,16 @@ const ViewReport = async ({
         <section
           id="step-evidence"
           aria-labelledby="step-evidence-heading"
-          className="scroll-mt-20 space-y-3 rounded-xl border border-border bg-card p-4"
+          className="app-focus scroll-mt-20 space-y-3 rounded-xl border border-border bg-card p-4"
+          tabIndex={-1}
         >
+          <Link
+            href={`${reportHref}#${returnAnchor}`}
+            prefetch={false}
+            className="app-focus block w-fit rounded-sm text-sm text-info underline underline-offset-4"
+          >
+            Back to report
+          </Link>
           <div className="space-y-1">
             <h2 id="step-evidence-heading" className="text-base font-semibold">
               Step evidence
@@ -161,6 +178,13 @@ const ViewReport = async ({
               }
             />
           </div>
+          {selectedStep.status === 'FAILED' && (
+            <ApprovedAssertion
+              reportId={report.id}
+              reportStepId={selectedStep.id}
+              targetProjectId={testRun.targetProjectId}
+            />
+          )}
           {selectedStep.screenshotPath ? (
             <a
               href={reportStepScreenshotHref(testRun.targetProjectId, selectedStep.id)}
@@ -189,9 +213,11 @@ const ViewReport = async ({
         </section>
       )}
       <section
+        id="report-outcome"
+        tabIndex={-1}
         aria-labelledby="report-outcome-heading"
         className={cn(
-          'rounded-xl border border-border bg-card p-4',
+          'app-focus rounded-xl border border-border bg-card p-4',
           outcome.tone === 'danger' && 'border-danger-border',
           outcome.tone === 'warning' && 'border-warning-border',
           outcome.tone === 'success' && 'border-success-border',
@@ -216,6 +242,8 @@ const ViewReport = async ({
                     <span className="font-medium">{item.testRunTestCase.testCase.title}</span>
                     {failedStep ? (
                       <Link
+                        id={`failed-report-step-${failedStep.id}`}
+                        prefetch={false}
                         href={journeyArtifactViewerHref(
                           reportStepEvidenceHref(testRun.targetProjectId, report.id, failedStep.id),
                           artifactView,

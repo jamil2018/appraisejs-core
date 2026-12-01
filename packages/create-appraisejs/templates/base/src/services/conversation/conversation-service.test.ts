@@ -173,6 +173,33 @@ describe('durable project conversations', () => {
     expect(replay).toMatchObject({ replayed: true, messages: [{ context }] })
   })
 
+  it('saves a Journey file independently of the request text and binds it to the turn', async () => {
+    const context = { kind: 'QUALITY_JOURNEY' as const, id: 'journey-a', title: 'Guest checkout' }
+    const { conversation } = await appendConversationTurn(
+      { targetProjectId: projectA, idempotencyKey: 'journey-link', content: 'Keep this chat', context },
+      client,
+    )
+    const request = {
+      targetProjectId: projectA,
+      conversationId: conversation.id,
+      idempotencyKey: 'file',
+      content: 'Here are the notes.',
+      context,
+      file: { name: 'notes.txt', content: 'Approve pending scenarios' },
+    }
+    const saved = await appendConversationTurn(request, client)
+    expect(saved.messages).toHaveLength(1)
+    expect(saved.messages[0]).toMatchObject({ content: request.content, context, file: request.file })
+    const reordered = { ...request, file: { content: request.file.content, name: request.file.name } }
+    expect((await replayConversationTurn(reordered, client))?.messages).toEqual(saved.messages)
+    await expect(
+      replayConversationTurn({ ...request, file: { ...request.file, content: 'Different notes' } }, client),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(
+      appendConversationTurn({ ...request, context: { ...context, id: 'other' }, idempotencyKey: 'foreign' }, client),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+  })
+
   it('upgrades an existing SQLite project with restrictive FKs and survives client restart', async () => {
     const first = await appendConversationTurn(
       { targetProjectId: projectA, idempotencyKey: 'first', content: 'Check login' },

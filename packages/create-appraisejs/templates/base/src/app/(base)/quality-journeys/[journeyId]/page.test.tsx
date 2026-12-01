@@ -572,7 +572,7 @@ describe('QualityJourneyDetailPage', () => {
     )
     expect(screen.queryByText('Operational control')).not.toBeInTheDocument()
     expect(screen.queryByText('Open required questions')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Original brief' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Original brief' })).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Message the assistant' })).toBeVisible()
     expect(mocks.getJourney).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
   })
@@ -781,14 +781,17 @@ describe('QualityJourneyDetailPage', () => {
     expect(screen.queryByLabelText('Answer')).not.toBeInTheDocument()
   })
 
-  it('uses the Next missing-resource path for a journey outside the active project', async () => {
-    mocks.getJourney.mockRejectedValue(new ServiceError('missing', 'NOT_FOUND'))
-    mocks.notFound.mockImplementation(() => {
-      throw new Error('not found')
-    })
+  it.each(['getJourney', 'getAnalysis'] as const)(
+    'uses the Next missing-resource path when %s cannot find the Journey in the active project',
+    async read => {
+      mocks[read].mockRejectedValue(new ServiceError('missing', 'NOT_FOUND'))
+      mocks.notFound.mockImplementation(() => {
+        throw new Error('not found')
+      })
 
-    await expect(renderPage()).rejects.toThrow('not found')
-  })
+      await expect(renderPage()).rejects.toThrow('not found')
+    },
+  )
 })
 
 it('shows managed runtime inside the current focus and omits desktop handoff', async () => {

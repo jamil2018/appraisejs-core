@@ -8,11 +8,13 @@ import { AnimatePresence, LazyMotion, domAnimation } from 'motion/react'
 import * as motion from 'motion/react-m'
 import Link from 'next/link'
 import { withProjectScope } from '@/lib/project-scope'
+import { journeyArtifactViewerHref } from '@/lib/quality-journey/artifact-viewer'
 
 interface ViewReportButtonProps {
   testRunStatus: TestRunStatus
   reports: Report[]
   className?: string
+  artifactView?: boolean
 }
 
 const fadeSlideTransition = { duration: 0.3, ease: 'easeOut' as const }
@@ -48,7 +50,7 @@ function AnimatedButtonContent({ children }: { children: ReactNode }) {
   )
 }
 
-export function ViewReportButton({ testRunStatus, reports, className }: ViewReportButtonProps) {
+export function ViewReportButton({ testRunStatus, reports, className, artifactView = false }: ViewReportButtonProps) {
   const shouldShowReportButton =
     (testRunStatus === TestRunStatus.COMPLETED || testRunStatus === TestRunStatus.CANCELLED) && reports.length > 0
 
@@ -83,6 +85,7 @@ export function ViewReportButton({ testRunStatus, reports, className }: ViewRepo
   }
 
   const report = reports[0]
+  const reportHref = withProjectScope(`/reports/${encodeURIComponent(report.id)}`, report.targetProjectId)
 
   return (
     <AnimatedReportShell>
@@ -91,7 +94,7 @@ export function ViewReportButton({ testRunStatus, reports, className }: ViewRepo
         size="sm"
         className={className}
         nativeButton={false}
-        render={<Link href={withProjectScope(`/reports/${encodeURIComponent(report.id)}`, report.targetProjectId)} />}
+        render={<Link href={journeyArtifactViewerHref(reportHref, artifactView)} />}
       >
         <AnimatedButtonContent>
           <FileText className="size-4" />

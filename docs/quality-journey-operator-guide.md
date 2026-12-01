@@ -88,6 +88,11 @@ revision shows its own criteria, scope, and review status. A prepared scenario o
 recorded for that revision. Scenarios awaiting preparation show their saved steps and expected outcomes. Runs and
 reports open their existing records. Review and approval controls stay in the Journey workflow.
 
+In **Journey artifacts → Reports**, open the saved run report and select its failed step. **View approved
+assertion** shows the exact scenario revision, expected outcome, and recorded approval for that execution
+when its sealed evidence can be verified. **Back to report** returns to the failed check. Closing the artifact
+viewer returns you to the report entry and keeps your unsent message.
+
 Use **Attach file** in the Journey composer to save a .txt, .md, or .json file up to 6 KB with a message.
 Open the filename in the conversation to read the saved text. Review decisions use the text you type.
 

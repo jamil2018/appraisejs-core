@@ -29,6 +29,8 @@ import {
   type RunPermissionReview,
 } from '@/lib/conversation/workspace-request'
 import { withProjectScope } from '@/lib/project-scope'
+import { briefFileAccept, readBriefFile } from '@/lib/quality-journey/read-brief-file'
+import type { BriefFile } from '@/lib/quality-journey/record-context'
 
 import { useJourneyStatusFreshness } from '../quality-journeys/[journeyId]/journey-status-observation'
 
@@ -62,15 +64,23 @@ const collaborationDecisionText = {
   REJECT: 'Reject proposal',
 } as const
 
-function AttachedRecord({ context, onRemove }: { context: ChatContext; onRemove: () => void }) {
+function AttachmentChip({
+  label,
+  name,
+  disabled,
+  onRemove,
+}: {
+  label?: string
+  name: string
+  disabled?: boolean
+  onRemove: () => void
+}) {
   return (
     <div className="mx-1 flex w-fit max-w-full items-center gap-1.5 rounded-lg bg-muted py-1 pl-2 pr-1 text-sm">
       <Paperclip aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="shrink-0 text-muted-foreground">
-        {context.kind === 'QUALITY_JOURNEY' ? 'Quality Journey' : workspaceRecordLabel(context.kind)}
-      </span>
-      <span className="min-w-0 truncate" title={context.title}>
-        {context.title}
+      {label && <span className="shrink-0 text-muted-foreground">{label}</span>}
+      <span className="min-w-0 truncate" title={name}>
+        {name}
       </span>
       <Button
         type="button"
@@ -78,6 +88,7 @@ function AttachedRecord({ context, onRemove }: { context: ChatContext; onRemove:
         variant="ghost"
         className="size-6 shrink-0"
         aria-label="Remove attachment"
+        disabled={disabled}
         onClick={onRemove}
       >
         <X aria-hidden="true" />
@@ -107,6 +118,9 @@ export function ConversationComposer({
   const [content, setContent] = useState('')
   const [attachmentRemoved, setAttachmentRemoved] = useState(false)
   const context = journey ? initialContext : attachmentRemoved ? undefined : initialContext
+  const [attachedFile, setAttachedFile] = useState<BriefFile | null>(null)
+  const [readingFile, setReadingFile] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   const inFlight = useRef(false)
@@ -130,6 +144,7 @@ export function ConversationComposer({
   }
   const { newerVersionAvailable } = useJourneyStatusFreshness()
   const messageRef = useAutoResizeTextarea(content, 144)
+  const hasDraft = Boolean(content.trim() || attachedFile)
   useEffect(() => {
     if (conversationId) journeyConversationId.current = conversationId
   }, [conversationId])
@@ -145,11 +160,12 @@ export function ConversationComposer({
     const button = (event.nativeEvent as SubmitEvent).submitter
     const approvesFromCard =
       button?.getAttribute('name') === 'analysisIntent' && button.getAttribute('value') === 'approve'
-    submit(approvesFromCard ? chatApprovalText : content.trim(), approvesFromCard ? 'analysis' : 'typed')
+    const message = content.trim() || (attachedFile ? 'See the attached file.' : '')
+    submit(approvesFromCard ? chatApprovalText : message, approvesFromCard ? 'analysis' : 'typed')
   }
 
   function submit(message: string, source: 'typed' | 'analysis' | 'collaboration') {
-    if (inFlight.current || !message) return
+    if (inFlight.current || !message || (source === 'typed' && readingFile)) return
     const binding = source === 'typed' ? (draft.current ?? currentReview) : currentReview
     const submittedMessage =
       source === 'typed' && journey?.answerChoices?.length && binding.analysisQuestion
@@ -157,7 +173,8 @@ export function ConversationComposer({
         : message
     const switchOrigin = isProjectSwitchRequest(submittedMessage) ? window.location.href : undefined
     const attachment = context && { kind: context.kind, id: context.id, shownTitle: context.title }
-    const request = JSON.stringify({ message: submittedMessage, attachment, source })
+    const file = source === 'typed' ? attachedFile : null
+    const request = JSON.stringify({ message: submittedMessage, attachment, source, file })
     const original = retry.current?.request === request ? retry.current : null
     const review = isAnalysisApprovalRequest(submittedMessage)
       ? binding.analysisReview
@@ -207,6 +224,7 @@ export function ConversationComposer({
           idempotencyKey: attempt.key,
           content: submittedMessage,
           context: attachment,
+          ...(file ? { file } : {}),
           analysisReview: attempt.analysisReview,
           analysisQuestion: attempt.analysisQuestion,
           scenarioReview: attempt.scenarioReview,
@@ -235,6 +253,7 @@ export function ConversationComposer({
         if (source === 'typed') {
           if (switchOrigin && (!mounted.current || window.location.href !== switchOrigin)) return
           setContent('')
+          setAttachedFile(null)
           draft.current = null
           if (!journey) setAttachmentRemoved(true)
           if (response.evidenceHref) {
@@ -276,7 +295,20 @@ export function ConversationComposer({
         onSubmit={send}
         className="journey-chat-surface journey-composer grid min-w-0 gap-2"
       >
-        {context && !journey && <AttachedRecord context={context} onRemove={() => setAttachmentRemoved(true)} />}
+        {context && !journey && (
+          <AttachmentChip
+            label={context.kind === 'QUALITY_JOURNEY' ? 'Quality Journey' : workspaceRecordLabel(context.kind)}
+            name={context.title}
+            onRemove={() => setAttachmentRemoved(true)}
+          />
+        )}
+        {attachedFile && (
+          <AttachmentChip
+            name={attachedFile.name}
+            disabled={pending || readingFile}
+            onRemove={() => setAttachedFile(null)}
+          />
+        )}
         <label className="sr-only" htmlFor="conversation-message">
           Message the assistant
         </label>
@@ -306,11 +338,48 @@ export function ConversationComposer({
           </p>
         )}
         <div className="mt-1 flex items-center justify-end">
+          {journey && (
+            <>
+              <input
+                accept={briefFileAccept}
+                aria-label="Text file"
+                hidden
+                type="file"
+                ref={fileInput}
+                onChange={async event => {
+                  const file = event.currentTarget.files?.[0]
+                  event.currentTarget.value = ''
+                  if (!file) return
+                  setReadingFile(true)
+                  setError('')
+                  try {
+                    setAttachedFile(await readBriefFile(file))
+                  } catch (error) {
+                    setError(error instanceof Error ? error.message : 'Unable to attach this file.')
+                  } finally {
+                    setReadingFile(false)
+                  }
+                }}
+              />
+              <Button
+                aria-label="Attach file"
+                className="mr-auto"
+                disabled={pending || readingFile}
+                onClick={() => fileInput.current?.click()}
+                size="icon"
+                title="Attach a text file (.txt, .md, .json)"
+                type="button"
+                variant="ghost"
+              >
+                <Paperclip aria-hidden="true" />
+              </Button>
+            </>
+          )}
           <ComposerSendButton
             accessibleLabel={pending ? 'Saving…' : 'Send message'}
             label={pending ? 'Saving…' : 'Send'}
-            hasDraft={Boolean(content.trim())}
-            disabled={pending || !content.trim()}
+            hasDraft={hasDraft}
+            disabled={pending || readingFile || !hasDraft}
           />
         </div>
       </form>

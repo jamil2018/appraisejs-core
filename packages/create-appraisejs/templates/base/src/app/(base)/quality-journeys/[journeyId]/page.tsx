@@ -89,7 +89,6 @@ import { ConversationViewport } from '../../conversations/conversation-viewport'
 import { readJourneyChatFocus } from './journey-chat-focus'
 import { ChatJourneyResultCard } from './chat-journey-result-card'
 import { openJourneyConversationAction } from './journey-conversation-action'
-import { OriginalBrief } from './original-brief'
 import { PreparedScenarioFlow } from './prepared-scenario-flow'
 import { readPreparedScenarioData } from './prepared-scenario-data'
 
@@ -202,13 +201,7 @@ async function loadRunStageContext(journeyId: string, projectId: string, stage: 
 
 async function loadJourneyDetail(journeyId: string, projectId: string) {
   const [journey, analysis] = await Promise.all([
-    getQualityJourney({ journeyId, targetProjectId: projectId }).then(
-      value => value,
-      error => {
-        if (error instanceof ServiceError && error.code === 'NOT_FOUND') return notFound()
-        throw error
-      },
-    ),
+    getQualityJourney({ journeyId, targetProjectId: projectId }),
     getQualityJourneyAnalysis({ journeyId, targetProjectId: projectId }),
   ])
   const { revision, view: activeAnalysis } = currentJourneyAnalysis(journey, analysis)
@@ -750,7 +743,10 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     getQualityJourneyClosure({ journeyId, targetProjectId: project.id }),
     getQualityJourneyStatusSnapshot({ journeyId, targetProjectId: project.id }),
     readJourneyConversation({ journeyId, targetProjectId: project.id }, beforeOrdinal),
-  ])
+  ]).catch(error => {
+    if (error instanceof ServiceError && error.code === 'NOT_FOUND') return notFound()
+    throw error
+  })
   const { activeAnalysis, answerable, journey, execution, requirementSummary } = detail
   const presentation = detailPresentation(detail, closure)
   const managedActive = journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' && journey.journey.status === 'ACTIVE'
@@ -861,6 +857,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       <ConversationViewport
         label="Journey conversation"
         followLatest={!beforeOrdinal}
+        journeyArtifacts={{ journeyId, projectId: project.id }}
         header={
           <header className="space-y-4 pb-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -875,7 +872,6 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                     View run results
                   </Button>
                 )}
-                <OriginalBrief brief={requirementSummary} />
                 <JourneyRecoveryPanel
                   journeyId={journeyId}
                   status={journey.journey.status}

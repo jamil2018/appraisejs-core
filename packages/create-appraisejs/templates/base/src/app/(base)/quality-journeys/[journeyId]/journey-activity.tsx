@@ -69,7 +69,7 @@ function JourneyMilestone({
         aria-hidden="true"
         className={cn('z-[1] grid size-5 place-items-center rounded-full border bg-background', milestoneCircle[state])}
       >
-        {complete && <Check className="size-3.5" />}
+        {complete && <Check className="size-3.5 text-white" />}
         {active && <span className="size-1.5 rounded-full bg-primary" />}
       </span>
       <span className="max-w-full break-words">{label}</span>

@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 
+import { JourneyArtifactsControl, JourneyArtifactsLayout } from './journey-artifacts'
+
 function nearBottom(element: HTMLElement) {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= 24
 }
@@ -25,12 +27,14 @@ export function ConversationViewport({
   composer,
   label,
   followLatest = true,
+  journeyArtifacts,
 }: {
   header: ReactNode
   children: ReactNode
   composer: ReactNode
   label: string
   followLatest?: boolean
+  journeyArtifacts?: { journeyId: string; projectId: string }
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -52,15 +56,22 @@ export function ConversationViewport({
     observer.observe(thread)
     observer.observe(scroller)
     return () => observer.disconnect()
-  }, [followLatest])
+  }, [followLatest, journeyArtifacts?.journeyId, journeyArtifacts?.projectId])
 
-  return (
-    <div className="-mx-4 -mb-6 flex h-[calc(100dvh-4rem)] min-w-0 flex-col sm:-mx-6 lg:-my-5 lg:h-dvh">
-      <div className="shrink-0 px-4 pt-4 sm:px-6 lg:px-10">{header}</div>
+  const conversation = (
+    <div className="@container flex min-w-0 flex-1 flex-col">
+      <div className="lg:@min-[34rem]:px-10 shrink-0 px-4 pt-4 sm:px-6">
+        {header}
+        {journeyArtifacts && (
+          <div className="pb-2 xl:hidden">
+            <JourneyArtifactsControl />
+          </div>
+        )}
+      </div>
       <div className="relative min-h-0 flex-1">
         <div
           aria-label={label}
-          className="app-focus h-full overflow-y-auto overscroll-contain px-4 [scrollbar-color:rgb(var(--input-rgb)/0.38)_transparent] [scrollbar-width:thin] focus-visible:outline-offset-[-2px] sm:px-6 lg:px-10"
+          className="app-focus lg:@min-[34rem]:px-10 h-full overflow-y-auto overscroll-contain px-4 [scrollbar-color:rgb(var(--input-rgb)/0.38)_transparent] [scrollbar-width:thin] focus-visible:outline-offset-[-2px] sm:px-6"
           onScroll={event => {
             following.current = nearBottom(event.currentTarget)
             setShowLatest(!following.current)
@@ -94,9 +105,24 @@ export function ConversationViewport({
         </Button>
       </div>
       {composer != null && (
-        <div className="shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 lg:px-10">
+        <div className="lg:@min-[34rem]:px-10 shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
           <div className="mx-auto w-full max-w-[50rem]">{composer}</div>
         </div>
+      )}
+    </div>
+  )
+
+  return (
+    <div className="-mx-4 -mb-6 flex h-[calc(100dvh-4rem)] min-w-0 sm:-mx-6 lg:-my-5 lg:h-dvh">
+      {journeyArtifacts ? (
+        <JourneyArtifactsLayout
+          key={JSON.stringify([journeyArtifacts.projectId, journeyArtifacts.journeyId])}
+          scope={journeyArtifacts}
+        >
+          {conversation}
+        </JourneyArtifactsLayout>
+      ) : (
+        conversation
       )}
     </div>
   )

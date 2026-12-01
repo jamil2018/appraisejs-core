@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { PrismaClient } from '@prisma/client'
 import { expect, test } from '@playwright/test'
+import type { BrowserContext, FrameLocator, Locator, Page } from '@playwright/test'
 
 function journeyFixture<T>(fixture: 'chat-execution' | 'analysis', ...args: string[]): T {
   const output = execFileSync(
@@ -18,11 +20,79 @@ function journeyFixture<T>(fixture: 'chat-execution' | 'analysis', ...args: stri
   return JSON.parse(result.slice(prefix.length)) as T
 }
 
+async function tabToEmbeddedLink(page: Page, link: Locator, limit: number) {
+  for (let tab = 0; tab < limit && !(await link.evaluate(element => element === document.activeElement)); tab++) {
+    await page.keyboard.press('Tab')
+  }
+  await expect(link).toBeFocused()
+}
+
+async function followHistoricalAssertion(
+  page: Page,
+  frame: FrameLocator,
+  tabLimit: number,
+  revised: { revisedAssertion: string; decisionId: string },
+) {
+  const failedStep = frame.getByRole('link', { name: /Failed step.*Order number:/ })
+  await expect(failedStep).toBeVisible()
+  await tabToEmbeddedLink(page, failedStep, tabLimit)
+  await page.keyboard.press('Enter')
+  const evidence = frame.getByRole('region', { name: 'Step evidence' })
+  await expect(evidence).toContainText('Order number:')
+  const assertionLink = evidence.getByRole('link', { name: 'View approved assertion' })
+  await assertionLink.focus()
+  await expect(assertionLink).toBeFocused()
+  await page.keyboard.press('Enter')
+  const assertion = frame.getByRole('region', { name: 'Approved scenario and assertion' })
+  await expect(assertion).toBeFocused()
+  await expect(assertion).toContainText('scenario-r1')
+  await expect(assertion).toContainText('The confirmation element should contain the text "Order number:".')
+  await expect(assertion).toContainText('decision-execution')
+  await expect(assertion).not.toContainText(revised.revisedAssertion)
+  await expect(assertion).not.toContainText(revised.decisionId)
+  const back = evidence.getByRole('link', { name: 'Back to report' })
+  await back.focus()
+  await page.keyboard.press('Enter')
+  await expect(frame.getByRole('heading', { name: /Test Run Report/ })).toBeVisible()
+  await expect(failedStep).toBeFocused()
+}
+
+async function verifyMissingSealedReport(
+  context: BrowserContext,
+  baseURL: string,
+  evidenceHref: string,
+  testRunId: string,
+  targetProjectId: string,
+) {
+  const sealedReport = journeyFixture<{ absolutePath: string }>(
+    'chat-execution',
+    'report-path',
+    testRunId,
+    targetProjectId,
+  )
+  const missingReportPath = `${sealedReport.absolutePath}.missing-${randomUUID()}`
+  const missingEvidencePage = await context.newPage()
+  let reportHidden = false
+  try {
+    await rename(sealedReport.absolutePath, missingReportPath)
+    reportHidden = true
+    await missingEvidencePage.goto(new URL(evidenceHref, baseURL).toString())
+    const invalidStep = missingEvidencePage.getByRole('region', { name: 'Step evidence' })
+    await expect(invalidStep).toContainText('The approved assertion could not be verified')
+    await expect(invalidStep.getByRole('link', { name: 'View approved assertion' })).toHaveCount(0)
+    await expect(invalidStep.getByRole('region', { name: 'Approved scenario and assertion' })).toHaveCount(0)
+  } finally {
+    if (reportHidden) await rename(missingReportPath, sealedReport.absolutePath)
+    await missingEvidencePage.close()
+  }
+}
+
 test('saved checkout chat restores one authorized failing attempt and its scoped evidence', async ({
   page,
   context,
   baseURL,
 }) => {
+  test.setTimeout(90_000)
   const databaseUrl = process.env.DATABASE_URL
   if (!databaseUrl?.startsWith('file:') || databaseUrl.includes('project.db')) {
     throw new Error('The checkout fixture requires a disposable SQLite database.')
@@ -303,6 +373,13 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     expect(journeyFixture('chat-execution', 'pause', journeyId, targetProjectId)).toEqual({
       operationalStatus: 'PAUSED',
     })
+    const revised = journeyFixture<{
+      scenarioRevisionId: string
+      decisionId: string
+      revisedAssertion: string
+    }>('chat-execution', 'revise', journeyId, targetProjectId)
+    expect(revised.scenarioRevisionId).toBe('scenario-r2')
+    expect(revised.revisedAssertion).toContain('Receipt reference:')
     await page.goto(chatUrl)
     await expect(activity).toContainText('The Journey is paused.')
     await expect(activity).toContainText('Failed')
@@ -310,6 +387,19 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
       'href',
       `/test-runs/${originalRun.testRunId}?project=${targetProjectId}`,
     )
+    const desktopDraft = page.getByRole('textbox', { name: 'Message' })
+    await desktopDraft.fill('Keep this desktop draft while inspecting the old run')
+    const savedReportLink = reports.getByRole('link', { name: /Guest checkout/ })
+    await savedReportLink.click()
+    const desktopReportFrame = artifactViewer.frameLocator('iframe[title="Guest checkout details"]')
+    await expect(closeViewer).toBeFocused()
+    await followHistoricalAssertion(page, desktopReportFrame, 12, revised)
+    await closeViewer.click()
+    await expect(savedReportLink).toBeFocused()
+    await expect(desktopDraft).toHaveValue('Keep this desktop draft while inspecting the old run')
+    expect(await client.qualityJourneyExecutionCycle.count({ where })).toBe(1)
+    expect(await client.qualityJourneyExecutionConsent.count({ where })).toBe(1)
+    expect(await client.testRun.count({ where: { targetProjectId } })).toBe(1)
     await page.setViewportSize({ width: 390, height: 844 })
     const composer = page.getByRole('textbox', { name: 'Message' })
     await composer.fill('Draft kept while browsing artifacts')
@@ -322,9 +412,12 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     const reportViewer = page.getByRole('dialog', { name: 'Guest checkout', exact: true })
     const reportFrame = reportViewer.frameLocator('iframe[title="Guest checkout details"]')
     await expect(reportFrame.getByRole('heading', { name: /Test Run Report/ })).toBeVisible()
+    await followHistoricalAssertion(page, reportFrame, 16, revised)
     await expect(sheet).toBeHidden()
     await expect(page).toHaveURL(new URL(chatUrl, baseURL!).toString())
-    await page.keyboard.press('Escape')
+    const closeMobileViewer = reportViewer.getByRole('button', { name: 'Close' })
+    await closeMobileViewer.focus()
+    await page.keyboard.press('Enter')
     await expect(reportViewer).toBeHidden()
     await expect(sheet).toBeVisible()
     await expect(reportLink).toBeFocused()
@@ -334,8 +427,13 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await expect(composer).toHaveValue('Draft kept while browsing artifacts')
     expect(await client.qualityJourneyExecutionCycle.count({ where })).toBe(1)
     expect(await client.qualityJourneyExecutionConsent.count({ where })).toBe(1)
+    expect(await client.testRun.count({ where: { targetProjectId } })).toBe(1)
     expect(await client.runtimeCapsuleExecutionAttempt.count({ where: { testRunId: originalRun.testRunId } })).toBe(1)
     expect(checkoutVisits).toBe(1)
+
+    // A historical report whose sealed bytes are missing must never display a
+    // convenient current revision as though it governed the original run.
+    await verifyMissingSealedReport(context, baseURL!, evidenceHref, originalRun.testRunId, targetProjectId)
 
     await page.setViewportSize({ width: 1280, height: 720 })
     await navigation.getByRole('button', { name: 'Collapse sidebar' }).click()

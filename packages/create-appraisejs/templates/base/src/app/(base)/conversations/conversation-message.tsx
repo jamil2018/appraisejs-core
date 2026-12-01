@@ -76,6 +76,20 @@ export function ConversationMessageItem({
       <span className="sr-only">{fromUser ? 'You' : 'Appraise'}</span>
       <div className="min-w-0 max-w-full space-y-2">
         <p className={fromUser ? userMessageClass : assistantMessageClass}>{message.content}</p>
+        {message.file && (
+          <details className="rounded-xl border border-border bg-card text-sm">
+            <summary className="app-focus flex cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+              <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="truncate" title={message.file.name}>
+                {message.file.name}
+              </span>
+              <span className="ml-auto shrink-0 text-xs">View file</span>
+            </summary>
+            <pre className="overflow-auto whitespace-pre-wrap break-words border-t border-border px-3 py-2 text-xs">
+              {message.file.content}
+            </pre>
+          </details>
+        )}
         {message.context && (
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />

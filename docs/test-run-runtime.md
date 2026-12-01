@@ -36,6 +36,13 @@ and `reports/screenshots` subtrees. Each screenshot is bound to its report step 
 Previously persisted v1 command receipts with `traces` and `screenshots` roots remain readable under their exact
 legacy paths; new receipts name the runtime's actual `reports/*` locations.
 
+Open a failed step from a Journey's run report to read its **Approved scenario and assertion**. Appraise verifies
+the saved report bytes against the receipt for that run and attempt. It checks the report's frozen case selection
+and step order against the prepared capsule's source-step map, then reads the scenario revision and direct approval
+record bound to that materialization. If any of that evidence is missing or cannot be verified, the step shows
+that the approved assertion is unavailable. **Back to report** returns to the failed check, including inside the
+Journey artifact viewer.
+
 Successful reconciliation also terminalizes the run binding from the terminal TestRun result. A sealed-cycle replay
 may repair a stale active binding only when every bound TestRun is terminal and covered by an exact sealed receipt;
 it does not re-seal evidence or relaunch execution. The read projection reports ownership loss only for a live cycle

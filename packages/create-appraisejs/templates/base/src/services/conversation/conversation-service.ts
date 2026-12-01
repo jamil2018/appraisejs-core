@@ -54,6 +54,7 @@ import {
   type RunPermissionReview,
 } from '@/lib/conversation/workspace-request'
 import { isSharedResourceId } from '@/lib/quality-journey/shared-resource-contract'
+import { journeyMessageFileSchema, type BriefFile } from '@/lib/quality-journey/record-context'
 import { createModuleInTransaction, renameExactModuleInTransaction } from '@/services/module/module-service'
 import {
   createEnvironmentInTransaction,
@@ -94,6 +95,7 @@ export type AppendConversationTurnInput = {
   idempotencyKey: string
   content: string
   context?: ConversationContext
+  file?: BriefFile
   /** Only a trusted app boundary may supply a locally verified, read-only reply. */
   reply?: { content: string; records?: readonly ConversationRecord[] }
   previewCaseDeletion?: boolean
@@ -150,6 +152,7 @@ export type ConversationMessage = {
   role: 'USER' | 'APPRAISE'
   content: string
   context: ConversationContext | null
+  file?: BriefFile
   records: ConversationRecord[]
   caseDeletionReview?: CaseDeletionReview
   createdAt: number
@@ -248,13 +251,15 @@ const summary = (row: ProjectConversation): ConversationSummary => ({
 })
 const message = (row: ProjectConversationMessage): ConversationMessage => {
   const caseDeletionReview = readCaseDeletionReview(row.caseDeletionReviewJson)
+  const context = row.contextJson ? (JSON.parse(row.contextJson) as ConversationContext & { file?: BriefFile }) : null
   return {
     id: row.id,
     conversationId: row.conversationId,
     ordinal: row.ordinal,
     role: row.role,
     content: row.content,
-    context: row.contextJson ? (JSON.parse(row.contextJson) as ConversationContext) : null,
+    context: context ? { kind: context.kind, id: context.id, title: context.title } : null,
+    ...(context?.file ? { file: context.file } : {}),
     records: row.recordsJson ? (JSON.parse(row.recordsJson) as ConversationRecord[]) : [],
     ...(caseDeletionReview ? { caseDeletionReview } : {}),
     createdAt: row.createdAt.getTime(),
@@ -269,6 +274,7 @@ const requestDigest = (
   collaborationReview?: ConversationCollaborationReview,
   runPermissionReview?: RunPermissionReview,
   runStopReview?: RunStopReview,
+  file?: BriefFile,
 ) =>
   createHash('sha256')
     .update(
@@ -281,6 +287,7 @@ const requestDigest = (
         collaborationReview,
         runPermissionReview,
         runStopReview,
+        file: file ? { name: file.name, content: file.content } : undefined,
       }),
     )
     .digest('hex')
@@ -323,6 +330,7 @@ export async function replayConversationTurn(
     idempotencyKey: string
     content: string
     context?: { kind: ConversationContext['kind']; id: string }
+    file?: BriefFile
     analysisReview?: ChatAnalysisReview
     analysisQuestion?: ChatAnalysisQuestion
     scenarioReview?: ChatScenarioReview
@@ -360,6 +368,7 @@ export async function replayConversationTurn(
         collaborationReview,
         input.runPermissionReview,
         runStopReview,
+        input.file,
       ),
     )) ?? undefined
   )
@@ -504,6 +513,9 @@ export async function appendConversationTurn(
     return bad('The idempotency key is reserved for Journey conversations.')
   const content = chatContent(input.content, 'Message')
   const context = attachment(input.context)
+  const file = input.file && journeyMessageFileSchema.parse(input.file)
+  if (file && (context?.kind !== 'QUALITY_JOURNEY' || !conversationId))
+    return bad('Attach this file from its Journey conversation.')
   const isRename = input.renameAttachedCaseTo !== undefined
   const submittedMembership = input.addAttachedCaseToSuite
   const exactMembership = submittedMembership ? parseAttachedCaseSuiteAdd(content) : undefined
@@ -874,7 +886,17 @@ export async function appendConversationTurn(
     content: chatContent(input.reply.content, 'Reply'),
     records: replyRecords(input.reply.records, targetProjectId),
   }
-  const digest = requestDigest(content, context, analysisReview, analysisQuestion, scenarioReview, collaborationReview)
+  const digest = requestDigest(
+    content,
+    context,
+    analysisReview,
+    analysisQuestion,
+    scenarioReview,
+    collaborationReview,
+    undefined,
+    undefined,
+    file,
+  )
   const prior = await lookupReplay(client, targetProjectId, conversationId, idempotencyKey, digest)
   if (prior) return prior
   try {
@@ -914,6 +936,8 @@ export async function appendConversationTurn(
         return { conversation: summary(conversation), messages: rows.map(message), replayed: true }
       }
       const scope = { targetProjectId, conversationId: conversation.id, key: idempotencyKey }
+      if (file && (await getLatestConversationJourney(scope, tx)) !== context?.id)
+        return conflict('This Journey is no longer linked to the saved chat.')
       const casesToReview = caseDeletionTitles
         ? await resolveReviewedTestCaseDeletionInTransaction(tx, { targetProjectId, exactTitles: caseDeletionTitles })
         : undefined
@@ -1130,7 +1154,7 @@ export async function appendConversationTurn(
           ordinal: first,
           role: 'USER',
           content,
-          contextJson: context ? JSON.stringify(context) : null,
+          contextJson: context ? JSON.stringify({ ...context, file }) : null,
           turnId,
           idempotencyKey,
           requestHash: digest,

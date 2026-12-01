@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
 import { appendConversationTurn } from '../../src/services/conversation/conversation-service'
+import { hashQualityJourneyExecutionValue } from '../../src/lib/quality-journey'
+import { scenarioBehavioralIntentHash } from '../../src/lib/quality-journey/scenario-contracts'
 import { pauseQualityJourneyOperational } from '../../src/services/coordinator/quality-journey-recovery-service'
+import { TestRunArtifactAccessService } from '../../src/services/test-run/test-run-artifact-access-service'
 import { seedPreparedJourneyExecution } from '../../src/test/prepared-journey-execution-fixture'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -53,7 +56,128 @@ async function pause(journeyId: string, targetProjectId: string) {
   return { operationalStatus }
 }
 
+// The predecessor discovery/work-item rows are deliberately absent in this
+// disposable Phase 7 fixture. Seed only a later reviewed scenario snapshot;
+// it has no prepared capsule, consent, execution cycle, or run.
+async function revise(journeyId: string, targetProjectId: string) {
+  const prior = await client.qualityJourneyScenarioPortfolioRevision.findFirstOrThrow({
+    where: { journeyId, targetProjectId, revision: 1 },
+    include: { scenarios: true },
+  })
+  const original = prior.scenarios.find(scenario => scenario.scenarioRevisionId === 'scenario-r1')
+  if (!original) throw new Error('The failed checkout R1 scenario is missing.')
+  const behavioralIntent = JSON.parse(original.behavioralIntentJson) as {
+    title: string
+    narrative: string
+    exploratoryRationale: string
+    expectedSignals: string[]
+    steps: Array<{ stepId: string; action: string; expected: string }>
+  }
+  const revisedAssertion = 'The confirmation element should contain the text "Receipt reference:".'
+  const revisedIntent = {
+    ...behavioralIntent,
+    expectedSignals: ['The confirmation includes Receipt reference:.'],
+    steps: behavioralIntent.steps.map(step =>
+      step.stepId === 'checkout-assertion-step' ? { ...step, expected: revisedAssertion } : step,
+    ),
+  }
+  const scenarioRevisionId = 'scenario-r2'
+  const scenario = {
+    stableScenarioId: original.stableScenarioId,
+    scenarioRevisionId,
+    behavioralIntent: revisedIntent,
+    enrichment: JSON.parse(original.enrichmentJson) as object,
+    layout: JSON.parse(original.layoutJson) as object,
+  }
+  const decisionId = 'decision-execution-r2'
+  const decisionHash = hashQualityJourneyExecutionValue({ scenarioRevisionId, decision: 'APPROVED', feedback: null })
+  const portfolioId = 'portfolio-execution-r2'
+  await client.$executeRawUnsafe('PRAGMA foreign_keys=OFF')
+  try {
+    await client.qualityJourneyScenarioPortfolioRevision.create({
+      data: {
+        id: portfolioId,
+        journeyId,
+        targetProjectId,
+        cycleId: prior.cycleId,
+        discoveryRevisionId: prior.discoveryRevisionId,
+        discoveryCompletionHash: prior.discoveryCompletionHash,
+        predecessorPortfolioRevisionId: prior.id,
+        artifactRecordId: 'artifact-portfolio-r2',
+        artifactId: prior.artifactId,
+        artifactRevisionId: 'portfolio-r2',
+        revision: 2,
+        contentHash: hashQualityJourneyExecutionValue(scenario),
+        behavioralIntentHash: scenarioBehavioralIntentHash(revisedIntent),
+        enrichmentHash: original.enrichmentHash,
+        layoutHash: original.layoutHash,
+        coverageRationale: prior.coverageRationale,
+        graphJson: prior.graphJson,
+        submissionIdempotencyKey: 'portfolio-submit-r2',
+        submissionHash: hashQualityJourneyExecutionValue({ portfolioId, scenarioRevisionId }),
+        submittedWorkItemId: prior.submittedWorkItemId,
+        submittedAttemptId: prior.submittedAttemptId,
+        status: 'APPROVED',
+        approvedIntentHash: scenarioBehavioralIntentHash(revisedIntent),
+      },
+    })
+    await client.qualityJourneyScenarioRevision.create({
+      data: {
+        id: 'scenario-row-r2',
+        portfolioRevisionId: portfolioId,
+        stableScenarioId: scenario.stableScenarioId,
+        scenarioRevisionId,
+        behavioralIntentJson: JSON.stringify(revisedIntent),
+        behavioralIntentHash: scenarioBehavioralIntentHash(revisedIntent),
+        enrichmentJson: original.enrichmentJson,
+        enrichmentHash: original.enrichmentHash,
+        layoutJson: original.layoutJson,
+        layoutHash: original.layoutHash,
+        contentHash: hashQualityJourneyExecutionValue(scenario),
+      },
+    })
+    await client.qualityJourneyScenarioDecision.create({
+      data: {
+        id: decisionId,
+        portfolioRevisionId: portfolioId,
+        scenarioRevisionId,
+        decision: 'APPROVED',
+        actor: 'USER',
+        idempotencyKey: decisionId,
+        requestHash: decisionHash,
+        contentHash: decisionHash,
+      },
+    })
+    await client.qualityJourney.update({
+      where: { id: journeyId },
+      data: { activeScenarioPortfolioRevisionId: portfolioId },
+    })
+  } finally {
+    await client.$executeRawUnsafe('PRAGMA foreign_keys=ON')
+  }
+  return { scenarioRevisionId, decisionId, revisedAssertion }
+}
+
+async function reportPath(testRunId: string, targetProjectId: string) {
+  const run = await client.testRun.findFirstOrThrow({ where: { id: testRunId, targetProjectId } })
+  const report = await new TestRunArtifactAccessService(client).resolve({
+    runId: run.runId,
+    kind: 'report',
+    storedPath: run.reportPath,
+    expectedTargetProjectId: targetProjectId,
+  })
+  return { absolutePath: report.absolutePath }
+}
+
 const [operation, ...args] = process.argv.slice(2)
-void (operation === 'pause' ? pause(args[0]!, args[1]!) : fixture(args[0]!, args[1]!, args[2] as 'failed' | 'passed'))
+void (
+  operation === 'pause'
+    ? pause(args[0]!, args[1]!)
+    : operation === 'revise'
+      ? revise(args[0]!, args[1]!)
+      : operation === 'report-path'
+        ? reportPath(args[0]!, args[1]!)
+        : fixture(args[0]!, args[1]!, args[2] as 'failed' | 'passed')
+)
   .then(result => process.stdout.write(`APPRAISE_E2E_FIXTURE=${JSON.stringify(result)}\n`))
   .finally(() => client.$disconnect())
