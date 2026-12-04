@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { PrismaClient } from '@prisma/client'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   expectedNativeMcpConfiguration,
   nativeQualificationFeatures,
@@ -23,7 +23,10 @@ import {
   nativeQualificationDigest,
   renderNativeQualificationConfiguration,
 } from '@/lib/quality-journey/codex-app-server/native-qualification-contract'
-import { syntheticNativeManifest } from '@/lib/quality-journey/codex-app-server/native-qualification.test-support'
+import {
+  snapshotSyntheticNativeInputs,
+  syntheticNativeManifest,
+} from '@/lib/quality-journey/codex-app-server/native-qualification.test-support'
 import type { launchNativeQualificationChild } from '@/lib/quality-journey/codex-app-server/native-qualification-child'
 
 const native = vi.hoisted(() => ({ launch: vi.fn() }))
@@ -41,8 +44,8 @@ async function port() {
   await new Promise<void>(resolve => probe.close(() => resolve()))
   return address.port
 }
-async function oneRole(event: M10OfflineDispatchEvent) {
-  const f = syntheticNativeManifest()
+async function oneRole(event: M10OfflineDispatchEvent, inputs: ReturnType<typeof snapshotSyntheticNativeInputs>) {
+  const f = syntheticNativeManifest(inputs)
   await copyFile(event.databasePath, f.manifest.database.path)
   const identity = lstatSync(f.manifest.database.path, { bigint: true })
   f.manifest.database.dev = String(identity.dev)
@@ -263,11 +266,17 @@ async function oneRole(event: M10OfflineDispatchEvent) {
   }
 }
 describe('native composition with actual SDK HTTP and canonical disposable SQLite', () => {
+  let inputs: ReturnType<typeof snapshotSyntheticNativeInputs>
+  beforeAll(() => {
+    // Freeze common public bytes once. Each role independently verifies them against its own plan.
+    inputs = snapshotSyntheticNativeInputs()
+  })
+
   it('reaches all six role acceptances with real results and keeps every original HUB unreconciled', async () => {
     const roles: string[] = []
     const f = await prepareM10AutomationFixture(undefined, {
       async dispatch(event) {
-        roles.push((await oneRole(event)).role)
+        roles.push((await oneRole(event, inputs)).role)
         return event.directInvoke()
       },
     })
@@ -277,15 +286,18 @@ describe('native composition with actual SDK HTTP and canonical disposable SQLit
       const args = { idempotencyKey: 'native-triage-submit', report: mcpReport(report(t.assignment)) }
       roles.push(
         (
-          await oneRole({
-            binding: t.workerBinding,
-            client: f.client,
-            databasePath: f.databasePath,
-            canonicalDefinitions: f.canonicalDefinitions,
-            toolName: 'quality_journey_triage_submit',
-            arguments: args,
-            directInvoke: () => callM10WorkerMcp(t.gateway, 'quality_journey_triage_submit', args),
-          })
+          await oneRole(
+            {
+              binding: t.workerBinding,
+              client: f.client,
+              databasePath: f.databasePath,
+              canonicalDefinitions: f.canonicalDefinitions,
+              toolName: 'quality_journey_triage_submit',
+              arguments: args,
+              directInvoke: () => callM10WorkerMcp(t.gateway, 'quality_journey_triage_submit', args),
+            },
+            inputs,
+          )
         ).role,
       )
       expect(roles).toEqual([
