@@ -6,30 +6,146 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
+import type { assessNativeJourneyCompatibility } from '@/lib/runtime-capsule/journey-native-plan'
 import { ScenarioFlow, type ScenarioFlowStep, type ScenarioOperation } from './scenario-flow'
 
 export type PreparedScenario = {
+  directApproval?: boolean
+  capsuleHash?: string
   capsuleId: string
   title: string
   steps: ScenarioFlowStep[]
   operations: ScenarioOperation[]
+  compatibility?: ReturnType<typeof assessNativeJourneyCompatibility>
 }
 
-export function PreparedScenarioFlow({ scenarios }: { scenarios: PreparedScenario[] }) {
+type ExportScope = {
+  projectId: string
+  journeyId: string
+  environments: Array<{ id: string; name: string; baseUrl: string; hash: string }>
+}
+
+function PreparedSourcePreview({ href }: { href: string }) {
+  const [preview, setPreview] = useState<
+    { status: 'idle' | 'loading' | 'error' } | { status: 'ready'; source: string; planHash: string }
+  >({ status: 'idle' })
+
+  async function loadPreview() {
+    setPreview({ status: 'loading' })
+    try {
+      const response = await fetch(href, { cache: 'no-store' })
+      const planHash = response.headers.get('X-Appraise-Plan-Hash')
+      if (!response.ok || !planHash) throw new Error('Prepared source unavailable.')
+      setPreview({ status: 'ready', source: await response.text(), planHash })
+    } catch {
+      setPreview({ status: 'error' })
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <Button size="sm" variant="outline" disabled={preview.status === 'loading'} onClick={loadPreview}>
+        Preview prepared source
+      </Button>
+      {preview.status === 'loading' && <p role="status">Loading prepared source…</p>}
+      {preview.status === 'error' && (
+        <p role="alert">The prepared source could not be verified. Reopen Preparation to review the approved check.</p>
+      )}
+      {preview.status === 'ready' && (
+        <>
+          <p className="break-all font-mono text-xs text-muted-foreground">Plan {preview.planHash}</p>
+          <pre
+            aria-label="Prepared native source code"
+            className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs"
+            tabIndex={0}
+          >
+            <code>{preview.source}</code>
+          </pre>
+        </>
+      )}
+    </div>
+  )
+}
+
+function PreparedSourceExport({ scope, scenario }: { scope: ExportScope; scenario: PreparedScenario }) {
+  const [environmentId, setEnvironment] = useState('')
+  const [target, setTarget] = useState('')
+  const env = scope.environments.find(row => row.id === environmentId)
+  if (!scope.environments.length) return <p>No credential-free loopback environment is available for native export.</p>
+  const query =
+    env && scenario.capsuleHash && (target === 'playwright' || target === 'selenium')
+      ? new URLSearchParams({
+          project: scope.projectId,
+          capsuleId: scenario.capsuleId,
+          capsuleHash: scenario.capsuleHash,
+          environmentId: env.id,
+          environmentHash: env.hash,
+          target,
+        })
+      : null
+  const href = query && '/api/quality-journeys/' + encodeURIComponent(scope.journeyId) + '/prepared-source?' + query
+  return (
+    <section aria-label="Prepared source export" className="mt-3 space-y-2">
+      <h4 className="font-medium">Export prepared source</h4>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="grid gap-1">
+          Export environment
+          <select
+            className="app-field app-focus rounded border px-2 py-1"
+            value={environmentId}
+            onChange={event => setEnvironment(event.target.value)}
+          >
+            <option value="">Choose environment</option>
+            {scope.environments.map(e => (
+              <option key={e.id} value={e.id}>
+                {e.name} · {e.baseUrl}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1">
+          Export framework
+          <select
+            className="app-field app-focus rounded border px-2 py-1"
+            value={target}
+            onChange={event => setTarget(event.target.value)}
+          >
+            <option value="">Choose framework</option>
+            <option value="playwright">Playwright</option>
+            <option value="selenium">Selenium</option>
+          </select>
+        </label>
+        {href && (
+          <a className="app-focus rounded underline" download href={href}>
+            Download prepared source
+          </a>
+        )}
+      </div>
+      {href && <PreparedSourcePreview key={href} href={href} />}
+    </section>
+  )
+}
+export function PreparedScenarioFlow({
+  scenarios,
+  exportScope,
+}: {
+  scenarios: PreparedScenario[]
+  exportScope?: ExportScope
+}) {
   const [selectedCapsuleId, setSelectedCapsuleId] = useState<string | null>(null)
   const scenario = scenarios.find(item => item.capsuleId === selectedCapsuleId) ?? scenarios[0]
   if (!scenario) return null
 
   return (
-    <Card>
-      <CardHeader>
+    <Card className="journey-chat-surface gap-4">
+      <CardHeader className="pb-0">
         <CardTitle className="flex items-center gap-2 text-base">
           <Network aria-hidden="true" className="size-4 text-primary" />
           Prepared actions
         </CardTitle>
         {scenarios.length === 1 && <CardDescription className="break-words">{scenario.title}</CardDescription>}
       </CardHeader>
-      <CardContent className="min-w-0 space-y-4">
+      <CardContent className="min-w-0 space-y-5">
         {scenarios.length > 1 && (
           <div aria-label="Choose prepared scenario" className="flex flex-wrap gap-2" role="group">
             {scenarios.map(item => (
@@ -45,6 +161,39 @@ export function PreparedScenarioFlow({ scenarios }: { scenarios: PreparedScenari
               </Button>
             ))}
           </div>
+        )}
+        {scenario.compatibility && (
+          <section aria-label="Native runner compatibility" className="space-y-1 text-sm">
+            <h3 className="font-medium">Native runner compatibility</h3>
+            {scenario.compatibility.eligible ? (
+              <p>
+                All {scenario.compatibility.operations} prepared operations support the native runners. The run
+                permission shows the selected target and framework.
+              </p>
+            ) : (
+              <p>
+                Requires the legacy runner. {scenario.compatibility.reason}
+                {scenario.compatibility.stepId && (
+                  <>
+                    {' '}
+                    Step <code>{scenario.compatibility.stepId}</code>.
+                  </>
+                )}
+                {scenario.compatibility.operationId && (
+                  <>
+                    {' '}
+                    Operation <code>{scenario.compatibility.operationId}</code>.
+                  </>
+                )}
+              </p>
+            )}
+            {exportScope && scenario.compatibility.eligible && !scenario.directApproval && (
+              <p>Source export requires a direct human approval of this exact scenario revision.</p>
+            )}
+            {exportScope && scenario.compatibility.eligible && scenario.capsuleHash && scenario.directApproval && (
+              <PreparedSourceExport key={scenario.capsuleId} scope={exportScope} scenario={scenario} />
+            )}
+          </section>
         )}
         <ScenarioFlow key={scenario.capsuleId} operations={scenario.operations} steps={scenario.steps} />
       </CardContent>

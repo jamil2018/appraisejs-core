@@ -31,8 +31,12 @@ test.describe('Project conversations', () => {
   test.afterAll(disconnectPrisma)
 
   test('new chat saves a bounded workspace lookup and resumes from the project sidebar', async ({ page }) => {
-    await page.goto('/quality-journeys/new')
-    await page.getByRole('link', { name: 'New chat', exact: true }).click()
+    const { displayName } = await prisma.targetProject.findUniqueOrThrow({
+      where: { id: seededIds.targetProject },
+      select: { displayName: true },
+    })
+    await page.goto(`/quality-journeys/new?project=${seededIds.targetProject}`)
+    await page.getByRole('link', { name: `New chat in ${displayName}`, exact: true }).press('Enter')
     await expect(page.getByRole('heading', { name: 'What are you working on?' })).toBeVisible()
 
     const request = 'Find test cases for seeded login'
@@ -46,7 +50,7 @@ test.describe('Project conversations', () => {
 
     await page.reload()
     await expect(result).toBeVisible()
-    await page.getByRole('link', { name: 'New Journey', exact: true }).click()
+    await page.getByRole('link', { name: `New Journey in ${displayName}`, exact: true }).press('Enter')
     await expect(page.getByRole('heading', { name: 'What would you like to check?' })).toBeVisible()
     const recent = page.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
     await recent.getByRole('link', { name: new RegExp(request) }).click()

@@ -103,8 +103,8 @@ function ConnectionControl<T extends NativeProviderStatus>({
 export function NativeProviderSettings<T extends NativeProviderStatus>(props: SettingsProps<T>) {
   const { status, busy, actionError, act } = useNativeProviderStatus(props)
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-      <div className="space-y-0.5">
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+      <div className="min-w-0 space-y-0.5">
         <p className="font-medium">{props.name}</p>
         <p className="text-xs leading-5 text-muted-foreground" role="status">
           {actionError

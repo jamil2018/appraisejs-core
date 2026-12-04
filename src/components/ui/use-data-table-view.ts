@@ -30,7 +30,7 @@ function rememberView(key: string, state: DataTableView) {
   scrollPositions.delete(oldestKey)
 }
 
-function useTableScroll(key?: string) {
+export function useTableScroll(key?: string) {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -38,7 +38,10 @@ function useTableScroll(key?: string) {
     if (!key || !table) return
     const position = scrollPositions.get(key)
     const savePosition = () => {
+      scrollPositions.delete(key)
       scrollPositions.set(key, { pageTop: window.scrollY, tableLeft: table.scrollLeft })
+      const oldestKey = scrollPositions.keys().next().value
+      if (oldestKey !== undefined && scrollPositions.size > maxRememberedViews) scrollPositions.delete(oldestKey)
     }
     const restoreFrame = requestAnimationFrame(() => {
       if (position) {

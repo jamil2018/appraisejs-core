@@ -3,7 +3,6 @@
 import { Check } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 
 import type { AnalysisRevisionView } from './quality-journey-view-model'
 
@@ -21,7 +20,7 @@ function RecordedDecision({ decision }: { decision: AnalysisRevisionView['decisi
   if (!decision) return null
 
   return (
-    <div className="rounded-lg border border-success-border bg-success-surface p-3 text-sm">
+    <div className="rounded-xl bg-success-surface/65 px-3 py-2 text-sm">
       <p className="font-medium text-success">{decision.decision.toLocaleLowerCase()} decision recorded</p>
     </div>
   )
@@ -69,24 +68,22 @@ export function ExactAnalysisReview({
   unresolvedQuestionIds,
 }: ExactAnalysisReviewProps) {
   return (
-    <Card className="border-info-border">
-      <CardContent className="space-y-4 pt-6">
-        {analysis.decision ? <RecordedDecision decision={analysis.decision} /> : null}
-        {analysis.decision ? null : (
-          <ReviewActions
-            approvalBlockedReason={approvalBlockedReason}
-            canReview={canReview}
-            isPending={isPending}
-            onApprove={onApprove}
-            unresolvedQuestionIds={unresolvedQuestionIds}
-          />
-        )}
-        {error ? (
-          <p className="text-sm text-destructive" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </CardContent>
-    </Card>
+    <div className="space-y-3 border-t border-border/45 pt-4">
+      {analysis.decision ? <RecordedDecision decision={analysis.decision} /> : null}
+      {analysis.decision ? null : (
+        <ReviewActions
+          approvalBlockedReason={approvalBlockedReason}
+          canReview={canReview}
+          isPending={isPending}
+          onApprove={onApprove}
+          unresolvedQuestionIds={unresolvedQuestionIds}
+        />
+      )}
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
   )
 }

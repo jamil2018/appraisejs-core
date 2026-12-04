@@ -1,3 +1,6 @@
+import * as nativePilot from '@/lib/runtime-capsule/journey-native-plan'
+import { pinRequiredStage } from '@/test/journey-stage-fixture'
+import { readJourneyStageGate } from './journey-stage-gate'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -26,6 +29,7 @@ import {
   approveQualityJourneyRerun,
   cancelQualityJourneyExecution,
   grantQualityJourneyExecutionConsent,
+  historicalRunRerunKey,
   getQualityJourneyExecution,
   revokeQualityJourneyExecutionConsent,
   proposeQualityJourneyRerun,
@@ -60,6 +64,7 @@ async function fixture(
   baseUrl = 'http://127.0.0.1:3000',
   legacyResourceHashes = false,
   legacyBareStep = false,
+  verifiedApproval=false,
 ) {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-quality-journey-execution-'))
   workspaces.push(workspace)
@@ -75,11 +80,11 @@ async function fixture(
     realRuntime,
     baseUrl,
     legacyResourceHashes,
-    legacyBareStep,
+    legacyBareStep,verifiedApproval,
   })
   const enforcement = await client.$queryRawUnsafe<Array<{ foreign_keys: bigint }>>('PRAGMA foreign_keys')
   expect(Number(enforcement[0].foreign_keys)).toBe(1)
-  return { client, ...seeded }
+  return { client, databasePath, ...seeded }
 }
 
 type ExecutionFixture = {
@@ -108,6 +113,84 @@ function startInput(fixture: ExecutionFixture, key = 'execution-start') {
 }
 
 describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
+  it('checks the required stage before issuing or granting permission and recovers when exact approved preparation is restored', async () => {
+    const value = await fixture(undefined,undefined,1,false,undefined,false,false,true)
+    const input = startInput(value)
+    try {
+      await pinRequiredStage(
+        value.client,
+        { targetProjectId: input.targetProjectId, journeyId: value.journeyId },
+        'BEFORE_EXECUTION',
+      )
+      const capsule = await value.client.qualityJourneyPreparedRuntimeCapsule.findUniqueOrThrow({
+        where: { id: input.preparedRuntimeCapsuleIds[0] },
+        include: { materialization: true },
+      })
+      const material = capsule.materialization
+      // Simulate a damaged restored database. Production decisions are immutable. Restore
+      // the original trigger in the fixture transaction before exercising each public entry.
+      const [trigger] = await value.client.$queryRaw<
+        Array<{ sql: string }>
+      >`SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'QualityJourneyScenarioDecision_immutable_update'`
+      const setHash = (contentHash: string) =>
+        value.client.$transaction(async tx => {
+          await tx.$executeRawUnsafe('DROP TRIGGER "QualityJourneyScenarioDecision_immutable_update"')
+          await tx.qualityJourneyScenarioDecision.update({ where: { id: material.decisionId }, data: { contentHash } })
+          await tx.$executeRawUnsafe(trigger.sql)
+        })
+      await setHash(digest('0'))
+      expect(await readJourneyStageGate(input, 'BEFORE_EXECUTION', value.client)).toMatchObject({ blocked: true })
+      await expect(startQualityJourneyExecution(input, value.client)).rejects.toThrow('verified approved preparation')
+      expect(await value.client.qualityJourneyExecutionConsent.count()).toBe(0)
+      await setHash(material.decisionHash)
+      expect(await readJourneyStageGate(input, 'BEFORE_EXECUTION', value.client)).toMatchObject({ blocked: false })
+      await expect(startQualityJourneyExecution(input, value.client)).resolves.toHaveProperty('consentRequired')
+      const consent = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
+      await setHash(digest('0'))
+      await expect(
+        grantQualityJourneyExecutionConsent(
+          {
+            journeyId: value.journeyId,
+            targetProjectId: input.targetProjectId,
+            executionConsentId: consent.id,
+            expectedScopeHash: consent.scopeHash,
+          },
+          value.client,
+        ),
+      ).rejects.toThrow('verified approved preparation')
+      expect(
+        (await value.client.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
+      ).toBe('REQUESTED')
+      expect(await value.client.testRun.count()).toBe(0)
+      await setHash(material.decisionHash)
+      const grant = {
+        journeyId: value.journeyId,
+        targetProjectId: input.targetProjectId,
+        executionConsentId: consent.id,
+        expectedScopeHash: consent.scopeHash,
+      }
+      await grantQualityJourneyExecutionConsent(grant, value.client)
+      registerQualityJourneyExecutionRuntimeAdapter({
+        start: async () => undefined,
+        cancel: async () => undefined,
+        reconcile: async () => undefined,
+      })
+      const execution = startedExecution(
+        await startQualityJourneyExecution({ ...input, executionConsentId: consent.id }, value.client),
+      )
+      const cycle = execution.cycles[0]!
+      await setHash(digest('0'))
+      const { startQualityJourneyExecutionRuntime } = await import('./quality-journey-runtime-service')
+      await expect(startQualityJourneyExecutionRuntime({ executionCycleId: cycle.id }, value.client)).rejects.toThrow(
+        'verified approved preparation',
+      )
+      expect((await value.client.qualityJourneyExecutionTestRun.findFirstOrThrow()).status).toBe('RESERVED')
+      expect(await value.client.testRun.count()).toBe(1)
+    } finally {
+      await value.client.$disconnect()
+    }
+  })
+
   it('shows ownership loss only while a cycle and its TestRun are active', async () => {
     const value = await fixture('browser.assertions.visible')
     registerQualityJourneyExecutionRuntimeAdapter({
@@ -766,23 +849,25 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
           value.client,
         ),
       ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
-      await expect(
-        submitDurableQualityJourneyCommand(
-          {
-            schemaVersion: 'appraise.quality-journey/v1',
-            command: 'START_REMEDIATION_CYCLE',
-            commandId: 'generic-remediation',
-            journeyId: value.journeyId,
-            targetProjectId: 'target-execution',
-            actor: 'USER',
-            expectedStateHash: value.stateHash,
-            idempotencyKey: 'generic-remediation',
-            inputArtifactRefs: [],
-            payload: { reportRevisionId: 'report-r1', remediationScope: 'do not bypass phase eight' },
-          },
-          value.client,
-        ),
-      ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+      for (const actor of ['USER', 'RUNNER'] as const) {
+        await expect(
+          submitDurableQualityJourneyCommand(
+            {
+              schemaVersion: 'appraise.quality-journey/v1',
+              command: 'START_REMEDIATION_CYCLE',
+              commandId: 'generic-remediation',
+              journeyId: value.journeyId,
+              targetProjectId: 'target-execution',
+              actor,
+              expectedStateHash: value.stateHash,
+              idempotencyKey: 'generic-remediation',
+              inputArtifactRefs: [],
+              payload: { reportRevisionId: 'report-r1', remediationScope: 'do not bypass phase eight' },
+            },
+            value.client,
+          ),
+        ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+      }
       const requested = await startQualityJourneyExecution(startInput(value, 'cancel'), value.client)
       if (!('consentRequired' in requested)) throw new Error('fixture must request consent')
       const consent = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
@@ -931,8 +1016,189 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
     }
   })
 
-  it('creates two selective rerun successors from immutable predecessor snapshots', async () => {
-    const value = await fixture('browser.forms.fill', 'browser.forms.fill', 2)
+  it('creates two selective rerun successors from immutable predecessor snapshots', () => selectiveReruns(false))
+  it('defers historical rerun approval until fresh permission and fences general starts', () => selectiveReruns(true))
+
+  it('requires fresh scoped permission for generic reruns inheriting a native harmless check', async () => {
+    // This coordinator fixture stubs only the already-qualified backend selector and runtime.
+    const selection = vi.spyOn(nativePilot, 'nativePilotTarget').mockReturnValue('playwright')
+    try {
+      await selectiveReruns(false, true)
+    } finally {
+      selection.mockRestore()
+    }
+  })
+  it.each([
+    ['native to legacy', 'playwright', undefined],
+    ['legacy to native', undefined, 'selenium'],
+    ['Playwright to Selenium', 'playwright', 'selenium'],
+    ['grant bytes modified', 'playwright', 'playwright'],
+    ['grant revoked', 'playwright', 'playwright'],
+  ] as const)('rejects permission drift from %s before reservation', async (fault, before, after) => {
+    const op = 'browser.navigation.navigate.to.environment.base.url'
+    const value = await fixture(op, op)
+    const start = vi.fn(async () => undefined)
+    registerQualityJourneyExecutionRuntimeAdapter({
+      start,
+      cancel: async () => undefined,
+      reconcile: async () => undefined,
+    })
+    const selection = vi.spyOn(nativePilot, 'nativePilotTarget').mockReturnValue(before)
+    try {
+      const input = startInput(value, 'initial-mode-fence')
+      // Exercise the coordinator scope check with a synthetic already-linked conversation.
+      const chat = { conversationId: '68564ff5-dc37-42bc-9c42-cb195bcf630b', assertLinked: async () => undefined }
+      await expect(
+        startQualityJourneyExecution(input, value.client, trustedHumanCoordinatorSession, {
+          ...chat,
+          requestConsentOnly: true,
+        }),
+      ).resolves.toHaveProperty('consentRequired')
+      const consent = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
+      await grantQualityJourneyExecutionConsent(
+        {
+          journeyId: value.journeyId,
+          targetProjectId: 'target-execution',
+          executionConsentId: consent.id,
+          expectedScopeHash: consent.scopeHash,
+        },
+        value.client,
+      )
+      selection.mockReturnValue(after)
+      if (fault === 'grant bytes modified')
+        await expect(
+          value.client.qualityJourneyExecutionConsent.update({
+            where: { id: consent.id },
+            data: { scopeJson: '{}' },
+          }),
+        ).rejects.toMatchObject({ code: 'P2003' })
+      if (fault === 'grant revoked')
+        await revokeQualityJourneyExecutionConsent(
+          {
+            journeyId: value.journeyId,
+            targetProjectId: 'target-execution',
+            executionConsentId: consent.id,
+            expectedScopeHash: consent.scopeHash,
+          },
+          value.client,
+        )
+      await expect(
+        startQualityJourneyExecution(
+          { ...input, executionConsentId: consent.id },
+          value.client,
+          trustedHumanCoordinatorSession,
+          {
+            ...chat,
+            approvalScopeHash: fault === 'grant bytes modified' ? digest('0') : consent.scopeHash,
+          },
+        ),
+      ).rejects.toMatchObject({ code: fault === 'grant revoked' ? 'UNAUTHORIZED' : 'CONFLICT' })
+      expect(await value.client.testRun.count()).toBe(0)
+      expect(await value.client.runtimeCapsuleExecutionAttempt.count()).toBe(0)
+      expect(await value.client.qualityJourneyExecutionConsent.findUnique({ where: { id: consent.id } })).toMatchObject(
+        { status: fault === 'grant revoked' ? 'REVOKED' : 'GRANTED', usedAt: null },
+      )
+      expect(start).not.toHaveBeenCalled()
+    } finally {
+      selection.mockRestore()
+      await value.client.$disconnect()
+    }
+  })
+
+  it.each([
+    ['typed to shared', 'target-execution', ''],
+    ['shared to typed', '', 'target-execution'],
+  ])('rejects a stale %s grant with the native runner unchanged', async (_label, before, after) => {
+    const op = 'browser.navigation.navigate.to.environment.base.url'
+    const value = await fixture(op, op)
+    const start = vi.fn(async () => undefined)
+    registerQualityJourneyExecutionRuntimeAdapter({ start, cancel: async () => undefined, reconcile: async () => undefined })
+    const selection = vi.spyOn(nativePilot, 'nativePilotTarget').mockReturnValue('playwright')
+    try {
+      vi.stubEnv('APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT', before)
+      const input = startInput(value, 'typed-admission-mode-drift')
+      await expect(startQualityJourneyExecution(input, value.client)).resolves.toHaveProperty('consentRequired')
+      const grant = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
+      const scope = JSON.parse(grant.scopeJson)
+      expect(scope.nativeTarget).toBe('playwright')
+      expect(scope.nativePreflight).toBe(before ? 'typed-v1' : undefined)
+      await grantQualityJourneyExecutionConsent({
+        journeyId: value.journeyId, targetProjectId: 'target-execution', executionConsentId: grant.id,
+        expectedScopeHash: grant.scopeHash,
+      }, value.client)
+      vi.stubEnv('APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT', after)
+      await expect(startQualityJourneyExecution({ ...input, executionConsentId: grant.id }, value.client))
+        .rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+      expect(await value.client.testRun.count()).toBe(0)
+      expect(await value.client.runtimeCapsuleExecutionAttempt.count()).toBe(0)
+      expect(await value.client.qualityJourneyExecutionConsent.findUnique({ where: { id: grant.id } }))
+        .toMatchObject({ status: 'GRANTED', usedAt: null })
+      expect(start).not.toHaveBeenCalled()
+    } finally {
+      selection.mockRestore()
+      vi.unstubAllEnvs()
+      await value.client.$disconnect()
+    }
+  })
+
+  it.each([
+    ['browser.forms.fill', 'playwright'],
+    ['browser.forms.fill', 'selenium'],
+    ['browser.input.clear', 'playwright'],
+    ['browser.input.clear', 'selenium'],
+  ] as const)('keeps %s on Cucumber before consent for a typed %s project', async (operation, target) => {
+    const value = await fixture(operation)
+    const start = vi.fn(async () => undefined)
+    registerQualityJourneyExecutionRuntimeAdapter({ start, cancel: async () => undefined, reconcile: async () => undefined })
+    try {
+      vi.stubEnv('APPRAISE_NATIVE_JOURNEY_PROJECT', 'target-execution')
+      vi.stubEnv('APPRAISE_NATIVE_JOURNEY_TARGET', target)
+      vi.stubEnv('APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT', 'target-execution')
+      await expect(startQualityJourneyExecution(startInput(value), value.client)).resolves.toHaveProperty('consentRequired')
+      const grant = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
+      expect(JSON.parse(grant.scopeJson)).not.toHaveProperty('nativeTarget')
+      expect(JSON.parse(grant.scopeJson)).not.toHaveProperty('nativePreflight')
+      expect(await value.client.testRun.count()).toBe(0)
+      expect(await value.client.runtimeCapsuleExecutionAttempt.count()).toBe(0)
+      expect(start).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+      await value.client.$disconnect()
+    }
+  })
+
+  it('rejects a native grant if selection rolls back before initial confirmation', async () => {
+    const op = 'browser.navigation.navigate.to.environment.base.url'
+    const value = await fixture(op, op)
+    const start = vi.fn(async () => undefined)
+    registerQualityJourneyExecutionRuntimeAdapter({
+      start, cancel: async () => undefined, reconcile: async () => undefined,
+    })
+    const selection = vi.spyOn(nativePilot, 'nativePilotTarget').mockReturnValue('playwright')
+    try {
+      const input = startInput(value, 'rolled-back-before-confirmation')
+      await expect(startQualityJourneyExecution(input, value.client)).resolves.toHaveProperty('consentRequired')
+      const consent = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
+      await grantQualityJourneyExecutionConsent({
+        journeyId: value.journeyId, targetProjectId: 'target-execution', executionConsentId: consent.id,
+        expectedScopeHash: consent.scopeHash,
+      }, value.client)
+      selection.mockReturnValue(undefined)
+      await expect(startQualityJourneyExecution({ ...input, executionConsentId: consent.id }, value.client))
+        .rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+      expect(await value.client.testRun.count()).toBe(0)
+      expect(await value.client.qualityJourneyExecutionConsent.findUnique({ where: { id: consent.id } }))
+        .toMatchObject({ status: 'GRANTED', usedAt: null })
+      expect(start).not.toHaveBeenCalled()
+    } finally {
+      selection.mockRestore()
+      await value.client.$disconnect()
+    }
+  })
+
+  async function selectiveReruns(historicalReview: boolean, nativeHarmless = false) {
+    const operation = nativeHarmless ? 'browser.navigation.navigate.to.environment.base.url' : 'browser.forms.fill'
+    const value = await fixture(operation,operation,2,false,undefined,false,false,historicalReview)
     const start = vi.fn(async () => undefined)
     registerQualityJourneyExecutionRuntimeAdapter({
       start,
@@ -940,6 +1206,12 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
       reconcile: async () => undefined,
     })
     try {
+      if (historicalReview)
+        await pinRequiredStage(
+          value.client,
+          { targetProjectId: 'target-execution', journeyId: value.journeyId },
+          'BEFORE_EXECUTION',
+        )
       const requested = await startQualityJourneyExecution(startInput(value, 'initial'), value.client)
       const initialConsent = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
       await grantQualityJourneyExecutionConsent(
@@ -995,6 +1267,8 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
       }
       let stateHash = await terminalize(initial.cycles[0]!.id, 'evidence-1')
       const rerun = async (sourceCycleId: string, receiptId: string, key: string) => {
+        const historical = historicalReview && key === 'two'
+        const runKey = historical ? historicalRunRerunKey('previous-run') : `rerun-${key}`
         const proposal = await proposeQualityJourneyRerun(
           {
             journeyId: value.journeyId,
@@ -1003,10 +1277,24 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
             sourceEvidenceReceiptIds: [receiptId],
             selectedScenarioRevisionIds: ['scenario-r1'],
             reason: 'repeat exact scenario',
-            idempotencyKey: `proposal-${key}`,
+            idempotencyKey: historical ? runKey : `proposal-${key}`,
           },
           value.client,
         )
+        const approval = {
+          journeyId: value.journeyId,
+          targetProjectId: 'target-execution',
+          proposalId: proposal.id,
+          expectedProposalHash: proposal.proposalHash,
+        }
+        const selection = {
+          journeyId: value.journeyId,
+          targetProjectId: 'target-execution',
+          proposalId: proposal.id,
+          environmentId: 'environment-execution',
+          expectedStateHash: stateHash,
+          idempotencyKey: runKey,
+        }
         if (key === 'two') {
           expect(proposal.reportRevisionId).toBe('rerun-report')
           await value.client.qualityJourney.update({
@@ -1014,89 +1302,140 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
             data: { activeTriageReportId: null },
           })
           await expect(
-            approveQualityJourneyRerun(
-              {
-                journeyId: value.journeyId,
-                targetProjectId: 'target-execution',
-                proposalId: proposal.id,
-                expectedProposalHash: proposal.proposalHash,
-              },
-              value.client,
-            ),
+            historical
+              ? startQualityJourneyRerun(selection, value.client, trustedHumanCoordinatorSession, { mode: 'REQUEST' })
+              : approveQualityJourneyRerun(approval, value.client),
           ).rejects.toMatchObject({ code: 'CONFLICT' })
           await value.client.qualityJourney.update({
             where: { id: value.journeyId },
             data: { activeTriageReportId: 'rerun-report' },
           })
         }
-        await approveQualityJourneyRerun(
-          {
-            journeyId: value.journeyId,
-            targetProjectId: 'target-execution',
-            proposalId: proposal.id,
-            expectedProposalHash: proposal.proposalHash,
-          },
-          value.client,
-        )
-        if (key === 'two') {
-          expect(
-            await value.client.qualityJourneyReportReview.findUnique({ where: { reportRevisionId: 'rerun-report' } }),
-          ).toMatchObject({ kind: 'RERUN_APPROVED' })
-          await expect(
-            requestQualityJourneyReportRevision(
-              {
-                journeyId: value.journeyId,
-                targetProjectId: 'target-execution',
-                reportRevisionId: 'rerun-report',
-                expectedReportHash: digest('e'),
-                expectedStateHash: stateHash,
-                idempotencyKey: 'competing-report-review',
-                feedback: 'Cannot supersede an approved rerun.',
-              },
-              value.client,
-            ),
-          ).rejects.toMatchObject({ code: 'CONFLICT' })
+        if (historical) {
+          await expect(approveQualityJourneyRerun(approval, value.client)).rejects.toMatchObject({
+            code: 'UNAUTHORIZED',
+          })
+        } else {
+          await approveQualityJourneyRerun(approval, value.client)
+          if (key === 'two') {
+            expect(
+              await value.client.qualityJourneyReportReview.findUnique({ where: { reportRevisionId: 'rerun-report' } }),
+            ).toMatchObject({ kind: 'RERUN_APPROVED' })
+            await expect(
+              requestQualityJourneyReportRevision(
+                {
+                  journeyId: value.journeyId,
+                  targetProjectId: 'target-execution',
+                  reportRevisionId: 'rerun-report',
+                  expectedReportHash: digest('e'),
+                  expectedStateHash: stateHash,
+                  idempotencyKey: 'competing-report-review',
+                  feedback: 'Cannot supersede an approved rerun.',
+                },
+                value.client,
+              ),
+            ).rejects.toMatchObject({ code: 'CONFLICT' })
+          }
         }
         const first = await startQualityJourneyRerun(
-          {
-            journeyId: value.journeyId,
-            targetProjectId: 'target-execution',
-            proposalId: proposal.id,
-            environmentId: 'environment-execution',
-            expectedStateHash: stateHash,
-            idempotencyKey: `rerun-${key}`,
-          },
+          selection,
           value.client,
+          historical ? trustedHumanCoordinatorSession : undefined,
+          historical ? { mode: 'REQUEST' } : undefined,
         )
         expect(first).toHaveProperty('consentRequired')
         const consent = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow({
           where: { status: 'REQUESTED' },
           orderBy: { createdAt: 'desc' },
         })
-        await grantQualityJourneyExecutionConsent(
-          {
-            journeyId: value.journeyId,
-            targetProjectId: 'target-execution',
-            executionConsentId: consent.id,
-            expectedScopeHash: consent.scopeHash,
-          },
-          value.client,
-        )
-        const request = {
-          journeyId: value.journeyId,
-          targetProjectId: 'target-execution',
-          proposalId: proposal.id,
-          environmentId: 'environment-execution',
-          expectedStateHash: stateHash,
-          executionConsentId: consent.id,
-          idempotencyKey: `rerun-${key}`,
+        if (nativeHarmless) {
+          const scope = JSON.parse(consent.scopeJson)
+          expect(scope).toMatchObject({ nativeTarget: 'playwright', actions: ['READ_ONLY_EXECUTION'] })
+          expect(consent.id).not.toBe(initialConsent.id)
         }
+        if (!historical)
+          await grantQualityJourneyExecutionConsent(
+            {
+              journeyId: value.journeyId,
+              targetProjectId: 'target-execution',
+              executionConsentId: consent.id,
+              expectedScopeHash: consent.scopeHash,
+            },
+            value.client,
+          )
+        const request = { ...selection, executionConsentId: consent.id }
         if (key === 'one') {
           start.mockRejectedValueOnce(new Error('Runner reply interrupted after reservation'))
           await expect(startQualityJourneyRerun(request, value.client)).rejects.toThrow('Runner reply interrupted')
           await expect(
             startQualityJourneyRerun({ ...request, idempotencyKey: 'unrelated-key' }, value.client),
           ).rejects.toMatchObject({ code: 'CONFLICT' })
+        }
+        if (historical) {
+          // An abandoned preview leaves the report open for revision or closure. Neither old execution
+          // callers nor the generic approval command can convert this proposal to launch authority.
+          expect(
+            await value.client.qualityJourneyReportReview.count({ where: { reportRevisionId: 'rerun-report' } }),
+          ).toBe(0)
+          expect(
+            await value.client.qualityJourneyExecutionRerunProposal.findUniqueOrThrow({ where: { id: proposal.id } }),
+          ).toMatchObject({ status: 'PROPOSED', approvedAt: null })
+          await expect(startQualityJourneyRerun(request, value.client)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+          await expect(
+            startQualityJourneyRerun(request, value.client, trustedHumanCoordinatorSession),
+          ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+          const previousCount = await value.client.qualityJourneyExecutionCycle.count()
+          const ask = { ...request, executionConsentId: undefined }
+          const oldTarget = await value.client.environment.update({
+            where: { id: request.environmentId },
+            data: { scopeVersion: { increment: 1 } },
+          })
+          await expect(
+            startQualityJourneyRerun(ask, value.client, trustedHumanCoordinatorSession, { mode: 'REQUEST' }),
+          ).rejects.toThrow(/original run target changed/)
+          await value.client.environment.update({
+            where: { id: oldTarget.id },
+            data: { scopeVersion: oldTarget.scopeVersion - 1 },
+          })
+          const permission = await startQualityJourneyRerun(ask, value.client, trustedHumanCoordinatorSession, {
+            mode: 'REQUEST',
+          })
+          expect(permission).toMatchObject({
+            consentRequired: { executionConsentId: consent.id, scopeHash: consent.scopeHash },
+          })
+          await expect(
+            startQualityJourneyRerun(
+              { ...request, executionConsentId: initialConsent.id },
+              value.client,
+              trustedHumanCoordinatorSession,
+              { mode: 'CONFIRM', scopeHash: consent.scopeHash },
+            ),
+          ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+          expect(await value.client.qualityJourneyExecutionCycle.count()).toBe(previousCount)
+          expect(
+            await value.client.qualityJourneyReportReview.count({ where: { reportRevisionId: 'rerun-report' } }),
+          ).toBe(0)
+          const otherClient = new PrismaClient({
+            datasources: { db: { url: `file:${value.databasePath}?connection_limit=1` } },
+          })
+          const confirm = (client: PrismaClient) =>
+            startQualityJourneyRerun(request, client, trustedHumanCoordinatorSession, {
+              mode: 'CONFIRM',
+              scopeHash: consent.scopeHash,
+            })
+          try {
+            const results = await Promise.all([confirm(value.client), confirm(otherClient)])
+            const cycleIds = results.map(result => startedExecution(result).cycles[0]!.id)
+            expect(cycleIds[1]).toBe(cycleIds[0])
+          } finally {
+            await otherClient.$disconnect()
+          }
+          const confirmed = await confirm(value.client)
+          expect(await value.client.qualityJourneyExecutionCycle.count()).toBe(previousCount + 1)
+          expect(
+            await value.client.qualityJourneyReportReview.findUnique({ where: { reportRevisionId: 'rerun-report' } }),
+          ).toMatchObject({ kind: 'RERUN_APPROVED' })
+          return confirmed
         }
         return startQualityJourneyRerun(request, value.client)
       }
@@ -1193,5 +1532,5 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
     } finally {
       await value.client.$disconnect()
     }
-  })
+  }
 })

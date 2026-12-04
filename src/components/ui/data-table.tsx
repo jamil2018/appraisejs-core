@@ -227,7 +227,7 @@ export function DataTable<TData, TValue>({
   return (
     <div
       data-density={density}
-      className="group/data-table min-w-0 space-y-3 rounded-xl border border-border bg-card p-3 data-[density=compact]:border-0 data-[density=compact]:bg-transparent data-[density=compact]:p-0 sm:p-4"
+      className="app-surface group/data-table min-w-0 space-y-3 p-3 data-[density=compact]:border-0 data-[density=compact]:bg-transparent data-[density=compact]:p-0 sm:p-4"
     >
       <div className="flex flex-wrap items-center gap-2">
         <DataTableSearch table={table} filterColumn={filterColumn} label={filterPlaceholder} />
@@ -325,14 +325,14 @@ export function DataTable<TData, TValue>({
           </div>
         </div>
       </div>
-      <div className="overflow-hidden rounded-lg border border-border bg-background">
+      <div className="app-subtle-surface overflow-hidden">
         <Table scrollLabel={tableLabel} scrollRef={scrollRef}>
-          <TableHeader className="bg-secondary">
+          <TableHeader className="bg-muted/60">
             {table.getHeaderGroups().map(headerGroup => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map(header => {
                   return (
-                    <TableHead key={header.id} className="font-medium text-foreground">
+                    <TableHead key={header.id} className="font-medium text-muted-foreground">
                       {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
                     </TableHead>
                   )

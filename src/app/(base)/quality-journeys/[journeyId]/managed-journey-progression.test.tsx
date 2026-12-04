@@ -34,3 +34,23 @@ it('refreshes once for a changed browser status even with the same lifecycle has
   })
   expect(mocks.refresh).toHaveBeenCalledTimes(1)
 })
+
+it('waits for the current continuation check before sending another after a timer or reconnect', async () => {
+  vi.useFakeTimers()
+  const reply = { success: true, data: { scheduled: false } }
+  const pending = Promise.withResolvers<typeof reply>()
+  mocks.continue.mockReturnValueOnce(pending.promise).mockResolvedValue(reply)
+  render(<ManagedJourneyProgression journeyId="journey" stateHash="same-lifecycle" />)
+
+  await act(async () => {
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(20_000)
+  })
+  expect(mocks.continue).toHaveBeenCalledOnce()
+
+  await act(async () => {
+    pending.resolve(reply)
+    await vi.advanceTimersByTimeAsync(10_000)
+  })
+  expect(mocks.continue).toHaveBeenCalledTimes(2)
+})

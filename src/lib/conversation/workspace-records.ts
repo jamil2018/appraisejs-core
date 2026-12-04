@@ -20,6 +20,9 @@ export const conversationRecordKinds = [
   'LOCATOR',
   'LOCATOR_GROUP',
   'SETTINGS',
+  'DASHBOARD',
+  'KNOWLEDGE',
+  'HELP',
   'COLLABORATION',
   'STEP_DEFINITION',
   'QUALITY_JOURNEY',
@@ -27,7 +30,12 @@ export const conversationRecordKinds = [
 type ConversationRecordKind = (typeof conversationRecordKinds)[number]
 export type ConversationRecord = Omit<WorkspaceRecord, 'kind'> & {
   kind: ConversationRecordKind
-  destination?: 'create'
+  destination?: 'create' | 'list'
+  rerunRole?: 'source' | 'successor'
+  historicalRerun?: { reviewHash: string; reportId?: string; reportStepId?: string }
+  suitePrefill?: { name?: string }
+  /** Saved editable brief for a Journey offered inside this chat. */
+  journeyDraftId?: string
   /** Exact published definition link; absent on older saved list links. */
   stepReference?: { version: string; definitionHash: string }
 }
@@ -61,6 +69,9 @@ const records: Record<ConversationRecordKind, { label: string; plural: string; r
   ENVIRONMENT: { label: 'Environment', plural: 'environments', route: '/environments/modify' },
   LOCATOR: { label: 'Locator', plural: 'locators', route: '/locators/modify' },
   LOCATOR_GROUP: { label: 'Locator group', plural: 'locator groups', route: '/locator-groups/modify' },
+  DASHBOARD: { label: 'Dashboard', plural: 'dashboard', route: '/dashboard' },
+  KNOWLEDGE: { label: 'Knowledge', plural: 'knowledge', route: '/knowledge' },
+  HELP: { label: 'Help', plural: 'help', route: '/help' },
   SETTINGS: { label: 'Settings', plural: 'settings', route: '/settings' },
   COLLABORATION: { label: 'Collaboration', plural: 'collaboration operations', route: '/collaboration' },
   STEP_DEFINITION: { label: 'Step definition', plural: 'step definitions', route: '/step-definitions' },
@@ -71,17 +82,33 @@ export function workspaceRecordLabel(kind: ConversationRecordKind) {
   return records[kind].label
 }
 
-export function workspaceRecordPlural(kind: WorkspaceRecordKind) {
+export function workspaceRecordPlural(kind: ConversationRecordKind) {
   return records[kind].plural
 }
 
-export function workspaceRecordHref(projectId: string, record: ConversationRecord) {
+export function workspaceRecordHref(
+  projectId: string,
+  record: ConversationRecord,
+  source?: { conversationId: string; messageId: string },
+) {
+  if (record.destination === 'list')
+    return withProjectScope(records[record.kind].route.replace(/\/modify$/, ''), projectId)
+  if (record.kind === 'TEST_SUITE' && record.destination === 'create' && record.suitePrefill && source) {
+    const query = new URLSearchParams({ fromChat: source.conversationId, offer: source.messageId })
+    return withProjectScope(`${creationRoutes.TEST_SUITE}?${query}`, projectId)
+  }
   if (record.kind === 'REPORT' && record.reportStepId)
     return reportStepEvidenceHref(projectId, record.id, record.reportStepId)
   if (record.destination === 'create' && isCreatableRecordKind(record.kind))
     return withProjectScope(creationRoutes[record.kind], projectId)
   if (record.kind === 'PROJECT') return withProjectScope(records.PROJECT.route, record.id)
-  if (record.kind === 'SETTINGS') return withProjectScope(records.SETTINGS.route, projectId)
+  if (
+    record.kind === 'SETTINGS' ||
+    record.kind === 'DASHBOARD' ||
+    record.kind === 'HELP' ||
+    record.kind === 'KNOWLEDGE'
+  )
+    return withProjectScope(records[record.kind].route, projectId)
   if (record.kind === 'STEP_DEFINITION') {
     if (record.stepReference) {
       const search = new URLSearchParams({

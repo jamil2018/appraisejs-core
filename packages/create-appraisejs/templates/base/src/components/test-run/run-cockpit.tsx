@@ -168,6 +168,11 @@ function StepTimeline({ selected, status }: { selected: SelectedTest; status: Ru
               <span className="bg-muted" style={{ flex: selected.totalSteps - selected.steps.length }} />
             )}
           </div>
+          {selected.source === 'report' &&
+            selected.steps.length === selected.totalSteps &&
+            selected.steps.every(step => step.state === 'SKIPPED') && (
+              <p className="text-sm">The report marks every step as skipped.</p>
+            )}
           <ol
             aria-label={`Steps for ${selected.title}`}
             className="divide-y divide-border rounded-xl border border-border bg-background"
@@ -207,7 +212,7 @@ function StepTimeline({ selected, status }: { selected: SelectedTest; status: Ru
       {!selected.steps.length && (
         <p className="rounded-lg border border-border p-3 text-sm text-muted-foreground">
           {terminal
-            ? 'This test has no recorded step results.'
+            ? 'Step evidence is unavailable for this check.'
             : 'Waiting for the runner to report steps for this test.'}
         </p>
       )}

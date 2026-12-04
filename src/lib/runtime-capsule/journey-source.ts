@@ -1,3 +1,4 @@
+import { readPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { validateRetainedExecutionUseForTestRunInTransaction } from '@/services/coordinator/quality-journey-shared-resource-use-service'
@@ -8,7 +9,8 @@ import {
   operatorLocatorRequirementId,
 } from '@/lib/quality-journey/automation-contracts'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog'
-import { hashRuntimeCapsuleValue } from './contracts'
+import { qualityJourneyExecutionConsentScopeSchema } from '@/lib/quality-journey/execution-contracts'
+import { canonicalRuntimeCapsuleJson, hashRuntimeCapsuleValue } from './contracts'
 import type { SealedRuntimeStepDefinition } from './step-definition-closure'
 import { stepInvocationSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 
@@ -30,6 +32,8 @@ function executableJourneyStep(text: string, keyword: 'Given' | 'When' | 'Then' 
 }
 const sourceSchema = z
   .object({
+    nativeTarget: z.enum(['playwright', 'selenium']).optional(),
+    nativePreflight: z.literal('typed-v1').optional(),
     preparedCapsuleId: z.string(),
     capsuleHash: z.string(),
     manifestHash: z.string(),
@@ -47,6 +51,49 @@ const sourceSchema = z
 
 type FrozenSource = z.infer<typeof sourceSchema>
 type ExecutionCycle = Prisma.QualityJourneyExecutionCycleGetPayload<Record<string, never>>
+
+async function verifyTypedExecutionConsent(
+  client: Prisma.TransactionClient,
+  source: FrozenSource,
+  cycle: ExecutionCycle,
+  sources: FrozenSource[],
+) {
+  const grants = await client.qualityJourneyExecutionConsent.findMany({ where: { executionCycleId: cycle.id } })
+  const grant = grants[0]
+  const scope = grant && qualityJourneyExecutionConsentScopeSchema.parse(JSON.parse(grant.scopeJson))
+  if (
+    grants.length !== 1 ||
+    !grant ||
+    !scope ||
+    grant.journeyId !== cycle.journeyId ||
+    grant.targetProjectId !== cycle.targetProjectId ||
+    grant.grantSource !== 'UI' ||
+    grant.status !== 'CONSUMED' ||
+    grant.revokedAt ||
+    !grant.usedAt ||
+    !grant.grantedAt ||
+    !grant.expiresAt ||
+    grant.usedAt < grant.grantedAt ||
+    grant.usedAt >= grant.expiresAt ||
+    hashRuntimeCapsuleValue(scope) !== grant.scopeHash ||
+    scope.nativePreflight !== source.nativePreflight ||
+    scope.nativeTarget !== source.nativeTarget ||
+    !source.nativeTarget ||
+    scope.targetProjectId !== cycle.targetProjectId ||
+    scope.targetFingerprint !== cycle.targetFingerprint ||
+    scope.environmentSnapshotHash !== cycle.environmentSnapshotHash ||
+    scope.checkpoint !== `START_EXECUTION:${cycle.environmentId}:${cycle.browserEngine}` ||
+    scope.preparedRuntimeCapsuleIds.length !== sources.length ||
+    sources.some(
+      item =>
+        item.nativePreflight !== source.nativePreflight ||
+        item.nativeTarget !== source.nativeTarget ||
+        !scope.preparedRuntimeCapsuleIds.includes(item.preparedCapsuleId) ||
+        scope.resourceHashes[item.preparedCapsuleId] !== hashRuntimeCapsuleValue(item.resourceHashes),
+    )
+  )
+    throw new Error('Typed admission requires the consumed grant for this exact frozen execution scope.')
+}
 
 async function verifyPreparedSource(client: Prisma.TransactionClient, source: FrozenSource, cycle: ExecutionCycle) {
   const prepared = await client.qualityJourneyPreparedRuntimeCapsule.findUniqueOrThrow({
@@ -74,6 +121,13 @@ async function verifyPreparedSource(client: Prisma.TransactionClient, source: Fr
     prepared.capsuleHash !== source.capsuleHash
   )
     throw new Error('Journey prepared capsule content hashes are invalid.')
+  const saved = readPreparedSavedLocators(cycle.targetProjectId, source.manifestJson, source.resourceHashes)
+  if (
+    saved &&
+    canonicalRuntimeCapsuleJson(saved) !==
+      canonicalRuntimeCapsuleJson(JSON.parse(prepared.materialization.artifactJson).savedLocators)
+  )
+    throw new Error('The approved materialization and saved locator snapshot differ.')
   verifyMaterializedScenario(prepared, source)
 }
 
@@ -108,6 +162,24 @@ function verifyRunEnvironmentSnapshot(
 
 export async function loadJourneyCapsuleSource(client: PrismaClient, testRunId: string) {
   return client.$transaction(tx => loadJourneyCapsuleSourceInTransaction(tx, testRunId))
+}
+
+/** Compare the sealed command against the persisted choice even when the command omits a mode. */
+export async function readFrozenNativePreflight(client: Prisma.TransactionClient, testRunId: string) {
+  const binding = await client.qualityJourneyExecutionTestRun.findUnique({
+    where: { testRunId },
+    select: {
+      preparedCapsuleId: true,
+      executionCycle: { select: { preparedCapsulesJson: true, preparedCapsulesHash: true } },
+    },
+  })
+  if (!binding) return
+  const raw: unknown = JSON.parse(binding.executionCycle.preparedCapsulesJson)
+  const sources = z.array(sourceSchema).parse(raw)
+  const selected = sources.filter(source => source.preparedCapsuleId === binding.preparedCapsuleId)
+  if (selected.length !== 1 || hashRuntimeCapsuleValue(raw) !== binding.executionCycle.preparedCapsulesHash)
+    throw new Error('The frozen execution selection is unavailable.')
+  return selected[0]!.nativePreflight
 }
 
 /** Internal transaction-local capture; returns inert data, never publication authority. */
@@ -152,6 +224,7 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
   )
     throw new Error('Journey execution run ownership does not match its frozen cycle.')
   await verifyPreparedSource(client, source, cycle)
+  if (source.nativePreflight) await verifyTypedExecutionConsent(client, source, cycle, sources)
   const bindingRow = await client.qualityJourneyAutomationTargetBinding.findUniqueOrThrow({
     where: { id: source.targetBindingId },
   })
@@ -178,30 +251,12 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
     throw new Error('Journey source identity or protection changed during capture.')
   return {
     sharedResourceProtection,
-    supplementalLocators: (() => {
-      const manifest = JSON.parse(source.manifestJson)
-      const requirements = z
-        .array(automationScenarioMaterializationSchema.shape.steps.element.shape.locatorRequirements.element)
-        .parse(manifest.locatorRequirements)
-      const locators = new Map<
-        string,
-        { id: string; name: string; value: string; locatorGroupId: string; updatedAt: Date; targetProjectId: string }
-      >()
-      for (const requirement of requirements)
-        if (requirement.reviewedSelector) {
-          const id = operatorLocatorRequirementId(source.scenarioRevisionId, requirement.reviewedSelector)
-          if (requirement.requirementId !== id) throw new Error('Journey supplemental locator identity changed.')
-          locators.set(id, {
-            id,
-            name: requirement.reviewedSelector.reason,
-            value: requirement.reviewedSelector.selector,
-            locatorGroupId: `prepared:${source.preparedCapsuleId}`,
-            updatedAt: new Date(0),
-            targetProjectId: cycle.targetProjectId,
-          })
-        }
-      return [...locators.values()]
-    })(),
+    supplementalLocators: reviewedSupplementalLocators({
+      manifestJson: source.manifestJson,
+      scenarioRevisionId: source.scenarioRevisionId,
+      preparedCapsuleId: source.preparedCapsuleId,
+      targetProjectId: cycle.targetProjectId,
+    }),
     identity: {
       targetFingerprint: cycle.targetFingerprint,
       journeyId: cycle.journeyId,
@@ -210,34 +265,71 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
       ...source,
     },
     resourceHashes: runtimeResourceHashes(source.resourceHashes),
-    selection: [
-      {
-        suite: { id: binding.suite.id, name: binding.suite.name },
-        testCase: {
-          id: binding.testCase.id,
-          title: binding.testCase.title,
-          description: binding.testCase.description,
-          steps: binding.testCase.steps.map((step, index) => {
-            const invocation = stepInvocationSchema.parse(JSON.parse(step.invocationJson))
-            return {
-              id: `qjstep_${index}`,
-              order: step.order,
-              label: step.label,
-              gherkinStep: executableJourneyStep(step.gherkinStep, invocation.presentation?.keyword),
-              invocation,
-            }
-          }),
-        },
-      },
-    ],
+    selection: reviewedJourneySelection(binding),
   }
+}
+
+export function reviewedSupplementalLocators(source: {
+  manifestJson: string
+  scenarioRevisionId: string
+  preparedCapsuleId: string
+  targetProjectId: string
+}) {
+  const manifest = JSON.parse(source.manifestJson)
+  const requirements = z
+    .array(automationScenarioMaterializationSchema.shape.steps.element.shape.locatorRequirements.element)
+    .parse(manifest.locatorRequirements)
+  const locators = new Map<
+    string,
+    { id: string; name: string; value: string; locatorGroupId: string; updatedAt: Date; targetProjectId: string }
+  >()
+  for (const requirement of requirements)
+    if (requirement.reviewedSelector) {
+      const id = operatorLocatorRequirementId(source.scenarioRevisionId, requirement.reviewedSelector)
+      if (requirement.requirementId !== id) throw new Error('Journey supplemental locator identity changed.')
+      locators.set(id, {
+        id,
+        name: requirement.reviewedSelector.reason,
+        value: requirement.reviewedSelector.selector,
+        locatorGroupId: `prepared:${source.preparedCapsuleId}`,
+        updatedAt: new Date(0),
+        targetProjectId: source.targetProjectId,
+      })
+    }
+  return [...locators.values()]
+}
+
+export function reviewedJourneySelection(binding: z.infer<typeof automationTargetBindingSchema>) {
+  return [
+    {
+      suite: { id: binding.suite.id, name: binding.suite.name },
+      testCase: {
+        id: binding.testCase.id,
+        title: binding.testCase.title,
+        description: binding.testCase.description,
+        steps: binding.testCase.steps.map((step, index) => {
+          const invocation = stepInvocationSchema.parse(JSON.parse(step.invocationJson))
+          return {
+            id: `qjstep_${index}`,
+            order: step.order,
+            label: step.label,
+            gherkinStep: executableJourneyStep(step.gherkinStep, invocation.presentation?.keyword),
+            invocation,
+          }
+        }),
+      },
+    },
+  ]
+}
+export function reviewedResourceHashes(raw: string) {
+  return runtimeResourceHashes(resourceHashes.parse(JSON.parse(raw)))
 }
 
 export type JourneyCapsuleSource = Awaited<ReturnType<typeof loadJourneyCapsuleSource>>
 
 /** Validate the same in-memory resource bytes supplied to the compiler. */
 export function verifyJourneyResourceBytes(
-  source: JourneyCapsuleSource,
+  source: Pick<JourneyCapsuleSource, 'resourceHashes'>,
   definitions: SealedRuntimeStepDefinition[],
   locators: Array<{ id: string; value: string; updatedAt: Date; targetProjectId: string }>,
 ) {

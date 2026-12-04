@@ -1,6 +1,7 @@
 import { ArrowUpRight, Paperclip } from 'lucide-react'
 import Link from 'next/link'
 
+import { journeyReferenceFromChat } from '@/lib/conversation/chat-context'
 import {
   workspaceRecordHref,
   workspaceRecordLabel,
@@ -9,6 +10,8 @@ import {
 import { withProjectScope } from '@/lib/project-scope'
 import type { ConversationMessage } from '@/services/conversation/conversation-service'
 
+import { ChatHistoricalRerunCard } from './chat-historical-rerun-card'
+import { JourneyBriefOffer } from './journey-brief-offer'
 import { CaseDeletionReviewCard } from './case-deletion-review-card'
 
 import { assistantMessageClass, userMessageClass } from './conversation-message-styles'
@@ -17,15 +20,23 @@ function MessageRecord({
   projectId,
   conversationId,
   conversationPath,
+  messageId,
   record,
 }: {
   projectId: string
   conversationId: string
   conversationPath: string
+  messageId: string
   record: ConversationRecord
 }) {
-  const attached = new URLSearchParams({ kind: 'test-case', record: record.id })
-  const recordHref = workspaceRecordHref(projectId, record)
+  if (record.kind === 'QUALITY_JOURNEY' && record.destination === 'create' && record.journeyDraftId) {
+    return <JourneyBriefOffer projectId={projectId} conversationId={conversationId} draftId={record.journeyDraftId} />
+  }
+  const attachment =
+    !record.destination && (record.kind === 'TEST_CASE' || record.kind === 'TEST_RUN' || record.kind === 'REPORT')
+      ? journeyReferenceFromChat({ kind: record.kind, id: record.id })
+      : undefined
+  const recordHref = workspaceRecordHref(projectId, record, { conversationId, messageId })
   const href =
     record.kind === 'SETTINGS'
       ? `${recordHref}&${new URLSearchParams({ returnTo: withProjectScope(conversationPath, projectId) })}`
@@ -44,10 +55,13 @@ function MessageRecord({
         </span>
         <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       </Link>
-      {record.kind === 'TEST_CASE' && !record.destination && (
+      {attachment && (
         <Link
-          href={withProjectScope(`${conversationPath}?${attached}`, projectId)}
-          title="Attach case"
+          href={withProjectScope(
+            `${conversationPath}?${new URLSearchParams({ kind: attachment.kind, record: attachment.id, ...(record.reportStepId && { step: record.reportStepId }) })}`,
+            projectId,
+          )}
+          title={record.kind === 'REPORT' ? 'Attach report' : record.kind === 'TEST_RUN' ? 'Attach run' : 'Attach case'}
           aria-label={`Attach ${record.title}`}
           className="app-focus inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
         >
@@ -76,6 +90,20 @@ export function ConversationMessageItem({
       <span className="sr-only">{fromUser ? 'You' : 'Appraise'}</span>
       <div className="min-w-0 max-w-full space-y-2">
         <p className={fromUser ? userMessageClass : assistantMessageClass}>{message.content}</p>
+        {message.file && (
+          <details className="rounded-xl border border-border bg-card text-sm">
+            <summary className="app-focus flex cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+              <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="truncate" title={message.file.name}>
+                {message.file.name}
+              </span>
+              <span className="ml-auto shrink-0 text-xs">View file</span>
+            </summary>
+            <pre className="overflow-auto whitespace-pre-wrap break-words border-t border-border px-3 py-2 text-xs">
+              {message.file.content}
+            </pre>
+          </details>
+        )}
         {message.context && (
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
@@ -93,7 +121,17 @@ export function ConversationMessageItem({
                   projectId={projectId}
                   conversationId={message.conversationId}
                   conversationPath={conversationPath}
+                  messageId={message.id}
                 />
+                {message.role === 'APPRAISE' && record.kind === 'TEST_RUN' && record.historicalRerun && (
+                  <ChatHistoricalRerunCard
+                    projectId={projectId}
+                    testRunId={record.id}
+                    binding={record.historicalRerun}
+                    conversationId={message.conversationId}
+                    messageId={message.id}
+                  />
+                )}
               </li>
             ))}
           </ul>

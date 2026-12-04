@@ -34,6 +34,7 @@ import {
 import { deleteTargetProject } from '@/services/target-project/target-project-service'
 import { copyMigratedTestDatabase, prepareMigratedTestDatabase } from '@/test/migrated-test-database'
 import { ServiceError } from '@/services/shared/errors'
+import { journeyTargetPrompt } from '@/lib/conversation/workspace-request'
 import { workspaceRecordHref } from '@/lib/conversation/workspace-records'
 import {
   readConversationProviderState,
@@ -64,6 +65,12 @@ const caseDeletionMigration = path.join(
   process.cwd(),
   'prisma/migrations/20261128030000_add_conversation_case_deletion_review/migration.sql',
 )
+const journeyDraftMigration = path.join(
+  process.cwd(),
+  'prisma/migrations/20261201010000_link_conversation_journey_draft/migration.sql',
+)
+const draftReferenceTable =
+  'CREATE TABLE "QualityJourneyDraft" ("id" TEXT PRIMARY KEY, "targetProjectId" TEXT NOT NULL, "confirmedJourneyId" TEXT);'
 const projectA = 'project-a'
 const projectB = 'project-b'
 let directory: string
@@ -99,7 +106,7 @@ beforeEach(() => {
   // Begin from an existing project table, then apply the additive migration.
   execFileSync('sqlite3', [
     file,
-    'PRAGMA foreign_keys = ON; CREATE TABLE "TargetProject" ("id" TEXT NOT NULL PRIMARY KEY);',
+    `PRAGMA foreign_keys = ON; CREATE TABLE "TargetProject" ("id" TEXT NOT NULL PRIMARY KEY); ${draftReferenceTable}`,
   ])
   execFileSync('sqlite3', [file, readFileSync(migration, 'utf8')])
   execFileSync('sqlite3', [file, readFileSync(providerMigration, 'utf8')])
@@ -107,6 +114,7 @@ beforeEach(() => {
   execFileSync('sqlite3', [file, readFileSync(claudeMigration, 'utf8')])
   execFileSync('sqlite3', [file, readFileSync(cursorMigration, 'utf8')])
   execFileSync('sqlite3', [file, readFileSync(caseDeletionMigration, 'utf8')])
+  execFileSync('sqlite3', [file, readFileSync(journeyDraftMigration, 'utf8')])
   execFileSync('sqlite3', [file, `INSERT INTO "TargetProject" ("id") VALUES ('${projectA}'), ('${projectB}');`])
   client = new PrismaClient({ datasources: { db: { url: `file:${file}` } } })
 })
@@ -116,6 +124,70 @@ afterEach(async () => {
 })
 
 describe('durable project conversations', () => {
+  it('retains the exact failed-step selection and frozen rerun scope through replay', async () => {
+    const context = { kind: 'REPORT' as const, id: 'report-a', reportStepId: 'step-a', title: 'Checkout step' }
+    const record = {
+      kind: 'TEST_RUN' as const,
+      id: 'run-a',
+      title: 'Review checkout',
+      historicalRerun: {
+        reviewHash: `sha256:${'ab'.repeat(32)}`,
+        reportId: context.id,
+        reportStepId: context.reportStepId,
+      },
+    }
+    const request = { targetProjectId: projectA, context, idempotencyKey: 'review-this', content: 'Rerun that check' }
+    const saved = await appendConversationTurn(
+      { ...request, reply: { content: 'Review the frozen check.', records: [record] } },
+      client,
+    )
+    const replayed = await replayConversationTurn(request, client)
+    expect(replayed?.messages[0].context).toEqual(context)
+    expect(replayed?.messages[1].records).toEqual([record])
+    expect(replayed?.conversation.id).toBe(saved.conversation.id)
+    await expect(
+      replayConversationTurn({ ...request, context: { ...context, reportStepId: 'step-b' } }, client),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    const malformed = { ...record, historicalRerun: { ...record.historicalRerun, permission: true } }
+    await expect(
+      appendConversationTurn(
+        { ...request, idempotencyKey: 'malformed', reply: { content: 'Review', records: [malformed] } },
+        client,
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION' })
+  })
+
+  it('binds a clarification reply to the latest question in the same saved chat', async () => {
+    const targetProjectId = 'clarification-project'
+    const full = await fullProjectDatabase(targetProjectId)
+    try {
+      const { conversation } = await appendConversationTurn(
+        {
+          targetProjectId,
+          idempotencyKey: 'ask',
+          content: 'Test login or checkout',
+          reply: { content: journeyTargetPrompt },
+        },
+        full,
+      )
+      const scope = { targetProjectId, conversationId: conversation.id }
+      const chosen = await appendConversationTurn({ ...scope, idempotencyKey: 'choose', content: 'Checkout' }, full)
+      expect(chosen.messages[1].records[0]).toMatchObject({
+        kind: 'QUALITY_JOURNEY',
+        journeyDraftId: expect.any(String),
+      })
+      expect(JSON.parse((await full.qualityJourneyDraft.findFirstOrThrow()).requirementJson)).toEqual({
+        objective: 'Test Checkout',
+      })
+      const after = await appendConversationTurn({ ...scope, idempotencyKey: 'later', content: 'login' }, full)
+      expect(after.messages).toHaveLength(1)
+      expect(await full.qualityJourneyDraft.count()).toBe(1)
+      expect(await full.qualityJourney.count()).toBe(0)
+    } finally {
+      await full.$disconnect()
+    }
+  })
+
   it('pins review requests to the saved Journey and rolls back a stale turn', async () => {
     const context = { kind: 'QUALITY_JOURNEY' as const, id: 'journey-a', title: 'Guest checkout' }
     const { conversation } = await appendConversationTurn(
@@ -171,6 +243,33 @@ describe('durable project conversations', () => {
     expect(await getLatestConversationJourney({ ...scope, targetProjectId: projectB }, client)).toBeUndefined()
     const replay = await replayConversationTurn(input, client)
     expect(replay).toMatchObject({ replayed: true, messages: [{ context }] })
+  })
+
+  it('saves a Journey file independently of the request text and binds it to the turn', async () => {
+    const context = { kind: 'QUALITY_JOURNEY' as const, id: 'journey-a', title: 'Guest checkout' }
+    const { conversation } = await appendConversationTurn(
+      { targetProjectId: projectA, idempotencyKey: 'journey-link', content: 'Keep this chat', context },
+      client,
+    )
+    const request = {
+      targetProjectId: projectA,
+      conversationId: conversation.id,
+      idempotencyKey: 'file',
+      content: 'Here are the notes.',
+      context,
+      file: { name: 'notes.txt', content: 'Approve pending scenarios' },
+    }
+    const saved = await appendConversationTurn(request, client)
+    expect(saved.messages).toHaveLength(1)
+    expect(saved.messages[0]).toMatchObject({ content: request.content, context, file: request.file })
+    const reordered = { ...request, file: { content: request.file.content, name: request.file.name } }
+    expect((await replayConversationTurn(reordered, client))?.messages).toEqual(saved.messages)
+    await expect(
+      replayConversationTurn({ ...request, file: { ...request.file, content: 'Different notes' } }, client),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    await expect(
+      appendConversationTurn({ ...request, context: { ...context, id: 'other' }, idempotencyKey: 'foreign' }, client),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
   })
 
   it('upgrades an existing SQLite project with restrictive FKs and survives client restart', async () => {
@@ -1150,7 +1249,7 @@ describe('durable provider reads', () => {
     const file = path.join(directory, 'legacy-provider.db')
     execFileSync('sqlite3', [
       file,
-      'PRAGMA foreign_keys = ON; CREATE TABLE "TargetProject" ("id" TEXT NOT NULL PRIMARY KEY);',
+      `PRAGMA foreign_keys = ON; CREATE TABLE "TargetProject" ("id" TEXT NOT NULL PRIMARY KEY); ${draftReferenceTable}`,
     ])
     execFileSync('sqlite3', [file, readFileSync(migration, 'utf8')])
     execFileSync('sqlite3', [file, readFileSync(providerMigration, 'utf8')])
@@ -1216,6 +1315,7 @@ describe('durable provider reads', () => {
     )
     expect(execFileSync('sqlite3', [file, 'PRAGMA foreign_key_check;'], { encoding: 'utf8' })).toBe('')
     execFileSync('sqlite3', [file, readFileSync(caseDeletionMigration, 'utf8')])
+    execFileSync('sqlite3', [file, readFileSync(journeyDraftMigration, 'utf8')])
     const upgraded = new PrismaClient({ datasources: { db: { url: `file:${file}` } } })
     try {
       const scope = { targetProjectId: projectA, conversationId: 'legacy' }

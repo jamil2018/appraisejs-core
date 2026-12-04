@@ -20,9 +20,13 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
 
-export default function RegisterProjectDialog() {
+export default function RegisterProjectDialog(
+  props: { open?: boolean; onOpenChange?: (open: boolean) => void; hideTrigger?: boolean } = {},
+) {
   const { refresh } = useRouter()
-  const [open, setOpen] = useState(false)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const open = props.open ?? internalOpen
+  const setOpen = props.onOpenChange ?? setInternalOpen
   const [targetKind, setTargetKind] = useState<'LOCAL_WORKSPACE' | 'REMOTE_BLACK_BOX'>('LOCAL_WORKSPACE')
   const [targetLocation, setTargetLocation] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -53,10 +57,12 @@ export default function RegisterProjectDialog() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button onClick={() => setOpen(true)}>
-        <Plus aria-hidden="true" data-icon="inline-start" />
-        Register project
-      </Button>
+      {!props.hideTrigger && (
+        <Button onClick={() => setOpen(true)}>
+          <Plus aria-hidden="true" data-icon="inline-start" />
+          Register project
+        </Button>
+      )}
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Register target</DialogTitle>

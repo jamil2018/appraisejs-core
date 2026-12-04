@@ -3,8 +3,10 @@ export const APPRAISE_PATHNAME_HEADER = 'x-appraise-pathname'
 export const APPRAISE_REQUEST_TARGET_HEADER = 'x-appraise-request-target'
 
 const PROJECT_SCOPED_ROUTE_SEGMENTS = new Set([
+  'authoring',
   'dashboard',
   'environments',
+  'knowledge',
   'locator-groups',
   'locators',
   'modules',

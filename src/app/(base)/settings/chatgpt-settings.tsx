@@ -82,9 +82,9 @@ export function ChatGptSettings({
   }
 
   return (
-    <div className="space-y-3 px-4 py-3 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-0.5">
+    <div className="min-w-0 space-y-3 px-4 py-3 text-sm">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
           <p className="font-medium">ChatGPT</p>
           <p className="text-xs leading-5 text-muted-foreground" role="status">
             {actionError ? 'Couldn’t check the connection. Refresh Settings and try again.' : description[status.state]}

@@ -37,7 +37,19 @@ export function generateCucumberConfig(input: {
   return `export default ${input.canonicalJson({ ...base, format: ['json:reports/cucumber.json'] })}\nexport const preflight = ${input.canonicalJson({ ...base, format: ['json:reports/preflight.json'] })}\n`
 }
 
-export function generateSupportFiles(runtimeImport: string, hooksImport: string) {
+export function generateSupportFiles(runtimeImport: string, hooksImport: string, withholdTrace = false) {
+  const hooks = `import '${hooksImport}'\n${generateRunProgressHooks(runtimeImport)}`
+  // The imported scenario hook creates a blank context. Stop its startup trace before any test step.
+  // Mark the trace stopped before awaiting so a failed stop cannot publish an archive in the After hook.
+  const discardTrace = withholdTrace
+    ? `const { Before } = createRequire(${JSON.stringify(runtimeImport)})('@cucumber/cucumber')
+Before(async function () {
+  if (!this.traceStarted) return
+  this.traceStarted = false
+  await this.context.tracing.stop()
+})
+`
+    : ''
   return [
     {
       path: 'support/world.mjs',
@@ -47,7 +59,7 @@ export function generateSupportFiles(runtimeImport: string, hooksImport: string)
     {
       path: 'support/hooks.mjs',
       role: 'support' as const,
-      bytes: Buffer.from(`import '${hooksImport}'\n${generateRunProgressHooks(runtimeImport)}`),
+      bytes: Buffer.from(withholdTrace ? `${hooks}\n${discardTrace}` : hooks),
     },
   ]
 }

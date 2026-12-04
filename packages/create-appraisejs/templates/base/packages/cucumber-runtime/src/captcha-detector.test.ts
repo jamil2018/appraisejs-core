@@ -10,6 +10,8 @@ describe('visible CAPTCHA detector', () => {
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true })
     page = await browser.newPage()
+    // Provider URLs are part of the DOM fixture. No live page is needed for detection.
+    await page.route('**/*', route => route.fulfill({ status: 204 }))
   })
 
   afterAll(async () => {

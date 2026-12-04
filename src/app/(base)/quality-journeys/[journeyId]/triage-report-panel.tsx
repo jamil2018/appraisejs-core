@@ -163,13 +163,23 @@ function CoverageList({ report, projectId }: { report: QualityJourneyTriageRepor
   )
 }
 
-function RemediationScope({ remediation }: { remediation: NonNullable<QualityJourneyTriageReport['remediation']> }) {
+function RemediationScope({
+  remediation,
+  children,
+}: {
+  remediation: NonNullable<QualityJourneyTriageReport['remediation']>
+  children?: React.ReactNode
+}) {
   return (
     <section className="space-y-2 rounded-lg border p-3 text-sm" aria-label="Proposed remediation scope">
-      <h3 className="font-semibold">Proposed remediation scope</h3>
+      <h3 className="font-semibold">Proposed test correction</h3>
       <p>{remediation.scope}</p>
-      <p className="text-xs text-muted-foreground">Findings: {remediation.findingIds.join(', ')}</p>
-      <p className="text-xs text-muted-foreground">Scenario revisions: {remediation.scenarioRevisionIds.join(', ')}</p>
+      {children}
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">Correction details</summary>
+        <p className="mt-1">Findings: {remediation.findingIds.join(', ')}</p>
+        <p>Scenario revisions: {remediation.scenarioRevisionIds.join(', ')}</p>
+      </details>
     </section>
   )
 }
@@ -194,7 +204,7 @@ function ReportReviewControls({
   const [isPending, startTransition] = useTransition()
   const ids = useRef({ revision: actionId('report-revision'), approve: actionId('report-remediation') })
   function submit(kind: 'revision' | 'approve') {
-    if (!feedback.trim()) return
+    if (kind === 'revision' && !feedback.trim()) return
     setError(null)
     startTransition(async () => {
       const response = await qualityJourneyTriageReviewAction(kind, {
@@ -203,7 +213,7 @@ function ReportReviewControls({
         expectedReportHash: item.contentHash,
         expectedStateHash: stateHash,
         idempotencyKey: kind === 'revision' ? ids.current.revision : ids.current.approve,
-        feedback,
+        ...(kind === 'revision' ? { feedback: feedback.trim() } : {}),
       })
       if (!response.success) {
         const message = response.error ?? 'Unable to record the report review.'
@@ -212,36 +222,39 @@ function ReportReviewControls({
         return
       }
       toast({
-        title: kind === 'revision' ? 'Report revision requested' : 'Remediation approved',
+        title: kind === 'revision' ? 'Report revision requested' : 'Test correction approved',
         description:
           kind === 'revision'
             ? 'A fresh Triager assignment will receive the full-report feedback.'
-            : 'Appraise recorded the exact remediation decision.',
+            : 'Appraise will prepare the correction. Running it requires separate permission.',
       })
       refresh()
     })
   }
 
   return (
-    <section className="space-y-3 rounded-lg border p-3" aria-label="Full report review controls">
-      <label className="text-sm font-medium" htmlFor={`report-feedback-${item.report.reportRevisionId}`}>
-        Full report feedback
-      </label>
-      <Textarea
-        id={`report-feedback-${item.report.reportRevisionId}`}
-        onChange={event => setFeedback(event.target.value)}
-        value={feedback}
-      />
-      <div className="flex flex-wrap gap-2">
+    <section className="space-y-3" aria-label="Full report review controls">
+      {item.report.remediation ? (
+        <RemediationScope remediation={item.report.remediation}>
+          <Button disabled={isPending} onClick={() => submit('approve')} size="sm">
+            Approve test correction
+          </Button>
+        </RemediationScope>
+      ) : null}
+      <details className="space-y-3 rounded-lg border p-3">
+        <summary className="cursor-pointer text-sm font-medium">Request report changes</summary>
+        <label className="text-sm" htmlFor={`report-feedback-${item.report.reportRevisionId}`}>
+          What should Appraise reconsider?
+        </label>
+        <Textarea
+          id={`report-feedback-${item.report.reportRevisionId}`}
+          onChange={event => setFeedback(event.target.value)}
+          value={feedback}
+        />
         <Button disabled={isPending || !feedback.trim()} onClick={() => submit('revision')} size="sm" variant="outline">
           Request changes
         </Button>
-        {item.report.remediation ? (
-          <Button disabled={isPending || !feedback.trim()} onClick={() => submit('approve')} size="sm">
-            Approve this version
-          </Button>
-        ) : null}
-      </div>
+      </details>
       {error ? (
         <p className="text-sm text-destructive" role="alert">
           {error}
@@ -273,12 +286,13 @@ function ReportRevision({ item, active, journeyId, stage, stateHash, projectId }
         {item.report.coverage.filter(row => ['UNRESOLVED', 'NOT_EVALUATED'].includes(row.outcome)).length} unverified
       </p>
       <p className="text-sm">{item.report.summary}</p>
+      {canReview ? <ReportReviewControls item={item} journeyId={journeyId} stateHash={stateHash} /> : null}
+      {!canReview && item.report.remediation ? <RemediationScope remediation={item.report.remediation} /> : null}
       <FindingList report={item.report} projectId={projectId} />
       <details>
         <summary className="cursor-pointer text-sm">Coverage by requirement</summary>
         <CoverageList report={item.report} projectId={projectId} />
       </details>
-      {item.report.remediation ? <RemediationScope remediation={item.report.remediation} /> : null}
       <section className="space-y-1 text-sm" aria-label="Residual risks and recommendations">
         {item.report.residualRisks.length > 0 && <h3 className="font-semibold">Residual risks</h3>}
         <ul className="list-disc pl-5 text-muted-foreground">
@@ -299,7 +313,6 @@ function ReportRevision({ item, active, journeyId, stage, stateHash, projectId }
           {item.review.successorCycleId ? ` Successor cycle: ${item.review.successorCycleId}.` : ''}
         </p>
       ) : null}
-      {canReview ? <ReportReviewControls item={item} journeyId={journeyId} stateHash={stateHash} /> : null}
     </article>
   )
 }

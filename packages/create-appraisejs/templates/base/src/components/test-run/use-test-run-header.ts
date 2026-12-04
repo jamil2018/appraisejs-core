@@ -20,7 +20,7 @@ export function useTestRunHeader({ initialTestRun }: UseTestRunHeaderParams) {
 
   const refreshTestRun = useCallback(async () => {
     try {
-      const response = await getTestRunByIdAction(testRun.id)
+      const response = await getTestRunByIdAction(testRun.id, testRun.targetProjectId)
       const nextTestRun = getTestRunDetailsData(response.data)
       if (!nextTestRun) {
         return null
@@ -32,7 +32,7 @@ export function useTestRunHeader({ initialTestRun }: UseTestRunHeaderParams) {
       console.error('Error refreshing test run header:', error)
       return null
     }
-  }, [testRun.id])
+  }, [testRun.id, testRun.targetProjectId])
 
   useEffect(() => {
     const pollMode = getTestRunHeaderPollMode(testRun)

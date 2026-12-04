@@ -1,7 +1,9 @@
+import { verifyNativeInstallation } from './native-execution-receipt'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { PrismaClient } from '@prisma/client'
 import { parse as parseTagExpression } from '@cucumber/tag-expressions'
+import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
 import {
   CAPSULE_PREFLIGHT_CHECK_ORDER,
   CAPSULE_PREFLIGHT_FAILURE_CODES,
@@ -16,8 +18,15 @@ import { RuntimeCapsuleRepository } from './repository'
 import { hashRuntimeCapsuleValue } from './contracts'
 import { RuntimeCapsuleLeaseRepository } from './lease-repository'
 import { withRuntimeCapsuleLeaseHeartbeat } from './materializer'
+import { loadJourneyCapsuleSourceInTransaction, readFrozenNativePreflight } from './journey-source'
+import { verifyTypedNativeSelection } from './typed-native-preflight'
 import { resolveCapsuleRuntimeIdentity } from './runtime-identity'
-import { readCapsuleManifest, resolveRuntimeCapsulePaths, verifyRuntimeCapsuleFile } from './storage'
+import {
+  readCapsuleManifest,
+  resolveRuntimeCapsulePaths,
+  verifyRuntimeCapsuleFile,
+  type RuntimeCapsulePaths,
+} from './storage'
 import {
   expectedConfigSource,
   resolveSealedEnvironment,
@@ -90,7 +99,6 @@ function capsuleOwnershipMatches(
   )
 }
 
-
 export class RuntimeCapsulePreflight {
   constructor(
     private readonly prisma: PrismaClient,
@@ -110,13 +118,14 @@ export class RuntimeCapsulePreflight {
     const paths = resolveRuntimeCapsulePaths({ appraiseRoot: this.appraiseRoot, ...input })
     let receipt!: CapsuleCommandReceiptV1
     let manifest!: NonNullable<Awaited<ReturnType<typeof readCapsuleManifest>>>
+    let nativePreflight: 'typed-v1' | undefined
     let env: Record<string, string> = {}
     let selectedScenarioCount: number | undefined
     let failureOutput: { stdout: string[]; stderr: string[]; truncated: boolean } | undefined
     let blocked = false
     const checks: Array<{
       order: number
-      stage: (typeof CAPSULE_PREFLIGHT_CHECK_ORDER)[number]
+      stage: (typeof CAPSULE_PREFLIGHT_CHECK_ORDER)[number] | 'typed-selection'
       code: 'CHECK_PASSED' | 'PREFLIGHT_READY' | PreflightFailure['code']
       status: 'passed' | 'failed' | 'skipped'
       detailCode?: string
@@ -124,7 +133,8 @@ export class RuntimeCapsulePreflight {
     const blockers: Array<{ code: PreflightFailure['code']; path?: string; recoveryAction: string }> = []
 
     const stage = async (order: number, fn: () => Promise<void>) => {
-      const name = CAPSULE_PREFLIGHT_CHECK_ORDER[order]!
+      const name =
+        order === 12 && nativePreflight === 'typed-v1' ? 'typed-selection' : CAPSULE_PREFLIGHT_CHECK_ORDER[order]!
       if (blocked) {
         checks.push({ order, stage: name, code: 'CHECK_PASSED', status: 'skipped' })
         return
@@ -159,6 +169,7 @@ export class RuntimeCapsulePreflight {
       const receiptBytes = await fs.readFile(path.join(paths.capsuleRoot, manifest.commandReceipt.path))
       try {
         receipt = parseCanonicalCapsuleCommandReceipt(receiptBytes.toString('utf8'))
+        nativePreflight = receipt.nativeExecution?.nativePreflight
       } catch {
         throw new PreflightFailure('RECEIPT_INVALID', 'Rematerialize the canonical command receipt.')
       }
@@ -169,12 +180,17 @@ export class RuntimeCapsulePreflight {
     await stage(1, async () => {
       const capsule = await this.prisma.runtimeCapsule.findUnique({
         where: { testRunId: input.testRunId },
-        include: { testRun: { select: { runId: true } } },
+        include: { testRun: { select: { runId: true, intent: true } } },
       })
       if (!capsuleOwnershipMatches(capsule, receipt, input))
         throw new PreflightFailure('OWNERSHIP_MISMATCH', 'Use the capsule owned by this exact project and TestRun.')
       if (!capsule)
         throw new PreflightFailure('OWNERSHIP_MISMATCH', 'Use the capsule owned by this exact project and TestRun.')
+      if (
+        (capsule.testRun.intent === 'QUALITY_JOURNEY' || nativePreflight) &&
+        (await readFrozenNativePreflight(this.prisma, input.testRunId)) !== nativePreflight
+      )
+        throw new PreflightFailure('OWNERSHIP_MISMATCH', 'Restore the admission mode sealed in this execution scope.')
       if (
         manifest.source.kind !== receipt.ownership.sourceKind ||
         manifest.source.sourceHash !== receipt.ownership.sourceHash
@@ -195,6 +211,9 @@ export class RuntimeCapsulePreflight {
     await stage(3, async () => {
       const manifestByPath = new Map(manifest.files.map(file => [file.path, file]))
       const receiptFiles = [
+        ...(receipt.nativeExecution
+          ? [{ path: receipt.nativeExecution.script, hash: receipt.nativeExecution.sourceHash }]
+          : []),
         receipt.command.config,
         ...receipt.command.features,
         ...receipt.command.imports,
@@ -233,6 +252,7 @@ export class RuntimeCapsulePreflight {
           .resolvedRealPath,
       })
       try {
+        if (receipt.nativeExecution) await verifyNativeInstallation(receipt.nativeExecution)
         validateRuntimeIdentity(receipt, currentRuntime)
         validateOperationClosure(manifest)
       } catch {
@@ -304,7 +324,13 @@ export class RuntimeCapsulePreflight {
     await stage(12, async () => {
       await assertOwned()
       if ((await new RuntimeCapsuleRepository(this.prisma, this.appraiseRoot).inspect(input)) !== 'ready')
-        throw new PreflightFailure('CAPSULE_NOT_READY', 'Repair the capsule before dry-run spawn.')
+        throw new PreflightFailure('CAPSULE_NOT_READY', 'Repair the capsule before its final admission check.')
+      if (nativePreflight === 'typed-v1') {
+        await this.verifyTypedSelection(input, paths, manifest, receipt)
+        await assertOwned()
+        selectedScenarioCount = 1
+        return
+      }
       await this.dependencies.prepareOutput(paths.capsuleRoot, receipt.outputs.preflight.path)
       await assertOwned()
       const preflightPath = path.join(paths.capsuleRoot, receipt.outputs.preflight.path)
@@ -335,6 +361,7 @@ export class RuntimeCapsulePreflight {
 
     return capsulePreflightResultSchema.parse({
       schemaVersion: '1',
+      ...(nativePreflight ? { nativePreflight } : {}),
       receiptHash: receipt ? hashCapsuleCommandReceipt(receipt) : invalidReceiptHash,
       status: blocked ? 'blocked' : 'ready',
       checks,
@@ -360,7 +387,55 @@ export class RuntimeCapsulePreflight {
     })
   }
 
-  private defaultCode(stage: (typeof CAPSULE_PREFLIGHT_CHECK_ORDER)[number]): PreflightFailure['code'] {
+  private async verifyTypedSelection(
+    input: PreflightInput,
+    paths: RuntimeCapsulePaths,
+    manifest: NonNullable<Awaited<ReturnType<typeof readCapsuleManifest>>>,
+    receipt: CapsuleCommandReceiptV1,
+  ) {
+    const native = receipt.nativeExecution
+    if (!native) throw new Error('Typed admission requires a native command.')
+    const scope = await this.prisma.$transaction(async tx => {
+      const journey = await loadJourneyCapsuleSourceInTransaction(tx, input.testRunId)
+      const run = await tx.testRun.findUniqueOrThrow({
+        where: { id: input.testRunId },
+        include: { environment: true, runtimeCapsule: { select: { manifestHash: true } } },
+      })
+      if (
+        run.intent !== 'QUALITY_JOURNEY' ||
+        run.targetProjectId !== input.projectId ||
+        run.runId !== input.runId ||
+        !run.environment ||
+        !run.environmentId ||
+        !run.environmentSnapshotHash ||
+        !run.runtimeCapsule ||
+        journey.identity.nativePreflight !== 'typed-v1'
+      )
+        throw new Error('Typed admission scope does not match the frozen Journey.')
+      const env = restoreJourneyExecutionEnvironment({ ...run, environment: run.environment })
+      return {
+        ...input,
+        journey,
+        manifestHash: run.runtimeCapsule.manifestHash,
+        environmentId: run.environmentId,
+        environmentSnapshotHash: run.environmentSnapshotHash,
+        baseUrl: env.baseUrl,
+        browserEngine: run.browserEngine,
+        hasCredentials: Boolean(env.username || env.passwordEnvironmentVariable || env.credentialState !== 'NONE'),
+      }
+    })
+    const [manifestJson, commandReceiptJson, expectedCases, script] = await Promise.all([
+      fs.readFile(paths.manifestPath, 'utf8'),
+      fs.readFile(path.join(paths.capsuleRoot, manifest.commandReceipt.path), 'utf8'),
+      fs.readFile(path.join(paths.capsuleRoot, receipt.outputs.evidence.expectedCasesPath)),
+      fs.readFile(path.join(paths.capsuleRoot, native.script)),
+    ])
+    verifyTypedNativeSelection(scope, { manifestJson, commandReceiptJson, expectedCases, script })
+  }
+
+  private defaultCode(
+    stage: (typeof CAPSULE_PREFLIGHT_CHECK_ORDER)[number] | 'typed-selection',
+  ): PreflightFailure['code'] {
     return (
       {
         receipt: 'RECEIPT_INVALID',
@@ -376,6 +451,7 @@ export class RuntimeCapsulePreflight {
         'expected-evidence': 'EXPECTED_CASES_MISSING',
         outputs: 'REPORT_NOT_WRITABLE',
         'dry-run': 'DRY_RUN_FAILED',
+        'typed-selection': 'TYPED_SELECTION_MISMATCH',
       } as const
     )[stage]
   }

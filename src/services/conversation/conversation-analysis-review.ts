@@ -111,7 +111,8 @@ export async function approveConversationAnalysis(
   tx: Prisma.TransactionClient,
   input: ChatAnalysisReview & ChatTurnScope,
 ) {
-  const { journeyId, targetProjectId, revisionId, reviewHash, stateHash, conversationId, key } = input
+  const { journeyId, targetProjectId, revisionId, reviewHash, stateHash, conversationId, key, discoveryTargetUrl } =
+    input
   const current = await readCurrentChatAnalysis(tx, input)
   const revision = await tx.qualityJourneyAnalysisRevision.findFirst({
     where: { journeyId, targetProjectId, cycleId: current.activeCycleId, artifactRevisionId: revisionId },
@@ -137,7 +138,12 @@ export async function approveConversationAnalysis(
       idempotencyKey: commandId,
       expectedStateHash: stateHash,
       inputArtifactRefs: [{ kind: 'ANALYSIS_CHARTER_REVISION', artifactId, contentHash, revisionId }],
-      payload: { revisionId, contentHash, decision: 'APPROVED' },
+      payload: {
+        revisionId,
+        contentHash,
+        decision: 'APPROVED',
+        ...(discoveryTargetUrl ? { discoveryTargetUrl } : {}),
+      },
     },
     tx,
     trustedHumanCoordinatorSession,

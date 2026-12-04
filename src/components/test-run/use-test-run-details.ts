@@ -41,7 +41,7 @@ export function useTestRunDetails({ initialTestRun }: UseTestRunDetailsParams) {
 
     const interval = window.setInterval(async () => {
       try {
-        const response = await getTestRunByIdAction(testRun.id)
+        const response = await getTestRunByIdAction(testRun.id, testRun.targetProjectId)
         const nextTestRun = getTestRunDetailsData(response.data)
         if (!nextTestRun) {
           return
@@ -58,7 +58,7 @@ export function useTestRunDetails({ initialTestRun }: UseTestRunDetailsParams) {
     }, 2000)
 
     return () => window.clearInterval(interval)
-  }, [testRun.id, testRun.status])
+  }, [testRun.id, testRun.targetProjectId, testRun.status])
 
   useEffect(() => {
     const eligibleTestCases = getTraceViewerEligibleTestCases(testRun.testCases)

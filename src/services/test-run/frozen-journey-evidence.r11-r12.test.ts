@@ -22,7 +22,7 @@ const harness = vi.hoisted(() => ({
 }))
 vi.mock('@/config/db-config', () => ({ default: {} }))
 vi.mock('@/services/test-run/test-run-artifact-context', () => ({
-  createTestRunArtifactAccess: vi.fn(),
+  createTestRunArtifactAccess: vi.fn(() => ({ readBytes: async () => ({ bytes: Buffer.from('{}') }) })),
   createTestRunArtifactContext: vi.fn(),
   readTestRunArtifactText: vi.fn(async () => '{}'),
 }))

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -188,6 +188,23 @@ describe('typed locator and environment references', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save Inline Locator' }))
     expect(onChange).toHaveBeenCalledWith('target', 'created-locator')
     expect(await screen.findByText('Using created locator: Created sign in button')).toBeVisible()
+  })
+
+  it('keeps one locator group when a locator is saved into an existing group', () => {
+    const { result } = renderHook(() => useStepInvocationResources(resources))
+    act(() =>
+      result.current.onInlineLocatorSave?.({
+        locatorId: 'new-heading',
+        locatorName: 'New heading',
+        locatorGroupId: 'login',
+        locatorGroupName: 'Login',
+        selector: 'css=#heading',
+        route: '/login',
+        moduleId: 'auth',
+      }),
+    )
+    expect(result.current.locatorGroups.map(group => group.id)).toEqual(['login'])
+    expect(result.current.locators.map(locator => locator.id)).toEqual(['sign-in', 'new-heading'])
   })
 
   it('uses a labeled checkbox that explains its active and inactive values', () => {

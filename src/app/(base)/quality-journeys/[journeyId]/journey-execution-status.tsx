@@ -185,7 +185,11 @@ export function JourneyExecutionConsentControls({
             <p className="text-sm">{consent.reason}</p>
             <dl className="space-y-1 text-xs">
               <dt className="font-medium">Target</dt>
-              <dd className="break-all">{permissionTarget(consent.scope.checkpoint, environments)}</dd>
+              <dd className="break-all">
+                {permissionTarget(consent.scope.checkpoint, environments)}
+                {consent.scope.nativeTarget && ` · Native ${readable(consent.scope.nativeTarget)}`}
+                {consent.scope.nativePreflight && ' · Typed preflight v1'}
+              </dd>
               <dt className="font-medium">Prepared scenarios</dt>
               <dd>{consent.scope.preparedRuntimeCapsuleIds.length}</dd>
               <dt className="font-medium">Effects</dt>

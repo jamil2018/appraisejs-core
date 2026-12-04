@@ -6,6 +6,7 @@ import {
   Group,
   LayoutDashboard,
   LayoutTemplate,
+  LibraryBig,
   MessagesSquare,
   ListChecks,
   FolderKanban,
@@ -104,6 +105,12 @@ function getLibrarySection(): NavigationSection {
   return {
     label: 'Library',
     items: [
+      {
+        href: '/knowledge',
+        label: 'Project knowledge',
+        icon: LibraryBig,
+        keywords: ['requirements', 'documentation', 'intelligence'],
+      },
       { href: '/step-definitions', label: 'Step Definitions', icon: LayoutTemplate },
       { href: '/template-test-cases', label: presentationVocabulary.caseTemplate.plural, icon: Blocks },
       { href: '/locators', label: 'Locators', icon: Code },

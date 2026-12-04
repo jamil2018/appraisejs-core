@@ -3,13 +3,7 @@
 import * as React from 'react'
 import { ThemeProvider as NextThemesProvider } from 'next-themes'
 
-const subscribe = () => () => undefined
-const clientSnapshot = () => true
-const serverSnapshot = () => false
-
-export function useThemeHydrated() {
-  return React.useSyncExternalStore(subscribe, clientSnapshot, serverSnapshot)
-}
+export { useHydrated as useThemeHydrated } from '@/hooks/use-hydrated'
 
 type ThemeProviderProps = {
   children: React.ReactNode

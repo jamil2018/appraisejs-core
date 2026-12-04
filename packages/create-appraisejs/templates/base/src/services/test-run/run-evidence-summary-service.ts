@@ -11,10 +11,15 @@ import { ServiceError } from '@/services/shared/errors'
 import {
   createTestRunArtifactAccess,
   createTestRunArtifactContext,
-  readTestRunArtifactText,
 } from '@/services/test-run/test-run-artifact-context'
 import { TestRunResult, TestRunStatus, type PrismaClient } from '@prisma/client'
 import path from 'path'
+import {
+  journeyReportSealInclude,
+  reportByteVerificationMessage,
+  verifyReportBytes,
+  type ReportByteVerification,
+} from './journey-report-seal'
 import { testRunEvidenceLinks } from './test-run-evidence-links'
 
 export type TestRunEvidenceHealthValue =
@@ -37,6 +42,7 @@ export type RunEvidenceSummary = {
   reportUrl: string
   logsUrl: string
   evidenceHealth: TestRunEvidenceHealthValue
+  reportByteVerification?: ReportByteVerification
   grade: RunEvidenceGrade
   nextAllowedAction: {
     tool: 'test_run_read' | 'test_run_diagnose' | 'test_run_start'
@@ -177,13 +183,14 @@ function classifyExpectedCaseEvidence(
   return counts.unmatchedScenarios > 0 || counts.unexecutedExpectedTestCases > 0 ? 'invalid_unmatched_scenarios' : null
 }
 
-async function loadTestRunForEvidence(runId: string, client: EvidenceClient = prisma) {
+type RunScope = { id: string; targetProjectId: string }
+
+async function loadTestRunForEvidence(runId: string, client: EvidenceClient = prisma, scope?: RunScope) {
   return client.testRun.findUnique({
-    where: { runId },
+    where: { runId, ...scope },
     include: {
       targetProject: true,
-      runtimeCapsule: true,
-      qualityJourneyExecutionBinding: { include: { executionCycle: true } },
+      ...journeyReportSealInclude,
       testCases: {
         include: {
           testCase: {
@@ -271,6 +278,7 @@ function summaryFromClassification(
   },
   logExcerpt: string[],
   failures: string[] = [],
+  reportByteVerification?: ReportByteVerification,
 ): RunEvidenceSummary {
   const completed = testRun.status === TestRunStatus.COMPLETED || testRun.status === TestRunStatus.CANCELLED
   const grade = evidenceGrade(testRun, classification.evidenceHealth)
@@ -289,6 +297,7 @@ function summaryFromClassification(
     logsUrl: links.logsUrl,
     evidenceHealth: classification.evidenceHealth,
     grade,
+    reportByteVerification,
     nextAllowedAction: nextEvidenceAction(grade, humanVerification),
     counts: classification.counts,
     blockers: classification.blockers,
@@ -303,8 +312,9 @@ export async function summarizeRunEvidence(
   runId: string,
   client: EvidenceClient = prisma,
   appraiseRoot = path.join(process.cwd(), '.appraise'),
+  scope?: RunScope,
 ): Promise<RunEvidenceSummary> {
-  const testRun = await loadTestRunForEvidence(runId, client)
+  const testRun = await loadTestRunForEvidence(runId, client, scope)
   if (!testRun) {
     throw new ServiceError('Test run not found.', 'NOT_FOUND', 404)
   }
@@ -342,17 +352,33 @@ export async function summarizeRunEvidence(
 
   try {
     if (!testRun.runtimeCapsule) throw new ServiceError('TestRun has no immutable runtime capsule.', 'CONFLICT', 409)
-    const report = parseCucumberReportText(
-      await readTestRunArtifactText(
-        createTestRunArtifactAccess(createTestRunArtifactContext(appraiseRoot), client as PrismaClient),
-        { runId, kind: 'report' },
-      ),
-    )
+    const access = createTestRunArtifactAccess(createTestRunArtifactContext(appraiseRoot), client as PrismaClient)
+    const { bytes } = await access.readBytes({
+      runId,
+      kind: 'report',
+      ...(scope && { expectedTargetProjectId: scope.targetProjectId, expectedTestRunId: scope.id }),
+    })
+    const verification = verifyReportBytes(testRun, bytes)
+    if (verification === 'mismatch')
+      return summaryFromClassification(
+        testRun,
+        {
+          evidenceHealth: 'invalid_stale_runtime',
+          blockers: [reportByteVerificationMessage.mismatch],
+          missingArtifacts,
+          counts: { ...emptyCounts(), expectedTestCases: expectedEvidenceCaseCount(testRun) },
+        },
+        logExcerpt,
+        [],
+        verification,
+      )
+    const report = parseCucumberReportText(bytes.toString('utf8'))
     return summaryFromClassification(
       testRun,
       classifyReportEvidence(testRun, report, logExcerpt),
       logExcerpt,
       failureSignatures(report),
+      verification,
     )
   } catch (error) {
     missingArtifacts.push(testRun.reportPath)

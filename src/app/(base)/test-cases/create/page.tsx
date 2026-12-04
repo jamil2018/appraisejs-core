@@ -1,6 +1,8 @@
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import PageHeader from '@/components/typography/page-header'
 import React from 'react'
+import Link from 'next/link'
+import { scenarioDraftHref } from '@/lib/authoring-location'
 import TestCaseForm from '../test-case-form'
 import { createTestCaseAction } from '@/actions/test-case/test-case-actions'
 import { createTagAction } from '@/actions/tags/tag-actions'
@@ -42,6 +44,9 @@ const CreateTestCase = async () => {
     <div>
       <div className="mb-3">
         <PageHeader>Create New Test Case</PageHeader>
+        <Link className="app-focus text-sm text-info underline" href={scenarioDraftHref(project.id, 'new')}>
+          New guided draft
+        </Link>
       </div>
       <TestCaseForm
         defaultNodesOrder={{}}

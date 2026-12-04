@@ -31,6 +31,7 @@ import {
 const sender = vi.hoisted(() => ({ run: vi.fn(), verify: vi.fn(), claudeRun: vi.fn(), claudeBind: vi.fn() }))
 vi.mock('@/lib/quality-journey/codex-app-server/managed-analysis-sender', () => ({
   runManagedAnalysis: sender.run,
+  observeManagedAnalysisCleanup: () => ({ state: 'UNKNOWN' }),
   verifyManagedAnalysisExecutable: sender.verify,
   inspectManagedCodexPrerequisites: async () => {
     await sender.verify()

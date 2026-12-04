@@ -31,8 +31,8 @@ test('Journey saves the final brief in its original project when switching proje
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(0)
 
-  await page.getByRole('combobox', { name: 'Active project' }).click()
-  await page.getByRole('option', { name: 'Destination brief project' }).click()
+  await page.getByRole('button', { name: 'Active project', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Destination brief project', exact: true }).click()
   await expect(page).toHaveURL(`/quality-journeys/new?project=${destination}`)
   await expect.poll(() => prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(1)
   const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId: source } })
@@ -84,6 +84,7 @@ test('an open Journey brief keeps its edits when a provider disconnects and reco
   const model = page.getByRole('combobox', { name: 'Model', exact: true })
   await model.click()
   await page.getByRole('option', { name: modelOption.label, exact: true }).click()
+  await page.keyboard.press('Escape')
   const documentStart = await page.evaluate(() => performance.timeOrigin)
 
   choices = {
@@ -130,7 +131,8 @@ async function expectWorkspaceAlignment(panel: Locator, width: 'compact' | 'full
   await expect
     .poll(() =>
       panel.evaluate(element => {
-        const workspace = element.closest('#main-content')
+        const column = element.closest('[data-conversation-column]')
+        const workspace = column ?? element.closest('#main-content')
         if (!workspace) throw new Error('The Journey is outside the app content area.')
         const style = getComputedStyle(workspace)
         const bounds = workspace.getBoundingClientRect()
@@ -139,7 +141,7 @@ async function expectWorkspaceAlignment(panel: Locator, width: 'compact' | 'full
         const trailingSpace = bounds.right - parseFloat(style.paddingRight) - panelBounds.right
         return {
           centered: Math.abs(leadingSpace - trailingSpace) < 2,
-          compact: Math.min(leadingSpace, trailingSpace) > 32,
+          compact: Math.min(leadingSpace, trailingSpace) > (column ? 15 : 32) && (!column || panelBounds.width <= 800),
           full: Math.max(Math.abs(leadingSpace), Math.abs(trailingSpace)) < 2,
         }
       }),
@@ -185,13 +187,20 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
 
   observePage(page)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(`/quality-journeys/new?project=${targetProjectId}`)
+  await page.goto(`/quality-journeys/new?project=${targetProjectId}&assistant=CODEX`)
   await expect(page.getByRole('textbox')).toHaveCount(1)
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
-  await expectWorkspaceAlignment(page.locator('form').filter({ has: brief }), 'compact')
+  const composer = page.locator('form').filter({ has: brief })
+  await expectWorkspaceAlignment(composer, 'compact')
+  await expect
+    .poll(() => composer.evaluate(element => window.innerHeight - element.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(52)
   await page.setViewportSize({ width: 320, height: 900 })
   await brief.fill('Check guest checkout.')
   await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  await expect
+    .poll(() => composer.evaluate(element => window.innerHeight - element.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(52)
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
   expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(0)
   const setup = page.getByRole('link', { name: /^(Set up Codex|Sign in to Codex)$/ })
@@ -205,8 +214,9 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
   const settingsPicker = page.getByRole('button', { name: 'Model and effort settings' })
   await expect(settingsPicker).toBeFocused()
   await page.keyboard.press('Enter')
-  for (const name of ['Provider', 'Model', 'Effort'])
+  for (const name of ['Provider', 'Model'])
     await expect(page.getByRole('combobox', { name, exact: true })).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Effort', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(settingsPicker).toBeFocused()
   await expect(page.getByRole('button', { name: 'Start journey', exact: true })).toBeDisabled()
@@ -214,7 +224,9 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
   await expect(setup).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByText('Set up Codex', { exact: true })).toBeVisible()
-  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId, status: 'ACTIVE' } })
+  const activeDraft = { targetProjectId, status: 'ACTIVE' as const }
+  await expect.poll(() => prisma.qualityJourneyDraft.count({ where: activeDraft })).toBe(1)
+  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: activeDraft })
   expect(JSON.parse(saved.requirementJson)).toEqual({ objective: 'Check guest checkout.' })
   const draftPath = `/quality-journeys/drafts/${saved.id}?project=${targetProjectId}`
   const returnLink = page.getByRole('link', { name: 'Return to your brief' }).first()
@@ -235,13 +247,21 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
   const currentFocus = page.getByRole('region', { name: 'Current journey focus' })
   await expect(currentFocus.locator('a[href^="/settings/agent-setup?"]')).toBeVisible()
   await expect(page.locator('#execution')).toHaveCount(0)
-  const originalBrief = page.getByRole('button', { name: 'Original brief' })
-  await originalBrief.click()
-  const originalBriefPopover = page.getByRole('dialog', { name: 'Original brief' })
-  await expect(originalBriefPopover).toContainText('Check guest checkout.')
+  await expect(page.locator('main header').first().getByRole('button', { name: 'Original brief' })).toHaveCount(0)
+  const artifactsToggle = page.getByRole('button', { name: 'Journey artifacts' })
+  await artifactsToggle.click()
+  const artifactsSheet = page.getByRole('dialog', { name: 'Journey artifacts' })
+  const savedBrief = artifactsSheet.getByRole('region', { name: 'Brief' }).getByRole('link', { name: 'Original brief' })
+  await savedBrief.click()
+  const briefViewer = page.getByRole('dialog', { name: 'Original brief' })
+  const briefFrame = briefViewer.frameLocator('iframe[title="Original brief details"]')
+  await expect(briefFrame.getByText('Check guest checkout.', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(originalBriefPopover).toBeHidden()
-  await expect(originalBrief).toBeFocused()
+  await expect(briefViewer).toBeHidden()
+  await expect(savedBrief).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(artifactsSheet).toBeHidden()
+  await expect(artifactsToggle).toBeFocused()
   // A fresh document checks persistence without canceling the first page's speculative requests during unload.
   const reopened = await context.newPage()
   observePage(reopened)
@@ -254,6 +274,13 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
   expect(failures).toEqual([])
 
   const chat = reopened.getByRole('textbox', { name: 'Message the assistant' })
+  await expect(reopened.getByRole('button', { name: 'Attach file' })).toBeVisible()
+  await reopened.locator('input[type="file"]').setInputFiles({
+    name: 'checkout-notes.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('Guest checkout fixture notes.'),
+  })
+  await expect(reopened.getByRole('button', { name: 'Remove attachment' })).toBeVisible()
   await chat.fill('Keep the guest checkout Journey in this chat.')
   await chat.press('Enter')
   await expect(reopened).toHaveURL(new RegExp(`/quality-journeys/${journey.id}\\?project=`))
@@ -264,13 +291,15 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
   ).toBeVisible()
   await reopened.reload()
   const transcript = reopened.getByRole('list', { name: 'Conversation messages' })
+  await transcript.getByText('checkout-notes.md', { exact: true }).click()
+  await expect(transcript.getByText('Guest checkout fixture notes.')).toBeVisible()
   await expect(transcript.getByText('Check guest checkout.', { exact: true })).toHaveCount(1)
   expect(await prisma.projectConversation.count({ where: { targetProjectId } })).toBe(1)
   const journeyPath = `/quality-journeys/${journey.id}?project=${targetProjectId}`
   await reopened.setViewportSize({ width: 1440, height: 900 })
   const navigation = reopened.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
   await expect(navigation.getByRole('link', { name: /^Check guest checkout\./ })).toHaveCount(1)
-  await navigation.getByRole('link', { name: 'All chats' }).click()
+  await navigation.getByRole('link', { name: 'View all chats', exact: true }).click()
   const savedChat = reopened.getByRole('main').getByRole('link', { name: 'Check guest checkout.' })
   await expect(savedChat).toHaveAttribute('href', journeyPath)
   await savedChat.click()
@@ -460,18 +489,15 @@ test('a saved checkout chat renders the published checks once and restores them 
   expect(saved.targetProjectId).toBe(targetProjectId)
   expect(JSON.parse(saved.messages[0].contextJson!)).toMatchObject({ kind: 'QUALITY_JOURNEY', id: journey.journeyId })
 
-  const card = page.getByRole('article', { name: 'Proposed checks' })
   const checks = page.getByRole('region', { name: 'Acceptance criteria review' })
-  const link = card.getByRole('link', { name: 'Review this version' })
-  await expect(card).toHaveCount(1)
+  await expect(checks).toHaveCount(1)
   await expect(checks.getByText('An order ID is shown', { exact: true })).toHaveCount(1)
-  await expect(card.getByText(new RegExp(`test approach revision ${revision.revision}\\.`))).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Proposed checks' })).toHaveCount(0)
 
   await page.reload()
   await expect(page).toHaveURL(savedPath.href)
-  await expect(card).toHaveCount(1)
+  await expect(checks).toHaveCount(1)
   await expect(checks.getByText('An order ID is shown', { exact: true })).toHaveCount(1)
-  await expect(link).toHaveAttribute('href', '#analysis')
   await expect(
     page.getByRole('list', { name: 'Conversation messages' }).getByText('Keep these checkout checks in this chat.'),
   ).toBeVisible()
@@ -654,8 +680,8 @@ for (const approvalMethod of ['typed reply', 'button'] as const) {
     if (approvalMethod === 'typed reply') {
       await composer.fill('Approve criteria')
       await composer.press('Enter')
-      await expect(page.locator('#conversation-composer').getByRole('alert')).toContainText(
-        'Discovery setup is incomplete',
+      await expect(page.locator('#conversation-composer').getByRole('alert')).toHaveText(
+        'Which page should this Journey check? Enter its URL before approving.',
       )
       await expect(transcript.getByText('Approve criteria', { exact: true })).toHaveCount(0)
       await composer.fill('')
@@ -686,13 +712,15 @@ for (const approvalMethod of ['typed reply', 'button'] as const) {
       content: 'Approve criteria',
       analysisReview,
     }
-    const probe = (approvalProbe: typeof request) =>
-      runAnalysisFixtureCommand<{ outcome: string; replayed?: boolean }>({ approvalProbe })
-    expect(probe({ ...request, targetProjectId: await projectFixture() })).toEqual({ outcome: 'NOT_FOUND' })
+    const probe = (...approvalProbes: (typeof request)[]) =>
+      runAnalysisFixtureCommand<{ outcome: string; replayed?: boolean }[]>({ approvalProbes })
     const staleRevisionId = approvalMethod === 'typed reply' ? fixture.revisionId : 'unreviewed'
-    expect(probe({ ...request, analysisReview: { ...analysisReview, revisionId: staleRevisionId } })).toEqual({
-      outcome: 'CONFLICT',
-    })
+    expect(
+      probe(
+        { ...request, targetProjectId: await projectFixture() },
+        { ...request, analysisReview: { ...analysisReview, revisionId: staleRevisionId } },
+      ),
+    ).toEqual([{ outcome: 'NOT_FOUND' }, { outcome: 'CONFLICT' }])
     expect(await prisma.qualityJourneyAnalysisDecision.count({ where: { journeyId } })).toBe(0)
 
     if (approvalMethod === 'typed reply') {
@@ -709,11 +737,10 @@ for (const approvalMethod of ['typed reply', 'button'] as const) {
     const saved = await prisma.projectConversationMessage.findFirstOrThrow({
       where: { conversationId, role: 'USER', content: request.content },
     })
-    expect(probe({ ...request, idempotencyKey: saved.idempotencyKey! })).toEqual({
-      outcome: 'COMMITTED',
-      replayed: true,
-    })
-    expect(probe(request)).toEqual({ outcome: 'CONFLICT' })
+    expect(probe({ ...request, idempotencyKey: saved.idempotencyKey! }, request)).toEqual([
+      { outcome: 'COMMITTED', replayed: true },
+      { outcome: 'CONFLICT' },
+    ])
     const decisions = await prisma.qualityJourneyAnalysisDecision.findMany({ where: { journeyId } })
     expect(decisions).toHaveLength(1)
     expect(decisions[0]).toMatchObject({
@@ -728,10 +755,55 @@ for (const approvalMethod of ['typed reply', 'button'] as const) {
     ).toBe(1)
     await page.reload()
     await expect(transcript.getByText(label)).toHaveCount(1)
-    await page.goto(path)
-    await expect(page.getByText(label, { exact: true })).toBeVisible()
+    const reopened = await page.goto(path, { waitUntil: 'domcontentloaded' })
+    expect(reopened?.status()).toBe(200)
+    const owningReceipt = page.getByText(label, { exact: true })
+    await expect(owningReceipt).toHaveCount(1)
+    await expect(owningReceipt).toBeVisible()
+    expect(await prisma.qualityJourneyAnalysisDecision.count({ where: { journeyId } })).toBe(1)
   })
 }
+
+test('typed approval reopens on the owning Journey with one saved receipt', async ({ page, context, baseURL }) => {
+  const targetProjectId = await projectFixture()
+  await prisma.environment.create({
+    data: { name: 'Staging checkout', baseUrl: 'https://checkout.example.test', targetProjectId },
+  })
+  const checkoutModule = await prisma.module.create({ data: { name: 'Checkout', targetProjectId } })
+  await prisma.locatorGroup.create({
+    data: { name: 'Checkout', route: '/checkout', moduleId: checkoutModule.id, targetProjectId },
+  })
+  const { journey, revisionId } = runAnalysisFixture({ targetProjectId, questions: [] })
+  const { journeyId } = journey
+  const path = `/quality-journeys/${journeyId}?project=${targetProjectId}`
+  await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
+  const revision = await prisma.qualityJourneyAnalysisRevision.findUniqueOrThrow({ where: { id: revisionId } })
+  await page.goto(path)
+  const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+  await composer.fill('Keep the scoped checkout review here.')
+  await composer.press('Enter')
+  await expect(
+    page.getByRole('list', { name: 'Conversation messages' }).getByText('Keep the scoped checkout review here.', { exact: true }),
+  ).toBeVisible()
+  const conversation = await prisma.projectConversation.findFirstOrThrow({ where: { targetProjectId } })
+  await page.goto(`/conversations/${conversation.id}?project=${targetProjectId}`)
+  await expect(
+    page.getByRole('article', { name: 'Proposed checks' }).getByRole('button', { name: 'Approve criteria' }),
+  ).toBeVisible()
+  await composer.fill('Approve criteria')
+  await composer.press('Enter')
+  const receipt = page.getByText(`Test approach revision ${revision.revision} approved.`, { exact: true })
+  await expect(receipt).toHaveCount(1)
+  const reopened = await context.newPage()
+  const response = await reopened.goto(path, { waitUntil: 'domcontentloaded' })
+  expect(response?.status()).toBe(200)
+  const owningReceipt = reopened.getByText(`Test approach revision ${revision.revision} approved.`, { exact: true })
+  await expect(owningReceipt).toHaveCount(1)
+  await expect(owningReceipt).toBeVisible()
+  const decisions = await prisma.qualityJourneyAnalysisDecision.findMany({ where: { journeyId, journey: { targetProjectId } } })
+  expect(decisions).toHaveLength(1)
+  expect(decisions[0]).toMatchObject({ analysisRevisionId: revisionId, decision: 'APPROVED' })
+})
 
 test('Journey acceptance criteria show item feedback and retain drafts through reload @smoke', async ({
   page,
@@ -828,21 +900,39 @@ test('Journey accepts typed and keyboard-selected answers and resumes at 320px @
   await expect(page.locator('a[href^="/settings/agent-setup?"]')).toHaveCount(0)
   const composer = page.getByRole('textbox', { name: 'Message the assistant' })
   await composer.fill(firstAnswer)
+  const form = page.locator('#conversation-composer')
+  const attach = form.getByRole('button', { name: 'Attach file' })
+  const send = form.getByRole('button', { name: 'Send message' })
+  await form.locator('input[type="file"]').setInputFiles({
+    name: `${'checkout'.repeat(14)}.txt`,
+    mimeType: 'text/plain',
+    buffer: Buffer.from('A disposable checkout brief.'),
+  })
+  const remove = form.getByRole('button', { name: 'Remove attachment' })
+  await expect(remove).toBeVisible()
+  await expect(send).toBeEnabled()
+  const bounds = (await form.boundingBox())!
+  expect(bounds.x).toBeGreaterThanOrEqual(0)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
+  for (const control of [composer, attach, send, remove]) {
+    await expect(control).toBeInViewport({ ratio: 1 })
+    const box = (await control.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(bounds.x)
+    expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+  }
+  await remove.click()
   await composer.press('Enter')
   const messages = page.getByRole('list', { name: 'Conversation messages' })
   await expect(messages.getByText('Answer recorded for this Journey.')).toBeVisible()
   await expect(page.getByRole('heading', { name: second.prompt })).toBeVisible()
-  const recommendation = page.getByRole('button', { name: `${secondAnswer} · Recommended`, exact: true })
+  const answer = currentQuestion.getByRole('textbox', { name: /^Your answer\s*:/ })
+  await answer.fill('Considering a different option')
+  await page.reload()
+  await expect(answer).toHaveValue('Considering a different option')
+  expect(await prisma.qualityJourneyAnalysisAnswer.count({ where: { journeyId: journey.journeyId } })).toBe(1)
+  const recommendation = page.getByRole('button', { name: `${secondAnswer}, recommended`, exact: true })
   await recommendation.focus()
   await page.keyboard.press('Space')
-  await expect(recommendation).toHaveAttribute('aria-pressed', 'true')
-  const answer = currentQuestion.getByRole('textbox', { name: /^Your answer\s*:/ })
-  await expect(answer).toHaveValue(secondAnswer)
-  expect(await prisma.qualityJourneyAnalysisAnswer.count({ where: { journeyId: journey.journeyId } })).toBe(1)
-  await page.reload()
-  await expect(answer).toHaveValue(secondAnswer)
-  await page.getByRole('button', { name: 'Record answer', exact: true }).focus()
-  await page.keyboard.press('Enter')
   await expect
     .poll(() => prisma.qualityJourneyAnalysisAnswer.count({ where: { journeyId: journey.journeyId } }))
     .toBe(2)
@@ -852,6 +942,11 @@ test('Journey accepts typed and keyboard-selected answers and resumes at 320px @
   })
   expect(recorded.question.questionId).toBe(first.questionId)
   expect(JSON.parse(recorded.artifact.artifactJson).answer).toBe(firstAnswer)
+  const suggested = await prisma.qualityJourneyAnalysisAnswer.findFirstOrThrow({
+    where: { journeyId: journey.journeyId, question: { questionId: second.questionId } },
+    include: { artifact: true },
+  })
+  expect(JSON.parse(suggested.artifact.artifactJson).answer).toBe(secondAnswer)
   await expect(page.getByRole('heading', { name: 'Acceptance criteria', exact: true })).toBeFocused()
   await page.reload()
   await page.getByText('Saved answers (2)', { exact: true }).click()

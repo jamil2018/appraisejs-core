@@ -85,6 +85,7 @@ const locatorRequirementSchema = z
           .regex(/^css=/)
           .refine(value => !value.includes('>>') && !/[\r\n]/.test(value)),
         reason: z.string().min(1).max(2000),
+        evidenceHash: digest.optional(),
       })
       .strict()
       .optional(),
@@ -125,12 +126,12 @@ export function preservesOrderedScenarioSteps(sourceIds: string[], operationSour
 
 export function operatorLocatorRequirementId(
   scenarioRevisionId: string,
-  reviewedSelector: { selector: string; reason: string },
+  reviewedSelector: { selector: string; reason: string; evidenceHash?: string },
 ) {
   return `operator-locator:${hashAutomationMaterialization({ scenarioRevisionId, reviewedSelector }).slice(7)}`
 }
 
-/** Shared by draft compilation and canonical acceptance; supplemental selectors never drive interactions. */
+/** Shared by draft compilation and canonical acceptance; interactive supplemental selectors require attempt-bound evidence. */
 export function validateAutomationLocatorSemantics(
   operationId: string,
   requirements: Array<z.infer<typeof locatorRequirementSchema>>,
@@ -138,6 +139,7 @@ export function validateAutomationLocatorSemantics(
   for (const requirement of requirements) {
     if (
       requirement.reviewedSelector &&
+      !requirement.reviewedSelector.evidenceHash &&
       ![
         'browser.assertions.visible',
         'browser.assertions.text',
@@ -194,4 +196,29 @@ export function hashAutomationMaterialization(value: unknown) {
 
 export function hashAutomationTargetBinding(value: unknown) {
   return hashAutomationMaterialization(automationTargetBindingSchema.parse(value))
+}
+
+export function targetSemanticHash(binding: z.infer<typeof automationTargetBindingSchema>) {
+  return hashAutomationMaterialization({
+    schemaVersion: binding.schemaVersion,
+    targetProjectId: binding.targetProjectId,
+    moduleId: binding.moduleId,
+    suite: { name: binding.suite.name, description: binding.suite.description },
+    testCase: {
+      title: binding.testCase.title,
+      description: binding.testCase.description,
+      steps: binding.testCase.steps,
+    },
+  })
+}
+
+export function targetHashes(binding: z.infer<typeof automationTargetBindingSchema>) {
+  const stepHash = hashAutomationMaterialization(binding.testCase.steps)
+  const suiteHash = hashAutomationMaterialization({
+    targetProjectId: binding.targetProjectId,
+    moduleId: binding.moduleId,
+    suite: binding.suite,
+  })
+  const testCaseHash = hashAutomationTargetBinding(binding)
+  return { semanticHash: targetSemanticHash(binding), suiteHash, testCaseHash, stepHash }
 }

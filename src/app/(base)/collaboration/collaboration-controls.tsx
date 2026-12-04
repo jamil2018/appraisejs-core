@@ -57,7 +57,7 @@ function ConnectForm({ projectId, mutation }: { projectId: string; mutation: Mut
   const [trackedBranch, setTrackedBranch] = useState('appraise-0.5')
   const [remoteName, setRemoteName] = useState('origin')
   return (
-    <section className="space-y-4 rounded-xl border bg-card p-4" aria-labelledby="connect-heading">
+    <section className="app-surface min-w-0 space-y-4 rounded-xl p-4" aria-labelledby="connect-heading">
       <div>
         <h2 className="font-semibold" id="connect-heading">
           Connect collaboration agent
@@ -66,8 +66,8 @@ function ConnectForm({ projectId, mutation }: { projectId: string; mutation: Mut
           Bind this project root to one tracked branch. Observe and prepare permissions start enabled.
         </p>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <div className="min-w-0 space-y-2">
           <Label htmlFor="trackedBranch">Tracked branch</Label>
           <Input
             id="trackedBranch"
@@ -77,7 +77,7 @@ function ConnectForm({ projectId, mutation }: { projectId: string; mutation: Mut
             value={trackedBranch}
           />
         </div>
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           <Label htmlFor="remoteName">Remote</Label>
           <Input
             id="remoteName"
@@ -104,7 +104,7 @@ function ConnectForm({ projectId, mutation }: { projectId: string; mutation: Mut
 
 function PermissionPanel({ projectId, status, mutation }: { projectId: string; status: Status; mutation: Mutation }) {
   return (
-    <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="permissions-heading">
+    <section className="app-surface min-w-0 space-y-3 rounded-xl p-4" aria-labelledby="permissions-heading">
       <div>
         <h2 className="font-semibold" id="permissions-heading">
           Standing permissions
@@ -115,7 +115,10 @@ function PermissionPanel({ projectId, status, mutation }: { projectId: string; s
       </div>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {status.grants.map(grant => (
-          <label className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm" key={grant.permission}>
+          <label
+            className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-secondary/30 px-3 py-2 text-sm"
+            key={grant.permission}
+          >
             <Checkbox
               checked={grant.enabled}
               disabled={mutation.pending}
@@ -139,7 +142,7 @@ function PermissionPanel({ projectId, status, mutation }: { projectId: string; s
 function ConnectionPanel({ projectId, status, mutation }: { projectId: string; status: Status; mutation: Mutation }) {
   const { connection } = status
   return (
-    <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="connection-mode-heading">
+    <section className="app-surface min-w-0 space-y-3 rounded-xl p-4" aria-labelledby="connection-mode-heading">
       <div>
         <h2 className="font-semibold" id="connection-mode-heading">
           Agent connection
@@ -225,7 +228,7 @@ function PreparationPanel({ projectId, mutation }: { projectId: string; mutation
       }),
     )
   return (
-    <section className="space-y-4 rounded-xl border bg-card p-4" aria-labelledby="prepare-heading">
+    <section className="app-surface min-w-0 space-y-4 rounded-xl p-4" aria-labelledby="prepare-heading">
       <div>
         <h2 className="font-semibold" id="prepare-heading">
           Prepare synchronization
@@ -527,7 +530,7 @@ function ActiveOperationPanel({
   mutation: Mutation
 }) {
   return (
-    <section className="space-y-3 rounded-xl border bg-card p-4" aria-labelledby="active-operation-heading">
+    <section className="app-surface min-w-0 space-y-3 rounded-xl p-4" aria-labelledby="active-operation-heading">
       <div>
         <h2 className="font-semibold" id="active-operation-heading">
           Active operation

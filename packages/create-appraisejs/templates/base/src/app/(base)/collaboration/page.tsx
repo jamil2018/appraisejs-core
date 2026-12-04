@@ -1,8 +1,10 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 
 import PageHeader from '@/components/typography/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { withProjectScope } from '@/lib/project-scope'
 import { requireActiveProject } from '@/lib/active-project'
 import { getCollaborationStatus } from '@/services/repository-collaboration'
 
@@ -27,7 +29,7 @@ function CollaborationHeader({ displayName, connectionState }: { displayName: st
 
 function ConnectionSummary({ status }: { status: NonNullable<Awaited<ReturnType<typeof getCollaborationStatus>>> }) {
   return (
-    <section className="grid gap-3 rounded-xl border bg-card p-4 text-sm sm:grid-cols-3" aria-label="Connection">
+    <section className="app-surface grid min-w-0 gap-3 rounded-xl p-4 text-sm sm:grid-cols-3" aria-label="Connection">
       <div>
         <span className="text-muted-foreground">Portable project</span>
         <p className="mt-1 break-all font-mono text-xs">{status.portableProjectId}</p>
@@ -56,9 +58,9 @@ function OperationHistory({
       <h2 className="text-lg font-semibold" id="operation-history">
         Recent operations
       </h2>
-      <div className="rounded-lg border">
+      <div className="min-w-0">
         <Table scrollLabel="Recent collaboration operations">
-          <TableHeader className="bg-secondary">
+          <TableHeader>
             <TableRow>
               <TableHead>Intent</TableHead>
               <TableHead>State</TableHead>
@@ -98,8 +100,14 @@ export default async function CollaborationPage({ searchParams }: { searchParams
   const project = await requireActiveProject((await searchParams)?.project)
   const status = await getCollaborationStatus(project.id)
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <CollaborationHeader displayName={project.displayName} connectionState={status?.connectionState} />
+      <Link
+        className="app-focus text-sm text-info underline"
+        href={withProjectScope('/collaboration/github', project.id)}
+      >
+        GitHub setup
+      </Link>
       <CollaborationControls projectId={project.id} status={status} />
       <StatusSections status={status} />
     </div>

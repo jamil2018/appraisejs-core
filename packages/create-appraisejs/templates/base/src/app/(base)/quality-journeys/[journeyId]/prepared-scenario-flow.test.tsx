@@ -38,6 +38,12 @@ describe('PreparedScenarioFlow', () => {
           {
             capsuleId: 'capsule-1',
             title: 'Verify sign-in',
+            compatibility: {
+              eligible: false,
+              reason: 'The operation needs a runtime binding.',
+              stepId: 'fill',
+              operationId: 'browser.input.fill',
+            },
             steps: [
               { id: 'navigate', action: 'Open sign-in', expected: 'Sign-in form is visible' },
               { id: 'fill', action: 'Fill authentication fields', expected: 'Credentials are entered' },
@@ -83,6 +89,10 @@ describe('PreparedScenarioFlow', () => {
       />,
     )
 
+    const compatibility = screen.getByRole('region', { name: 'Native runner compatibility' })
+    expect(compatibility).toHaveTextContent('The operation needs a runtime binding.')
+    expect(compatibility).toHaveTextContent('Step fill.')
+    expect(compatibility).toHaveTextContent('Operation browser.input.fill.')
     const semanticGraph = screen.getByRole('region', { name: 'Semantic step graph' })
     await user.click(within(semanticGraph).getByRole('button', { name: '2. Fill authentication fields' }))
     expect(screen.getByText('Expected outcome · Credentials are entered')).toBeVisible()
@@ -115,4 +125,74 @@ describe('PreparedScenarioFlow', () => {
     expect(screen.getByRole('button', { name: 'Semantic' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: '1. Sign out' })).toHaveAttribute('aria-pressed', 'true')
   })
+})
+
+it.each([true, false])('separates operation compatibility from direct approval for export (%s)', directApproval => {
+  const scenario = {
+    capsuleId: 'c',
+    capsuleHash: 'sha256:' + 'a'.repeat(64),
+    title: 'Example',
+    steps: [],
+    operations: [],
+    directApproval,
+    compatibility: { eligible: true as const, operations: 1 },
+  }
+  const scope = {
+    projectId: 'p',
+    journeyId: 'j',
+    environments: [{ id: 'e', name: 'Local', baseUrl: 'http://127.0.0.1/', hash: 'hash' }],
+  }
+  render(<PreparedScenarioFlow scenarios={[scenario]} exportScope={scope} />)
+  expect(screen.getByText('Native runner compatibility')).toBeVisible()
+  if (directApproval) expect(screen.getByLabelText('Export environment')).toHaveValue('')
+  else {
+    expect(screen.getByText(/requires a direct human approval/)).toBeVisible()
+    expect(screen.queryByLabelText('Export environment')).not.toBeInTheDocument()
+  }
+})
+
+it('loads the preview from the scoped download and clears it when the framework changes', async () => {
+  const user = userEvent.setup()
+  const source = 'const approvedValue = "<h1>local receipt</h1>"\n'
+  const fetchSource = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(source, { headers: { 'X-Appraise-Plan-Hash': 'sha256:fixture' } }))
+    .mockResolvedValueOnce(new Response('Stale approval', { status: 409 }))
+  try {
+    render(
+      <PreparedScenarioFlow
+        scenarios={[
+          {
+            capsuleId: 'c',
+            capsuleHash: 'sha256:' + 'a'.repeat(64),
+            title: 'Example',
+            steps: [],
+            operations: [],
+            directApproval: true,
+            compatibility: { eligible: true, operations: 1 },
+          },
+        ]}
+        exportScope={{
+          projectId: 'p',
+          journeyId: 'j',
+          environments: [{ id: 'e', name: 'Local', baseUrl: 'http://127.0.0.1/', hash: 'hash' }],
+        }}
+      />,
+    )
+    await user.selectOptions(screen.getByLabelText('Export environment'), 'e')
+    expect(screen.queryByRole('button', { name: 'Preview prepared source' })).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Export framework'), 'playwright')
+    const preview = screen.getByRole('button', { name: 'Preview prepared source' })
+    const link = screen.getByRole('link', { name: 'Download prepared source' })
+    await user.click(preview)
+    expect(fetchSource).toHaveBeenCalledWith(link.getAttribute('href'), { cache: 'no-store' })
+    expect((await screen.findByLabelText('Prepared native source code')).textContent).toBe(source)
+    expect(screen.getByText('Plan sha256:fixture')).toBeVisible()
+    await user.selectOptions(screen.getByLabelText('Export framework'), 'selenium')
+    expect(screen.queryByLabelText('Prepared native source code')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Preview prepared source' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The prepared source could not be verified.')
+  } finally {
+    fetchSource.mockRestore()
+  }
 })

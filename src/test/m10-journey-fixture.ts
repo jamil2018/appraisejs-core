@@ -143,6 +143,8 @@ type ExistingApprovedJourney = {
   targetProjectId: string
   requirementId: string
   expectedPageTitle: string
+  includeRouteAssertion?: boolean
+  receiptPilot?: ReceiptPilot
   reviewScenario?: () => Promise<void>
 }
 
@@ -206,13 +208,32 @@ async function existingApprovedJourney(input: ExistingApprovedJourney) {
   }
 }
 
-function m10Operations(includeOrderNumber: boolean) {
+type ReceiptPilot = 'native' | 'unsupported' | 'rollback' | 'saved-heading'
+
+function receiptPilotOperations(variant: ReceiptPilot) {
+  if (variant === 'saved-heading')
+    return [
+      'browser.navigation.navigate.to.environment.base.url',
+      'browser.assertions.visible',
+      'browser.assertions.text',
+    ]
   return [
     'browser.navigation.navigate.to.environment.base.url',
+    variant === 'unsupported'
+      ? 'browser.navigation.assertion.assert.url.route.equals'
+      : 'browser.browser.assertion.assert.url.contains',
+    'browser.browser.assertion.assert.page.title',
+  ]
+}
+
+function m10Operations(includeOrderNumber: boolean, includeRouteAssertion = true, receiptPilot?: ReceiptPilot) {
+  const standard = [
+    'browser.navigation.navigate.to.environment.base.url',
     'browser.navigation.reload',
-    'browser.navigation.assertion.assert.url.route.equals',
+    ...(includeRouteAssertion ? ['browser.navigation.assertion.assert.url.route.equals'] : []),
     ...(includeOrderNumber ? ['browser.browser.assertion.assert.page.title'] : []),
-  ].map(id => {
+  ]
+  return (receiptPilot ? receiptPilotOperations(receiptPilot) : standard).map(id => {
     const operation = defaultOperationDefinitions.find(candidate => candidate.id === id)!
     const definition = builtInStepDefinitions.find(
       candidate => candidate.execution.kind === 'operation' && candidate.execution.handlerId === operation.handler.id,
@@ -221,8 +242,12 @@ function m10Operations(includeOrderNumber: boolean) {
   })
 }
 
-async function publishM10FixtureDefinitions(client: PrismaClient, includeOrderNumber: boolean) {
-  for (const { definition, hashes } of m10Operations(includeOrderNumber)) {
+async function publishM10FixtureDefinitions(
+  client: PrismaClient,
+  includeOrderNumber: boolean,
+  receiptPilot?: ReceiptPilot,
+) {
+  for (const { definition, hashes } of m10Operations(includeOrderNumber, true, receiptPilot)) {
     const registryManifestHash = stepDefinitionContentHash({ step: definition.identity })
     const conformanceRunId = 'm10-disposable-runtime-fixture'
     const publicationReceipt = {
@@ -267,8 +292,8 @@ async function publishM10FixtureDefinitions(client: PrismaClient, includeOrderNu
 }
 
 /** Seed the reviewed operation registry before Analysis approval freezes Discovery authority. */
-export async function prepareM10ExistingRegistry(client: PrismaClient) {
-  await publishM10FixtureDefinitions(client, true)
+export async function prepareM10ExistingRegistry(client: PrismaClient, receiptPilot?: ReceiptPilot) {
+  await publishM10FixtureDefinitions(client, true, receiptPilot)
 }
 
 async function prepareM10AutomationFixtureInternal(
@@ -341,7 +366,7 @@ async function prepareM10AutomationFixtureInternal(
         : invoke()
     }
 
-    const operations = m10Operations(Boolean(existing))
+    const operations = m10Operations(Boolean(existing), existing?.includeRouteAssertion, existing?.receiptPilot)
     if (!existing) await publishM10FixtureDefinitions(client, false)
     const environmentId = 'm10-environment'
     const moduleId = 'm10-module'
@@ -598,8 +623,22 @@ async function prepareM10AutomationFixtureInternal(
         ],
       },
     })
+    const savedHeading = existing?.receiptPilot === 'saved-heading'
+    const heading = savedHeading
+      ? await client.locator.findMany({
+          where: {
+            targetProjectId: scope.targetProjectId,
+            locatorGroupId: 'm10-locators',
+            name: 'Receipt heading',
+            archivedAt: null,
+          },
+          take: 2,
+        })
+      : []
+    if (savedHeading && heading.length !== 1) throw new Error('The saved receipt heading must identify one locator.')
     const resources = [
       { resourceId: `module:${moduleId}`, resourceKind: 'MODULE' },
+      ...heading.map(locator => ({ resourceId: `locator:${locator.id}`, resourceKind: 'LOCATOR' })),
       ...operations.flatMap(({ operation, definition }) => [
         {
           resourceId: `step:${definition.identity.id}:${definition.identity.version}`,
@@ -670,20 +709,34 @@ async function prepareM10AutomationFixtureInternal(
           stableScenarioId: 'm10-checkout',
           scenarioRevisionId,
           behavioralIntent: {
-            title: existing ? 'Verify checkout order number' : 'Verify checkout route',
-            narrative: 'A shopper opens checkout.',
+            title: existing?.receiptPilot
+              ? 'Verify the preseeded guest checkout receipt'
+              : existing
+                ? 'Verify checkout order number'
+                : 'Verify checkout route',
+            narrative: existing?.receiptPilot
+              ? 'Read an existing receipt without submitting an order.'
+              : 'A shopper opens checkout.',
             requirementIds: [requirementId],
-            expectedSignals: existing ? ['An order ID is shown'] : ['Checkout route'],
+            expectedSignals: savedHeading
+              ? ['The saved Receipt heading is visible and contains LOCAL-123']
+              : existing
+                ? ['An order ID is shown']
+                : ['Checkout route'],
             steps: operations.map(({ definition }, index) => ({
               stepId: `m10-step-${index}`,
-              action: `${index === 0 ? 'Given' : 'Then'} ${definition.intent.title}`,
+              action: `${index === 0 ? 'Given' : 'Then'} ${definition.intent.title}${savedHeading && index > 0 ? ' for M10 checkout / Receipt heading' : ''}`,
               expected:
                 index === 0
                   ? 'Environment is open'
-                  : definition.execution.kind === 'operation' &&
-                      definition.execution.handlerId === 'browser.browser.assertion.assert.page.title'
-                    ? existing!.expectedPageTitle
-                    : '/checkout',
+                  : savedHeading
+                    ? index === 1
+                      ? 'Receipt heading is visible'
+                      : 'LOCAL-123'
+                    : definition.execution.kind === 'operation' &&
+                        definition.execution.handlerId === 'browser.browser.assertion.assert.page.title'
+                      ? existing!.expectedPageTitle
+                      : '/checkout',
             })),
           },
           enrichment: {
@@ -774,13 +827,20 @@ async function prepareM10AutomationFixtureInternal(
       },
       operation: { id: operation.id, version: operation.version, handler: operation.handler },
       parameters:
-        operation.id === 'browser.navigation.assertion.assert.url.route.equals'
-          ? [{ name: 'route', type: 'string', value: '/checkout' }]
-          : operation.id === 'browser.browser.assertion.assert.page.title'
-            ? [{ name: 'expected', type: 'string', value: existing!.expectedPageTitle }]
-            : [],
+        operation.id === 'browser.assertions.text'
+          ? [{ name: 'text', type: 'string', value: 'LOCAL-123' }]
+          : operation.id === 'browser.navigation.assertion.assert.url.route.equals'
+            ? [{ name: 'route', type: 'string', value: '/checkout' }]
+            : operation.id === 'browser.browser.assertion.assert.page.title'
+              ? [{ name: 'expected', type: 'string', value: existing!.expectedPageTitle }]
+              : operation.id === 'browser.browser.assertion.assert.url.contains'
+                ? [{ name: 'expected', type: 'string', value: '/checkout' }]
+                : [],
       testData: [],
-      locatorRequirements: [],
+      locatorRequirements:
+        heading[0] && index > 0
+          ? [{ parameterName: 'target', requirementId: `m10-heading-${index}`, locatorId: heading[0].id }]
+          : [],
     }))
     await callWorker(automatorGateway, 'quality_journey_automation_materialize', {
       idempotencyKey: 'm10-materialize',

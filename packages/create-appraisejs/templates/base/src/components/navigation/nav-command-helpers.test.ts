@@ -22,6 +22,7 @@ describe('getSidebarNavigationSections', () => {
     const system = sections.find(section => section.label === 'System')
 
     expect(library?.items.map(item => item.label)).toEqual([
+      'Project knowledge',
       'Step Definitions',
       'Case Templates',
       'Locators',

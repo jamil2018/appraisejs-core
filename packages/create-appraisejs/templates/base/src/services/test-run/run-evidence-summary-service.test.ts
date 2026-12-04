@@ -24,7 +24,9 @@ vi.mock('@/lib/test-run/report-parser', () => ({
 }))
 
 vi.mock('@/services/test-run/test-run-artifact-context', () => ({
-  createTestRunArtifactAccess: vi.fn(),
+  createTestRunArtifactAccess: vi.fn(() => ({
+    readBytes: async (...args: unknown[]) => ({ bytes: Buffer.from(await mockReadTestRunArtifactText(...args)) }),
+  })),
   createTestRunArtifactContext: vi.fn(),
   readTestRunArtifactText: mockReadTestRunArtifactText,
 }))

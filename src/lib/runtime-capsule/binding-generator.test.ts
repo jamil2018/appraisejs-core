@@ -69,7 +69,72 @@ describe('executable binding generator', () => {
       expect(source).toContain("name.slice('locator_'.length)")
       expect(source).not.toContain("case 'browser.navigation.reload@1'")
       expect(source).toContain('registrations["When"]')
+      expect(source).not.toContain('dispatchWithValueFreeEditFailure')
       await expectGeneratedBindingToDryRun(root, source, 'Feature: Test\n  Scenario: Run\n    When it runs\n')
+    } finally {
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('formats only direct managed edit execution failures without the driver message, stack or cause', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-binding-edit-failure-'))
+    try {
+      const definitions = ['browser.forms.fill', 'browser.input.clear', 'browser.navigation.reload'].map(id => {
+        const definition = builtInStepDefinitions.find(item => item.identity.id === id)!
+        const step = { ...definition.identity, definitionHash: computeStepReferenceHash(definition) }
+        return { step, definition }
+      })
+      const runtime = pathToFileURL(path.join(root, 'runtime.mjs')).href
+      await fs.writeFile(
+        path.join(root, 'runtime.mjs'),
+        `export const handlers = []
+export function When(_expression, handler) { handlers.push(handler) }
+export { When as Given, When as Then }
+export function dispatchStepInvocation(input) { throw input.context.world.driverError }
+`,
+      )
+      await fs.writeFile(
+        path.join(root, 'bindings.mjs'),
+        generateExecutableBindings({
+          bindings: [
+            {
+              steps: definitions.map(({ step }, index) => ({
+                keywordText: 'When step ' + index,
+                invocation: { step, inputs: {} },
+              })),
+            },
+          ],
+          selectors: {},
+          sealedDefinitions: definitions,
+          extensionModules: {},
+          runtimeImport: runtime,
+        }),
+      )
+      await import(/* @vite-ignore */ pathToFileURL(path.join(root, 'bindings.mjs')).href)
+      const { handlers } = await import(/* @vite-ignore */ runtime)
+      const marker = 'synthetic-edit-sentinel-雪'
+      const driverError = Object.assign(new Error(marker, { cause: new Error(marker) }), {
+        name: 'OperationExecutionError',
+        code: 'operation_execution_failed',
+      })
+      for (const handler of handlers.slice(0, 2)) {
+        const failure = await handler.call({ driverError }).catch((error: Error) => error)
+        expect(failure).toMatchObject({
+          name: 'OperationExecutionError',
+          code: 'operation_execution_failed',
+          message:
+            'The approved text edit could not be completed. Check that the target is present, visible, enabled and editable.',
+        })
+        expect(failure).not.toBe(driverError)
+        expect(failure.stack.includes(marker)).toBe(false)
+        expect(failure.cause).toBeUndefined()
+      }
+      await expect(handlers[2].call({ driverError })).rejects.toBe(driverError)
+      const cardinality = Object.assign(new Error('The reviewed selector matched two elements.'), {
+        name: 'OperationExecutionError',
+        code: 'operation_locator_cardinality',
+      })
+      await expect(handlers[0].call({ driverError: cardinality })).rejects.toBe(cardinality)
     } finally {
       await fs.rm(root, { recursive: true, force: true })
     }

@@ -18,6 +18,7 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
   const router = useRouter()
   const inFlight = useRef(false)
   const [submitted, setSubmitted] = useState(false)
+  const [canKeepReview, setCanKeepReview] = useState(false)
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState('')
 
@@ -25,6 +26,7 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
     if (inFlight.current || review.status !== 'PENDING') return
     inFlight.current = true
     setSubmitted(true)
+    setCanKeepReview(false)
     setError('')
     startTransition(async () => {
       try {
@@ -35,7 +37,13 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
           reviewHash: review.hash,
           decision,
         })
-        if (!result.success) setError(result.error ?? 'The decision could not be confirmed.')
+        if (!result.success) {
+          setError(result.error ?? 'The decision could not be confirmed.')
+          if (result.canKeepReview) {
+            inFlight.current = false
+            setCanKeepReview(true)
+          }
+        }
       } catch {
         setError('The decision outcome is unknown. Reload this chat to check its current status.')
       } finally {
@@ -83,7 +91,7 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
               type="button"
               size="sm"
               variant="outline"
-              disabled={submitted || pending}
+              disabled={pending || (submitted && !canKeepReview)}
               onClick={() => decide('KEEP')}
             >
               Keep these cases
@@ -99,9 +107,11 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
               <p role="alert" className="text-xs text-destructive">
                 {error}
               </p>
-              <Button type="button" size="sm" variant="outline" onClick={() => window.location.reload()}>
-                Reload chat to check status
-              </Button>
+              {!canKeepReview && (
+                <Button type="button" size="sm" variant="outline" onClick={() => window.location.reload()}>
+                  Reload chat to check status
+                </Button>
+              )}
             </div>
           )}
         </div>

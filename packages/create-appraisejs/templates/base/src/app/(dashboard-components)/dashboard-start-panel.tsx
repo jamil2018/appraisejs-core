@@ -48,7 +48,7 @@ export function DashboardStartPanel({
   const primaryPath = agentReady ? journeyPath : setupPath
 
   return (
-    <Card className="grid gap-3 p-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+    <Card className="grid gap-4 border-border/60 p-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
       <CardHeader className="min-w-0 gap-2 p-0">
         <CardTitle className="text-base">{copy.title}</CardTitle>
         <CardDescription className="max-w-prose">{copy.description}</CardDescription>
@@ -83,7 +83,11 @@ export function DashboardStartPanel({
           {agentReady ? 'Start a Quality Journey' : 'Set up Codex'}
           <ArrowRight aria-hidden="true" />
         </Button>
-        <Button render={<Link href={withProjectScope('/test-cases/create', projectId)} />} nativeButton={false} variant="outline">
+        <Button
+          render={<Link href={withProjectScope('/test-cases/create', projectId)} />}
+          nativeButton={false}
+          variant="ghost"
+        >
           <Wrench aria-hidden="true" /> Manual test design
         </Button>
       </CardContent>

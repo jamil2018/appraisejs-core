@@ -11,6 +11,12 @@ export type StepInvocationResources = {
 
 type StepInvocationResourceInputs = Omit<StepInvocationResources, 'onInlineLocatorSave'>
 
+function mergeResourceRows<T extends { id: string }>(saved: T[], changed: T[]) {
+  const rows = new Map(saved.map(row => [row.id, row]))
+  for (const row of changed) rows.set(row.id, row)
+  return [...rows.values()]
+}
+
 export function useStepInvocationResources({
   locators,
   locatorGroups,
@@ -27,16 +33,14 @@ export function useStepInvocationResources({
       route: result.route,
       moduleId: result.moduleId,
     }
-    setInlineLocators(current => (current.some(item => item.id === locator.id) ? current : [...current, locator]))
-    setInlineLocatorGroups(current =>
-      current.some(item => item.id === locatorGroup.id) ? current : [...current, locatorGroup],
-    )
+    setInlineLocators(current => mergeResourceRows(current, [locator]))
+    setInlineLocatorGroups(current => mergeResourceRows(current, [locatorGroup]))
   }, [])
 
   return useMemo(
     () => ({
-      locators: [...locators, ...inlineLocators],
-      locatorGroups: [...locatorGroups, ...inlineLocatorGroups],
+      locators: mergeResourceRows(locators, inlineLocators),
+      locatorGroups: mergeResourceRows(locatorGroups, inlineLocatorGroups),
       environments,
       modules,
       onInlineLocatorSave,

@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   append: vi.fn(),
   loadContext: vi.fn(),
   answer: vi.fn(),
+  runStatus: vi.fn(),
+  entityLookup: vi.fn(),
   revalidatePath: vi.fn(),
   schedule: vi.fn(),
   latestJourney: vi.fn(),
@@ -48,7 +50,11 @@ vi.mock('@/services/conversation/conversation-execution-service', () => ({
 vi.mock('@/services/coordinator/quality-journey-record-context', () => ({
   loadJourneyRecordContext: mocks.loadContext,
 }))
-vi.mock('@/services/workspace-search/workspace-record-search', () => ({ answerWorkspaceRequest: mocks.answer }))
+vi.mock('@/services/conversation/run-status-request', () => ({ answerRunStatus: mocks.runStatus }))
+vi.mock('@/services/workspace-search/workspace-record-search', () => ({
+  answerWorkspaceRequest: mocks.answer,
+  answerEntityLookup: mocks.entityLookup,
+}))
 vi.mock('@/services/coordinator/app-managed-progression-service', () => ({
   scheduleAppManagedJourneyContinuation: mocks.schedule,
 }))
@@ -73,6 +79,78 @@ describe('conversation action boundaries', () => {
     expect(mocks.loadContext).not.toHaveBeenCalled()
   })
 
+  it('saves the exact scoped editor offer, replays it after reconnect and never dispatches the edit', async () => {
+    const saved = { conversation: { id: 'saved' }, messages: [] }
+    const request = {
+      projectId: order.projectId,
+      idempotencyKey: order.idempotencyKey,
+      content: 'Edit environment id staging',
+    }
+    const reply = {
+      content: 'Open the selected environment',
+      records: [{ kind: 'ENVIRONMENT', id: 'staging', title: 'Local staging' }],
+    }
+    mocks.append.mockResolvedValue(saved)
+    mocks.entityLookup.mockResolvedValue(reply)
+    expect(await submitConversationMessage(request)).toMatchObject({ success: true })
+    expect(mocks.entityLookup).toHaveBeenCalledWith(order.projectId, {
+      kind: 'ENVIRONMENT',
+      match: 'id',
+      query: 'staging',
+    })
+    expect(mocks.append).toHaveBeenCalledWith(
+      expect.objectContaining({ reply, renameExactEnvironment: undefined, createExactEnvironment: undefined }),
+    )
+    mocks.replay.mockResolvedValue(saved)
+    expect(await submitConversationMessage(request)).toMatchObject({ success: true })
+    expect(mocks.entityLookup).toHaveBeenCalledTimes(1)
+    expect(mocks.append).toHaveBeenCalledTimes(1)
+    expect(mocks.approveWithTurn).not.toHaveBeenCalled()
+    expect(mocks.schedule).not.toHaveBeenCalled()
+  })
+
+  it('clarifies cross-project scope before the attached-case rename parser can treat the qualifier as a new title', async () => {
+    mocks.loadContext.mockResolvedValue({ kind: 'test-case', id: 'case-a', title: 'Old checkout' })
+    mocks.append.mockResolvedValue({ conversation: { id: 'saved' }, messages: [] })
+    const response = await submitConversationMessage({
+      ...order,
+      content: 'Rename this case to Checkout in project Billing',
+    })
+    expect(response).toMatchObject({ success: true })
+    const [turn] = mocks.append.mock.calls[0]
+    expect(turn.reply.content).toContain('Which project')
+    expect(turn.renameAttachedCaseTo).toBeUndefined()
+  })
+
+  it('replays a saved run observation without reading a later status or invoking execution', async () => {
+    const request = {
+      ...order,
+      content: 'What happened to this run?',
+      context: { kind: 'TEST_RUN', id: 'run-a', shownTitle: 'Checkout' },
+    }
+    mocks.loadContext.mockResolvedValue({ kind: 'test-run', id: 'run-a', title: 'Checkout' })
+    const reply = {
+      content: 'Queued at observation time.',
+      records: [{ kind: 'TEST_RUN', id: 'run-a', title: 'Checkout' }],
+    }
+    mocks.runStatus.mockResolvedValue(reply)
+    const saved = { conversation: { id: 'saved' }, messages: [] }
+    mocks.append.mockResolvedValue(saved)
+    expect(await submitConversationMessage(request)).toMatchObject({ success: true })
+    expect(mocks.runStatus).toHaveBeenCalledWith(order.projectId, '', {
+      kind: 'TEST_RUN',
+      id: 'run-a',
+      title: 'Checkout',
+    })
+    expect(mocks.append).toHaveBeenCalledWith(expect.objectContaining({ reply }))
+    mocks.replay.mockResolvedValue(saved)
+    expect(await submitConversationMessage(request)).toMatchObject({ success: true, conversationId: 'saved' })
+    expect(mocks.runStatus).toHaveBeenCalledTimes(1)
+    expect(mocks.append).toHaveBeenCalledTimes(1)
+    expect(mocks.approveWithTurn).not.toHaveBeenCalled()
+    expect(mocks.schedule).not.toHaveBeenCalled()
+  })
+
   it('opens the canonical scoped brief without creating a Journey from the message', async () => {
     mocks.append.mockResolvedValue({ conversation: { id: 'saved' } })
     expect(
@@ -93,6 +171,92 @@ describe('conversation action boundaries', () => {
     )
     expect(mocks.schedule).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['Test guest checkout', 'Review the brief', true],
+    ['How should I test checkout?', 'outcome', false],
+    ['Test this flow', 'Which feature', false],
+    ['Test checkout in another project', 'Which project', false],
+    ['Rerun the existing check', 'Which saved check', false],
+    ['Rerun checkout or login', 'Which saved check', false],
+  ] as const)('answers “%s” through the project chat turn boundary', async (content, replyText, offersBrief) => {
+    mocks.append.mockResolvedValue({ conversation: { id: 'saved' } })
+    expect(
+      await submitConversationMessage({ projectId: order.projectId, idempotencyKey: order.idempotencyKey, content }),
+    ).toMatchObject({ success: true })
+    const turn = mocks.append.mock.calls[0]![0]
+    expect(turn.reply.content).toContain(replyText)
+    expect(Boolean(turn.reply.offerJourneyBrief)).toBe(offersBrief)
+    expect(mocks.approveWithTurn).not.toHaveBeenCalled()
+    expect(mocks.schedule).not.toHaveBeenCalled()
+  })
+
+  it('preserves the existing workspace intent for creating a test case', async () => {
+    mocks.append.mockResolvedValue({ conversation: { id: 'saved' } })
+    expect(
+      await submitConversationMessage({
+        projectId: order.projectId,
+        idempotencyKey: order.idempotencyKey,
+        content: 'Create a new test case for guest checkout',
+      }),
+    ).toMatchObject({ success: true })
+    const { reply } = mocks.append.mock.calls[0]![0]
+    expect(reply.records).toEqual([
+      { kind: 'TEST_CASE', id: order.projectId, title: 'New test case', destination: 'create' },
+    ])
+    expect(reply.offerJourneyBrief).toBeUndefined()
+  })
+
+  it('looks up the requested existing case even when another Journey is already attached', async () => {
+    const conversationId = '00000000-0000-4000-8000-000000000001'
+    const reply = {
+      content: 'Found the saved checkout check.',
+      records: [{ kind: 'TEST_CASE', id: 'case-a', title: 'Guest checkout' }],
+    }
+    mocks.answer.mockResolvedValue(reply)
+    mocks.latestJourney.mockResolvedValue('unrelated-journey')
+    mocks.append.mockResolvedValue({ conversation: { id: conversationId } })
+    expect(
+      await submitConversationMessage({
+        projectId: order.projectId,
+        conversationId,
+        idempotencyKey: order.idempotencyKey,
+        content: 'Rerun the Guest checkout check',
+      }),
+    ).toMatchObject({ success: true })
+    expect(mocks.answer).toHaveBeenCalledWith(order.projectId, { kind: 'TEST_CASE', query: 'Guest checkout' })
+    expect(mocks.append).toHaveBeenCalledWith(expect.objectContaining({ reply }))
+    expect(mocks.latestJourney).not.toHaveBeenCalled()
+    expect(mocks.approveWithTurn).not.toHaveBeenCalled()
+  })
+
+  it.each(['Rerun the existing check', 'Test guest checkout'])(
+    'routes “%s” in a Journey chat to its saved Journey',
+    async content => {
+      const conversationId = '00000000-0000-4000-8000-000000000001'
+      mocks.latestJourney.mockResolvedValue('existing-journey')
+      mocks.append.mockResolvedValue({ conversation: { id: conversationId } })
+      expect(
+        await submitConversationMessage({
+          projectId: order.projectId,
+          conversationId,
+          idempotencyKey: order.idempotencyKey,
+          content,
+        }),
+      ).toMatchObject({ success: true })
+      expect(mocks.latestJourney).toHaveBeenCalledWith({ targetProjectId: order.projectId, conversationId })
+      expect(mocks.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reply: {
+            content: expect.any(String),
+            records: [{ kind: 'QUALITY_JOURNEY', id: 'existing-journey', title: 'Open saved Journey' }],
+          },
+        }),
+      )
+      expect(mocks.approveWithTurn).not.toHaveBeenCalled()
+      expect(mocks.schedule).not.toHaveBeenCalled()
+    },
+  )
 
   it('links the original unknown run when asked for observed activity', async () => {
     const conversationId = '00000000-0000-4000-8000-000000000001'

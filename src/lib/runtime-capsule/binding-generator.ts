@@ -1,4 +1,5 @@
 import { canonicalRuntimeCapsuleJson } from './contracts'
+import type { SealedStepDefinition } from '../../../packages/cucumber-runtime/src/step-definitions/dispatcher'
 
 type GeneratedBindingStep = {
   keywordText: string
@@ -29,15 +30,45 @@ function registrationLines(bindings: unknown): string {
     .join('\n')
 }
 
+function managedEditFailureHandler(sealedDefinitions: readonly SealedStepDefinition[]): string {
+  const protectedSteps = sealedDefinitions
+    .filter(
+      ({ definition: { execution } }) =>
+        execution.kind === 'operation' &&
+        execution.runtime === 'browser' &&
+        execution.handlerVersion === '1' &&
+        ['browser.forms.fill', 'browser.input.clear'].includes(execution.handlerId),
+    )
+    .map(({ step: { id, version, definitionHash } }) => JSON.stringify([id, version, definitionHash]))
+  if (protectedSteps.length === 0) return ''
+
+  // Keep driver errors out of Cucumber's formatters, which retain both the message and stack.
+  return `const protectedEditSteps = new Set(${canonicalRuntimeCapsuleJson(protectedSteps)})
+const dispatchWithValueFreeEditFailure = async input => {
+  try {
+    return await dispatchStepInvocation(input)
+  } catch (error) {
+    const { id, version, definitionHash } = input.invocation.step
+    if (error?.name !== 'OperationExecutionError' || error.code !== 'operation_execution_failed' ||
+        !protectedEditSteps.has(JSON.stringify([id, version, definitionHash]))) throw error
+    throw Object.assign(new Error('The approved text edit could not be completed. Check that the target is present, visible, enabled and editable.'), {
+      name: 'OperationExecutionError', code: 'operation_execution_failed',
+    })
+  }
+}
+`
+}
+
 export function generateExecutableBindings(input: {
   bindings: unknown
   selectors: Record<string, string>
   operationCardinalities?: Record<string, Record<string, 'exactlyOne' | 'collection'>>
-  sealedDefinitions: unknown
+  sealedDefinitions: readonly SealedStepDefinition[]
   extensionModules: Record<string, string>
   runtimeImport: string
 }) {
   const staticRegistrations = registrationLines(input.bindings)
+  const editFailureHandler = managedEditFailureHandler(input.sealedDefinitions)
   return `import { Given, When, Then, dispatchStepInvocation } from '${input.runtimeImport}'
 
 const cases = ${canonicalRuntimeCapsuleJson(input.bindings)}
@@ -59,9 +90,9 @@ const resolveLocator = (world, reference) => {
   return world.page.locator(selector)
 }
 const resolveSelector = reference => reviewedSelector(reference)
-const dispatch = async (world, step) => {
+${editFailureHandler}const dispatch = async (world, step) => {
   const baseUrl = process.env.APPRAISE_BASE_URL ?? 'http://localhost'
-  await dispatchStepInvocation({
+  await ${editFailureHandler ? 'dispatchWithValueFreeEditFailure' : 'dispatchStepInvocation'}({
     invocation: step.invocation,
     sealedDefinitions,
     context: {

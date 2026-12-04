@@ -69,7 +69,7 @@ function JourneyMilestone({
         aria-hidden="true"
         className={cn('z-[1] grid size-5 place-items-center rounded-full border bg-background', milestoneCircle[state])}
       >
-        {complete && <Check className="size-3.5" />}
+        {complete && <Check className="size-3.5 text-white" />}
         {active && <span className="size-1.5 rounded-full bg-primary" />}
       </span>
       <span className="max-w-full break-words">{label}</span>
@@ -193,12 +193,15 @@ export function JourneyActivity(props: Activity) {
         }
       : { ...props, status: effectiveStatus }
   const interrupted = isOutdated || (props.status !== 'PAUSED' && snapshot?.runtimeStatus === 'RECOVERY')
+  const needsProviderReconciliation = Boolean(snapshot?.attention.providerReconciliationRequired)
+  const waitingForWorker = Boolean(snapshot?.attention.managedWorkerCapacityReached)
   const inspecting =
     activity?.phase?.kind === 'INSPECTING'
       ? activity.phase.path && activity.phase.path !== '/'
         ? `Inspecting ${activity.phase.path}`
         : 'Inspecting the connected app'
       : undefined
+  const confirmedPhase = activity?.phase?.kind === 'WRITING' ? 'Drafting acceptance criteria' : inspecting
   const lastTime = activity?.completedAt ?? activity?.phase?.at ?? activity?.startedAt ?? props.lastEventAt
   const activityNames: Record<string, string> = {
     REQUIREMENT_ANALYZER: props.revision ? 'criteria revision' : 'requirements analysis',
@@ -209,7 +212,7 @@ export function JourneyActivity(props: Activity) {
     TRIAGER: 'test evidence review',
   }
   const lastLabel = activity
-    ? (inspecting ?? activityNames[activity.role])
+    ? (confirmedPhase ?? activityNames[activity.role])
     : props.lastEvent?.replaceAll('_', ' ').toLowerCase()
   const stalled = effectiveStatus === 'ACTIVE' && snapshot?.runtimeStatus === 'RECOVERY' && !isOutdated
   const working =
@@ -222,20 +225,25 @@ export function JourneyActivity(props: Activity) {
   const message =
     isOutdated && effectiveStatus !== 'PAUSED'
       ? 'Connection interrupted. Current agent activity is unknown.'
-      : stalled && activity?.criteriaSubmissionInterrupted
-        ? 'Agent stalled while submitting acceptance criteria'
-        : activityLabel(
-            currentState,
-            snapshot?.runtimeStatus === 'RECOVERY'
-              ? 'RECOVERY'
-              : activity?.running
-                ? 'RUNNING'
-                : snapshot?.runtimeStatus,
-            activity?.role,
-            inspecting,
-          )
+      : needsProviderReconciliation && effectiveStatus === 'ACTIVE'
+        ? 'Queued · This Journey has a dispatch that needs reconciliation'
+        : waitingForWorker && effectiveStatus === 'ACTIVE'
+          ? 'Queued · Waiting for an available worker'
+          : stalled && activity?.criteriaSubmissionInterrupted
+            ? 'Agent stalled while submitting acceptance criteria'
+            : activityLabel(
+                currentState,
+                snapshot?.runtimeStatus === 'RECOVERY'
+                  ? 'RECOVERY'
+                  : activity?.running
+                    ? 'RUNNING'
+                    : snapshot?.runtimeStatus,
+                activity?.role,
+                confirmedPhase,
+              )
   const needsAttention =
     isOutdated ||
+    needsProviderReconciliation ||
     message === agentSetupLabel ||
     (!complete &&
       (stalled ||
@@ -246,7 +254,7 @@ export function JourneyActivity(props: Activity) {
         ['MANUAL_REQUIRED', 'RECOVERY_REQUIRED'].includes(currentState.discoveryCaptureStatus ?? '')))
 
   return (
-    <div className="space-y-2">
+    <section aria-label="Appraise progress" className="space-y-2">
       <div
         role="status"
         className={cn('flex items-center gap-2 text-base font-medium', needsAttention && 'text-warning')}
@@ -287,6 +295,6 @@ export function JourneyActivity(props: Activity) {
           View update
         </Button>
       ) : null}
-    </div>
+    </section>
   )
 }

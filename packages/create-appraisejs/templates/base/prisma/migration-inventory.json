@@ -428,6 +428,30 @@
     {
       "name": "20261129010000_add_cursor_journey_provider",
       "checksum": "8aa7ba0f23b2df382a02173c1456edcd7c65c76b300b1838ace8f2f240a91293"
+    },
+    {
+      "name": "20261129020000_add_managed_journey_worker_pool",
+      "checksum": "e86abd2719cd549271c7672dbb0f527ff951c55e924276ed93ef71b3e75b19e4"
+    },
+    {
+      "name": "20261201010000_link_conversation_journey_draft",
+      "checksum": "a8140963689148484e1b25a3e91262ff061428e4aa6dbcaa699e4e01b9b387ce"
+    },
+    {
+      "name": "20261201020000_add_report_failure_explanation",
+      "checksum": "1f6fdf6e6e91d178749c04ae79cb06c95c81e1a02d41efe56d2d98b1c86b30ff"
+    },
+    {
+      "name": "20261201040000_add_journey_stage_extensions",
+      "checksum": "b0fb2256c7ec27f12c72de8891e365fa4e959cf131d975ffd03589f0dfa8f8bc"
+    },
+    {
+      "name": "20261202010000_add_authoring_scenario_drafts",
+      "checksum": "8603027fc6759be8f86e4da3f520bcf21f0c278f2fbef4e6961b895e4e7e56c7"
+    },
+    {
+      "name": "20261202020000_add_first_publication_v2_storage",
+      "checksum": "59e6cd9c841fa50a1c8f9b88b2f4b5a874891e4091a0fa5d61248fad03304d48"
     }
   ]
 }

@@ -17,7 +17,8 @@ import {
   assertJourneyBusinessGroupSupportsNoInvalidationInTransaction,
   withJourneyBusinessWriteJoinInTransaction,
 } from './quality-journey-business-write-join'
-import { assertHistoricalHubQuiescent, isProvenHistoricalNonstart } from './quality-journey-provider-recovery'
+import { assertManagedJourneyProviderQuiescent, isProvenHistoricalNonstart } from './quality-journey-provider-recovery'
+import { releaseAppManagedWorkerAfterCleanup } from './app-managed-worker-pool'
 import {
   readQualityJourneyAnalysisFollowupInTransaction,
   createQualityJourneyAnalysisCorrectionWorkInTransaction,
@@ -192,12 +193,10 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
     (await tx.qualityJourneyProviderRun.count({ where: { attemptId: attempt.id } }))
   )
     deny('Analysis correction cannot replace accepted, newer or provider-owned work.')
-  const slot = await tx.qualityJourneyProviderSlot.findUnique({ where: { id: 'HUB' } })
-  if (slot?.intentId || slot?.providerRunId)
-    deny('The provider hub requires reconciliation before Analysis correction.')
   const otherDispatches = await tx.qualityJourneyWorkAttempt.findMany({
     where: {
       id: { not: attempt.id },
+      workItem: inputScope(scope),
       providerRun: null,
       OR: [
         { dispatchReservedAt: { not: null } },
@@ -218,7 +217,7 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
   })
   if (
     otherDispatches.some(other => !isProvenHistoricalNonstart(other)) ||
-    (await tx.qualityJourneyProviderRun.count({ where: { status: 'CONFLICT' } }))
+    (await tx.qualityJourneyProviderRun.count({ where: { ...inputScope(scope), status: 'CONFLICT' } }))
   )
     deny('Other historical provider effects require reconciliation before correction.')
   const priorCorrections = await tx.qualityJourneyEvent.findMany({
@@ -288,7 +287,8 @@ export async function issueAppManagedAnalysisCorrection(
         data: { status: 'SUPERSEDED', version: { increment: 1 } },
       })
       if (retiredItem.count !== 1) deny('Analysis correction work changed concurrently.')
-      await assertHistoricalHubQuiescent(tx)
+      await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
+      await assertManagedJourneyProviderQuiescent(input, tx)
       const { work, authorization } = await createQualityJourneyAnalysisCorrectionWorkInTransaction(
         {
           journeyId: journey.id,

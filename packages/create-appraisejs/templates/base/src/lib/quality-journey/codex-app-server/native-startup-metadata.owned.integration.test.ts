@@ -79,6 +79,8 @@ async function setup(
   const plan = captureNativeQualificationPlan(f.manifest, f.capability)
   const trace = createNativeQualificationDiagnostics(f.parent, f.manifest.freshRoot)
   const state = new NativeStartupMetadata()
+  const initializationEntry = { before: 0, after: 0 }
+  const startupWaitDeadlines: number[] = []
   let admission = true
   let nextAdmissionEffect: (() => void) | undefined
   const approvedSnapshots: Array<{ method: string; params: Record<string, unknown> }> = []
@@ -109,7 +111,10 @@ async function setup(
     closeStartup() {
       state.close()
     },
-    startupReady: (deadline, signal) => state.wait(deadline, signal),
+    startupReady(deadline, signal) {
+      startupWaitDeadlines.push(deadline)
+      return state.wait(deadline, signal)
+    },
     beforeRequest(method, params) {
       approvedSnapshots.push({ method, params })
       if (method === 'thread/start') state.assertReady()
@@ -153,7 +158,8 @@ async function setup(
   expect(() => claimOriginalNativeQualificationChild({ ...child }, plan, observer)).toThrow()
   claimOriginalNativeQualificationChild(child, plan, observer)
   async function initialize(signal?: AbortSignal) {
-    await child.transport.request(
+    initializationEntry.before = Date.now()
+    const request = child.transport.request(
       'initialize',
       {
         clientInfo: { name: 'inert', version: '0' },
@@ -162,6 +168,8 @@ async function setup(
       undefined,
       signal,
     )
+    initializationEntry.after = Date.now()
+    await request
     await child.transport.notifyInitialized()
     await child.transport.request('config/read', { cwd: path.join(f.manifest.freshRoot, 'cwd'), includeLayers: false })
   }
@@ -194,6 +202,8 @@ async function setup(
     stop,
     state,
     approvedSnapshots,
+    initializationEntry,
+    startupWaitDeadlines,
     revokeAdmission: () => {
       admission = false
     },
@@ -291,13 +301,21 @@ describe('genuine inert owned child startup policy', () => {
       try {
         await f.initialize()
         if (mode === 'drift') writeFileSync(f.manifest.native.path, 'inert source drift')
-        const controller = new AbortController(),
-          started = Date.now(),
-          waiting = expect(f.thread(controller.signal)).rejects.toThrow()
+        // Put thread/start on a later clock tick than initialization, so a fresh
+        // thread budget cannot satisfy the original startup-deadline assertion.
+        if (mode === 'missing-account')
+          await new Promise(resolve => setTimeout(resolve, 15))
+        const controller = new AbortController()
+        const waiting = expect(f.thread(controller.signal)).rejects.toThrow()
         if (mode === 'cancel') controller.abort()
         if (mode === 'fence') f.child.transport.fence('test_fence')
         await waiting
-        expect(Date.now() - started).toBeLessThanOrEqual(shortRequestMs + 100)
+        if (mode === 'missing-account') {
+          expect(f.startupWaitDeadlines).toHaveLength(1)
+          const [deadline] = f.startupWaitDeadlines
+          expect(deadline).toBeGreaterThanOrEqual(f.initializationEntry.before + shortRequestMs)
+          expect(deadline).toBeLessThanOrEqual(f.initializationEntry.after + shortRequestMs)
+        }
         expect(f.child.transport.snapshot()).toMatchObject({ status: 'fenced', issuedRequests: 2 })
         expect(() => f.state.notification('account/updated', { authMode: 'chatgpt', planType: 'unknown' })).toThrow()
       } finally {

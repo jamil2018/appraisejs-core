@@ -1,7 +1,5 @@
 'use client'
 
-import { MessageSquareMore } from 'lucide-react'
-
 import { StatusBadge } from '@/components/ui/status-badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -18,7 +16,7 @@ type AnalysisQuestionListProps = {
   canAnswer: boolean
   isPending: boolean
   onAnswerChange: (questionId: string, answer: string) => void
-  onRecordAnswer: (question: AnalysisQuestion) => void
+  onRecordAnswer: (question: AnalysisQuestion, answer?: string) => void
   questions: AnalysisQuestion[]
   unresolvedQuestionIds: string[]
 }
@@ -54,7 +52,7 @@ function RecordedAnswer({ answer }: { answer: AnalysisQuestion['answers'][number
   if (!answer) return null
 
   return (
-    <div className="rounded-lg border border-success-border bg-success-surface p-3 text-sm">
+    <div className="rounded-xl bg-muted/55 px-3 py-2 text-sm">
       <p>{answer.answer}</p>
     </div>
   )
@@ -72,41 +70,45 @@ function AnswerForm({
   latest: AnalysisQuestion['answers'][number] | undefined
 }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {question.suggestedAnswers?.length ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label={`Suggested answers for ${question.prompt}`}>
           {question.suggestedAnswers.map((suggestion, index) => (
             <Button
               key={suggestion}
-              className="h-auto min-h-9 min-w-0 max-w-full flex-auto whitespace-normal text-left [overflow-wrap:anywhere] sm:flex-none"
+              className="h-auto min-h-9 min-w-0 max-w-full flex-auto whitespace-normal rounded-xl text-left text-sm [overflow-wrap:anywhere] sm:flex-none"
               type="button"
               variant={answer === suggestion ? 'secondary' : 'outline'}
-              disabled={isPending}
-              onClick={() => onAnswerChange(question.questionId, suggestion)}
+              disabled={isPending || suggestion.trim() === latest?.answer.trim()}
+              aria-label={index === 0 ? `${suggestion}, recommended` : suggestion}
+              onClick={() => {
+                onAnswerChange(question.questionId, suggestion)
+                onRecordAnswer(question, suggestion)
+              }}
               aria-pressed={answer === suggestion}
             >
               {suggestion}
-              {index === 0 ? ' · Recommended' : ''}
+              {index === 0 ? <span className="text-xs font-normal opacity-70">Recommended</span> : null}
             </Button>
           ))}
         </div>
       ) : null}
-      <div className="space-y-2">
-        <Label htmlFor={`analysis-answer-${question.id}`}>
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground" htmlFor={`analysis-answer-${question.id}`}>
           {latest ? 'Correct answer' : 'Your answer'}
           <span className="sr-only">: {question.prompt}</span>
         </Label>
         <Textarea
-          className="min-h-12"
+          className="min-h-10 resize-y rounded-xl bg-muted/40"
           id={`analysis-answer-${question.id}`}
           onChange={event => onAnswerChange(question.questionId, event.target.value)}
-          placeholder="Write your answer"
-          rows={2}
+          placeholder="Or write a different answer"
+          rows={1}
           value={answer}
         />
       </div>
       <Button
-        className="w-full sm:ml-auto sm:flex sm:w-auto"
+        className="w-full rounded-xl sm:ml-auto sm:flex sm:w-auto"
         disabled={isPending || !answer.trim() || answer.trim() === latest?.answer.trim()}
         onClick={() => onRecordAnswer(question)}
         type="button"
@@ -132,8 +134,8 @@ function AnalysisQuestionItem({
   const answer = answers[question.questionId] ?? ''
 
   return (
-    <li className="rounded-lg border border-border bg-secondary">
-      <details className="p-4" open={open}>
+    <li className="rounded-xl border border-border/50 bg-muted/35">
+      <details className="p-3" open={open}>
         <summary className="cursor-pointer pr-3 text-sm font-medium">{question.prompt}</summary>
         <div className="mt-3 space-y-3">
           <QuestionStatus question={question} unresolved={unresolved} />
@@ -192,16 +194,15 @@ export function AnalysisQuestionList({
   }
 
   return (
-    <Card>
+    <Card className={requiredOpen.length ? 'journey-chat-surface' : 'border-border/40 bg-muted/20 shadow-none'}>
       <CardHeader className="p-4 pb-2">
-        <CardTitle className="flex items-start gap-2.5 text-lg leading-snug">
-          <MessageSquareMore aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+        <CardTitle className="text-base leading-snug">
           <h2 className="app-focus min-w-0 break-words rounded-md" tabIndex={-1}>
             {requiredOpen[0]?.prompt ?? 'Your answers'}
           </h2>
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3 p-4 pt-0">
+      <CardContent className="space-y-4 p-4 pt-0">
         {requiredOpen.length ? (
           <section aria-label="Current essential question" className="space-y-3">
             {requiredOpen[0]!.rationale ? (

@@ -6,7 +6,6 @@ import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const Sheet = SheetPrimitive.Root
-const SheetClose = SheetPrimitive.Close
 const SheetTrigger = SheetPrimitive.Trigger
 const sides = {
   top: 'inset-x-0 top-0 border-b data-[starting-style]:-translate-y-full data-[ending-style]:-translate-y-full',
@@ -41,22 +40,10 @@ function SheetContent({ side = 'right', className, children, initialFocus = true
     </SheetPrimitive.Portal>
   )
 }
-function SheetHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex flex-col gap-2 text-left', className)} {...props} />
-}
-function SheetFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)} {...props} />
-}
 function SheetTitle({
   className,
   ...props
 }: Omit<React.ComponentProps<typeof SheetPrimitive.Title>, 'className'> & { className?: string }) {
   return <SheetPrimitive.Title className={cn('text-lg font-semibold text-foreground', className)} {...props} />
 }
-function SheetDescription({
-  className,
-  ...props
-}: Omit<React.ComponentProps<typeof SheetPrimitive.Description>, 'className'> & { className?: string }) {
-  return <SheetPrimitive.Description className={cn('text-sm text-muted-foreground', className)} {...props} />
-}
-export { Sheet, SheetTrigger, SheetClose, SheetContent, SheetHeader, SheetFooter, SheetTitle, SheetDescription }
+export { Sheet, SheetTrigger, SheetContent, SheetTitle }

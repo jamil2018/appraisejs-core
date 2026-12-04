@@ -1,0 +1,178 @@
+import archiver from 'archiver'
+import { createHash } from 'node:crypto'
+
+import { portableTargetVariable } from '@/lib/native-compiler/compiler'
+import dependencyLock from './playwright-lock.json'
+import packageManifest from './playwright-package.json'
+
+export const playwrightExportDirectory = 'appraise-playwright'
+export const playwrightWorkflowPath = '.github/workflows/appraise-playwright.yml'
+export const playwrightWorkflowTrigger = 'workflow_dispatch'
+
+type ExportedCase = {
+  journeyId: string
+  scenarioRevisionId: string
+  testCaseId: string
+  approvedStepIds: string[]
+  planHash: string
+  sourceHash: string
+  source: string
+}
+
+const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
+
+const config = `const { defineConfig } = require('@playwright/test')
+
+module.exports = defineConfig({
+  testDir: './tests',
+  testMatch: '**/*.spec.cjs',
+  workers: 1,
+  retries: 0,
+  forbidOnly: true,
+  timeout: 45000,
+  outputDir: 'test-results',
+  reporter: [['list'], ['json', { outputFile: 'test-results/report.json' }]],
+})
+`
+
+const runner = `const { execFile } = require('node:child_process')
+const { join } = require('node:path')
+const { test, expect } = require('@playwright/test')
+const { scenarios } = require('../appraise-project.json')
+
+for (const scenario of scenarios) {
+  test(scenario.scenarioRevisionId, async ({}, testInfo) => {
+    const result = await new Promise(resolve => {
+      execFile(
+        process.execPath,
+        [join(__dirname, '..', scenario.source)],
+        {
+          timeout: 40000,
+          maxBuffer: 1024 * 1024,
+          env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' },
+        },
+        (error, stdout) => resolve({ code: error ? error.code : 0, stdout }),
+      )
+    })
+    let report
+    try {
+      report = JSON.parse(result.stdout)
+    } catch {
+      throw new Error('The standalone browser did not return a complete scenario report.')
+    }
+    await testInfo.attach('scenario-result', { body: JSON.stringify(report), contentType: 'application/json' })
+    expect(report.planHash).toBe(scenario.planHash)
+    expect(result.code, 'The scenario runner must pass').toBe(0)
+    expect(report.status).toBe('PASSED')
+    expect(report.steps.map(step => step.status)).toEqual(scenario.approvedStepIds.map(() => 'PASSED'))
+  })
+}
+`
+
+export function githubActionsWorkflow() {
+  const d = playwrightExportDirectory
+  return `name: Appraise Playwright
+on:
+  ${playwrightWorkflowTrigger}:
+permissions:
+  contents: read
+jobs:
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ${d}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ${d}/package-lock.json
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm test
+        env:
+          ${portableTargetVariable}: \${{ vars.${portableTargetVariable} }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: appraise-playwright-results
+          path: ${d}/test-results
+`
+}
+
+export function playwrightProjectFiles(projectId: string, cases: ExportedCase[]) {
+  if (!cases.length) throw new Error('An empty project cannot be exported.')
+  const files = new Map<string, string>()
+  const add = (path: string, bytes: string) => files.set(playwrightExportDirectory + '/' + path, bytes)
+  const ordered = [...cases].sort((left, right) =>
+    left.scenarioRevisionId < right.scenarioRevisionId
+      ? -1
+      : left.scenarioRevisionId === right.scenarioRevisionId
+        ? 0
+        : 1,
+  )
+  const scenarios = ordered.map(({ source, ...scenario }, index) => {
+    const file = 'scenarios/' + String(index + 1).padStart(3, '0') + '.cjs'
+    add(file, source)
+    return { ...scenario, source: file }
+  })
+  add(
+    'appraise-project.json',
+    json({
+      format: 'appraise.playwright-project/v1',
+      projectId,
+      engine: 'playwright',
+      browser: 'chromium',
+      environmentVariables: [portableTargetVariable],
+      secretNames: [],
+      scenarios,
+    }),
+  )
+  add('package.json', json(packageManifest))
+  add('package-lock.json', json(dependencyLock))
+  add('playwright.config.cjs', config)
+  add('tests/project.spec.cjs', runner)
+  add('.gitignore', 'node_modules/\ntest-results/\nplaywright-report/\n')
+  add(
+    'README.md',
+    `# Run the exported project
+
+Use Node 22. From this directory run \`npm ci\`, then \`npx --no-install playwright install chromium\`.
+Set \`${portableTargetVariable}\` to the intended credential-free HTTP(S) page URL, without a query or fragment.
+Run \`npm test\`. The JSON report is at \`test-results/report.json\`. A failing assertion gives a nonzero exit code.
+
+The GitHub Actions workflow uses the same folder and command. Set the repository variable \`${portableTargetVariable}\`
+and start the workflow manually in GitHub. Review the destination paths before copying the package and workflow into a
+repository. If either path already exists, review the conflict before replacing any files. No credentials are required
+by this profile.
+`,
+  )
+  files.set(playwrightWorkflowPath, githubActionsWorkflow())
+  return files
+}
+
+export function playwrightProjectFingerprint(files: ReadonlyMap<string, string>) {
+  const payload = [...files.keys()].sort().map(path => [path, files.get(path)])
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex')
+}
+
+export async function deterministicPlaywrightZip(files: ReadonlyMap<string, string>) {
+  const archive = archiver('zip', { store: true, forceLocalTime: false })
+  const chunks: Buffer[] = []
+  const output = new Promise<Buffer>((resolve, reject) => {
+    archive.on('data', (chunk: Buffer) => chunks.push(chunk))
+    archive.once('end', () => resolve(Buffer.concat(chunks)))
+    archive.once('warning', reject)
+    archive.once('error', reject)
+  })
+  for (const name of [...files.keys()].sort()) {
+    archive.append(Buffer.from(files.get(name)!), { name, date: new Date('2000-01-01T00:00:00Z'), mode: 0o644 })
+  }
+  await Promise.all([archive.finalize(), output])
+  return output
+}

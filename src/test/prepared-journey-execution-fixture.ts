@@ -1,9 +1,15 @@
 import type { PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { createQualityJourneyKernelState, hashQualityJourneyExecutionValue } from '@/lib/quality-journey'
+import { captureSavedLocatorInventory } from '@/lib/quality-journey/saved-locator-snapshot'
 import { preparedRuntimeCapsuleSchema } from '@/lib/quality-journey/automation-contracts'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog'
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
+import {
+  scenarioBehavioralIntentHash,
+  scenarioEnrichmentHash,
+  scenarioLayoutHash,
+} from '@/lib/quality-journey/scenario-contracts'
 import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-journey-coordinator-session'
 import { createQualityJourney } from '@/services/coordinator/quality-journey-service'
 import {
@@ -22,6 +28,9 @@ import {
 
 const digest = (character: string) => `sha256:${character.repeat(64)}`
 const json = JSON.stringify
+type FixtureDefinition = (typeof builtInStepDefinitions)[number]
+type FixtureOperation = (typeof defaultOperationDefinitions)[number]
+const noStepMetadata: (index: number, definition: FixtureDefinition) => object = () => ({})
 
 function executionResourceHashes(
   realRuntime: boolean,
@@ -53,41 +62,161 @@ function executionResourceHashes(
   return resourceHashes
 }
 
-/**
- * Seeds the frozen Automation output consumed by the Phase 7 runner in a
- * migrated disposable database. Use a Prisma connection_limit of one.
- */
-export async function seedPreparedJourneyExecution(
+function fixtureResourceHashes(
+  realRuntime: boolean,
+  legacyResourceHashes: boolean,
+  definition: FixtureDefinition,
+  operation: FixtureOperation,
+  confirmationDefinition: FixtureDefinition | null,
+  confirmationOperation: FixtureOperation | null,
+  confirmationLocator: { id: string; value: string; updatedAt: Date; targetProjectId: string } | null,
+) {
+  const resourceHashes = executionResourceHashes(realRuntime, legacyResourceHashes, definition, operation)
+  if (confirmationDefinition && confirmationOperation && confirmationLocator) {
+    resourceHashes.push(...executionResourceHashes(true, false, confirmationDefinition, confirmationOperation), {
+      id: `locator:${confirmationLocator.id}`,
+      contentHash: hashRuntimeCapsuleValue({
+        id: confirmationLocator.id,
+        value: confirmationLocator.value,
+        updatedAt: confirmationLocator.updatedAt,
+        targetProjectId: confirmationLocator.targetProjectId,
+      }),
+    })
+  }
+  return resourceHashes
+}
+
+function checkoutLineageFields(checkoutFailure: boolean, label: string, fixtureId: (value: string) => string) {
+  if (!checkoutFailure)
+    return {
+      scenarioFields: {
+        behavioralIntentJson: label === 'execution' ? '{}' : json({ title: label }),
+        behavioralIntentHash: digest('3'),
+        enrichmentJson: '{}',
+        enrichmentHash: digest('4'),
+        layoutJson: '{}',
+        layoutHash: digest('5'),
+        contentHash: digest('6'),
+      },
+      scenarioContentHash: digest('6'),
+      decisionRequestHash: digest('7'),
+      decisionContentHash: digest('8'),
+      manifestIdentity: {},
+      stepMetadata: noStepMetadata,
+    }
+
+  const intent = {
+    title: label,
+    narrative: 'A guest can complete checkout and see an order number.',
+    exploratoryRationale: 'Disposable checkout browser qualification.',
+    expectedSignals: ['The confirmation includes Order number:.'],
+    steps: [
+      {
+        stepId: fixtureId('checkout-navigation-step'),
+        action: 'Navigate to the checkout page.',
+        expected: 'The checkout page loads.',
+      },
+      {
+        stepId: fixtureId('checkout-assertion-step'),
+        action: 'Inspect the confirmation element.',
+        expected: 'The confirmation element should contain the text "Order number:".',
+      },
+    ],
+  }
+  const scenario = {
+    stableScenarioId: fixtureId('scenario-stable'),
+    scenarioRevisionId: fixtureId('scenario-r1'),
+    behavioralIntent: intent,
+    enrichment: {
+      observationIds: [fixtureId('checkout-observation')],
+      resourceAssumptionIds: [],
+      feasibilityNotes: [],
+    },
+    layout: { x: 0, y: 0, sequence: 0 },
+  }
+  const scenarioContentHash = hashQualityJourneyExecutionValue(scenario)
+  const decisionHash = hashQualityJourneyExecutionValue({
+    scenarioRevisionId: scenario.scenarioRevisionId,
+    decision: 'APPROVED',
+    feedback: null,
+  })
+  return {
+    scenarioFields: {
+      behavioralIntentJson: json(intent),
+      behavioralIntentHash: scenarioBehavioralIntentHash(intent),
+      enrichmentJson: json(scenario.enrichment),
+      enrichmentHash: scenarioEnrichmentHash(scenario.enrichment),
+      layoutJson: json(scenario.layout),
+      layoutHash: scenarioLayoutHash(scenario.layout),
+      contentHash: scenarioContentHash,
+    },
+    scenarioContentHash,
+    decisionRequestHash: decisionHash,
+    decisionContentHash: decisionHash,
+    manifestIdentity: {
+      materializationId: fixtureId('materialization-execution'),
+      sourceScenarioRevisionId: scenario.scenarioRevisionId,
+      sourceScenarioContentHash: scenarioContentHash,
+    },
+    stepMetadata: (index: number, definition: (typeof builtInStepDefinitions)[number]) => ({
+      stepId: intent.steps[index]!.stepId,
+      definition: { id: definition.identity.id, version: definition.identity.version },
+    }),
+  }
+}
+
+function preparedFixtureManifest(
+  lineage: ReturnType<typeof checkoutLineageFields>,
+  fixtureId: (value: string) => string,
+  manifestOperationId: string,
+  definition: FixtureDefinition,
+  confirmationOperation: FixtureOperation | null,
+  confirmationDefinition: FixtureDefinition | null,
+  confirmationLocatorId: string | null,
+) {
+  const confirmationRequirement = confirmationLocatorId
+    ? {
+        requirementId: fixtureId('checkout-confirmation-requirement'),
+        parameterName: 'target',
+        locatorId: confirmationLocatorId,
+      }
+    : null
+  return {
+    schemaVersion: 'appraise.quality-journey/v1',
+    ...lineage.manifestIdentity,
+    testCaseId: fixtureId('case-execution'),
+    suiteId: fixtureId('suite-execution'),
+    steps: [
+      {
+        ...lineage.stepMetadata(0, definition),
+        operation: { id: manifestOperationId, version: '1' },
+        locatorRequirements: [],
+      },
+      ...(confirmationOperation && confirmationDefinition && confirmationRequirement
+        ? [
+            {
+              ...lineage.stepMetadata(1, confirmationDefinition),
+              operation: { id: confirmationOperation.id, version: '1' },
+              locatorRequirements: [confirmationRequirement],
+            },
+          ]
+        : []),
+    ],
+    // Materialized manifests have always frozen locator requirements, including
+    // legacy resource metadata; this operation needs no supplemental selectors.
+    locatorRequirements: confirmationRequirement ? [confirmationRequirement] : [],
+  }
+}
+
+async function seedFixtureTarget(
   client: PrismaClient,
   workspace: string,
-  {
-    actualOperationId = 'browser.forms.fill',
-    manifestOperationId = actualOperationId,
-    capsuleCount = 1,
-    realRuntime = false,
-    baseUrl = 'http://127.0.0.1:3000',
-    legacyResourceHashes = false,
-    legacyBareStep = false,
-    label = 'execution',
-    managed = false,
-    checkoutFailure = false,
-    fixtureSuffix = '',
-  }: {
-    actualOperationId?: string
-    manifestOperationId?: string
-    capsuleCount?: number
-    realRuntime?: boolean
-    baseUrl?: string
-    legacyResourceHashes?: boolean
-    legacyBareStep?: boolean
-    label?: string
-    managed?: boolean
-    checkoutFailure?: boolean
-    fixtureSuffix?: string
-  } = {},
+  baseUrl: string,
+  label: string,
+  checkoutFailure: boolean,
+  fixtureSuffix: string,
+  fixtureId: (value: string) => string,
 ) {
-  if (fixtureSuffix && capsuleCount !== 1) throw new Error('Scoped fixture supports one prepared capsule.')
-  const fixtureId = (value: string) => (fixtureSuffix ? `${value}-${fixtureSuffix}` : value)
   await createTargetProjectFixture(client, {
     id: fixtureId('target-execution'),
     kind: 'LOCAL_WORKSPACE',
@@ -124,8 +253,8 @@ export async function seedPreparedJourneyExecution(
       TestSuite: { connect: { id: fixtureId('suite-execution') } },
     },
   })
-  const confirmationLocator = checkoutFailure
-    ? await client.locatorGroup
+  return checkoutFailure
+    ? client.locatorGroup
         .create({
           data: {
             id: fixtureId('checkout-confirmation-group'),
@@ -147,41 +276,31 @@ export async function seedPreparedJourneyExecution(
           }),
         )
     : null
-  const created = await createQualityJourney(
-    {
-      targetProjectId: fixtureId('target-execution'),
-      idempotencyKey: fixtureId('journey-create'),
-      requirement: { objective: label === 'execution' ? 'exercise phase seven' : label },
-      ...(managed ? { hostingMode: 'APP_SERVER_LOCAL_V1' as const } : {}),
-    },
-    client,
-  )
-  const session =
-    managed && realRuntime ? await activateFixtureSession(client, created, fixtureId('target-execution')) : null
-  const state = createQualityJourneyKernelState({
-    journeyId: created.journey.journeyId,
-    targetProjectId: fixtureId('target-execution'),
-    activeCycleId: created.journey.activeCycleId,
-    stage: 'AUTOMATION',
-  })
-  // Phase 6's relational antecedents are already tested in their own suite.
-  // This uses a migrated SQLite database to seed the smallest frozen output
-  // packet consumed by the Phase 7 coordinator boundary.
+}
+
+async function seedFixtureLineageRows(
+  client: PrismaClient,
+  journeyId: string,
+  cycleId: string,
+  stateHash: string,
+  fixtureId: (value: string) => string,
+  lineage: ReturnType<typeof checkoutLineageFields>,
+) {
   await client.$executeRawUnsafe('PRAGMA foreign_keys=OFF')
   await client.qualityJourney.update({
-    where: { id: created.journey.journeyId },
+    where: { id: journeyId },
     data: {
       stage: 'AUTOMATION',
-      stateHash: state.stateHash,
+      stateHash: stateHash,
       activeScenarioPortfolioRevisionId: fixtureId('portfolio-execution'),
     },
   })
   await client.qualityJourneyScenarioPortfolioRevision.create({
     data: {
       id: fixtureId('portfolio-execution'),
-      journeyId: created.journey.journeyId,
+      journeyId: journeyId,
       targetProjectId: fixtureId('target-execution'),
-      cycleId: created.journey.activeCycleId,
+      cycleId: cycleId,
       discoveryRevisionId: 'discovery-missing',
       discoveryCompletionHash: digest('b'),
       artifactRecordId: fixtureId('artifact-portfolio'),
@@ -208,13 +327,7 @@ export async function seedPreparedJourneyExecution(
       portfolioRevisionId: fixtureId('portfolio-execution'),
       stableScenarioId: fixtureId('scenario-stable'),
       scenarioRevisionId: fixtureId('scenario-r1'),
-      behavioralIntentJson: label === 'execution' ? '{}' : json({ title: label }),
-      behavioralIntentHash: digest('3'),
-      enrichmentJson: '{}',
-      enrichmentHash: digest('4'),
-      layoutJson: '{}',
-      layoutHash: digest('5'),
-      contentHash: digest('6'),
+      ...lineage.scenarioFields,
     },
   })
   await client.qualityJourneyScenarioDecision.create({
@@ -225,23 +338,23 @@ export async function seedPreparedJourneyExecution(
       decision: 'APPROVED',
       actor: 'USER',
       idempotencyKey: fixtureId('decision-execution'),
-      requestHash: digest('7'),
-      contentHash: digest('8'),
+      requestHash: lineage.decisionRequestHash,
+      contentHash: lineage.decisionContentHash,
     },
   })
   await client.qualityJourneyAutomationMaterialization.create({
     data: {
       id: fixtureId('materialization-execution'),
-      journeyId: created.journey.journeyId,
+      journeyId: journeyId,
       targetProjectId: fixtureId('target-execution'),
-      cycleId: created.journey.activeCycleId,
+      cycleId: cycleId,
       scenarioRevisionId: fixtureId('scenario-r1'),
-      scenarioContentHash: digest('6'),
+      scenarioContentHash: lineage.scenarioContentHash,
       portfolioRevisionId: fixtureId('portfolio-r1'),
       portfolioRecordId: fixtureId('portfolio-execution'),
       portfolioContentHash: digest('c'),
       decisionId: fixtureId('decision-execution'),
-      decisionHash: digest('8'),
+      decisionHash: lineage.decisionContentHash,
       workItemId: fixtureId('work-missing'),
       attemptId: fixtureId('attempt-missing'),
       leaseId: fixtureId('lease'),
@@ -254,7 +367,14 @@ export async function seedPreparedJourneyExecution(
       artifactJson: '{}',
     },
   })
-  const operation = defaultOperationDefinitions.find(item => item.id === actualOperationId && item.version === '1')!
+}
+
+async function seedFixtureDefinitions(
+  client: PrismaClient,
+  operation: FixtureOperation,
+  realRuntime: boolean,
+  checkoutFailure: boolean,
+) {
   const definition = builtInStepDefinitions.find(
     item =>
       item.execution.kind === 'operation' &&
@@ -325,8 +445,12 @@ export async function seedPreparedJourneyExecution(
       reviewAuthority: 'fixture-reviewer',
       publishedAt: '2026-09-29T00:00:00.000Z',
     }
-    await client.stepDefinition.create({
-      data: {
+    await client.stepDefinition.upsert({
+      where: {
+        id_version: { id: confirmationDefinition.identity.id, version: confirmationDefinition.identity.version },
+      },
+      update: {},
+      create: {
         id: confirmationDefinition.identity.id,
         version: confirmationDefinition.identity.version,
         status: 'ready',
@@ -350,6 +474,23 @@ export async function seedPreparedJourneyExecution(
       },
     })
   }
+  return { definition, confirmationOperation, confirmationDefinition }
+}
+
+async function seedFixtureBinding(
+  client: PrismaClient,
+  journeyId: string,
+  fixtureId: (value: string) => string,
+  label: string,
+  realRuntime: boolean,
+  legacyBareStep: boolean,
+  legacyResourceHashes: boolean,
+  operation: FixtureOperation,
+  definition: FixtureDefinition,
+  confirmationOperation: FixtureOperation | null,
+  confirmationDefinition: FixtureDefinition | null,
+  confirmationLocator: { id: string; value: string; updatedAt: Date; targetProjectId: string } | null,
+) {
   const invocation = canonicalStepDefinitionJson({
     step: {
       id: definition.identity.id,
@@ -407,22 +548,19 @@ export async function seedPreparedJourneyExecution(
       ],
     },
   }
-  const resourceHashes = executionResourceHashes(realRuntime, legacyResourceHashes, definition, operation)
-  if (confirmationDefinition && confirmationOperation && confirmationLocator) {
-    resourceHashes.push(...executionResourceHashes(true, false, confirmationDefinition, confirmationOperation), {
-      id: `locator:${confirmationLocator.id}`,
-      contentHash: hashRuntimeCapsuleValue({
-        id: confirmationLocator.id,
-        value: confirmationLocator.value,
-        updatedAt: confirmationLocator.updatedAt,
-        targetProjectId: confirmationLocator.targetProjectId,
-      }),
-    })
-  }
+  const resourceHashes = fixtureResourceHashes(
+    realRuntime,
+    legacyResourceHashes,
+    definition,
+    operation,
+    confirmationDefinition,
+    confirmationOperation,
+    confirmationLocator,
+  )
   await client.qualityJourneyAutomationTargetBinding.create({
     data: {
       id: fixtureId('binding-execution'),
-      journeyId: created.journey.journeyId,
+      journeyId: journeyId,
       targetProjectId: fixtureId('target-execution'),
       semanticHash: digest('d'),
       suiteId: fixtureId('suite-execution'),
@@ -437,39 +575,124 @@ export async function seedPreparedJourneyExecution(
   await client.qualityJourneyAutomationMaterializationBinding.create({
     data: { materializationId: fixtureId('materialization-execution'), bindingId: fixtureId('binding-execution') },
   })
-  const manifest = {
-    schemaVersion: 'appraise.quality-journey/v1',
-    testCaseId: fixtureId('case-execution'),
-    suiteId: fixtureId('suite-execution'),
-    steps: [
-      { operation: { id: manifestOperationId, version: '1' }, locatorRequirements: [] },
-      ...(confirmationOperation && confirmationLocator
-        ? [
-            {
-              operation: { id: confirmationOperation.id, version: '1' },
-              locatorRequirements: [
-                {
-                  requirementId: fixtureId('checkout-confirmation-requirement'),
-                  parameterName: 'target',
-                  locatorId: confirmationLocator.id,
-                },
-              ],
-            },
-          ]
-        : []),
-    ],
-    // Materialized manifests have always frozen locator requirements, including
-    // legacy resource metadata; this operation needs no supplemental selectors.
-    locatorRequirements: confirmationLocator
-      ? [
-          {
-            requirementId: fixtureId('checkout-confirmation-requirement'),
-            parameterName: 'target',
-            locatorId: confirmationLocator.id,
-          },
-        ]
-      : [],
-  }
+}
+
+/**
+ * Seeds the frozen Automation output consumed by the Phase 7 runner in a
+ * migrated disposable database. Use a Prisma connection_limit of one.
+ */
+export async function seedPreparedJourneyExecution(
+  client: PrismaClient,
+  workspace: string,
+  {
+    actualOperationId = 'browser.forms.fill',
+    manifestOperationId = actualOperationId,
+    capsuleCount = 1,
+    realRuntime = false,
+    baseUrl = 'http://127.0.0.1:3000',
+    legacyResourceHashes = false,
+    legacyBareStep = false,
+    label = 'execution',
+    managed = false,
+    checkoutFailure = false,
+    sealSavedLocators = false,
+    verifiedApproval = false,
+    fixtureSuffix = '',
+  }: {
+    actualOperationId?: string
+    manifestOperationId?: string
+    capsuleCount?: number
+    realRuntime?: boolean
+    baseUrl?: string
+    legacyResourceHashes?: boolean
+    legacyBareStep?: boolean
+    label?: string
+    managed?: boolean
+    checkoutFailure?: boolean
+    sealSavedLocators?: boolean
+    verifiedApproval?: boolean
+    fixtureSuffix?: string
+  } = {},
+) {
+  if (fixtureSuffix && capsuleCount !== 1) throw new Error('Scoped fixture supports one prepared capsule.')
+  const fixtureId = (value: string) => (fixtureSuffix ? `${value}-${fixtureSuffix}` : value)
+  const lineage = checkoutLineageFields(checkoutFailure || verifiedApproval, label, fixtureId)
+  const confirmationLocator = await seedFixtureTarget(
+    client,
+    workspace,
+    baseUrl,
+    label,
+    checkoutFailure,
+    fixtureSuffix,
+    fixtureId,
+  )
+  const created = await createQualityJourney(
+    {
+      targetProjectId: fixtureId('target-execution'),
+      idempotencyKey: fixtureId('journey-create'),
+      requirement: { objective: label === 'execution' ? 'exercise phase seven' : label },
+      ...(managed ? { hostingMode: 'APP_SERVER_LOCAL_V1' as const } : {}),
+    },
+    client,
+  )
+  const session =
+    managed && realRuntime ? await activateFixtureSession(client, created, fixtureId('target-execution')) : null
+  const state = createQualityJourneyKernelState({
+    journeyId: created.journey.journeyId,
+    targetProjectId: fixtureId('target-execution'),
+    activeCycleId: created.journey.activeCycleId,
+    stage: 'AUTOMATION',
+  })
+  // Phase 6's relational antecedents are already tested in their own suite.
+  // This uses a migrated SQLite database to seed the smallest frozen output
+  // packet consumed by the Phase 7 coordinator boundary.
+  await seedFixtureLineageRows(
+    client,
+    created.journey.journeyId,
+    created.journey.activeCycleId,
+    state.stateHash,
+    fixtureId,
+    lineage,
+  )
+  const operation = defaultOperationDefinitions.find(item => item.id === actualOperationId && item.version === '1')!
+  const { definition, confirmationOperation, confirmationDefinition } = await seedFixtureDefinitions(
+    client,
+    operation,
+    realRuntime,
+    checkoutFailure,
+  )
+  await seedFixtureBinding(
+    client,
+    created.journey.journeyId,
+    fixtureId,
+    label,
+    realRuntime,
+    legacyBareStep,
+    legacyResourceHashes,
+    operation,
+    definition,
+    confirmationOperation,
+    confirmationDefinition,
+    confirmationLocator,
+  )
+  const baseManifest = preparedFixtureManifest(
+    lineage,
+    fixtureId,
+    manifestOperationId,
+    definition,
+    confirmationOperation,
+    confirmationDefinition,
+    confirmationLocator?.id ?? null,
+  )
+  const manifest =
+    sealSavedLocators && confirmationLocator
+      ? {
+          ...baseManifest,
+          savedLocators: await captureSavedLocatorInventory(client, fixtureId('target-execution'), [
+            confirmationLocator.id,
+          ]),
+        }
+      : baseManifest
   const manifestHash = hashQualityJourneyExecutionValue(manifest)
   const capsuleHash = realRuntime
     ? hashQualityJourneyExecutionValue(
@@ -500,7 +723,13 @@ export async function seedPreparedJourneyExecution(
     },
   })
   if (capsuleCount === 2) {
-    await seedSecondPreparedCapsule(client, created.journey.journeyId, created.journey.activeCycleId, manifest)
+    await seedSecondPreparedCapsule(
+      client,
+      created.journey.journeyId,
+      created.journey.activeCycleId,
+      manifest,
+      verifiedApproval,
+    )
   }
   await client.$executeRawUnsafe('PRAGMA foreign_keys=ON')
   if (realRuntime)
@@ -523,7 +752,18 @@ export async function seedPreparedJourneyExecution(
   }
 }
 
-async function seedSecondPreparedCapsule(client: PrismaClient, journeyId: string, cycleId: string, manifest: unknown) {
+async function seedSecondPreparedCapsule(
+  client: PrismaClient,
+  journeyId: string,
+  cycleId: string,
+  manifest: unknown,
+  verifiedApproval = false,
+) {
+  const approval = verifiedApproval
+    ? checkoutLineageFields(true, 'second scenario', id =>
+        id === 'scenario-r1' ? 'scenario-r2' : id === 'scenario-stable' ? 'scenario-stable-2' : id + '-2',
+      )
+    : undefined
   await client.qualityJourneyScenarioRevision.create({
     data: {
       id: 'scenario-row-2',
@@ -537,6 +777,7 @@ async function seedSecondPreparedCapsule(client: PrismaClient, journeyId: string
       layoutJson: '{}',
       layoutHash: digest('6'),
       contentHash: digest('7'),
+      ...approval?.scenarioFields,
     },
   })
   await client.qualityJourneyScenarioDecision.create({
@@ -547,8 +788,8 @@ async function seedSecondPreparedCapsule(client: PrismaClient, journeyId: string
       decision: 'APPROVED',
       actor: 'USER',
       idempotencyKey: 'decision-execution-2',
-      requestHash: digest('8'),
-      contentHash: digest('9'),
+      requestHash: approval?.decisionRequestHash ?? digest('8'),
+      contentHash: approval?.decisionContentHash ?? digest('9'),
     },
   })
   await client.qualityJourneyAutomationMaterialization.create({
@@ -558,12 +799,12 @@ async function seedSecondPreparedCapsule(client: PrismaClient, journeyId: string
       targetProjectId: 'target-execution',
       cycleId,
       scenarioRevisionId: 'scenario-r2',
-      scenarioContentHash: digest('7'),
+      scenarioContentHash: approval?.scenarioContentHash ?? digest('7'),
       portfolioRevisionId: 'portfolio-r1',
       portfolioRecordId: 'portfolio-execution',
       portfolioContentHash: digest('c'),
       decisionId: 'decision-execution-2',
-      decisionHash: digest('9'),
+      decisionHash: approval?.decisionContentHash ?? digest('9'),
       workItemId: 'work-missing-2',
       attemptId: 'attempt-missing-2',
       leaseId: 'lease-2',

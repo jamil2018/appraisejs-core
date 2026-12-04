@@ -233,6 +233,59 @@ enum StepExecutionKind {
   reviewed_extension
 }
 
+/// Authoring work only. The intended suite is an identity reference, not catalog membership.
+model AuthoringScenarioDraft {
+  id               String        @id @default(uuid())
+  targetProjectId  String
+  targetProject    TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  suiteId          String
+  requestId        String
+  createHash       String
+  contentJson      String
+  version          Int           @default(1)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@unique([targetProjectId, requestId])
+  @@index([targetProjectId, suiteId, updatedAt])
+}
+
+/// Standalone immutable V2 evidence. It carries no V1 coverage or execution permission.
+model FirstPublicationProofV2 {
+  digest                String                             @id
+  kind                  String
+  targetProjectId       String                             @unique
+  draftId               String
+  draftVersion          Int
+  suiteId               String
+  moduleId              String
+  releaseManifestDigest String
+  suiteGuardDigest      String
+  moduleGuardDigest     String
+  bindingJson           String
+  guardSetJson          String
+  createdAt             DateTime                           @default(now())
+  receipt               ScenarioDraftPublicationReceiptV2?
+}
+
+/// Exact historical publication idempotency. Draft, suite and case are snapshot identities.
+model ScenarioDraftPublicationReceiptV2 {
+  id              String                  @id
+  proofDigest     String                  @unique
+  proof           FirstPublicationProofV2 @relation(fields: [proofDigest], references: [digest], onDelete: Restrict, onUpdate: Restrict)
+  targetProjectId String
+  requestId       String
+  requestHash     String
+  draftId         String
+  draftVersion    Int
+  suiteId         String
+  testCaseId      String                  @unique
+  createdAt       DateTime                @default(now())
+
+  @@unique([targetProjectId, requestId])
+  @@unique([targetProjectId, draftId, draftVersion])
+}
+
 model TestCase {
   id                   String              @id @default(uuid())
   title                String
@@ -475,6 +528,8 @@ model TestRun {
 }
 
 model TargetProject {
+  authoringScenarioDrafts                AuthoringScenarioDraft[]
+  journeyStageVersions                   JourneyStageVersion[]
   id                                     String                                  @id @default(uuid())
   kind                                   TargetProjectKind
   canonicalIdentity                      String                                  @unique
@@ -558,6 +613,8 @@ model ProjectConversation {
   targetProjectId String
   targetProject   TargetProject                @relation(fields: [targetProjectId], references: [id], onDelete: Restrict)
   title           String
+  journeyDraftId  String?                      @unique
+  journeyDraft    QualityJourneyDraft?         @relation(fields: [journeyDraftId], references: [id], onDelete: Restrict)
   initialIdempotencyKey String?
   nextOrdinal     Int                          @default(1)
   createdAt       DateTime                     @default(now())
@@ -611,6 +668,9 @@ model ProjectConversationRead {
 }
 
 model QualityJourney {
+  extensionPins                     JourneyStagePin[]
+  managedWorkerSlot                 QualityJourneyManagedWorkerSlot?
+  managedWorkerWait                 QualityJourneyManagedWorkerWait?
   closure                           QualityJourneyClosure?
   activeTriageReportId              String?                                      @unique
   activeTriageReport                QualityJourneyTriageReport?                  @relation("ActiveTriageReport", fields: [activeTriageReportId], references: [id], onDelete: Restrict)
@@ -732,6 +792,7 @@ enum QualityJourneyManagedWorkerProvider {
 /// Mutable, project-scoped workspace intake. It is deliberately separate from
 /// immutable Journey revisions, and only becomes lifecycle input on confirm.
 model QualityJourneyDraft {
+  conversation             ProjectConversation?
   id                       String                              @id @default(cuid())
   targetProjectId          String
   createIdempotencyKey     String
@@ -1685,6 +1746,7 @@ model QualityJourneyWorkAuthorization {
 }
 
 model QualityJourneyWorkAttempt {
+  managedWorkerSlot          QualityJourneyManagedWorkerSlot?
   id                         String                                    @id
   workItemId                 String
   attempt                    Int
@@ -1713,6 +1775,7 @@ model QualityJourneyWorkAttempt {
   dispatchKey                String?                                   @unique
   dispatchAdapterId          String?
   managedDispatchIdentityJson String?
+  managedWorkerPoolDispatch  Boolean                                   @default(false)
   dispatchReservedAt         DateTime?
   dispatchStartedAt          DateTime?
   spawnReceiptId             String?
@@ -2632,6 +2695,19 @@ model ReportStep {
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
   reportScenario   ReportScenario @relation(fields: [reportScenarioId], references: [id], onDelete: Cascade)
+  failureExplanations ReportFailureExplanation[]
+}
+
+/// Evidence-bound annotations. A retained report or step is never rewritten to explain a failure.
+model ReportFailureExplanation {
+  id              String     @id @default(uuid())
+  reportStepId    String
+  evidenceKey     String
+  explanationJson String
+  createdAt       DateTime   @default(now())
+  reportStep      ReportStep @relation(fields: [reportStepId], references: [id], onDelete: Cascade)
+
+  @@unique([reportStepId, evidenceKey])
 }
 
 model ReportHook {
@@ -3384,6 +3460,31 @@ model QualityJourneyProviderSlot {
   intent         QualityJourneyProviderDispatchIntent? @relation(fields: [intentId], references: [id], onDelete: Restrict)
 }
 
+/// Direct native app-managed dispatch. One reservation per Journey in a fixed-size database pool.
+model QualityJourneyManagedWorkerSlot {
+  id              Int                        @id
+  reservationId   String?                    @unique
+  journeyId       String?                    @unique
+  targetProjectId String?
+  attemptId       String?                    @unique
+  setupExpiresAt  DateTime?
+  journey         QualityJourney?            @relation(fields: [journeyId, targetProjectId], references: [id, targetProjectId], onDelete: Restrict, onUpdate: Restrict)
+  attempt         QualityJourneyWorkAttempt? @relation(fields: [attemptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([journeyId, targetProjectId])
+}
+
+model QualityJourneyManagedWorkerWait {
+  journeyId         String         @id
+  targetProjectId   String
+  expectedStateHash String
+  queuedAt          DateTime       @default(now())
+  journey           QualityJourney @relation(fields: [journeyId, targetProjectId], references: [id, targetProjectId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([journeyId, targetProjectId])
+  @@index([queuedAt, journeyId])
+}
+
 /// Bounded digests and exact native handles only; no prompts, transcripts or credentials.
 model QualityJourneyProviderObservation {
   id                String                               @id
@@ -3468,4 +3569,33 @@ model QualityJourneyProviderSourceLedgerRecord {
   source       QualityJourneyProviderSourceState @relation(fields: [sourceId], references: [sourceId], onDelete: Restrict)
 
   @@id([sourceId, sequence])
+}
+
+model JourneyStageVersion {
+  id              String            @id @default(uuid())
+  targetProjectId String
+  stageKey        String
+  version         Int
+  insertionPoint  String
+  definitionJson  String
+  definitionHash  String
+  createdAt       DateTime          @default(now())
+  project         TargetProject     @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  pins            JourneyStagePin[]
+
+  @@unique([targetProjectId, stageKey, version])
+  @@unique([id, targetProjectId, insertionPoint])
+}
+
+model JourneyStagePin {
+  id              String              @id @default(uuid())
+  targetProjectId String
+  journeyId       String
+  insertionPoint  String
+  stageVersionId  String
+  createdAt       DateTime            @default(now())
+  journey         QualityJourney      @relation(fields: [journeyId, targetProjectId], references: [id, targetProjectId], onDelete: Cascade)
+  stageVersion    JourneyStageVersion @relation(fields: [stageVersionId, targetProjectId, insertionPoint], references: [id, targetProjectId, insertionPoint], onDelete: Restrict)
+
+  @@unique([journeyId, insertionPoint])
 }

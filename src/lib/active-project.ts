@@ -27,7 +27,9 @@ export async function requireActiveProjectForMutation(
       ? new URL(requestTarget, 'http://appraise.local')
       : null
   const linkProjectId =
-    requestUrl && requestUrl.pathname !== '/' && isProjectScopedPath(requestUrl.pathname)
+    requestUrl &&
+    ((requestUrl.pathname !== '/' && isProjectScopedPath(requestUrl.pathname)) ||
+      requestUrl.pathname === '/api/quality-journeys/drafts')
       ? requestUrl.searchParams.get('project')
       : null
   const project = await requireActiveProject(linkProjectId || callerTargetProjectId)

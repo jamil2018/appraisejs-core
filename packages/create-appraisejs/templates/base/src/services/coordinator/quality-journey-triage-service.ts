@@ -1,3 +1,16 @@
+import { collectExplorePreparationEvidence } from './explore-preparation-evidence'
+import {
+  exploreTimingRepairProofSchema,
+  verifiedAutomationCorrection,
+  verifiedExploreRemediation,
+} from './explore-timing-repair-contract'
+import {
+  exploreCatalogIdentity,
+  exploreRepairProbeEventId,
+  readExploreTimingRepairCandidate,
+  verifyExploreTimingRunReports,
+} from './explore-timing-repair-proof'
+import { withAppManagedWorker } from './app-managed-worker-pool'
 import {
   externalQualityJourneyAssignmentFields,
   projectExternalQualityJourneySubmission,
@@ -24,6 +37,7 @@ import {
 import { ServiceError } from '@/services/shared/errors'
 import {
   assertCoordinatorMutationSession,
+  type CoordinatorSessionBinding,
   type CoordinatorSessionCredentials,
 } from './quality-journey-coordinator-session'
 import {
@@ -100,11 +114,7 @@ export async function getQualityJourneyTriage(value: unknown, client: PrismaClie
   }
 }
 
-async function issueTriage(
-  input: TriageInput,
-  tx: Prisma.TransactionClient,
-  beforeWrite: BeforeJourneyBusinessWrite,
-) {
+async function issueTriage(input: TriageInput, tx: Prisma.TransactionClient, beforeWrite: BeforeJourneyBusinessWrite) {
   const journey = await journeyScope(input, tx)
   if (journey.stage !== 'TRIAGE' || journey.activeCycleId !== input.cycleId)
     throw conflict('Triage assignment requires the active sealed cycle.')
@@ -571,12 +581,8 @@ export async function submitQualityJourneyTriageReport(
 ) {
   const input = qualityJourneyTriageSubmitSchema.parse(value)
   return withTransaction(client, tx =>
-    withJourneyBusinessWriteJoinInTransaction(
-      tx,
-      input,
-      coordinatorSession,
-      (beforeWrite, queueAttemptTerminal) =>
-        submitQualityJourneyTriageReportInTransaction(input, tx, beforeWrite, queueAttemptTerminal, coordinatorSession),
+    withJourneyBusinessWriteJoinInTransaction(tx, input, coordinatorSession, (beforeWrite, queueAttemptTerminal) =>
+      submitQualityJourneyTriageReportInTransaction(input, tx, beforeWrite, queueAttemptTerminal, coordinatorSession),
     ),
   )
 }
@@ -652,6 +658,7 @@ async function reportReviewCommand(
   tx: Prisma.TransactionClient,
   beforeWrite: BeforeJourneyBusinessWrite,
   coordinatorSession?: CoordinatorSessionCredentials,
+  actor: 'USER' | 'RUNNER' = 'USER',
 ) {
   const result = await submitDurableQualityJourneyCommandWithBusinessJoinInTransaction(
     {
@@ -660,7 +667,7 @@ async function reportReviewCommand(
       commandId: idFor(command, input.journeyId, input.idempotencyKey),
       journeyId: input.journeyId,
       targetProjectId: input.targetProjectId,
-      actor: 'USER',
+      actor,
       expectedStateHash: input.expectedStateHash,
       idempotencyKey: `report-review:${input.idempotencyKey}`,
       inputArtifactRefs: [
@@ -758,71 +765,216 @@ export async function approveQualityJourneyRemediation(
     withJourneyBusinessWriteJoinInTransaction(tx, input, coordinatorSession, async beforeWrite => {
       const context = await exactReview(input, 'AUTOMATION_CORRECTION_APPROVED', tx, coordinatorSession)
       if (context.replay) return context.replay
-      const { journey, report, requestHash } = context
-      const content = qualityJourneyTriageReportSchema.parse(JSON.parse(report.reportJson))
+      const content = qualityJourneyTriageReportSchema.parse(JSON.parse(context.report.reportJson))
       if (!content.remediation) throw conflict('The reviewed report has no bounded automation correction proposal.')
-      const cycleId = idFor('cycle', input.journeyId, report.id)
-      const scope = {
-        reportRevisionId: report.id,
-        reportHash: report.contentHash,
-        sourceExecutionCycleId: report.assignment.executionCycleId,
-        ...content.remediation,
-      }
-      const latest = await tx.qualityJourneyCycle.findFirst({
-        where: { journeyId: journey.id },
-        orderBy: { sequence: 'desc' },
-      })
-      await beforeWrite(tx, input)
-      await tx.qualityJourneyCycle.create({
-        data: {
-          id: cycleId,
-          journeyId: journey.id,
-          sequence: (latest?.sequence ?? 0) + 1,
-          predecessorCycleId: journey.activeCycleId,
-          scopeJson: json({ remediation: scope, scopeHash: hash(scope) }),
-        },
-      })
-      const receipt = await tx.qualityJourneyReportReview.create({
-        data: {
-          id: idFor('review', input.journeyId, input.idempotencyKey),
-          journeyId: journey.id,
-          reportRevisionId: report.id,
-          kind: 'AUTOMATION_CORRECTION_APPROVED',
-          feedback: input.feedback,
-          successorCycleId: cycleId,
-          idempotencyKey: input.idempotencyKey,
-          requestHash,
-        },
-      })
-      await tx.qualityJourneyArtifact.create({
-        data: {
-          id: idFor('remediation', report.id),
-          identityKey: `REMEDIATION_APPROVAL:remediation:${report.id}:unrevisioned`,
-          journeyId: journey.id,
-          targetProjectId: journey.targetProjectId,
-          cycleId,
-          kind: 'REMEDIATION_APPROVAL',
-          artifactId: `remediation:${report.id}`,
-          contentHash: hash(scope),
-          artifactJson: json(scope),
-        },
-      })
-      await reportReviewCommand(
+      return issueRemediation(
         input,
-        'START_REMEDIATION_CYCLE',
-        { reportRevisionId: report.id, remediationScope: json(scope), cycleId },
+        context,
+        content.remediation,
+        'AUTOMATION_CORRECTION_APPROVED',
         tx,
         beforeWrite,
         coordinatorSession,
       )
-      await ensureQualityJourneyAutomationForApprovedScenarios(
-        { journeyId: journey.id, targetProjectId: journey.targetProjectId },
-        tx,
-        beforeWrite,
-      )
-      return receipt
     }),
   )
+}
+
+type Remediation = NonNullable<QualityJourneyTriageReport['remediation']> & {
+  verifiedExploreRepair?: ReturnType<typeof exploreTimingRepairProofSchema.parse>
+}
+
+async function issueRemediation(
+  input: Review,
+  context: Exclude<Awaited<ReturnType<typeof exactReview>>, { replay: unknown }>,
+  remediation: Remediation,
+  kind: 'AUTOMATION_CORRECTION_APPROVED' | typeof verifiedAutomationCorrection,
+  tx: Prisma.TransactionClient,
+  beforeWrite: BeforeJourneyBusinessWrite,
+  coordinatorSession?: CoordinatorSessionCredentials,
+) {
+  const { journey, report, requestHash } = context
+  const cycleId = idFor('cycle', input.journeyId, report.id)
+  const scope = {
+    reportRevisionId: report.id,
+    reportHash: report.contentHash,
+    sourceExecutionCycleId: report.assignment.executionCycleId,
+    ...remediation,
+  }
+  const latest = await tx.qualityJourneyCycle.findFirst({
+    where: { journeyId: journey.id },
+    orderBy: { sequence: 'desc' },
+  })
+  await beforeWrite(tx, input)
+  await tx.qualityJourneyCycle.create({
+    data: {
+      id: cycleId,
+      journeyId: journey.id,
+      sequence: (latest?.sequence ?? 0) + 1,
+      predecessorCycleId: journey.activeCycleId,
+      scopeJson: json({ remediation: scope, scopeHash: hash(scope) }),
+    },
+  })
+  const receipt = await tx.qualityJourneyReportReview.create({
+    data: {
+      id: idFor('review', input.journeyId, input.idempotencyKey),
+      journeyId: journey.id,
+      reportRevisionId: report.id,
+      kind,
+      feedback: input.feedback,
+      successorCycleId: cycleId,
+      idempotencyKey: input.idempotencyKey,
+      requestHash,
+    },
+  })
+  await tx.qualityJourneyArtifact.create({
+    data: {
+      id: idFor('remediation', report.id),
+      identityKey: `REMEDIATION_APPROVAL:remediation:${report.id}:unrevisioned`,
+      journeyId: journey.id,
+      targetProjectId: journey.targetProjectId,
+      cycleId,
+      kind: 'REMEDIATION_APPROVAL',
+      artifactId: `remediation:${report.id}`,
+      contentHash: hash(scope),
+      artifactJson: json(scope),
+    },
+  })
+  await reportReviewCommand(
+    input,
+    'START_REMEDIATION_CYCLE',
+    {
+      reportRevisionId: report.id,
+      remediationScope: kind === verifiedAutomationCorrection ? json({ scopeHash: hash(scope) }) : json(scope),
+      cycleId,
+    },
+    tx,
+    beforeWrite,
+    coordinatorSession,
+    kind === verifiedAutomationCorrection ? 'RUNNER' : 'USER',
+  )
+  await ensureQualityJourneyAutomationForApprovedScenarios(input, tx, beforeWrite)
+  return receipt
+}
+
+type ExploreRepairInput = { journeyId: string; targetProjectId: string; expectedStateHash: string }
+type ExploreRepairCandidate = NonNullable<Awaited<ReturnType<typeof readExploreTimingRepairCandidate>>>
+
+async function observeExploreRepair(candidate: ExploreRepairCandidate, client: PrismaClient, targetProjectId: string) {
+  if (!(await verifyExploreTimingRunReports(candidate, client, targetProjectId))) return null
+  const observation = await collectExplorePreparationEvidence(candidate.profile, true)
+  if (observation.status !== 'VERIFIED') return observation
+  const catalog = exploreCatalogIdentity(observation.evidence)
+  if (candidate.checks.some(check => check.catalogIdentity !== catalog)) return { status: 'INVENTORY_CHANGED' as const }
+  return observation
+}
+
+function matchesExploreRepairCandidate(current: ExploreRepairCandidate, original: ExploreRepairCandidate) {
+  return (
+    current.report.id === original.report.id &&
+    current.report.contentHash === original.report.contentHash &&
+    current.profile.source?.href === original.profile.source?.href &&
+    json(current.checks) === json(original.checks)
+  )
+}
+
+async function recordUnverifiedExploreRepair(
+  tx: Prisma.TransactionClient,
+  current: { id: string; targetProjectId: string; stateHash: string },
+  reportRevisionId: string,
+  reason: string,
+) {
+  const { _max } = await tx.qualityJourneyEvent.aggregate({
+    where: { journeyId: current.id },
+    _max: { sequence: true },
+  })
+  await tx.qualityJourneyEvent.create({
+    data: {
+      id: exploreRepairProbeEventId(reportRevisionId),
+      journeyId: current.id,
+      targetProjectId: current.targetProjectId,
+      sequence: (_max.sequence ?? 0) + 1,
+      eventType: 'EXPLORE_TIMING_REPAIR_UNVERIFIED',
+      predecessorStateHash: current.stateHash,
+      successorStateHash: current.stateHash,
+      payloadJson: json({ reportRevisionId, reason }),
+    },
+  })
+}
+
+export async function startAppManagedExploreTimingRepair(input: ExploreRepairInput, client: PrismaClient) {
+  return withAppManagedWorker(input, client, async worker => {
+    const journey = await journeyScope(input, client)
+    if (journey.stateHash !== input.expectedStateHash || !journey.currentCoordinatorSessionId) return false
+    const session = await client.qualityJourneyCoordinatorSession.findUnique({
+      where: { id: journey.currentCoordinatorSessionId },
+    })
+    const principal = `appraise-local:${input.targetProjectId}`
+    if (session?.status !== 'ACTIVE' || session.ownerPrincipalId !== principal || session.generation === null)
+      return false
+    const owner: CoordinatorSessionBinding = {
+      ...input,
+      coordinatorSessionId: session.id,
+      coordinatorGeneration: session.generation,
+      coordinatorPrincipalId: principal,
+    }
+    const candidate = await readExploreTimingRepairCandidate(journey, client)
+    if (!candidate) return false
+    const outcome = await observeExploreRepair(candidate, client, input.targetProjectId)
+    return client.$transaction(tx =>
+      withJourneyBusinessWriteJoinInTransaction(tx, input, owner, async beforeWrite => {
+        await worker.assertSetup(tx)
+        await assertCoordinatorMutationSession(owner, input, tx)
+        const current = await journeyScope(input, tx)
+        const stable = await readExploreTimingRepairCandidate(current, tx)
+        if (
+          !stable ||
+          current.stateHash !== input.expectedStateHash ||
+          !matchesExploreRepairCandidate(stable, candidate)
+        )
+          return false
+
+        if (outcome?.status !== 'VERIFIED') {
+          await beforeWrite(tx, input)
+          await recordUnverifiedExploreRepair(
+            tx,
+            current,
+            candidate.report.id,
+            outcome?.status ?? 'SEALED_REPORT_NOT_MATCHED',
+          )
+          return false
+        }
+
+        const review = qualityJourneyReportReviewSchema.parse({
+          journeyId: input.journeyId,
+          targetProjectId: input.targetProjectId,
+          expectedStateHash: input.expectedStateHash,
+          reportRevisionId: candidate.report.id,
+          expectedReportHash: candidate.report.contentHash,
+          idempotencyKey: `verified-explore-timing:${candidate.report.id}`,
+          feedback:
+            'Appraise reproduced the loading race and verified the missing article controls after the page finished loading.',
+        })
+        const context = await exactReview(review, verifiedAutomationCorrection, tx, owner)
+        if (context.replay) return false
+        const report = qualityJourneyTriageReportSchema.parse(JSON.parse(context.report.reportJson))
+        const proof = exploreTimingRepairProofSchema.parse({
+          evidence: outcome.evidence,
+          receipts: stable.checks.map(check => check.receipt),
+        })
+        await issueRemediation(
+          review,
+          context,
+          verifiedExploreRemediation(report.findings, proof),
+          verifiedAutomationCorrection,
+          tx,
+          beforeWrite,
+          owner,
+        )
+        return true
+      }),
+    )
+  })
 }
 
 registerInternalTriagerReadiness(readInternalTriagerAssignment)

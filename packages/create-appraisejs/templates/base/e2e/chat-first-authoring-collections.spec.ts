@@ -103,7 +103,7 @@ test.describe('Scoped authoring collections', () => {
         )
         await page.keyboard.press('Escape')
       } else {
-        await expect(page.getByRole('link', { name: collection.create })).toHaveAttribute(
+        await expect(page.getByRole('main').getByRole('link', { name: collection.create })).toHaveAttribute(
           'href',
           `/${collection.path}/create?project=${secondProjectId}`,
         )
@@ -111,7 +111,7 @@ test.describe('Scoped authoring collections', () => {
     }
 
     await page.goto(`/modules?project=${secondProjectId}`)
-    await page.getByRole('link', { name: 'New module' }).click()
+    await page.getByRole('main').getByRole('link', { name: 'New module' }).click()
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('CF08 delete one')
     await page.getByRole('button', { name: /^Save$/ }).click()
     await expect(page).toHaveURL(new RegExp(`/modules\\?project=${secondProjectId}$`))

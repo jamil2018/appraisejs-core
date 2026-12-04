@@ -1,7 +1,9 @@
+import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { z } from 'zod'
 
 import { ClaudeCodeJourneyFailure, type ClaudeCodeJourneyFailureReason } from './claude-code-cli'
 import { bindClaudeCodeJourney } from './claude-code-connection-service'
+import { createJourneyCommentaryReader } from './journey-commentary'
 import type { ManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
 
 const terminalResponse = z.object({
@@ -32,7 +34,7 @@ function terminalFailureReason(terminal: z.infer<typeof terminalResponse>): Clau
   const errors = Array.isArray(terminal.errors) ? terminal.errors.slice(0, 8) : []
   for (const entry of [terminal.result, ...errors]) {
     if (typeof entry !== 'string') continue
-    const status = /^API Error: (400|401|403|429|529)\b/i.exec(entry)?.[1]
+    const status = /^(?:Failed to authenticate\.\s+)?API Error: (400|401|403|429|529)\b/i.exec(entry)?.[1]
     if (status === '401' || status === '403') return 'TERMINAL_AUTHORIZATION'
     if (status === '429' || status === '529') return 'TERMINAL_RATE_LIMIT'
     if (status === '400') return 'TERMINAL_INVALID_REQUEST'
@@ -80,11 +82,23 @@ export function classifyClaudeCodeJourneyFailure(error: unknown): string {
 
 export async function createClaudeCodeJourneySender(bindJourney = bindClaudeCodeJourney) {
   const bound = await bindJourney()
+  let verifiedCleanup = false
   return {
     identity: bound.identity,
-    async run(prompt: string, outputSchema?: object, preferences: ManagedWorkerPreferences = {}): Promise<string> {
-      const reply = await bound.run(prompt, outputSchema, preferences)
-      return readRoleOutput(reply.output, reply.exitCode, outputSchema)
+    cleanupVerified: () => verifiedCleanup,
+    async run(
+      prompt: string,
+      outputSchema?: object,
+      preferences: ManagedWorkerPreferences = {},
+      signal?: AbortSignal,
+      reportProgress?: ReportManagedProviderProgress,
+    ): Promise<string> {
+      const reply = await bound.run(prompt, outputSchema, preferences, signal, reportProgress)
+      verifiedCleanup = true
+      const output = readRoleOutput(reply.output, reply.exitCode, outputSchema)
+      if (!reportProgress || outputSchema) return output
+      const commentary = createJourneyCommentaryReader()
+      return commentary.push(output) + commentary.finish()
     },
   }
 }

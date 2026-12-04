@@ -9,7 +9,8 @@ export async function register() {
 
   const { startCollaborationScheduler } = await import('./services/repository-collaboration/scheduler-runtime')
   startCollaborationScheduler()
-  const { registerAppManagedJourneyRuntimeWake } =
+  const { registerAppManagedJourneyRuntimeWake, startAppManagedWorkerQueue } =
     await import('./services/coordinator/app-managed-progression-service')
   registerAppManagedJourneyRuntimeWake()
+  if (process.env.NEXT_PHASE !== 'phase-production-build') startAppManagedWorkerQueue()
 }

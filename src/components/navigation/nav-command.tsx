@@ -4,6 +4,7 @@ import { Command, Plus, Search } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import type { ComponentProps } from 'react'
 
+import { isProjectScopedPath, withProjectScope } from '@/lib/project-scope'
 import { cn } from '@/lib/utils'
 
 import { Button } from '../ui/button'
@@ -24,6 +25,7 @@ export type NavCommandProps = {
   className?: string
   label?: string
   providerRunsEnabled?: boolean
+  projectId?: string
   variant?: 'default' | 'sidebar' | 'icon'
 }
 
@@ -52,6 +54,7 @@ export default function NavCommand({
   className,
   label = 'Open Command Palette',
   providerRunsEnabled = false,
+  projectId,
   variant = 'default',
 }: NavCommandProps) {
   const { push } = useRouter()
@@ -70,7 +73,12 @@ export default function NavCommand({
   const navigationCommandGroups = getNavigationCommandGroups({ providerRunsEnabled })
 
   const handleNavigate = (href: string) => {
-    push(href)
+    const destination = new URL(href, 'http://appraise.local')
+    push(
+      projectId && isProjectScopedPath(destination.pathname) && !destination.searchParams.has('project')
+        ? withProjectScope(destination.pathname + destination.search, projectId) + destination.hash
+        : href,
+    )
     setOpen(false)
   }
 

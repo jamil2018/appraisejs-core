@@ -1,4 +1,4 @@
-export const journeyStages = ['Requirements', 'Scenarios', 'Test run', 'Results'] as const
+const journeyStages = ['Requirements', 'Scenarios', 'Test run', 'Results'] as const
 
 export function journeyStageName(stage: string): (typeof journeyStages)[number] {
   switch (stage) {

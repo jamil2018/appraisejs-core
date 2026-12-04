@@ -10,6 +10,7 @@ import {
   qualityJourneyTriageReportSchema,
 } from '@/lib/quality-journey'
 import { ServiceError } from '@/services/shared/errors'
+import { assertClosureStageReady, readJourneyStageGateInTransaction } from './journey-stage-gate'
 import { compileQualityJourneyTriageInput, type TriageInput } from './quality-journey-triage-input'
 import {
   assertCoordinatorMutationSession,
@@ -82,6 +83,20 @@ function closureGates({
 export async function getQualityJourneyClosure(scope: Scope, client: PrismaClient = prisma) {
   return client.$transaction(async tx => {
     const context = await readClosureContext(scope, tx)
+    const stage = context.closure
+      ? null
+      : await readJourneyStageGateInTransaction(
+          { ...scope, executionCycleId: context.report?.assignment.executionCycleId },
+          'AFTER_RESULTS',
+          tx,
+        )
+    if (stage?.blocked)
+      context.gates.push(
+        'The stage “' +
+          stage.version.definition.title +
+          '” requires valid passing evidence for every run before closure.',
+      )
+
     return {
       receipt: context.closure ? journeyClosureSchema.parse(JSON.parse(context.closure.closureJson)) : null,
       contentHash: context.closure?.contentHash ?? null,
@@ -212,6 +227,7 @@ export async function closeQualityJourney(
       }
       validateClosureRequest(context, input)
       const { report, parsedReport, frozen } = await validateReportLineage(context, tx)
+      await assertClosureStageReady(input, frozen, tx)
       const unresolvedItems = qualityJourneyClosureItems(parsedReport, report.contentHash, frozen)
       const closureId = idFor(input.journeyId, input.idempotencyKey)
       const closedAt = new Date().toISOString()

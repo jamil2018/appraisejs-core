@@ -6,7 +6,7 @@ import { listTargetProjects } from '@/services/target-project/target-project-ser
 
 type ProjectWorkspaceAnswer = { content: string; records: readonly ConversationRecord[] }
 
-const queryLimit = 10
+const queryLimit = 8
 
 function matches(value: string, query?: string) {
   return !query || value.toLocaleLowerCase().includes(query.toLocaleLowerCase())

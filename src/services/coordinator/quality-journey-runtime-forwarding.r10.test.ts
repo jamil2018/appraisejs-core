@@ -84,6 +84,7 @@ function launchHarness() {
   }
   const journey = { id: 'journey', status: 'ACTIVE', version: 1 }
   const tx = {
+    journeyStagePin: { findFirst: vi.fn(async () => null) },
     qualityJourneyExecutionCycle: {
       findUniqueOrThrow: vi.fn(async () => cycle),
       updateMany: vi.fn(async () => ({ count: 1 })),

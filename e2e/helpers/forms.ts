@@ -96,7 +96,7 @@ export async function createTestSuite(
   await page.goto('/test-suites/create')
   await expectPageHeading(page, 'Create Test Suite')
   await page.getByPlaceholder('Enter name for your test suite').fill(name)
-  await page.getByLabel('Module').click()
+  await page.getByRole('combobox', { name: 'Module', exact: true }).click()
   await page.getByRole('option', { name: moduleName }).click()
   if (testCaseTitle) {
     await page.getByRole('button', { name: 'Select test case(s)' }).click()

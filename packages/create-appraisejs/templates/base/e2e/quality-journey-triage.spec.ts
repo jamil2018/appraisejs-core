@@ -191,11 +191,16 @@ test('Journey triage renders persisted report lineage and full-report revision c
   await expect(
     page.getByLabel('Triage report history').getByText('VALIDATION_REALIZATION_DEFECT', { exact: true }),
   ).toBeVisible()
-  await expect(page.getByLabel('Full report feedback')).toBeVisible()
-  await page.getByLabel('Full report feedback').fill('Reassess the complete attribution against the sealed receipt.')
-  await expect(page.getByRole('button', { name: 'Request changes' })).toBeEnabled()
-  await expect(page.getByRole('button', { name: 'Approve this version' })).toBeEnabled()
-  await page.getByRole('button', { name: 'Request changes' }).click()
+  const review = page.getByRole('region', { name: 'Full report review controls' })
+  await expect(review.getByRole('button', { name: 'Approve test correction', exact: true })).toBeEnabled()
+  await review.getByText('Request report changes', { exact: true }).click()
+  const feedback = review.getByLabel('What should Appraise reconsider?', { exact: true })
+  await expect(feedback).toBeVisible()
+  const request = review.getByRole('button', { name: 'Request changes', exact: true })
+  await expect(request).toBeDisabled()
+  await feedback.fill('Reassess the complete attribution against the sealed receipt.')
+  await expect(request).toBeEnabled()
+  await request.click()
   await expect(
     page.getByText('FULL_REPORT_REVISION: Reassess the complete attribution against the sealed receipt.'),
   ).toBeVisible()
@@ -219,7 +224,7 @@ test('Journey terminal review preserves artifact navigation and blocks acceptanc
   await expect(terminal.getByLabel('Known failures and limitations')).toContainText('fresh execution cycle')
   await page.getByText('History', { exact: true }).click()
   await page.getByRole('link', { name: 'Browse files and evidence' }).click()
-  await expect(page.getByText('Artifact library', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Artifact library', exact: true })).toBeVisible()
   const response = await page.request.get(`/quality-journeys/${journeyId}/artifacts/export?project=${targetProjectId}`)
   expect(response.ok()).toBe(true)
   const manifest = await response.text()
@@ -251,10 +256,15 @@ test('Journey responsive focus, keyboard History, and artifact search share dura
     await page.setViewportSize({ width, height: 900 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   }
-  await page.getByText('History', { exact: true }).focus()
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Original brief' })).toBeVisible()
-  const evidenceLink = page.getByRole('link', { name: 'Browse files and evidence' })
+  const history = page.locator('details#history')
+  await history.locator(':scope > summary').press('Enter')
+  await expect(history).toHaveAttribute('open', '')
+  const brief = page.getByRole('region', { name: 'Brief', exact: true }).getByRole('link', { name: 'Original brief' })
+  const briefHref = await brief.getAttribute('href')
+  expect(briefHref).toMatch(
+    new RegExp(`^/quality-journeys/${journeyId}/artifacts/REQUIREMENT_REVISION%3A[^?]+\\?project=${targetProjectId}$`),
+  )
+  const evidenceLink = history.getByRole('link', { name: 'Browse files and evidence' })
   for (
     let index = 0;
     index < 12 && !(await evidenceLink.evaluate(element => element === document.activeElement));

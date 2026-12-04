@@ -2,6 +2,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 
 type AutomationContext = {
   scenarioRevisionIds: string[]
+  remediation?: { verifiedExploreRepair?: unknown } | null
   materializations: Array<{
     scenarioRevisionId: string
     status: string
@@ -31,6 +32,13 @@ export function AutomationMaterializationStatus({ context }: { context: Automati
   const failures = context.materializations.filter(item => item.status === 'FAILED')
   return (
     <section aria-label="Test preparation" className="space-y-2">
+      {context.remediation?.verifiedExploreRepair ? (
+        <p className="text-sm text-muted-foreground">
+          {materialized.size === context.scenarioRevisionIds.length
+            ? 'Appraise corrected the test-script timing issue. The rerun requires permission.'
+            : 'Appraise verified a test-script timing issue and is preparing the correction.'}
+        </p>
+      ) : null}
       <p className="text-sm">
         {materialized.size} of {context.scenarioRevisionIds.length} approved scenarios ready to run.
       </p>

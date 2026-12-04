@@ -13,6 +13,11 @@ import {
   assertPublishableAnalysisAttempt,
 } from './quality-journey-analysis-authority'
 import { projectExternalQualityJourneySubmission } from './quality-journey-external-submission-input'
+import {
+  prepareManagedAnalysisDiscoveryTarget,
+  readAnalysisDiscoveryTarget,
+  type DiscoveryTargetBinding,
+} from './quality-journey-managed-discovery-setup'
 import { createHash } from 'node:crypto'
 import type { Prisma, PrismaClient, QualityJourneyWorkItem, QualityJourneyWorkAttempt } from '@prisma/client'
 import { z } from 'zod'
@@ -1377,6 +1382,7 @@ function analysisApprovalPayload(
   journey: Awaited<ReturnType<typeof journeyOrThrow>>,
   revision: { id: string; contentHash: string },
   reviewHash: string,
+  discoveryTarget?: DiscoveryTargetBinding,
 ) {
   return {
     schemaVersion: qualityJourneyContractVersion,
@@ -1389,6 +1395,7 @@ function analysisApprovalPayload(
     decision: 'APPROVED' as const,
     actor: 'USER' as const,
     commandId: command.commandId,
+    ...(discoveryTarget ? { discoveryTarget } : {}),
   }
 }
 
@@ -1398,10 +1405,17 @@ async function ensureAnalysisDecision(
     journey: Awaited<ReturnType<typeof journeyOrThrow>>
     revision: { id: string; contentHash: string }
     reviewHash: string
+    discoveryTarget?: DiscoveryTargetBinding
   },
   tx: Prisma.TransactionClient,
 ) {
-  const approval = analysisApprovalPayload(input.command, input.journey, input.revision, input.reviewHash)
+  const approval = analysisApprovalPayload(
+    input.command,
+    input.journey,
+    input.revision,
+    input.reviewHash,
+    input.discoveryTarget,
+  )
   const artifact = await createImmutableArtifact(
     {
       journeyId: input.journey.id,
@@ -1475,7 +1489,10 @@ async function decideQualityJourneyAnalysisInTransaction(
   )
   if (result.outcome === 'COMMITTED') {
     if (!priorDecision || !priorArtifact || !priorDiscovery) await beforeWrite(tx, command)
-    await ensureAnalysisDecision({ command, journey, revision, reviewHash }, tx)
+    const discoveryTarget = priorArtifact
+      ? readAnalysisDiscoveryTarget(priorArtifact.artifactJson)
+      : await prepareManagedAnalysisDiscoveryTarget(journey, command.payload.discoveryTargetUrl, tx)
+    await ensureAnalysisDecision({ command, journey, revision, reviewHash, discoveryTarget }, tx)
     await ensureQualityJourneyDiscoveryForApprovedAnalysis(
       { journeyId: journey.id, targetProjectId: journey.targetProjectId },
       tx,

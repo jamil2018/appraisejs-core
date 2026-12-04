@@ -63,4 +63,13 @@ describe('runtime capsule file generators', () => {
     expect(hooks).toMatch(/^import 'file:\/\/\/hooks.js'\n/)
     expect(hooks).toContain('appraise.runtime.step/v1')
   })
+
+  it('registers the discard hook after runtime startup only for protected runs', () => {
+    const ordinary = generateSupportFiles('file:///runtime.js', 'file:///hooks.js')[1].bytes.toString()
+    const protectedHooks = generateSupportFiles('file:///runtime.js', 'file:///hooks.js', true)[1].bytes.toString()
+    expect(ordinary).not.toContain('tracing.stop()')
+    expect(protectedHooks.startsWith(ordinary + '\n')).toBe(true)
+    expect(protectedHooks).toContain('Before(async function ()')
+    expect(protectedHooks).toContain('this.traceStarted = false\n  await this.context.tracing.stop()')
+  })
 })

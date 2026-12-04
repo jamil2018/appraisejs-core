@@ -72,6 +72,8 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { testCaseSchema } from '@/constants/form-opts/test-case-form-opts'
 import { toast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
+import { saveScenarioDraft } from '@/actions/authoring/authoring-actions'
+import { authoringHref } from '@/lib/authoring-location'
 import type { ActionResponse } from '@/types/form/actionHandler'
 import {
   createTestCaseFormState,
@@ -79,6 +81,8 @@ import {
   type AuthoringView,
   type TestCaseFormErrors,
 } from './test-case-form-reducer'
+
+type DraftEditing = { projectId: string; moduleId?: string; suiteId?: string; record?: { id: string; version: number } }
 
 type TestCaseFormProps = {
   defaultNodesOrder: NodeOrderMap
@@ -91,7 +95,8 @@ type TestCaseFormProps = {
   testCases: TestCasePickerRow[]
   moduleList: Module[]
   tags: Tag[]
-  onSubmitAction: (
+  draftEditing?: DraftEditing
+  onSubmitAction?: (
     value: z.infer<typeof testCaseSchema>,
     id?: string,
     expectedUpdatedAt?: string,
@@ -415,10 +420,12 @@ function TemplateSelectionStep({
     <div className="flex flex-col gap-4">
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
         <div className="min-w-0">
-          <Card className="border-border bg-secondary">
+          <Card className="app-surface">
             <CardHeader className="p-4">
-              <CardTitle className="text-base text-primary">Template Selection</CardTitle>
-              <CardDescription>Choose the template that should seed the new test case</CardDescription>
+              <CardTitle className="text-base text-foreground">Template Selection</CardTitle>
+              <CardDescription className="text-xs">
+                Choose the template that should seed the new test case
+              </CardDescription>
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <div className="flex flex-col gap-2">
@@ -449,10 +456,12 @@ function TemplateSelectionStep({
           </Card>
         </div>
         <div className="min-w-0">
-          <Card className="border-border bg-secondary">
+          <Card className="app-subtle-surface">
             <CardHeader className="p-4">
-              <CardTitle className="text-base text-primary">Selected Template</CardTitle>
-              <CardDescription>Review what will be prefilled before moving into the form</CardDescription>
+              <CardTitle className="text-sm text-foreground">Selected Template</CardTitle>
+              <CardDescription className="text-xs">
+                Review what will be prefilled before moving into the form
+              </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3 p-4 pt-0">
               <SelectedTemplateSummary
@@ -464,9 +473,9 @@ function TemplateSelectionStep({
           </Card>
         </div>
       </div>
-      <div className="mb-4 flex flex-col gap-2">
-        <Button onClick={onContinue} className="w-fit px-6 hover:bg-primary/90">
-          <span className="font-bold">Continue</span>
+      <div className="flex flex-col gap-2">
+        <Button onClick={onContinue} className="w-fit px-6">
+          <span>Continue</span>
           <ArrowRight className="size-4" />
         </Button>
       </div>
@@ -593,6 +602,7 @@ function NoSelectedTemplateMessage() {
 }
 
 type DetailsStepProps = {
+  fixedDraftSuite?: boolean
   hasTemplateSelectionStep: boolean
   title: string
   description: string
@@ -612,6 +622,7 @@ type DetailsStepProps = {
 }
 
 function DetailsStep({
+  fixedDraftSuite,
   hasTemplateSelectionStep,
   title,
   description,
@@ -633,7 +644,7 @@ function DetailsStep({
     <div className="flex flex-col gap-3">
       <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]" id="meta">
         <div className="min-w-0">
-          <Card className="border-border bg-card shadow-none">
+          <Card className="app-surface">
             <CardHeader className="p-3">
               <CardTitle className="text-sm font-semibold">Test Case Details</CardTitle>
             </CardHeader>
@@ -658,19 +669,20 @@ function DetailsStep({
                   name="description"
                   value={description}
                   onChange={onDescriptionChange}
-                  className="bg-background"
                   aria-invalid={Boolean(errors.description?.length)}
                   aria-describedby="description-error"
                 />
                 <TestCaseFormFieldError id="description-error" message={errors.description} />
               </div>
-              <TestSuiteSelectionField
-                availableTestSuites={availableTestSuites}
-                selectedTestSuites={selectedTestSuites}
-                errorMessage={errors.testSuiteIds}
-                onChange={onTestSuiteChange}
-                onCreateClick={onCreateSuiteClick}
-              />
+              {!fixedDraftSuite && (
+                <TestSuiteSelectionField
+                  availableTestSuites={availableTestSuites}
+                  selectedTestSuites={selectedTestSuites}
+                  errorMessage={errors.testSuiteIds}
+                  onChange={onTestSuiteChange}
+                  onCreateClick={onCreateSuiteClick}
+                />
+              )}
               <TagSelectionField
                 availableTags={availableTags}
                 selectedTags={selectedTags}
@@ -686,11 +698,11 @@ function DetailsStep({
         {hasTemplateSelectionStep ? (
           <Button variant="outline" onClick={onBack} className="w-fit px-6">
             <ArrowLeft className="size-4" />
-            <span className="font-bold">Back</span>
+            <span>Back</span>
           </Button>
         ) : null}
-        <Button onClick={onContinue} className="w-fit px-6 hover:bg-primary/90">
-          <span className="font-bold">Continue</span>
+        <Button onClick={onContinue} className="w-fit px-6">
+          <span>Continue</span>
           <ArrowRight className="size-4" />
         </Button>
       </div>
@@ -791,9 +803,9 @@ function TagSelectionField({ availableTags, selectedTags, onChange, onCreateClic
 
 function QuickTipsPanel() {
   return (
-    <details className="rounded-lg border border-border bg-card px-3 py-2">
+    <details className="app-subtle-surface rounded-lg px-3 py-2">
       <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-        <Info className="size-4 text-primary" aria-hidden />
+        <Info className="size-4 text-muted-foreground" aria-hidden />
         Quick tips
       </summary>
       <ol className="mt-3 flex list-none flex-col gap-3 border-t border-border pt-3">
@@ -804,7 +816,7 @@ function QuickTipsPanel() {
             </span>
             <span className="flex flex-col gap-1">
               <span className="text-sm font-semibold">{tip.title}</span>
-              <span className="text-sm text-muted-foreground">{tip.description}</span>
+              <span className="text-xs leading-5 text-muted-foreground">{tip.description}</span>
             </span>
           </li>
         ))}
@@ -822,7 +834,7 @@ type FlowStepProps = {
   flowPanel: React.ReactNode
   immersiveFlowPanel: React.ReactNode
   onBack: () => void
-  onSubmit: () => void
+  onSubmit?: () => void
 }
 
 function FlowStep({
@@ -847,15 +859,17 @@ function FlowStep({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <TestScenarioPreview title="Test Scenario(Preview)" scenario={scenarioPreview} />
+            {onSubmit && <TestScenarioPreview title="Test Scenario(Preview)" scenario={scenarioPreview} />}
             <Button type="button" variant="outline" size="sm" onClick={onBack} disabled={isSaving}>
               <ArrowLeft className="size-4" aria-hidden />
               Back
             </Button>
-            <Button type="button" size="sm" onClick={onSubmit} disabled={isSaving} aria-label="Save test case">
-              <Save className="size-4" aria-hidden />
-              {isSaving ? 'Saving…' : 'Save'}
-            </Button>
+            {onSubmit && (
+              <Button type="button" size="sm" onClick={onSubmit} disabled={isSaving} aria-label="Save test case">
+                <Save className="size-4" aria-hidden />
+                {isSaving ? 'Saving…' : 'Save'}
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -904,6 +918,8 @@ type WizardStepContentProps = {
     stepCount: number
   }
   actions: {
+    draftOnly: boolean
+    fixedDraftSuite: boolean
     goToDetailsStep: () => void
     goToFlowStep: () => void
     handleSubmit: () => void
@@ -941,6 +957,7 @@ function WizardStepContent({ actions, details, errors, flow, navigation, templat
   if (currentStep === detailsStepIndex) {
     return (
       <DetailsStep
+        fixedDraftSuite={actions.fixedDraftSuite}
         hasTemplateSelectionStep={hasTemplateSelectionStep}
         title={details.title}
         description={details.description}
@@ -971,7 +988,7 @@ function WizardStepContent({ actions, details, errors, flow, navigation, templat
       flowPanel={flow.flowPanel}
       immersiveFlowPanel={flow.immersiveFlowPanel}
       onBack={actions.onDetailsBack}
-      onSubmit={actions.handleSubmit}
+      onSubmit={actions.draftOnly ? undefined : actions.handleSubmit}
     />
   )
 }
@@ -1104,7 +1121,7 @@ function useTestCaseSubmitHandler({
   const pendingRef = useRef(false)
   const [isSaving, setIsSaving] = useState(false)
   const handleSubmit = useCallback(async () => {
-    if (pendingRef.current) return
+    if (pendingRef.current || !onSubmitAction) return
     const topologyError = validateScenarioTopology(nodesOrder, flowBlocks)
     if (topologyError) {
       dispatch({ type: 'setErrors', errors: { steps: [topologyError] } })
@@ -1273,6 +1290,7 @@ const TestCaseForm = ({
   templateTestCases,
   defaultTemplateTestCaseId,
   defaultFlowBlocks = EMPTY_FLOW_BLOCKS,
+  draftEditing,
   onSubmitAction,
   onCreateTestSuiteAction,
   onCreateTagAction,
@@ -1437,6 +1455,56 @@ const TestCaseForm = ({
     title,
   })
 
+  const draftRequestId = useRef<string | undefined>(undefined)
+  const draftPendingRef = useRef(false)
+  const [isSavingDraft, setIsSavingDraft] = useState(false)
+  const [draftError, setDraftError] = useState('')
+  async function saveDraft() {
+    if (!draftEditing || draftPendingRef.current) return
+    const [suiteId] = selectedTestSuites
+    if (!suiteId || selectedTestSuites.length !== 1 || (draftEditing.suiteId && draftEditing.suiteId !== suiteId)) {
+      setDraftError('Select exactly one intended suite for this draft.')
+      return
+    }
+    draftPendingRef.current = true
+    setIsSavingDraft(true)
+    setDraftError('')
+    const content = {
+      title,
+      description,
+      tagIds: selectedTags,
+      steps: buildScenarioSteps(nodesOrder),
+      flowBlocks,
+    }
+    try {
+      const result = await saveScenarioDraft(
+        draftEditing.record
+          ? {
+              kind: 'update',
+              projectId: draftEditing.projectId,
+              draftId: draftEditing.record.id,
+              version: draftEditing.record.version,
+              content,
+            }
+          : {
+              kind: 'create',
+              projectId: draftEditing.projectId,
+              moduleId: draftEditing.moduleId,
+              requestId: (draftRequestId.current ??= crypto.randomUUID()),
+              suite: { kind: 'existing', id: suiteId },
+              content,
+            },
+      )
+      if ('error' in result) setDraftError(result.error)
+      else push(authoringHref(draftEditing.projectId, { suite: suiteId }))
+    } catch {
+      setDraftError('Could not confirm the save. Retry it from this form.')
+    } finally {
+      draftPendingRef.current = false
+      setIsSavingDraft(false)
+    }
+  }
+
   const { handleSubmit, isSaving } = useTestCaseSubmitHandler({
     returnPath,
     expectedUpdatedAt,
@@ -1498,6 +1566,8 @@ const TestCaseForm = ({
       stepCount: selectedReusableStepCount,
     },
     actions: {
+      draftOnly: Boolean(draftEditing),
+      fixedDraftSuite: Boolean(draftEditing?.suiteId),
       goToDetailsStep,
       goToFlowStep,
       handleSubmit,
@@ -1516,6 +1586,19 @@ const TestCaseForm = ({
 
   return (
     <div className="flex flex-col gap-4">
+      {draftEditing && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" onClick={() => void saveDraft()} disabled={isSavingDraft}>
+            <Save className="size-4" aria-hidden />
+            {isSavingDraft ? 'Saving draft…' : 'Save draft'}
+          </Button>
+          {draftError && (
+            <p role="alert" className="text-sm text-danger">
+              {draftError}
+            </p>
+          )}
+        </div>
+      )}
       <WizardProgress steps={wizardSteps} currentStep={currentStep} onStepClick={onWizardStepClick} />
 
       <LazyMotion features={domAnimation} strict>
@@ -1537,7 +1620,9 @@ const TestCaseForm = ({
         onSubmitAction={onCreateTestSuiteAction}
         onSuccess={handleInlineTestSuiteSuccess}
         testCases={testCases}
-        moduleList={moduleList}
+        moduleList={
+          draftEditing?.moduleId ? moduleList.filter(module => module.id === draftEditing.moduleId) : moduleList
+        }
         tags={availableTags}
       />
       <InlineTagCreationDialog

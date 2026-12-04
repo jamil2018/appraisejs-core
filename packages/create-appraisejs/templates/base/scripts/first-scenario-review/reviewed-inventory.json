@@ -1,0 +1,65 @@
+{
+  "version": 3,
+  "source": {
+    "sha256": "11b285c546c1a4450a80b7ed7f9e16eea09eba0fc86cd90469ffc606f4eced04",
+    "fileCount": 2013
+  },
+  "prismaSchemaSha256": "836e84216c446dc9074de494c4fcf9db6aa03c4f114da5fab4bdbb7c79d825d5",
+  "migrationsSha256": "f79a3c68a588fb4d4847b3b22773c8dbfd6ce1c492c48d3dfe87967ed4f17c2a",
+  "sqliteSchemaSha256": "6e553e983668b84c97b672512de2469c573794e4430e490b7a23885762047c3e",
+  "entries": {
+    "writer": {
+      "src/actions/test-case/test-case-actions.ts": "6f23a5b8a62337998fb45a74d84472a045f2a7322d3698c853614ca01d7f8e2e",
+      "src/services/test-case/test-case-service.ts": "bbe4dd758eb3db363db2d013a955d2f1405f0b01af5b2a9a8202d87fd38f1d75",
+      "src/services/test-suite/test-suite-service.ts": "f8816c5ddde4cdc0154c14243adf4dfe2b2456b24d28770469ca260fb4a339d8",
+      "src/services/module/module-service.ts": "ae38cf6010c83d2390e2404834525292c7555670321d716870e2bd802fa1fac9",
+      "src/services/tag/tag-service.ts": "e6b7295652e8d30142876592135f26d1dd2caf5c899070e5f77b82f2f431c0f0",
+      "src/lib/module-hierarchy-builder.ts": "cb6a73822aa999ab5609fcc6931eb04c69824eadfbf5f2028cf734e613057265",
+      "src/lib/test-suite-identifier-service.ts": "961552e0090b9fb61cb55edf088ab244fdaae7424bd2549fce0b32b54f6f40e5",
+      "src/services/locator/locator-service.ts": "fea341c2126120ec00cccea2cf9f2085dfa9616a004d6d0b0a4c211d708d068a",
+      "src/services/locator-group/locator-group-service.ts": "efcf8590e815dba888c3a39545aa87d3997a2add41fc24139984a6a3cdf054bc",
+      "src/services/target-project/target-project-service.ts": "5376a59d9126eada31c0416731e14631b03e7f18c2431f29c701cd769e91a502",
+      "src/services/repository-collaboration/materialization-service.ts": "2ee73c1e21acb6e56647d2f4fb9d87691e1239ecc2a0eea3358f58652d44cf66",
+      "src/services/repository-collaboration/materialization-plan.ts": "cf220de325f6e671dfc36c884a6948f1224ceebb073cfa33846429df7ed23f5d",
+      "src/services/authoring/scenario-draft-service.ts": "a2e21a1936f00d8ed6aa2c883fb24d18ae7299c7b2907ac35441eaaaa338953e"
+    },
+    "reader": {
+      "src/services/authoring/authoring-browser.ts": "6c459f171160d63f5e7bdb572ff2e2a997aec8ad93a2ef0fb911b7ecdce82de8",
+      "src/services/test-run/test-run-service.ts": "474da102ab3cc3e12937f2584c77a06b0b319d4acfbd041e8daaec7d58706309",
+      "src/services/report/report-service.ts": "d44abb2b95fec431cabad2c104452f74593786ff89caff2a7a08b9142ceddb91",
+      "src/services/coordinator/quality-journey-shared-resource-descriptor-service.ts": "6927bbf9ae2f61fa988d4a4b4f141e04b56781f3ffd454553a050e6c8e415ded",
+      "src/services/repository-collaboration/projection-helpers.ts": "9dcaa99f894a4f6a74edbf2d298677e10a92e84de5450000d58d4229433e4815",
+      "src/services/conversation/conversation-read-service.ts": "571a642f643b841efff6284aa96fcd8696202e4ea8db9ab9ee3e8e733910cdcc",
+      "src/lib/conversation/workspace-records.ts": "853780ba8409ae04ca709aa636623030d0c202e293e2556d03af0c4b834f6b75",
+      "src/services/conversation/conversation-service.ts": "eab00e9c3bc675c62ab2a4232ef24fefecea669cc017d2d04561022602f2e005",
+      "src/services/report/failure-explanation.ts": "7d6efb51fd37048f31a7c718cdb5d15549cc235f470a0e49db05a66e12b10b0c",
+      "src/services/report/journey-assertion-lineage.ts": "81a258ba969c4f06c0b7cf12eea3ed5e7b6d2b5e5413fc04238f01323d5d3671"
+    },
+    "source": {
+      "src/services/coordinator/locator-ensure-service.ts": "dfb994d66701c4add549473cb04063427f5020c514281ebe85d92c23cd5b41f4",
+      "src/services/coordinator/quality-journey-discovery-service.ts": "6087373182a73cc302cef35f7540f3176f8eca42516a8ed085b4622522866233",
+      "src/services/coordinator/quality-journey-automation-service.ts": "31fa188f45727d91f55e23b05460ec9fc2c7d3baa4ceced748e8ee4d7ce97648",
+      "src/services/coordinator/quality-journey-execution-service.ts": "aaefb6d614f92fbaf83e5fc644637a85d5241fab073cc98da4dff17735b1710f",
+      "src/services/coordinator/quality-journey-shared-resource-use-service.ts": "9275c99d94d53a7a0d25bc0fd8668c20691f4d309ce264f84e95718f9bc69484",
+      "src/services/test-run/runtime-capsule-test-run-service.ts": "7427e49a6fd6830837df4e3d3b45504a327e6be0280e29161f6ee9a76675c009",
+      "src/services/coordinator/journey-stage-registry.ts": "9987bebda4c63d022b010172e8359d818258f4c73b5ce49927402738084180de",
+      "src/services/coordinator/app-managed-progression-service.ts": "e4974658b4ddce97212dbb927935648966c324045a389f78799e1d4e16389e72"
+    },
+    "reconciliation": {
+      "src/services/coordinator/quality-journey-shared-resource-guard-service.ts": "3bb47ede8d466cefed5e3010bedc25101da147a8f27229d040fb3fc3393fe177",
+      "src/lib/quality-journey/shared-resource-bootstrap-contract.ts": "4c49e60b00e680c10646a846be3717fd80660c55e2775adbfb226c71a7251f0c",
+      "prisma/migrations/20261024020000_add_journey_shared_resource_claims/migration.sql": "11c873bb8ec51ab5d543f23d5cbb6c656ce88ab0f09dfff9a77afd26548f2839"
+    }
+  },
+  "openModels": {
+    "AuthoringScenarioDraft": "Known draft-to-suite identity checked. Classify content references and removed-suite history.",
+    "ProjectConversation": "Known draft link checked. Classify indirect Journey and scope links.",
+    "ProjectConversationMessage": "Known local record identities and report/step links checked. Classify unsupported kinds, draft edges, inbound foreign payloads, and review hashes.",
+    "ProjectConversationRead": "Known message ownership, blocker link and local records checked. Classify globally unattributable attempts and provider payload authority.",
+    "QualityJourneyManagedWorkerSlot": "Known selected occupied slots checked. Classify idle slots and unattributable rows.",
+    "QualityJourneyManagedWorkerWait": "Known exact Journey link checked. Classify expected-state and historical worker lineage.",
+    "JourneyStageVersion": "Classify project stage definitions and scoped dependencies.",
+    "JourneyStagePin": "Known project, Journey and stage version links checked. Classify stage definition contents and dependencies.",
+    "ReportFailureExplanation": "Known report, step, failed run attempt and receipt metadata checked. Verify sealed artifacts and recompute full evidence lineage before any qualification."
+  }
+}

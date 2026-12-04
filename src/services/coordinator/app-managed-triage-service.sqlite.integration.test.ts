@@ -43,6 +43,7 @@ vi.mock('./quality-journey-managed-role-delivery', async importOriginal => {
 })
 vi.mock('@/lib/quality-journey/codex-app-server/managed-analysis-sender', () => ({
   runManagedAnalysis: sender.run,
+  observeManagedAnalysisCleanup: () => ({ state: 'UNKNOWN' }),
   inspectManagedCodexPrerequisites: async () => ({ usableForDispatch: true, state: 'candidate' }),
   classifyManagedAnalysisFailure: () => 'Managed native outcome UNKNOWN',
 }))

@@ -8,7 +8,7 @@ export const flowBlockSchema = z.object({
   nodeIds: z.array(z.string()),
 })
 
-const testCaseStepSchema = z.object({
+export const testCaseStepSchema = z.object({
   nodeId: z.string().optional(),
   gherkinStep: z.string(),
   label: z.string(),

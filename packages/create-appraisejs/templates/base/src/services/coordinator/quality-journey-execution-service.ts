@@ -1,8 +1,11 @@
+import { nativePilotTarget } from '@/lib/runtime-capsule/journey-native-plan'
+import { verifyCurrentPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
 import { assertQualityJourneyMutable, assertQualityJourneyRecoverable } from './quality-journey-terminal'
 import { createHash, randomUUID } from 'node:crypto'
-import type { Prisma, PrismaClient } from '@prisma/client'
+import type { Prisma, PrismaClient, QualityJourneyExecutionRerunProposal } from '@prisma/client'
 import prisma from '@/config/db-config'
-import { qualityJourneyRemediationScope } from './quality-journey-remediation-scope'
+import { assertExecutionStageReady } from './journey-stage-gate'
+import { matchesInitialPreparedScenarios } from './quality-journey-prepared-selection'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import {
   hashQualityJourneyExecutionValue,
@@ -27,7 +30,7 @@ import {
 } from './quality-journey-coordinator-session'
 import { freezeJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
 import { classifyJourneyExecutionEffects } from '@/lib/quality-journey/execution-effects'
-import { processManager } from '@/lib/test-run/process-manager'
+import { hasUnknownJourneyExecutionOwnership } from '@/services/test-run/test-run-summary'
 import { stepInvocationSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 import { submitDurableQualityJourneyCommandWithBusinessJoinInTransaction } from './quality-journey-service'
 import {
@@ -55,6 +58,11 @@ type ChatExecutionOptions = {
     reservation: { replayed: boolean; executionCycleId: string },
   ) => Promise<void>
 }
+// Reserved proposal identities retain the Runs consent policy across request paths and reconnects.
+const historicalRerunPrefix = 'historical-rerun:'
+export const historicalRunRerunKey = (testRunId: string) => historicalRerunPrefix + testRunId
+
+type HistoricalRerunPermission = { mode: 'REQUEST' } | { mode: 'CONFIRM'; scopeHash: string }
 type ChatCancellationOptions = {
   conversationId: string
   assertLinked: (tx: Prisma.TransactionClient) => Promise<void>
@@ -64,7 +72,12 @@ type ChatCancellationOptions = {
   ) => Promise<void>
 }
 export const executionConsentOrder = () => [{ createdAt: 'asc' as const }, { id: 'asc' as const }]
-type FrozenPreparedCapsules = Awaited<ReturnType<typeof freezePreparedCapsules>>
+type FrozenPreparedCapsules = Array<
+  Awaited<ReturnType<typeof freezePreparedCapsules>>[number] & {
+    nativeTarget?: 'playwright' | 'selenium'
+    nativePreflight?: 'typed-v1'
+  }
+>
 type ExecutionReservationReplay = { replayed: true; executionCycleId: string }
 type ExecutionReservationReady = {
   journey: Awaited<ReturnType<typeof scopedJourney>>
@@ -107,17 +120,6 @@ export function resetQualityJourneyExecutionRuntimeAdapter() {
 
 function conflict(message: string) {
   return new ServiceError(message, 'CONFLICT', 409)
-}
-
-function hasUnknownExecutionOwnership(
-  cycleStatus: string,
-  binding: { status: string; runId: string; testRun: { status: string } },
-) {
-  const active =
-    ['RESERVED', 'RUNNING', 'CANCELLING'].includes(cycleStatus) &&
-    !['COMPLETED', 'CANCELLED'].includes(binding.testRun.status) &&
-    (['LAUNCHING', 'RUNNING'].includes(binding.status) || binding.testRun.status === 'RUNNING')
-  return binding.status === 'OWNERSHIP_LOST' || (active && !processManager.get(binding.runId))
 }
 
 /** Snapshot original authentication fields before the first await. */
@@ -213,6 +215,12 @@ async function freezePreparedCapsules(
       })
       const effects = classifyJourneyExecutionEffects(invocations, definitions)
       const resourceHashes = JSON.parse(binding.resourceHashJson) as unknown
+      await verifyCurrentPreparedSavedLocators(
+        db,
+        input.targetProjectId,
+        row.manifestJson,
+        Array.isArray(resourceHashes) ? resourceHashes : [],
+      )
       return {
         preparedCapsuleId: row.id,
         capsuleHash: row.capsuleHash,
@@ -242,7 +250,7 @@ function consentScope(input: {
   environmentId: string
   environmentSnapshotHash: string
   browserEngine: 'CHROMIUM' | 'FIREFOX' | 'WEBKIT'
-  frozen: Awaited<ReturnType<typeof freezePreparedCapsules>>
+  frozen: FrozenPreparedCapsules
   proposalId?: string
   predecessorExecutionCycleId?: string
   chatConversationId?: string
@@ -251,6 +259,8 @@ function consentScope(input: {
   return qualityJourneyExecutionConsentScopeSchema.parse({
     schemaVersion: 'appraise.quality-journey/v1',
     checkpoint: `START_EXECUTION:${input.environmentId}:${input.browserEngine}`,
+    ...(input.frozen[0]?.nativeTarget ? { nativeTarget: input.frozen[0].nativeTarget } : {}),
+    ...(input.frozen[0]?.nativePreflight ? { nativePreflight: input.frozen[0].nativePreflight } : {}),
     targetProjectId: input.targetProjectId,
     targetFingerprint: input.targetFingerprint,
     environmentSnapshotHash: input.environmentSnapshotHash,
@@ -434,7 +444,12 @@ async function reserveExecution(
   input: ReturnType<typeof qualityJourneyExecutionStartSchema.parse>,
   tx: Prisma.TransactionClient,
   beforeWrite: BeforeJourneyBusinessWrite,
-  extra: { proposalId?: string; predecessorExecutionCycleId?: string; allowSubset?: boolean } = {},
+  extra: {
+    proposalId?: string
+    predecessorExecutionCycleId?: string
+    allowSubset?: boolean
+    historicalPermission?: HistoricalRerunPermission
+  } = {},
   coordinatorSession: CoordinatorSessionCredentials | undefined,
   executionScope: E2BusinessScope | null,
   chatOptions?: ChatExecutionOptions,
@@ -442,7 +457,9 @@ async function reserveExecution(
   const prepared = await prepareExecutionReservation(input, tx, extra, executionScope, chatOptions)
   if (!('journey' in prepared)) return prepared
   if (chatOptions?.assertCurrentApproval) await chatOptions.assertCurrentApproval(tx)
-  const { journey, source, frozen, requestHash, rerun } = prepared
+  const { journey, source, requestHash, rerun } = prepared
+  let { frozen } = prepared
+  await assertExecutionStageReady(input, { ids: input.preparedRuntimeCapsuleIds, frozen }, tx)
   if (!extra.allowSubset) await assertInitialPreparedSelection(input, journey, frozen, tx)
   const [environment, target] = await Promise.all([
     tx.environment.findFirst({ where: { id: input.environmentId, targetProjectId: input.targetProjectId } }),
@@ -450,19 +467,48 @@ async function reserveExecution(
   ])
   if (!environment || !target) throw conflict('Execution environment or target is unavailable.')
   const environmentSnapshot = freezeJourneyExecutionEnvironment(environment, target.kind)
+  if (
+    extra.historicalPermission &&
+    (!source ||
+      source.cycleId !== journey.activeCycleId ||
+      source.environmentId !== environment.id ||
+      source.environmentSnapshotHash !== environmentSnapshot.hash ||
+      source.targetFingerprint !== target.fingerprint ||
+      source.browserEngine !== input.browserEngine)
+  )
+    throw conflict('The original run target changed. Review the current target in the Journey before rerunning.')
+  if (!source && !executionScope && target.kind === 'LOCAL_WORKSPACE') {
+    const nativePreflight =
+      process.env.APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT === input.targetProjectId ? ('typed-v1' as const) : undefined
+    const candidates = frozen.map(capsule => {
+      const nativeTarget = nativePilotTarget({
+        projectId: input.targetProjectId,
+        baseUrl: environment.baseUrl,
+        browser: input.browserEngine,
+        hasCredentials: Boolean(environment.username || environment.passwordEnvironmentVariable),
+        manifestJson: capsule.manifestJson,
+        resourceHashes: capsule.resourceHashes,
+      })
+      return nativeTarget ? { ...capsule, nativeTarget, ...(nativePreflight ? { nativePreflight } : {}) } : capsule
+    })
+    if (candidates.every(capsule => capsule.nativeTarget)) frozen = candidates
+  }
   const executionCycleId = stableId('qjex', input.journeyId, input.idempotencyKey)
   const consentRequired =
-    Boolean(chatOptions) ||
+    Boolean(chatOptions || input.executionConsentId) ||
     (rerun && coordinatorSession === trustedHumanCoordinatorSession) ||
-    frozen.some(item => !item.harmless)
+    frozen.some(item => item.nativeTarget || !item.harmless)
   const consent = consentRequired
     ? await ensureConsent(
         {
           journeyId: input.journeyId,
           targetProjectId: input.targetProjectId,
           consentId: input.executionConsentId,
-          requestConsentOnly: chatOptions?.requestConsentOnly,
-          approvalScopeHash: chatOptions?.approvalScopeHash,
+          requestConsentOnly: extra.historicalPermission?.mode === 'REQUEST' ? true : chatOptions?.requestConsentOnly,
+          approvalScopeHash:
+            extra.historicalPermission?.mode === 'CONFIRM'
+              ? extra.historicalPermission.scopeHash
+              : chatOptions?.approvalScopeHash,
           scope: consentScope({
             journeyId: input.journeyId,
             journeyCycleId: journey.activeCycleId,
@@ -602,7 +648,7 @@ async function loadRerunPredecessor(
 async function assertInitialPreparedSelection(
   input: ReturnType<typeof qualityJourneyExecutionStartSchema.parse>,
   journey: Awaited<ReturnType<typeof scopedJourney>>,
-  frozen: Awaited<ReturnType<typeof freezePreparedCapsules>>,
+  frozen: FrozenPreparedCapsules,
   tx: Prisma.TransactionClient,
 ) {
   const allPrepared = await tx.qualityJourneyPreparedRuntimeCapsule.findMany({
@@ -616,23 +662,13 @@ async function assertInitialPreparedSelection(
   })
   if (json(allPrepared.map(item => item.id).sort()) !== json(input.preparedRuntimeCapsuleIds))
     throw conflict('Initial execution must cover every exact approved prepared runtime capsule.')
-  const portfolio = journey.activeScenarioPortfolioRevisionId
-    ? await tx.qualityJourneyScenarioPortfolioRevision.findUnique({
-        where: { id: journey.activeScenarioPortfolioRevisionId },
-        include: { scenarios: { include: { decisions: true } } },
-      })
-    : null
-  const remediation = await qualityJourneyRemediationScope(journey.id, journey.activeCycleId, tx)
-  const approvedScenarioIds = portfolio?.scenarios
-    .filter(
-      item =>
-        item.decisions.some(decision => decision.decision === 'APPROVED') &&
-        (!remediation || remediation.scenarioRevisionIds.includes(item.scenarioRevisionId)),
-    )
-    .map(item => item.scenarioRevisionId)
-    .sort()
-  const preparedScenarioIds = frozen.map(item => item.scenarioRevisionId).sort()
-  if (!approvedScenarioIds || json(approvedScenarioIds) !== json(preparedScenarioIds))
+  if (
+    !(await matchesInitialPreparedScenarios(
+      journey,
+      frozen.map(item => item.scenarioRevisionId),
+      tx,
+    ))
+  )
     throw conflict('Execution is blocked until every approved scenario has an exact prepared capsule.')
 }
 
@@ -641,7 +677,7 @@ async function reserveRerunLifecycle(input: {
   journey: Awaited<ReturnType<typeof scopedJourney>>
   source: { cycleId: string } | null
   extra: { proposalId?: string }
-  frozen: Awaited<ReturnType<typeof freezePreparedCapsules>>
+  frozen: FrozenPreparedCapsules
   tx: Prisma.TransactionClient
   beforeWrite: BeforeJourneyBusinessWrite
   coordinatorSession?: CoordinatorSessionCredentials
@@ -697,7 +733,7 @@ async function persistExecutionReservation(input: {
   coordinatorSession?: CoordinatorSessionCredentials
   executionScope: E2BusinessScope | null
   extra: { proposalId?: string; predecessorExecutionCycleId?: string }
-  frozen: Awaited<ReturnType<typeof freezePreparedCapsules>>
+  frozen: FrozenPreparedCapsules
   environmentSnapshot: ReturnType<typeof freezeJourneyExecutionEnvironment>
   targetFingerprint: string
   executionCycleId: string
@@ -901,7 +937,10 @@ export async function getQualityJourneyExecution(value: unknown, client: PrismaC
             (
               JSON.parse(cycle.preparedCapsulesJson) as Array<{ preparedCapsuleId: string; scenarioRevisionId: string }>
             ).find(item => item.preparedCapsuleId === binding.preparedCapsuleId)?.scenarioRevisionId ?? null,
-          ...(hasUnknownExecutionOwnership(cycle.status, binding)
+          ...(hasUnknownJourneyExecutionOwnership(cycle.status, binding.status, {
+            ...binding.testRun,
+            runId: binding.runId,
+          })
             ? { diagnostic: { code: 'OWNERSHIP_LOST', duplicateLaunchPrevented: true } }
             : {}),
         }
@@ -961,6 +1000,7 @@ async function grantExecutionConsentInTransaction(
     throw conflict('Execution consent belongs to an earlier Journey state.')
   if (consent.status === 'GRANTED' && consent.expiresAt && consent.expiresAt > new Date()) return consent
   if (consent.status !== 'REQUESTED') throw conflict('Execution consent cannot be granted for this scope.')
+  await assertExecutionStageReady(input, { ids: scope.preparedRuntimeCapsuleIds }, tx)
   await beforeWrite(tx, input)
   const changed = await tx.qualityJourneyExecutionConsent.updateMany({
     where: { id: consent.id, status: 'REQUESTED', revokedAt: null },
@@ -1058,7 +1098,14 @@ export async function cancelQualityJourneyExecution(
         throw conflict('The reviewed execution cycle is no longer the latest cycle.')
       if (latest.status !== 'RESERVED' && latest.status !== 'RUNNING')
         throw conflict('The reviewed execution cycle is no longer active.')
-      if (latest.testRuns.some(binding => hasUnknownExecutionOwnership(latest.status, binding)))
+      if (
+        latest.testRuns.some(binding =>
+          hasUnknownJourneyExecutionOwnership(latest.status, binding.status, {
+            ...binding.testRun,
+            runId: binding.runId,
+          }),
+        )
+      )
         throw conflict('Execution ownership is uncertain; use the existing manual recovery control.')
       // Chat Stop always covers the whole reviewed cycle; the manual partial-run path remains separate.
       await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, input)
@@ -1249,6 +1296,29 @@ export async function proposeQualityJourneyRerun(
   )
 }
 
+async function recordRerunApproval(
+  proposal: QualityJourneyExecutionRerunProposal,
+  feedback: string,
+  tx: Prisma.TransactionClient,
+) {
+  if (proposal.reportRevisionId)
+    await tx.qualityJourneyReportReview.create({
+      data: {
+        id: stableId('qjrr', proposal.id),
+        journeyId: proposal.journeyId,
+        reportRevisionId: proposal.reportRevisionId,
+        kind: 'RERUN_APPROVED',
+        feedback,
+        idempotencyKey: `rerun:${proposal.id}`,
+        requestHash: hash({ proposalId: proposal.id, proposalHash: proposal.proposalHash }),
+      },
+    })
+  return tx.qualityJourneyExecutionRerunProposal.update({
+    where: { id: proposal.id },
+    data: { status: 'APPROVED', approvedAt: new Date() },
+  })
+}
+
 export async function approveQualityJourneyRerun(
   value: unknown,
   client: PrismaClient = prisma,
@@ -1264,24 +1334,11 @@ export async function approveQualityJourneyRerun(
       })
       if (!proposal || proposal.proposalHash !== input.expectedProposalHash || proposal.status !== 'PROPOSED')
         throw conflict('Rerun proposal cannot be approved.')
+      if (proposal.idempotencyKey.startsWith(historicalRerunPrefix))
+        throw new ServiceError('Confirm the fresh run permission on the original saved run.', 'UNAUTHORIZED', 403)
       await assertRerunReportCurrent(proposal, tx)
       await beforeWrite(tx, input)
-      if (proposal.reportRevisionId)
-        await tx.qualityJourneyReportReview.create({
-          data: {
-            id: stableId('qjrr', proposal.id),
-            journeyId: input.journeyId,
-            reportRevisionId: proposal.reportRevisionId,
-            kind: 'RERUN_APPROVED',
-            feedback: input.reason ?? proposal.reason,
-            idempotencyKey: `rerun:${proposal.id}`,
-            requestHash: hash({ proposalId: proposal.id, proposalHash: proposal.proposalHash }),
-          },
-        })
-      return tx.qualityJourneyExecutionRerunProposal.update({
-        where: { id: proposal.id },
-        data: { status: 'APPROVED', approvedAt: new Date() },
-      })
+      return recordRerunApproval(proposal, input.reason ?? proposal.reason, tx)
     }),
   )
 }
@@ -1290,7 +1347,10 @@ export async function startQualityJourneyRerun(
   value: unknown,
   client: PrismaClient = prisma,
   coordinatorSession?: CoordinatorSessionCredentials,
+  historicalPermission?: HistoricalRerunPermission,
 ) {
+  if (historicalPermission && coordinatorSession !== trustedHumanCoordinatorSession)
+    throw new ServiceError('Rerun permission requires an explicit UI decision.', 'UNAUTHORIZED', 403)
   const originalCredentials = snapshotExecutionCredentials(coordinatorSession)
   const input = qualityJourneyRerunStartSchema.parse(value)
   const result = await client.$transaction(tx =>
@@ -1300,7 +1360,17 @@ export async function startQualityJourneyRerun(
       const proposal = await tx.qualityJourneyExecutionRerunProposal.findFirst({
         where: { id: input.proposalId, journeyId: input.journeyId, targetProjectId: input.targetProjectId },
       })
-      if (!proposal || !['APPROVED', 'STARTED'].includes(proposal.status))
+      if (!proposal)
+        throw new ServiceError('A persisted UI approval is required before rerunning.', 'UNAUTHORIZED', 403)
+      const historical = proposal.idempotencyKey.startsWith(historicalRerunPrefix)
+      if (
+        historical !== Boolean(historicalPermission) ||
+        (historical && input.idempotencyKey !== proposal.idempotencyKey)
+      )
+        throw new ServiceError('Confirm the fresh run permission on the original saved run.', 'UNAUTHORIZED', 403)
+      if (historicalPermission?.mode === 'CONFIRM' && !input.executionConsentId)
+        throw new ServiceError('The reviewed run permission is required.', 'UNAUTHORIZED', 403)
+      if (!(historical && proposal.status === 'PROPOSED') && !['APPROVED', 'STARTED'].includes(proposal.status))
         throw new ServiceError('A persisted UI approval is required before rerunning.', 'UNAUTHORIZED', 403)
       if (proposal.status === 'STARTED') {
         const successor = await tx.qualityJourneyExecutionCycle.findFirst({
@@ -1315,6 +1385,11 @@ export async function startQualityJourneyRerun(
           throw conflict('This approved rerun already has a recorded attempt. Check its activity.')
       } else {
         await assertRerunReportCurrent(proposal, tx)
+        if (historicalPermission?.mode === 'CONFIRM' && proposal.status === 'PROPOSED') {
+          // Consent consumption, the report verdict and the successor reservation commit together.
+          await beforeWrite(tx, input)
+          await recordRerunApproval(proposal, proposal.reason, tx)
+        }
       }
       const source = await tx.qualityJourneyExecutionCycle.findUniqueOrThrow({
         where: { id: proposal.sourceExecutionCycleId },
@@ -1343,10 +1418,12 @@ export async function startQualityJourneyRerun(
         },
         tx,
         beforeWrite,
-        { proposalId: proposal.id, predecessorExecutionCycleId: source.id, allowSubset: true },
+        { proposalId: proposal.id, predecessorExecutionCycleId: source.id, allowSubset: true, historicalPermission },
         originalCredentials,
         executionScope,
       )
+      if (historicalPermission?.mode === 'CONFIRM' && 'consentRequired' in reservation)
+        throw conflict('The reviewed run permission could not be consumed.')
       if ('executionCycleId' in reservation)
         await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, input)
       return reservation

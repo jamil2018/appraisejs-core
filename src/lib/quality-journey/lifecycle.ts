@@ -156,6 +156,15 @@ export const qualityJourneyTransitions = [
     failureCodes: ['REVISION_SUPERSEDED'],
   },
   {
+    from: 'SCENARIO_REVIEW',
+    command: 'REQUEST_SCENARIO_REVISION',
+    actor: 'RUNNER',
+    to: 'SCENARIO_DESIGN',
+    requiredArtifacts: ['SCENARIO_PORTFOLIO_REVISION'],
+    forbiddenCapabilities: ['mutate reviewed scenario revision', 'record human scenario decisions'],
+    failureCodes: ['REVISION_SUPERSEDED'],
+  },
+  {
     from: 'AUTOMATION',
     command: 'RETRY_AUTOMATION',
     actor: 'RUNNER',
@@ -180,6 +189,19 @@ export const qualityJourneyTransitions = [
     to: 'AUTOMATION',
     requiredArtifacts: ['TEST_REPORT_ANALYSIS_REVISION'],
     forbiddenCapabilities: ['rewrite predecessor cycle evidence'],
+    failureCodes: ['REMEDIATION_SCOPE_REQUIRED'],
+  },
+  {
+    from: 'REPORT_REVIEW',
+    command: 'START_REMEDIATION_CYCLE',
+    actor: 'RUNNER',
+    to: 'AUTOMATION',
+    requiredArtifacts: ['TEST_REPORT_ANALYSIS_REVISION'],
+    forbiddenCapabilities: [
+      'expand the approved scenario scope',
+      'rewrite predecessor cycle evidence',
+      'grant execution consent',
+    ],
     failureCodes: ['REMEDIATION_SCOPE_REQUIRED'],
   },
   {

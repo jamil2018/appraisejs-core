@@ -3,6 +3,7 @@
 import { webcrypto } from 'node:crypto'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -28,6 +29,14 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+it('accepts keyboard input only once the project chat can handle it', () => {
+  const container = document.createElement('div')
+  container.innerHTML = renderToString(<ConversationComposer projectId="project-1" />)
+  expect(container.querySelector('textarea')).toHaveAttribute('readonly')
+  const { getByRole } = render(<ConversationComposer projectId="project-1" />, { container, hydrate: true })
+  expect(getByRole('textbox', { name: 'Message the assistant' })).not.toHaveAttribute('readonly')
 })
 
 it('announces a held save while keeping the message focused and submitting once', async () => {
@@ -103,5 +112,28 @@ it('maps an exact suggested answer to the pending Journey question', async () =>
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledOnce())
   expect(mocks.submit).toHaveBeenCalledWith(
     expect.objectContaining({ content: 'Answer: Travel mug', analysisQuestion: question }),
+  )
+})
+
+it('keeps the selected failed step attached to a saved chat message', async () => {
+  const user = userEvent.setup()
+  mocks.submit.mockResolvedValue({ success: true, conversationId: 'saved-chat' })
+  const title = 'Failed step · Confirm order number'
+  render(
+    <ConversationComposer
+      projectId="project-1"
+      conversationId="saved-chat"
+      initialContext={{ kind: 'REPORT', id: 'report-1', reportStepId: 'step-2', title }}
+    />,
+  )
+  expect(screen.getByText(title)).toBeVisible()
+  await user.type(screen.getByRole('textbox', { name: 'Message the assistant' }), 'Explain this failure{Enter}')
+  await waitFor(() =>
+    expect(mocks.submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: 'saved-chat',
+        context: { kind: 'REPORT', id: 'report-1', shownTitle: title, reportStepId: 'step-2' },
+      }),
+    ),
   )
 })

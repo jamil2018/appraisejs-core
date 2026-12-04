@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/ui/status-badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { useHydrated } from '@/hooks/use-hydrated'
 import { toast } from '@/hooks/use-toast'
 
 import { ScenarioFlow, type ScenarioFlowStep } from './scenario-flow'
@@ -66,7 +67,7 @@ const actionId = (prefix: string) => `${prefix}:${crypto.randomUUID()}`
 function SharedSetupList({ setup }: { setup: unknown }) {
   if (!Array.isArray(setup) || !setup.length) return null
   return (
-    <section aria-label="Shared scenario setup" className="rounded-lg border p-3 text-sm">
+    <section aria-label="Shared scenario setup" className="rounded-xl border border-border/35 bg-muted/25 p-3 text-sm">
       <p className="font-medium">Shared setup</p>
       <ul className="mt-1 list-disc pl-5 text-muted-foreground">
         {setup.map((item, index) => {
@@ -92,13 +93,13 @@ function plannedSteps(intent: Record<string, unknown>): ScenarioFlowStep[] {
 function ScenarioStepsView({ steps, title }: { steps: ScenarioFlowStep[]; title: string }) {
   return (
     <div
-      className="mt-3 overflow-x-auto rounded-lg border border-border/50"
+      className="mt-4 overflow-x-auto rounded-xl border border-border/35 bg-muted/20"
       role="region"
       aria-label={`${title} steps`}
       tabIndex={0}
     >
       <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
-        <thead className="bg-muted/50 text-xs text-muted-foreground">
+        <thead className="bg-muted/40 text-xs text-muted-foreground">
           <tr>
             <th className="w-10 p-3">#</th>
             <th className="p-3">Step</th>
@@ -107,7 +108,7 @@ function ScenarioStepsView({ steps, title }: { steps: ScenarioFlowStep[]; title:
         </thead>
         <tbody>
           {steps.map((step, index) => (
-            <tr className="border-t border-border/50" key={step.id}>
+            <tr className="border-t border-border/35" key={step.id}>
               <td className="p-3 text-muted-foreground">{index + 1}</td>
               <td className="p-3">{step.action}</td>
               <td className="p-3">{step.expected}</td>
@@ -133,7 +134,7 @@ function ScenarioTechnicalDetails({
 }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="mt-5">
+    <div className="mt-6">
       <button
         aria-expanded={open}
         className="app-focus group inline-flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
@@ -188,7 +189,7 @@ function ScenarioPlan({ steps, title }: { steps: ScenarioFlowStep[]; title: stri
   const [view, setView] = useState<'steps' | 'flow'>('steps')
   return (
     <>
-      <div aria-label="Scenario view" className="mt-5 flex gap-2">
+      <div aria-label="Scenario view" className="mt-6 flex gap-2">
         <Button
           aria-pressed={view === 'steps'}
           onClick={() => setView('steps')}
@@ -209,7 +210,7 @@ function ScenarioPlan({ steps, title }: { steps: ScenarioFlowStep[]; title: stri
       {view === 'steps' ? (
         <ScenarioStepsView steps={steps} title={title} />
       ) : (
-        <div className="mt-3">
+        <div className="mt-4">
           <ScenarioFlow steps={steps} />
         </div>
       )}
@@ -234,9 +235,9 @@ function ScenarioReviewCard({
   const steps = plannedSteps(intent)
   const title = typeof intent.title === 'string' ? intent.title : 'Scenario intent unavailable'
   return (
-    <article aria-label={title} className="rounded-xl border border-border/60 bg-card p-4 sm:p-5">
+    <article aria-label={title} className="rounded-xl border border-border/35 bg-muted/25 p-4 sm:p-5">
       <ScenarioReviewHeader decision={scenario.decisions[0]?.decision} title={title} />
-      {typeof intent.narrative === 'string' && <p className="mt-3 text-sm text-foreground">{intent.narrative}</p>}
+      {typeof intent.narrative === 'string' && <p className="mt-4 text-sm text-foreground">{intent.narrative}</p>}
       <ScenarioPlan steps={steps} title={title} />
       <ScenarioTechnicalDetails enrichment={enrichment} intent={intent} layout={layout} scenario={scenario} />
       {review && !scenario.decisions.length && (
@@ -269,7 +270,7 @@ function ScenarioDecisionControls({
   onAddComment: (scenarioRevisionId: string) => void
 }) {
   return (
-    <div className="mt-3 flex flex-wrap gap-2">
+    <div className="mt-5 flex flex-wrap gap-2 border-t border-border/35 pt-4">
       <Button disabled={isPending} onClick={() => onDecide(scenarioRevisionId, 'APPROVED')} size="sm">
         Approve exact scenario
       </Button>
@@ -534,7 +535,9 @@ function ScenarioPortfolioReviewContent({
   const [blocking, setBlocking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null)
-  const [isPending, startTransition] = useTransition()
+  const hydrated = useHydrated()
+  const [transitionPending, startTransition] = useTransition()
+  const isPending = !hydrated || transitionPending
   const actionIds = useRef<Record<string, { commandId: string; idempotencyKey: string }>>({})
   const canReview = stage === 'SCENARIO_REVIEW' && Boolean(portfolio.reviewHash)
   const orderedScenarios = portfolio.scenarios.toSorted((left, right) => {
@@ -666,7 +669,7 @@ function ScenarioPortfolioReviewContent({
   }
   const { nodes, edges, dependencies, sharedSetup } = scenarioFlow(orderedScenarios, portfolio.graphJson)
   return (
-    <Card>
+    <Card className="journey-chat-surface">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Network className="size-4 text-primary" />

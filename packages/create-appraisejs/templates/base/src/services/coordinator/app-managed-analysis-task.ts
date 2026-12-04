@@ -1,3 +1,4 @@
+import type { AppManagedWorkerReservation } from './app-managed-worker-pool'
 import { appManagedAnalysisAnswerResolutionContract } from './app-managed-analysis-contract'
 import { readAppManagedAnalysisCorrectionIssuanceInTransaction } from './app-managed-analysis-correction'
 import type { PrismaClient } from '@prisma/client'
@@ -96,14 +97,18 @@ function operationKeys(
  */
 export async function prepareAppManagedAnalysisTask(
   input: AppManagedAnalysisTaskInput,
-  options: { client: PrismaClient; canonicalDefinitions: readonly CanonicalMcpDefinition[] },
+  options: {
+    client: PrismaClient
+    canonicalDefinitions: readonly CanonicalMcpDefinition[]
+    worker?: AppManagedWorkerReservation
+  },
 ) {
   if (input.coordinatorHandoffId)
     throw new ServiceError('Managed Analysis requires the current app-owned session.', 'UNAUTHORIZED')
   const request = requestSchema.parse(structuredClone(input))
   if (request.principal.principalId !== request.coordinatorPrincipalId)
     throw new ServiceError('Managed Analysis principal must own the current session.', 'UNAUTHORIZED')
-  const { client } = options
+  const { client, worker } = options
   // Validate the complete scoped registry before consuming an attempt.
   const canonicalDefinitions = structuredClone(options.canonicalDefinitions)
   createManagedWorkerRegistrationProfile('REQUIREMENT_ANALYZER', canonicalDefinitions)
@@ -183,9 +188,12 @@ export async function prepareAppManagedAnalysisTask(
     // A prepared, armed, spent or UNKNOWN run is never replaced by preparation replay.
     if (!followup && (await tx.qualityJourneyProviderRun.count({ where: { journeyId: journey.id } })))
       conflict('The Analysis task already has provider history; original sender recovery is required.')
-    const slot = await tx.qualityJourneyProviderSlot.findUnique({ where: { id: 'HUB' } })
-    if (slot?.intentId || slot?.providerRunId) conflict('The provider hub requires reconciliation before Analysis.')
-    await assertHistoricalHubQuiescent(tx)
+    if (worker) await worker.assertSetup(tx)
+    else {
+      const slot = await tx.qualityJourneyProviderSlot.findUnique({ where: { id: 'HUB' } })
+      if (slot?.intentId || slot?.providerRunId) conflict('The provider hub requires reconciliation before Analysis.')
+      await assertHistoricalHubQuiescent(tx)
+    }
     return {
       keys,
       revision,
@@ -203,8 +211,8 @@ export async function prepareAppManagedAnalysisTask(
     idempotencyKey: prepared.keys.claim,
   }
   const claimed = prepared.expected
-    ? await claimExternalQualityJourneyAnalysisFollowup({ ...claimInput, expected: prepared.expected }, client)
-    : await claimExternalQualityJourneyWork(claimInput, client)
+    ? await claimExternalQualityJourneyAnalysisFollowup({ ...claimInput, expected: prepared.expected }, client, worker)
+    : await claimExternalQualityJourneyWork(claimInput, client, worker)
   const assignment = assignmentManifestSchema.parse(claimed.assignment)
   const requirements = assignment.inputArtifacts.filter(ref => ref.kind === 'JOURNEY_REVISION')
   if (
@@ -292,6 +300,7 @@ export async function prepareAppManagedAnalysisTask(
     'Set cycleId and requirementRevisionId exactly as supplied below. Include every required field in the submit schema; use empty arrays where appropriate. Every obligation must reference one of your requirement IDs, with at least one observable acceptance signal.',
     'For each essential question, offer suggestedAnswers with 2–4 concrete likely answers grounded in the actual brief and supplied observations when feasible. Never fabricate a product fact. Suggestions are selectable drafts, not recorded answers; the user may always enter a different answer. Omit suggestions when the evidence cannot support useful choices.',
     'Ask only essential blocking questions whose answers materially change acceptance criteria, safety, or test scope. Do not ask for facts already in the brief or prior answers. Prefer explicit, reviewable assumptions for non-blocking details. Group closely related missing facts into a concise question and explain why each required answer is necessary.',
+    'Appraise handles its workspace setup. Ask about the product behavior, which page or environment to test, or required permissions. Do not ask the user to create Appraise modules, locator groups, locators, environments, or other internal records.',
     'Trace all supplied brief fields in requirements[].sourceRefs using intake.<field>, including intake.objective. Preserve the brief meaning; identify uncertainty as assumptions or questions. Required questions must describe actual missing information, not invented requirements. For an initial charter retiredRequirementIds and resolvedQuestionAnswerIds are empty, and predecessorAnalysisRevisionId is omitted. For a successor, preserve stable requirement and obligation IDs and the meaning of earlier answers already incorporated in the predecessor charter. Apply targeted feedback only to affected criteria. Retain required unanswered questions; never silently withdraw them.',
     'ANSWER RESOLUTION CONTRACT: resolvedQuestionAnswerIds is not cumulative history. Set it to exactly answerResolution.allowedResolvedQuestionAnswerIds supplied below, including an empty array when that list is empty. These IDs are only the current answer heads on questions belonging to the immediate predecessor. Never copy predecessor.data.resolvedQuestionAnswerIds or any older answer IDs into the new charter. Carry their already-incorporated meaning through requirements, constraints and scope instead. If current answers conflict, incorporate them and raise a new concise question; do not re-resolve historical IDs.',
     'The application injects private assignment/session scope. Do not provide schemaVersion, journeyId, targetProjectId, principal, assignment identifiers, lease credentials or owner tokens in tool arguments.',

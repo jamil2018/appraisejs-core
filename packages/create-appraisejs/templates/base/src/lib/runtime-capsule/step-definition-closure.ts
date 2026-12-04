@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client'
 import {
   computeStepDefinitionHashes,
   computeStepExecutableReadiness,
@@ -6,6 +7,7 @@ import {
   stepDefinitionContentHash,
   stepPublicationReceiptSchema,
   stepReferenceSchema,
+  validateStepInvocationInputs,
   type StepDefinition,
   type StepInvocation,
 } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
@@ -141,4 +143,34 @@ export async function resolveRuntimeStepDefinitionClosure(
     const rightKey = `${right.step.id}@${right.step.version}#${right.step.definitionHash}`
     return leftKey.localeCompare(rightKey)
   })
+}
+
+export async function resolveAuthoredDefinitions(input: {
+  invocations: StepInvocation[]
+  prisma: Pick<Prisma.TransactionClient, 'stepDefinition'>
+}) {
+  const sealedDefinitions = await resolveRuntimeStepDefinitionClosure(
+    input.invocations.map(invocation => invocation.step),
+    async step =>
+      input.prisma.stepDefinition.findUnique({
+        where: { id_version: { id: step.id, version: step.version } },
+        include: { publicationReceipt: true },
+      }),
+  )
+  const definitionByRef = new Map(
+    sealedDefinitions.map(definition => [`${definition.step.id}@${definition.step.version}`, definition.definition]),
+  )
+  const locatorIds = new Set<string>()
+  for (const invocation of input.invocations) {
+    const definition = definitionByRef.get(`${invocation.step.id}@${invocation.step.version}`)
+    if (!definition) throw new Error('Authored Step Invocation is missing its sealed Step Definition.')
+    validateStepInvocationInputs(definition, invocation.inputs)
+    for (const inputDefinition of definition.inputs.filter(item => item.type === 'locator')) {
+      const value = invocation.inputs[inputDefinition.name]
+      if (typeof value !== 'string' || !value)
+        throw new Error(`Authored locator input ${inputDefinition.name} must reference a target-owned locator ID.`)
+      locatorIds.add(value)
+    }
+  }
+  return { sealedDefinitions, definitionByRef, locatorIds }
 }

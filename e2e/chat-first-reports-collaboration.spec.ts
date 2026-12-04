@@ -44,8 +44,19 @@ test.describe('Chat-first report evidence and comparison', () => {
     })
     await page.goto(`/reports?project=${project}`)
     await expect(page.getByRole('heading', { name: 'Compare two reports' })).toBeVisible()
-    await page.getByLabel('Baseline report').selectOption(seededIds.report)
-    await page.getByLabel('Candidate report').selectOption(failedReport.id)
+    for (const [label, name] of [
+      ['Baseline report', 'E2E Completed Run'],
+      ['Candidate report', 'E2E Failed Run'],
+    ]) {
+      const trigger = page.getByRole('combobox', { name: label })
+      await trigger.click()
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      const listboxId = await trigger.getAttribute('aria-controls')
+      expect(listboxId).toBeTruthy()
+      await page.locator(`[id="${listboxId}"]`).getByRole('option', { name, exact: true }).click()
+      await expect(trigger).toHaveText(name)
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    }
     await page.getByRole('button', { name: 'Compare', exact: true }).click()
     await expect(page).toHaveURL(
       new RegExp(`/reports\\?project=${project}.*baseline=${seededIds.report}.*candidate=${failedReport.id}`),
@@ -72,8 +83,16 @@ test.describe('Chat-first report evidence and comparison', () => {
     const transcript = page.getByRole('list', { name: 'Messages' })
     await expect(transcript.getByText(/E2E Completed Run/)).toBeVisible()
     await expect(transcript.getByText(/E2E Failed Run/)).toBeVisible()
+    const candidate = await prisma.report.findFirstOrThrow({
+      where: { testRunId: seededIds.failedTestRun, targetProjectId: project },
+    })
+    await page.getByRole('textbox', { name: 'Message' }).fill(`Compare reports ${seededIds.report} and ${candidate.id}`)
+    await page.getByRole('button', { name: 'Send message' }).click()
+    const outcome = transcript.getByText(/baseline recorded passed and the candidate recorded failed/i)
+    await expect(outcome).toBeVisible()
     await page.reload()
-    await expect(transcript.getByText(/E2E Completed Run/)).toBeVisible()
+    await expect(outcome).toBeVisible()
+    await expect(transcript.getByText(/E2E Completed Run/).first()).toBeVisible()
   })
 })
 

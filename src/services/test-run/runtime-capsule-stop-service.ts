@@ -34,24 +34,24 @@ function validStopObservation(receipt: Record<string, unknown>): boolean {
   )
 }
 
-function validStopReceipt(
+export function verifiedStopObservation(
   attempt: { id: string; stopReceiptJson: string | null; stopReceiptHash: string | null },
   testRunId: string,
   runId: string,
-): boolean {
-  if (!attempt.stopReceiptJson || !attempt.stopReceiptHash) return false
+): 'never_started' | 'group_exit_observed' | null {
+  if (!attempt.stopReceiptJson || !attempt.stopReceiptHash) return null
   try {
     const receipt = JSON.parse(attempt.stopReceiptJson) as Record<string, unknown>
-    if (hashRuntimeCapsuleValue(receipt) !== attempt.stopReceiptHash) return false
-    return (
-      receipt.schema === 'appraise.runtime-capsule-stop/local-v1' &&
+    if (hashRuntimeCapsuleValue(receipt) !== attempt.stopReceiptHash) return null
+    return receipt.schema === 'appraise.runtime-capsule-stop/local-v1' &&
       receipt.testRunId === testRunId &&
       receipt.runId === runId &&
       receipt.attemptId === attempt.id &&
       validStopObservation(receipt)
-    )
+      ? (receipt.kind as 'never_started' | 'group_exit_observed')
+      : null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -72,7 +72,7 @@ function readyForCancelledTerminal(run: {
   if (run.status !== TestRunStatus.CANCELLING || run.result !== TestRunResult.PENDING || !run.logPath) return false
   const attempt = run.runtimeCapsuleExecutionAttempt
   if (!attempt || attempt.state !== 'CANCELLED' || !attempt.outputCompletedAt) return false
-  return validStopReceipt(attempt, run.id, run.runId)
+  return verifiedStopObservation(attempt, run.id, run.runId) !== null
 }
 
 /** Both receipt and completed output are durable prerequisites; either writer may arrive first. */

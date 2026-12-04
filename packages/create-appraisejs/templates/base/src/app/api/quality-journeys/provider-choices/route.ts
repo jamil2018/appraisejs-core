@@ -10,7 +10,11 @@ const scopeSchema = z.object({
     .min(1)
     .max(200)
     .regex(/^[A-Za-z0-9._:-]+$/),
-  returnTo: z.string().startsWith('/quality-journeys/').max(2048).nullable(),
+  returnTo: z
+    .string()
+    .regex(/^\/(?:quality-journeys\/|conversations\/[0-9a-f-]{36}\?)/i)
+    .max(2048)
+    .nullable(),
 })
 
 export async function GET(request: Request) {

@@ -1,3 +1,6 @@
+import { readPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
+import { compileFrozenJourney, isNativePilotEnvironment } from './journey-native-plan'
+import { sealNativeExecution } from './native-execution-receipt'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -23,7 +26,7 @@ import { materializeRuntimeCapsuleFile, resolveRuntimeCapsulePaths } from './sto
 import { ManagedProjectManifestRepository } from './project-manifest'
 import { generateCucumberConfig, generateReviewedFeature, generateSupportFiles } from './file-generator'
 import { generateExecutableBindings } from './binding-generator'
-import { resolveRuntimeStepDefinitionClosure, type SealedRuntimeStepDefinition } from './step-definition-closure'
+import { resolveAuthoredDefinitions, type SealedRuntimeStepDefinition } from './step-definition-closure'
 import { stepDefinitionContentHash } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 import { createCustomExtensionPolicy } from '@/lib/validation-ast/extension-policy'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog/default-operation-registry'
@@ -35,7 +38,6 @@ import {
 import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
 import {
   stepInvocationSchema,
-  validateStepInvocationInputs,
   type StepInvocation,
 } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 import type { SelectedTestNode, SelectedTestRuntimeInput } from './selected-test-contract'
@@ -176,36 +178,6 @@ function authoredSourceSnapshot(
   }
 }
 
-async function resolveAuthoredDefinitions(input: {
-  invocations: StepInvocation[]
-  prisma: Pick<Prisma.TransactionClient, 'stepDefinition'>
-}) {
-  const sealedDefinitions = await resolveRuntimeStepDefinitionClosure(
-    input.invocations.map(invocation => invocation.step),
-    async step =>
-      input.prisma.stepDefinition.findUnique({
-        where: { id_version: { id: step.id, version: step.version } },
-        include: { publicationReceipt: true },
-      }),
-  )
-  const definitionByRef = new Map(
-    sealedDefinitions.map(definition => [`${definition.step.id}@${definition.step.version}`, definition.definition]),
-  )
-  const locatorIds = new Set<string>()
-  for (const invocation of input.invocations) {
-    const definition = definitionByRef.get(`${invocation.step.id}@${invocation.step.version}`)
-    if (!definition) throw new Error('Authored Step Invocation is missing its sealed Step Definition.')
-    validateStepInvocationInputs(definition, invocation.inputs)
-    for (const inputDefinition of definition.inputs.filter(item => item.type === 'locator')) {
-      const value = invocation.inputs[inputDefinition.name]
-      if (typeof value !== 'string' || !value)
-        throw new Error(`Authored locator input ${inputDefinition.name} must reference a target-owned locator ID.`)
-      locatorIds.add(value)
-    }
-  }
-  return { sealedDefinitions, definitionByRef, locatorIds }
-}
-
 function matchesExtensionByteHash(value: string, expectedHash: string) {
   return (
     expectedHash === stepDefinitionContentHash(value) ||
@@ -244,6 +216,19 @@ function expectedCases(node: ValidationNode, runtimeInput: SelectedTestRuntimeIn
   return cases.sort((left, right) => left.caseId.localeCompare(right.caseId))
 }
 
+const sensitiveTraceOperations = new Set([
+  'browser.forms.fill',
+  'browser.forms.fill.configured.credential',
+  'browser.forms.fill.content.editable.element',
+  'browser.forms.fill.date.input',
+  'browser.forms.upload.file',
+  'browser.forms.upload.stored.file',
+  'browser.input.clear',
+  'browser.input.fill.input.with.stored.value',
+  'browser.keyboard.type.text.sequentially',
+  'browser.tabs.frames.dialogs.fill.element.inside.frame',
+])
+
 function buildReviewedRuntimeCapsuleFiles(input: {
   node: ValidationNode
   runtimeInput: SelectedTestRuntimeInput
@@ -252,6 +237,10 @@ function buildReviewedRuntimeCapsuleFiles(input: {
   verifiedExtensionArtifacts?: boolean
 }) {
   const cases = expectedCases(input.node, input.runtimeInput)
+  // The closed definition set includes operations reached through a reviewed composition.
+  const withholdTrace = (input.sealedDefinitions ?? []).some(({ definition: { execution } }) =>
+    execution.kind === 'operation' && execution.runtime === 'browser' && sensitiveTraceOperations.has(execution.handlerId),
+  )
   const locatorBindings = input.runtimeInput.locatorBindings ?? []
   const bindings = input.node.appraiseArtifacts.testCases.map(testCase => ({
     caseId: testCase.id,
@@ -340,7 +329,7 @@ function buildReviewedRuntimeCapsuleFiles(input: {
       ),
     },
     ...extensions,
-    ...generateSupportFiles(APPRAISE_RUNTIME_IMPORT, APPRAISE_HOOKS_IMPORT),
+    ...generateSupportFiles(APPRAISE_RUNTIME_IMPORT, APPRAISE_HOOKS_IMPORT, withholdTrace),
     {
       path: 'cucumber.mjs',
       role: 'config',
@@ -356,6 +345,7 @@ function buildReviewedRuntimeCapsuleFiles(input: {
   ]
   return {
     cases,
+    withholdTrace,
     bindings,
     extensions: extensions.map(({ id, version, sourceHash, compiledHash, path }) => ({
       id,
@@ -484,20 +474,29 @@ export class RuntimeCapsuleMaterializer {
       for (const locator of source.supplementalLocators) resolved.locatorIds.delete(locator.id)
       for (const resource of source.resourceHashes)
         if (resource.id.startsWith('locator:')) resolved.locatorIds.add(resource.id.slice('locator:'.length))
+      const approvedLocators = readPreparedSavedLocators(
+        context.testRun.targetProjectId,
+        source.identity.manifestJson,
+        source.resourceHashes,
+      )
       const readLocators = () =>
-        tx.locator.findMany({
-          where: { id: { in: [...resolved.locatorIds] } },
-          select: {
-            id: true,
-            name: true,
-            value: true,
-            locatorGroupId: true,
-            updatedAt: true,
-            targetProjectId: true,
-            archivedAt: true,
-          },
-          orderBy: { id: 'asc' },
-        })
+        approvedLocators
+          ? Promise.resolve(
+              approvedLocators.map(row => ({ ...row, updatedAt: new Date(row.updatedAt), archivedAt: null })),
+            )
+          : tx.locator.findMany({
+              where: { id: { in: [...resolved.locatorIds] } },
+              select: {
+                id: true,
+                name: true,
+                value: true,
+                locatorGroupId: true,
+                updatedAt: true,
+                targetProjectId: true,
+                archivedAt: true,
+              },
+              orderBy: { id: 'asc' },
+            })
       const locators = await readLocators()
       if (
         locators.length !== resolved.locatorIds.size ||
@@ -536,6 +535,7 @@ export class RuntimeCapsuleMaterializer {
       }))
       return {
         context,
+        source,
         ...resolved,
         locators: [...compilerLocators, ...source.supplementalLocators],
         protection: source.sharedResourceProtection,
@@ -614,6 +614,7 @@ export class RuntimeCapsuleMaterializer {
   private async materializeSelected(
     input: { testRunId: string },
     captured?: {
+      source: JourneyCapsuleSource
       context: Awaited<ReturnType<RuntimeCapsuleMaterializer['selectedSourceContext']>>
       sealedDefinitions: SealedRuntimeStepDefinition[]
       definitionByRef: Awaited<ReturnType<typeof resolveAuthoredDefinitions>>['definitionByRef']
@@ -769,7 +770,25 @@ export class RuntimeCapsuleMaterializer {
       sealedDefinitions,
       verifiedExtensionArtifacts: true,
     })
-    const commandReceipt = await sealCapsuleCommandReceipt({ operation, testRun, runtimeInput, built })
+    const nativeTarget = captured?.source.identity.nativeTarget
+    let nativeExecution
+    if (nativeTarget && captured) {
+      const env = testRun.environment
+      if (
+        !isNativePilotEnvironment(env.baseUrl, testRun.browserEngine, !!env.username || env.credentialState !== 'NONE')
+      )
+        throw new Error('Native receipt requires a credential-free loopback Chromium scope.')
+      const compiled = compileFrozenJourney({
+        source: captured.source,
+        definitions: sealedDefinitions,
+        locators,
+        baseUrl: env.baseUrl,
+        target: nativeTarget,
+      })
+      nativeExecution = await sealNativeExecution(compiled, captured.source)
+      built.files.push({ path: compiled.filename, role: 'native-script', bytes: Buffer.from(compiled.source) })
+    }
+    const commandReceipt = await sealCapsuleCommandReceipt({ operation, testRun, runtimeInput, built, nativeExecution })
     built.files.push({
       path: 'command-receipt.json',
       role: 'command-receipt',

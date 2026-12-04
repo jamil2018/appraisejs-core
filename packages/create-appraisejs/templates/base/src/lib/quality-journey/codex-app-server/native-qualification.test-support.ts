@@ -11,7 +11,15 @@ import {
 } from './native-qualification-contract'
 
 const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
-export function syntheticNativeManifest() {
+const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\/$/, '')
+
+export function snapshotSyntheticNativeInputs(): NativeQualificationManifest['inputs'] {
+  return nativeQualificationInputPaths(repositoryRoot).map(path => ({ path, sha256: sha(readFileSync(path)) }))
+}
+
+export function syntheticNativeManifest(
+  inputs: ReadonlyArray<Readonly<NativeQualificationManifest['inputs'][number]>> = snapshotSyntheticNativeInputs(),
+) {
   const parent = realpathSync(mkdtempSync(path.join(tmpdir(), 'appraise-c0-synthetic-')))
   const credential = path.join(parent, 'synthetic-auth.json'),
     executable = path.join(parent, 'synthetic-native'),
@@ -21,7 +29,6 @@ export function syntheticNativeManifest() {
   writeFileSync(executable, 'This synthetic executable must never be executed', { mode: 0o700 })
   writeFileSync(database, '')
   const metadata = lstatSync(database, { bigint: true })
-  const repositoryRoot = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\/$/, '')
   const prerequisite = path.join(parent, 'synthetic-receipt.json')
   writeFileSync(prerequisite, '{}')
   const manifest: NativeQualificationManifest = {
@@ -48,7 +55,7 @@ export function syntheticNativeManifest() {
       leaseId: 'lease',
       role: 'REQUIREMENT_ANALYZER',
     },
-    inputs: nativeQualificationInputPaths(repositoryRoot).map(path => ({ path, sha256: sha(readFileSync(path)) })),
+    inputs: inputs.map(input => ({ ...input })),
     configurationSha256: '0'.repeat(64),
     credentialSource: describeNativeCredential(credential),
     endpoint: {

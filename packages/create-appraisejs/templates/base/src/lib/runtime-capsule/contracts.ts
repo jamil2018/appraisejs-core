@@ -66,7 +66,7 @@ const runtimeCapsuleManifestEnvelopeSchema = z
         z
           .object({
             path: runtimeCapsuleFilePathSchema,
-            role: z.enum(['feature', 'binding', 'extension', 'support', 'config', 'expected-cases', 'command-receipt']),
+            role: z.enum(['feature', 'binding', 'extension', 'support', 'config', 'expected-cases', 'command-receipt', 'native-script']),
             hash: runtimeCapsuleHashSchema,
             size: z
               .number()

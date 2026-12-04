@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
 
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { JourneyFocusCard } from './journey-focus-card'
 import { selectJourneyFocus } from './journey-focus-projection'
+
+const freshness = vi.hoisted(() => ({
+  newerVersionAvailable: false,
+  loadingNewerVersion: false,
+  loadNewerVersion: vi.fn(),
+}))
+
+vi.mock('./journey-status-observation', () => ({ useJourneyStatusFreshness: () => freshness }))
 
 const analysis = {
   revision: 3,
@@ -38,6 +46,22 @@ describe('Journey focus projection', () => {
     expect(screen.getByRole('article', { name: 'Proposed checks' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Review this version' })).toHaveAttribute('href', '#analysis')
     expect(screen.getByText('Review hash sha256:review-three')).toBeInTheDocument()
+  })
+
+  it('keeps a refresh path when a review card already supplies the primary action', () => {
+    const focus = selectJourneyFocus({ stage: 'ANALYSIS_REVIEW', analysis, scenarioCount: 0 })
+    const view = render(<JourneyFocusCard focus={focus} onlyWhenStale />)
+    expect(screen.queryByRole('article', { name: 'Proposed checks' })).not.toBeInTheDocument()
+
+    freshness.newerVersionAvailable = true
+    try {
+      view.rerender(<JourneyFocusCard focus={focus} onlyWhenStale />)
+      screen.getByRole('button', { name: 'Load latest Journey' }).click()
+      expect(freshness.loadNewerVersion).toHaveBeenCalledOnce()
+      expect(screen.queryByRole('link', { name: 'Review this version' })).not.toBeInTheDocument()
+    } finally {
+      freshness.newerVersionAvailable = false
+    }
   })
 
   it('gives a requested exact consent priority over other stage content', () => {

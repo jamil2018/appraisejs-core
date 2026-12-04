@@ -11,23 +11,26 @@ import { useJourneyStatusFreshness } from './journey-status-observation'
 export function JourneyFocusCard({
   focus,
   href,
+  onlyWhenStale = false,
   children,
 }: {
   focus: JourneyFocus
   href?: string
+  onlyWhenStale?: boolean
   children?: ReactNode
 }) {
   const freshness = useJourneyStatusFreshness()
+  if (onlyWhenStale && !freshness.newerVersionAvailable) return null
   return (
     <article
       aria-label={focus.title}
-      className="space-y-2 rounded-xl border border-border bg-card px-4 py-3"
+      className="journey-chat-surface space-y-3 px-4 py-3.5"
       data-journey-focus={focus.kind}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
+        <div className="min-w-0 flex-1 space-y-1.5">
           <h2 className="text-sm font-semibold">{focus.title}</h2>
-          <p className="break-words text-sm leading-5">{focus.summary}</p>
+          <p className="break-words text-sm leading-5 text-muted-foreground">{focus.summary}</p>
         </div>
         {freshness.newerVersionAvailable ? (
           <Button

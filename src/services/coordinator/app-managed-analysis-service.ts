@@ -23,7 +23,8 @@ import {
 } from './quality-journey-coordinator-session'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
 import { parseManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
+import { withAppManagedWorker, type AppManagedWorkerReservation } from './app-managed-worker-pool'
+import { recordAppManagedWorkerProgress } from './app-managed-worker-progress'
 import {
   activateQualityJourneyCoordinatorSession,
   registerQualityJourneyCoordinatorSession,
@@ -82,6 +83,10 @@ async function localOwnerBinding(input: Input, client: PrismaClient) {
 
 /** One explicit local UI request. The adapter marker is permanently consumed before native effects. */
 export async function startAppManagedAnalysis(input: Input, client: PrismaClient = prisma) {
+  return withAppManagedWorker(input, client, worker => runAppManagedAnalysis(input, client, worker))
+}
+
+async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker: AppManagedWorkerReservation) {
   const journey = await readScopedQualityJourney(input, client)
   const provider = managedJourneyProvider(journey)
   const preferences = parseManagedWorkerPreferences(provider, journey)
@@ -109,7 +114,7 @@ export async function startAppManagedAnalysis(input: Input, client: PrismaClient
       idempotencyKey: 'app-local-initial-analysis',
       leaseSeconds: 900,
     },
-    { client, canonicalDefinitions: appManagedAnalysisDefinitions },
+    { client, canonicalDefinitions: appManagedAnalysisDefinitions, worker },
   )
   // This transport returns one model message. The application forwards its validated call through the scoped gateway.
   const prompt = [
@@ -127,13 +132,7 @@ export async function startAppManagedAnalysis(input: Input, client: PrismaClient
       assertManagedJourneyRequest(provider, [prompt, evidenceInstruction, 'x'.repeat(128 * 1024)].join('\n\n'))
     await client.$transaction(async tx => {
       // First write serializes all local reservations across processes before inspecting historical dispatches.
-      const hub = await tx.qualityJourneyProviderSlot.upsert({
-        where: { id: 'HUB' },
-        create: { id: 'HUB' },
-        update: { version: { increment: 1 } },
-      })
-      if (hub.intentId || hub.providerRunId) conflict('The local Codex worker requires reconciliation before reuse.')
-      await assertHistoricalHubQuiescent(tx)
+      await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
       await assertManagedProviderAtReservation(tx, input, provider, preferences)
       const reserved = await tx.qualityJourneyWorkAttempt.updateMany({
@@ -147,6 +146,7 @@ export async function startAppManagedAnalysis(input: Input, client: PrismaClient
         data: {
           dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS',
           managedDispatchIdentityJson: sender.managedDispatchIdentityJson,
+          managedWorkerPoolDispatch: true,
           dispatchReservedAt: new Date(),
           dispatchStartedAt: new Date(),
           failureJson: canonicalContractJson({ state: 'UNKNOWN', reason: `LOCAL_${provider}_DISPATCH_CONSUMED` }),
@@ -189,6 +189,8 @@ export async function startAppManagedAnalysis(input: Input, client: PrismaClient
         })
         .then(observation => {
           confirmedActivity = observation
+          if (observation.kind === 'INSPECTING')
+            recordAppManagedWorkerProgress({ ...input, attemptId: task.binding.attemptId }, 'INSPECTING')
         })
     const evidence = await readAnalysisPageEvidence({ ...input, requirement: task.requirement.data }, client, path =>
       recordActivity({ kind: 'INSPECTING', path }),
@@ -198,7 +200,11 @@ export async function startAppManagedAnalysis(input: Input, client: PrismaClient
     assertManagedJourneyRequest(provider, nativePrompt)
     stage = 'NATIVE_SEND'
     nativeSendStarted = true
-    const raw = await sender.run(nativePrompt)
+    const raw = await worker.run(
+      (signal, reportProgress) =>
+        sender.run(nativePrompt, undefined, { attemptId: task.binding.attemptId, signal, reportProgress }),
+      () => sender.cleanupVerified(task.binding.attemptId),
+    )
     senderCleanupVerified = true
     stage = 'OUTPUT_VALIDATION'
     if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Analysis output exceeds the allowed bound.')

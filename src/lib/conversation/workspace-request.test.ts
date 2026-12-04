@@ -12,6 +12,8 @@ import {
   parseExactTagCreate,
   parseExactTagRename,
   parseRootModuleCreate,
+  parseJourneyTestRequest,
+  isJourneyTargetChoice,
   parseWorkspaceRequest,
 } from './workspace-request'
 
@@ -23,6 +25,53 @@ describe('workspace requests', () => {
     ['Look up reports about Checkout?', { kind: 'REPORT', query: 'Checkout' }],
   ])('parses %s', (message, expected) => {
     expect(parseWorkspaceRequest(message)).toEqual(expected)
+  })
+
+  it.each([
+    ['Test guest checkout', 'brief'],
+    ['Please check that a guest can buy one item.', 'brief'],
+    ['Write tests for password reset', 'brief'],
+    ['Could you write a new test for address validation?', 'brief'],
+    ['I want to test guest checkout', 'brief'],
+    ['How should I test checkout?', 'advice'],
+    ['Test this feature.', 'target'],
+    ['Check that it works', 'target'],
+    ['Test the checkout in this project', 'brief'],
+    ['Test checkout or login', 'target'],
+    ['Test checkout in the other project', 'project'],
+    ['Rerun the guest checkout check', { kind: 'TEST_CASE', query: 'guest checkout' }],
+    ['Rerun checkout in the other project', 'project'],
+    ['Test guest checkout again', { kind: 'TEST_CASE', query: 'guest checkout' }],
+    ['Run the saved checkout test', { kind: 'TEST_CASE', query: 'checkout' }],
+    ['Find cases named Guest checkout', undefined],
+    ['I tested checkout yesterday', undefined],
+    ['How do I write a test for checkout?', 'advice'],
+    ['Could you explain how to test checkout?', 'advice'],
+    ['Test this in staging', 'target'],
+    ['Test on staging', 'target'],
+    ['Test this project', 'target'],
+    ['Test case named “Checkout”', { kind: 'TEST_CASE', query: 'Checkout' }],
+    ['Check the latest run', { kind: 'TEST_RUN', query: '' }],
+    ['Rerun suite named “Login smoke”', { kind: 'TEST_SUITE', query: 'Login smoke' }],
+    ['Rerun the existing check', 'rerun'],
+    ['Check the existing test', 'rerun'],
+    ['Check if my latest run passed', { kind: 'TEST_RUN', query: '' }],
+    ['Write a test for the latest report', 'brief'],
+    ['Check that a completed order produces a report', 'brief'],
+    ['Check the status of checkout', undefined],
+    ['Check how many tests failed', undefined],
+    ['How many tests failed?', undefined],
+    ['Show me failed tests', undefined],
+    ['Run a test for checkout', { kind: 'TEST_CASE', query: 'checkout' }],
+  ] as const)('classifies the testing request %s', (body, kind) => {
+    expect(parseJourneyTestRequest(body)).toEqual(kind)
+  })
+
+  it('only accepts bare answers that choose an offered, unambiguous target', () => {
+    expect(isJourneyTargetChoice('Test checkout or sign-in', 'Checkout')).toBe(true)
+    expect(isJourneyTargetChoice('Test checkout or sign-in', 'payments')).toBe(false)
+    expect(isJourneyTargetChoice('Test checkout or it', 'it')).toBe(false)
+    expect(isJourneyTargetChoice('How should I test checkout or sign-in?', 'checkout')).toBe(false)
   })
 
   it('does not route an unrecognized or overlong request to a record read', () => {

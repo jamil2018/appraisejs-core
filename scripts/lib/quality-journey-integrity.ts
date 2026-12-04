@@ -47,10 +47,17 @@ function checkDirectOwnership(database: JourneyAuditDatabase, table: string, iss
   const columns = metadata.map(row => row.name)
   if (!columns.includes('journeyId')) return
   const recordId = recordIdExpression(primaryKeyColumns(metadata))
-  const owner = columns.includes('targetProjectId') ? ' OR r.targetProjectId != j.targetProjectId' : ''
+  const workerSlot = table === 'QualityJourneyManagedWorkerSlot'
+  const ownerMismatch = workerSlot ? 'IS NOT' : '!='
+  const owner = columns.includes('targetProjectId') ? ` OR r.targetProjectId ${ownerMismatch} j.targetProjectId` : ''
+  // The worker-pool migration preallocates unowned slots. Only a completely vacant slot
+  // has no Journey to check.
+  const requiresJourney = workerSlot
+    ? 'NOT (r.reservationId IS NULL AND r.journeyId IS NULL AND r.targetProjectId IS NULL AND r.attemptId IS NULL AND r.setupExpiresAt IS NULL) AND '
+    : ''
   const scoped = database
     .prepare(
-      `SELECT ${recordId} AS recordId FROM ${identifier(table)} r LEFT JOIN QualityJourney j ON j.id=r.journeyId WHERE j.id IS NULL${owner}`,
+      `SELECT ${recordId} AS recordId FROM ${identifier(table)} r LEFT JOIN QualityJourney j ON j.id=r.journeyId WHERE ${requiresJourney}(j.id IS NULL${owner})`,
     )
     .all()
   for (const row of scoped) issues.push({ table, recordId: String(row.recordId), reason: 'JOURNEY_SCOPE_MISMATCH' })

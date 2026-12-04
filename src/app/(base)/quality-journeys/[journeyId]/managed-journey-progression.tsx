@@ -19,8 +19,10 @@ export function ManagedJourneyProgression({
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let active = true
+    let inFlight = false
     const wake = async () => {
-      if (document.visibilityState === 'hidden') return
+      if (inFlight || document.visibilityState === 'hidden') return
+      inFlight = true
       try {
         const result = await continueQualityJourneyManagedAction({ journeyId, expectedStateHash: stateHash })
         if (active) {
@@ -38,6 +40,8 @@ export function ManagedJourneyProgression({
         }
       } catch {
         if (active) setError('Journey connection interrupted. Reconnect to inspect current work.')
+      } finally {
+        inFlight = false
       }
     }
     void wake()

@@ -24,7 +24,7 @@ vi.mock('node:child_process', async importOriginal => ({
 
 import { journeyArguments, resolveClaudeCodeCli } from './claude-code-cli'
 
-const help = journeyArguments({}, { journeyModel: 'sonnet', journeyEffort: 'low' })
+const help = journeyArguments({}, { journeyModel: 'sonnet', journeyEffort: 'low', reportJourneyProgress: () => {} })
   .filter(arg => arg.startsWith('--'))
   .map(flag => `  ${flag}  description\n`)
   .join('')

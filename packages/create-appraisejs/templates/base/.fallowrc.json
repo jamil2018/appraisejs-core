@@ -3,6 +3,8 @@
   "entry": [
     "src/app/(base)/**/*.{ts,tsx}",
     "scripts/**/*.{ts,tsx,js,mjs,cjs}",
+    "e2e/helpers/scaffold-installed-smoke.mjs",
+    "e2e/helpers/start-chat-journey-server.mjs",
     "src/lib/action-contracts.ts",
     "src/lib/action-catalog/index.ts",
     "src/lib/catalog-contracts/index.ts",

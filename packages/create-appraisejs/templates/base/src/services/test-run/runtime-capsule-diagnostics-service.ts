@@ -3,14 +3,14 @@ import path from 'node:path'
 import type { PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import {
-  capsulePreflightResultSchema,
+  hashCapsuleCommandReceipt,
+  readVerifiedAttemptPreflight,
   parseCanonicalCapsuleCommandReceipt,
   parseCanonicalRuntimeCapsuleManifest,
   RuntimeCapsuleRepository,
   resolveRuntimeCapsulePaths,
   runtimeCapsuleDiagnosticV1Schema,
 } from '@/lib/runtime-capsule'
-import { canonicalRuntimeCapsuleJson, hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { processManager } from '@/lib/test-run/process-manager'
 import { summarizeRunEvidence } from './run-evidence-summary-service'
 import { ServiceError } from '@/services/shared/errors'
@@ -91,12 +91,11 @@ export async function readRuntimeCapsuleDiagnostic(
   const receipt = parseCanonicalCapsuleCommandReceipt(
     await fs.readFile(path.join(paths.capsuleRoot, manifest.commandReceipt.path), 'utf8'),
   )
-  const preflight = capsulePreflightResultSchema.parse(JSON.parse(attempt.preflightResultJson))
+  const preflight = readVerifiedAttemptPreflight(attempt)
   if (
+    !preflight ||
     attempt.receiptHash !== manifest.commandReceipt.hash ||
-    canonicalRuntimeCapsuleJson(preflight) !== attempt.preflightResultJson ||
-    hashRuntimeCapsuleValue(preflight) !== attempt.preflightResultHash ||
-    attempt.preflightCheckedAt.toISOString() !== preflight.checkedAt
+    hashCapsuleCommandReceipt(receipt) !== attempt.receiptHash
   )
     throw new ServiceError('Managed runtime capsule diagnostic identity is invalid.', 'CONFLICT')
   const evidence = await summarizeRunEvidence(run.runId, client, appraiseRoot)
@@ -172,6 +171,9 @@ export async function readRuntimeCapsuleDiagnostic(
       ...preflight.blockers.map(blocker => ({ code: blocker.code, recoveryAction: 'RETRY_PREFLIGHT' as const })),
     ].slice(0, 16),
     evidence: {
+      ...(receipt.outputs.artifactEvidence.traces.withheldReason && {
+        traceWithheldReason: receipt.outputs.artifactEvidence.traces.withheldReason,
+      }),
       expectedCaseCount: evidence.counts.expectedTestCases,
       matchedCaseCount: evidence.counts.matchedScenarios,
       scenarioCount: evidence.counts.scenarios,

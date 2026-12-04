@@ -6,6 +6,9 @@ import { ServiceError } from '@/services/shared/errors'
 import { startAppManagedAnalysis } from './app-managed-analysis-service'
 import { startAppManagedDiscovery } from './app-managed-discovery-service'
 import { startAppManagedScenarioAutomation } from './app-managed-scenario-automation-service'
+import { readExplorePreparationRecovery, recoverAppManagedExplorePreparation } from './app-managed-explore-preparation'
+import { readExploreTimingRepairCandidate } from './explore-timing-repair-proof'
+import { startAppManagedExploreTimingRepair } from './quality-journey-triage-service'
 import { startAppManagedTriage } from './app-managed-triage-service'
 import { readAppManagedDesignerSuccessor } from './app-managed-scenario-automation-task'
 import {
@@ -13,8 +16,14 @@ import {
   readAppManagedAnonymousDiscoveryCapture,
 } from './app-managed-discovery-capture'
 import { readInternalDiscoveryAssignment } from './quality-journey-discovery-service'
+import { readManagedScenarioCoverageRepair, repairManagedScenarioCoverage } from './quality-journey-scenario-service'
 import { observeQualityJourneyAnalysisFollowupInTransaction } from './quality-journey-service'
 import { managedJourneyProvider, managedJourneyProviderEnabled } from './app-managed-provider-sender'
+import {
+  appManagedWorkerCapacity,
+  AppManagedWorkerCapacityError,
+  readAppManagedWorkerAvailability,
+} from './app-managed-worker-pool'
 
 type Input = { journeyId: string; targetProjectId: string; expectedStateHash: string }
 type Role =
@@ -22,12 +31,14 @@ type Role =
   | 'REQUIREMENT_ANALYZER'
   | 'SCOUT'
   | 'RESOURCE_EXPLORER'
+  | 'SCENARIO_COVERAGE_REPAIR'
   | 'TEST_SCENARIO_DESIGNER'
   | 'AUTOMATOR'
+  | 'EXPLORE_PREPARATION_RECOVERY'
   | 'TRIAGER'
+  | 'VERIFIED_AUTOMATION_REPAIR'
 
-/** Observe eligibility only. Canonical role services recheck all authority before reserving a native send. */
-export async function readAppManagedJourneyContinuation(input: Input, client: PrismaClient = prisma) {
+async function readContinuationCandidate(input: Input, client: PrismaClient) {
   return client.$transaction(async tx => {
     const journey = await tx.qualityJourney.findFirst({
       where: { id: input.journeyId, targetProjectId: input.targetProjectId },
@@ -56,6 +67,7 @@ export async function readAppManagedJourneyContinuation(input: Input, client: Pr
     const eligible = (role: Role) =>
       work.find(item => item.role === role && item.status === 'ELIGIBLE' && item.currentAttempt === 0)
     let role: Role | null = null
+    let reconcilingRejectedAttemptId: string | undefined
     if (journey.stage === 'ANALYSIS') {
       if (eligible('REQUIREMENT_ANALYZER')) role = 'REQUIREMENT_ANALYZER'
       else {
@@ -100,15 +112,102 @@ export async function readAppManagedJourneyContinuation(input: Input, client: Pr
           if (!(error instanceof ServiceError && error.code === 'CONFLICT')) throw error
         }
       }
-    } else if (journey.stage === 'AUTOMATION' && session && eligible('AUTOMATOR')) role = 'AUTOMATOR'
-    else if (
+    } else if (journey.stage === 'SCENARIO_REVIEW' && session) {
+      if (await readManagedScenarioCoverageRepair(journey, tx)) role = 'SCENARIO_COVERAGE_REPAIR'
+    } else if (journey.stage === 'AUTOMATION' && session) {
+      if (eligible('AUTOMATOR')) role = 'AUTOMATOR'
+      else {
+        const item = work.find(row => row.role === 'AUTOMATOR')
+        const recovery = item && (await readExplorePreparationRecovery(journey, item, tx))
+        if (recovery?.status === 'NEEDS_EVIDENCE') {
+          role = 'EXPLORE_PREPARATION_RECOVERY'
+          reconcilingRejectedAttemptId = recovery.attempt.id
+        }
+        if (recovery?.status === 'READY_TO_RETRY') role = 'AUTOMATOR'
+      }
+    } else if (journey.stage === 'REPORT_REVIEW' && session) {
+      if (await readExploreTimingRepairCandidate(journey, tx)) role = 'VERIFIED_AUTOMATION_REPAIR'
+    } else if (
       journey.stage === 'TRIAGE' &&
       session &&
       !work.some(item => item.role === 'TRIAGER' && item.currentAttempt > 0)
     )
       role = 'TRIAGER'
-    return role ? { ...input, expectedStateHash: journey.stateHash, role } : null
+    if (!role) return null
+    const availability =
+      role === 'DISCOVERY_CAPTURE'
+        ? 'READY'
+        : await readAppManagedWorkerAvailability({ ...input, reconcilingRejectedAttemptId }, tx)
+    return { input: { ...input, expectedStateHash: journey.stateHash, role }, availability }
   })
+}
+
+/** Observe eligibility only. Canonical role services recheck all authority before reserving a native send. */
+export async function readAppManagedJourneyContinuation(input: Input, client: PrismaClient = prisma) {
+  const candidate = await readContinuationCandidate(input, client)
+  return candidate?.availability === 'READY' ? candidate.input : null
+}
+
+async function queueWorker(input: Input, client: PrismaClient) {
+  await client.$transaction(async tx => {
+    const current = await tx.qualityJourney.findFirst({
+      where: { id: input.journeyId, targetProjectId: input.targetProjectId, status: 'ACTIVE' },
+      select: { stateHash: true },
+    })
+    if (current?.stateHash !== input.expectedStateHash) return
+    await tx.qualityJourneyManagedWorkerWait.upsert({
+      where: { journeyId_targetProjectId: { journeyId: input.journeyId, targetProjectId: input.targetProjectId } },
+      create: {
+        journeyId: input.journeyId,
+        targetProjectId: input.targetProjectId,
+        expectedStateHash: input.expectedStateHash,
+      },
+      update: { expectedStateHash: input.expectedStateHash },
+    })
+  })
+}
+
+async function dispatchScenarioAutomation(
+  next: Input & { role: 'TEST_SCENARIO_DESIGNER' | 'AUTOMATOR' },
+  client: PrismaClient,
+) {
+  try {
+    const result = await startAppManagedScenarioAutomation(next, client)
+    return !result || result.accepted || Boolean(result.retrying)
+  } catch (error) {
+    if (!(error instanceof ServiceError) || error.code !== 'CONFLICT' || next.role !== 'AUTOMATOR') throw error
+    // The provider slot has been released. Only a proven, scoped rejection can move into evidence recovery.
+    if ((await readContinuationCandidate(next, client))?.input.role !== 'EXPLORE_PREPARATION_RECOVERY') throw error
+    return true
+  }
+}
+
+async function dispatchNext(next: Input & { role: Role }, client: PrismaClient) {
+  switch (next.role) {
+    case 'DISCOVERY_CAPTURE':
+      await captureAppManagedAnonymousDiscovery(next, client)
+      return true
+    case 'REQUIREMENT_ANALYZER':
+      await startAppManagedAnalysis(next, client)
+      return true
+    case 'SCOUT':
+    case 'RESOURCE_EXPLORER':
+      await startAppManagedDiscovery({ ...next, role: next.role }, client)
+      return true
+    case 'VERIFIED_AUTOMATION_REPAIR':
+      return startAppManagedExploreTimingRepair(next, client)
+    case 'EXPLORE_PREPARATION_RECOVERY':
+      return recoverAppManagedExplorePreparation(next, client)
+    case 'SCENARIO_COVERAGE_REPAIR':
+      return repairManagedScenarioCoverage(next, client)
+    case 'TEST_SCENARIO_DESIGNER':
+    case 'AUTOMATOR':
+      return dispatchScenarioAutomation({ ...next, role: next.role }, client)
+    case 'TRIAGER': {
+      const triage = await startAppManagedTriage(next, client)
+      return !(triage && 'awaitingOperator' in triage && triage.awaitingOperator)
+    }
+  }
 }
 
 /** Bounded local continuation. Review, authenticated access, consent and recovery remain explicit human gates. */
@@ -116,17 +215,19 @@ export async function continueAppManagedJourney(input: Input, client: PrismaClie
   let current = input
   const completed: Role[] = []
   for (let remaining = 6; remaining > 0; remaining--) {
-    const next = await readAppManagedJourneyContinuation(current, client)
-    if (!next) break
-    if (next.role === 'DISCOVERY_CAPTURE') await captureAppManagedAnonymousDiscovery(next, client)
-    else if (next.role === 'REQUIREMENT_ANALYZER') await startAppManagedAnalysis(next, client)
-    else if (next.role === 'SCOUT' || next.role === 'RESOURCE_EXPLORER')
-      await startAppManagedDiscovery({ ...next, role: next.role }, client)
-    else if (next.role === 'TEST_SCENARIO_DESIGNER' || next.role === 'AUTOMATOR')
-      await startAppManagedScenarioAutomation({ ...next, role: next.role }, client)
-    else {
-      const triage = await startAppManagedTriage(next, client)
-      if (triage && 'awaitingOperator' in triage && triage.awaitingOperator) break
+    const candidate = await readContinuationCandidate(current, client)
+    if (candidate?.availability === 'CAPACITY') {
+      await queueWorker(current, client)
+      return { completed, waitingForWorker: true as const }
+    }
+    if (candidate?.availability !== 'READY') break
+    const next = candidate.input
+    try {
+      if (!(await dispatchNext(next, client))) break
+    } catch (error) {
+      if (!(error instanceof AppManagedWorkerCapacityError)) throw error
+      await queueWorker(current, client)
+      return { completed, waitingForWorker: true as const }
     }
     completed.push(next.role)
     const journey = await client.qualityJourney.findFirstOrThrow({
@@ -136,6 +237,73 @@ export async function continueAppManagedJourney(input: Input, client: PrismaClie
     current = { ...input, expectedStateHash: journey.stateHash }
   }
   return { completed }
+}
+
+const queueState = globalThis as typeof globalThis & {
+  appraiseManagedWorkerQueueTimer?: ReturnType<typeof setInterval>
+  appraiseManagedWorkerQueueBusy?: boolean
+  appraiseManagedWorkerQueueInFlight?: Set<string>
+}
+
+async function removeQueuedWorker(input: Input, client: PrismaClient) {
+  await client.qualityJourneyManagedWorkerWait.deleteMany({
+    where: {
+      journeyId: input.journeyId,
+      targetProjectId: input.targetProjectId,
+      expectedStateHash: input.expectedStateHash,
+    },
+  })
+}
+
+/** Processes pending capacity waits even when the originating Journey page has been closed. */
+export async function drainAppManagedWorkerQueue(client: PrismaClient = prisma) {
+  if (queueState.appraiseManagedWorkerQueueBusy) return
+  queueState.appraiseManagedWorkerQueueBusy = true
+  const inFlight = (queueState.appraiseManagedWorkerQueueInFlight ??= new Set())
+  try {
+    const pending = await client.qualityJourneyManagedWorkerWait.findMany({
+      orderBy: [{ queuedAt: 'asc' }, { journeyId: 'asc' }],
+      take: 24,
+    })
+    let started = 0
+    for (const request of pending) {
+      if (inFlight.has(request.journeyId)) continue
+      const candidate = await readContinuationCandidate(request, client)
+      if (candidate?.availability === 'CAPACITY') break
+      if (!candidate || candidate.availability === 'RECONCILIATION') {
+        await removeQueuedWorker(request, client)
+        continue
+      }
+      if (candidate.availability !== 'READY') continue
+      inFlight.add(request.journeyId)
+      void continueAppManagedJourney(request, client)
+        .then(async result => {
+          if (!result.waitingForWorker || result.completed.length) await removeQueuedWorker(request, client)
+        })
+        .catch(async error => {
+          // A sibling process may already own this request. The next scan observes that result.
+          const latest = await readContinuationCandidate(request, client)
+          if (latest?.availability !== 'ACTIVE' && latest?.availability !== 'CAPACITY') {
+            await removeQueuedWorker(request, client)
+            console.error('Managed Journey queue stopped', {
+              code: error instanceof ServiceError ? error.code : 'UNEXPECTED',
+            })
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => inFlight.delete(request.journeyId))
+      if (++started >= appManagedWorkerCapacity) break
+    }
+  } finally {
+    queueState.appraiseManagedWorkerQueueBusy = false
+  }
+}
+
+export function startAppManagedWorkerQueue() {
+  if (queueState.appraiseManagedWorkerQueueTimer) return
+  const wake = () => void drainAppManagedWorkerQueue().catch(() => undefined)
+  queueState.appraiseManagedWorkerQueueTimer = setInterval(wake, 2_000).unref()
+  wake()
 }
 
 /** Process-owned completion callbacks have no Next request context. Their wake still uses durable eligibility. */

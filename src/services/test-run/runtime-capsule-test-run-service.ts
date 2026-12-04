@@ -245,6 +245,9 @@ export class RuntimeCapsuleTestRunService {
               testRunId: input.testRun.id,
               runId: input.testRun.runId,
               capsuleRoot: input.paths.capsuleRoot,
+              attemptId: input.attempt.id,
+              attemptOwnerToken: input.attempt.ownerToken,
+              attemptVersion: input.attempt.version,
               receiptHash: input.materialized.manifest.commandReceipt.hash,
             })
           } catch (error) {

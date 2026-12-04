@@ -8,6 +8,10 @@
     --background-rgb: 20 20 20;
     --foreground-rgb: 212 212 212;
     --card-rgb: 28 28 28;
+    --surface-rgb: 37 37 37;
+    --subtle-surface-rgb: 32 32 32;
+    --action-rgb: 36 101 181;
+    --action-hover-rgb: 42 111 195;
     --popover-rgb: 36 36 36;
     --primary-rgb: 66 152 250;
     --primary-foreground-rgb: 20 20 20;
@@ -65,6 +69,10 @@
     --background-rgb: 248 250 253;
     --foreground-rgb: 24 32 45;
     --card-rgb: 255 255 255;
+    --surface-rgb: 255 255 255;
+    --subtle-surface-rgb: 245 247 250;
+    --action-rgb: 19 81 168;
+    --action-hover-rgb: 16 72 153;
     --popover-rgb: 252 253 255;
     --primary-rgb: 10 85 191;
     --primary-foreground-rgb: 255 255 255;
@@ -168,23 +176,131 @@
 
 @layer components {
   .app-surface {
-    @apply rounded-xl border border-border bg-card text-card-foreground;
+    @apply rounded-2xl border border-border text-card-foreground;
+    background-color: rgb(var(--surface-rgb));
+  }
+
+  .app-subtle-surface {
+    @apply rounded-xl border border-border/70;
+    background-color: rgb(var(--subtle-surface-rgb));
   }
 
   .app-field {
-    @apply rounded-lg border border-input bg-field text-foreground placeholder:text-muted-foreground;
+    @apply rounded-lg border bg-field text-foreground placeholder:text-muted-foreground;
+    border-color: color-mix(in srgb, var(--input), var(--border) 65%);
     transition:
       border-color 150ms ease-out,
       background-color 150ms ease-out,
       box-shadow 150ms ease-out;
   }
 
-  .app-field[aria-invalid='true'] {
+  .app-field:is(:hover, :focus-visible):not(:disabled) {
+    border-color: var(--input);
+  }
+
+  .app-field[aria-invalid='true'],
+  .app-field[aria-invalid='true']:is(:hover, :focus-visible) {
     @apply border-danger;
   }
 
   .app-nav-item[aria-current='page'] {
     @apply bg-accent text-foreground;
+  }
+
+  .journey-composer {
+    padding: 0.75rem 0.875rem 0.625rem;
+    box-shadow: 0 4px 20px rgb(0 0 0 / 0.08);
+    transition: background-color 150ms ease-out;
+  }
+
+  .journey-composer:has(textarea:focus) {
+    background: color-mix(in srgb, var(--card), var(--foreground) 8%);
+  }
+
+  .journey-composer-field {
+    display: block;
+    width: 100%;
+    min-height: 1.5625rem;
+    max-height: min(9rem, 24dvh);
+    padding: 2px 0.25rem 2px 0;
+    resize: none;
+    overflow-y: auto;
+    background: transparent;
+    color: var(--foreground);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    outline: none;
+    scrollbar-color: rgb(var(--input-rgb) / 0.65) transparent;
+    scrollbar-width: thin;
+  }
+
+  .journey-composer:has(textarea:focus-visible) {
+    border-color: color-mix(in srgb, var(--border), var(--input) 55%);
+  }
+
+  .journey-composer-field::placeholder {
+    color: var(--muted-foreground);
+  }
+
+  .journey-effort-scale {
+    position: relative;
+    height: 1.375rem;
+  }
+
+  .journey-effort-track {
+    position: absolute;
+    inset: 3px 0;
+    border-radius: 999px;
+    overflow: hidden;
+    background: rgb(var(--muted-rgb));
+  }
+
+  .journey-effort-track > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--primary);
+    transition: width 130ms ease-out;
+  }
+
+  .journey-effort-slider {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    appearance: none;
+    border-radius: 999px;
+    background: transparent;
+    cursor: grab;
+  }
+
+  .journey-effort-slider:active {
+    cursor: grabbing;
+  }
+
+  .journey-effort-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    background: var(--foreground);
+    transition: transform 130ms ease-out;
+  }
+
+  .journey-effort-slider::-moz-range-thumb {
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 0;
+    border-radius: 50%;
+    background: var(--foreground);
+    transition: transform 130ms ease-out;
+  }
+
+  .journey-effort-slider:active::-webkit-slider-thumb {
+    transform: scale(1.18);
+  }
+
+  .journey-effort-slider:active::-moz-range-thumb {
+    transform: scale(1.18);
   }
 
   .app-divider {
@@ -247,6 +363,41 @@
   }
 }
 
+.journey-chat-surface {
+  border: 1px solid var(--border);
+  border-radius: 1.125rem;
+  background-color: rgb(var(--surface-rgb));
+}
+
+.journey-composer-send {
+  padding-inline: 0.625rem;
+  gap: 0.3125rem;
+  min-inline-size: 2.25rem;
+  transition:
+    padding 180ms ease-out,
+    gap 180ms ease-out,
+    background-color 150ms ease-out;
+}
+
+.journey-composer-send[data-has-draft='false'] {
+  gap: 0;
+  padding-inline: 0;
+}
+
+.journey-composer-send-label {
+  max-inline-size: 6rem;
+  overflow: hidden;
+  opacity: 1;
+  transition:
+    max-inline-size 180ms ease-out,
+    opacity 120ms ease-out;
+}
+
+.journey-composer-send[data-has-draft='false'] .journey-composer-send-label {
+  max-inline-size: 0;
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -255,5 +406,15 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .journey-effort-slider::-webkit-slider-thumb {
+    transition: none;
+    transform: none;
+  }
+
+  .journey-effort-slider::-moz-range-thumb {
+    transition: none;
+    transform: none;
   }
 }

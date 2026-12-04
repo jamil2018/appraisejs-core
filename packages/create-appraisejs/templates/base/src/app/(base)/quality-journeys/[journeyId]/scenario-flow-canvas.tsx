@@ -63,8 +63,10 @@ function ScenarioNode({ id, data, positionAbsoluteX, positionAbsoluteY }: NodePr
         aria-label={`${data.index + 1}. ${data.title}`}
         aria-pressed={data.active}
         className={cn(
-          'app-focus nodrag nopan pointer-events-auto relative flex h-[104px] w-full flex-col gap-1 rounded-xl border bg-card p-3 text-left shadow-sm transition-colors',
-          data.active ? 'border-selection-border bg-selection-surface' : 'border-border hover:border-input',
+          'app-focus nodrag nopan pointer-events-auto relative flex h-[104px] w-full flex-col gap-1 rounded-xl border bg-card p-3 text-left shadow-sm transition-[background-color,border-color,box-shadow,transform] duration-200 motion-reduce:transition-none',
+          data.active
+            ? 'border-selection-border/70 bg-selection-surface shadow-[0_0_0_1px_rgb(var(--selection-border-rgb)/0.35)]'
+            : 'border-border/45 hover:-translate-y-0.5 hover:border-border/80 hover:shadow-md',
         )}
         onClick={() => data.onSelect(data.index)}
         onFocus={revealFocusedNode}
@@ -126,7 +128,7 @@ export function ScenarioFlowCanvas({ items, label, selectedIndex, onSelect }: Ca
   return (
     <div
       aria-label={label}
-      className="min-w-0 overflow-hidden rounded-xl border border-border bg-background"
+      className="min-w-0 overflow-hidden rounded-xl border border-border/35 bg-muted/20"
       data-scenario-flow-canvas
       ref={canvas}
       role="region"

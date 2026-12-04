@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import type { getQualityJourneyAutomationContext } from '@/services/coordinator/quality-journey-automation-service'
+import { assessNativeJourneyCompatibility } from '@/lib/runtime-capsule/journey-native-plan'
 import prisma from '@/config/db-config'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog'
 
@@ -74,9 +75,16 @@ function safeValue(name: string, type: string, value: unknown, sensitiveTarget: 
 }
 
 type Materialization = Awaited<ReturnType<typeof getQualityJourneyAutomationContext>>['materializations'][number]
-type SourceScenario = { scenarioRevisionId: string; stableScenarioId: string; behavioralIntentJson: string }
+type SourceScenario = {
+  scenarioRevisionId: string
+  stableScenarioId: string
+  behavioralIntentJson: string
+  decisions?: Array<{ id: string; actor: string; decision: string; carriedFromDecisionId: string | null }>
+}
 type DisplayMaterialization = Pick<Materialization, 'status' | 'scenarioRevisionId'> & {
-  preparedCapsule: Pick<NonNullable<Materialization['preparedCapsule']>, 'id' | 'manifestJson'> | null
+  decisionId?: string
+  preparedCapsule:
+    (Pick<NonNullable<Materialization['preparedCapsule']>, 'id' | 'manifestJson'> & { capsuleHash?: string }) | null
 }
 type ManifestStep = z.infer<typeof preparedManifest>['steps'][number]
 
@@ -169,6 +177,14 @@ function preparedScenarioFromRecord(
   return [
     {
       capsuleId: record.preparedCapsule.id,
+      ...(scenario?.decisions && {
+        directApproval: scenario.decisions.some(
+          d =>
+            d.id === record.decisionId && d.actor === 'USER' && d.decision === 'APPROVED' && !d.carriedFromDecisionId,
+        ),
+      }),
+      ...(record.preparedCapsule.capsuleHash ? { capsuleHash: record.preparedCapsule.capsuleHash } : {}),
+      compatibility: assessNativeJourneyCompatibility(record.preparedCapsule.manifestJson),
       title: intent?.title ?? scenario?.stableScenarioId ?? 'Prepared scenario',
       ...projectPreparedSteps(intent, manifest.steps),
     },
@@ -185,7 +201,12 @@ export async function readPreparedScenarioData(
       scenarioRevisionId: { in: [...new Set(materializations.map(record => record.scenarioRevisionId))] },
       portfolioRevision: { targetProjectId: scope.projectId, journeyId: scope.journeyId },
     },
-    select: { scenarioRevisionId: true, stableScenarioId: true, behavioralIntentJson: true },
+    select: {
+      scenarioRevisionId: true,
+      stableScenarioId: true,
+      behavioralIntentJson: true,
+      decisions: { select: { id: true, actor: true, decision: true, carriedFromDecisionId: true } },
+    },
   })
   return preparedScenarioData(materializations, sourceScenarios)
 }

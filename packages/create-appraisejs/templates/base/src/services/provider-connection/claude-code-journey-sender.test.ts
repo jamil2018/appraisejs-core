@@ -33,11 +33,19 @@ function result(value: unknown, structured = false): ClaudeCodeReply {
 
 describe('Claude Code Journey sender', () => {
   it('binds an opaque account and returns one JSON object through the verified CLI', async () => {
-    const run = vi
-      .fn<ClaudeCodeCli['run']>()
-      .mockImplementation(async command =>
-        command === 'status' ? statusReply('person@example.test') : result({ role: 'analysis' }),
-      )
+    const run = vi.fn<ClaudeCodeCli['run']>().mockImplementation(async (command, options) => {
+      if (command === 'status') return statusReply('person@example.test')
+      options?.reportJourneyProgress?.('RESPONSE_STARTED')
+      return {
+        exitCode: 0,
+        output: JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          result: '[Journey update]I’m reviewing the brief.[/Journey update]\n{"role":"analysis"}',
+        }),
+      }
+    })
     const connection = createClaudeCodeConnection(async () => ({ executableSha256: image, run }))
     const sender = await createClaudeCodeJourneySender(connection.bindJourney)
     expect(sender.identity).toEqual({
@@ -46,7 +54,11 @@ describe('Claude Code Journey sender', () => {
       protocol: 'claude-code-print/v1',
     })
     expect(JSON.stringify(sender.identity)).not.toContain('person@example.test')
-    expect(await sender.run('bounded role prompt')).toBe('{"role":"analysis"}')
+    const reportProgress = vi.fn()
+    expect(await sender.run('bounded role prompt', undefined, {}, undefined, reportProgress)).toBe(
+      '{"role":"analysis"}',
+    )
+    expect(reportProgress.mock.calls).toEqual([['RESPONSE_STARTED']])
     expect(run.mock.calls.map(([command]) => command)).toEqual(['status', 'status', 'journey'])
     await expect(sender.run('duplicate')).rejects.toThrow('Connect Claude Code')
     expect(run.mock.calls.filter(([command]) => command === 'journey')).toHaveLength(1)
@@ -185,7 +197,7 @@ describe('Claude Code Journey sender', () => {
     expect((failure as Error).message).not.toContain(privateMessage)
   })
 
-  it('reports a recognized CLI status prefix without retaining the error text', async () => {
+  it.each(['', 'Failed to authenticate. '])('reports a recognized CLI status prefix %j safely', async prefix => {
     const sender = await createClaudeCodeJourneySender(async () => ({
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
       run: async () => ({
@@ -194,7 +206,7 @@ describe('Claude Code Journey sender', () => {
           type: 'result',
           subtype: 'error_during_execution',
           is_error: true,
-          errors: ['API Error: 401 private account details'],
+          result: `${prefix}API Error: 401 private account details`,
         }),
       }),
     }))

@@ -24,6 +24,8 @@ vi.mock('@/services/coordinator/app-managed-progression-service', () => ({
 vi.mock('@/services/coordinator/quality-journey-draft-service', () => ({
   confirmQualityJourneyDraft: mocks.confirmDraft,
   getQualityJourneyDraft: mocks.getDraft,
+  restoreQualityJourneyDraft: vi.fn(),
+  saveQualityJourneyDraft: vi.fn(),
 }))
 vi.mock('@/services/coordinator/app-managed-journey-readiness', () => ({
   getManagedJourneyReadinessForProvider: mocks.providerReadiness,
@@ -55,6 +57,8 @@ import {
   approveQualityJourneyAnalysisAction,
   createQualityJourneyAction,
   confirmQualityJourneyDraftAction,
+  saveQualityJourneyDraftAction,
+  restoreQualityJourneyDraftAction,
   requestQualityJourneyAnalysisRevisionAction,
   requestQualityJourneyScenarioRevisionAction,
 } from './quality-journey-actions'
@@ -145,6 +149,24 @@ describe('Quality Journey route actions', () => {
     expect(mocks.confirmDraft.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.scheduleContinuation.mock.invocationCallOrder[0]!,
     )
+  })
+
+  it('rejects a foreign project on chat draft writes before reading or mutating the draft', async () => {
+    const confirm = await confirmQualityJourneyDraftAction(
+      { draftId: 'draft-1', expectedVersion: 1, expectedDraftHash: digest('a'), requirementHash: digest('c') },
+      'other-project',
+    )
+    const save = await saveQualityJourneyDraftAction(
+      { draftId: 'draft-1', expectedVersion: 1, currentStep: 0, requirement: { objective: 'Foreign brief' } },
+      'other-project',
+      true,
+    )
+    const restore = await restoreQualityJourneyDraftAction({ draftId: 'draft-1', expectedVersion: 1 }, 'other-project')
+    for (const response of [confirm, save, restore]) expect(response).toMatchObject({ success: false, status: 409 })
+    expect(mocks.requireActiveProjectForMutation.mock.calls).toEqual([[], [], []])
+    expect(mocks.getDraft).not.toHaveBeenCalled()
+    expect(mocks.confirmDraft).not.toHaveBeenCalled()
+    expect(mocks.scheduleContinuation).not.toHaveBeenCalled()
   })
 
   it('preserves successful creation when continuation registration fails', async () => {

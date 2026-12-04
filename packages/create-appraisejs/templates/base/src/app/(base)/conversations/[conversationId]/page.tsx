@@ -31,7 +31,9 @@ import { getCursorConnection } from '@/services/provider-connection/cursor-conne
 import { ServiceError } from '@/services/shared/errors'
 
 import { readJourneyChatFocus } from '../../quality-journeys/[journeyId]/journey-chat-focus'
+import { JourneyAgentMessages } from '../../quality-journeys/[journeyId]/journey-agent-messages'
 import { JourneyStatusObservationProvider } from '../../quality-journeys/[journeyId]/journey-status-observation'
+import { PinnedStage } from '../../quality-journeys/[journeyId]/stages/pinned-stage'
 import { loadChatAttachment, type ContextParams } from '../chat-attachment'
 import { ConversationComposer } from '../conversation-composer'
 import { ConversationMessageItem } from '../conversation-message'
@@ -139,6 +141,9 @@ export default async function ConversationPage({
     <ConversationViewport
       label="Chat messages"
       followLatest={!before}
+      journeyArtifacts={
+        journeyFocus ? { journeyId: journeyFocus.observation.journeyId, projectId: scope.id } : undefined
+      }
       header={
         <header className="mx-auto max-w-[50rem] space-y-2">
           <Link
@@ -198,9 +203,28 @@ export default async function ConversationPage({
               }
             />
           ))}
+          {!before && savedConversationId && journeyFocus && <JourneyAgentMessages />}
         </ol>
       </div>
+      {savedConversationId && journeyFocus?.observation.stage === 'AUTOMATION' && (
+        <PinnedStage
+          scope={{ targetProjectId: scope.id, journeyId: journeyFocus.observation.journeyId }}
+          point="BEFORE_EXECUTION"
+        />
+      )}
       {journeyFocus?.card}
+      {savedConversationId &&
+        journeyFocus &&
+        ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(journeyFocus.observation.stage) && (
+          <PinnedStage
+            scope={{
+              targetProjectId: scope.id,
+              journeyId: journeyFocus.observation.journeyId,
+              executionCycleId: journeyFocus.observation.executionCycleId,
+            }}
+            point="AFTER_RESULTS"
+          />
+        )}
       {collaborationReview ? composer : null}
     </ConversationViewport>
   )

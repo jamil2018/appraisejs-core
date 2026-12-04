@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CAPSULE_PREFLIGHT_CHECK_ORDER, CAPSULE_PREFLIGHT_FAILURE_CODES } from './command-receipt-contract'
+import { CAPSULE_PREFLIGHT_STAGES, CAPSULE_PREFLIGHT_FAILURE_CODES } from './command-receipt-contract'
 import { runtimeCapsuleHashSchema, runtimeCapsuleSegmentSchema } from './contracts'
 
 const bounded = z
@@ -105,7 +105,7 @@ export const runtimeCapsuleDiagnosticV1Schema = z
           .array(
             z
               .object({
-                stage: z.enum(CAPSULE_PREFLIGHT_CHECK_ORDER),
+                stage: z.enum(CAPSULE_PREFLIGHT_STAGES),
                 status: z.enum(['passed', 'failed', 'skipped']),
                 code: bounded,
               })
@@ -128,7 +128,7 @@ export const runtimeCapsuleDiagnosticV1Schema = z
         z
           .object({
             code: failureCode,
-            stage: z.enum(CAPSULE_PREFLIGHT_CHECK_ORDER).optional(),
+            stage: z.enum(CAPSULE_PREFLIGHT_STAGES).optional(),
             recoveryAction: recoveryCode,
           })
           .strict(),
@@ -137,6 +137,7 @@ export const runtimeCapsuleDiagnosticV1Schema = z
     evidence: z
       .object({
         expectedCaseCount: z.number().int().nonnegative(),
+        traceWithheldReason: z.literal('sensitive-edit-input').optional(),
         matchedCaseCount: z.number().int().nonnegative(),
         scenarioCount: z.number().int().nonnegative(),
         failureSignatures: z.array(bounded).max(16),

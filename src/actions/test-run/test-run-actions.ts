@@ -16,6 +16,8 @@ import {
   listTestSuiteTestCases,
   spawnTraceViewerService,
 } from '@/services/test-run/test-run-service'
+import { reportByteVerificationMessage } from '@/services/test-run/journey-report-seal'
+import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 import { RuntimeCapsuleTestRunService } from '@/services/test-run/runtime-capsule-test-run-service'
 import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionResponse } from '@/services/shared/errors'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
@@ -41,6 +43,22 @@ export async function getTestRunByIdAction(id: string, targetProjectId?: string)
   try {
     const project = await requireActiveProjectForMutation(targetProjectId)
     const testRun = await getTestRunByIdOrThrow(id, project.id)
+    if (testRun.evidenceHealth === 'valid' && (testRun.status === 'COMPLETED' || testRun.status === 'CANCELLED')) {
+      const evidence = await summarizeRunEvidence(testRun.runId, undefined, undefined, {
+        id: testRun.id,
+        targetProjectId: project.id,
+      })
+      const verification = evidence.reportByteVerification
+      const reportVerificationNote =
+        verification && (verification === 'mismatch' || evidence.evidenceHealth === 'valid')
+          ? reportByteVerificationMessage[verification]
+          : undefined
+      return {
+        status: 200,
+        success: true,
+        data: { ...testRun, evidenceHealth: evidence.evidenceHealth, reportVerificationNote },
+      }
+    }
     return {
       status: 200,
       success: true,

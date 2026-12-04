@@ -7,6 +7,16 @@ import {
 import { describe, expect, it } from 'vitest'
 
 describe('shouldExcludeTemplatePath', () => {
+  it.each([
+    'src/lib/native-compiler/read-only-search-capsule.integration.test.ts',
+    'src/lib/native-compiler/read-only-search.integration.test.ts',
+    'src/services/coordinator/read-only-search-product-custody.sqlite.integration.test.ts',
+    'src/services/coordinator/read-only-search-product-restart.integration.test.ts',
+  ])('excludes repository search research case %s from the scaffold', file => {
+    expect(shouldExcludeTemplatePath(file)).toBe(true)
+    expect(shouldExcludeTemplatePath(file.slice('src/'.length))).toBe(true)
+  })
+
   it('retains portable native composition and excludes only its cross-package proof', () => {
     for (const prefix of ['', 'src/']) {
       expect(shouldExcludeTemplatePath(prefix + 'services/coordinator/quality-journey-c1-task.inert.test.ts')).toBe(
@@ -53,6 +63,8 @@ describe('shouldExcludeTemplatePath', () => {
     for (const prefix of ['', 'e2e/']) {
       expect(shouldExcludeTemplatePath(prefix + 'chat-first-checkout-pilot.spec.ts')).toBe(true)
       expect(shouldExcludeTemplatePath(prefix + 'helpers/chat-first-checkout-pilot-fixture.ts')).toBe(true)
+      expect(shouldExcludeTemplatePath(prefix + 'helpers/packaged-receipt-server.ts')).toBe(true)
+      expect(shouldExcludeTemplatePath(prefix + 'helpers/packaged-receipt-recovery.ts')).toBe(true)
       expect(shouldExcludeTemplatePath(prefix + 'chat-first-reports-collaboration.spec.ts')).toBe(true)
       expect(shouldExcludeTemplatePath(prefix + 'quality-journey-chat-execution.spec.ts')).toBe(false)
     }
@@ -178,6 +190,16 @@ describe('shouldExcludeTemplatePath', () => {
         'services/coordinator/quality-journey-internal-discovery-gateway.sqlite.integration.test.ts',
       ),
     ).toBe(true)
+  })
+
+  it.each([
+    'lib/repository-collaboration/land-review.test.ts',
+    'services/coordinator/ci-setup-pr.test.ts',
+    'services/github-setup/github-setup.test.ts',
+  ])('excludes %s because it depends on repository-only fixtures', file => {
+    expect(shouldExcludeTemplatePath(file)).toBe(true)
+    expect(shouldExcludeTemplatePath(`src/${file}`)).toBe(true)
+    expect(shouldExcludeTemplatePath(file.replace('.test.ts', '.ts'))).toBe(false)
   })
 
   it('keeps normal source files and config files', () => {

@@ -71,6 +71,46 @@ test.describe('Chat-first project setup scope', () => {
     await otherTab.close()
   })
 
+  test('opening a run form preserves the list project after a different project is selected in another tab', async ({
+    page,
+    context,
+  }) => {
+    const north = seededIds.targetProject
+    await page.goto(`/test-runs?project=${north}`)
+    const otherTab = await context.newPage()
+    await otherTab.goto('/projects')
+    await otherTab.getByRole('button', { name: 'Select Other project' }).click()
+    await expect
+      .poll(async () => {
+        return (await context.cookies()).find(item => item.name === 'appraise-active-project')?.value
+      })
+      .toBe(otherProjectId)
+
+    await page.getByRole('link', { name: 'Create Test Run', exact: true }).press('Enter')
+    await expect(page).toHaveURL(`/test-runs/create?project=${north}`)
+    await expect(page.getByRole('heading', { name: 'Create Test Run', exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page).toHaveURL(`/test-runs/create?project=${north}`)
+    await otherTab.close()
+  })
+
+  test('the required first-launch chooser opens the canonical registration form from the keyboard', async ({
+    baseURL,
+    browser,
+  }) => {
+    const page = await browser.newPage({ baseURL })
+    try {
+      await page.goto('/')
+      const chooser = page.getByRole('dialog', { name: 'Select a project', exact: true })
+      await chooser.getByRole('button', { name: 'Register project', exact: true }).press('Enter')
+      await expect(page.getByRole('dialog', { name: 'Register target', exact: true })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(chooser).toBeVisible()
+    } finally {
+      await page.close()
+    }
+  })
+
   test('provider setup stays in protected Settings and returns to the original saved chat', async ({
     page,
     context,

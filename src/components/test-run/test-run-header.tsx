@@ -9,27 +9,33 @@ import { Button } from '@/components/ui/button'
 import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
 import { TestRunResult, TestRunStatus, TestRunTestCaseResult } from '@prisma/client'
 import Link from 'next/link'
-import type { TestRunDetailsData } from './test-run-details-helpers'
+import { getEvidenceHealthMeta, type TestRunDetailsData } from './test-run-details-helpers'
 import { useTestRunHeader } from './use-test-run-header'
 
 type TestRunHeaderProps = {
   initialTestRun: TestRunDetailsData
+  artifactView?: boolean
 }
 
-export function TestRunHeader({ initialTestRun }: TestRunHeaderProps) {
+export function TestRunHeader({ initialTestRun, artifactView = false }: TestRunHeaderProps) {
   const { testRun } = useTestRunHeader({ initialTestRun })
   const failedCases = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.FAILED)
   const passedCount = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.PASSED).length
   const untestedCount = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.UNTESTED).length
-  const outcomeTitle = {
-    [TestRunResult.PASSED]: 'Run passed',
-    [TestRunResult.FAILED]: 'Run failed',
-    [TestRunResult.BLOCKED]: 'Run blocked pending human verification',
-    [TestRunResult.CANCELLED]: 'Run cancelled',
-    [TestRunResult.PENDING]: 'Run result pending',
-  }[testRun.result]
+  const summary = testRun.runSummary
+  const outcomeTitle = summary?.neverStarted
+    ? 'Checks didn’t run'
+    : {
+        [TestRunResult.PASSED]: 'Run passed',
+        [TestRunResult.FAILED]: 'Run failed',
+        [TestRunResult.BLOCKED]: 'Run blocked pending human verification',
+        [TestRunResult.CANCELLED]: 'Run cancelled',
+        [TestRunResult.PENDING]: 'Run result pending',
+      }[testRun.result]
   const untestedLabel =
-    testRun.status === TestRunStatus.COMPLETED || testRun.status === TestRunStatus.CANCELLED ? 'untested' : 'pending'
+    testRun.status === TestRunStatus.COMPLETED || testRun.status === TestRunStatus.CANCELLED
+      ? 'without a recorded result'
+      : 'pending'
 
   return (
     <div className="mb-4 flex min-w-0 flex-col gap-3">
@@ -39,18 +45,27 @@ export function TestRunHeader({ initialTestRun }: TestRunHeaderProps) {
           <p className="text-sm text-muted-foreground">{testRun.name}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'test-run', id: testRun.id }} />
-          <Button
-            nativeButton={false}
-            variant="secondary"
-            size="sm"
-            render={
-              <Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'test-run', id: testRun.id })} />
-            }
-          >
-            Use in a Journey
-          </Button>
-          <ViewReportButton testRunStatus={testRun.status} reports={testRun.reports} />
+          {!artifactView && (
+            <>
+              <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'test-run', id: testRun.id }} />
+              <Button
+                nativeButton={false}
+                variant="secondary"
+                size="sm"
+                render={
+                  <Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'test-run', id: testRun.id })} />
+                }
+              >
+                Use in a Journey
+              </Button>
+            </>
+          )}
+          <ViewReportButton
+            testRunStatus={testRun.status}
+            reports={testRun.reports}
+            reportUnavailable={testRun.evidenceHealth === 'invalid_missing_report' || summary?.neverStarted}
+            artifactView={artifactView}
+          />
         </div>
       </div>
       <section aria-labelledby="test-run-outcome-heading" className="rounded-xl border border-border bg-card p-4">
@@ -60,9 +75,34 @@ export function TestRunHeader({ initialTestRun }: TestRunHeaderProps) {
             {outcomeTitle}
           </h2>
         </div>
+        {summary?.ownershipUnconfirmed && (
+          <p role="status" className="mt-1 text-sm text-warning">
+            Appraise cannot confirm whether the original run is still active.
+          </p>
+        )}
         <p className="mt-1 text-sm text-muted-foreground">
           {passedCount} passed · {failedCases.length} failed · {untestedCount} {untestedLabel}
         </p>
+        {summary && (
+          <dl className="mt-3 grid min-w-0 gap-3 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-muted-foreground">Target</dt>
+              <dd className="break-words">{summary.target}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Execution attempt</dt>
+              <dd className="break-all">
+                {summary.attempt
+                  ? `${summary.attempt.id} · ${summary.neverStarted && summary.attempt.state === 'FAILED' ? 'preflight blocked' : summary.attempt.state.toLowerCase()}`
+                  : 'No recorded attempt'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Evidence</dt>
+              <dd>{getEvidenceHealthMeta(testRun.evidenceHealth, testRun.status, summary.neverStarted).label}</dd>
+            </div>
+          </dl>
+        )}
         {failedCases.length > 0 ? (
           <div className="mt-3 border-t border-border pt-3">
             <h3 className="text-sm font-semibold">Failed checks</h3>
@@ -72,7 +112,7 @@ export function TestRunHeader({ initialTestRun }: TestRunHeaderProps) {
                   key={testCase.id}
                   className="rounded-lg border border-danger-border bg-danger-surface/50 px-3 py-2 text-sm"
                 >
-                  {testCase.testCase.title}
+                  {testCase.recordedTitle ?? testCase.testCase.title}
                 </li>
               ))}
             </ul>

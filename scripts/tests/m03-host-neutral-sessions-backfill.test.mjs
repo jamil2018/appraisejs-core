@@ -61,7 +61,7 @@ try {
       recordMigration(entry)
       db.exec('COMMIT')
     } catch (error) {
-      db.exec('ROLLBACK')
+      if (db.isTransaction) db.exec('ROLLBACK')
       throw error
     }
   }
@@ -300,9 +300,15 @@ try {
   }
   const historical = () => ({
     attempts: all('SELECT * FROM QualityJourneyWorkAttempt ORDER BY id').map(
-      ({ managedDispatchIdentityJson, ...legacyAttempt }) => {
+      ({ managedDispatchIdentityJson, managedWorkerPoolDispatch, ...legacyAttempt }) => {
         if (managedDispatchIdentityJson !== undefined)
           assert.equal(managedDispatchIdentityJson, null, 'Migration must not invent an executable identity')
+        if (managedWorkerPoolDispatch !== undefined)
+          assert.equal(
+            managedWorkerPoolDispatch,
+            0,
+            'A historical attempt must not become a managed worker-pool dispatch',
+          )
         return legacyAttempt
       },
     ),

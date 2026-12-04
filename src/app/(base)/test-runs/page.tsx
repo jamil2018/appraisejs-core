@@ -1,6 +1,8 @@
 import { getAllTestRunsAction } from '@/actions/test-run/test-run-actions'
 import { CollectionEmpty, CollectionHeader } from '@/components/data-state/collection-layout'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { requireActiveProjectForMutation } from '@/lib/active-project'
+import { withProjectScope } from '@/lib/project-scope'
 import { Button } from '@/components/ui/button'
 import type { Environment, Tag, TestRun, TestRunTestCase } from '@prisma/client'
 import { Plus } from 'lucide-react'
@@ -17,7 +19,7 @@ export const metadata: Metadata = {
 type TestRunRow = TestRun & { testCases: TestRunTestCase[]; tags: Tag[]; environment: Environment }
 
 export default async function TestRuns({ searchParams }: { searchParams: Promise<{ filter?: string }> }) {
-  const { filter } = await searchParams
+  const [{ filter }, project] = await Promise.all([searchParams, requireActiveProjectForMutation()])
   const { data, error, success, message } = await getAllTestRunsAction(filter)
   const rows =
     data && typeof data === 'object' && 'items' in data && Array.isArray(data.items) ? (data.items as TestRunRow[]) : []
@@ -25,17 +27,34 @@ export default async function TestRuns({ searchParams }: { searchParams: Promise
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <CollectionHeader title="Test Runs">
-        <Button render={<Link href="/test-runs/create" />} nativeButton={false} className="rounded-xl">
+        <Button
+          render={<Link href={withProjectScope('/test-runs/create', project.id)} />}
+          nativeButton={false}
+          className="rounded-xl"
+        >
           <Plus aria-hidden="true" data-icon="inline-start" />
           Create Test Run
         </Button>
       </CollectionHeader>
+      <Link
+        href={withProjectScope(
+          filter === 'recentFailed' ? '/test-runs/ci?filter=recentFailed' : '/test-runs/ci',
+          project.id,
+        )}
+        prefetch={false}
+        className="app-focus w-fit rounded-md text-sm text-primary underline underline-offset-4"
+      >
+        GitHub Actions status
+      </Link>
       {filter === 'recentFailed' && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="rounded-lg border border-border bg-card px-2 py-1 text-muted-foreground">
             Recent failures
           </span>
-          <Link href="/test-runs" className="app-focus rounded-md text-primary hover:underline">
+          <Link
+            href={withProjectScope('/test-runs', project.id)}
+            className="app-focus rounded-md text-primary hover:underline"
+          >
             View all runs
           </Link>
         </div>

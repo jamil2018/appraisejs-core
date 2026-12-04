@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test'
+import prisma from '../src/config/db-config'
+import { createTestCaseDraft, renameTestCaseTitleInTransaction } from '../src/services/test-case/test-case-service'
 
 import {
   disconnectPrisma,
@@ -33,14 +35,25 @@ test.describe('Runs and reports @runs', () => {
   })
 
   test('test run detail shows status and report navigation', async ({ page }) => {
-    await page.goto(`/test-runs/${seededIds.testRun}`)
+    await page.context().clearCookies({ name: 'appraise-active-project' })
+    await page.goto(`/test-runs?project=${seededIds.targetProject}`)
+    const actions = page.getByRole('button', { name: 'Actions for E2E Completed Run' })
+    await actions.press('Enter')
+    await expect(page.getByRole('menuitem', { name: 'View' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(actions).toBeFocused()
+    await actions.press('Enter')
+    await page.getByRole('menuitem', { name: 'View' }).press('Enter')
+    await expect(page).toHaveURL(`/test-runs/${seededIds.testRun}?project=${seededIds.targetProject}`)
     await expectPageHeading(page, 'Test Run Details')
     await expect(page.getByText('E2E Completed Run').first()).toBeVisible()
+    await expect(page.getByText('Environment record · E2E Local', { exact: true })).toBeVisible()
+    await expect(page.getByText('No recorded attempt', { exact: true })).toBeVisible()
     const cockpit = page.getByRole('region', { name: 'Run cockpit' })
     await expect(cockpit.getByText('1 of 1 tests finished')).toBeVisible()
     await expect(cockpit.getByText('E2E seeded login works').first()).toBeVisible()
 
-    await page.getByRole('link', { name: /View Report/ }).click()
+    await page.getByRole('link', { name: /View Report/ }).press('Enter')
     await expectPageHeading(page, /Test Run Report:/)
     await expect(page.getByText('Total Tests')).toBeVisible()
     const result = page.getByRole('row', { name: /E2E seeded login works/ })
@@ -86,5 +99,48 @@ test.describe('Runs and reports @runs', () => {
         return run?.status
       })
       .toMatch(/CANCELLED|CANCELLING/)
+  })
+
+  test('a changed case cannot be deleted from an old chat review and can be kept', async ({ page }) => {
+    const projectId = seededIds.targetProject
+    const title = 'Reviewed keyboard case'
+    const changedTitle = 'Renamed keyboard case'
+    const scenario = await createTestCaseDraft(
+      { title, description: '', suite: { kind: 'existing', id: seededIds.testSuite } },
+      projectId,
+    )
+    const priorRunCount = await prisma.testRun.count({ where: { targetProjectId: projectId } })
+    await page.goto(`/conversations/new?project=${projectId}`)
+    const message = page.getByRole('textbox', { name: 'Message the assistant' })
+    await message.fill(`Delete test case "${title}"`)
+    await message.press('Enter')
+    const review = page.getByRole('region', { name: 'Case deletion review' })
+    await expect(review).toContainText(title)
+    await prisma.$transaction(tx =>
+      renameTestCaseTitleInTransaction(tx, {
+        targetProjectId: projectId,
+        testCaseId: scenario.id,
+        expectedTitle: title,
+        nextTitle: changedTitle,
+      }),
+    )
+    const remove = review.getByRole('button', { name: 'Delete these cases' })
+    const keep = review.getByRole('button', { name: 'Keep these cases' })
+    await remove.press('Enter')
+    await expect(review.getByRole('alert')).toContainText('The reviewed test cases changed')
+    expect((await prisma.testCase.findUniqueOrThrow({ where: { id: scenario.id } })).title).toBe(changedTitle)
+    expect(await prisma.testRun.count({ where: { targetProjectId: projectId } })).toBe(priorRunCount)
+    await expect(remove).toBeDisabled()
+    await expect(keep).toBeEnabled()
+    await keep.press('Enter')
+    await expect(review.getByRole('status')).toHaveText('These cases were kept.')
+    await page.reload()
+    await expect(review.getByRole('status')).toHaveText('These cases were kept.')
+    const scenarioUrl = `/test-cases/${scenario.id}?project=${projectId}`
+    await page.goto(`/authoring?project=${projectId}`)
+    const link = page.getByRole('link', { name: changedTitle, exact: true })
+    await expect(link).toHaveAttribute('href', expect.stringContaining(scenarioUrl))
+    await link.press('Enter')
+    await expect(page.getByRole('main').getByText(changedTitle).first()).toBeVisible()
   })
 })
