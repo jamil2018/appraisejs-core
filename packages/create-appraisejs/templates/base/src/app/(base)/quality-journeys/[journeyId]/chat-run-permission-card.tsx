@@ -27,8 +27,12 @@ export function ChatRunPermissionCard({
 
   const stale = permission.stale || permission.expired
   const reviewedScope = (
-    <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+    <section
+      aria-label="Reviewed run scope"
+      className="space-y-3 rounded-xl border border-border/35 bg-muted/30 p-3 sm:p-4"
+    >
+      <h3 className="text-xs font-semibold text-muted-foreground">Reviewed scope</h3>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         <dt className="text-muted-foreground">Target</dt>
         <dd className="break-words">{permission.target ?? 'Selected project'}</dd>
         <dt className="text-muted-foreground">Environment</dt>
@@ -41,11 +45,20 @@ export function ChatRunPermissionCard({
         )}
         <dt className="text-muted-foreground">Browser</dt>
         <dd>{label(permission.environment?.browserEngine ?? checkpoint?.[2] ?? '')}</dd>
+        <dt className="text-muted-foreground">Runner</dt>
+        <dd>{permission.scope.nativeTarget ? `Native ${label(permission.scope.nativeTarget)}` : 'Cucumber'}</dd>
+        {permission.scope.nativePreflight && (
+          <>
+            <dt className="text-muted-foreground">Preflight</dt>
+            <dd>Typed v1</dd>
+          </>
+        )}
         <dt className="text-muted-foreground">Prepared tests</dt>
         <dd>{permission.scope.preparedRuntimeCapsuleIds.length}</dd>
         <dt className="text-muted-foreground">Effects</dt>
         <dd>{permission.scope.actions.map(label).join(', ')}</dd>
       </dl>
+      <p className="pt-1 text-xs font-medium text-muted-foreground">Prepared tests</p>
       <ul aria-label="Approved tests" className="list-disc space-y-1 ps-5 text-sm [overflow-wrap:anywhere]">
         {permission.scenarios.map(scenario => (
           <li key={scenario.preparedRuntimeCapsuleId}>
@@ -53,8 +66,10 @@ export function ChatRunPermissionCard({
           </li>
         ))}
       </ul>
-      <details className="text-xs text-muted-foreground">
-        <summary className="app-focus w-fit cursor-pointer rounded-md">Exact reviewed scope</summary>
+      <details className="border-t border-border/35 pt-3 text-xs text-muted-foreground">
+        <summary className="app-focus w-fit cursor-pointer rounded-md transition-colors hover:text-foreground">
+          Exact reviewed scope
+        </summary>
         <dl className="mt-2 space-y-1">
           <dt>Prepared test IDs</dt>
           <dd className="break-all">{permission.scope.preparedRuntimeCapsuleIds.join(', ')}</dd>
@@ -64,17 +79,19 @@ export function ChatRunPermissionCard({
           <dd className="break-all font-mono">{permission.scope.executionInputsHash}</dd>
         </dl>
       </details>
-    </>
+    </section>
   )
 
   return (
     <article
       aria-label="Run permission"
       data-journey-focus="run-permission"
-      className="space-y-3 rounded-xl border border-border bg-card px-4 py-3"
+      className="journey-chat-surface space-y-4 px-4 py-4 sm:px-5"
     >
-      <h2 className="text-sm font-semibold">Run permission</h2>
-      <p className="text-sm">{permission.reason}</p>
+      <div className="space-y-1">
+        <h2 className="text-sm font-semibold">Run permission</h2>
+        <p className="text-sm text-muted-foreground">{permission.reason}</p>
+      </div>
       {permission.status === 'GRANTED' && !stale && (
         <p role="status" className="text-sm text-info">
           Permission is recorded for the original attempt. Appraise is checking its run state.

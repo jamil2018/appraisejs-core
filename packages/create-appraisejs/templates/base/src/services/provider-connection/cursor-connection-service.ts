@@ -1,3 +1,4 @@
+import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
@@ -192,22 +193,32 @@ export function createCursorConnection(
     let consumed = false
     return {
       identity,
-      async run(prompt: string, outputSchema?: object, preferences: ManagedWorkerPreferences = {}) {
+      async run(
+        prompt: string,
+        outputSchema?: object,
+        preferences: ManagedWorkerPreferences = {},
+        dispatchSignal?: AbortSignal,
+        reportProgress?: ReportManagedProviderProgress,
+      ) {
+        dispatchSignal?.throwIfAborted()
         if (consumed || operation || revision !== boundRevision) throw disconnected()
         consumed = true
         activeReads += 1
         try {
           const current = await resolveCli()
           if (!current || current.bundleSha256 !== identity.bundleSha256) throw disconnected()
-          const currentAccount = await readAccount(current).catch(() => undefined)
+          const currentAccount = await readAccount(current, dispatchSignal).catch(() => undefined)
           if (currentAccount !== account || operation || revision !== boundRevision) throw disconnected()
-          const signal = AbortSignal.timeout(180_000)
+          const deadline = AbortSignal.timeout(180_000)
+          const signal = dispatchSignal ? AbortSignal.any([dispatchSignal, deadline]) : deadline
+          signal.throwIfAborted()
           return await current.lookup(
             (child, cwd) =>
               requestCursorJourney(child, cwd, signal, {
                 prompt,
                 outputSchema,
                 model: preferences.managedWorkerModel ?? undefined,
+                ...(reportProgress ? { reportProgress } : {}),
               }),
             signal,
             { journey: true },

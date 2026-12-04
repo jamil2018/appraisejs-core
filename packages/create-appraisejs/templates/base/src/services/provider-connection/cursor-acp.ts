@@ -1,6 +1,8 @@
+import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { z } from 'zod'
+import { createJourneyCommentaryReader, journeyCommentaryInstruction } from './journey-commentary'
 import {
   managedWorkerModelOptions,
   type ManagedWorkerModelOption,
@@ -157,6 +159,7 @@ const modelsSession = newSession.extend({
 })
 
 type JourneyRequest = {
+  reportProgress?: ReportManagedProviderProgress
   prompt: string
   outputSchema?: object
   model?: string
@@ -264,6 +267,7 @@ export async function requestCursorJourney(
   input: JourneyRequest,
 ): Promise<string> {
   const serializedSchema = assertCursorJourneyRequest(input.prompt, input.outputSchema)
+  const commentary = input.reportProgress && createJourneyCommentaryReader(input.reportProgress)
   let message = ''
   let messageBytes = 0
   let activeSession: string | undefined
@@ -273,7 +277,6 @@ export async function requestCursorJourney(
     cwd,
     signal,
     async (session, request) => {
-      activeSession = session.sessionId
       if (session.modes.currentModeId !== 'ask') {
         if (!session.modes.availableModes.some(mode => mode.id === 'ask')) {
           throw new Error('Cursor ACP Ask mode is unavailable.')
@@ -289,10 +292,13 @@ export async function requestCursorJourney(
       const instructions = serializedSchema
         ? `Return exactly one JSON object matching this schema. Do not use tools or access files. Schema: ${serializedSchema}\n\n${input.prompt}`
         : `Return exactly one JSON object. Do not use tools or access files.\n\n${input.prompt}`
+      activeSession = session.sessionId
       return z.object({ stopReason: z.literal('end_turn') }).parse(
         await request('session/prompt', {
           sessionId: session.sessionId,
-          prompt: [{ type: 'text', text: instructions }],
+          prompt: [
+            { type: 'text', text: commentary ? `${instructions}\n\n${journeyCommentaryInstruction}` : instructions },
+          ],
         }),
       )
     },
@@ -306,14 +312,17 @@ export async function requestCursorJourney(
       if (update.sessionId !== activeSession) throw new Error('Cursor ACP sent an update for a different session.')
       if (update.update.sessionUpdate !== 'agent_message_chunk' || update.update.content?.type !== 'text') return
       const chunk = update.update.content.text ?? ''
+      const firstText = messageBytes === 0 && chunk.length > 0
       messageBytes += Buffer.byteLength(chunk)
       if (messageBytes > journeyMessageBytes) {
         throw new Error('Cursor ACP returned too much Journey output.')
       }
-      message += chunk
+      if (firstText) input.reportProgress?.('RESPONSE_STARTED')
+      message += commentary ? commentary.push(chunk) : chunk
     },
   )
   void result
+  if (commentary) message += commentary.finish()
   let proposal: unknown
   try {
     proposal = JSON.parse(message)

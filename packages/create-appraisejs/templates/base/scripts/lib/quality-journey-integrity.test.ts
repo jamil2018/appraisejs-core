@@ -35,6 +35,34 @@ it('passes forward migrations and populated generated references without changin
   expect(database.prepare('SELECT * FROM QualityJourney').all()).toEqual(before)
 })
 
+it('accepts vacant and reserved worker slots without changing their stored fields', () => {
+  database.exec(`UPDATE QualityJourneyManagedWorkerSlot
+    SET reservationId='reservation', journeyId='journey', targetProjectId='target', setupExpiresAt='2030-01-01'
+    WHERE id=1`)
+  const slots = () => database.prepare('SELECT * FROM QualityJourneyManagedWorkerSlot ORDER BY id').all()
+  const before = slots()
+  expect(before).toHaveLength(3)
+  expect(auditQualityJourneyIntegrity(database)).toMatchObject({ result: 'PASS', issues: [] })
+  expect(slots()).toEqual(before)
+})
+
+it('refuses partially cleared worker slots and reservations with orphaned Journey ownership', () => {
+  // Model an inconsistent imported database without altering the actual schema.
+  database.exec(`PRAGMA foreign_keys=OFF;
+    PRAGMA ignore_check_constraints=ON;
+    UPDATE QualityJourneyManagedWorkerSlot SET reservationId='leftover' WHERE id=1;
+    UPDATE QualityJourneyManagedWorkerSlot
+      SET reservationId='orphan', journeyId='missing', targetProjectId='target', setupExpiresAt='2030-01-01'
+      WHERE id=2;
+    UPDATE QualityJourneyManagedWorkerSlot
+      SET reservationId='missing-target', journeyId='journey', setupExpiresAt='2030-01-01'
+      WHERE id=3;`)
+  const slotIssues = auditQualityJourneyIntegrity(database).issues.filter(
+    issue => issue.table === 'QualityJourneyManagedWorkerSlot' && issue.reason === 'JOURNEY_SCOPE_MISMATCH',
+  )
+  expect(slotIssues.map(issue => issue.recordId).sort()).toEqual(['1', '2', '3'])
+})
+
 it('detects cross-target artifacts and cycle references that single-column foreign keys allow', () => {
   database.exec(`INSERT INTO QualityJourneyArtifact (id,identityKey,journeyId,targetProjectId,cycleId,kind,artifactId,contentHash,artifactJson)
     VALUES ('corrupt','corrupt-key','journey','foreign','absent','ANALYSIS_CHARTER_REVISION','foreign-analysis','sha256:corrupt','{}')`)
@@ -96,6 +124,15 @@ it('rejects cross-journey relational lineage even when every physical foreign ke
   expect(auditQualityJourneyIntegrity(database).issues).toContainEqual({
     table: 'QualityJourneyAnalysisQuestion',
     recordId: 'cross-question',
+    reason: 'RELATION_OWNERSHIP_MISMATCH',
+  })
+  database.exec(`UPDATE QualityJourneyManagedWorkerSlot
+    SET reservationId='cross-attempt', journeyId='other', targetProjectId='target', attemptId='attempt'
+    WHERE id=1`)
+  expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+  expect(auditQualityJourneyIntegrity(database).issues).toContainEqual({
+    table: 'QualityJourneyManagedWorkerSlot',
+    recordId: '1',
     reason: 'RELATION_OWNERSHIP_MISMATCH',
   })
 })

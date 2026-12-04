@@ -1,3 +1,7 @@
+import {
+  isManagedPreparationBindingRejection,
+  isVerifiedExploreEvidenceRejection,
+} from './managed-automator-preparation-rejection'
 import { createHash } from 'node:crypto'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { validateWorkerSpawnReceipt } from '@/lib/quality-journey/agent-factory'
@@ -15,7 +19,7 @@ const runScope = (scope: RunScope) => ({
 
 /** Physical uncertainty survives logical cancellation, expiry and accepted output. */
 export async function hasUnreconciledProviderEffects(scope: RunScope, tx: Prisma.TransactionClient) {
-  const [intents, slots] = await Promise.all([
+  const [intents, slots, managedSlots] = await Promise.all([
     tx.qualityJourneyProviderDispatchIntent.count({
       where: {
         run: runScope(scope),
@@ -24,8 +28,16 @@ export async function hasUnreconciledProviderEffects(scope: RunScope, tx: Prisma
       },
     }),
     tx.qualityJourneyProviderSlot.count({ where: { run: runScope(scope) } }),
+    tx.qualityJourneyManagedWorkerSlot.count({
+      where: {
+        journeyId: scope.journeyId,
+        targetProjectId: scope.targetProjectId,
+        attemptId: scope.attemptId ?? { not: null },
+        ...(scope.workItemId ? { attempt: { workItemId: scope.workItemId } } : {}),
+      },
+    }),
   ])
-  return intents > 0 || slots > 0
+  return intents > 0 || slots > 0 || managedSlots > 0
 }
 
 export async function assertProviderEffectsQuiescent(scope: Scope, tx: Prisma.TransactionClient) {
@@ -78,6 +90,40 @@ type HistoricalDispatch = Prisma.QualityJourneyWorkAttemptGetPayload<{
   }
 }>
 
+type HistoricalPreparation = HistoricalDispatch &
+  Prisma.QualityJourneyWorkAttemptGetPayload<{
+    select: {
+      managedWorkerPoolDispatch: true
+      dispatchAdapterId: true
+      resultJson: true
+      resultHash: true
+      dispatchKey: true
+      failureJson: true
+    }
+  }>
+
+function isRecoverablePreparationRejection(attempt: HistoricalPreparation) {
+  if (
+    !attempt.managedWorkerPoolDispatch ||
+    attempt.status !== 'IN_PROGRESS' ||
+    attempt.dispatchAdapterId !== 'APP_SERVER_LOCAL_V1_PREPARATION_AUTOMATOR' ||
+    !attempt.failureJson
+  )
+    return false
+  if (
+    [
+      attempt.resultJson,
+      attempt.resultHash,
+      attempt.dispatchKey,
+      attempt.spawnRequestJson,
+      attempt.spawnReceiptJson,
+    ].some(Boolean)
+  )
+    return false
+  const failure = JSON.parse(attempt.failureJson)
+  return isManagedPreparationBindingRejection(failure) || isVerifiedExploreEvidenceRejection(failure)
+}
+
 function readHistoricalDispatchEvidence(attempt: HistoricalDispatch) {
   if (!attempt.spawnRequestJson || !attempt.spawnRequestHash || !attempt.spawnReceiptJson || !attempt.spawnReceiptHash)
     return null
@@ -105,14 +151,19 @@ export function isProvenHistoricalNonstart(attempt: HistoricalDispatch) {
   }
 }
 
-export async function assertHistoricalHubQuiescent(tx: Prisma.TransactionClient) {
+export async function readHistoricalProviderHubConflict(
+  tx: Prisma.TransactionClient,
+  scope?: Scope,
+  reconcilingRejectedAttemptId?: string,
+) {
   const conflictingRun = await tx.qualityJourneyProviderRun.findFirst({
-    where: { status: 'CONFLICT' },
+    where: { status: 'CONFLICT', ...scopeFields(scope) },
     select: { id: true },
   })
-  if (conflictingRun) conflict('Conflicting provider evidence requires reconciliation before hub reuse.')
+  if (conflictingRun) return 'CONFLICTING_PROVIDER_EVIDENCE'
   const historical = await tx.qualityJourneyWorkAttempt.findMany({
     where: {
+      ...(scope ? { workItem: scopeFields(scope) } : { managedWorkerPoolDispatch: false }),
       providerRun: null,
       OR: [
         { dispatchReservedAt: { not: null } },
@@ -125,12 +176,52 @@ export async function assertHistoricalHubQuiescent(tx: Prisma.TransactionClient)
       workItemId: true,
       assignmentId: true,
       status: true,
+      failureJson: true,
+      managedWorkerPoolDispatch: true,
+      dispatchAdapterId: true,
+      resultJson: true,
+      resultHash: true,
+      dispatchKey: true,
       spawnRequestJson: true,
       spawnRequestHash: true,
       spawnReceiptJson: true,
       spawnReceiptHash: true,
     },
   })
-  if (historical.some(attempt => !isProvenHistoricalNonstart(attempt)))
+  const conflicts = historical.some(attempt => {
+    if (isProvenHistoricalNonstart(attempt)) return false
+    return !(scope && attempt.id === reconcilingRejectedAttemptId && isRecoverablePreparationRejection(attempt))
+  })
+  return conflicts ? 'HISTORICAL_PROVIDER_DISPATCH' : null
+}
+
+function scopeFields(scope?: Scope) {
+  return scope ? { journeyId: scope.journeyId, targetProjectId: scope.targetProjectId } : {}
+}
+
+export async function assertManagedJourneyProviderQuiescent(scope: Scope, tx: Prisma.TransactionClient) {
+  if ((await readHistoricalProviderHubConflict(tx, scope)) || (await hasUnreconciledProviderEffects(scope, tx)))
+    conflict('This Journey has a provider dispatch that requires reconciliation.')
+}
+
+export async function assertNoManagedWorkerReservation(scope: Scope, tx: Prisma.TransactionClient) {
+  if (
+    await tx.qualityJourneyManagedWorkerSlot.count({
+      where: {
+        ...scopeFields(scope),
+        OR: [{ attemptId: { not: null } }, { setupExpiresAt: { gt: new Date() } }],
+      },
+    })
+  )
+    conflict('This Journey already has a managed worker or requires reconciliation.')
+  if (await readHistoricalProviderHubConflict(tx, scope))
+    conflict('This Journey has a provider dispatch that requires reconciliation.')
+}
+
+export async function assertHistoricalHubQuiescent(tx: Prisma.TransactionClient) {
+  const reason = await readHistoricalProviderHubConflict(tx)
+  if (reason === 'CONFLICTING_PROVIDER_EVIDENCE')
+    conflict('Conflicting provider evidence requires reconciliation before hub reuse.')
+  if (reason === 'HISTORICAL_PROVIDER_DISPATCH')
     conflict('Historical provider dispatch requires reconciliation before hub reuse.')
 }

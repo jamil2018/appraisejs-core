@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ServiceError } from '@/services/shared/errors'
 import { NextRequest } from 'next/server'
 
-const { mockFindFirst, mockReadBytes, archiveState } = vi.hoisted(() => ({
+const { mockFindFirst, mockReadBytes, mockReadNative, archiveState } = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
   mockReadBytes: vi.fn(),
+  mockReadNative: vi.fn(),
   archiveState: { names: [] as string[] },
 }))
 
@@ -11,6 +13,7 @@ vi.mock('@/config/db-config', () => ({ default: { testRun: { findFirst: mockFind
 vi.mock('@/services/test-run/test-run-artifact-access-service', () => ({
   TestRunArtifactAccessService: class {
     readBytes = mockReadBytes
+    readNativeSource = mockReadNative
   },
 }))
 vi.mock('archiver', () => ({
@@ -80,6 +83,24 @@ describe('test run download route', () => {
     })
   })
 
+  it('keeps the report and log when the receipt withholds a trace with a stored path', async () => {
+    mockFindFirst.mockResolvedValue({
+      runId: 'run-1',
+      targetProjectId: 'p1',
+      testCases: [{ id: 'trtc-1', testCaseId: 'case-1', tracePath: 'traces/one.zip' }],
+    })
+    mockReadBytes.mockImplementation(async ({ kind }) => {
+      if (kind === 'trace')
+        throw new ServiceError('Artifact not found.', 'NOT_FOUND', 404, { withheldReason: 'sensitive-edit-input' })
+      return { bytes: Buffer.from(kind) }
+    })
+    const response = await GET(new NextRequest('http://localhost/api/test-runs/run-1/download?targetProjectId=p1'), {
+      params: Promise.resolve({ runId: 'run-1' }),
+    })
+    expect(response.status).toBe(200)
+    expect(archiveState.names).toEqual(['cucumber.json', 'logs/cucumber.log'])
+  })
+
   it('returns an opaque conflict for oversized capsule archives', async () => {
     mockFindFirst.mockResolvedValue({
       runId: 'run-1',
@@ -95,5 +116,20 @@ describe('test run download route', () => {
     })
     expect(response.status).toBe(409)
     await expect(response.json()).resolves.toEqual({ error: 'Artifact integrity conflict.' })
+  })
+  it('returns exact verified native code as a scoped download', async () => {
+    mockFindFirst.mockResolvedValue({ runId: 'r1', targetProjectId: 'p1', testCases: [] })
+    mockReadNative.mockResolvedValueOnce({ filename: 'appraise.selenium.cjs', source: 'reviewed native code' })
+    const request = new NextRequest(
+      'http://localhost/api/test-runs/r1/download?targetProjectId=p1&artifact=native-source',
+    )
+    const response = await GET(request, { params: Promise.resolve({ runId: 'r1' }) })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Disposition')).toContain('appraise.selenium.cjs')
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(await response.text()).toBe('reviewed native code')
+    expect(mockReadNative).toHaveBeenCalledWith({ runId: 'r1', expectedTargetProjectId: 'p1' })
+    mockReadNative.mockResolvedValueOnce(null)
+    expect((await GET(request, { params: Promise.resolve({ runId: 'r1' }) })).status).toBe(404)
   })
 })

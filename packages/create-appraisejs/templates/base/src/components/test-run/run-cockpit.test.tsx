@@ -12,6 +12,33 @@ vi.mock('./use-run-progress', () => ({
 }))
 
 describe('RunCockpit', () => {
+  it('distinguishes skipped steps from unavailable step evidence', () => {
+    const checkout = { id: 'checkout', title: 'Guest checkout' }
+    const base: RunProgress = {
+      name: 'Checkout',
+      status: 'COMPLETED',
+      result: 'FAILED',
+      cases: [{ ...checkout, state: 'NO_RESULT' }],
+      selected: null,
+    }
+    snapshot.progress = { ...base, selected: { ...checkout, source: null, totalSteps: 0, steps: [] } }
+    const element = <RunCockpit runId="run-1" projectId="checkout" logsHref="#test-run-logs" />
+    const { rerender } = render(element)
+    expect(screen.getByText('Step evidence is unavailable for this check.')).toBeVisible()
+    snapshot.progress = {
+      ...base,
+      selected: {
+        ...checkout,
+        source: 'report',
+        totalSteps: 1,
+        steps: [{ index: 0, label: 'Submit order', state: 'SKIPPED' }],
+      },
+    }
+    rerender(<RunCockpit runId="run-1" projectId="checkout" logsHref="#test-run-logs" />)
+    expect(screen.getByText('The report marks every step as skipped.')).toBeVisible()
+    expect(screen.queryByText('Step evidence is unavailable for this check.')).toBeNull()
+  })
+
   it('shows the active step then the recorded failure and final progress', () => {
     const checkout = { id: 'checkout', title: 'Guest checkout' }
     snapshot.progress = {

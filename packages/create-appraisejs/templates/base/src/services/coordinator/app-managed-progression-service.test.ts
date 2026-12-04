@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   after: vi.fn(),
   captureStatus: vi.fn(),
   capture: vi.fn(),
+  workerAvailability: vi.fn(),
 }))
 vi.mock('./app-managed-discovery-capture', () => ({
   readAppManagedAnonymousDiscoveryCapture: mocks.captureStatus,
@@ -35,6 +36,7 @@ vi.mock('./app-managed-triage-service', () => ({
 vi.mock('./quality-journey-discovery-service', () => ({ readInternalDiscoveryAssignment: mocks.readDiscovery }))
 vi.mock('./app-managed-scenario-automation-task', () => ({ readAppManagedDesignerSuccessor: mocks.designerSuccessor }))
 vi.mock('./quality-journey-service', () => ({ observeQualityJourneyAnalysisFollowupInTransaction: mocks.followup }))
+vi.mock('./app-managed-worker-pool', () => ({ readAppManagedWorkerAvailability: mocks.workerAvailability }))
 
 import { ServiceError } from '@/services/shared/errors'
 import {
@@ -44,7 +46,9 @@ import {
 } from './app-managed-progression-service'
 
 const input = { journeyId: 'journey', targetProjectId: 'project', expectedStateHash: 'state' }
-const tx = { qualityJourney: { findFirst: mocks.find, findFirstOrThrow: mocks.find } }
+const tx = {
+  qualityJourney: { findFirst: mocks.find, findFirstOrThrow: mocks.find },
+}
 const client = { ...tx, $transaction: (read: (value: typeof tx) => unknown) => read(tx) } as unknown as PrismaClient
 const item = { id: 'work', role: 'REQUIREMENT_ANALYZER', cycleId: 'cycle', status: 'ELIGIBLE', currentAttempt: 0 }
 const journey = {
@@ -69,6 +73,7 @@ beforeEach(() => {
   mocks.followup.mockResolvedValue({ expected: null })
   mocks.designerSuccessor.mockResolvedValue(null)
   mocks.readDiscovery.mockResolvedValue({})
+  mocks.workerAvailability.mockResolvedValue('READY')
 })
 afterEach(() => vi.unstubAllEnvs())
 
@@ -109,6 +114,29 @@ describe('managed continuation', () => {
     expect(await continueAppManagedJourney(input, client)).toEqual({ completed: ['REQUIREMENT_ANALYZER'] })
     expect(mocks.analysis).toHaveBeenCalledOnce()
     expect(mocks.analysis).toHaveBeenCalledWith(expect.objectContaining(input), client)
+  })
+
+  it('parks native continuation while a prior dispatch needs reconciliation and resumes only after it clears', async () => {
+    mocks.workerAvailability.mockResolvedValue('RECONCILIATION')
+    for (let wake = 0; wake < 3; wake++) {
+      expect(await continueAppManagedJourney(input, client)).toEqual({ completed: [] })
+    }
+    expect(mocks.analysis).not.toHaveBeenCalled()
+
+    mocks.workerAvailability.mockResolvedValue('READY')
+    mocks.analysis.mockImplementationOnce(async () => {
+      mocks.find.mockResolvedValue({ ...journey, stage: 'ANALYSIS_REVIEW', stateHash: 'review' })
+    })
+    expect(await continueAppManagedJourney(input, client)).toEqual({ completed: ['REQUIREMENT_ANALYZER'] })
+    expect(mocks.analysis).toHaveBeenCalledOnce()
+  })
+
+  it('waits on an occupied provider slot without blocking independent browser evidence capture', async () => {
+    mocks.workerAvailability.mockResolvedValue('CAPACITY')
+    expect(await readAppManagedJourneyContinuation(input, client)).toBeNull()
+    mocks.find.mockResolvedValue({ ...journey, stage: 'DISCOVERY' })
+    mocks.captureStatus.mockResolvedValue({ status: 'READY', request: {} })
+    expect(await readAppManagedJourneyContinuation(input, client)).toMatchObject({ role: 'DISCOVERY_CAPTURE' })
   })
 
   it('requires server-owner enablement for a Claude Journey', async () => {

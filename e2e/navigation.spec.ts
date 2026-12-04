@@ -148,10 +148,15 @@ test.describe('Navigation @navigation', () => {
     const rail = page.getByRole('navigation', { name: 'App sections' })
     const context = page.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
     await expect(context).toBeVisible()
-    await rail.getByRole('button', { name: 'Collapse sidebar' }).press('Enter')
-    await expect(context).toBeHidden()
+    await expect(rail.getByRole('button', { name: /Switch to .* theme/ })).toBeEnabled()
+    const collapse = page.getByRole('button', { name: 'Collapse sidebar', exact: true })
+    const pane = page.locator('#workspace-navigation-pane')
+    await expect(collapse).toHaveAttribute('aria-controls', 'workspace-navigation-pane')
+    await collapse.press('Enter')
+    await expect(pane).toHaveAttribute('inert', '')
+    await expect(pane).toHaveCSS('width', '0px')
     await expect(rail.getByRole('link', { name: 'Integrations' })).toBeVisible()
-    const expand = rail.getByRole('button', { name: 'Expand sidebar' })
+    const expand = page.getByRole('button', { name: 'Expand sidebar', exact: true })
     await expect(expand).toBeFocused()
     const command = rail.getByRole('button', { name: 'Open Command Palette' })
     const palette = page.getByRole('dialog', { name: 'Command Palette' })
@@ -161,6 +166,7 @@ test.describe('Navigation @navigation', () => {
     await expect(palette).toBeHidden()
     await expect(command).toBeFocused()
     await expand.press('Enter')
+    await expect(pane).not.toHaveAttribute('inert')
     await expect(context).toBeVisible()
   })
 
@@ -231,7 +237,7 @@ test.describe('Navigation @navigation', () => {
     const commandInput = command.getByRole('combobox')
     const desktopSearch = page.getByRole('button', { name: 'Open Command Palette' })
 
-    await page.getByRole('combobox', { name: 'Active project' }).focus()
+    await page.getByRole('button', { name: 'New project', exact: true }).focus()
     await page.keyboard.press('Tab')
     await expect(desktopSearch).toBeFocused()
     await expect(desktopSearch).toHaveCSS('outline-style', 'solid')
@@ -351,7 +357,7 @@ test.describe('Navigation @navigation', () => {
     await navigation.evaluate(element => element.setAttribute('data-navigation-instance', 'persistent'))
 
     expect(initialTransition).toBe('initial')
-    await page.getByRole('link', { name: 'Settings' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
 
     await expectPageHeading(page, 'Settings')
     await expect(page.locator('[data-page-transition]')).not.toHaveAttribute('data-transition-instance', 'initial')
@@ -373,7 +379,7 @@ test.describe('Navigation @navigation', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')
 
-    await page.getByRole('link', { name: 'Settings' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await expectPageHeading(page, 'Settings')
 
     const transition = page.locator('[data-page-transition]')

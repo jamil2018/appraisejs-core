@@ -1,6 +1,8 @@
 import prisma from '@/config/db-config'
 import { updateDashboardMetrics } from '@/lib/metrics/metric-calculator'
-import { TestRunStatus, TestRunTestCaseResult } from '@prisma/client'
+import { TestRunStatus, TestRunTestCaseResult, type TestRunResult, type PrismaClient } from '@prisma/client'
+import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
+import { ServiceError } from '@/services/shared/errors'
 
 /** Stacked bar segments are raw counts; `total` matches passed+failed+cancelled+unknown. */
 export type TestSuiteExecutionData = Array<{
@@ -19,6 +21,45 @@ export type EntityMetrics = {
   runningTestRunsCount: number
   completedTestRunsCount: number
   qualityJourneysCount: number
+}
+
+export type ProjectRunOutcomes = {
+  projectName: string
+  total: number
+  counts: Record<TestRunResult, number>
+  recent: Array<{ id: string; name: string }>
+}
+
+/** Aggregate by completion time, as in recent failed-run metrics. Counts and source rows share a snapshot. */
+export async function getProjectRunOutcomes(
+  input: { targetProjectId: string; from: Date; through: Date },
+  client: PrismaClient = prisma,
+): Promise<ProjectRunOutcomes> {
+  const { targetProjectId, from, through } = input
+  qualityJourneyIdentifierSchema.parse(targetProjectId)
+  if (!Number.isFinite(from.getTime()) || !Number.isFinite(through.getTime()) || from > through)
+    throw new ServiceError('Enter a valid completion window.', 'VALIDATION', 400)
+  const where = { targetProjectId, completedAt: { gte: from, lte: through } }
+  return client.$transaction(async tx => {
+    const project = await tx.targetProject.findUnique({ where: { id: targetProjectId }, select: { displayName: true } })
+    if (!project) throw new ServiceError('Project not found.', 'NOT_FOUND', 404)
+    const groups = await tx.testRun.groupBy({ by: ['result'], where, _count: { _all: true } })
+    const counts: ProjectRunOutcomes['counts'] = { PASSED: 0, FAILED: 0, BLOCKED: 0, CANCELLED: 0, PENDING: 0 }
+    let total = 0
+    for (const group of groups) {
+      counts[group.result] = group._count._all
+      total += group._count._all
+    }
+    const recent = total
+      ? await tx.testRun.findMany({
+          where,
+          orderBy: [{ completedAt: 'desc' }, { id: 'asc' }],
+          take: 5,
+          select: { id: true, name: true },
+        })
+      : []
+    return { projectName: project.displayName, total, counts, recent }
+  })
 }
 
 export async function getDashboardMetrics(targetProjectId: string) {

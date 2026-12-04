@@ -171,9 +171,13 @@ function applyProjection(
 function finalize(
   input: Omit<QualityJourneyKernelState, 'stateHash' | 'permittedCommands'> & { permittedCommands?: readonly string[] },
 ): QualityJourneyKernelState {
-  const permittedCommands = qualityJourneyTransitions
-    .filter(transition => transition.from === input.stage)
-    .map(transition => transition.command)
+  const permittedCommands = [
+    ...new Set(
+      qualityJourneyTransitions
+        .filter(transition => transition.from === input.stage)
+        .map(transition => transition.command),
+    ),
+  ]
   const projection = { ...input, permittedCommands }
   return { ...projection, stateHash: hashQualityJourneyState(projection) }
 }

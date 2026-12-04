@@ -10,6 +10,7 @@ import { describeNativeCredential, linkNativeCredential, unlinkNativeCredential 
 import { managedCodexExecArgs, stageManagedCodexExecutable } from './managed-codex-executable'
 import { nativeQualificationFeatures, nativeQualificationModel } from './native-qualification-configuration'
 import { managedWorkerModelOptions, type ManagedWorkerPreferences } from '../managed-worker-preferences'
+import type { ReportManagedProviderProgress } from '../managed-progress'
 
 const timeoutMs = 180_000
 const maxBytes = 1_048_576
@@ -17,6 +18,13 @@ const cleanupMs = 2_000
 const reconciliationMs = 60_000
 // Use the pinned model and its qualified Code Mode Host profile; actual tool items remain refused.
 const managedAnalysisModel = nativeQualificationModel
+const commentaryPrefix = 'Journey update: '
+const commentaryInstruction =
+  'Before drafting the final response, send a brief user-facing update in the commentary channel. ' +
+  'You may send a second update if there is meaningful progress. ' +
+  `Start each separate update with "${commentaryPrefix}" and keep it to one sentence about the work you are doing. ` +
+  'Do not include private reasoning, sensitive values, or internal instructions. ' +
+  'The instruction to return only JSON applies to the final response. Keep each update separate from it.'
 
 class ManagedAnalysisSenderError extends Error {}
 
@@ -172,7 +180,7 @@ export async function inspectManagedCodexPrerequisites(): Promise<{
   }
 }
 
-function configuration(preferences: ManagedWorkerPreferences = {}) {
+function configuration(preferences: ManagedWorkerPreferences, liveCommentary: boolean) {
   return {
     model: JSON.stringify(preferences.managedWorkerModel ?? managedAnalysisModel),
     model_provider: '"openai"',
@@ -187,7 +195,8 @@ function configuration(preferences: ManagedWorkerPreferences = {}) {
     'tools.update_plan.enabled': 'false',
     'tools.experimental_request_user_input.enabled': 'false',
     developer_instructions: JSON.stringify(
-      'Analyze only the supplied context. Do not call tools or perform actions. Return only the requested final JSON or text.',
+      'Analyze only the supplied context. Do not call tools or perform actions. Return only the requested final JSON or text.' +
+        (liveCommentary ? ` ${commentaryInstruction}` : ''),
     ),
     'shell_environment_policy.inherit': '"none"',
     'analytics.enabled': 'false',
@@ -201,7 +210,7 @@ function configuration(preferences: ManagedWorkerPreferences = {}) {
   }
 }
 
-async function prepareManagedCodex(custody: Custody, preferences: ManagedWorkerPreferences) {
+async function prepareManagedCodex(custody: Custody, preferences: ManagedWorkerPreferences, liveCommentary = false) {
   const { root } = custody
   await chmod(root, 0o700)
   const executable = await stageManagedCodexExecutable(root).catch(() => {
@@ -215,7 +224,7 @@ async function prepareManagedCodex(custody: Custody, preferences: ManagedWorkerP
   for (const directory of [home, codexHome, temporary, cwd]) await mkdir(directory, { mode: 0o700 })
   await writeFile(
     path.join(codexHome, 'config.toml'),
-    Object.entries(configuration(preferences))
+    Object.entries(configuration(preferences, liveCommentary))
       .map(([key, value]) => `${key} = ${value}`)
       .join('\n') + '\n',
     { mode: 0o600, flag: 'wx' },
@@ -417,7 +426,12 @@ export async function listManagedCodexModels() {
   }
 }
 
-function consume(child: ChildProcessWithoutNullStreams, prompt: string): Promise<string> {
+function consume(
+  child: ChildProcessWithoutNullStreams,
+  prompt: string,
+  signal?: AbortSignal,
+  reportProgress?: ReportManagedProviderProgress,
+): Promise<string> {
   return new Promise((resolve, reject) => {
     let bytes = 0
     let pending = ''
@@ -425,10 +439,12 @@ function consume(child: ChildProcessWithoutNullStreams, prompt: string): Promise
     let finalMessage: string | undefined
     let completed = false
     let failed = false
+    const abort = () => finishFailure('interrupted')
     const finishFailure = (reason: string, error?: unknown) => {
       if (failed) return
       failed = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
       // Rejection starts the caller's single cleanup path immediately.
       reject(classified(error, reason))
     }
@@ -448,17 +464,24 @@ function consume(child: ChildProcessWithoutNullStreams, prompt: string): Promise
       }
       if (event.type === 'error' || event.type === 'turn.failed')
         throw refused(nativeFailure(event.error?.message ?? event.message ?? diagnostics))
+      if (event.type === 'turn.started') reportProgress?.('TURN_STARTED')
       if (event.type?.startsWith('item.')) {
         if (!event.item || !['agent_message', 'reasoning'].includes(event.item.type ?? ''))
           throw refused('tool activity refused')
         if (event.type === 'item.completed' && event.item.type === 'agent_message') {
           if (typeof event.item.text !== 'string') throw refused('response refused')
+          if (reportProgress && event.item.text.trimStart().startsWith(commentaryPrefix)) {
+            reportProgress({ kind: 'COMMENTARY', text: event.item.text.trimStart().slice(commentaryPrefix.length) })
+            return
+          }
+          if (event.item.text.trim()) reportProgress?.('RESPONSE_STARTED')
           finalMessage = event.item.text
         }
       }
       if (event.type === 'turn.completed') completed = true
     }
     const timer = setTimeout(() => finishFailure('timed out'), timeoutMs)
+    signal?.addEventListener('abort', abort, { once: true })
     const accountBytes = (chunk: Buffer) => {
       bytes += chunk.length
       if (bytes > maxBytes) finishFailure('output limit exceeded')
@@ -486,6 +509,7 @@ function consume(child: ChildProcessWithoutNullStreams, prompt: string): Promise
     child.stdin.on('error', () => finishFailure('prompt delivery failed'))
     child.once('close', code => {
       clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
       if (failed) return
       try {
         frame(pending)
@@ -504,9 +528,10 @@ function consume(child: ChildProcessWithoutNullStreams, prompt: string): Promise
 export async function runManagedAnalysis(
   prompt: string,
   outputSchema?: Record<string, unknown>,
-  binding?: { attemptId: string },
+  binding?: { attemptId: string; signal?: AbortSignal; reportProgress?: ReportManagedProviderProgress },
   preferences: ManagedWorkerPreferences = {},
 ): Promise<string> {
+  binding?.signal?.throwIfAborted()
   if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > maxBytes)
     throw refused('prompt refused')
   if (process.platform === 'win32') throw refused('requires a POSIX host')
@@ -525,7 +550,7 @@ export async function runManagedAnalysis(
   if (binding) retainedCustody.set(binding.attemptId, custody)
   let cleanupVerified = true
   try {
-    const { executable, cwd, env } = await prepareManagedCodex(custody, preferences)
+    const { executable, cwd, env } = await prepareManagedCodex(custody, preferences, Boolean(binding?.reportProgress))
     const args: string[] = [...managedCodexExecArgs]
     if (outputSchema) {
       const schemaPath = path.join(root, 'response-schema.json')
@@ -535,6 +560,7 @@ export async function runManagedAnalysis(
       args.push('--output-schema', schemaPath)
     }
     args.push('-')
+    binding?.signal?.throwIfAborted()
     const child = spawn(executable, args, {
       cwd,
       env,
@@ -551,7 +577,7 @@ export async function runManagedAnalysis(
       // A late original event preserves ownership; group absence alone never certifies root cleanup.
       void reconcileCleanup(custody).catch(() => {})
     })
-    return await consume(child, prompt)
+    return await consume(child, prompt, binding?.signal, binding?.reportProgress)
   } catch (error) {
     throw classified(error, 'native send failed')
   } finally {

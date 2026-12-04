@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { discoveryTargetUrlSchema } from './discovery-target-url'
 
 export const qualityJourneyContractVersion = 'appraise.quality-journey/v1' as const
 
@@ -580,7 +581,14 @@ export const journeyCommandSchema = z.discriminatedUnion('command', [
   commandBase
     .extend({
       command: z.literal('DECIDE_ANALYSIS'),
-      payload: z.object({ revisionId: id, contentHash: digest, decision: z.literal('APPROVED') }).strict(),
+      payload: z
+        .object({
+          revisionId: id,
+          contentHash: digest,
+          decision: z.literal('APPROVED'),
+          discoveryTargetUrl: discoveryTargetUrlSchema.optional(),
+        })
+        .strict(),
     })
     .strict(),
   commandBase.extend({ command: z.literal('REQUEST_ANALYSIS_REVISION'), payload: revisionRequestPayload }).strict(),

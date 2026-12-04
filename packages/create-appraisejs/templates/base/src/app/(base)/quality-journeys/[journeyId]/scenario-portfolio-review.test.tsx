@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { renderToString } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('./scenario-flow-canvas', () => ({
@@ -105,20 +106,26 @@ describe('ScenarioPortfolioReview', () => {
     expect(screen.getByRole('region', { name: 'Checkout steps' })).toHaveTextContent('Checkout form appears')
     fireEvent.click(screen.getByRole('button', { name: 'Flow' }))
     fireEvent.click(screen.getByRole('button', { name: '2. Place order' }))
-    expect(screen.getByText('Step 2 · Place order')).toBeInTheDocument()
+    const stepInspector = screen.getByRole('region', { name: 'Step inspector' })
+    expect(within(stepInspector).getByText('Step 2')).toBeInTheDocument()
+    expect(within(stepInspector).getByRole('heading', { name: 'Place order' })).toBeInTheDocument()
     expect(screen.getByText('Expected outcome · Order is accepted')).toBeInTheDocument()
     expect(screen.getByText(/Executable operations, parameters, and values are assigned/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Detailed' }))
     expect(screen.queryByRole('region', { name: 'Detailed operation graph' })).not.toBeInTheDocument()
     expect(screen.getByText(/Executable operations, parameters, and values are assigned/)).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Semantic' }))
-    expect(screen.getByText('Step 2 · Place order')).toBeInTheDocument()
+    const restoredStepInspector = screen.getByRole('region', { name: 'Step inspector' })
+    expect(within(restoredStepInspector).getByText('Step 2')).toBeInTheDocument()
+    expect(within(restoredStepInspector).getByRole('heading', { name: 'Place order' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Show all step details' }))
-    expect(screen.getByText('Step 1 · Open checkout')).toBeInTheDocument()
-    expect(screen.getByText('Step 2 · Place order')).toBeInTheDocument()
+    expect(within(restoredStepInspector).getByText('Step 1')).toBeInTheDocument()
+    expect(within(restoredStepInspector).getByRole('heading', { name: 'Open checkout' })).toBeInTheDocument()
+    expect(within(restoredStepInspector).getByText('Step 2')).toBeInTheDocument()
+    expect(within(restoredStepInspector).getByRole('heading', { name: 'Place order' })).toBeInTheDocument()
   })
   it('uses exact server actions for review decisions and focused comments', async () => {
-    render(
+    const review = (
       <ScenarioPortfolioReview
         journeyId="journey-1"
         stage="SCENARIO_REVIEW"
@@ -157,8 +164,12 @@ describe('ScenarioPortfolioReview', () => {
             },
           ],
         }}
-      />,
+      />
     )
+    const serverPage = document.createElement('div')
+    serverPage.innerHTML = renderToString(review)
+    expect(within(serverPage).getByRole('button', { name: 'Approve pending scenarios' })).toBeDisabled()
+    render(review)
     fireEvent.click(screen.getByRole('button', { name: 'Approve exact scenario' }))
     await waitFor(() => expect(actions.decide).toHaveBeenCalledTimes(1))
     fireEvent.change(screen.getByLabelText('Review feedback'), { target: { value: 'Needs revision.' } })

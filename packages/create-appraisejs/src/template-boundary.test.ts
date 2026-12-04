@@ -20,6 +20,14 @@ describe('isRepoOnlyTemplatePath', () => {
     expect(isRepoOnlyTemplatePath('scripts/tests/swarm-evolution.test.mjs')).toBe(true)
   })
 
+  it('excludes repository qualification targets without excluding other script fixtures', () => {
+    expect(isRepoOnlyTemplatePath('scripts/fixtures/qualification-targets')).toBe(true)
+    expect(
+      isRepoOnlyTemplatePath('scripts\\fixtures\\qualification-targets\\protected-checkout\\runtime-auth.mjs'),
+    ).toBe(true)
+    expect(isRepoOnlyTemplatePath('scripts/fixtures/ci-missing-harness.yml')).toBe(false)
+  })
+
   it('keeps project-owned runtime scripts available', () => {
     expect(isRepoOnlyTemplatePath('scripts/check-agent-harness.mjs')).toBe(false)
     expect(isRepoOnlyTemplatePath('scripts/sync-step-definitions.ts')).toBe(false)

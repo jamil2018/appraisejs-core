@@ -1,3 +1,6 @@
+import { reportByteVerificationMessage } from '@/services/test-run/journey-report-seal'
+import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
+import { ReportTraceNotice } from './report-trace-notice'
 import { DiscussRecordLink } from '@/components/navigation/discuss-record-link'
 import PageHeader from '@/components/typography/page-header'
 import { BrowserEngine } from '@prisma/client'
@@ -5,6 +8,7 @@ import { Calendar, ChartLine, Clock } from 'lucide-react'
 import { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
+import { authoringReturnTo, withAuthoringReturn } from '@/lib/authoring-location'
 import ReportMetricCard from '../report-metric-card'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -16,9 +20,13 @@ import { getReportByIdAction } from '@/actions/reports/report-actions'
 import { notFound } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
+import { journeyArtifactView, journeyArtifactViewerHref } from '@/lib/quality-journey/artifact-viewer'
 import { reportStepEvidenceHref, reportStepScreenshotHref } from '@/lib/report-step-evidence'
 import { cn } from '@/lib/utils'
 import { withProjectScope } from '@/lib/project-scope'
+import { FailureExplanation } from './failure-explanation'
+import { ApprovedAssertion } from './approved-assertion'
+import { ReportEvidenceFocus } from './report-evidence-focus'
 import {
   browserIcons,
   durationByFeatureBarChartConfig,
@@ -58,9 +66,10 @@ const ViewReport = async ({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ step?: string | string[] }>
+  searchParams: Promise<{ step?: string | string[]; view?: string; back?: string }>
 }) => {
-  const [{ id }, { step: selectedStepId }] = await Promise.all([params, searchParams])
+  const [{ id }, { step: selectedStepId, view, back: returnTo }] = await Promise.all([params, searchParams])
+  const artifactView = view === journeyArtifactView
 
   // Fetch report data
   const reportResponse = await getReportByIdAction(id)
@@ -74,12 +83,29 @@ const ViewReport = async ({
 
   const report: ReportDetailWithRelations = reportResponse.data
   const testRun = report.testRun
+  const currentEvidence =
+    testRun.runtimeCapsule &&
+    testRun.evidenceHealth === 'valid' &&
+    (testRun.status === 'COMPLETED' || testRun.status === 'CANCELLED')
+      ? await summarizeRunEvidence(testRun.runId, undefined, undefined, {
+          id: testRun.id,
+          targetProjectId: testRun.targetProjectId,
+        })
+      : null
   const selectedCase =
     typeof selectedStepId === 'string'
       ? report.testCases.find(testCase => testCase.reportScenario?.steps.some(step => step.id === selectedStepId))
       : undefined
   const selectedStep = selectedCase?.reportScenario?.steps.find(step => step.id === selectedStepId)
   if (selectedStepId !== undefined && !selectedStep) notFound()
+  const back = artifactView ? undefined : authoringReturnTo(returnTo, testRun.targetProjectId)
+  const reportPath = journeyArtifactViewerHref(
+    withProjectScope(`/reports/${encodeURIComponent(id)}`, testRun.targetProjectId),
+    artifactView,
+  )
+  const reportHref = back ? withAuthoringReturn(reportPath, back) : reportPath
+  const linkedFailedStep = selectedCase?.reportScenario?.steps.find(step => step.status === 'FAILED')
+  const returnAnchor = linkedFailedStep ? `failed-report-step-${linkedFailedStep.id}` : 'report-outcome'
 
   const { totalTests, passedTests, failedTests, untestedTests } = getReportMetrics(report)
   const outcome = getReportOutcome(report)
@@ -90,13 +116,20 @@ const ViewReport = async ({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      <ReportEvidenceFocus stepId={selectedStep?.id} />
+      {back && (
+        <Link href={back} className="app-focus w-fit text-sm text-info underline">
+          Back to Authoring
+        </Link>
+      )}
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
+          <p aria-hidden="true" className="mb-1 text-xs font-medium text-muted-foreground">
+            Run report
+          </p>
           <PageHeader className="mb-2 break-words">
-            <div>
-              <span>Test Run Report: </span>
-              <span>{report.testRun.name}</span>
-            </div>
+            <span className="text-muted-foreground">Test Run Report: </span>
+            {report.testRun.name}
           </PageHeader>
           <div className="flex flex-wrap gap-x-3 gap-y-1">
             {testRun.completedAt && (
@@ -113,24 +146,36 @@ const ViewReport = async ({
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'report', id: report.id }} />
-          <Button
-            nativeButton={false}
-            variant="secondary"
-            size="sm"
-            render={<Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'report', id: report.id })} />}
-          >
-            Use in a Journey
-          </Button>
-        </div>
+        {!artifactView && (
+          <div className="flex flex-wrap items-center gap-2">
+            <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'report', id: report.id }} />
+            <Button
+              nativeButton={false}
+              variant="secondary"
+              size="sm"
+              render={
+                <Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'report', id: report.id })} />
+              }
+            >
+              Use in a Journey
+            </Button>
+          </div>
+        )}
       </div>
       {selectedStep && selectedCase && (
         <section
           id="step-evidence"
           aria-labelledby="step-evidence-heading"
-          className="scroll-mt-20 space-y-3 rounded-xl border border-border bg-card p-4"
+          className="app-focus scroll-mt-20 space-y-3 rounded-xl border border-border bg-card p-4"
+          tabIndex={-1}
         >
+          <Link
+            href={`${reportHref}#${returnAnchor}`}
+            prefetch={false}
+            className="app-focus block w-fit rounded-sm text-sm text-info underline underline-offset-4"
+          >
+            Back to report
+          </Link>
           <div className="space-y-1">
             <h2 id="step-evidence-heading" className="text-base font-semibold">
               Step evidence
@@ -154,6 +199,21 @@ const ViewReport = async ({
               }
             />
           </div>
+          {selectedStep.status === 'FAILED' && (
+            <ApprovedAssertion
+              reportId={report.id}
+              reportStepId={selectedStep.id}
+              targetProjectId={testRun.targetProjectId}
+            />
+          )}
+          {selectedStep.status === 'FAILED' && (
+            <FailureExplanation
+              reportId={report.id}
+              reportStepId={selectedStep.id}
+              targetProjectId={testRun.targetProjectId}
+              artifactView={artifactView}
+            />
+          )}
           {selectedStep.screenshotPath ? (
             <a
               href={reportStepScreenshotHref(testRun.targetProjectId, selectedStep.id)}
@@ -182,9 +242,11 @@ const ViewReport = async ({
         </section>
       )}
       <section
+        id="report-outcome"
+        tabIndex={-1}
         aria-labelledby="report-outcome-heading"
         className={cn(
-          'rounded-xl border border-border bg-card p-4',
+          'app-focus rounded-xl border border-border bg-card p-4',
           outcome.tone === 'danger' && 'border-danger-border',
           outcome.tone === 'warning' && 'border-warning-border',
           outcome.tone === 'success' && 'border-success-border',
@@ -209,7 +271,12 @@ const ViewReport = async ({
                     <span className="font-medium">{item.testRunTestCase.testCase.title}</span>
                     {failedStep ? (
                       <Link
-                        href={reportStepEvidenceHref(testRun.targetProjectId, report.id, failedStep.id)}
+                        id={`failed-report-step-${failedStep.id}`}
+                        prefetch={false}
+                        href={journeyArtifactViewerHref(
+                          reportStepEvidenceHref(testRun.targetProjectId, report.id, failedStep.id),
+                          artifactView,
+                        )}
                         className="app-focus block w-fit break-words rounded-sm text-info underline underline-offset-4"
                       >
                         Failed step: {failedStep.keyword} {failedStep.name}
@@ -217,6 +284,14 @@ const ViewReport = async ({
                     ) : failedHook ? (
                       <span className="block text-muted-foreground">Failed hook: {failedHook.keyword}</span>
                     ) : null}
+                    {failedStep && selectedStep?.id !== failedStep.id && (
+                      <FailureExplanation
+                        reportId={report.id}
+                        reportStepId={failedStep.id}
+                        targetProjectId={testRun.targetProjectId}
+                        artifactView={artifactView}
+                      />
+                    )}
                   </li>
                 )
               })}
@@ -224,21 +299,45 @@ const ViewReport = async ({
           </div>
         ) : null}
       </section>
-      <section aria-labelledby="report-artifacts-heading" className="rounded-xl border bg-card p-4">
-        <h2 id="report-artifacts-heading" className="font-semibold">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <ReportMetricCard title="Total Tests" value={totalTests.toString()} />
+        <ReportMetricCard title="Passed" value={passedTests.toString()} />
+        <ReportMetricCard title="Failed" value={failedTests.toString()} />
+        <ReportMetricCard title="Untested" value={untestedTests.toString()} />
+      </div>
+      <section aria-labelledby="report-artifacts-heading" className="app-subtle-surface rounded-xl border p-4">
+        <h2 id="report-artifacts-heading" className="text-sm font-semibold">
           Run evidence and diagnostics
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Evidence status: {testRun.evidenceHealth.replaceAll('_', ' ')}
+          Recorded evidence status: {testRun.evidenceHealth.replaceAll('_', ' ')}
         </p>
+        {currentEvidence && (
+          <p className="text-sm text-muted-foreground">
+            {currentEvidence.reportByteVerification &&
+            (currentEvidence.reportByteVerification === 'mismatch' || currentEvidence.evidenceHealth === 'valid')
+              ? reportByteVerificationMessage[currentEvidence.reportByteVerification]
+              : 'The current report artifact could not be verified. The recorded run result is retained.'}
+          </p>
+        )}
+        {testRun.runtimeCapsule && (
+          <ReportTraceNotice
+            runId={testRun.runId}
+            expectedTestRunId={testRun.id}
+            expectedTargetProjectId={testRun.targetProjectId}
+          />
+        )}
         <div className="mt-3 flex flex-wrap gap-3 text-sm">
           <Link
             className="app-focus rounded-sm text-primary underline underline-offset-4"
-            href={withProjectScope(`/test-runs/${encodeURIComponent(testRun.id)}`, testRun.targetProjectId)}
+            href={journeyArtifactViewerHref(
+              withProjectScope(`/test-runs/${encodeURIComponent(testRun.id)}`, testRun.targetProjectId),
+              artifactView,
+            )}
           >
             View run diagnostics
           </Link>
-          {testRun.runtimeCapsule && testRun.evidenceHealth === 'valid' ? (
+          {currentEvidence?.evidenceHealth === 'valid' ? (
             <a
               className="app-focus rounded-sm text-primary underline underline-offset-4"
               href={`/api/test-runs/${encodeURIComponent(testRun.runId)}/download?targetProjectId=${encodeURIComponent(testRun.targetProjectId)}`}
@@ -256,23 +355,17 @@ const ViewReport = async ({
         </h2>
         <ReportViewTable report={report} />
       </section>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <ReportMetricCard title="Total Tests" value={totalTests.toString()} />
-        <ReportMetricCard title="Passed" value={passedTests.toString()} />
-        <ReportMetricCard title="Failed" value={failedTests.toString()} />
-        <ReportMetricCard title="Untested" value={untestedTests.toString()} />
-      </div>
       <div className="grid gap-4">
-        <Card className="flex min-w-0 flex-col border-border bg-card shadow-none">
+        <Card className="flex min-w-0 flex-col shadow-none">
           <CardHeader className="shrink-0 p-4">
             <div className="flex items-center gap-2">
-              <ChartLine className="size-5" />
+              <ChartLine aria-hidden="true" className="size-4 text-muted-foreground" />
               <CardTitle className="text-base font-semibold">Visualizations</CardTitle>
             </div>
           </CardHeader>
           <CardContent className="flex min-h-[20rem] flex-1 flex-col overflow-hidden p-4 pt-0">
             <Tabs defaultValue="overview" className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <TabsList className="grid w-full grid-cols-3 bg-secondary p-1">
+              <TabsList className="grid w-full grid-cols-3 bg-secondary/60 p-1">
                 <TabsTrigger value="overview">Overview</TabsTrigger>
                 <TabsTrigger value="feature">Feature</TabsTrigger>
                 <TabsTrigger value="duration">Duration</TabsTrigger>
@@ -290,8 +383,10 @@ const ViewReport = async ({
           </CardContent>
         </Card>
       </div>
-      <details className="rounded-xl border border-border bg-card">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Run configuration</summary>
+      <details className="app-subtle-surface rounded-xl border border-border">
+        <summary className="app-focus cursor-pointer rounded-xl px-4 py-3 text-sm font-medium">
+          Run configuration
+        </summary>
         <div className="border-t border-border p-4">
           <dl className="flex flex-col gap-3 text-sm text-muted-foreground">
             {[

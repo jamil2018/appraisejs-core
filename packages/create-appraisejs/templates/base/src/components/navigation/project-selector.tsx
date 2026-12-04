@@ -1,14 +1,27 @@
 'use client'
 
+import { Check, ChevronsUpDown, Folder, Plus, Settings } from 'lucide-react'
+import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useTransition } from 'react'
-
+import { useState, useTransition } from 'react'
 import { selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-
-type ProjectOption = { id: string; displayName: string; canonicalPath: string }
+import RegisterProjectDialog from '@/components/projects/register-project-dialog'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { toast } from '@/hooks/use-toast'
+import { authoringReturnTo } from '@/lib/authoring-location'
+import { withProjectScope } from '@/lib/project-scope'
+import { cn } from '@/lib/utils'
+import { resolveNavigationProjectId, type ProjectNavigationProps } from './project-navigation-helpers'
 
 const COLLECTION_ROUTES = new Set([
+  'authoring',
   'environments',
   'locator-groups',
   'locators',
@@ -34,7 +47,7 @@ export default function ProjectSelector({
   cookieProjectId,
   className,
 }: {
-  projects: ProjectOption[]
+  projects: NonNullable<ProjectNavigationProps['projects']>
   cookieProjectId?: string
   className?: string
 }) {
@@ -42,41 +55,91 @@ export default function ProjectSelector({
   const searchParams = useSearchParams()
   const { push } = useRouter()
   const [isPending, startTransition] = useTransition()
-  const urlProjectId = searchParams.get('project')
-  const validUrlProject = projects.some(project => project.id === urlProjectId)
-  const validCookieProject = projects.some(project => project.id === cookieProjectId)
-  const activeProjectId = validUrlProject
-    ? urlProjectId!
-    : urlProjectId
-      ? null
-      : validCookieProject
-        ? cookieProjectId!
-        : null
+  const [registerOpen, setRegisterOpen] = useState(false)
+  const activeProjectId = resolveNavigationProjectId(projects, searchParams.get('project'), cookieProjectId)
+  const activeProject = projects.find(project => project.id === activeProjectId)
+
+  function switchProject(targetProjectId: string) {
+    if (activeProjectId === targetProjectId) return
+    startTransition(async () => {
+      const response = await selectTargetProjectAction({ targetProjectId })
+      const fromAuthoring =
+        activeProjectId &&
+        /^(\/test-cases|\/test-suites|\/locators)\//.test(pathname) &&
+        authoringReturnTo(searchParams.get('back'), activeProjectId)
+      if (response.success)
+        push(withProjectScope(fromAuthoring ? '/authoring' : equivalentProjectRoute(pathname), targetProjectId))
+      else toast({ title: 'Project selection failed', description: response.message, variant: 'destructive' })
+    })
+  }
+
   return (
-    <Select
-      value={activeProjectId}
-      items={projects.map(project => ({ value: project.id, label: project.displayName }))}
-      disabled={isPending || projects.length === 0}
-      onValueChange={targetProjectId =>
-        startTransition(async () => {
-          const response = await selectTargetProjectAction({ targetProjectId })
-          if (!response.success) return
-          const params = new URLSearchParams()
-          params.set('project', targetProjectId)
-          push(`${equivalentProjectRoute(pathname)}?${params.toString()}`)
-        })
-      }
-    >
-      <SelectTrigger className={className} aria-label="Active project">
-        <SelectValue placeholder={projects.length ? 'Select project' : 'Register a project'} />
-      </SelectTrigger>
-      <SelectContent>
-        {projects.map(project => (
-          <SelectItem key={project.id} value={project.id} title={project.canonicalPath}>
-            {project.displayName}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <div className={cn('flex min-w-0 items-center gap-1', className)}>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isPending}
+              className="h-full min-w-0 flex-1 justify-between"
+              aria-label="Active project"
+            />
+          }
+        >
+          <Folder className="shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-left">{activeProject?.displayName ?? 'Select project'}</span>
+          <ChevronsUpDown aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-64 max-w-[calc(100vw-2rem)]">
+          {projects.map(project => (
+            <DropdownMenuItem
+              key={project.id}
+              aria-current={project.id === activeProjectId ? 'true' : undefined}
+              onClick={() => switchProject(project.id)}
+              aria-label={project.displayName}
+              title={project.canonicalPath}
+            >
+              <Folder aria-hidden="true" />
+              <span className="min-w-0 flex-1 py-0.5">
+                <span className="block truncate font-medium">{project.displayName}</span>
+                {project.description && (
+                  <span className="block truncate text-xs text-muted-foreground">{project.description}</span>
+                )}
+              </span>
+              {project.id === activeProjectId && <Check aria-hidden="true" />}
+            </DropdownMenuItem>
+          ))}
+          {projects.length > 0 && <DropdownMenuSeparator />}
+          <DropdownMenuItem onClick={() => setRegisterOpen(true)}>
+            <Plus aria-hidden="true" /> New project
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {activeProject && (
+        <Button
+          variant="ghost"
+          size="icon"
+          nativeButton={false}
+          className="size-8 shrink-0"
+          aria-label="Project settings"
+          title="Project settings"
+          render={<Link href={withProjectScope('/projects?configure=1', activeProject.id)} />}
+        >
+          <Settings aria-hidden="true" />
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-8 shrink-0"
+        onClick={() => setRegisterOpen(true)}
+        aria-label="New project"
+        title="New project"
+      >
+        <Plus aria-hidden="true" />
+      </Button>
+      <RegisterProjectDialog open={registerOpen} onOpenChange={setRegisterOpen} hideTrigger />
+    </div>
   )
 }

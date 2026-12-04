@@ -64,6 +64,8 @@ export const qualityJourneyExecutionConsentScopeSchema = z
   .object({
     schemaVersion: z.literal(qualityJourneyContractVersion),
     checkpoint: z.string().min(1).max(200),
+    nativeTarget: z.enum(['playwright', 'selenium']).optional(),
+    nativePreflight: z.literal('typed-v1').optional(),
     targetProjectId: id,
     targetFingerprint: z.string().min(1).max(512),
     environmentSnapshotHash: digest,
@@ -75,6 +77,7 @@ export const qualityJourneyExecutionConsentScopeSchema = z
     resourceHashes: z.record(z.string(), digest),
   })
   .strict()
+  .refine(scope => !scope.nativePreflight || Boolean(scope.nativeTarget), 'Typed preflight requires a native runner.')
 
 /** Runtime remains out of the coordinator transaction. The durable cycle and
  * TestRun reservations are the only launch authority; adapter calls are safe

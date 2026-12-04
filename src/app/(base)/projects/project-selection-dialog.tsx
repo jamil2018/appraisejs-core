@@ -1,11 +1,11 @@
 'use client'
 
-import Link from 'next/link'
 import { FolderGit2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useTransition } from 'react'
 
 import { selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
+import RegisterProjectDialog from '@/components/projects/register-project-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { toast } from '@/hooks/use-toast'
@@ -73,11 +73,11 @@ export default function ProjectSelectionDialog({
         ) : (
           <div className="space-y-4 rounded-md border border-border bg-secondary p-4">
             <p className="text-sm text-muted-foreground">No projects are registered yet.</p>
-            <Button render={<Link href="/projects" />} nativeButton={false}>
-              Register a project
-            </Button>
           </div>
         )}
+        <div className="flex justify-end">
+          <RegisterProjectDialog />
+        </div>
       </DialogContent>
     </Dialog>
   )

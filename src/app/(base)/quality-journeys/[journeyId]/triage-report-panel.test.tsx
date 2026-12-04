@@ -106,7 +106,8 @@ describe('TriageReportPanel', () => {
     expect(screen.getByText('Findings: finding-1')).toBeInTheDocument()
     expect(screen.getByText('Scenario revisions: scenario-r1')).toBeInTheDocument()
     expect(screen.getByText('A residual risk.')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Full report feedback'), {
+    fireEvent.click(screen.getByText('Request report changes'))
+    fireEvent.change(screen.getByLabelText('What should Appraise reconsider?'), {
       target: { value: 'Revise the full attribution.' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Request changes' }))
@@ -120,19 +121,24 @@ describe('TriageReportPanel', () => {
         }),
       ),
     )
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve this version' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Approve this version' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve test correction' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Approve test correction' }))
     await waitFor(() =>
       expect(mocks.action).toHaveBeenCalledWith('approve', expect.objectContaining({ journeyId: 'journey-1' })),
     )
   })
 
-  it('keeps the bounded remediation scope visible before its approval control', () => {
+  it('offers the bounded test correction inline without requiring report feedback', () => {
     render(<TriageReportPanel journeyId="journey-1" stage="REPORT_REVIEW" stateHash={digest('e')} triage={triage} />)
 
     const scope = screen.getByRole('region', { name: 'Proposed remediation scope' })
-    const approve = screen.getByRole('button', { name: 'Approve this version' })
+    const approve = screen.getByRole('button', { name: 'Approve test correction' })
 
-    expect(scope.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(scope).toContainElement(approve)
+    expect(approve).toBeEnabled()
+    expect(
+      screen.getByRole('region', { name: 'Attributed findings' }).compareDocumentPosition(scope) &
+        Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy()
   })
 })

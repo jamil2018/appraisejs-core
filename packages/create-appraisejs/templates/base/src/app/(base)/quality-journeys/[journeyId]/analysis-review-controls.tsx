@@ -2,10 +2,12 @@
 
 import { useRouter } from 'next/navigation'
 import { z } from 'zod'
-import { useEffect, useRef, useState, useTransition, type MutableRefObject } from 'react'
+import { useEffect, useId, useRef, useState, useTransition, type MutableRefObject } from 'react'
 
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/hooks/use-toast'
+import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
 
 import {
   answerQualityJourneyAnalysisQuestionAction,
@@ -68,6 +70,88 @@ function FreshnessNotice({ newerVersionAvailable }: { newerVersionAvailable: boo
   )
 }
 
+type ApprovalControlsProps = Pick<
+  React.ComponentProps<typeof ExactAnalysisReview>,
+  'analysis' | 'canReview' | 'error' | 'isPending' | 'unresolvedQuestionIds'
+> & {
+  discoveryReady: boolean
+  needsTargetUrl?: boolean
+  suggestedTargetUrl?: string
+  onApprove: (targetUrl?: string) => void
+}
+
+function approvalPageSettings(needsTargetUrl?: boolean, suggestedTargetUrl?: string, pageUrlInput?: string) {
+  const showPageUrl = Boolean(needsTargetUrl || suggestedTargetUrl)
+  const pageUrl = pageUrlInput ?? suggestedTargetUrl ?? ''
+  return {
+    showPageUrl,
+    pageUrl,
+    targetUrl: showPageUrl ? discoveryTargetUrlSchema.safeParse(pageUrl).data : undefined,
+  }
+}
+
+function ApprovalControls({
+  discoveryReady,
+  needsTargetUrl,
+  suggestedTargetUrl,
+  onApprove,
+  ...review
+}: ApprovalControlsProps) {
+  const [pageUrlInput, setPageUrlInput] = useState<string>()
+  const { showPageUrl, pageUrl, targetUrl } = approvalPageSettings(needsTargetUrl, suggestedTargetUrl, pageUrlInput)
+  return (
+    <>
+      <ApprovalPageInput
+        visible={showPageUrl && review.canReview}
+        needsTargetUrl={needsTargetUrl}
+        value={pageUrl}
+        onChange={setPageUrlInput}
+        disabled={review.isPending}
+      />
+      <ExactAnalysisReview
+        {...review}
+        approvalBlockedReason={
+          !showPageUrl && !discoveryReady ? 'Complete the Discovery setup before approval.' : undefined
+        }
+        canReview={review.canReview && (!showPageUrl || Boolean(targetUrl))}
+        onApprove={() => onApprove(targetUrl)}
+      />
+    </>
+  )
+}
+
+function ApprovalPageInput({
+  visible,
+  needsTargetUrl,
+  value,
+  onChange,
+  disabled,
+}: {
+  visible: boolean
+  needsTargetUrl?: boolean
+  value: string
+  onChange: (value: string) => void
+  disabled: boolean
+}) {
+  const id = useId()
+  if (!visible) return null
+  return (
+    <div className="space-y-2">
+      <label htmlFor={id} className="text-sm font-medium">
+        {needsTargetUrl ? 'Which page should this Journey check?' : 'Page to check'}
+      </label>
+      <Input
+        id={id}
+        type="url"
+        placeholder="https://app.example.com/checkout"
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        disabled={disabled}
+      />
+    </div>
+  )
+}
+
 export function AnalysisReviewControls({
   journeyId,
   stage,
@@ -77,6 +161,9 @@ export function AnalysisReviewControls({
   unresolvedQuestionIds,
   analysis,
   discoveryReady = true,
+  needsTargetUrl,
+  suggestedTargetUrl,
+  targetProjectId,
   previousAnalyses = [],
 }: {
   journeyId: string
@@ -87,6 +174,9 @@ export function AnalysisReviewControls({
   unresolvedQuestionIds: string[]
   analysis: AnalysisRevisionView | null
   discoveryReady?: boolean
+  needsTargetUrl?: boolean
+  suggestedTargetUrl?: string
+  targetProjectId?: string
   previousAnalyses?: AnalysisRevisionView[]
 }) {
   const { refresh } = useRouter()
@@ -129,10 +219,7 @@ export function AnalysisReviewControls({
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const ids = useRef<Record<string, { answerId: string; idempotencyKey: string }>>({})
-  const reviewIds = useRef({
-    commandId: actionId('analysis-review'),
-    idempotencyKey: actionId('analysis-review-request'),
-  })
+  const reviewIds = useRef<Record<string, { commandId: string; idempotencyKey: string }>>({})
   const revisionIds = useRef<Record<string, { commandId: string; idempotencyKey: string }>>({})
   const freshness = useJourneyStatusFreshness()
   const reviewRef = useRef<HTMLElement>(null)
@@ -169,10 +256,12 @@ export function AnalysisReviewControls({
   })
   const { analysisRevisionId, artifactId, contentHash } = analysis
 
-  function recordAnswer(question: AnalysisRevisionView['questions'][number]) {
-    const answer = answers[`${analysisRevisionId}:${question.questionId}`]?.trim()
+  function recordAnswer(question: AnalysisRevisionView['questions'][number], selectedAnswer?: string) {
+    if (!canAnswer || isPending) return
+    const answer = (selectedAnswer ?? answers[`${analysisRevisionId}:${question.questionId}`])?.trim()
     if (!answer) return
     const latest = question.answers.at(-1)
+    if (answer === latest?.answer.trim()) return
     // Exact retries retain identity; a new revision, answer head or edited payload is a new operation.
     const action = idsForAction(
       ids,
@@ -246,7 +335,12 @@ export function AnalysisReviewControls({
     })
   }
 
-  function approve() {
+  function approve(targetUrl?: string) {
+    const key = JSON.stringify([analysisRevisionId, stateHash, targetUrl])
+    reviewIds.current[key] ??= {
+      commandId: actionId('analysis-review'),
+      idempotencyKey: actionId('analysis-review-request'),
+    }
     setError(null)
     startTransition(async () => {
       const response = await approveQualityJourneyAnalysisAction({
@@ -255,8 +349,9 @@ export function AnalysisReviewControls({
         artifactId,
         contentHash,
         expectedStateHash: stateHash,
-        commandId: reviewIds.current.commandId,
-        idempotencyKey: reviewIds.current.idempotencyKey,
+        ...reviewIds.current[key],
+        targetProjectId,
+        discoveryTargetUrl: targetUrl,
       })
       if (!response.success) {
         const message = response.error ?? 'Unable to approve this analysis revision.'
@@ -269,27 +364,32 @@ export function AnalysisReviewControls({
     })
   }
 
+  const questionList = (
+    <AnalysisQuestionList
+      analysisRevisionId={analysisRevisionId}
+      answers={Object.fromEntries(
+        analysis.questions.map(question => [
+          question.questionId,
+          answers[`${analysisRevisionId}:${question.questionId}`] ?? '',
+        ]),
+      )}
+      canAnswer={canAnswer}
+      isPending={isPending}
+      onAnswerChange={(questionId, answer) =>
+        setAnswers(current => ({ ...current, [`${analysisRevisionId}:${questionId}`]: answer }))
+      }
+      onRecordAnswer={recordAnswer}
+      questions={analysis.questions}
+      unresolvedQuestionIds={unresolvedQuestionIds}
+    />
+  )
+  const previous = previousAnalyses.find(previous => previous.revision === analysis.revision - 1)
+
   if (currentQuestion) {
     return (
       <section ref={reviewRef} className="space-y-4" aria-label="Analysis questions and review controls">
         <FreshnessNotice newerVersionAvailable={freshness.newerVersionAvailable} />
-        <AnalysisQuestionList
-          analysisRevisionId={analysisRevisionId}
-          answers={Object.fromEntries(
-            analysis.questions.map(question => [
-              question.questionId,
-              answers[`${analysisRevisionId}:${question.questionId}`] ?? '',
-            ]),
-          )}
-          canAnswer={canAnswer}
-          isPending={isPending}
-          onAnswerChange={(questionId, answer) =>
-            setAnswers(current => ({ ...current, [`${analysisRevisionId}:${questionId}`]: answer }))
-          }
-          onRecordAnswer={recordAnswer}
-          questions={analysis.questions}
-          unresolvedQuestionIds={unresolvedQuestionIds}
-        />
+        {questionList}
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -304,40 +404,31 @@ export function AnalysisReviewControls({
       <FreshnessNotice newerVersionAvailable={freshness.newerVersionAvailable} />
       <AnalysisCriteriaReview
         analysis={analysis}
-        previous={previousAnalyses.find(previous => previous.revision === analysis.revision - 1)}
-        previousFeedback={
-          previousAnalyses.find(previous => previous.revision === analysis.revision - 1)?.criteriaFeedback ??
-          feedbackDrafts[
-            previousAnalyses.find(previous => previous.revision === analysis.revision - 1)?.analysisRevisionId ?? ''
-          ]?.criteria
-        }
+        previous={previous}
+        previousFeedback={previous?.criteriaFeedback ?? feedbackDrafts[previous?.analysisRevisionId ?? '']?.criteria}
         feedback={criteriaFeedback}
         onFeedbackChange={updateFeedback}
         onSendChange={requestRevision}
-        editable={canReview}
+        editable={canReview && draftOwner === journeyId}
         isPending={isPending}
+        reviewAction={
+          <ApprovalControls
+            key={journeyId}
+            analysis={analysis}
+            canReview={canReview}
+            discoveryReady={discoveryReady}
+            needsTargetUrl={needsTargetUrl}
+            suggestedTargetUrl={suggestedTargetUrl}
+            error={error}
+            isPending={isPending}
+            onApprove={approve}
+            unresolvedQuestionIds={unresolvedQuestionIds}
+          />
+        }
       />
-      {analysis.questions.length ? (
-        <AnalysisQuestionList
-          analysisRevisionId={analysis.analysisRevisionId}
-          answers={Object.fromEntries(
-            analysis.questions.map(question => [
-              question.questionId,
-              answers[`${analysisRevisionId}:${question.questionId}`] ?? '',
-            ]),
-          )}
-          canAnswer={canAnswer}
-          isPending={isPending}
-          onAnswerChange={(questionId, answer) =>
-            setAnswers(current => ({ ...current, [`${analysisRevisionId}:${questionId}`]: answer }))
-          }
-          onRecordAnswer={recordAnswer}
-          questions={analysis.questions}
-          unresolvedQuestionIds={unresolvedQuestionIds}
-        />
-      ) : null}
+      {analysis.questions.length > 0 && questionList}
       {previousAnalyses.length ? (
-        <details className="rounded-md border p-4">
+        <details className="rounded-xl px-1 py-2 text-muted-foreground">
           <summary className="cursor-pointer text-sm font-medium">
             Previous versions and answers ({previousAnalyses.length})
           </summary>
@@ -362,15 +453,6 @@ export function AnalysisReviewControls({
           </div>
         </details>
       ) : null}
-      <ExactAnalysisReview
-        approvalBlockedReason={discoveryReady ? undefined : 'Complete the Discovery setup above before approval.'}
-        analysis={analysis}
-        canReview={canReview}
-        error={error}
-        isPending={isPending}
-        onApprove={approve}
-        unresolvedQuestionIds={unresolvedQuestionIds}
-      />
     </section>
   )
 }

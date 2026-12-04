@@ -1,0 +1,76 @@
+import { readVerifiedAttemptPreflight } from '@/lib/runtime-capsule/command-receipt-contract'
+import type { Environment, TestRun, Prisma } from '@prisma/client'
+import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
+import { processManager } from '@/lib/test-run/process-manager'
+import { verifiedStopObservation } from './runtime-capsule-stop-service'
+
+export const runAttemptSelection = {
+  select: {
+    id: true,
+    state: true,
+    stopReceiptJson: true,
+    stopReceiptHash: true,
+    startedAt: true,
+    preflightCheckedAt: true,
+    preflightResultJson: true,
+    preflightResultHash: true,
+  },
+} as const
+
+export const journeyRunBindingSelection = {
+  select: { status: true, executionCycle: { select: { status: true } } },
+} as const
+
+// Persisted states remain usable after restart, while process ownership is a current observation.
+export function hasUnknownJourneyExecutionOwnership(
+  cycleStatus: string,
+  bindingStatus: string,
+  run: { status: string; runId: string },
+) {
+  const active =
+    ['RESERVED', 'RUNNING', 'CANCELLING'].includes(cycleStatus) &&
+    !['COMPLETED', 'CANCELLED'].includes(run.status) &&
+    (['LAUNCHING', 'RUNNING'].includes(bindingStatus) || run.status === 'RUNNING')
+  return bindingStatus === 'OWNERSHIP_LOST' || (active && !processManager.get(run.runId))
+}
+
+type SummarySource = TestRun & {
+  qualityJourneyExecutionBinding?: Prisma.QualityJourneyExecutionTestRunGetPayload<
+    typeof journeyRunBindingSelection
+  > | null
+  environment: Environment
+  runtimeCapsuleExecutionAttempt: Prisma.RuntimeCapsuleExecutionAttemptGetPayload<typeof runAttemptSelection> | null
+}
+
+function historicalTarget(run: SummarySource) {
+  if (!run.environmentSnapshotJson && run.intent !== 'QUALITY_JOURNEY') {
+    return run.environment?.name ? `Environment record · ${run.environment.name}` : 'Historical target unavailable'
+  }
+  try {
+    const environment = restoreJourneyExecutionEnvironment(run)
+    return `${environment.name} · ${new URL(environment.baseUrl).origin}`
+  } catch {
+    return 'Historical target unavailable'
+  }
+}
+
+export function withRunSummary<T extends SummarySource>(run: T) {
+  const { runtimeCapsuleExecutionAttempt: attempt, qualityJourneyExecutionBinding: binding, ...record } = run
+  return {
+    ...record,
+    runSummary: {
+      target: historicalTarget(run),
+      ...(run.intent === 'QUALITY_JOURNEY' &&
+        binding &&
+        hasUnknownJourneyExecutionOwnership(binding.executionCycle.status, binding.status, run) && {
+          ownershipUnconfirmed: true as const,
+        }),
+      attempt: attempt ? { id: attempt.id, state: attempt.state } : null,
+      neverStarted:
+        (attempt?.state === 'CANCELLED' && verifiedStopObservation(attempt, run.id, run.runId) === 'never_started') ||
+        (attempt?.state === 'FAILED' &&
+          !attempt.startedAt &&
+          readVerifiedAttemptPreflight(attempt)?.status === 'blocked'),
+    },
+  }
+}

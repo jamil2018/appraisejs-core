@@ -64,7 +64,7 @@ test.describe('Test authoring @authoring', () => {
 
     await page.getByRole('button', { name: 'Create test suite' }).click()
     await page.getByLabel('Name').fill('E2E Inline Suite')
-    await page.getByLabel('Module').click()
+    await page.getByRole('combobox', { name: 'Module', exact: true }).click()
     await page.getByRole('option', { name: 'E2E Auth' }).click()
     await page.getByRole('button', { name: /^Save$/ }).click()
     await expect(page.getByRole('button', { name: 'E2E Inline Suite' })).toBeVisible()

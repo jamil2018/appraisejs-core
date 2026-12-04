@@ -80,6 +80,7 @@ type BriefRevision = {
 export function useQualityJourneyCreateIntake({
   draft,
   predecessorJourneyId,
+  conversationHref,
   preferredProvider,
   projectId,
   push,
@@ -88,6 +89,7 @@ export function useQualityJourneyCreateIntake({
 }: {
   draft?: DraftSnapshot
   predecessorJourneyId?: string
+  conversationHref?: string
   preferredProvider?: IntakeState['managedWorkerProvider']
   projectId: string
   push: (href: string) => void
@@ -148,6 +150,16 @@ export function useQualityJourneyCreateIntake({
   const canSaveDraft = Boolean(draftRef.current || requirement.objective || getBriefFileContext(requirement.context))
   const hasUnsavedBrief = canSaveDraft && editRevision.current !== savedRevision.current
 
+  const downloadEdits = useCallback(() => {
+    const blob = new Blob([JSON.stringify(latest.current, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'journey-brief-edits.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }, [])
+
   const update = (patch: Partial<IntakeState>) => {
     editRevision.current += 1
     setSaveStatus('dirty')
@@ -194,7 +206,7 @@ export function useQualityJourneyCreateIntake({
             // Recover an interrupted creation with the original request identity and payload.
             response = departing
               ? await writeDepartingDraft(projectId, 'create', pendingCreate.current)
-              : await createQualityJourneyDraftAction(pendingCreate.current)
+              : await createQualityJourneyDraftAction(pendingCreate.current, projectId)
             const created = savedDraftFrom(response)
             if (created) {
               draftRef.current = created
@@ -223,11 +235,11 @@ export function useQualityJourneyCreateIntake({
             }
             response = departing
               ? await writeDepartingDraft(projectId, 'save', input)
-              : await saveQualityJourneyDraftAction(input)
+              : await saveQualityJourneyDraftAction(input, projectId, true)
           }
           const saved = savedDraftFrom(response!)
           if (!saved) {
-            conflictRef.current = Boolean(response!.error?.includes('newer saved version'))
+            conflictRef.current = response!.status === 409 || Boolean(response!.error?.includes('newer saved version'))
             if (mounted.current) {
               setSaveStatus('failed')
               setSaveConflict(conflictRef.current)
@@ -273,7 +285,12 @@ export function useQualityJourneyCreateIntake({
       const conflict = conflictRef.current
       const notification = toast({
         title: 'Couldn’t save your Journey brief',
-        description: conflict ? 'A newer version is already saved.' : 'Retry to keep the changes you just made.',
+        description:
+          conflict && conversationHref
+            ? 'Download your unsaved edits before closing this message.'
+            : conflict
+              ? 'A newer version is already saved.'
+              : 'Retry to keep the changes you just made.',
         variant: 'destructive',
         duration: 0,
         onOpenChange: open => {
@@ -285,6 +302,10 @@ export function useQualityJourneyCreateIntake({
             size: 'sm',
             variant: 'outline',
             onClick: () => {
+              if (conflict && conversationHref) {
+                downloadEdits()
+                return
+              }
               stopWarning()
               notification?.dismiss()
               if (conflict) {
@@ -296,7 +317,7 @@ export function useQualityJourneyCreateIntake({
               void saveAfterLeaving()
             },
           },
-          conflict ? 'Save as a new draft' : 'Retry save',
+          conflict ? (conversationHref ? 'Download my edits' : 'Save as a new draft') : 'Retry save',
         ),
       })
     }
@@ -307,7 +328,7 @@ export function useQualityJourneyCreateIntake({
       if (!draftRef.current && !requirement.objective && !getBriefFileContext(requirement.context)) return
       void saveAfterLeaving()
     }
-  }, [enqueueSave, refresh])
+  }, [conversationHref, downloadEdits, enqueueSave, refresh])
 
   useEffect(() => {
     if (!hasUnsavedBrief) return
@@ -373,7 +394,7 @@ export function useQualityJourneyCreateIntake({
           // Retain the exact request if the response is lost after confirmation commits.
           confirmationRef.current = confirmation
         }
-        const response = await confirmQualityJourneyDraftAction(confirmation.input)
+        const response = await confirmQualityJourneyDraftAction(confirmation.input, projectId)
         const journeyId = journeyIdFrom(response)
         if (!journeyId) {
           const message = response.error ?? 'Unable to start this Quality Journey.'
@@ -386,7 +407,12 @@ export function useQualityJourneyCreateIntake({
           title: 'Journey started',
           description: continuationError ?? 'Appraise is preparing Analysis from your brief.',
         })
-        push(`/quality-journeys/${journeyId}?project=${encodeURIComponent(projectId)}`)
+        if (conversationHref) {
+          push(conversationHref)
+          refresh?.()
+        } else {
+          push(`/quality-journeys/${journeyId}?project=${encodeURIComponent(projectId)}`)
+        }
       } catch {
         updateView({ error: 'The start response was interrupted. Retry to recover the same Journey.' })
       }
@@ -397,15 +423,19 @@ export function useQualityJourneyCreateIntake({
     startTransition(async () => {
       const activeDraft = draftRef.current
       if (!activeDraft) return
-      const response = await restoreQualityJourneyDraftAction({
-        draftId: activeDraft.id,
-        expectedVersion: activeDraft.version,
-      })
+      const response = await restoreQualityJourneyDraftAction(
+        {
+          draftId: activeDraft.id,
+          expectedVersion: activeDraft.version,
+        },
+        projectId,
+      )
       if (!response.success) {
         updateView({ error: response.error ?? 'Unable to restore this draft.' })
         return
       }
-      push(`/quality-journeys/drafts/${activeDraft.id}?project=${encodeURIComponent(projectId)}`)
+      if (conversationHref) refresh?.()
+      else push(`/quality-journeys/drafts/${activeDraft.id}?project=${encodeURIComponent(projectId)}`)
     })
   }
 
@@ -421,7 +451,7 @@ export function useQualityJourneyCreateIntake({
       const saved = draftRef.current
       if (saved) {
         const returnTo = `/quality-journeys/drafts/${encodeURIComponent(saved.id)}?project=${encodeURIComponent(projectId)}`
-        settings.searchParams.set('returnTo', returnTo)
+        settings.searchParams.set('returnTo', conversationHref ?? returnTo)
       }
       push(`${settings.pathname}${settings.search}`)
     })
@@ -436,7 +466,7 @@ export function useQualityJourneyCreateIntake({
   }
 
   return {
-    actions: { enqueueSave, openProviderSetup, restore, saveAsNewDraft, submit },
+    actions: { downloadEdits, enqueueSave, openProviderSetup, restore, saveAsNewDraft, submit },
     isPending,
     requirement,
     saveConflict,

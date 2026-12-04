@@ -1,3 +1,4 @@
+import type { NativeExecutionReceipt } from './native-execution-receipt'
 import { promises as fs } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -14,6 +15,7 @@ const APPRAISE_HOOKS_PATH = path.resolve(process.cwd(), 'packages/cucumber-runti
 type BuiltCapsuleFiles = {
   files: Array<{ path: string; role: string; bytes: Buffer }>
   cases: Array<{ validationId: string; suiteId: string; caseId: string; scenarioId: string }>
+  withholdTrace?: boolean
 }
 
 function canonicalCapsuleBaseUrl(value: string) {
@@ -78,6 +80,7 @@ export async function sealCapsuleCommandReceipt(input: {
   /** Receipt sealing needs only this already-validated immutable compiler
    * identity; publication owns complete runtime-input validation. */
   runtimeInput: Pick<SelectedTestRuntimeInput, 'extensionPolicy'>
+  nativeExecution?: NativeExecutionReceipt
   built: BuiltCapsuleFiles
 }) {
   const cucumberModulePath = runtimeRequire.resolve('@cucumber/cucumber')
@@ -127,6 +130,7 @@ export async function sealCapsuleCommandReceipt(input: {
   return capsuleCommandReceiptV1Schema.parse({
     schemaVersion: '1',
     receiptKind: 'appraise.capsule-command',
+    ...(input.nativeExecution ? { nativeExecution: input.nativeExecution } : {}),
     ownership: {
       targetProjectId: input.operation.targetProjectId,
       validationHash: input.operation.validationHash,
@@ -181,12 +185,14 @@ export async function sealCapsuleCommandReceipt(input: {
         profile: 'preflight',
         tagExpression,
       }),
-      executionArgv: buildCapsuleExecutionArgv({
-        cucumberBinaryPath,
-        configPath: 'cucumber.mjs',
-        profile: 'default',
-        tagExpression,
-      }),
+      executionArgv: input.nativeExecution
+        ? [input.nativeExecution.script, input.nativeExecution.projectPackage.path]
+        : buildCapsuleExecutionArgv({
+            cucumberBinaryPath,
+            configPath: 'cucumber.mjs',
+            profile: 'default',
+            tagExpression,
+          }),
       config: {
         ...fileByPath.get('cucumber.mjs')!,
         executionProfile: 'default',
@@ -243,7 +249,12 @@ export async function sealCapsuleCommandReceipt(input: {
       },
       artifactEvidence: {
         shapeVersion: 'evidence-subtrees-v1',
-        traces: { root: 'reports/traces', suffix: '.zip', maxBytes: 100_000_000 },
+        traces: {
+          root: 'reports/traces',
+          suffix: '.zip',
+          maxBytes: 100_000_000,
+          ...(input.built.withholdTrace ? { withheldReason: 'sensitive-edit-input' } : {}),
+        },
         screenshots: { root: 'reports/screenshots', suffix: '.png', maxBytes: 25_000_000 },
       },
       preflight: { path: 'reports/preflight.json', format: 'cucumber-json', maxBytes: 5_000_000 },

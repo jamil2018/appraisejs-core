@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
+import { assertSavedLocatorInventory, savedLocatorInventorySchema } from './saved-locator-snapshot'
 import { sharedSourceDigest } from './shared-resource-contract'
 import { automationScenarioMaterializationSchema, hashAutomationMaterialization } from './automation-contracts'
 import { qualityJourneyContractVersion, qualityJourneyIdentifierSchema } from './contracts'
@@ -23,6 +24,7 @@ const artifactManifest = z.object({
   steps: z.array(artifactStep).min(1).max(128),
   dataRequirements: z.array(proposalStep.shape.testData.element).max(16_384),
   locatorRequirements: z.array(proposalStep.shape.locatorRequirements.element).max(16_384),
+  savedLocators: savedLocatorInventorySchema.optional(),
   decision: z.object({ id, contentHash: digest }).strict(),
   portfolioRevisionId: id,
   portfolioHash: digest,
@@ -130,6 +132,14 @@ export function reconstructMaterializationSource(input: Readonly<{
     canonicalContractJson(artifactValue.locatorRequirements) !==
       canonicalContractJson(artifactValue.steps.flatMap(step => step.locatorRequirements)))
     refuse('REQUIREMENTS_MAPPING')
+  if (artifactValue.savedLocators) {
+    try {
+      assertSavedLocatorInventory(receipt.targetProjectId, artifactValue.savedLocators,
+        artifactValue.locatorRequirements.flatMap(requirement => requirement.locatorId ? [requirement.locatorId] : []))
+    } catch {
+      refuse('SAVED_LOCATOR_BINDINGS')
+    }
+  }
   const proposal = automationScenarioMaterializationSchema.parse({
     scenarioRevisionId: artifactValue.sourceScenarioRevisionId,
     steps: artifactValue.steps.map(step => ({

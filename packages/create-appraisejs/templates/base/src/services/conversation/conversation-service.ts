@@ -1,3 +1,6 @@
+import { z } from 'zod'
+import { suitePrefillSchema } from './suite-prefill'
+import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient, ProjectConversation, ProjectConversationMessage } from '@prisma/client'
 
@@ -50,9 +53,14 @@ import {
   parseExactTagCreate,
   parseExactTagRename,
   parseRootModuleCreate,
+  parseJourneyTestRequest,
+  isJourneyTargetChoice,
+  journeyTargetPrompt,
+  journeyOfferPrompt,
   type RunPermissionReview,
 } from '@/lib/conversation/workspace-request'
 import { isSharedResourceId } from '@/lib/quality-journey/shared-resource-contract'
+import { journeyMessageFileSchema, type BriefFile } from '@/lib/quality-journey/record-context'
 import { createModuleInTransaction, renameExactModuleInTransaction } from '@/services/module/module-service'
 import {
   createEnvironmentInTransaction,
@@ -81,6 +89,7 @@ import {
   approveConversationAnalysis,
   requestConversationAnalysisRevision,
 } from './conversation-analysis-review'
+import { prepareConversationJourneyDraft } from './conversation-journey-draft'
 import { approveConversationScenarios } from './conversation-scenario-review'
 import { decideConversationCollaborationInTransaction } from './conversation-collaboration-review'
 import { buildCaseDeletionReview, readCaseDeletionReview } from './conversation-case-deletion-service'
@@ -93,8 +102,9 @@ export type AppendConversationTurnInput = {
   idempotencyKey: string
   content: string
   context?: ConversationContext
+  file?: BriefFile
   /** Only a trusted app boundary may supply a locally verified, read-only reply. */
-  reply?: { content: string; records?: readonly ConversationRecord[] }
+  reply?: { content: string; records?: readonly ConversationRecord[]; offerJourneyBrief?: true }
   previewCaseDeletion?: boolean
   /** Exact attached TEST_CASE rename; mutually exclusive with a precomputed reply. */
   renameAttachedCaseTo?: string
@@ -142,7 +152,6 @@ export type ConversationSummary = {
   createdAt: number
   updatedAt: number
 }
-export const journeyConversationPrefix = 'journey-thread:'
 export type ConversationMessage = {
   id: string
   conversationId: string
@@ -150,6 +159,7 @@ export type ConversationMessage = {
   role: 'USER' | 'APPRAISE'
   content: string
   context: ConversationContext | null
+  file?: BriefFile
   records: ConversationRecord[]
   caseDeletionReview?: CaseDeletionReview
   createdAt: number
@@ -189,10 +199,34 @@ const chatContent = (value: unknown, name: string): string => {
   const content = bounded(value, name, 32_768)
   return content.length <= 8_000 ? content : bad(`${name} is out of bounds.`)
 }
+const historicalRerunSchema = z
+  .object({
+    reviewHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    reportId: z
+      .string()
+      .regex(/^[\x21-\x7e]{1,200}$/)
+      .optional(),
+    reportStepId: z
+      .string()
+      .regex(/^[\x21-\x7e]{1,200}$/)
+      .optional(),
+  })
+  .strict()
+  .refine(reference => !reference.reportStepId || reference.reportId)
+
+type ContextIdentity = Pick<ConversationContext, 'id' | 'kind' | 'reportStepId'>
+function contextIdentity(value: ContextIdentity) {
+  if (value.reportStepId && value.kind !== 'REPORT') return bad('A selected report step needs its report.')
+  return {
+    kind: value.kind,
+    id: sourceId(value.id, 'Context id'),
+    ...(value.reportStepId === undefined ? {} : { reportStepId: sourceId(value.reportStepId, 'Report step id') }),
+  }
+}
 const attachment = (value: ConversationContext | undefined): ConversationContext | undefined => {
   if (value === undefined) return undefined
   if (!value || !chatContextKinds.includes(value.kind)) return bad('Context kind is invalid.')
-  return { kind: value.kind, id: sourceId(value.id, 'Context id'), title: sourceTitle(value.title, 'Context title') }
+  return { ...contextIdentity(value), title: sourceTitle(value.title, 'Context title') }
 }
 const replyRecords = (
   records: readonly ConversationRecord[] | undefined,
@@ -222,16 +256,39 @@ const replyRecords = (
     }
     if (
       record.destination !== undefined &&
-      (record.destination !== 'create' || !isCreatableRecordKind(record.kind) || record.id !== targetProjectId)
+      (record.id !== targetProjectId ||
+        (record.destination !== 'list' && (record.destination !== 'create' || !isCreatableRecordKind(record.kind))))
     )
       return bad('The setup destination does not belong to this project.')
+    if (
+      record.suitePrefill !== undefined &&
+      (record.kind !== 'TEST_SUITE' ||
+        record.destination !== 'create' ||
+        !suitePrefillSchema.safeParse(record.suitePrefill).success)
+    )
+      return bad('Suite prefill is invalid.')
+    if (
+      record.historicalRerun !== undefined &&
+      (record.kind !== 'TEST_RUN' ||
+        record.destination ||
+        !historicalRerunSchema.safeParse(record.historicalRerun).success)
+    )
+      return bad('Historical rerun reference is invalid.')
+    if (
+      record.rerunRole !== undefined &&
+      (record.kind !== 'TEST_RUN' || record.destination || !['source', 'successor'].includes(record.rerunRole))
+    )
+      return bad('Rerun role needs a source or successor run.')
     const result: ConversationRecord = {
+      ...(record.rerunRole === undefined ? {} : { rerunRole: record.rerunRole }),
+      ...(record.historicalRerun === undefined ? {} : { historicalRerun: record.historicalRerun }),
       kind: record.kind,
       id: sourceId(record.id, 'Reply record id'),
       title: sourceTitle(record.title, 'Reply record title'),
       ...(record.reportStepId === undefined ? {} : { reportStepId: sourceId(record.reportStepId, 'Report step id') }),
+      ...(record.suitePrefill === undefined ? {} : { suitePrefill: { name: record.suitePrefill.name } }),
       ...(record.stepReference === undefined ? {} : { stepReference: { ...record.stepReference } }),
-      ...(record.destination === 'create' ? { destination: record.destination } : {}),
+      ...(record.destination ? { destination: record.destination } : {}),
     }
     const key = JSON.stringify([result.kind, result.id, result.reportStepId, result.destination, result.stepReference])
     if (seen.has(key)) return bad('Duplicate reply record.')
@@ -248,13 +305,15 @@ const summary = (row: ProjectConversation): ConversationSummary => ({
 })
 const message = (row: ProjectConversationMessage): ConversationMessage => {
   const caseDeletionReview = readCaseDeletionReview(row.caseDeletionReviewJson)
+  const context = row.contextJson ? (JSON.parse(row.contextJson) as ConversationContext & { file?: BriefFile }) : null
   return {
     id: row.id,
     conversationId: row.conversationId,
     ordinal: row.ordinal,
     role: row.role,
     content: row.content,
-    context: row.contextJson ? (JSON.parse(row.contextJson) as ConversationContext) : null,
+    context: context ? { ...contextIdentity(context), title: context.title } : null,
+    ...(context?.file ? { file: context.file } : {}),
     records: row.recordsJson ? (JSON.parse(row.recordsJson) as ConversationRecord[]) : [],
     ...(caseDeletionReview ? { caseDeletionReview } : {}),
     createdAt: row.createdAt.getTime(),
@@ -262,25 +321,27 @@ const message = (row: ProjectConversationMessage): ConversationMessage => {
 }
 const requestDigest = (
   content: string,
-  context: { kind: ConversationContext['kind']; id: string } | undefined,
+  context: ContextIdentity | undefined,
   analysisReview?: ChatAnalysisReview,
   analysisQuestion?: ChatAnalysisQuestion,
   scenarioReview?: ChatScenarioReview,
   collaborationReview?: ConversationCollaborationReview,
   runPermissionReview?: RunPermissionReview,
   runStopReview?: RunStopReview,
+  file?: BriefFile,
 ) =>
   createHash('sha256')
     .update(
       JSON.stringify({
         content,
-        context: context ? { kind: context.kind, id: context.id } : null,
+        context: context ? contextIdentity(context) : null,
         analysisReview,
         analysisQuestion,
         scenarioReview,
         collaborationReview,
         runPermissionReview,
         runStopReview,
+        file: file ? { name: file.name, content: file.content } : undefined,
       }),
     )
     .digest('hex')
@@ -322,7 +383,8 @@ export async function replayConversationTurn(
     conversationId?: string
     idempotencyKey: string
     content: string
-    context?: { kind: ConversationContext['kind']; id: string }
+    context?: ContextIdentity
+    file?: BriefFile
     analysisReview?: ChatAnalysisReview
     analysisQuestion?: ChatAnalysisQuestion
     scenarioReview?: ChatScenarioReview
@@ -360,6 +422,7 @@ export async function replayConversationTurn(
         collaborationReview,
         input.runPermissionReview,
         runStopReview,
+        input.file,
       ),
     )) ?? undefined
   )
@@ -504,6 +567,9 @@ export async function appendConversationTurn(
     return bad('The idempotency key is reserved for Journey conversations.')
   const content = chatContent(input.content, 'Message')
   const context = attachment(input.context)
+  const file = input.file && journeyMessageFileSchema.parse(input.file)
+  if (file && (context?.kind !== 'QUALITY_JOURNEY' || !conversationId))
+    return bad('Attach this file from its Journey conversation.')
   const isRename = input.renameAttachedCaseTo !== undefined
   const submittedMembership = input.addAttachedCaseToSuite
   const exactMembership = submittedMembership ? parseAttachedCaseSuiteAdd(content) : undefined
@@ -870,11 +936,26 @@ export async function appendConversationTurn(
       collaborationReview.targetProjectId !== targetProjectId)
   )
     return bad('Use the exact collaboration review linked to this saved chat.')
+  if (
+    input.reply?.offerJourneyBrief &&
+    (context || input.reply.records || parseJourneyTestRequest(content) !== 'brief')
+  )
+    return bad('Offer a Journey brief for one clear project test request.')
   const response = input.reply && {
     content: chatContent(input.reply.content, 'Reply'),
     records: replyRecords(input.reply.records, targetProjectId),
   }
-  const digest = requestDigest(content, context, analysisReview, analysisQuestion, scenarioReview, collaborationReview)
+  const digest = requestDigest(
+    content,
+    context,
+    analysisReview,
+    analysisQuestion,
+    scenarioReview,
+    collaborationReview,
+    undefined,
+    undefined,
+    file,
+  )
   const prior = await lookupReplay(client, targetProjectId, conversationId, idempotencyKey, digest)
   if (prior) return prior
   try {
@@ -914,6 +995,8 @@ export async function appendConversationTurn(
         return { conversation: summary(conversation), messages: rows.map(message), replayed: true }
       }
       const scope = { targetProjectId, conversationId: conversation.id, key: idempotencyKey }
+      if (file && (await getLatestConversationJourney(scope, tx)) !== context?.id)
+        return conflict('This Journey is no longer linked to the saved chat.')
       const casesToReview = caseDeletionTitles
         ? await resolveReviewedTestCaseDeletionInTransaction(tx, { targetProjectId, exactTitles: caseDeletionTitles })
         : undefined
@@ -935,7 +1018,7 @@ export async function appendConversationTurn(
               decision: collaboration.decision,
             })
           : undefined
-      const count =
+      let count =
         response ||
         casesToReview ||
         isRename ||
@@ -956,12 +1039,59 @@ export async function appendConversationTurn(
         collaborationDecision
           ? 2
           : 1
+      let briefObjective = input.reply?.offerJourneyBrief ? content : undefined
+      if (count === 1 && conversationId && !context && /^[\p{L}\p{N}][\p{L}\p{N} '-]{0,159}$/u.test(content)) {
+        const [question, request] = await tx.projectConversationMessage.findMany({
+          where: { conversationId },
+          orderBy: { ordinal: 'desc' },
+          take: 2,
+          select: { role: true, content: true, turnId: true },
+        })
+        if (
+          question?.role === 'APPRAISE' &&
+          question.content === journeyTargetPrompt &&
+          request?.role === 'USER' &&
+          request.turnId === question.turnId &&
+          isJourneyTargetChoice(request.content, content)
+        ) {
+          briefObjective = 'Test ' + content
+          count = 2
+        }
+      }
       const allocated = await tx.projectConversation.update({
         where: { id: conversation.id },
         data: { nextOrdinal: { increment: count } },
       })
       const first = allocated.nextOrdinal - count
       let finalResponse = effect ? { content: effect.message, records: [] } : response
+      const linkedJourney = briefObjective && (await getLatestConversationJourney(scope, tx))
+      if (linkedJourney) {
+        finalResponse = {
+          content: 'Continue with the checks in this saved Journey.',
+          records: [{ kind: 'QUALITY_JOURNEY', id: linkedJourney, title: 'Open saved Journey' }],
+        }
+      } else if (briefObjective) {
+        const { draft, replayed } = await prepareConversationJourneyDraft(
+          { targetProjectId, conversationId: conversation.id, idempotencyKey, objective: briefObjective },
+          tx,
+        )
+        finalResponse = {
+          content: replayed
+            ? 'There’s already a brief earlier in this chat. Edit it there, or start a new chat for another check.'
+            : journeyOfferPrompt,
+          records: replayed
+            ? []
+            : [
+                {
+                  kind: 'QUALITY_JOURNEY',
+                  id: targetProjectId,
+                  title: 'Start Journey',
+                  destination: 'create',
+                  journeyDraftId: draft.id,
+                },
+              ],
+        }
+      }
       if (casesToReview)
         finalResponse = {
           content: `Found ${casesToReview.length} matching ${casesToReview.length === 1 ? 'case' : 'cases'}.`,
@@ -1130,7 +1260,7 @@ export async function appendConversationTurn(
           ordinal: first,
           role: 'USER',
           content,
-          contextJson: context ? JSON.stringify(context) : null,
+          contextJson: context ? JSON.stringify({ ...context, file }) : null,
           turnId,
           idempotencyKey,
           requestHash: digest,
@@ -1197,6 +1327,7 @@ export async function listProjectConversations(
   }
   const rows = await client.projectConversation.findMany({
     where: { targetProjectId },
+    include: { journeyDraft: { select: { confirmedJourneyId: true, targetProjectId: true } } },
     orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
     take: limit,
     ...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
@@ -1205,7 +1336,9 @@ export async function listProjectConversations(
     ...summary(row),
     journeyId: row.initialIdempotencyKey?.startsWith(journeyConversationPrefix)
       ? row.initialIdempotencyKey.slice(journeyConversationPrefix.length)
-      : undefined,
+      : row.journeyDraft?.targetProjectId === targetProjectId
+        ? (row.journeyDraft.confirmedJourneyId ?? undefined)
+        : undefined,
   }))
 }
 
@@ -1233,16 +1366,21 @@ export async function getLatestConversationJourney(
   scope: { targetProjectId: string; conversationId: string },
   client: PrismaClient | Prisma.TransactionClient = prisma,
 ) {
-  const message = await client.projectConversationMessage.findFirst({
-    where: {
-      conversationId: scope.conversationId,
-      conversation: { targetProjectId: scope.targetProjectId },
-      role: 'USER',
-      contextJson: { contains: '"kind":"QUALITY_JOURNEY"' },
+  const chat = await client.projectConversation.findFirst({
+    where: { id: scope.conversationId, targetProjectId: scope.targetProjectId },
+    select: {
+      journeyDraft: { select: { confirmedJourneyId: true, targetProjectId: true } },
+      messages: {
+        where: { role: 'USER', contextJson: { contains: '"kind":"QUALITY_JOURNEY"' } },
+        select: { contextJson: true },
+        orderBy: { ordinal: 'desc' },
+        take: 1,
+      },
     },
-    select: { contextJson: true },
-    orderBy: { ordinal: 'desc' },
   })
+  if (chat?.journeyDraft?.targetProjectId === scope.targetProjectId && chat.journeyDraft.confirmedJourneyId)
+    return chat.journeyDraft.confirmedJourneyId
+  const message = chat?.messages[0]
   if (!message?.contextJson) return undefined
   const context = JSON.parse(message.contextJson) as ConversationContext
   return context.kind === 'QUALITY_JOURNEY' ? context.id : undefined
@@ -1286,6 +1424,7 @@ export async function listRecentProjectConversations(
         id: true,
         conversations: {
           where: {
+            NOT: { journeyDraft: { confirmedJourneyId: { not: null } } },
             OR: [
               { initialIdempotencyKey: null },
               { initialIdempotencyKey: { not: { startsWith: journeyConversationPrefix } } },

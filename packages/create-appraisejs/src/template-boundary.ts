@@ -12,6 +12,7 @@ const REPO_ONLY_TEMPLATE_PREFIXES = [
   '.codex/',
   'config/development-harness/',
   'docs/development-harness/',
+  'scripts/fixtures/qualification-targets/',
 ] as const
 
 export const REPO_ONLY_TEMPLATE_SCRIPT_NAMES = new Set([

@@ -15,6 +15,7 @@ type ProjectSearchParams = {
   selectProject?: string
   returnTo?: string
   preflight?: string
+  configure?: string
 }
 
 function preflightHighlight(searchParams: ProjectSearchParams | undefined): string | undefined {
@@ -42,11 +43,12 @@ export default async function ProjectsPage({ searchParams }: { searchParams?: Pr
   }))
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <PageHeader>Projects</PageHeader>
       <ProjectManagement
         agentSetup={resolvedSearchParams?.agentSetup}
         highlightedProjectId={resolvedSearchParams?.project}
+        settingsProjectId={resolvedSearchParams?.configure === '1' ? resolvedSearchParams.project : undefined}
         projects={projects.map(
           ({
             id,

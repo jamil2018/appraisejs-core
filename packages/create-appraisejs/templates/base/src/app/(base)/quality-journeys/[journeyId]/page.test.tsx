@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+// This page fixture represents default Journeys without a pinned extension.
+vi.mock('./stages/pinned-stage', () => ({ PinnedStage: () => null }))
 vi.mock('./managed-journey-progression', () => ({
   ManagedJourneyProgression: () => <span>Automatic progression</span>,
 }))
@@ -32,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   manualIssued: vi.fn(),
   manualChoices: vi.fn(),
   operatorTriage: vi.fn(),
+  readConversation: vi.fn(),
+  readEvidence: vi.fn(),
 }))
 
 vi.mock('@/services/coordinator/quality-journey-query-service', () => ({
@@ -94,7 +98,10 @@ vi.mock('@/services/coordinator/quality-journey-closure-service', () => ({
   }),
 }))
 vi.mock('@/services/conversation/journey-conversation-service', () => ({
-  readJourneyConversation: vi.fn().mockResolvedValue(null),
+  readJourneyConversation: mocks.readConversation,
+}))
+vi.mock('@/services/conversation/conversation-journey-evidence', () => ({
+  readConversationJourneyEvidence: mocks.readEvidence,
 }))
 
 vi.mock('@/config/db-config', () => ({
@@ -138,8 +145,8 @@ vi.mock('./managed-discovery-control', () => ({
     </p>
   ),
 }))
-vi.mock('@/services/coordinator/quality-journey-discovery-prerequisites', () => ({
-  getQualityJourneyDiscoveryPrerequisites: mocks.discoverySetup,
+vi.mock('@/services/coordinator/quality-journey-managed-discovery-setup', () => ({
+  getQualityJourneyAnalysisDiscoverySetup: mocks.discoverySetup,
 }))
 vi.mock('@/services/coordinator/app-managed-scenario-automation-recovery', () => ({
   getAppManagedPreparationRecovery: mocks.preparationRecovery,
@@ -244,6 +251,8 @@ async function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.readConversation.mockResolvedValue(null)
+  mocks.readEvidence.mockResolvedValue(null)
   mocks.discoveryCaptureStatus.mockResolvedValue('MANUAL_REQUIRED')
   mocks.managedScoutEvidenceReview.mockResolvedValue(null)
   const readiness = {
@@ -281,6 +290,66 @@ beforeEach(() => {
 })
 
 describe('QualityJourneyDetailPage', () => {
+  it('streams scoped agent progress into the message board as it arrives', async () => {
+    let receive: ((event: MessageEvent<string>) => void) | undefined
+    class TestEventSource {
+      close() {}
+      set onmessage(handler: (event: MessageEvent<string>) => void) {
+        receive = handler
+      }
+    }
+    vi.stubGlobal('EventSource', TestEventSource)
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'ANALYSIS', status: 'ACTIVE', unresolvedQuestionIds: [] }))
+    const snapshot = {
+      journeyId: 'journey-1',
+      targetProjectId: project.id,
+      runtimeStatus: 'RUNNING',
+      closed: false,
+      lifecycle: { version: 1, stage: 'ANALYSIS', status: 'ACTIVE', stateHash: digest('a') },
+      attention: { activeBlockers: [], unresolvedQuestionCount: 0 },
+      agentProgress: { attemptId: 'running-attempt', active: true, events: ['ASSIGNMENT_PREPARED', 'DISPATCHING'] },
+    }
+    try {
+      const view = await renderPage()
+      try {
+        expect(receive).toBeDefined()
+        const push = (data: object) => act(() => receive?.(new MessageEvent('message', { data: JSON.stringify(data) })))
+        const board = within(screen.getByRole('list', { name: 'Conversation messages' }))
+        push({ ...snapshot, targetProjectId: 'another-project', observedAt: '2026-11-29T10:00:00.000Z' })
+        expect(board.queryByRole('log', { name: 'Agent progress' })).toBeNull()
+        push({ ...snapshot, observedAt: '2026-11-29T10:00:01.000Z' })
+        const progress = board.getByRole('log', { name: 'Agent progress' })
+        expect(progress).toHaveTextContent('Appraise is handing the assignment to the agent.')
+        expect(progress).not.toHaveTextContent('The agent is sending a response.')
+        const messages = board.getByRole('log', { name: 'Agent messages' })
+        const commentary = 'I’m checking which parts of the brief need clarification.'
+        push({
+          ...snapshot,
+          observedAt: '2026-11-29T10:00:02.000Z',
+          agentProgress: { ...snapshot.agentProgress, messages: [commentary] },
+        })
+        expect(messages).toHaveTextContent(commentary)
+        expect(progress).not.toHaveTextContent('The agent is sending a response.')
+        push({
+          ...snapshot,
+          observedAt: '2026-11-29T10:00:03.000Z',
+          agentProgress: {
+            ...snapshot.agentProgress,
+            events: [...snapshot.agentProgress.events, 'RESPONSE_STARTED'],
+            messages: [commentary],
+          },
+        })
+        expect(progress).toHaveTextContent('The agent is sending a response.')
+        expect(within(messages).getAllByText(commentary)).toHaveLength(1)
+        expect(within(progress).getAllByText('Appraise prepared the agent’s assignment.')).toHaveLength(1)
+      } finally {
+        view.unmount()
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('shows only eligible manual preparation and operator report controls', async () => {
     mocks.getJourney.mockResolvedValue(journey({ stage: 'AUTOMATION', status: 'ACTIVE', unresolvedQuestionIds: [] }))
     mocks.manualIssued.mockResolvedValue({ eventId: 'manual-recovery' })
@@ -471,8 +540,8 @@ describe('QualityJourneyDetailPage', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled()
     expect(screen.queryByText('Automatic progression')).not.toBeInTheDocument()
   })
-  it('shows missing Discovery setup in the Journey project before Analysis approval', async () => {
-    mocks.discoverySetup.mockResolvedValue({ ready: false, missing: ['module', 'locator-group'] })
+  it('asks for the page to test before approving an unconfigured managed Journey', async () => {
+    mocks.discoverySetup.mockResolvedValue({ ready: false, missing: [], needsTargetUrl: true })
     mocks.getAnalysis.mockResolvedValue({
       revisions: [
         {
@@ -490,10 +559,9 @@ describe('QualityJourneyDetailPage', () => {
       journey({ activeRevisionIds: { analysis: 'analysis-1' }, unresolvedQuestionIds: [] }),
     )
     await renderPage()
-    expect(mocks.discoverySetup).toHaveBeenCalledWith('project-1')
-    expect(screen.getByText('Set up Discovery before approval')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Create module' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Create environment' })).not.toBeInTheDocument()
+    expect(mocks.discoverySetup).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
+    expect(screen.getByRole('textbox', { name: 'Which page should this Journey check?' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Create module' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Approve criteria' })).toBeDisabled()
   })
 
@@ -506,7 +574,7 @@ describe('QualityJourneyDetailPage', () => {
     )
     expect(screen.queryByText('Operational control')).not.toBeInTheDocument()
     expect(screen.queryByText('Open required questions')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Original brief' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Original brief' })).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Message the assistant' })).toBeVisible()
     expect(mocks.getJourney).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
   })
@@ -526,6 +594,29 @@ describe('QualityJourneyDetailPage', () => {
     expect(
       within(screen.getByRole('region', { name: 'Current journey focus' })).getByText('Ready to review results'),
     ).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'View run results' })).not.toBeInTheDocument()
+  })
+
+  it('links directly to saved results from the Journey header while triage is underway', async () => {
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'TRIAGE', unresolvedQuestionIds: [] }))
+    mocks.getExecution.mockResolvedValue({
+      cycles: [{ id: 'cycle-1', status: 'COMPLETED', testRuns: [], evidence: [] }],
+      consents: [],
+      proposals: [],
+    })
+    mocks.readConversation.mockResolvedValue({ conversation: { id: 'conversation-1' }, messages: [] })
+    mocks.readEvidence.mockResolvedValue({
+      latestCycleId: 'cycle-1',
+      runs: [{ testRunId: 'run-1', title: 'Guest checkout', outcome: 'PASSED', steps: [] }],
+    })
+
+    await renderPage()
+
+    const link = screen.getByRole('link', { name: 'View run results' })
+    const results = screen.getByRole('article', { name: 'Result and evidence' })
+    expect(link.closest('header')).not.toBeNull()
+    expect(link).toHaveAttribute('href', `#${results.id}`)
+    expect(within(results).getByText('1 passed')).toBeVisible()
   })
 
   it('projects prepared automation without implying a TestRun exists', async () => {
@@ -622,7 +713,12 @@ describe('QualityJourneyDetailPage', () => {
         scenarioRevisionId: { in: ['checkout-revision'] },
         portfolioRevision: { journeyId: 'journey-1', targetProjectId: project.id },
       },
-      select: { scenarioRevisionId: true, stableScenarioId: true, behavioralIntentJson: true },
+      select: {
+        scenarioRevisionId: true,
+        stableScenarioId: true,
+        behavioralIntentJson: true,
+        decisions: { select: { actor: true, carriedFromDecisionId: true, decision: true, id: true } },
+      },
     })
     expect(mocks.getFrozenExecution).toHaveBeenCalledWith({
       where: { id: 'rerun', journeyId: 'journey-1', targetProjectId: project.id },
@@ -692,14 +788,17 @@ describe('QualityJourneyDetailPage', () => {
     expect(screen.queryByLabelText('Answer')).not.toBeInTheDocument()
   })
 
-  it('uses the Next missing-resource path for a journey outside the active project', async () => {
-    mocks.getJourney.mockRejectedValue(new ServiceError('missing', 'NOT_FOUND'))
-    mocks.notFound.mockImplementation(() => {
-      throw new Error('not found')
-    })
+  it.each(['getJourney', 'getAnalysis'] as const)(
+    'uses the Next missing-resource path when %s cannot find the Journey in the active project',
+    async read => {
+      mocks[read].mockRejectedValue(new ServiceError('missing', 'NOT_FOUND'))
+      mocks.notFound.mockImplementation(() => {
+        throw new Error('not found')
+      })
 
-    await expect(renderPage()).rejects.toThrow('not found')
-  })
+      await expect(renderPage()).rejects.toThrow('not found')
+    },
+  )
 })
 
 it('shows managed runtime inside the current focus and omits desktop handoff', async () => {

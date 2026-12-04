@@ -55,7 +55,7 @@ export const ExecutionHealthPanel = ({ featureData }: ExecutionHealthPanelProps)
   const hasData = totals.total > 0
 
   return (
-    <Card className="relative min-w-0">
+    <Card className="relative min-w-0 border-border/60">
       <CardHeader className="relative px-4 pb-3 pt-4">
         <CardTitle className="text-base font-semibold text-foreground">Execution Health</CardTitle>
         <CardDescription className="text-xs leading-5 text-muted-foreground">
@@ -65,7 +65,7 @@ export const ExecutionHealthPanel = ({ featureData }: ExecutionHealthPanelProps)
       <CardContent className="relative px-4 pb-4 pt-0">
         {hasData ? (
           <div className="space-y-4">
-            <div className="rounded-lg border border-border bg-muted p-3">
+            <div className="rounded-xl border border-border/35 bg-muted/55 p-3">
               <div className="flex items-center justify-between">
                 <div className="space-y-1">
                   <span className="text-xs font-medium text-muted-foreground">Average Success Rate</span>
@@ -129,7 +129,7 @@ export const ExecutionHealthPanel = ({ featureData }: ExecutionHealthPanelProps)
             <FeatureChart config={resultByTestSuiteBarChartConfig} data={featureData} />
           </div>
         ) : (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border p-5 text-center">
+          <div className="flex flex-col items-center justify-center rounded-xl bg-muted/55 p-5 text-center">
             <PlayCircle aria-hidden="true" className="mb-2 size-6 text-muted-foreground" />
             <p className="text-sm font-semibold text-muted-foreground">No execution data available</p>
             <p className="mt-1 max-w-[240px] text-xs leading-5 text-muted-foreground">

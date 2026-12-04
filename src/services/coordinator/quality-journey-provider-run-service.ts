@@ -6,7 +6,7 @@ import {
 } from '@/lib/quality-journey/codex-app-server/native-outcome-source'
 import { nativeOutcomeProtocolDigest } from '@/lib/quality-journey/codex-app-server/native-outcome-profile'
 import { nativeQualificationModel } from '@/lib/quality-journey/codex-app-server/native-qualification-configuration'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
+import { assertHistoricalHubQuiescent, assertNoManagedWorkerReservation } from './quality-journey-provider-recovery'
 import { createHash, randomUUID } from 'node:crypto'
 import type {
   Prisma,
@@ -262,6 +262,7 @@ async function currentAuthority(
   await assertAttemptBudget(attempt, tx)
   trace.step = 'HEARTBEAT_HUB'
   await assertHistoricalHubQuiescent(tx)
+  await assertNoManagedWorkerReservation(input, tx)
   trace.step = 'HEARTBEAT_RUN_CORRELATION'
   const snapshot = authoritySnapshot(input, journey, attempt)
   if (run) assertRunCurrent(run, snapshot)

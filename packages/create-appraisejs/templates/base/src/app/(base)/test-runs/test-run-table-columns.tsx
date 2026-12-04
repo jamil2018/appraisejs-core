@@ -11,6 +11,8 @@ import { Badge } from '@/components/ui/badge'
 import { Compass, Flame } from 'lucide-react'
 import { TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
 import { getEvidenceHealthMeta } from '@/components/test-run/test-run-details-helpers'
+import type { RunSummary } from '@/components/test-run/test-run-details-types'
+import { withProjectScope } from '@/lib/project-scope'
 
 const BrowserEngineIcon = {
   [BrowserEngine.CHROMIUM]: (
@@ -38,14 +40,22 @@ const BrowserEngineIcon = {
 }
 
 export const testRunTableCols: ColumnDef<
-  TestRun & { testCases: TestRunTestCase[]; tags: Tag[]; environment: Environment }
+  TestRun & { runSummary?: RunSummary; testCases: TestRunTestCase[]; tags: Tag[]; environment: Environment }
 >[] = [
-  createDataTableSelectionColumn<TestRun & { testCases: TestRunTestCase[]; tags: Tag[]; environment: Environment }>(
-    row => row.name,
-  ),
+  createDataTableSelectionColumn<
+    TestRun & { runSummary?: RunSummary; testCases: TestRunTestCase[]; tags: Tag[]; environment: Environment }
+  >(row => row.name),
   {
     accessorKey: 'name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
+    cell: ({ row }) => (
+      <div>
+        <div>{row.original.name}</div>
+        <div className="break-all text-xs text-muted-foreground">
+          {row.original.runSummary?.attempt ? `Attempt ${row.original.runSummary.attempt.id}` : 'No recorded attempt'}
+        </div>
+      </div>
+    ),
   },
   {
     accessorKey: 'runId',
@@ -54,18 +64,28 @@ export const testRunTableCols: ColumnDef<
   {
     accessorKey: 'status',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
-    cell: ({ row }) => <TestRunStatusBadge status={row.original.status} />,
+    cell: ({ row }) =>
+      row.original.runSummary?.ownershipUnconfirmed ? (
+        <span className="text-sm text-warning">Live status unconfirmed</span>
+      ) : (
+        <TestRunStatusBadge status={row.original.status} />
+      ),
   },
   {
     accessorKey: 'result',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Result" />,
-    cell: ({ row }) => <TestRunResultBadge result={row.original.result} />,
+    cell: ({ row }) =>
+      row.original.runSummary?.neverStarted ? 'Checks didn’t run' : <TestRunResultBadge result={row.original.result} />,
   },
   {
     accessorKey: 'evidenceHealth',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Evidence" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Recorded evidence" />,
     cell: ({ row }) => {
-      const meta = getEvidenceHealthMeta(row.original.evidenceHealth)
+      const meta = getEvidenceHealthMeta(
+        row.original.evidenceHealth,
+        row.original.status,
+        row.original.runSummary?.neverStarted,
+      )
       const Icon = meta.icon
       return (
         <Badge className={`${meta.badgeClassName ?? ''} w-full text-center`}>
@@ -101,8 +121,9 @@ export const testRunTableCols: ColumnDef<
     },
   },
   {
-    accessorKey: 'environment.name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Environment" />,
+    id: 'environment_name',
+    accessorFn: run => run.runSummary?.target ?? run.environment.name,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Target" />,
   },
   {
     accessorKey: 'tags',
@@ -139,7 +160,7 @@ export const testRunTableCols: ColumnDef<
         <div>
           <TableActions
             rowName={testRunData.name}
-            viewLink={`/test-runs/${testRunData.id}`}
+            viewLink={withProjectScope(`/test-runs/${encodeURIComponent(testRunData.id)}`, testRunData.targetProjectId)}
             deleteHandler={() => deleteTestRunAction([testRunData.id])}
             cancelHandler={() => cancelTestRunAction(testRunData.runId)}
             showCancelButton={

@@ -151,6 +151,26 @@ function receipt() {
 }
 
 describe('capsule command receipt contract', () => {
+  it('verifies a typed ready result only with the typed stage and one exact scenario', () => {
+    const checks = readyChecks().map(check =>
+      check.stage === 'dry-run' ? { ...check, stage: 'typed-selection' } : check,
+    )
+    const typed = {
+      schemaVersion: '1',
+      nativePreflight: 'typed-v1',
+      receiptHash: h('a'),
+      status: 'ready',
+      checks,
+      blockers: [],
+      resolved: { selectedScenarioCount: 1 },
+      checkedAt: '2026-12-02T00:00:00.000Z',
+    }
+    expect(capsulePreflightResultSchema.parse(typed)).toEqual(typed)
+    expect(capsulePreflightResultSchema.safeParse({ ...typed, nativePreflight: undefined }).success).toBe(false)
+    expect(capsulePreflightResultSchema.safeParse({ ...typed, checks: readyChecks() }).success).toBe(false)
+    expect(capsulePreflightResultSchema.safeParse({ ...typed, resolved: {} }).success).toBe(false)
+  })
+
   it('permits authored snapshots only without publication provenance', () => {
     const authored = receipt()
     const ownership = {
@@ -384,6 +404,26 @@ describe('capsule command receipt contract', () => {
         },
       }).success,
     ).toBe(false)
+  })
+
+  it('seals trace withholding as optional evidence policy without changing old receipt bytes', () => {
+    const ordinary = capsuleCommandReceiptV1Schema.parse(receipt())
+    const historical = canonicalCapsuleCommandReceipt(ordinary)
+    const protectedReceipt = capsuleCommandReceiptV1Schema.parse({
+      ...ordinary,
+      outputs: {
+        ...ordinary.outputs,
+        artifactEvidence: {
+          ...ordinary.outputs.artifactEvidence,
+          traces: { ...ordinary.outputs.artifactEvidence.traces, withheldReason: 'sensitive-edit-input' },
+        },
+      },
+    })
+    expect(parseCanonicalCapsuleCommandReceipt(canonicalCapsuleCommandReceipt(protectedReceipt))).toEqual(
+      protectedReceipt,
+    )
+    expect(hashCapsuleCommandReceipt(protectedReceipt)).not.toBe(hashCapsuleCommandReceipt(ordinary))
+    expect(canonicalCapsuleCommandReceipt(parseCanonicalCapsuleCommandReceipt(historical))).toBe(historical)
   })
 
   it('rejects drift in sealed trace and screenshot evidence subtrees', () => {

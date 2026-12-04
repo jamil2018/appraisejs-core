@@ -8,6 +8,24 @@ import type { QualityJourneyStatusSnapshot } from '@/services/coordinator/qualit
 
 const INITIAL_POLL_DELAY_MS = 10_000
 const MAX_POLL_DELAY_MS = 60_000
+const inlineReviewStages = new Set(['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW'])
+
+function hasNewInlineWork(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
+  const stage = snapshot.lifecycle.stage
+  if (scope.stage === 'EXECUTION' && stage === 'TRIAGE') return true
+  if (stage !== scope.stage && inlineReviewStages.has(stage)) return true
+  return hasNewJourneyAttention(scope.initialSnapshot?.attention, snapshot.attention)
+}
+
+function hasNewJourneyAttention(
+  previous: QualityJourneyStatusSnapshot['attention'] | undefined,
+  current: QualityJourneyStatusSnapshot['attention'],
+) {
+  return (
+    current.unresolvedQuestionCount > (previous?.unresolvedQuestionCount ?? 0) ||
+    (current.awaitingExecutionConsent && !previous?.awaitingExecutionConsent)
+  )
+}
 
 type ObservationState = {
   snapshot: QualityJourneyStatusSnapshot | null
@@ -17,8 +35,10 @@ type ObservationState = {
 
 type ObservationControl = {
   inFlight: boolean
+  reconnectPending: boolean
   pollDelay: number
   nextAutomaticCheck: number
+  lastStreamUpdate: number
 }
 
 type JourneyStatusFreshness = {
@@ -40,8 +60,10 @@ function initialState(): ObservationState {
 function initialControl(): ObservationControl {
   return {
     inFlight: false,
+    reconnectPending: false,
     pollDelay: INITIAL_POLL_DELAY_MS,
     nextAutomaticCheck: 0,
+    lastStreamUpdate: Number.NEGATIVE_INFINITY,
   }
 }
 
@@ -50,7 +72,8 @@ function mayCheck(control: ObservationControl, manual: boolean): boolean {
 }
 
 function automaticCheckIsDue(control: ObservationControl, manual: boolean): boolean {
-  return manual || Date.now() >= control.nextAutomaticCheck
+  const now = Date.now()
+  return manual || (now >= control.nextAutomaticCheck && now - control.lastStreamUpdate >= INITIAL_POLL_DELAY_MS)
 }
 
 async function readSnapshot(journeyId: string, projectId: string): Promise<QualityJourneyStatusSnapshot | null> {
@@ -76,6 +99,7 @@ function nextState(current: ObservationState, snapshot: QualityJourneyStatusSnap
     snapshot.lifecycle.stateHash !== current.snapshot.lifecycle.stateHash
   )
     return { ...current, isChecking: false, isOutdated: true }
+  if (current.snapshot && current.snapshot.observedAt > snapshot.observedAt) return { ...current, isChecking: false }
   return {
     snapshot,
     isChecking: false,
@@ -89,6 +113,7 @@ type ObservationScope = {
   stage: string
   version: number
   initialSnapshot?: QualityJourneyStatusSnapshot | null
+  liveProgress?: boolean
 }
 
 function useJourneyStatusObservation({ journeyId, projectId, stage, version, initialSnapshot }: ObservationScope) {
@@ -102,13 +127,21 @@ function useJourneyStatusObservation({ journeyId, projectId, stage, version, ini
   const stopped = stage === 'CLOSED' || Boolean(snapshot?.closed)
 
   const checkForUpdates = useCallback(
-    async (manual = false) => {
+    async (manual = false, reconnect = false) => {
+      if (reconnect && !stopped && control.current.inFlight) {
+        control.current.reconnectPending = true
+        return
+      }
       if (stopped || !mayCheck(control.current, manual) || !automaticCheckIsDue(control.current, manual)) return
 
       control.current.inFlight = true
       setState(current => ({ ...current, isChecking: true }))
-      const response = await readSnapshot(journeyId, projectId)
-      const snapshot = response && response.lifecycle.version >= version ? response : null
+      let snapshot
+      do {
+        control.current.reconnectPending = false
+        const response = await readSnapshot(journeyId, projectId)
+        snapshot = response && response.lifecycle.version >= version ? response : null
+      } while (control.current.reconnectPending && !snapshot?.closed)
       control.current.inFlight = false
       control.current.pollDelay = nextPollDelay(control.current, snapshot)
       control.current.nextAutomaticCheck = Date.now() + control.current.pollDelay
@@ -117,12 +150,23 @@ function useJourneyStatusObservation({ journeyId, projectId, stage, version, ini
     [journeyId, projectId, stopped, version],
   )
 
+  const receiveSnapshot = useCallback(
+    (update: QualityJourneyStatusSnapshot) => {
+      if (update.journeyId !== journeyId || update.targetProjectId !== projectId || update.lifecycle.version < version)
+        return
+      control.current.lastStreamUpdate = Date.now()
+      setState(current => nextState(current, update))
+    },
+    [journeyId, projectId, version],
+  )
+
   return {
     ...state,
     snapshot,
     lastCheckedAt: snapshot?.observedAt ?? null,
     automaticPollingStopped: stopped,
     checkForUpdates,
+    receiveSnapshot,
   }
 }
 
@@ -132,7 +176,7 @@ function useVisibleJourneyStatusPolling({
   refreshChatSnapshot,
 }: {
   stopped: boolean
-  checkForUpdates: (manual?: boolean) => Promise<void>
+  checkForUpdates: (manual?: boolean, reconnect?: boolean) => Promise<void>
   refreshChatSnapshot?: boolean
 }) {
   useEffect(() => {
@@ -140,16 +184,53 @@ function useVisibleJourneyStatusPolling({
     const checkWhenVisible = () => {
       if (document.visibilityState === 'visible') void checkForUpdates(refreshChatSnapshot)
     }
+    const checkAfterReconnect = () => {
+      if (document.visibilityState === 'visible') void checkForUpdates(true, true)
+    }
     const timer = window.setInterval(() => void checkForUpdates(), INITIAL_POLL_DELAY_MS)
     document.addEventListener('visibilitychange', checkWhenVisible)
-    if (refreshChatSnapshot) window.addEventListener('online', checkWhenVisible)
+    if (refreshChatSnapshot) window.addEventListener('online', checkAfterReconnect)
     checkWhenVisible()
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', checkWhenVisible)
-      window.removeEventListener('online', checkWhenVisible)
+      window.removeEventListener('online', checkAfterReconnect)
     }
   }, [checkForUpdates, refreshChatSnapshot, stopped])
+}
+
+function useLiveJourneyStatus(
+  { journeyId, projectId }: ObservationScope,
+  enabled: boolean,
+  receiveSnapshot: (update: QualityJourneyStatusSnapshot) => void,
+) {
+  useEffect(() => {
+    if (!enabled || typeof EventSource === 'undefined') return
+    const url = `/api/quality-journeys/${encodeURIComponent(journeyId)}/progress?project=${encodeURIComponent(projectId)}`
+    let source: EventSource | undefined
+    const reconcileVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        source?.close()
+        source = undefined
+      } else if (!source) {
+        source = new EventSource(url)
+        source.onmessage = event => {
+          try {
+            const update = JSON.parse(event.data) as QualityJourneyStatusSnapshot | null
+            if (update?.lifecycle && typeof update.observedAt === 'string') receiveSnapshot(update)
+          } catch {
+            // A malformed update cannot replace the last confirmed snapshot.
+          }
+        }
+      }
+    }
+    reconcileVisibility()
+    document.addEventListener('visibilitychange', reconcileVisibility)
+    return () => {
+      source?.close()
+      document.removeEventListener('visibilitychange', reconcileVisibility)
+    }
+  }, [enabled, journeyId, projectId, receiveSnapshot])
 }
 
 type ProviderProps = ObservationScope & { stateHash: string; refreshChatSnapshot?: boolean; children: ReactNode }
@@ -165,6 +246,13 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
     checkForUpdates: observation.checkForUpdates,
     refreshChatSnapshot,
   })
+  useLiveJourneyStatus(
+    scope,
+    Boolean(
+      scope.liveProgress && !observation.automaticPollingStopped && observation.snapshot?.lifecycle.status !== 'PAUSED',
+    ),
+    observation.receiveSnapshot,
+  )
   const { refresh } = useRouter()
   const [loadingNewerVersion, startTransition] = useTransition()
   const newerVersionAvailable = Boolean(
@@ -172,6 +260,7 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
     (observation.snapshot.lifecycle.version > scope.version || observation.snapshot.lifecycle.stateHash !== stateHash),
   )
   const loadNewerVersion = useCallback(() => startTransition(refresh), [refresh, startTransition])
+  const newInlineWork = Boolean(observation.snapshot && hasNewInlineWork(scope, observation.snapshot))
 
   const loaded = useRef<string | null>(null)
   useEffect(() => {
@@ -185,13 +274,14 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
       !newerVersionAvailable ||
       loaded.current === revision ||
       (!refreshChatSnapshot &&
+        !newInlineWork &&
         (['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW', 'DISCOVERY', 'EXECUTION'].includes(scope.stage) ||
           document.querySelector('main textarea, main input:not([type="hidden"]), main [contenteditable="true"]')))
     )
       return
     loaded.current = revision
     loadNewerVersion()
-  }, [observation.snapshot, newerVersionAvailable, scope.stage, loadNewerVersion, refreshChatSnapshot])
+  }, [observation.snapshot, newerVersionAvailable, newInlineWork, scope.stage, loadNewerVersion, refreshChatSnapshot])
 
   return (
     <JourneyStatusFreshnessContext.Provider value={{ newerVersionAvailable, loadingNewerVersion, loadNewerVersion }}>

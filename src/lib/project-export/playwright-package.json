@@ -1,0 +1,8 @@
+{
+  "name": "appraise-playwright-export",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "test": "playwright test --config=playwright.config.cjs" },
+  "engines": { "node": "22.x" },
+  "devDependencies": { "@playwright/test": "1.61.1" }
+}

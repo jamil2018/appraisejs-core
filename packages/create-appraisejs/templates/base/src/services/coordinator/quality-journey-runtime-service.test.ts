@@ -84,6 +84,7 @@ function fixture() {
     testRuns: [binding],
   }
   const client = {
+    journeyStagePin: { findFirst: vi.fn(async () => null) },
     qualityJourneyExecutionCycle: { findUniqueOrThrow: vi.fn(async () => cycle), update: vi.fn(), updateMany: vi.fn() },
     qualityJourneyExecutionTestRun: {
       findUniqueOrThrow: vi.fn(async () => binding),

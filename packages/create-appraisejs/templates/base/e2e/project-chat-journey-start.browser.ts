@@ -1,0 +1,300 @@
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { expect, test, type BrowserContext } from '@playwright/test'
+import prisma from '../src/config/db-config'
+import { hashQualityJourneyExecutionValue } from '../src/lib/quality-journey'
+import { createTargetProjectFixture } from '../src/test/migrated-test-database'
+
+// Keep the server fixture out of Playwright's ESM transform, which strips JSON import attributes.
+function stageFixture(...args: string[]): string {
+  const output = execFileSync(process.execPath, ['--import', 'tsx', 'e2e/helpers/packaged-stage-fixture.ts', ...args], {
+    encoding: 'utf8',
+    timeout: 30_000,
+  })
+  const row = output.split('\n').find(line => line.startsWith('APPRAISE_STAGE_FIXTURE='))
+  if (!row) throw new Error('Expected an exact stage fixture result.')
+  return JSON.parse(row.slice('APPRAISE_STAGE_FIXTURE='.length))
+}
+
+async function openProject(context: BrowserContext, baseURL: string) {
+  const id = randomUUID()
+  await createTargetProjectFixture(prisma, {
+    id,
+    kind: 'LOCAL_WORKSPACE',
+    canonicalIdentity: `e2e-chat-journey:${id}`,
+    canonicalPath: `/tmp/${id}`,
+    displayName: 'Disposable checkout project',
+    fingerprint: hashQualityJourneyExecutionValue(id),
+  })
+  await context.addCookies([{ name: 'appraise-active-project', value: id, url: baseURL }])
+  return id
+}
+
+test('a saved project chat offers an editable Journey, starts once and resumes with its artifacts', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(120_000)
+  const project = await openProject(context, baseURL!)
+  await page.goto(`/quality-journeys/new?project=${project}`)
+  await page.getByRole('link', { name: 'New chat in Disposable checkout project', exact: true }).click()
+
+  const composer = page.getByRole('textbox', { name: 'Message the assistant', exact: true })
+  const start = page.getByRole('button', { name: 'Start journey', exact: true })
+  const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
+  await composer.fill('How should I test checkout?')
+  await composer.press('Enter')
+  await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
+  const chatUrl = page.url()
+  const transcript = page.getByRole('list', { name: 'Messages' })
+  await expect(transcript).toContainText('How should I test checkout?')
+  await expect(transcript).toContainText('What outcome matters most here?')
+  await expect(start).toHaveCount(0)
+
+  await composer.fill('Test guest checkout')
+  await composer.press('Enter')
+  await expect(brief).toHaveValue('Test guest checkout')
+  await expect(page).toHaveURL(chatUrl)
+  const objective = 'Check guest checkout and the displayed order number.'
+  await brief.fill(objective)
+  await expect(brief).toHaveValue(objective)
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click()
+  await expect(page.getByText('Saved to this workspace', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(brief).toHaveValue(objective)
+  expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(0)
+  await start.click()
+  const resume = page.getByRole('link', { name: 'Resume Journey', exact: true })
+  await expect(resume).toBeVisible()
+  await expect(page).toHaveURL(chatUrl)
+  const artifacts = page.getByRole('complementary', { name: 'Journey artifacts' })
+  await expect(artifacts.getByRole('link', { name: 'Original brief' })).toBeVisible()
+  const draft = await prisma.qualityJourneyDraft.findFirstOrThrow({
+    where: { targetProjectId: project, status: 'CONFIRMED' },
+  })
+  expect(JSON.parse(draft.requirementJson).objective).toBe(objective)
+  const journeyPath = `/quality-journeys/${draft.confirmedJourneyId}?project=${project}`
+
+  await page.reload()
+  await expect(start).toHaveCount(0)
+  await expect(resume).toHaveAttribute('href', journeyPath)
+  await resume.click()
+  await expect(page).toHaveURL(journeyPath)
+  await expect(page.getByRole('list', { name: 'Conversation messages' })).toContainText('Test guest checkout')
+  await artifacts.getByRole('link', { name: 'Original brief' }).click()
+  const viewer = page.frameLocator('iframe[title="Original brief details"]')
+  await expect(viewer.getByText(objective, { exact: true })).toBeVisible()
+  expect(
+    await prisma.qualityJourney.findMany({
+      where: { targetProjectId: project },
+      select: {
+        id: true,
+        _count: {
+          select: {
+            analysisDecisions: true,
+            scenarioDecisionReceipts: true,
+            executionConsents: true,
+            executionCycles: true,
+          },
+        },
+      },
+    }),
+  ).toEqual([
+    {
+      id: draft.confirmedJourneyId,
+      _count: { analysisDecisions: 0, scenarioDecisionReceipts: 0, executionConsents: 0, executionCycles: 0 },
+    },
+  ])
+})
+
+test('the explicit Start Journey form still opens its own saved Journey', async ({ page, context, baseURL }) => {
+  const project = await openProject(context, baseURL!)
+  await page.goto(`/quality-journeys/new?project=${project}`)
+  await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill('Check the guest receipt.')
+  await page.getByRole('button', { name: 'Start journey', exact: true }).click()
+  await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
+  await expect(page.getByRole('heading', { name: 'Check the guest receipt.' })).toBeVisible()
+  expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(1)
+})
+
+test('a first-message brief reopens from the saved chats list before Start', async ({ page, context, baseURL }) => {
+  const project = await openProject(context, baseURL!)
+  await page.goto(`/conversations/new?project=${project}`)
+  const composer = page.getByRole('textbox', { name: 'Message the assistant', exact: true })
+  await composer.fill('Test guest checkout')
+  await composer.press('Enter')
+  const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
+  await expect(brief).toHaveValue('Test guest checkout')
+  const savedUrl = page.url()
+  await page.getByRole('main').getByRole('link', { name: 'Chats', exact: true }).click()
+  const savedChat = page.getByRole('main').getByRole('link', { name: 'Test guest checkout', exact: true })
+  await savedChat.click()
+  await expect(page).toHaveURL(savedUrl)
+  await expect(brief).toHaveValue('Test guest checkout')
+  await page.reload()
+  await brief.fill('Test checkout receipt delivery.')
+  await expect(brief).toHaveValue('Test checkout receipt delivery.')
+  expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(0)
+})
+
+test('a conflicting chat brief can download local edits while the winning save stays bound', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(120_000)
+  const project = await openProject(context, baseURL!)
+  await page.goto(`/conversations/new?project=${project}`)
+  const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+  await composer.fill('Test guest checkout')
+  await composer.press('Enter')
+  const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
+  await expect(brief).toHaveValue('Test guest checkout')
+  const otherEditor = await context.newPage()
+  await otherEditor.goto(page.url())
+  const winningText = 'Test the German checkout receipt.'
+  const localText = 'Test the French checkout receipt.'
+  await otherEditor.getByRole('textbox', { name: 'What do you want to validate?' }).fill(winningText)
+  await otherEditor.getByRole('button', { name: 'Save draft', exact: true }).click()
+  await expect(otherEditor.getByText('Saved to this workspace', { exact: true })).toBeVisible()
+  await brief.fill(localText)
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click()
+  const recover = page.getByRole('button', { name: 'Download my edits' })
+  await expect(recover).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start journey', exact: true })).toBeDisabled()
+  const downloadPromise = page.waitForEvent('download')
+  await recover.click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('journey-brief-edits.json')
+  expect(JSON.parse(await readFile((await download.path())!, 'utf8')).requirement.objective).toBe(localText)
+  await expect(brief).toHaveValue(localText)
+  await expect(recover).toBeVisible()
+  expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(0)
+  const drafts = await prisma.qualityJourneyDraft.findMany({ where: { targetProjectId: project } })
+  expect(drafts).toHaveLength(1)
+  expect(JSON.parse(drafts[0].requirementJson).objective).toBe(winningText)
+  page.once('dialog', async dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Discard my edits and reload' }).click()
+  await expect(brief).toHaveValue(winningText)
+})
+
+test('Journey stage previews, published versions and pins keep their own scope and authority', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(240_000)
+  const project = await openProject(context, baseURL!)
+  const where = { targetProjectId: project }
+  const openNewJourney = async (brief: string) => {
+    if (process.env.APPRAISE_PACKAGED_APP) {
+      // Stage authoring qualifies the owning screen without a configured provider on the packaged build.
+      const journeyId = stageFixture('create', project, brief, randomUUID())
+      await page.goto(`/quality-journeys/${journeyId}?project=${project}`)
+    } else {
+      await page.goto(`/quality-journeys/new?project=${project}`)
+      await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill(brief)
+      await page.getByRole('button', { name: 'Start journey', exact: true }).click()
+    }
+    await expect(page.getByRole('heading', { name: brief })).toBeVisible()
+    const id = new URL(page.url()).pathname.split('/').at(-1)!
+    await page.getByRole('link', { name: 'Journey stages', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Journey stages' })).toBeVisible()
+    return id
+  }
+  const first = await openNewJourney('Review checkout release evidence.')
+  const firstEditor = page.url()
+  const stageName = page.getByRole('textbox', { name: 'Stage name' })
+  const stageKey = page.getByRole('textbox', { name: 'Stage key' })
+  const preview = page.getByRole('button', { name: 'Preview stage' })
+  const publish = page.getByRole('button', { name: 'Publish version' })
+  const choice = page.getByRole('combobox', { name: 'Preview fixture' })
+  const namedVersion = (heading: string) =>
+    page.getByRole('article').filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
+  const pin = page.getByRole('button', { name: 'Use this version' })
+  await expect(preview).toBeEnabled()
+  await expect(publish).toHaveCount(0)
+  await stageKey.fill('checkout-review')
+  await stageName.fill('Checkout review')
+  await page.getByRole('combobox', { name: 'Layout' }).selectOption({ label: 'Checklist' })
+  await page.getByRole('textbox', { name: 'Agent instructions (optional)' }).fill('Summarize the recorded result.')
+  await preview.click()
+  const finding = page.getByRole('region', { name: 'Checkout review', exact: true })
+  await expect(finding).toContainText('The recorded test failed.')
+  await expect(finding.getByRole('listitem')).toHaveCount(2)
+  await page.getByText('Review with an agent').press('Enter')
+  const agentReply = page.getByRole('textbox', { name: 'Agent finding (JSON)' })
+  const reviewFinding = page.getByRole('button', { name: 'Review finding' })
+  await agentReply.fill(JSON.stringify({ status: 'READY', summary: 'Deploy', items: [], approve: true }))
+  await reviewFinding.click()
+  await expect(page.getByText(/Enter a JSON finding/)).toBeVisible()
+  await agentReply.fill(
+    JSON.stringify({ status: 'ATTENTION', summary: 'Inspect the checkout title.', items: ['Open report'] }),
+  )
+  await reviewFinding.click()
+  await expect(page.getByRole('region', { name: 'Agent finding' })).toContainText('Inspect the checkout title.')
+  await choice.selectOption({ label: 'Missing evidence' })
+  await expect(publish).toHaveCount(0)
+  await preview.click()
+  await expect(finding).toContainText('Run evidence is unavailable.')
+  expect(await prisma.journeyStageVersion.count({ where })).toBe(0)
+  await publish.click()
+  const v1 = namedVersion('Checkout review v1')
+  await expect(v1).toBeVisible()
+  expect(await prisma.journeyStagePin.count({ where })).toBe(0)
+  await v1.getByRole('button', { name: 'Use this version' }).click()
+  await expect(v1).toContainText('Used by this Journey')
+  const firstPin = await prisma.journeyStagePin.findFirstOrThrow({ where: { ...where, journeyId: first } })
+  await v1.getByRole('button', { name: 'Edit next version' }).click()
+  await stageName.fill('Checkout release review')
+  await choice.selectOption({ label: 'Passing test' })
+  await preview.click()
+  await expect(page.getByRole('region', { name: 'Checkout release review' })).toContainText('The recorded test passed.')
+  await publish.click()
+  const v2 = namedVersion('Checkout release review v2')
+  await expect(v2).toBeVisible()
+  await expect(v2.getByRole('button', { name: 'Use this version' })).toHaveCount(0)
+  await page.reload()
+  await expect(v1).toContainText('Used by this Journey')
+  const second = await openNewJourney('Review checkout after release.')
+  await v2.getByRole('button', { name: 'Use this version' }).click()
+  await expect(v2).toContainText('Used by this Journey')
+  const secondPin = await prisma.journeyStagePin.findFirstOrThrow({ where: { ...where, journeyId: second } })
+  expect(secondPin.stageVersionId).not.toBe(firstPin.stageVersionId)
+  await page.goto(firstEditor)
+  await expect(v1).toContainText('Used by this Journey')
+  await expect(v2).not.toContainText('Used by this Journey')
+  const insertionPoint = page.getByRole('combobox', { name: 'Insertion point' })
+  await insertionPoint.selectOption({ label: 'Before execution' })
+  await stageKey.fill('checkout-readiness')
+  await stageName.fill('Checkout readiness')
+  await page
+    .getByRole('combobox', { name: 'Stage requirement' })
+    .selectOption({ label: 'Require approved preparation before execution' })
+  await preview.click()
+  await expect(page.getByRole('region', { name: 'Checkout readiness' })).toContainText('Test preparation is pending.')
+  await choice.selectOption({ label: 'Prepared checks' })
+  await preview.click()
+  await expect(page.getByRole('region', { name: 'Checkout readiness' })).toContainText(
+    'Approved test preparation is available.',
+  )
+  await publish.click()
+  await expect(namedVersion('Checkout readiness v1')).toBeVisible()
+  await expect(pin).toHaveCount(1)
+  await pin.click()
+  await expect(namedVersion('Checkout readiness v1')).toContainText('Used by this Journey')
+  expect(stageFixture('rejection', project, first)).toMatch(
+    /required stage.*Checkout readiness.*needs verified approved preparation/i,
+  )
+  expect(await prisma.journeyStageVersion.count({ where })).toBe(3)
+  expect(await prisma.journeyStagePin.count({ where })).toBe(3)
+  expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
+  expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+  expect(await prisma.testRun.count({ where })).toBe(0)
+  await test.info().attach('pinned-journey-stages', {
+    contentType: 'application/json',
+    body: JSON.stringify({ project, first, second, firstPin, secondPin }),
+  })
+})

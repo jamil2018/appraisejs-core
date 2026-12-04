@@ -97,6 +97,7 @@ describe('TestRunHeader', () => {
       await vi.advanceTimersByTimeAsync(2000)
     })
 
+    expect(getTestRunByIdAction).toHaveBeenCalledWith('run-db-id', 'project-1')
     expect(screen.getByRole('link', { name: /view report/i })).toBeInTheDocument()
   })
 
@@ -110,7 +111,8 @@ describe('TestRunHeader', () => {
             {
               id: 'case-1',
               result: TestRunTestCaseResult.FAILED,
-              testCase: { title: 'Guest checkout', description: 'Checkout flow' },
+              recordedTitle: 'Guest checkout',
+              testCase: { title: 'Renamed checkout', description: 'Edited after run' },
             },
           ] as never,
         })}
@@ -124,6 +126,49 @@ describe('TestRunHeader', () => {
       '/quality-journeys/new?record=run-db-id&kind=test-run&project=project-1',
     )
   })
+
+  it('shows a missing report when a completed attempt has no report to open', () => {
+    render(
+      <TestRunHeader
+        initialTestRun={createTestRun({
+          status: 'COMPLETED',
+          result: 'FAILED',
+          evidenceHealth: 'invalid_missing_report',
+        })}
+      />,
+    )
+    expect(screen.getByRole('button', { name: /report not available/i })).toBeDisabled()
+    expect(screen.queryByText(/generating report/i)).toBeNull()
+  })
+
+  it.each([
+    ['CANCELLED', true, 'Checks didn’t run', 'No execution evidence expected'],
+    ['CANCELLED', false, 'Run cancelled', 'Missing Cucumber report artifact'],
+    ['QUEUED', false, 'Run result pending', 'Awaiting report'],
+  ] as const)(
+    'explains %s with neverStarted=%s in the embedded artifact',
+    (status, neverStarted, outcome, evidence) => {
+      render(
+        <TestRunHeader
+          artifactView
+          initialTestRun={createTestRun({
+            status,
+            result: status === 'CANCELLED' ? 'CANCELLED' : 'PENDING',
+            evidenceHealth: 'invalid_missing_report',
+            runSummary: {
+              target: 'Frozen checkout · http://localhost:4077',
+              attempt: { id: 'checkout-attempt', state: 'PREPARED' },
+              neverStarted,
+            },
+          })}
+        />,
+      )
+      expect(screen.getByRole('heading', { name: outcome })).toBeVisible()
+      expect(screen.getByText(evidence)).toBeVisible()
+      expect(screen.getByText('Frozen checkout · http://localhost:4077')).toBeVisible()
+      expect(screen.getByText(/checkout-attempt/)).toBeVisible()
+    },
+  )
 
   it('labels unexecuted cases as pending while a run is queued', () => {
     render(

@@ -1,8 +1,10 @@
+import { nativeReceiptSchema } from './native-execution-receipt'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { z } from 'zod'
 import {
   canonicalRuntimeCapsuleJson,
+  hashRuntimeCapsuleValue,
   runtimeCapsuleFilePathSchema,
   runtimeCapsuleHashSchema,
   runtimeCapsuleSegmentSchema,
@@ -69,6 +71,7 @@ export const CAPSULE_PREFLIGHT_CHECK_ORDER = [
   'outputs',
   'dry-run',
 ] as const
+export const CAPSULE_PREFLIGHT_STAGES = [...CAPSULE_PREFLIGHT_CHECK_ORDER, 'typed-selection'] as const
 export const CAPSULE_PREFLIGHT_FAILURE_CODES = [
   'RECEIPT_INVALID',
   'RECEIPT_NONCANONICAL',
@@ -120,6 +123,7 @@ export const CAPSULE_PREFLIGHT_FAILURE_CODES = [
   'LOG_NOT_WRITABLE',
   'DRY_RUN_TIMEOUT',
   'DRY_RUN_FAILED',
+  'TYPED_SELECTION_MISMATCH',
   'PREFLIGHT_READY',
 ] as const
 const CAPSULE_PREFLIGHT_CHECK_CODES = ['CHECK_PASSED', ...CAPSULE_PREFLIGHT_FAILURE_CODES] as const
@@ -128,6 +132,7 @@ export const capsuleCommandReceiptV1Schema = z
   .object({
     schemaVersion: z.literal('1'),
     receiptKind: z.literal('appraise.capsule-command'),
+    nativeExecution: nativeReceiptSchema.optional(),
     ownership: z
       .object({
         targetProjectId: runtimeCapsuleSegmentSchema,
@@ -183,7 +188,7 @@ export const capsuleCommandReceiptV1Schema = z
         cwd: z.literal('.'),
         executable: absolutePath,
         preflightArgv: z.array(boundedText).min(3).max(64),
-        executionArgv: z.array(boundedText).min(3).max(64),
+        executionArgv: z.array(boundedText).min(2).max(64),
         config: fileIdentitySchema
           .extend({
             executionProfile: z.literal('default'),
@@ -305,6 +310,7 @@ export const capsuleCommandReceiptV1Schema = z
                 root: z.enum(['traces', 'reports/traces']),
                 suffix: z.literal('.zip'),
                 maxBytes: z.number().int().positive().max(100_000_000),
+                withheldReason: z.literal('sensitive-edit-input').optional(),
               })
               .strict(),
             screenshots: z
@@ -426,6 +432,39 @@ function refineSelection(value: CapsuleCommandReceiptV1, context: z.RefinementCt
 }
 
 function refineCommandAndCapabilities(value: CapsuleCommandReceiptV1, context: z.RefinementCtx) {
+  if (value.nativeExecution) {
+    const target = value.environment.entries.find(entry => entry.key === 'APPRAISE_BASE_URL')
+    let permitted = false
+    if (target?.source === 'literal' && target.value) {
+      try {
+        const url = new URL(target.value)
+        permitted =
+          url.protocol === 'http:' &&
+          ['127.0.0.1', '[::1]'].includes(url.hostname) &&
+          !url.username &&
+          !url.password &&
+          !url.search &&
+          !url.hash &&
+          value.capabilities.network.allowedOrigins.length === 1 &&
+          value.capabilities.network.allowedOrigins[0] === url.origin
+      } catch {
+        /* invalid target */
+      }
+    }
+    if (
+      !permitted ||
+      value.selection.browser !== 'chromium' ||
+      value.selection.expectedCaseCount !== 1 ||
+      value.environment.entries.some(
+        entry => entry.key === 'APPRAISE_ENV_PASSWORD' || entry.key === 'APPRAISE_ENV_USERNAME',
+      )
+    )
+      context.addIssue({
+        code: 'custom',
+        path: ['nativeExecution'],
+        message: 'Native execution requires one approved credential-free Chromium loopback case.',
+      })
+  }
   if (!value.command.preflightArgv.includes('--dry-run') || value.command.executionArgv.includes('--dry-run'))
     context.addIssue({ code: 'custom', path: ['command'], message: 'only preflight argv may contain --dry-run' })
   const argvInput = {
@@ -433,7 +472,9 @@ function refineCommandAndCapabilities(value: CapsuleCommandReceiptV1, context: z
     configPath: value.command.config.path,
     tagExpression: value.selection.tagExpression,
   }
-  const execution = buildCapsuleExecutionArgv({ ...argvInput, profile: value.command.config.executionProfile })
+  const execution = value.nativeExecution
+    ? [value.nativeExecution.script, value.nativeExecution.projectPackage.path]
+    : buildCapsuleExecutionArgv({ ...argvInput, profile: value.command.config.executionProfile })
   const preflight = buildCapsulePreflightArgv({ ...argvInput, profile: value.command.config.preflightProfile })
   if (!commandIdentityMatches(value, execution, preflight))
     context.addIssue({
@@ -497,6 +538,7 @@ const diagnosticLineSchema = z
 export const capsulePreflightResultSchema = z
   .object({
     schemaVersion: z.literal('1'),
+    nativePreflight: z.literal('typed-v1').optional(),
     receiptHash: runtimeCapsuleHashSchema,
     status: z.enum(['ready', 'blocked']),
     checks: z
@@ -504,7 +546,7 @@ export const capsulePreflightResultSchema = z
         z
           .object({
             order: z.number().int().min(0).max(12),
-            stage: z.enum(CAPSULE_PREFLIGHT_CHECK_ORDER),
+            stage: z.enum(CAPSULE_PREFLIGHT_STAGES),
             code: preflightCodeSchema,
             status: z.enum(['passed', 'failed', 'skipped']),
             identity: boundedText.optional(),
@@ -551,7 +593,11 @@ export const capsulePreflightResultSchema = z
   .strict()
   .superRefine((value, context) => {
     for (const check of value.checks)
-      if (CAPSULE_PREFLIGHT_CHECK_ORDER[check.order] !== check.stage)
+      if (
+        (check.order === 12 && value.nativePreflight
+          ? 'typed-selection'
+          : CAPSULE_PREFLIGHT_CHECK_ORDER[check.order]) !== check.stage
+      )
         context.addIssue({
           code: 'custom',
           path: ['checks'],
@@ -586,11 +632,31 @@ export const capsulePreflightResultSchema = z
       })
   })
 
+export function readVerifiedAttemptPreflight(attempt: {
+  preflightCheckedAt: Date
+  preflightResultJson: string
+  preflightResultHash: string
+}) {
+  try {
+    const result = capsulePreflightResultSchema.parse(JSON.parse(attempt.preflightResultJson))
+    return canonicalRuntimeCapsuleJson(result) === attempt.preflightResultJson &&
+      hashRuntimeCapsuleValue(result) === attempt.preflightResultHash &&
+      result.checkedAt === attempt.preflightCheckedAt.toISOString()
+      ? result
+      : null
+  } catch {
+    return null
+  }
+}
+
 type PreflightConsistencyInput = z.infer<typeof capsulePreflightResultSchema>
 
 function failureOutputIsConsistent(value: PreflightConsistencyInput) {
   if (!value.failureOutput) return true
-  return value.blockers.some(blocker => blocker.code === 'DRY_RUN_FAILED' || blocker.code === 'DRY_RUN_TIMEOUT')
+  return (
+    !value.nativePreflight &&
+    value.blockers.some(blocker => blocker.code === 'DRY_RUN_FAILED' || blocker.code === 'DRY_RUN_TIMEOUT')
+  )
 }
 
 function readyPreflightIsConsistent(value: PreflightConsistencyInput) {
@@ -599,7 +665,8 @@ function readyPreflightIsConsistent(value: PreflightConsistencyInput) {
   return (
     value.checks.every(check => check.status === 'passed') &&
     value.checks.slice(0, -1).every(check => check.code === 'CHECK_PASSED') &&
-    value.checks.at(-1)?.code === 'PREFLIGHT_READY'
+    value.checks.at(-1)?.code === 'PREFLIGHT_READY' &&
+    (!value.nativePreflight || value.resolved.selectedScenarioCount === 1)
   )
 }
 

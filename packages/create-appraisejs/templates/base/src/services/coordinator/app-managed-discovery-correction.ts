@@ -10,7 +10,8 @@ import {
   withJourneyBusinessWriteJoinInTransaction,
 } from './quality-journey-business-write-join'
 import { readInternalDiscoveryAssignment, retryQualityJourneyDiscovery } from './quality-journey-discovery-service'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
+import { assertManagedJourneyProviderQuiescent } from './quality-journey-provider-recovery'
+import { releaseAppManagedWorkerAfterCleanup } from './app-managed-worker-pool'
 
 function conflict(message: string): never {
   throw new ServiceError(message, 'CONFLICT')
@@ -92,14 +93,6 @@ async function reconcileAppManagedDiscoveryRole(
       journey.stateHash !== input.expectedStateHash
     )
       conflict('The active Discovery state changed. Reload before requesting a correction.')
-    // Serialize with native reservations, then inspect all canonical witnesses in this same database transaction.
-    const hub = await tx.qualityJourneyProviderSlot.upsert({
-      where: { id: 'HUB' },
-      create: { id: 'HUB' },
-      update: { version: { increment: 1 } },
-    })
-    if (hub.intentId || hub.providerRunId)
-      conflict('Provider effects require reconciliation before Explorer correction.')
     const revision = journey.activeDiscoveryRevisionId
       ? await tx.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } })
       : null
@@ -226,7 +219,8 @@ async function reconcileAppManagedDiscoveryRole(
             : 'Post-sender no-commit reconciliation; distinct Explorer correction requested by local UI.',
         },
       })
-      await assertHistoricalHubQuiescent(tx)
+      await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
+      await assertManagedJourneyProviderQuiescent(input, tx)
       await tx.qualityJourneyDiscoveryRevision.update({
         where: { id: revision.id },
         data: { status: 'INVALIDATED', invalidatedAt: now, rowVersion: { increment: 1 } },
@@ -329,7 +323,7 @@ export async function createAppManagedDiscoveryCorrection(input: Input, client: 
       (await tx.qualityJourneyExternalSubmissionAcceptance.count({ where: { attemptId: attempt.id } }))
     )
       conflict('The original reconciliation evidence changed. No fresh work was created.')
-    await assertHistoricalHubQuiescent(tx)
+    await assertManagedJourneyProviderQuiescent(input, tx)
     return {
       ...binding,
       expectedActiveDiscoveryRevisionId: revision.id,

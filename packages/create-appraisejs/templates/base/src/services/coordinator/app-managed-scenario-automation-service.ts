@@ -22,7 +22,9 @@ import { ManagedPreparationOutputError } from './app-managed-scenario-automation
 import { prepareAppManagedScenarioAutomationTask } from './app-managed-scenario-automation-task'
 import { assertCurrentCoordinatorSession, readScopedQualityJourney } from './quality-journey-coordinator-session'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
+import { withAppManagedWorker, type AppManagedWorkerReservation } from './app-managed-worker-pool'
+import { ManagedScenarioCoverageError } from './managed-scenario-coverage'
+import { requestQualityJourneyRejectedDesignerReplacement } from './quality-journey-service'
 import {
   publishQualityJourneyScenarioPortfolio,
   startQualityJourneyScenarioDesign,
@@ -69,6 +71,14 @@ function preparationRejection(error: unknown): unknown {
 
 /** A single explicit local request; the durable marker is consumed before native effects. */
 export async function startAppManagedScenarioAutomation(input: Input, client: PrismaClient = prisma) {
+  return withAppManagedWorker(input, client, worker => runAppManagedScenarioAutomation(input, client, worker))
+}
+
+async function runAppManagedScenarioAutomation(
+  input: Input,
+  client: PrismaClient,
+  worker: AppManagedWorkerReservation,
+) {
   const journey = await readScopedQualityJourney(input, client)
   const provider = managedJourneyProvider(journey)
   if (!managedJourneyProviderEnabled(provider))
@@ -130,18 +140,13 @@ export async function startAppManagedScenarioAutomation(input: Input, client: Pr
       provider,
     },
     client,
+    worker,
   )
   const marker = `APP_SERVER_LOCAL_V1_PREPARATION_${input.role}`
   try {
     assertManagedJourneyRequest(provider, task.prompt, task.nativeOutputSchema)
     await client.$transaction(async tx => {
-      const hub = await tx.qualityJourneyProviderSlot.upsert({
-        where: { id: 'HUB' },
-        create: { id: 'HUB' },
-        update: { version: { increment: 1 } },
-      })
-      if (hub.intentId || hub.providerRunId) conflict('The local worker requires reconciliation before reuse.')
-      await assertHistoricalHubQuiescent(tx)
+      await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
       await assertManagedProviderAtReservation(tx, input, provider, preferences)
       const reserved = await tx.qualityJourneyWorkAttempt.updateMany({
@@ -155,6 +160,7 @@ export async function startAppManagedScenarioAutomation(input: Input, client: Pr
         data: {
           dispatchAdapterId: marker,
           managedDispatchIdentityJson: sender.managedDispatchIdentityJson,
+          managedWorkerPoolDispatch: true,
           dispatchReservedAt: new Date(),
           dispatchStartedAt: new Date(),
           failureJson: canonicalContractJson({ state: 'UNKNOWN', reason: `LOCAL_${provider}_PREPARATION_CONSUMED` }),
@@ -171,7 +177,11 @@ export async function startAppManagedScenarioAutomation(input: Input, client: Pr
   let compiledCall: unknown
   let normalizedOutput: unknown
   try {
-    const raw = await sender.run(task.prompt, task.nativeOutputSchema, { attemptId: task.binding.attemptId })
+    const raw = await worker.run(
+      (signal, reportProgress) =>
+        sender.run(task.prompt, task.nativeOutputSchema, { attemptId: task.binding.attemptId, signal, reportProgress }),
+      () => sender.cleanupVerified(task.binding.attemptId),
+    )
     stage = 'OUTPUT_VALIDATION'
     if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new ManagedPreparationOutputError('OUTPUT_TOO_LARGE')
     let parsed: unknown
@@ -220,8 +230,10 @@ export async function startAppManagedScenarioAutomation(input: Input, client: Pr
       data: { dispatchReservedAt: null, dispatchStartedAt: null, failureJson: null },
     })
     if (cleared.count !== 1) conflict('Accepted preparation needs recovery-marker reconciliation.')
-    return { role: input.role, accepted: true }
+    return { role: input.role, accepted: true as const }
   } catch (error) {
+    if (error instanceof ManagedScenarioCoverageError)
+      return replaceIncompleteScenarioDraft(input, owner, task.binding.attemptId, error, client)
     await client.qualityJourneyWorkAttempt.updateMany({
       where: { id: task.binding.attemptId, dispatchAdapterId: marker },
       data: {
@@ -257,6 +269,37 @@ export async function startAppManagedScenarioAutomation(input: Input, client: Pr
   } finally {
     task.delivery.fence()
   }
+}
+
+async function replaceIncompleteScenarioDraft(
+  input: Input,
+  owner: import('./quality-journey-coordinator-session').CoordinatorSessionBinding,
+  attemptId: string,
+  error: ManagedScenarioCoverageError,
+  client: PrismaClient,
+) {
+  const failure = {
+    state: 'REJECTED',
+    stage: 'OUTPUT_VALIDATION',
+    senderCleanupVerified: true,
+    canonicalSubmissionStarted: false,
+    rejection: { kind: 'COVERAGE', missingRequirementIds: error.missingRequirementIds },
+  }
+  const stored = await client.qualityJourneyWorkAttempt.updateMany({
+    where: {
+      id: attemptId,
+      status: 'IN_PROGRESS',
+      dispatchAdapterId: 'APP_SERVER_LOCAL_V1_PREPARATION_TEST_SCENARIO_DESIGNER',
+    },
+    data: { failureJson: canonicalContractJson(failure) },
+  })
+  if (stored.count !== 1) conflict('The incomplete Designer draft must be reconciled before continuing.')
+  const journey = await readScopedQualityJourney(input, client)
+  const replacement = await requestQualityJourneyRejectedDesignerReplacement(
+    { ...owner, attemptId, expectedFailureHash: hashCanonical(failure), expectedStateHash: journey.stateHash },
+    client,
+  )
+  return { role: input.role, accepted: false as const, retrying: replacement.successorAttempt !== null }
 }
 
 export async function publishAppManagedScenarios(

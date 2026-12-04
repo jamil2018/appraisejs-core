@@ -57,6 +57,7 @@ describe('TestRunForm', () => {
     const user = userEvent.setup()
     render(
       <TestRunForm
+        projectId="north"
         successTitle="Test Run Created"
         successMessage="Created"
         testSuites={[]}
@@ -68,6 +69,14 @@ describe('TestRunForm', () => {
 
     await user.type(screen.getByLabelText('Name'), 'Preserved run')
     expect(screen.getByRole('link', { name: 'Create test case' })).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('link', { name: 'Create test case' })).toHaveAttribute(
+      'href',
+      '/test-cases/create?project=north',
+    )
+    expect(screen.getByRole('link', { name: 'Create test suite' })).toHaveAttribute(
+      'href',
+      '/test-suites/create?project=north',
+    )
     await user.click(screen.getByRole('button', { name: 'Refresh choices' }))
 
     expect(refresh).toHaveBeenCalledOnce()
@@ -88,6 +97,7 @@ describe('TestRunForm', () => {
 
     render(
       <TestRunForm
+        projectId="north"
         defaultValues={{
           name: 'Nightly Smoke',
           environmentId: 'env-1',
@@ -127,7 +137,7 @@ describe('TestRunForm', () => {
       title: 'Test Run Created',
       description: 'The test run has been created successfully',
     })
-    expect(push).toHaveBeenCalledWith('/test-runs/run-1')
+    expect(push).toHaveBeenCalledWith('/test-runs/run-1?project=north')
   })
 
   it('shows a validation message when tags mode is active without selected tags', async () => {
@@ -136,6 +146,7 @@ describe('TestRunForm', () => {
 
     render(
       <TestRunForm
+        projectId="north"
         defaultValues={{
           name: 'Tag Run',
           environmentId: 'env-1',

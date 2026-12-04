@@ -1,3 +1,4 @@
+import { assertExecutionStageReady } from './journey-stage-gate'
 import { assertQualityJourneyRecoverable } from './quality-journey-terminal'
 import { notifyAppManagedRuntimeTerminal } from './app-managed-runtime-wake'
 import path from 'node:path'
@@ -58,6 +59,7 @@ async function launchReservedRun(
     if (current.status !== 'RESERVED' || terminal(current.testRun.status)) return null
     const journey = await tx.qualityJourney.findUniqueOrThrow({ where: { id: cycle.journeyId } })
     if (journey.status !== 'ACTIVE' || !['RESERVED', 'RUNNING'].includes(cycle.status)) return null
+    await assertExecutionStageReady(cycle, cycle, tx)
     const source = await validateRetainedExecutionUseForTestRunInTransaction(tx, current.testRunId)
     if (
       source.executionIdentity.executionCycleId !== cycle.id ||
@@ -272,11 +274,19 @@ async function readEvidenceArtifacts(
       ),
     )
   })
+  const traceCases = run.testCases.filter(item => item.tracePath)
+  const traceWithheld =
+    traceCases.length > 0 &&
+    run.runtimeCapsule &&
+    (await access.readTraceWithheldReason({
+      runId: run.runId,
+      expectedTargetProjectId: targetProjectId,
+      expectedTestRunId: run.id,
+    }))
   const requests = [
     { kind: 'report' as const, storedPath: run.reportPath },
     { kind: 'log' as const, storedPath: run.logPath },
-    ...run.testCases
-      .filter(item => item.tracePath)
+    ...(traceWithheld ? [] : traceCases)
       .map(item => ({ kind: 'trace' as const, testCaseId: item.testCaseId, storedPath: item.tracePath })),
     ...screenshots,
   ]

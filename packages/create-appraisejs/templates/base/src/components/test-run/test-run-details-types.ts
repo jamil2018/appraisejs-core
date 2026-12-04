@@ -12,11 +12,20 @@ export type TestRunEvidenceHealth =
   | 'infrastructure_failure'
 
 export type TestRunDetailsTestCase = TestRunTestCase & {
+  recordedTitle?: string | null
   testCase: { title: string; description: string }
   testSuite: { id: string; name: string } | null
 }
 
+export type RunSummary = {
+  ownershipUnconfirmed?: true
+  target: string
+  attempt: { id: string; state: string } | null
+  neverStarted: boolean
+}
+
 export type TestRunDetailsData = TestRun & {
+  runSummary?: RunSummary
   evidenceHealth: TestRunEvidenceHealth
   testCases: TestRunDetailsTestCase[]
   tags: Tag[]

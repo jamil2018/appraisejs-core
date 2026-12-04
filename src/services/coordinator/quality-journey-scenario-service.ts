@@ -1,8 +1,10 @@
+import { carriedDecisionHash,directDecisionHash,unchangedApprovalContext,unchangedScenarioContent } from '@/lib/quality-journey/scenario-approval'
 import {
   externalQualityJourneyAssignmentFields,
   projectExternalQualityJourneySubmission,
 } from './quality-journey-external-submission-input'
 import { createHash } from 'node:crypto'
+import { missingScenarioRequirements } from './managed-scenario-coverage'
 import type { Prisma, PrismaClient, QualityJourney, QualityJourneyWorkItem } from '@prisma/client'
 import { z } from 'zod'
 
@@ -287,12 +289,7 @@ async function carryForwardUnchangedScenarioDecisions(
   successor: { id: string; discoveryCompletionHash: string; graphJson: string; coverageRationale: string },
   tx: Prisma.TransactionClient,
 ) {
-  if (
-    predecessor.discoveryCompletionHash !== successor.discoveryCompletionHash ||
-    predecessor.graphJson !== successor.graphJson ||
-    predecessor.coverageRationale !== successor.coverageRationale
-  )
-    return
+  if (!unchangedApprovalContext(predecessor,successor)) return
   const [previous, next] = await Promise.all([
     tx.qualityJourneyScenarioRevision.findMany({
       where: { portfolioRevisionId: predecessor.id },
@@ -304,24 +301,8 @@ async function carryForwardUnchangedScenarioDecisions(
   for (const scenario of previous) {
     const decision = scenario.decisions[0]
     const successorScenario = nextByStableId.get(scenario.stableScenarioId)
-    if (
-      !decision ||
-      !successorScenario ||
-      successorScenario.behavioralIntentHash !== scenario.behavioralIntentHash ||
-      successorScenario.enrichmentHash !== scenario.enrichmentHash ||
-      successorScenario.layoutHash !== scenario.layoutHash
-    )
-      continue
-    const requestHash = hash({
-      carriedFromDecisionId: decision.id,
-      scenarioRevisionId: successorScenario.scenarioRevisionId,
-      behavioralIntentHash: successorScenario.behavioralIntentHash,
-      enrichmentHash: successorScenario.enrichmentHash,
-      layoutHash: successorScenario.layoutHash,
-      discoveryCompletionHash: predecessor.discoveryCompletionHash,
-      graphJson: predecessor.graphJson,
-      coverageRationale: predecessor.coverageRationale,
-    })
+    if (!decision || !successorScenario || !unchangedScenarioContent(scenario,successorScenario)) continue
+    const requestHash = carriedDecisionHash(decision.id,successorScenario,predecessor)
     await tx.qualityJourneyScenarioDecision.create({
       data: {
         id: idFor('decision-carry', successor.id, successorScenario.scenarioRevisionId),
@@ -660,7 +641,10 @@ async function assertManagedScenarioPortfolioAssignment(
     portfolio.discoveryRevisionId !== assigned.discoveryRevisionId ||
     portfolio.discoveryCompletionHash !== assigned.discoveryCompletionHash
   )
-    throw new ServiceError('Scenario proposal must bind the Appraise-issued portfolio and Discovery lineage.', 'CONFLICT')
+    throw new ServiceError(
+      'Scenario proposal must bind the Appraise-issued portfolio and Discovery lineage.',
+      'CONFLICT',
+    )
 }
 
 async function submitScenarioPortfolioInTransaction(
@@ -1092,13 +1076,110 @@ export async function requestQualityJourneyScenarioRevision(
   coordinatorSession?: CoordinatorSessionCredentials,
 ) {
   const request = scenarioRevisionRequestSchema.parse(command)
-  const scope = request.command as { journeyId: string; targetProjectId: string }
+  const scope = journeyCommandSchema.parse(request.command)
+  if (scope.actor !== 'USER')
+    throw new ServiceError('Scenario review feedback requires human review authority.', 'UNAUTHORIZED')
   return client.$transaction(tx =>
     withJourneyBusinessWriteJoinInTransaction(tx, scope, coordinatorSession, async beforeWrite => {
       await assertCoordinatorMutationSession(coordinatorSession, scope, tx)
       return requestScenarioRevisionInTransaction(request, tx, beforeWrite, coordinatorSession)
     }),
   )
+}
+
+async function managedCoverageRepairProposal(journey: QualityJourney, portfolio: CurrentScenarioPortfolio, db: Db) {
+  if (journey.hostingMode !== 'APP_SERVER_LOCAL_V1' || journey.stage !== 'SCENARIO_REVIEW' || !portfolio.reviewHash)
+    return null
+  const rejected = new Set(
+    portfolio.decisions.filter(row => row.decision === 'REJECTED').map(row => row.scenarioRevisionId),
+  )
+  const missing = missingScenarioRequirements(
+    await approvedRequirementIds(journey.id, db),
+    portfolio.scenarios
+      .filter(row => !rejected.has(row.scenarioRevisionId))
+      .flatMap(row => scenarioRequirementIds(row)),
+  )
+  if (!missing.length) return null
+  const predecessor = await db.qualityJourneyWorkAttempt.findFirst({
+    where: {
+      id: portfolio.submittedAttemptId,
+      status: 'COMPLETED',
+      dispatchAdapterId: 'APP_SERVER_LOCAL_V1_PREPARATION_TEST_SCENARIO_DESIGNER',
+      dispatchReservedAt: null,
+      dispatchStartedAt: null,
+      failureJson: null,
+    },
+    select: { id: true },
+  })
+  if (!predecessor) return null
+  const key = `managed-scenario-coverage:${portfolio.id}`
+  return {
+    expectedReviewHash: portfolio.reviewHash,
+    command: {
+      schemaVersion: qualityJourneyContractVersion,
+      journeyId: journey.id,
+      targetProjectId: journey.targetProjectId,
+      commandId: key,
+      idempotencyKey: key,
+      actor: 'RUNNER',
+      command: 'REQUEST_SCENARIO_REVISION',
+      expectedStateHash: journey.stateHash,
+      inputArtifactRefs: [
+        {
+          kind: 'SCENARIO_PORTFOLIO_REVISION',
+          artifactId: portfolio.artifactId,
+          revisionId: portfolio.artifactRevisionId,
+          contentHash: portfolio.contentHash,
+        },
+      ],
+      payload: {
+        reviewedRevisionId: portfolio.artifactRevisionId,
+        reviewedHash: portfolio.contentHash,
+        feedback: `Appraise found missing approved requirement coverage: ${missing.join(', ')}. Draft scenarios with observable steps and outcomes for these requirements. Preserve valid coverage and replace rejected scenarios rather than reinstating them.`,
+      },
+    },
+  }
+}
+
+export async function readManagedScenarioCoverageRepair(journey: QualityJourney, db: Db) {
+  if (journey.stage !== 'SCENARIO_REVIEW' || !journey.activeScenarioPortfolioRevisionId) return null
+  const { portfolio } = await currentPortfolio(journey.id, journey.targetProjectId, db)
+  return managedCoverageRepairProposal(journey, portfolio, db)
+}
+
+export async function repairManagedScenarioCoverage(
+  input: { journeyId: string; targetProjectId: string; expectedStateHash: string },
+  client: PrismaClient,
+) {
+  return client.$transaction(async tx => {
+    const { journey } = await currentPortfolio(input.journeyId, input.targetProjectId, tx)
+    if (journey.status !== 'ACTIVE' || journey.stateHash !== input.expectedStateHash) return false
+    const session = await tx.qualityJourneyCoordinatorSession.findFirst({
+      where: {
+        id: journey.currentCoordinatorSessionId ?? '',
+        ownerPrincipalId: `appraise-local:${input.targetProjectId}`,
+        status: 'ACTIVE',
+      },
+    })
+    if (!session || session.generation === null) return false
+    const request = await readManagedScenarioCoverageRepair(journey, tx)
+    if (!request) return false
+    const owner = {
+      ...input,
+      coordinatorSessionId: session.id,
+      coordinatorPrincipalId: session.ownerPrincipalId,
+      coordinatorGeneration: session.generation,
+    }
+    return withJourneyBusinessWriteJoinInTransaction(tx, input, owner, async beforeWrite => {
+      await assertCoordinatorMutationSession(owner, input, tx)
+      await requestScenarioRevisionInTransaction(request, tx, beforeWrite, owner)
+      return true
+    })
+  })
+}
+
+function scenarioRequirementIds(row: { behavioralIntentJson: string }): string[] {
+  return (JSON.parse(row.behavioralIntentJson) as { requirementIds?: string[] }).requirementIds ?? []
 }
 
 type ScenarioDecisionInput = {
@@ -1209,7 +1290,7 @@ async function persistScenarioDecisions(
   tx: Prisma.TransactionClient,
 ) {
   for (const [scenarioRevisionId, decision] of decisions) {
-    const requestHash = hash({ scenarioRevisionId, decision, feedback: value.feedback ?? null })
+    const requestHash = directDecisionHash(scenarioRevisionId,decision,value.feedback ?? null)
     const existing = await tx.qualityJourneyScenarioDecision.findUnique({
       where: { portfolioRevisionId_scenarioRevisionId: { portfolioRevisionId: portfolio.id, scenarioRevisionId } },
     })
@@ -1255,16 +1336,16 @@ async function finalizeScenarioDecisions(
   const approved = all.filter(decision => decision.decision === 'APPROVED').map(decision => decision.scenarioRevisionId)
   const approvedRows = portfolio.scenarios.filter(scenario => approved.includes(scenario.scenarioRevisionId))
   const requirements = await approvedRequirementIds(journeyId, tx)
-  const covered = new Set(
-    approvedRows.flatMap(
-      scenario => (JSON.parse(scenario.behavioralIntentJson) as { requirementIds?: string[] }).requirementIds ?? [],
-    ),
-  )
-  if (!approved.length || [...requirements].some(id => !covered.has(id)))
+  const covered = new Set(approvedRows.flatMap(scenarioRequirementIds))
+  if (!approved.length || missingScenarioRequirements(requirements, covered).length) {
+    const journey = await tx.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })
+    if (await managedCoverageRepairProposal(journey, { ...portfolio, decisions: all }, tx))
+      return { outcome: 'REVISION_REQUIRED', portfolioRevisionId: portfolio.artifactRevisionId }
     throw new ServiceError(
       'Final scenario approval requires approved coverage for every mandatory requirement.',
       'CONFLICT',
     )
+  }
   // Final approval remains an unresolved E2 work-issuance/supersession group.
   await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, value.command)
   await beforeWrite(tx, value.command)
@@ -1354,10 +1435,7 @@ async function decideQualityJourneyScenariosInTransaction(
   const { journey, portfolio } = await exactScenarioDecisionContext(value, tx)
   const decisions = scenarioDecisionMap(value, portfolio)
   const openBlocking = assertScenarioDecisionNotBlocked(decisions, portfolio)
-  const classified = new Set([
-    ...portfolio.decisions.map(decision => decision.scenarioRevisionId),
-    ...decisions.keys(),
-  ])
+  const classified = new Set([...portfolio.decisions.map(decision => decision.scenarioRevisionId), ...decisions.keys()])
   if (classified.size === portfolio.scenarios.length)
     await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, value.command)
   await beforeWrite(tx, value.command)
@@ -1413,6 +1491,22 @@ export async function getQualityJourneyScenarioPortfolio(
   return { activeScenarioPortfolioRevisionId: journey.activeScenarioPortfolioRevisionId, portfolio }
 }
 
+async function readScenarioCommentWrite(
+  value: z.infer<typeof scenarioCommentInputSchema> | z.infer<typeof scenarioCommentDispositionInputSchema>,
+  tx: Prisma.TransactionClient,
+  coordinatorSession?: CoordinatorSessionCredentials,
+) {
+  await assertCoordinatorMutationSession(coordinatorSession, value, tx)
+  const reviewed = await reviewedScenarioPortfolio(value, tx)
+  const key = { portfolioRevisionId: reviewed.id }
+  const where =
+    'commentId' in value
+      ? { portfolioRevisionId_dispositionIdempotencyKey: { ...key, dispositionIdempotencyKey: value.idempotencyKey } }
+      : { portfolioRevisionId_idempotencyKey: { ...key, idempotencyKey: value.idempotencyKey } }
+  const receipt = await tx.qualityJourneyScenarioReviewComment.findUnique({ where })
+  return { reviewed, requestHash: hash(value), receipt }
+}
+
 export async function commentQualityJourneyScenarioPortfolio(
   input: unknown,
   client: PrismaClient = prisma,
@@ -1421,14 +1515,7 @@ export async function commentQualityJourneyScenarioPortfolio(
   const value = scenarioCommentInputSchema.parse(input)
   return client.$transaction(tx =>
     withJourneyBusinessWriteJoinInTransaction(tx, value, coordinatorSession, async beforeWrite => {
-      await assertCoordinatorMutationSession(coordinatorSession, value, tx)
-      const reviewed = await reviewedScenarioPortfolio(value, tx)
-      const requestHash = hash(value)
-      const existing = await tx.qualityJourneyScenarioReviewComment.findUnique({
-        where: {
-          portfolioRevisionId_idempotencyKey: { portfolioRevisionId: reviewed.id, idempotencyKey: value.idempotencyKey },
-        },
-      })
+      const { reviewed, requestHash, receipt: existing } = await readScenarioCommentWrite(value, tx, coordinatorSession)
       if (existing) {
         if (existing.requestHash !== requestHash)
           throw new ServiceError('Scenario comment idempotency key was reused.', 'CONFLICT')
@@ -1476,17 +1563,11 @@ export async function disposeQualityJourneyScenarioComment(
   const value = scenarioCommentDispositionInputSchema.parse(input)
   return client.$transaction(tx =>
     withJourneyBusinessWriteJoinInTransaction(tx, value, coordinatorSession, async beforeWrite => {
-      await assertCoordinatorMutationSession(coordinatorSession, value, tx)
-      const reviewed = await reviewedScenarioPortfolio(value, tx)
-      const requestHash = hash(value)
-      const priorReceipt = await tx.qualityJourneyScenarioReviewComment.findUnique({
-        where: {
-          portfolioRevisionId_dispositionIdempotencyKey: {
-            portfolioRevisionId: reviewed.id,
-            dispositionIdempotencyKey: value.idempotencyKey,
-          },
-        },
-      })
+      const {
+        reviewed,
+        requestHash,
+        receipt: priorReceipt,
+      } = await readScenarioCommentWrite(value, tx, coordinatorSession)
       if (priorReceipt) {
         if (priorReceipt.dispositionRequestHash !== requestHash)
           throw new ServiceError('Scenario comment disposition idempotency key was reused.', 'CONFLICT')
@@ -1500,7 +1581,10 @@ export async function disposeQualityJourneyScenarioComment(
       })
       if (!comment) throw new ServiceError('Scenario review comment was not found for this portfolio.', 'NOT_FOUND')
       if (comment.disposition !== 'OPEN')
-        throw new ServiceError('Scenario comment disposition has already been recorded with another receipt.', 'CONFLICT')
+        throw new ServiceError(
+          'Scenario comment disposition has already been recorded with another receipt.',
+          'CONFLICT',
+        )
       await beforeWrite(tx, value)
       const disposed = await tx.qualityJourneyScenarioReviewComment.update({
         where: { id: comment.id },

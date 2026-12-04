@@ -59,7 +59,7 @@ function OperationInspector({
         </Button>
       )}
       {operation.description && <p className="mt-2 text-sm text-muted-foreground">{operation.description}</p>}
-      <div className="mt-4 rounded-lg border border-border bg-background p-3">
+      <div className="mt-4 rounded-lg border border-border/35 bg-muted/30 p-3">
         <p className="mb-1 text-xs font-medium text-muted-foreground">Operation signature</p>
         <code className="block break-all text-xs leading-relaxed">
           {operation.operationId}({signature})
@@ -69,7 +69,7 @@ function OperationInspector({
       {operation.inputs.length > 0 ? (
         <div className="mt-4">
           <p className="text-xs font-medium text-muted-foreground">Prepared arguments</p>
-          <dl aria-label="Prepared arguments" className="divide-y divide-border">
+          <dl aria-label="Prepared arguments" className="divide-y divide-border/35">
             {operation.inputs.map(input => (
               <div
                 className="grid gap-1 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] sm:gap-3"
@@ -106,9 +106,8 @@ function StepInspector({
 }) {
   return (
     <>
-      <h4 className="break-words font-semibold">
-        Step {index + 1} · {step.action}
-      </h4>
+      <p className="text-xs font-medium text-muted-foreground">Step {index + 1}</p>
+      <h4 className="mt-1 break-words text-sm font-semibold">{step.action}</h4>
       {step.expected && (
         <p className="mt-1 break-words text-sm text-muted-foreground">Expected outcome · {step.expected}</p>
       )}
@@ -120,12 +119,12 @@ function StepInspector({
       {operations.length > 0 && (
         <ol
           aria-label={`Operations for ${step.action}`}
-          className="mt-3 divide-y divide-border rounded-lg border border-border bg-background"
+          className="mt-3 divide-y divide-border/35 rounded-lg border border-border/35 bg-muted/25"
         >
           {operations.map(({ operation, index }) => (
             <li key={index}>
               <button
-                className="app-focus flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted"
+                className="app-focus flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/70"
                 onClick={() => onInspect(index)}
                 type="button"
               >
@@ -159,14 +158,14 @@ function DetailedOperationDetails({
 }) {
   if (!operation) {
     return (
-      <p className="rounded-xl border border-border bg-background p-4 text-sm text-muted-foreground">
+      <p className="rounded-xl border border-border/35 bg-muted/30 p-4 text-sm text-muted-foreground">
         Executable operations, parameters, and values are assigned during automation preparation after scenario
         approval.
       </p>
     )
   }
   return (
-    <section aria-label="Operation inspector" className="rounded-xl border border-border bg-card p-3 sm:p-4">
+    <section aria-label="Operation inspector" className="rounded-xl border border-border/35 bg-muted/25 p-3 sm:p-4">
       <OperationInspector index={index} onShowStep={onShowStep} operation={operation} sourceStep={sourceStep} />
     </section>
   )
@@ -196,7 +195,10 @@ function SemanticStepDetails({
           {expanded ? 'Show selected step' : 'Show all step details'}
         </Button>
       )}
-      <section aria-label="Step inspector" className="divide-y divide-border rounded-xl border border-border bg-card">
+      <section
+        aria-label="Step inspector"
+        className="divide-y divide-border/35 rounded-xl border border-border/35 bg-muted/25"
+      >
         {(expanded ? steps : [step]).map((item, position) => (
           <div className="p-3 sm:p-4" key={item.id}>
             <StepInspector
@@ -281,11 +283,11 @@ export function ScenarioFlow({ steps, operations = [] }: ScenarioFlowProps) {
       }
 
   return (
-    <div className="min-w-0 space-y-3">
+    <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           aria-label="Graph layer"
-          className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border border-border bg-background p-0.5"
+          className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border border-border/35 bg-muted/30 p-0.5"
           role="group"
         >
           <Button

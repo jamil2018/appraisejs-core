@@ -65,6 +65,17 @@ describe('runtime capsule diagnostic contract', () => {
     ).toBe(false)
   })
 
+  it('only accepts the sealed trace policy reason', () => {
+    const evidence = { ...diagnostic.evidence, traceWithheldReason: 'sensitive-edit-input' }
+    expect(runtimeCapsuleDiagnosticV1Schema.parse({ ...diagnostic, evidence }).evidence).toEqual(evidence)
+    expect(
+      runtimeCapsuleDiagnosticV1Schema.safeParse({
+        ...diagnostic,
+        evidence: { ...evidence, traceWithheldReason: 'raw input' },
+      }).success,
+    ).toBe(false)
+  })
+
   it('bounds blocker and check collections', () => {
     expect(
       runtimeCapsuleDiagnosticV1Schema.safeParse({

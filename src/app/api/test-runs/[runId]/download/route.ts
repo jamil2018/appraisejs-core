@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import archiver from 'archiver'
 import prisma from '@/config/db-config'
+import { journeyReportSealInclude, verifyReportBytes } from '@/services/test-run/journey-report-seal'
 import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
 import { ServiceError } from '@/services/shared/errors'
 import { opaqueArtifactError } from '@/app/api/test-runs/artifact-route-error'
@@ -15,9 +16,8 @@ const MAX_CAPSULE_ARCHIVE_BYTES = 256 * 1024 * 1024
 async function getDownloadTestRun(runId: string, targetProjectId: string) {
   return prisma.testRun.findFirst({
     where: { runId, targetProjectId },
-    select: {
-      runId: true,
-      targetProjectId: true,
+    include: {
+      ...journeyReportSealInclude,
       testCases: { select: { id: true, testCaseId: true, tracePath: true } },
     },
   })
@@ -42,6 +42,11 @@ async function addCapsuleDownloadArtifacts(
     totalBytes += bytes.length
   }
 
+  const native = await access.readNativeSource({
+    runId: testRun.runId,
+    expectedTargetProjectId: testRun.targetProjectId,
+  })
+  if (native) append(Buffer.from(native.source), native.filename)
   for (const item of [
     { kind: 'report' as const, archivePath: 'cucumber.json' },
     { kind: 'log' as const, archivePath: 'logs/cucumber.log' },
@@ -52,6 +57,8 @@ async function addCapsuleDownloadArtifacts(
         kind: item.kind,
         expectedTargetProjectId: testRun.targetProjectId,
       })
+      if (item.kind === 'report' && verifyReportBytes(testRun, artifact.bytes) === 'mismatch')
+        throw new ServiceError('Report bytes do not match the sealed run evidence.', 'CONFLICT', 409)
       append(artifact.bytes, item.archivePath)
     } catch (error) {
       if (!(error instanceof ServiceError) || error.statusCode !== 404) throw error
@@ -60,14 +67,18 @@ async function addCapsuleDownloadArtifacts(
 
   for (const testCase of testRun.testCases) {
     if (!testCase.tracePath) continue
-    const artifact = await access.readBytes({
-      runId: testRun.runId,
-      kind: 'trace',
-      testCaseId: testCase.id,
-      storedPath: testCase.tracePath,
-      expectedTargetProjectId: testRun.targetProjectId,
-    })
-    append(artifact.bytes, `traces/${testCase.testCaseId}.zip`)
+    try {
+      const artifact = await access.readBytes({
+        runId: testRun.runId,
+        kind: 'trace',
+        testCaseId: testCase.id,
+        storedPath: testCase.tracePath,
+        expectedTargetProjectId: testRun.targetProjectId,
+      })
+      append(artifact.bytes, `traces/${testCase.testCaseId}.zip`)
+    } catch (error) {
+      if (!(error instanceof ServiceError) || error.details?.withheldReason !== 'sensitive-edit-input') throw error
+    }
   }
   return count > 0
 }
@@ -105,6 +116,21 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const testRun = await getDownloadTestRun(runId, targetProjectId)
     if (!testRun) return NextResponse.json({ error: 'Test run not found' }, { status: 404 })
 
+    if (request.nextUrl.searchParams.get('artifact') === 'native-source') {
+      const native = await new TestRunArtifactAccessService().readNativeSource({
+        runId,
+        expectedTargetProjectId: targetProjectId,
+      })
+      if (!native) return NextResponse.json({ error: 'Native artifact not found.' }, { status: 404 })
+      return new NextResponse(native.source, {
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${native.filename}"`,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
+    }
     const archive = createZipArchive()
     if (!(await addCapsuleDownloadArtifacts(archive, testRun)))
       return NextResponse.json({ error: 'No run artifacts available for this test run' }, { status: 404 })

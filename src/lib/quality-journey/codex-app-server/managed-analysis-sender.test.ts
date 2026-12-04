@@ -99,6 +99,7 @@ function onPrompt(action: () => void) {
 describe('managed native Analysis sender without model execution', () => {
   it('invokes the verified staged executable with isolated config and stdin and returns final native text', async () => {
     const prompt = 'Return the authored analysis JSON.'
+    const reportProgress = vi.fn()
     let received = ''
     child.stdin.on('data', chunk => {
       received += chunk
@@ -111,12 +112,20 @@ describe('managed native Analysis sender without model execution', () => {
           type: 'item.completed',
           item: { type: 'error', message: 'Deprecated configuration warning: private diagnostic' },
         },
-        { type: 'item.completed', item: { type: 'reasoning', text: 'private reasoning' } },
+        { type: 'item.completed', item: { type: 'reasoning', text: 'Journey update: private reasoning' } },
+        { type: 'item.completed', item: { type: 'agent_message', text: 'Journey update: I’m reviewing the brief.' } },
         { type: 'item.completed', item: { type: 'agent_message', text: '{"summary":"native result"}' } },
         { type: 'turn.completed', usage: {} },
       ]),
     )
-    await expect(runManagedAnalysis(prompt)).resolves.toBe('{"summary":"native result"}')
+    await expect(
+      runManagedAnalysis(prompt, undefined, { attemptId: 'public-progress-only', reportProgress }),
+    ).resolves.toBe('{"summary":"native result"}')
+    expect(reportProgress.mock.calls).toEqual([
+      ['TURN_STARTED'],
+      [{ kind: 'COMMENTARY', text: 'I’m reviewing the brief.' }],
+      ['RESPONSE_STARTED'],
+    ])
     expect(received).toBe(prompt)
     const [command, args, options] = mocks.spawn.mock.calls[0]
     expect(command).toBe(stagedExecutable)
@@ -129,6 +138,7 @@ describe('managed native Analysis sender without model execution', () => {
     expect(args.at(-1)).toBe('-')
     const [configPath, config, writeOptions] = mocks.writeFile.mock.calls[0]
     expect(configPath).toBe(`${root}/codex/config.toml`)
+    expect(config).toContain('send a brief user-facing update in the commentary channel')
     expect(writeOptions).toEqual({ mode: 0o600, flag: 'wx' })
     for (const [key, value] of Object.entries(nativeQualificationFeatures(true)))
       expect(config).toContain(`features.${key} = ${value}\n`)
@@ -242,6 +252,22 @@ describe('managed native Analysis sender without model execution', () => {
     expect(kill).toHaveBeenCalledWith(-43210, 'SIGTERM')
     expect(kill).toHaveBeenCalledWith(-43210, 'SIGKILL')
     expect(mocks.rm).toHaveBeenCalledOnce()
+  })
+
+  it('interrupts the original owned group on an outer dispatch abort', async () => {
+    const controller = new AbortController()
+    let alive = true
+    kill.mockImplementation((_pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === 'SIGTERM') alive = false
+      if (alive || signal === 'SIGTERM') return true
+      throw esrch()
+    })
+    onPrompt(() => controller.abort())
+    await expect(
+      runManagedAnalysis('analysis', undefined, { attemptId: 'pool-deadline-abort', signal: controller.signal }),
+    ).rejects.toThrow(/interrupted.*UNKNOWN/)
+    expect(kill).toHaveBeenCalledWith(-43210, 'SIGTERM')
+    expect(observeManagedAnalysisCleanup('pool-deadline-abort').state).toBe('VERIFIED')
   })
 
   it('retains the private root and reports UNKNOWN when group cleanup cannot be proved', async () => {

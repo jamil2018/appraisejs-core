@@ -12,6 +12,7 @@ import { toast } from '@/hooks/use-toast'
 import { BrowserEngine, Environment, Tag } from '@prisma/client'
 import { useForm } from '@tanstack/react-form'
 import { TanStackForm } from '@/lib/form/tanstack-form'
+import { withProjectScope } from '@/lib/project-scope'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { useRef, useState } from 'react'
@@ -37,6 +38,7 @@ import {
 import { useTestRunNameValidation } from './use-test-run-name-validation'
 
 type TestRunFormProps = {
+  projectId: string
   defaultValues?: TestRun
   successTitle: string
   successMessage: string
@@ -67,6 +69,7 @@ function TestRunFieldErrors({ errors, isTouched }: TestRunFieldErrorsProps) {
 }
 
 const TestRunForm = ({
+  projectId,
   defaultValues,
   successTitle,
   successMessage,
@@ -94,7 +97,7 @@ const TestRunForm = ({
           title: successTitle,
           description: successMessage,
         })
-        push(getTestRunSuccessPath(res.data))
+        push(withProjectScope(getTestRunSuccessPath(res.data), projectId))
       }
       if (res.status === 400) {
         toast({
@@ -142,7 +145,7 @@ const TestRunForm = ({
             <Button
               size="sm"
               variant="outline"
-              render={<Link href="/test-cases/create" target="_blank" />}
+              render={<Link href={withProjectScope('/test-cases/create', projectId)} target="_blank" />}
               nativeButton={false}
             >
               Create test case
@@ -150,7 +153,7 @@ const TestRunForm = ({
             <Button
               size="sm"
               variant="outline"
-              render={<Link href="/test-suites/create" target="_blank" />}
+              render={<Link href={withProjectScope('/test-suites/create', projectId)} target="_blank" />}
               nativeButton={false}
             >
               Create test suite
@@ -165,14 +168,14 @@ const TestRunForm = ({
         <div className="flex min-w-0 flex-col gap-4">
           <Card className="min-w-0">
             <CardHeader className="p-4">
-              <CardTitle>Filter Tests</CardTitle>
-              <CardDescription>Select how would you like to filter your tests</CardDescription>
+              <CardTitle className="text-base">Choose tests</CardTitle>
+              <CardDescription>Select the tests this run will execute.</CardDescription>
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <RadioGroup
                 value={testSelectionType}
                 onValueChange={value => handleSelectionTypeChange(value as TestSelectionType)}
-                className="mb-4 flex flex-wrap gap-4"
+                className="mb-4 flex flex-wrap gap-x-6 gap-y-3"
               >
                 <div className="flex items-center gap-2">
                   <RadioGroupItem value={testSelectionTypes.TAGS} id={testSelectionTypes.TAGS} />
@@ -241,8 +244,8 @@ const TestRunForm = ({
 
           <Card className="min-w-0">
             <CardHeader className="p-4">
-              <CardTitle>Test Configuration</CardTitle>
-              <CardDescription>Set the configuration for your test run</CardDescription>
+              <CardTitle className="text-base">Run configuration</CardTitle>
+              <CardDescription>Name the run and choose where and how it executes.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4 p-4 pt-0 md:grid-cols-2">
               <form.Field
@@ -361,21 +364,21 @@ const TestRunForm = ({
           </form.Subscribe>
         </div>
         <aside className="min-w-0 xl:sticky xl:top-4">
-          <Card className="border-border bg-card">
+          <Card className="app-subtle-surface">
             <CardHeader className="p-4">
-              <CardTitle className="flex items-center gap-2 text-xl text-primary">
-                <Info className="size-5" />
-                <span className="font-medium">Quick Tips</span>
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Info aria-hidden="true" className="size-4 text-muted-foreground" />
+                <span>Before you start</span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="flex flex-col gap-4 p-4 pt-0">
+            <CardContent className="flex flex-col gap-3 p-4 pt-0">
               {testRunQuickTips.map((tip, index) => (
                 <div key={tip.title} className="flex items-start gap-3">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border text-xs text-muted-foreground">
                     {index + 1}
                   </span>
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <span className="text-base font-bold">{tip.title}</span>
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-sm font-medium">{tip.title}</span>
                     <span className="text-sm text-muted-foreground">{tip.description}</span>
                   </div>
                 </div>

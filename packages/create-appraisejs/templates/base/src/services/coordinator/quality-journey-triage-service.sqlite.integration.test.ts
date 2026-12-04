@@ -1,3 +1,5 @@
+import { pinRequiredStage } from '@/test/journey-stage-fixture'
+import { readJourneyStageGate } from './journey-stage-gate'
 import {
   listQualityJourneyArtifactLibrary,
   getQualityJourneyLibraryArtifact,
@@ -150,7 +152,7 @@ async function fixture({
     status: 'COMPLETED',
     evidenceHealth: 'valid',
     missingArtifacts: [],
-    artifacts: { report: digest('c') },
+    artifacts: [{ kind: 'report', contentHash: digest('c'), size: 120 }],
   }
   // Phase 8 is intentionally tested against a migrated database, but its Phase
   // 3-7 antecedents are a frozen relational packet rather than repeated APIs.
@@ -1211,6 +1213,39 @@ describe('Quality Journey triage service on migrated SQLite', () => {
     expect(claim.workItem.id).not.toBe('triager-old-eligible')
   })
 
+  it('refuses risk-accepted closure on a failed required stage and isolates exact execution history', async () => {
+    const value = await fixture()
+    const scope = { journeyId: value.journeyId, targetProjectId: 'target-triage' }
+    await pinRequiredStage(value.client, scope, 'AFTER_RESULTS')
+    const prepared = await prepareQualityJourneyTriage({ ...scope, executionCycleId: 'execution-triage' }, value.client)
+    const published = await publishReport(value, report(prepared.assignments[0]!.input, 'report-stage-risk'))
+    expect(await readJourneyStageGate(scope, 'AFTER_RESULTS', value.client)).toMatchObject({
+      input: { result: 'UNAVAILABLE' },
+      blocked: true,
+    })
+    expect(
+      await readJourneyStageGate({ ...scope, executionCycleId: 'missing' }, 'AFTER_RESULTS', value.client),
+    ).toMatchObject({ input: { result: 'UNAVAILABLE' }, blocked: true })
+    expect(
+      await readJourneyStageGate({ ...scope, targetProjectId: 'foreign' }, 'AFTER_RESULTS', value.client),
+    ).toBeNull()
+    const closure = await getQualityJourneyClosure(scope, value.client)
+    const input = {
+      ...scope,
+      reportRevisionId: 'report-stage-risk',
+      expectedReportHash: published.contentHash,
+      expectedStateHash: published.journey.stateHash,
+      idempotencyKey: 'required-close',
+      decision: 'RISK_ACCEPTED',
+      rationale: 'Accept residual risk',
+      acceptedItemIds: closure.unresolvedItems.map(item => item.itemId),
+    }
+    for (let attempt = 0; attempt < 2; attempt++)
+      await expect(closeQualityJourney(input, value.client)).rejects.toThrow('valid passing evidence')
+    expect(await value.client.qualityJourneyClosure.count()).toBe(0)
+    expect(await value.client.qualityJourneyReportReview.count()).toBe(0)
+  })
+
   it('closes an exact risk-accepted report atomically, replays exactly, and preserves the sealed receipt', async () => {
     const value = await fixture()
     const published = await publishReport(
@@ -1341,6 +1376,34 @@ describe('Quality Journey triage service on migrated SQLite', () => {
     expect(
       await getQualityJourneyClosure({ journeyId: value.journeyId, targetProjectId: 'target-triage' }, value.client),
     ).toMatchObject({ receipt: { closureId: closed.receipt.closureId }, contentHash: closed.contentHash })
+  })
+
+  it('does not close a required stage from passing metadata without verified report bytes', async () => {
+    const value = await fixture({ passing: true })
+    const scope = { journeyId: value.journeyId, targetProjectId: 'target-triage' }
+    await pinRequiredStage(value.client, scope, 'AFTER_RESULTS')
+    const prepared = await prepareQualityJourneyTriage({ ...scope, executionCycleId: 'execution-triage' }, value.client)
+    const published = await publishReport(value, passingReport(prepared.assignments[0]!.input, 'pass-without-bytes'))
+    expect(await readJourneyStageGate(scope, 'AFTER_RESULTS', value.client)).toMatchObject({
+      input: { result: 'UNAVAILABLE' },
+      blocked: true,
+    })
+    await expect(
+      closeQualityJourney(
+        {
+          ...scope,
+          reportRevisionId: 'pass-without-bytes',
+          expectedReportHash: published.contentHash,
+          expectedStateHash: published.journey.stateHash,
+          idempotencyKey: 'pass-without-bytes-close',
+          decision: 'CLOSED',
+          acceptedItemIds: [],
+        },
+        value.client,
+      ),
+    ).rejects.toThrow('valid passing evidence')
+    expect(await value.client.qualityJourneyClosure.count()).toBe(0)
+    expect(await value.client.qualityJourneyReportReview.count()).toBe(0)
   })
 
   it('permits ordinary closure only for an exact passing report and rejects stale, cross-project, and incomplete risk requests', async () => {

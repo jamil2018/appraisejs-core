@@ -32,7 +32,11 @@ export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps)
     useTestRunDetails({ initialTestRun })
 
   const statusMeta = getTestRunStatusMeta(testRun.status, testRun.result)
-  const evidenceHealthMeta = getEvidenceHealthMeta(testRun.evidenceHealth)
+  const evidenceHealthMeta = getEvidenceHealthMeta(
+    testRun.evidenceHealth,
+    testRun.status,
+    testRun.runSummary?.neverStarted,
+  )
   const durationSeconds = getDurationSeconds(testRun.startedAt, testRun.completedAt)
   const StatusIcon = statusMeta.icon
   const EvidenceIcon = evidenceHealthMeta.icon
@@ -103,7 +107,7 @@ export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps)
               <span className="min-w-0 break-all text-right font-mono text-sm">{testRun.runId}</span>
             </div>
             <div className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] items-start gap-3">
-              <span className="text-sm font-medium">Environment</span>
+              <span className="text-sm font-medium">Environment record</span>
               <span className="min-w-0 break-words text-right text-sm">{testRun.environment.name}</span>
             </div>
             <div className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] items-start gap-3">
@@ -202,8 +206,12 @@ export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps)
                           )}
                         />
                         <div className="flex min-w-0 flex-col gap-1 break-words">
-                          <span className="text-sm font-semibold">{testCase.testCase.title}</span>
-                          <span className="text-xs text-muted-foreground">{testCase.testCase.description}</span>
+                          <span className="text-sm font-semibold">
+                            {testCase.recordedTitle ?? testCase.testCase.title}
+                          </span>
+                          {!testCase.recordedTitle && (
+                            <span className="text-xs text-muted-foreground">{testCase.testCase.description}</span>
+                          )}
                           {testCase.testSuite ? (
                             <div className="pt-1">
                               <Badge variant="outline" className="max-w-full text-wrap text-[11px]">

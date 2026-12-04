@@ -22,7 +22,9 @@ vi.mock('@/config/db-config', () => ({
 vi.mock('@/lib/operation-catalog', () => ({ defaultOperationDefinitions: [] }))
 vi.mock('@/lib/quality-journey', async () => {
   const contracts = await import('@/lib/quality-journey/discovery-contracts')
+  const { qualityJourneyIdentifierSchema } = await import('@/lib/quality-journey/contracts')
   return {
+    qualityJourneyIdentifierSchema,
     hashResourceResolutionBundle: contracts.hashResourceResolutionBundle,
     hashTargetObservationBundle: contracts.hashTargetObservationBundle,
     resourceResolutionBundleSchema: contracts.resourceResolutionBundleSchema,
@@ -461,7 +463,7 @@ function fixture(mode: 'MANAGED' | 'EXTERNAL_V1' = 'MANAGED') {
       findUnique: vi.fn(async () => ({
         id: revision.analysisDecisionId,
         decision: 'APPROVED',
-        artifact: { artifactId: 'approval-artifact', contentHash: hash('approval') },
+        artifact: { artifactId: 'approval-artifact', contentHash: hash('approval'), artifactJson: '{}' },
       })),
     },
     environment: { findMany: vi.fn(async () => [detached(environment)]) },

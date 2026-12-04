@@ -13,6 +13,7 @@ export type ChatContext = {
   kind: (typeof chatContextKinds)[number]
   id: string
   title: string
+  reportStepId?: string
 }
 
 export type ChatContextReference = Omit<ChatContext, 'title'>

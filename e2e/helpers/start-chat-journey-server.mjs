@@ -1,0 +1,46 @@
+import { execFileSync, spawn } from 'node:child_process'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+
+// Keep the provider double inside a disposable app. The shipped app has no fixture switch.
+const repo = process.cwd()
+const scratch = join(repo, '.appraisejs')
+mkdirSync(scratch, { recursive: true })
+const app = mkdtempSync(join(scratch, 'e2e-chat-'))
+process.once('exit', () => rmSync(app, { recursive: true, force: true }))
+
+const database = process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
+if (!database || process.env.DATABASE_URL !== `file:${database}` || existsSync(database)) {
+  throw new Error('The chat Journey fixture requires a fresh SQLite file.')
+}
+execFileSync(process.execPath, ['e2e/apply-migrations.mjs'], { stdio: 'inherit' })
+for (const entry of ['packages', 'scripts', 'public', 'node_modules', 'config', 'prisma']) {
+  symlinkSync(join(repo, entry), join(app, entry), 'dir')
+}
+for (const entry of ['package.json', 'tsconfig.json', 'postcss.config.mjs', 'tailwind.config.ts']) {
+  copyFileSync(join(repo, entry), join(app, entry))
+}
+cpSync('src', join(app, 'src'), {
+  recursive: true,
+  filter: file => basename(file) !== 'graphify-out' && !/\.test\.tsx?$/.test(file),
+})
+copyFileSync(
+  'e2e/helpers/chat-journey-provider.ts',
+  join(app, 'src/lib/quality-journey/codex-app-server/managed-analysis-sender.ts'),
+)
+writeFileSync(
+  join(app, 'next.config.mjs'),
+  `export default {devIndicators:false,turbopack:{root:${JSON.stringify(repo)}}}`,
+)
+
+const server = spawn(
+  process.execPath,
+  ['node_modules/next/dist/bin/next', 'dev', '-H', '127.0.0.1', '-p', process.argv[2]],
+  {
+    cwd: app,
+    stdio: 'inherit',
+    env: { ...process.env, APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED: 'false', ENVIRONMENT: 'local' },
+  },
+)
+for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.kill(signal))
+server.once('exit', code => process.exit(code ?? 0))

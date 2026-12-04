@@ -11,6 +11,7 @@ describe('project scope route gate', () => {
   it('recognizes scoped collection and detail routes', () => {
     expect(isProjectScopedPath('/')).toBe(true)
     expect(isProjectScopedPath('/quality-journeys/journey-1')).toBe(true)
+    expect(isProjectScopedPath('/knowledge/requirements/revision-1')).toBe(true)
     expect(isProjectScopedPath('/test-suites/create')).toBe(true)
     expect(isProjectScopedPath('/projects')).toBe(false)
     expect(isProjectScopedPath('/settings')).toBe(false)

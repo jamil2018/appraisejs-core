@@ -1,3 +1,4 @@
+import { releaseAppManagedWorkerAfterCleanup } from './app-managed-worker-pool'
 import type { PrismaClient, QualityJourneyWorkAttempt } from '@prisma/client'
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
@@ -404,9 +405,12 @@ export async function recoverAppManagedScenarioAutomation(
     }
     if (input.role === 'TEST_SCENARIO_DESIGNER' && journey.stage === 'SCENARIO_DESIGN')
       await publishAppManagedScenarios(input, owner, attempt.id, client)
-    await client.qualityJourneyWorkAttempt.updateMany({
-      where: { id: attempt.id, dispatchAdapterId: attempt.dispatchAdapterId, failureJson: ownedMarker },
-      data: { dispatchReservedAt: null, dispatchStartedAt: null, failureJson: null },
+    await client.$transaction(async tx => {
+      await tx.qualityJourneyWorkAttempt.updateMany({
+        where: { id: attempt.id, dispatchAdapterId: attempt.dispatchAdapterId, failureJson: ownedMarker },
+        data: { dispatchReservedAt: null, dispatchStartedAt: null, failureJson: null },
+      })
+      await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
     })
     return { accepted: true, nativeSend: false }
   } catch (error) {

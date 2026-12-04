@@ -45,6 +45,12 @@ it.each([
   await expect(requireActiveProjectForMutation('other')).rejects.toThrow(/conflicts/)
 })
 
+it('keeps a departing brief save bound to the original project in its API URL', async () => {
+  state.target = '/api/quality-journeys/drafts?project=blogen'
+  state.cookie = 'other'
+  await expect(requireActiveProjectForMutation()).resolves.toMatchObject({ id: 'blogen' })
+})
+
 it('does not treat a global settings or project highlight query as mutation scope', async () => {
   state.target = '/projects?project=blogen'
   state.cookie = 'other'

@@ -26,6 +26,7 @@ import {
   isNamedCasesSuiteAddRequest,
   isProjectSwitchRequest,
   isSuiteCreateRequest,
+  suiteRequestClarification,
   isJourneyEvidenceRequest,
   parseAnalysisAnswerReply,
   parseAttachedCaseRename,
@@ -38,14 +39,26 @@ import {
   parseExactLocatorGroupRename,
   parseExactProjectSwitch,
   parseExactModuleRename,
-  parseExactSuiteCreate,
   parseExactSuiteRename,
   parseExactTagCreate,
   parseExactTagRename,
   parseRootModuleCreate,
-  parseWorkspaceRequest,
+  parseJourneyTestRequest,
+  journeyOfferPrompt,
+  journeyTargetPrompt,
 } from '@/lib/conversation/workspace-request'
+import { workspaceRecordLabel, workspaceRecordPlural } from '@/lib/conversation/workspace-records'
+import { answerEntityLookup } from '@/services/workspace-search/workspace-record-search'
+import { recognizeWorkspaceAction, unsupportedWorkspaceCommand } from '@/lib/conversation/workspace-action-catalog'
+import { answerRunFailure } from '@/services/conversation/run-failure-explanation'
+import { answerRecentFailures, resolveFailureReference } from '@/services/conversation/failure-chat-references'
+import { answerChatRerun, answerRerunOutcome } from '@/services/conversation/chat-historical-rerun'
+import { answerRunStatus } from '@/services/conversation/run-status-request'
+import { answerProjectRunStats } from '@/services/conversation/project-run-stats'
+import { answerSuiteCreation } from '@/services/conversation/suite-creation'
+import { answerHistoricalRerun } from '@/services/conversation/historical-rerun-request'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
+import { journeyMessageFileSchema } from '@/lib/quality-journey/record-context'
 import { answerAuthoringWorkspaceRequest } from '@/services/conversation/authoring-workspace-requests'
 import {
   prepareConversationCollaboration,
@@ -85,6 +98,7 @@ const order = z
     conversationId: z.string().uuid().optional(),
     idempotencyKey: z.string().uuid(),
     content: z.string().trim().min(1).max(8000),
+    file: journeyMessageFileSchema.optional(),
     analysisReview: chatAnalysisReviewSchema.optional(),
     analysisQuestion: chatAnalysisQuestionSchema.optional(),
     scenarioReview: chatScenarioReviewSchema.optional(),
@@ -102,9 +116,11 @@ const order = z
       .object({
         kind: z.enum(chatContextKinds),
         id: qualityJourneyIdentifierSchema,
+        reportStepId: qualityJourneyIdentifierSchema.optional(),
         shownTitle: z.string().min(1).max(512).optional(),
       })
       .strict()
+      .refine(reference => !reference.reportStepId || reference.kind === 'REPORT')
       .optional(),
   })
   .strict()
@@ -193,7 +209,12 @@ async function answerReportRequest(
   request: NonNullable<ReturnType<typeof parseConversationReportRequest>>,
 ): Promise<NonNullable<AppendConversationTurnInput['reply']>> {
   const result = await answerConversationReportRequest(targetProjectId, request)
-  if (result.kind === 'COMPARE_LATEST') {
+  if (result.kind === 'CLARIFY')
+    return {
+      content:
+        'Choose two different report IDs from this project. Send “Compare reports <baseline ID> and <candidate ID>”, or ask “Show recent reports”.',
+    }
+  if (result.kind === 'COMPARE_LATEST' || result.kind === 'COMPARE_SELECTED') {
     if (!result.comparison) return { content: 'At least two saved reports are needed in this project.' }
     const { baseline, candidate, cases } = result.comparison
     const changed = cases.filter(
@@ -201,7 +222,7 @@ async function answerReportRequest(
     ).length
     const displayResult = (value: string) => value.toLowerCase().replaceAll('_', ' ')
     return {
-      content: `The earlier run recorded ${displayResult(baseline.result)} and the latest recorded ${displayResult(candidate.result)}. ${changed} ${changed === 1 ? 'case changed' : 'cases changed'} outcome across both runs.`,
+      content: `The baseline recorded ${displayResult(baseline.result)} and the candidate recorded ${displayResult(candidate.result)}. ${changed} ${changed === 1 ? 'case changed' : 'cases changed'} outcome across both runs.`,
       records: [baseline, candidate].map(item => ({
         kind: 'REPORT',
         id: item.reportId,
@@ -244,6 +265,7 @@ async function answerActivityRequest(
 }
 
 async function answerLocalWorkspaceRequest(
+  action: ReturnType<typeof recognizeWorkspaceAction>,
   scope: { targetProjectId: string; content: string; conversationId?: string },
   context: Awaited<ReturnType<typeof verifyContext>>,
 ): Promise<AppendConversationTurnInput['reply']> {
@@ -271,15 +293,124 @@ async function answerLocalWorkspaceRequest(
     return answerActivityRequest(targetProjectId, conversationId, context)
   const report = parseConversationReportRequest(content)
   if (report) return answerReportRequest(targetProjectId, report)
-  const workspace = parseWorkspaceRequest(content)
-  if (workspace) return answerWorkspaceRequest(targetProjectId, workspace)
-  return (await answerAuthoringWorkspaceRequest(scope)) ?? answerProjectWorkspaceRequest(scope)
+  switch (action?.id) {
+    case 'GUIDANCE':
+      return { content: action.content }
+    case 'RECENT_FAILURES':
+      return answerRecentFailures(targetProjectId)
+    case 'EXPLAIN_FAILURE':
+    case 'REVIEW_CHECK_RERUN':
+    case 'RERUN_OUTCOME': {
+      const reference = await resolveFailureReference({
+        projectId: targetProjectId,
+        conversationId,
+        query: action.parameters.query,
+        queryKind: action.parameters.queryKind,
+        context,
+        rerunSource: action.id === 'RERUN_OUTCOME',
+      })
+      if (reference.status === 'clarify') return reference.reply
+      if (action.id === 'RERUN_OUTCOME') return answerRerunOutcome(targetProjectId, reference.runId)
+      if (action.id === 'REVIEW_CHECK_RERUN')
+        return answerChatRerun(targetProjectId, reference.runId, reference.selected)
+      return answerRunFailure(targetProjectId, reference.runId, reference.selected)
+    }
+    case 'RUN_STATUS': {
+      if (!context && conversationId && !action.parameters.query) {
+        const reference = await resolveFailureReference({ projectId: targetProjectId, conversationId, query: '' })
+        if (reference.status === 'clarify') return reference.reply
+        return answerRunStatus(targetProjectId, '', { kind: 'TEST_RUN', id: reference.runId })
+      }
+      return answerRunStatus(targetProjectId, action.parameters.query, action.parameters.query ? undefined : context)
+    }
+    case 'RUN_OUTCOMES':
+      return answerProjectRunStats(targetProjectId)
+    case 'SUITE_EDITOR':
+      return answerSuiteCreation(targetProjectId, action.parameters.title)
+    case 'HISTORICAL_RERUN':
+      return answerHistoricalRerun(
+        targetProjectId,
+        action.parameters.query,
+        action.parameters.query ? undefined : context,
+      )
+    case 'OPEN_COLLECTION': {
+      const { kind } = action.parameters
+      const title = 'Open ' + workspaceRecordPlural(kind)
+      return {
+        content: 'Open the workspace collection in this project context.',
+        records: [{ kind, id: targetProjectId, destination: 'list', title }],
+      }
+    }
+    case 'OPEN_CREATE_EDITOR': {
+      const { kind } = action.parameters
+      const title = 'Create ' + workspaceRecordLabel(kind).toLowerCase()
+      return {
+        content: 'Review the new record in the project editor. Choose Save there to create it.',
+        records: [{ kind, id: targetProjectId, destination: 'create', title }],
+      }
+    }
+    case 'LOOK_UP_ENTITY':
+      return answerEntityLookup(targetProjectId, action.parameters)
+    case 'FIND_RECORDS':
+      return answerWorkspaceRequest(targetProjectId, action.parameters)
+  }
+  const localAnswer = (await answerAuthoringWorkspaceRequest(scope)) ?? (await answerProjectWorkspaceRequest(scope))
+  if (localAnswer) return localAnswer
+  const request = parseJourneyTestRequest(content)
+  if (!request) return unsupportedWorkspaceCommand(content)
+  if (typeof request === 'object') return answerWorkspaceRequest(targetProjectId, request)
+  if (request === 'advice')
+    return {
+      content:
+        'Start with the action a user takes and the result they should see. Cover one successful example, then one failure or boundary case. What outcome matters most here?',
+    }
+  if (request === 'project')
+    return {
+      content: 'Which project should own this check? Open its chat and send “Test” followed by the feature name.',
+    }
+  if (request === 'rerun-target')
+    return { content: 'Which saved check should be rerun? Reply with “Rerun” and one check name.' }
+  if (request === 'target') return { content: journeyTargetPrompt }
+  if (request === 'rerun' && context && context.kind !== 'QUALITY_JOURNEY')
+    return { content: 'Review the attached record to identify the run and scope to repeat.', records: [context] }
+  const journeyId =
+    context?.kind === 'QUALITY_JOURNEY'
+      ? context.id
+      : conversationId
+        ? await getLatestConversationJourney({ targetProjectId, conversationId })
+        : undefined
+  if (request === 'rerun' || journeyId) {
+    return journeyId
+      ? {
+          content:
+            request === 'rerun'
+              ? 'Open the saved Journey and review the rerun scope in its activity.'
+              : 'Continue with the checks in this saved Journey.',
+          records: [{ kind: 'QUALITY_JOURNEY', id: journeyId, title: 'Open saved Journey' }],
+        }
+      : {
+          content:
+            'Which saved check should be rerun? Open its Journey to review the previous run and choose the scenarios.',
+        }
+  }
+  if (context)
+    return {
+      content:
+        'Do you want to rerun the attached record or author a new check? For a new check, send the behavior to test without the attachment.',
+    }
+  return { content: journeyOfferPrompt, offerJourneyBrief: true }
 }
 
 export async function submitConversationMessage(input: unknown) {
   const result = order.safeParse(input)
-  if (!result.success) return { success: false as const, error: 'Enter a message of 1–8,000 characters.' }
-  const { projectId, conversationId, idempotencyKey, content } = result.data
+  if (!result.success)
+    return {
+      success: false as const,
+      error: result.error.issues.some(issue => issue.path[0] === 'file')
+        ? 'Attach a readable .txt, .md, or .json file up to 6 KB.'
+        : 'Enter a message of 1–8,000 characters.',
+    }
+  const { projectId, conversationId, idempotencyKey, content, file } = result.data
   const evidenceRequest = isJourneyEvidenceRequest(content)
   const switchProjectName = parseExactProjectSwitch(content)
   try {
@@ -302,9 +433,10 @@ export async function submitConversationMessage(input: unknown) {
     const renameExactEnvironment = parseExactEnvironmentRename(content)
     if (isEnvironmentRenameRequest(content) && !renameExactEnvironment)
       throw new ServiceError('Quote the current environment name, its exact URL, and the new name.', 'VALIDATION', 400)
-    const createExactSuite = parseExactSuiteCreate(content)
+    const workspaceAction = recognizeWorkspaceAction(content)
+    const createExactSuite = workspaceAction?.id === 'CREATE_EXACT_SUITE' ? workspaceAction.parameters : undefined
     if (isSuiteCreateRequest(content) && !createExactSuite)
-      throw new ServiceError('Name one test suite and one existing module in this project.', 'VALIDATION', 400)
+      throw new ServiceError(suiteRequestClarification(content), 'VALIDATION', 400)
     const createCaseFromTemplate = parseExactCaseFromTemplate(content)
     if (isCaseFromTemplateRequest(content) && !createCaseFromTemplate)
       throw new ServiceError('Quote one new test case title and one exact template name.', 'VALIDATION', 400)
@@ -323,6 +455,10 @@ export async function submitConversationMessage(input: unknown) {
     const collaborationReview = collaborationRequest?.kind === 'DECIDE' ? result.data.collaborationReview : undefined
     const runPermissionReview = isRunPermissionApprovalRequest(content) ? result.data.runPermissionReview : undefined
     const runStopReview = isRunStopRequest(content) ? result.data.runStopReview : undefined
+    if (file && (result.data.context?.kind !== 'QUALITY_JOURNEY' || !conversationId))
+      throw new ServiceError('Attach this file from its Journey conversation.', 'VALIDATION', 400)
+    if (file && (isRunPermissionApprovalRequest(content) || isRunStopRequest(content)))
+      throw new ServiceError('Send the file separately from the run request.', 'VALIDATION', 400)
     if ((isRunStopRequest(content) || result.data.runStopReview) && !runStopReview)
       throw new ServiceError('Open the current run activity in this saved Journey chat.', 'CONFLICT')
     if (result.data.runPermissionReview && !runPermissionReview)
@@ -336,6 +472,7 @@ export async function submitConversationMessage(input: unknown) {
       conversationId,
       idempotencyKey,
       content,
+      ...(file ? { file } : {}),
       analysisReview,
       analysisQuestion,
       scenarioReview,
@@ -346,6 +483,12 @@ export async function submitConversationMessage(input: unknown) {
     const existing = await replayConversationTurn({ ...turn, context: result.data.context })
     if (existing) return savedTurnResponse(existing, evidenceRequest)
     const context = await verifyContext(project.id, result.data.context)
+    // Scope and selection questions take precedence over legacy free-text mutation parsers.
+    if (workspaceAction?.id === 'GUIDANCE') {
+      const response = await appendConversationTurn({ ...turn, context, reply: { content: workspaceAction.content } })
+      revalidatePath('/conversations')
+      return savedTurnResponse(response, false)
+    }
     if (
       switchProjectName &&
       (!conversationId ||
@@ -449,7 +592,7 @@ export async function submitConversationMessage(input: unknown) {
             })
           : hasLocalDecision
             ? undefined
-            : await answerLocalWorkspaceRequest(turn, context)
+            : await answerLocalWorkspaceRequest(workspaceAction, turn, context)
     const resultTurn = await appendConversationTurn({
       ...turn,
       context,

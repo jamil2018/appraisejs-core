@@ -38,7 +38,7 @@ export function CollaborationReviewCard({
   }
 
   return (
-    <section aria-label="Exact collaboration review" className="space-y-3 rounded-lg border bg-card p-4">
+    <section aria-label="Exact collaboration review" className="app-surface min-w-0 space-y-3 rounded-lg p-4">
       <p className="text-sm font-semibold">Review {review.intent.toLowerCase()} operation</p>
       <dl className="grid gap-2 text-xs sm:grid-cols-2">
         <div>

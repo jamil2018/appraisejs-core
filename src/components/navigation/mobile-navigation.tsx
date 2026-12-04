@@ -1,64 +1,42 @@
 'use client'
 
 import Link from 'next/link'
-import { Menu, SquarePen } from 'lucide-react'
+import { Menu, Plug, Route, SquarePen } from 'lucide-react'
 import { useState } from 'react'
 
 import Logo from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { withProjectScope } from '@/lib/project-scope'
 
+import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
-import NavigationSections from './navigation-sections'
 import ProjectSelector from './project-selector'
-import type { NavigationCommandItem } from './nav-command-helpers'
 import {
+  currentNavigationArea,
   emptyNavigationProjects,
-  isNavigationItemActive,
+  navigationAreas,
   projectScopedHref,
   type ProjectNavigationProps,
   useProjectNavigationState,
 } from './project-navigation-helpers'
 
-function MobileNavigationItem({
-  item,
-  pathname,
-  onNavigate,
-  projectId,
-}: {
-  item: NavigationCommandItem
-  pathname: string
-  onNavigate: () => void
-  projectId?: string
-}) {
-  const Icon = item.icon
-  const active = isNavigationItemActive(pathname, item.href)
-
-  return (
-    <Link
-      href={projectScopedHref(item.href, projectId)}
-      aria-current={active ? 'page' : undefined}
-      className="app-nav-item app-focus flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-      data-active={active}
-      onClick={onNavigate}
-    >
-      <Icon className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-      {item.label}
-    </Link>
-  )
-}
+const mobileLinkClass =
+  'app-nav-item app-focus flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted'
 
 export default function MobileNavigation({
   providerRunsEnabled = false,
   projects = emptyNavigationProjects,
   cookieProjectId,
 }: ProjectNavigationProps) {
-  const { pathname, projectId, sections } = useProjectNavigationState({
+  const { pathname, projectId, sections, searchParams } = useProjectNavigationState({
     providerRunsEnabled,
     projects,
     cookieProjectId,
   })
   const [open, setOpen] = useState(false)
+  const area = currentNavigationArea(pathname, searchParams.get('agentSetup') === 'codex')
+  const close = () => setOpen(false)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -87,30 +65,62 @@ export default function MobileNavigation({
           <NavCommand
             variant="sidebar"
             label="Search"
+            projectId={projectId}
             providerRunsEnabled={providerRunsEnabled}
             className="h-11 w-full text-sm"
           />
         </div>
         <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label="Primary navigation">
-          <Link
-            href={projectScopedHref('/conversations/new', projectId)}
-            className="app-focus mb-2 flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium hover:bg-muted"
-            onClick={() => setOpen(false)}
-          >
-            <SquarePen className="size-4" aria-hidden="true" /> New chat
-          </Link>
-          <NavigationSections
-            sections={sections}
-            renderItem={item => (
-              <MobileNavigationItem
-                key={item.href}
-                item={item}
-                pathname={pathname}
-                projectId={projectId}
-                onNavigate={() => setOpen(false)}
-              />
-            )}
-          />
+          <div className="mb-2 grid grid-cols-2 gap-1 border-b pb-2" aria-label="App sections" role="group">
+            {navigationAreas.map(({ id, label, href, Icon }) => (
+              <Link
+                key={id}
+                href={projectScopedHref(href, projectId)}
+                className={mobileLinkClass}
+                aria-current={area === id ? 'true' : undefined}
+                onClick={close}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
+              </Link>
+            ))}
+          </div>
+          {area === 'chats' && (
+            <>
+              <Link
+                href={projectScopedHref('/conversations/new', projectId)}
+                className={mobileLinkClass}
+                onClick={close}
+              >
+                <SquarePen className="size-4 shrink-0" aria-hidden="true" /> New chat
+              </Link>
+              <Link
+                href={projectScopedHref('/quality-journeys', projectId)}
+                className={mobileLinkClass}
+                onClick={close}
+              >
+                <Route className="size-4 shrink-0" aria-hidden="true" /> Quality Journeys
+              </Link>
+            </>
+          )}
+          {area === 'workspace' && open && (
+            <WorkspaceNavigation sections={sections} pathname={pathname} projectId={projectId} onNavigate={close} />
+          )}
+          {area === 'integrations' && (
+            <Link
+              className={mobileLinkClass}
+              href={
+                projectId ? withProjectScope('/projects?agentSetup=codex', projectId) : '/projects?agentSetup=codex'
+              }
+              onClick={close}
+            >
+              <Plug className="size-4 shrink-0" aria-hidden="true" /> Codex setup
+            </Link>
+          )}
+          {area === 'settings' && (
+            <Link className={mobileLinkClass} href={projectScopedHref('/help', projectId)} onClick={close}>
+              Help
+            </Link>
+          )}
         </nav>
       </DialogContent>
     </Dialog>

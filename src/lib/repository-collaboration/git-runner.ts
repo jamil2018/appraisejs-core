@@ -11,6 +11,16 @@ export type GitInvocation =
   | { kind: 'rev-parse'; args: readonly string[] }
   | { kind: 'symbolic-ref'; args: readonly string[] }
   | { kind: 'status' }
+  | { kind: 'ci-review-root' }
+  | { kind: 'ci-review-head' }
+  | { kind: 'ci-review-branch' }
+  | { kind: 'ci-review-tree'; commit: string }
+  | { kind: 'ci-review-index' }
+  | { kind: 'ci-review-full-tree'; commit: string }
+  | { kind: 'ci-review-blob'; object: string }
+  | { kind: 'ci-review-merge-bases'; head: string; base: string }
+  | { kind: 'ci-review-worktree-status' }
+  | { kind: 'ci-review-ancestor'; older: string; newer: string }
   | { kind: 'diff-names'; range?: string; cached?: boolean }
   | { kind: 'unmerged-paths' }
   | { kind: 'remote-url'; remote: string }
@@ -35,6 +45,16 @@ type ArgumentBuilders = { [Kind in GitInvocation['kind']]: (input: InvocationFor
 const argumentBuilders: ArgumentBuilders = {
   'rev-parse': input => ['rev-parse', ...input.args],
   'symbolic-ref': input => ['symbolic-ref', '--quiet', '--short', ...input.args],
+  'ci-review-root': () => ['rev-parse', '--show-toplevel'],
+  'ci-review-head': () => ['rev-parse', '--verify', 'HEAD^{commit}'],
+  'ci-review-branch': () => ['symbolic-ref', '--quiet', 'HEAD'],
+  'ci-review-tree': input => ['ls-tree', '-rz', '--name-only', input.commit],
+  'ci-review-index': () => ['ls-files', '--stage', '-z'],
+  'ci-review-full-tree': input => ['ls-tree', '-r', '-z', '--full-tree', input.commit],
+  'ci-review-blob': input => ['cat-file', 'blob', input.object],
+  'ci-review-merge-bases': input => ['merge-base', '--all', input.head, input.base],
+  'ci-review-worktree-status': () => ['status', '--porcelain=v1', '-z', '--untracked-files=normal'],
+  'ci-review-ancestor': input => ['merge-base', '--is-ancestor', input.older, input.newer],
   status: () => ['status', '--porcelain=v2', '-z', '--branch', '--ignored=matching'],
   'diff-names': input => [
     'diff',
@@ -93,13 +113,34 @@ export class GitCommandError extends Error {
  */
 export async function runGit(repositoryRoot: string, invocation: GitInvocation): Promise<GitCommandResult> {
   try {
-    const result = await execFile('git', argvFor(invocation), {
-      cwd: repositoryRoot,
-      windowsHide: true,
-      timeout: commandTimeoutMs,
-      maxBuffer: commandBufferBytes,
-      encoding: 'utf8',
-    })
+    const readOnlyReview = invocation.kind.startsWith('ci-review-')
+    const argv = argvFor(invocation)
+    const result = await execFile(
+      'git',
+      readOnlyReview ? ['--no-optional-locks', '-c', 'core.fsmonitor=false', ...argv] : argv,
+      {
+        ...(readOnlyReview
+          ? {
+              env: {
+                NODE_ENV: 'production',
+                PATH: process.env.PATH,
+                SystemRoot: process.env.SystemRoot,
+                GIT_CONFIG_GLOBAL: '/dev/null',
+                GIT_CONFIG_NOSYSTEM: '1',
+                GIT_NO_LAZY_FETCH: '1',
+                GIT_NO_REPLACE_OBJECTS: '1',
+                GIT_ALLOW_PROTOCOL: '',
+                GIT_TERMINAL_PROMPT: '0',
+              },
+            }
+          : {}),
+        cwd: repositoryRoot,
+        windowsHide: true,
+        timeout: commandTimeoutMs,
+        maxBuffer: commandBufferBytes,
+        encoding: 'utf8',
+      },
+    )
     return { stdout: String(result.stdout), stderr: String(result.stderr), exitCode: 0 }
   } catch (error) {
     const failure = error as NodeJS.ErrnoException & { code?: number | string; stdout?: string; stderr?: string }

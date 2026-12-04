@@ -192,6 +192,53 @@ async function assertFreshRootAbsent(tx: Prisma.TransactionClient, resource: Sha
   if (live) refuse('RESOURCE_IDENTITY_ALREADY_LIVE')
 }
 
+async function assertNoPreparingUse(tx: Prisma.TransactionClient, targetProjectId: string) {
+  const preparingUse = await tx.qualityJourneySharedResourceUse.findFirst({
+    where: { targetProjectId, state: 'PREPARING' }, select: { id: true },
+  })
+  if (preparingUse) refuse('TARGET_HAS_INCOMPLETE_PREPARING_USE')
+}
+
+async function inspectExistingResource(
+  tx: Prisma.TransactionClient,
+  targetProjectId: string,
+  resource: SharedResourceMutationKey,
+) {
+  const guard = await tx.qualityJourneySharedResourceGuard.findUnique({
+    where: { targetProjectId_kind_resourceId: { targetProjectId, kind: resource.kind, resourceId: resource.resourceId } },
+  })
+  assertCompleteLiveGuard(guard, targetProjectId, resource)
+  await assertLiveResourceTarget(tx, targetProjectId, resource)
+  const protectedClaim = await tx.qualityJourneySharedResourceClaim.findFirst({
+    where: { targetProjectId, kind: resource.kind, resourceId: resource.resourceId,
+      OR: [{ state: { not: 'RELEASED' } }, { use: { isNot: { state: 'RELEASED' } } }] },
+    select: { id: true },
+  })
+  if (protectedClaim) refuse('RESOURCE_HAS_PROTECTED_USE')
+  return guard
+}
+
+/** Observational check for a case editor. The writer still rechecks under transaction contention. */
+export async function hasTestCaseEditCoverage(
+  db: Prisma.TransactionClient,
+  targetProjectId: string,
+  caseId: string,
+) {
+  const kind = 'TEST_CASE'
+  try {
+    const coverage = await db.qualityJourneySharedResourceCoverage.findUnique({
+      where: { targetProjectId_kind_protocolVersion: { targetProjectId, kind, protocolVersion: 1 } },
+    })
+    assertCompleteCoverage(coverage, targetProjectId, kind)
+    await assertNoPreparingUse(db, targetProjectId)
+    await inspectExistingResource(db, targetProjectId, { kind, resourceId: caseId })
+    return true
+  } catch (error) {
+    if (error instanceof ServiceError && error.details?.protocol === 'M06_SHARED_RESOURCE_V1') return false
+    throw error
+  }
+}
+
 /**
  * One stable, transaction-local preparation for the caller's complete finite
  * resource effects. The caller owns the exact effect closure and follows this
@@ -230,29 +277,14 @@ export async function prepareSharedResourceMutationInTransaction(
 
   // A genuinely fresh-only batch has no retained root whose association can
   // be hidden by an incomplete Use. Existing and mixed effects stay blocked.
-  if (existingIds.size) {
-    const preparingUse = await tx.qualityJourneySharedResourceUse.findFirst({
-      where: { targetProjectId, state: 'PREPARING' }, select: { id: true },
-    })
-    if (preparingUse) refuse('TARGET_HAS_INCOMPLETE_PREPARING_USE')
-  }
+  if (existingIds.size) await assertNoPreparingUse(tx, targetProjectId)
   const deletedAt = deletedIds.size ? new Date() : null
   if (deletedAt && !validDate(deletedAt)) refuse('DELETION_SAMPLE_INVALID')
 
   for (const resource of union) {
     const identity = `${resource.kind}\0${resource.resourceId}`
     if (existingIds.has(identity)) {
-      const guard = await tx.qualityJourneySharedResourceGuard.findUnique({
-        where: { targetProjectId_kind_resourceId: { targetProjectId, kind: resource.kind, resourceId: resource.resourceId } },
-      })
-      assertCompleteLiveGuard(guard, targetProjectId, resource)
-      await assertLiveResourceTarget(tx, targetProjectId, resource)
-      const protectedClaim = await tx.qualityJourneySharedResourceClaim.findFirst({
-        where: { targetProjectId, kind: resource.kind, resourceId: resource.resourceId,
-          OR: [{ state: { not: 'RELEASED' } }, { use: { isNot: { state: 'RELEASED' } } }] },
-        select: { id: true },
-      })
-      if (protectedClaim) refuse('RESOURCE_HAS_PROTECTED_USE')
+      const guard = await inspectExistingResource(tx, targetProjectId, resource)
       const deleting = deletedIds.has(identity)
       const changed = await tx.qualityJourneySharedResourceGuard.updateMany({
         where: { targetProjectId, kind: resource.kind, resourceId: resource.resourceId, epoch: guard.epoch,

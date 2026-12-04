@@ -16,7 +16,7 @@ import { compileAppManagedTriageOutput } from './app-managed-triage-contract'
 import { prepareAppManagedTriageTask } from './app-managed-triage-task'
 import { assertCurrentCoordinatorSession, readScopedQualityJourney } from './quality-journey-coordinator-session'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
+import { withAppManagedWorker, type AppManagedWorkerReservation } from './app-managed-worker-pool'
 import { prepareQualityJourneyTriage } from './quality-journey-triage-service'
 import { previewAppManagedOperatorTriage } from './app-managed-operator-triage-preview'
 
@@ -91,6 +91,7 @@ async function triageTask(
   owner: Awaited<ReturnType<typeof getTriageOwner>>['owner'],
   client: PrismaClient,
   mode: 'operator' | 'native',
+  worker?: AppManagedWorkerReservation,
 ) {
   const principalId = owner.coordinatorPrincipalId
   return prepareAppManagedTriageTask(
@@ -101,6 +102,7 @@ async function triageTask(
     },
     client,
     mode,
+    worker,
   )
 }
 
@@ -146,6 +148,10 @@ export async function operatorTriage(
 }
 
 export async function startAppManagedTriage(input: Input, client: PrismaClient = prisma) {
+  return withAppManagedWorker(input, client, worker => runAppManagedTriage(input, client, worker))
+}
+
+async function runAppManagedTriage(input: Input, client: PrismaClient, worker: AppManagedWorkerReservation) {
   const journey = await readScopedQualityJourney(input, client)
   const provider = managedJourneyProvider(journey)
   const preferences = parseManagedWorkerPreferences(provider, journey)
@@ -160,18 +166,12 @@ export async function startAppManagedTriage(input: Input, client: PrismaClient =
   )
     return { accepted: false, awaitingOperator: true }
   const sender = await bindManagedJourneySender(provider, preferences)
-  const task = await triageTask(owner, client, 'native')
+  const task = await triageTask(owner, client, 'native', worker)
   const marker = 'APP_SERVER_LOCAL_V1_TRIAGE'
   try {
     assertManagedJourneyRequest(provider, task.prompt)
     await client.$transaction(async tx => {
-      const hub = await tx.qualityJourneyProviderSlot.upsert({
-        where: { id: 'HUB' },
-        create: { id: 'HUB' },
-        update: { version: { increment: 1 } },
-      })
-      if (hub.intentId || hub.providerRunId) conflict('The local worker requires reconciliation before reuse.')
-      await assertHistoricalHubQuiescent(tx)
+      await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
       await assertManagedProviderAtReservation(tx, input, provider, preferences)
       const reserved = await tx.qualityJourneyWorkAttempt.updateMany({
@@ -185,6 +185,7 @@ export async function startAppManagedTriage(input: Input, client: PrismaClient =
         data: {
           dispatchAdapterId: marker,
           managedDispatchIdentityJson: sender.managedDispatchIdentityJson,
+          managedWorkerPoolDispatch: true,
           dispatchReservedAt: new Date(),
           dispatchStartedAt: new Date(),
           failureJson: canonicalContractJson({ state: 'UNKNOWN', reason: `LOCAL_${provider}_TRIAGE_CONSUMED` }),
@@ -199,7 +200,11 @@ export async function startAppManagedTriage(input: Input, client: PrismaClient =
   let stage = 'NATIVE_SEND'
   let candidate: ReturnType<typeof compileAppManagedTriageOutput> | undefined
   try {
-    const raw = await sender.run(task.prompt)
+    const raw = await worker.run(
+      (signal, reportProgress) =>
+        sender.run(task.prompt, undefined, { attemptId: task.binding.attemptId, signal, reportProgress }),
+      () => sender.cleanupVerified(task.binding.attemptId),
+    )
     stage = 'OUTPUT_VALIDATION'
     if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Triage output exceeds the local bound.')
     const call = compileAppManagedTriageOutput(JSON.parse(raw))

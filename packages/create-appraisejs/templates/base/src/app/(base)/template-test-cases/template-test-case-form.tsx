@@ -176,14 +176,25 @@ function TemplateTestCaseMetadata({
 }) {
   const scenarioPreview = buildScenarioPreview(title, description, nodesOrder)
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-4" id="meta">
-      <div className="min-w-0 space-y-4">
-        <div className="flex flex-col gap-2">
+    <section className="app-surface min-w-0 space-y-4 p-4" id="meta" aria-labelledby="template-details-heading">
+      <div className="flex min-w-0 items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 id="template-details-heading" className="text-base font-semibold text-foreground">
+            Case template details
+          </h2>
+          <p className="mt-1 text-xs text-muted-foreground">Name this template before adding its steps.</p>
+        </div>
+        <div className="shrink-0">
+          <TestScenarioPreview title="Test Scenario(Preview)" scenario={scenarioPreview} />
+        </div>
+      </div>
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-2">
           <Label htmlFor="title">Title</Label>
           <Input id="title" name="title" value={title} onChange={event => onTitleChange(event.target.value)} />
           <TemplateTestCaseFormFieldError message={errors.title} />
         </div>
-        <div className="flex flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-2">
           <Label htmlFor="description">Description</Label>
           <Textarea
             id="description"
@@ -194,12 +205,7 @@ function TemplateTestCaseMetadata({
           <TemplateTestCaseFormFieldError message={errors.description} />
         </div>
       </div>
-      <div className="flex shrink-0 justify-end">
-        <div className="flex flex-col items-end gap-2">
-          <TestScenarioPreview title="Test Scenario(Preview)" scenario={scenarioPreview} />
-        </div>
-      </div>
-    </div>
+    </section>
   )
 }
 
@@ -320,10 +326,10 @@ const TemplateTestCaseForm = ({
         />
       </div>
       <TemplateTestCaseFormFieldError message={form.errors.steps} />
-      <div className="mb-4 flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
         <Button onClick={form.handleSubmit} disabled={form.isSaving} className="w-fit px-6">
           <Save className="size-4" aria-hidden />
-          <span className="font-bold">{form.isSaving ? 'Saving…' : 'Save'}</span>
+          <span>{form.isSaving ? 'Saving…' : 'Save'}</span>
         </Button>
       </div>
     </div>

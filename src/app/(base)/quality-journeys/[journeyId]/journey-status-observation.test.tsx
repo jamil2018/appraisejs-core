@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+import { act, render, waitFor } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
+import { JourneyStatusObservationProvider } from './journey-status-observation'
+
+const { read, refresh } = vi.hoisted(() => ({ read: vi.fn(), refresh: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }))
+vi.mock('../quality-journey-status-actions', () => ({ readQualityJourneyStatusAction: read }))
+
+it('rechecks a saved chat after reconnect even while its older read is pending', async () => {
+  const olderRead = Promise.withResolvers<{ success: boolean }>()
+  read.mockReturnValueOnce(olderRead.promise).mockResolvedValueOnce({
+    success: true,
+    data: {
+      journeyId: 'journey',
+      targetProjectId: 'project',
+      closed: false,
+      observedAt: '2026-12-02T12:00:00Z',
+      lifecycle: { version: 2, stage: 'ANALYSIS_REVIEW', status: 'ACTIVE', stateHash: 'new' },
+      attention: { unresolvedQuestionCount: 0, awaitingExecutionConsent: false },
+    },
+  })
+  const view = render(
+    <JourneyStatusObservationProvider
+      journeyId="journey"
+      projectId="project"
+      stage="ANALYSIS"
+      version={1}
+      stateHash="old"
+      refreshChatSnapshot
+    >
+      <div>Saved chat</div>
+    </JourneyStatusObservationProvider>,
+  )
+  try {
+    expect(read).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      window.dispatchEvent(new Event('online'))
+      expect(read).toHaveBeenCalledTimes(1)
+      olderRead.resolve({ success: false })
+    })
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenLastCalledWith({ journeyId: 'journey', projectId: 'project' })
+  } finally {
+    view.unmount()
+  }
+})

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   classifyManagedAnalysisFailure,
   inspectManagedCodexPrerequisites,
+  observeManagedAnalysisCleanup,
   runManagedAnalysis,
 } from '@/lib/quality-journey/codex-app-server/managed-analysis-sender'
 import { assertClaudeCodeJourneyRequest } from '@/services/provider-connection/claude-code-cli'
@@ -19,8 +20,10 @@ import {
   type ManagedWorkerPreferences,
   type ManagedWorkerProvider,
 } from '@/lib/quality-journey/managed-worker-preferences'
+import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 
 export type ManagedJourneyProvider = ManagedWorkerProvider
+type DispatchCustody = { attemptId: string; signal?: AbortSignal; reportProgress?: ReportManagedProviderProgress }
 const claudeDispatchIdentity = z.object({
   executableSha256: z.string().regex(/^[a-f0-9]{64}$/),
   accountFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
@@ -87,11 +90,10 @@ export async function bindManagedJourneySender(
         ...(preferences.managedWorkerModel ? { model: preferences.managedWorkerModel } : {}),
         ...(preferences.managedWorkerEffort ? { effort: preferences.managedWorkerEffort } : {}),
       }),
-      run: (prompt: string, outputSchema?: object, custody?: { attemptId: string }) => {
-        void custody
-        return sender.run(prompt, outputSchema, preferences)
-      },
+      run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) =>
+        sender.run(prompt, outputSchema, preferences, custody?.signal, custody?.reportProgress),
       failureDetail: classifyClaudeCodeJourneyFailure,
+      cleanupVerified: () => sender.cleanupVerified(),
     }
   }
   if (provider === 'CURSOR') {
@@ -104,11 +106,10 @@ export async function bindManagedJourneySender(
         ...identity,
         ...(preferences.managedWorkerModel ? { model: preferences.managedWorkerModel } : {}),
       }),
-      run: (prompt: string, outputSchema?: object, custody?: { attemptId: string }) => {
-        void custody
-        return sender.run(prompt, outputSchema, preferences)
-      },
+      run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) =>
+        sender.run(prompt, outputSchema, preferences, custody?.signal, custody?.reportProgress),
       failureDetail: () => 'Cursor sender did not complete; the original outcome may be unknown.',
+      cleanupVerified: () => false,
     }
   }
   const prerequisites = await inspectManagedCodexPrerequisites()
@@ -124,8 +125,9 @@ export async function bindManagedJourneySender(
             effort: preferences.managedWorkerEffort ?? 'medium',
           })
         : null,
-    run: (prompt: string, outputSchema?: Record<string, unknown>, custody?: { attemptId: string }) =>
+    run: (prompt: string, outputSchema?: Record<string, unknown>, custody?: DispatchCustody) =>
       runManagedAnalysis(prompt, outputSchema, custody, preferences),
     failureDetail: classifyManagedAnalysisFailure,
+    cleanupVerified: (attemptId: string) => observeManagedAnalysisCleanup(attemptId).state === 'VERIFIED',
   }
 }

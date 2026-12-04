@@ -1,16 +1,24 @@
 import prisma from '@/config/db-config'
-import { randomUUID } from 'node:crypto'
+import { scenarioDraftContentSchema } from '@/lib/authoring-scenario-draft'
+import { encodeCleanPublicationBindingV2 } from '@/lib/quality-journey/first-publication-binding-v2'
+import { inspectCleanFirstPublicationInTransaction } from '@/services/authoring/first-publication-v2-census'
+import { withFirstPublicationV2Custody } from '@/services/authoring/first-publication-v2-custody'
+import { inspectStoredFirstPublicationV2 } from '@/services/authoring/first-publication-v2-reader'
+import storageV2 from '../../../scripts/first-scenario-review/storage-v2-pins.json'
+import { createHash, randomUUID } from 'node:crypto'
 import { testCaseSchema } from '@/constants/form-opts/test-case-form-opts'
 import { generateUniqueTestCaseIdentifier } from '@/lib/test-case-utils'
 import { templateTestCaseToTestCaseConverter, validateConvertedTestCaseData } from '@/lib/transformers/template-test-case-converter'
-import { isSharedResourceDigest, isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
+import { canonicalSharedResourceJson, isSharedResourceDigest, isSharedResourceId, sharedResourceBounds, sharedResourceKinds } from '@/lib/quality-journey/shared-resource-contract'
 import { TagType, type Prisma } from '@prisma/client'
 import type { z } from 'zod'
 import { ServiceError } from '@/services/shared/errors'
+import { createTestSuiteInTransaction } from '@/services/test-suite/test-suite-service'
 import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/shared/authoring-edit-version'
 import { flowBlockCreates, testCaseStepCreates } from '@/services/shared/authored-step-persistence'
 import { resolveReadyExactStepDefinitions } from '@/services/shared/step-invocation-validation'
 import {
+  contendSharedResourceDomainsForJourneyCreation,
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
@@ -222,19 +230,279 @@ async function createTestCaseFromSnapshotInTransaction(tx: Tx, input: TestCaseIn
   await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
     existing, newRoots: [{ kind: 'TEST_CASE', resourceId: id }], deleted: [],
   })
+  return storePreparedCase(tx, input, targetProjectId, id, prepared)
+}
+
+async function storePreparedCase(
+  tx: Tx,
+  input: TestCaseInput,
+  targetProjectId: string,
+  id: string,
+  prepared: ReturnType<typeof prepareTestCaseWrites>,
+) {
   const name = generateUniqueTestCaseIdentifier()
-  const identifier = await tx.tag.create({ data: { name, type: TagType.IDENTIFIER, tagExpression: `@${name}`, targetProjectId } })
-  return tx.testCase.create({ data: { id, title: input.title, description: input.description ?? '', targetProjectId,
-    TestSuite: { connect: input.testSuiteIds.map(resourceId => ({ id: resourceId })) },
-    tags: { connect: [identifier.id, ...(input.tagIds ?? [])].map(tagId => ({ id: tagId })) },
-    steps: { create: prepared.steps }, flowBlocks: { create: prepared.flowBlocks },
-  }, include: { TestSuite: { select: { id: true } } } })
+  const identifier = await tx.tag.create({
+    data: { name, type: TagType.IDENTIFIER, tagExpression: `@${name}`, targetProjectId },
+  })
+  return tx.testCase.create({
+    data: {
+      id,
+      title: input.title,
+      description: input.description ?? '',
+      targetProjectId,
+      TestSuite: { connect: input.testSuiteIds.map(resourceId => ({ id: resourceId })) },
+      tags: { connect: [identifier.id, ...(input.tagIds ?? [])].map(tagId => ({ id: tagId })) },
+      steps: { create: prepared.steps },
+      flowBlocks: { create: prepared.flowBlocks },
+    },
+    include: { TestSuite: { select: { id: true } } },
+  })
+}
+
+type FirstPublicationSelection = Readonly<{
+  projectId: string
+  draftId: string
+  draftVersion: number
+  suiteId: string
+}>
+
+function publicationRefusal(reason: string): never {
+  throw new ServiceError('The exact first scenario publication could not be verified.', 'CONFLICT', 409, {
+    protocol: 'FIRST_SCENARIO_PUBLICATION_V2',
+    reason,
+  })
+}
+
+function publicationHash(value: unknown) {
+  return createHash('sha256').update(canonicalSharedResourceJson(value)).digest('hex')
+}
+
+function exactPublicationSelection(selection: FirstPublicationSelection) {
+  const { projectId, draftId, draftVersion, suiteId } = selection
+  if (
+    ![projectId, draftId, suiteId].every(isSharedResourceId) ||
+    !Number.isSafeInteger(draftVersion) ||
+    draftVersion < 1
+  )
+    return publicationRefusal('PUBLICATION_SELECTION_INVALID')
+  return { projectId, draftId, draftVersion, suiteId }
+}
+
+async function readFirstPublicationSelection(tx: Tx, selection: FirstPublicationSelection) {
+  const { projectId, draftId, draftVersion, suiteId } = selection
+  const draft = await tx.authoringScenarioDraft.findFirst({ where: { id: draftId, targetProjectId: projectId } })
+  const suite = await tx.testSuite.findFirst({
+    where: {
+      id: suiteId,
+      targetProjectId: projectId,
+      archivedAt: null,
+      module: { targetProjectId: projectId, archivedAt: null },
+    },
+    select: { name: true, updatedAt: true, module: { select: { id: true, name: true, updatedAt: true } } },
+  })
+  if (!draft || !suite || draft.version !== draftVersion || draft.suiteId !== suiteId)
+    return publicationRefusal('PUBLICATION_SELECTION_STALE')
+  const observedEpochs = await tx.qualityJourneySharedResourceCoverage.findMany({
+    where: { targetProjectId: projectId, protocolVersion: 1 },
+    orderBy: { kind: 'asc' },
+    select: { kind: true, epoch: true },
+    take: sharedResourceKinds.length + 1,
+  })
+  if (observedEpochs.length !== sharedResourceKinds.length) return publicationRefusal('PUBLICATION_DOMAIN_SCOPE_CHANGED')
+  const epochs = observedEpochs.map(row => {
+    const kind = sharedResourceKinds.find(value => value === row.kind)
+    if (!kind) return publicationRefusal('PUBLICATION_DOMAIN_SCOPE_CHANGED')
+    return { kind, epoch: row.epoch }
+  })
+  const reviewHash = publicationHash({
+    protocol: 'FIRST_SCENARIO_PUBLICATION_REVIEW_V2',
+    selection,
+    contentJson: draft.contentJson,
+    suite: {
+      ...suite,
+      updatedAt: suite.updatedAt.toISOString(),
+      module: { ...suite.module, updatedAt: suite.module.updatedAt.toISOString() },
+    },
+    epochs,
+  })
+  return { draft, reviewHash, epochs }
+}
+
+/** Internal review of one saved draft. A review hash carries no publication or run authority. */
+export async function reviewFirstScenarioDraftV2(input: FirstPublicationSelection) {
+  const selection = exactPublicationSelection(input)
+  const current = await prisma.$transaction(tx => readFirstPublicationSelection(tx, selection))
+  return { ...selection, reviewHash: current.reviewHash }
+}
+
+/** Internal signed-install writer for the narrow, Journey-free first publication. No public action calls this service. */
+export async function publishFirstScenarioDraftV2(
+  input: FirstPublicationSelection & Readonly<{ requestId: string; reviewHash: string }>,
+) {
+  const selection = exactPublicationSelection(input)
+  const { projectId: targetProjectId, draftId, draftVersion, suiteId } = selection
+  const { requestId, reviewHash } = input
+  if (!isSharedResourceId(requestId) || !isSharedResourceDigest(reviewHash))
+    return publicationRefusal('PUBLICATION_REQUEST_INVALID')
+
+  return withFirstPublicationV2Custody(custody =>
+    prisma.$transaction(
+      async tx => {
+        const { releaseManifestDigest, artifactCustodyDigest } = custody
+        const identity = {
+          targetProjectId,
+          draftId,
+          draftVersion,
+          suiteId,
+          requestId,
+          requestHash: publicationHash({
+            selection,
+            requestId,
+            reviewHash,
+            releaseManifestDigest,
+            artifactCustodyDigest,
+          }),
+        }
+        // Acquire SQLite's write position before reading. No row is updated, including on receipt replay.
+        await tx.$executeRaw`UPDATE "TargetProject" SET "id"="id" WHERE "id"=${targetProjectId} AND 0`
+        const receipt = await inspectStoredFirstPublicationV2(tx, identity, releaseManifestDigest)
+        if (receipt.status === 'recorded_unqualified') {
+          custody.assertCurrent()
+          return { outcome: 'PUBLISHED' as const, testCaseId: receipt.testCaseId, receiptId: receipt.receiptId }
+        }
+        if (receipt.status !== 'missing') return publicationRefusal('PUBLICATION_RECEIPT_CONFLICT')
+        const current = await readFirstPublicationSelection(tx, selection)
+        if (current.reviewHash !== reviewHash) return publicationRefusal('PUBLICATION_REVIEW_STALE')
+
+        await contendSharedResourceDomainsForJourneyCreation(tx, targetProjectId)
+        const census = await inspectCleanFirstPublicationInTransaction(tx, selection)
+        if (
+          !census.censusDigest ||
+          !census.profile?.profileDigest ||
+          !census.descriptor ||
+          !census.draftContentDigest ||
+          !census.epochs ||
+          !census.retainedGuards
+        )
+          return publicationRefusal(`CLEAN_PUBLICATION_CENSUS_REFUSED:${census.issues.join(',')}`)
+        const suiteGuard = census.retainedGuards.find(
+          guard => guard.kind === 'TEST_SUITE' && guard.resourceId === suiteId,
+        )
+        const moduleGuard = census.retainedGuards.find(guard => guard.kind === 'MODULE')
+        if (!suiteGuard?.coverageDigest || !moduleGuard?.coverageDigest)
+          return publicationRefusal('PUBLICATION_GUARD_MISSING')
+
+        const content = scenarioDraftContentSchema.parse(JSON.parse(current.draft.contentJson))
+        const caseInput = snapshot({ ...content, testSuiteIds: [suiteId] }, targetProjectId)
+        const definitions = await validateTestCaseRelationships(tx, caseInput, targetProjectId, { count: 0 })
+        const prepared = prepareTestCaseWrites(caseInput, definitions)
+        const proof = encodeCleanPublicationBindingV2({
+          ...selection,
+          releaseManifestDigest,
+          draftContentDigest: census.draftContentDigest,
+          schemaDigest: storageV2.sqliteSchemaSha256,
+          profileDigest: census.profile.profileDigest,
+          censusDigest: publicationHash({ census: census.censusDigest, artifactCustodyDigest }),
+          descriptorDigest: census.descriptor.dependencyDigest,
+          before: current.epochs,
+          after: census.epochs,
+          guards: census.retainedGuards,
+        })
+        await tx.$executeRaw`INSERT INTO "FirstPublicationProofV2"
+      (digest, kind, targetProjectId, draftId, draftVersion, suiteId, moduleId,
+        releaseManifestDigest, suiteGuardDigest, moduleGuardDigest, bindingJson, guardSetJson)
+      VALUES (${proof.digest}, 'JOURNEY_FREE_V2', ${targetProjectId}, ${draftId}, ${draftVersion}, ${suiteId},
+        ${moduleGuard.resourceId}, ${releaseManifestDigest}, ${suiteGuard.coverageDigest}, ${moduleGuard.coverageDigest},
+        ${proof.body}, ${canonicalSharedResourceJson(census.retainedGuards)})`
+
+        // The V2 census verified the whole Use/Claim universe while this transaction holds the write position.
+        // Change only the original suite guard's epoch. Keep its digest and all V1 coverage semantics.
+        const advanced = await tx.qualityJourneySharedResourceGuard.updateMany({
+          where: {
+            targetProjectId,
+            kind: 'TEST_SUITE',
+            resourceId: suiteId,
+            epoch: suiteGuard.epoch,
+            coverageDigest: suiteGuard.coverageDigest,
+            coverageState: 'COMPLETE_V1',
+            resourceState: 'LIVE',
+            deletedAt: null,
+          },
+          data: { epoch: { increment: 1 } },
+        })
+        if (advanced.count !== 1) return publicationRefusal('PUBLICATION_SUITE_GUARD_CHANGED')
+        const caseId = randomUUID()
+        await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+          existing: [],
+          newRoots: [{ kind: 'TEST_CASE', resourceId: caseId }],
+          deleted: [],
+        })
+        const created = await storePreparedCase(tx, caseInput, targetProjectId, caseId, prepared)
+        const receiptId = randomUUID()
+        await tx.$executeRaw`INSERT INTO "ScenarioDraftPublicationReceiptV2"
+      (id, proofDigest, targetProjectId, requestId, requestHash, draftId, draftVersion, suiteId, testCaseId)
+      VALUES (${receiptId}, ${proof.digest}, ${targetProjectId}, ${requestId}, ${identity.requestHash},
+        ${draftId}, ${draftVersion}, ${suiteId}, ${created.id})`
+        custody.assertCurrent()
+        return { outcome: 'PUBLISHED' as const, testCaseId: created.id, receiptId }
+      },
+      { timeout: 20_000 },
+    ),
+  )
+}
+
+/** Use the canonical guarded case writer inside a caller-owned transaction. */
+export async function createTestCaseFromInputInTransaction(tx: Tx, value: TestCaseInput, targetProjectId: string) {
+  return createTestCaseFromSnapshotInTransaction(tx, snapshot(value, targetProjectId), targetProjectId, randomUUID())
 }
 
 /** Keep the manual writer's validated input snapshot and generated identity before its first database await. */
 export async function createTestCaseFromInput(value: TestCaseInput, targetProjectId: string) {
   const input = snapshot(value, targetProjectId), id = randomUUID()
   return prisma.$transaction(tx => createTestCaseFromSnapshotInTransaction(tx, input, targetProjectId, id))
+}
+
+/** Save an authored scenario shell. Legacy editors and run preflight still require real steps. */
+export async function createTestCaseDraft(
+  value: {
+    title: string
+    description: string
+    moduleId?: string
+    suite: { kind: 'existing'; id: string } | { kind: 'new'; name: string }
+  },
+  targetProjectId: string,
+) {
+  const input = structuredClone(value)
+  const id = randomUUID()
+  return prisma.$transaction(async tx => {
+    let suiteId: string
+    if (input.suite.kind === 'existing') {
+      const suite = await tx.testSuite.findFirst({
+        where: {
+          id: input.suite.id,
+          targetProjectId,
+          archivedAt: null,
+          moduleId: input.moduleId,
+          module: { targetProjectId, archivedAt: null },
+        },
+        select: { id: true },
+      })
+      if (!suite) throw new ServiceError('Select an active suite in this scope.', 'VALIDATION', 400)
+      suiteId = suite.id
+    } else {
+      if (!input.moduleId) throw new ServiceError('Select a module for the new suite.', 'VALIDATION', 400)
+      const suite = await createTestSuiteInTransaction(tx, { name: input.suite.name, moduleId: input.moduleId }, targetProjectId)
+      suiteId = suite.id
+    }
+    const snapshotInput = snapshot({
+      title: input.title,
+      description: input.description,
+      testSuiteIds: [suiteId],
+      steps: [],
+      flowBlocks: [],
+    }, targetProjectId)
+    return createTestCaseFromSnapshotInTransaction(tx, snapshotInput, targetProjectId, id)
+  })
 }
 
 /** Create one self-contained linear case from a same-project template in the caller's saved-chat transaction. */
@@ -334,7 +602,9 @@ export async function resolveReviewedTestCaseDeletionInTransaction(
   scoped(rows, targetProjectId, budget)
   if (rows.length !== titles.length || new Set(rows.map(row => row.title)).size !== titles.length || rows.some(row =>
     !titles.includes(row.title) || row.archivedAt !== null || row.collaborationManaged))
-    throw new ServiceError('Each name must match one active test case in this project that can be deleted.', 'CONFLICT', 409)
+    throw new ServiceError('Each name must match one active test case in this project that can be deleted.', 'CONFLICT', 409, {
+      reason: 'REVIEWED_CASE_CHANGED',
+    })
   const guards = await tx.qualityJourneySharedResourceGuard.findMany({
     where: { targetProjectId, kind: 'TEST_CASE', resourceId: { in: rows.map(row => row.id) } },
     select: { targetProjectId: true, kind: true, resourceId: true, epoch: true, coverageState: true,
@@ -382,7 +652,9 @@ export async function deleteReviewedTestCasesInTransaction(
   if (current.length !== reviewed.length || current.some((row, index) =>
     row.id !== reviewed[index].id || row.title !== reviewed[index].title ||
     row.updatedAt !== reviewed[index].updatedAt || row.guardEpoch !== reviewed[index].guardEpoch))
-    throw new ServiceError('The reviewed test cases changed. Review the selection again.', 'CONFLICT', 409)
+    throw new ServiceError('The reviewed test cases changed. Review the selection again.', 'CONFLICT', 409, {
+      reason: 'REVIEWED_CASE_CHANGED',
+    })
   await deleteTestCasesInTransaction(tx, reviewed.map(row => row.id), targetProjectId)
 }
 

@@ -30,6 +30,16 @@ export async function decideConversationCaseDeletionAction(input: unknown) {
     if (value.decision === 'DELETE') revalidatePath('/test-cases')
     return { success: true as const }
   } catch (error) {
+    if (
+      decision.data.decision === 'DELETE' &&
+      error instanceof ServiceError &&
+      error.details?.reason === 'REVIEWED_CASE_CHANGED'
+    )
+      return {
+        success: false as const,
+        canKeepReview: true as const,
+        error: 'The reviewed test cases changed. Ask for a fresh review before deleting.',
+      }
     if (error instanceof ServiceError && error.details?.reason === 'HISTORICAL_CASE_REFERENCE')
       return {
         success: false as const,

@@ -22,7 +22,7 @@ export default async function NewConversationPage({ searchParams }: { searchPara
         initialContext={context}
       />
       <p className="text-sm text-muted-foreground">
-        Ask for test cases, suites, templates, runs, or reports in this project.
+        Ask about this project’s runs or create a test suite. For examples, type “Show chat commands”.
       </p>
     </div>
   )

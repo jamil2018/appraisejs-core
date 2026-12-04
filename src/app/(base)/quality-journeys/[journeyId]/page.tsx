@@ -26,7 +26,7 @@ import { getQualityJourneyClosure } from '@/services/coordinator/quality-journey
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
-import { CircleAlert, ShieldCheck } from 'lucide-react'
+import { CircleAlert, ListChecks, ShieldCheck } from 'lucide-react'
 import { notFound } from 'next/navigation'
 
 import { Button } from '@/components/ui/button'
@@ -36,7 +36,7 @@ import { managedWorkerProviders } from '@/lib/quality-journey/managed-worker-pre
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { getQualityJourneyAnalysis } from '@/services/coordinator/quality-journey-analysis-service'
 import { getQualityJourneyDiscovery } from '@/services/coordinator/quality-journey-discovery-service'
-import { getQualityJourneyDiscoveryPrerequisites } from '@/services/coordinator/quality-journey-discovery-prerequisites'
+import { getQualityJourneyAnalysisDiscoverySetup } from '@/services/coordinator/quality-journey-managed-discovery-setup'
 import {
   getAppManagedPreparationRecovery,
   getAppManagedScenarioDesignCorrection,
@@ -49,6 +49,7 @@ import { getQualityJourneyTriage } from '@/services/coordinator/quality-journey-
 import prisma from '@/config/db-config'
 import { JourneyRunCockpit } from './journey-run-cockpit'
 import { JourneyActivity, JourneyStageLabel, JourneyStages } from './journey-activity'
+import { JourneyAgentMessages } from './journey-agent-messages'
 import { JourneyExecutionStatus } from './journey-execution-status'
 import { JourneyRecoveryPanel } from './journey-recovery-panel'
 import { ServiceError } from '@/services/shared/errors'
@@ -61,6 +62,7 @@ import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-
 import { JourneyStatusObservationProvider } from './journey-status-observation'
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { DiscoveryBrowserPanel } from './discovery-browser-panel'
+import { JourneyBrowserPreview } from './journey-browser-preview'
 import { CopyBriefWithAssistant } from './copy-brief-with-assistant'
 import { DiscoverySetupPanel } from './discovery-setup-panel'
 import { ManagedDiscoveryControl } from './managed-discovery-control'
@@ -85,9 +87,10 @@ import { ConversationMessageItem } from '../../conversations/conversation-messag
 import { userMessageClass } from '../../conversations/conversation-message-styles'
 import { ConversationViewport } from '../../conversations/conversation-viewport'
 import { readJourneyChatFocus } from './journey-chat-focus'
+import { PinnedStage } from './stages/pinned-stage'
 import { ChatJourneyResultCard } from './chat-journey-result-card'
 import { openJourneyConversationAction } from './journey-conversation-action'
-import { OriginalBrief } from './original-brief'
+import { preparedExportEnvironments } from '@/services/coordinator/prepared-native-export'
 import { PreparedScenarioFlow } from './prepared-scenario-flow'
 import { readPreparedScenarioData } from './prepared-scenario-data'
 
@@ -150,7 +153,9 @@ async function loadJourneySupplementalArtifacts(journeyId: string, projectId: st
 
 async function loadDesignStageContext(journeyId: string, projectId: string, stage: string) {
   const [discoverySetup, preparationRecovery, designCorrection] = await Promise.all([
-    ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) ? getQualityJourneyDiscoveryPrerequisites(projectId) : null,
+    ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage)
+      ? getQualityJourneyAnalysisDiscoverySetup({ journeyId, targetProjectId: projectId })
+      : null,
     ['SCENARIO_DESIGN', 'SCENARIO_REVIEW', 'AUTOMATION'].includes(stage)
       ? getAppManagedPreparationRecovery({
           journeyId,
@@ -166,26 +171,17 @@ async function loadDesignStageContext(journeyId: string, projectId: string, stag
 }
 
 async function loadRunStageContext(journeyId: string, projectId: string, stage: string, stateHash: string) {
-  const [
-    triageRecovery,
-    discoveryCaptureStatus,
-    managedScoutEvidenceReview,
-    manualPreparation,
-    operatorTriageAvailable,
-  ] = await Promise.all([
-    ['TRIAGE', 'REPORT_REVIEW'].includes(stage)
-      ? getAppManagedTriageRecovery({ journeyId, targetProjectId: projectId })
-      : null,
-    stage === 'DISCOVERY'
-      ? getAppManagedAnonymousDiscoveryCaptureStatus({
-          journeyId,
-          targetProjectId: projectId,
-          expectedStateHash: stateHash,
-        })
-      : null,
-    stage === 'DISCOVERY' ? getManagedScoutEvidenceReview({ journeyId, targetProjectId: projectId }) : null,
+  const scope = { journeyId, targetProjectId: projectId }
+  // These observations use separate interactive SQLite transactions. Start the
+  // second only after the first has released its connection.
+  const discoveryCaptureStatus =
+    stage === 'DISCOVERY' ? await getAppManagedAnonymousDiscoveryCaptureStatus({ ...scope, expectedStateHash: stateHash }) : null
+  const managedScoutEvidenceReview =
+    stage === 'DISCOVERY' ? await getManagedScoutEvidenceReview(scope) : null
+  const [triageRecovery, manualPreparation, operatorTriageAvailable] = await Promise.all([
+    ['TRIAGE', 'REPORT_REVIEW'].includes(stage) ? getAppManagedTriageRecovery(scope) : null,
     stage === 'AUTOMATION' ? loadManualPreparation(journeyId, projectId) : null,
-    stage === 'TRIAGE' ? getOperatorTriageAvailable({ journeyId, targetProjectId: projectId }) : false,
+    stage === 'TRIAGE' ? getOperatorTriageAvailable(scope) : false,
   ])
   return {
     triageRecovery,
@@ -198,13 +194,7 @@ async function loadRunStageContext(journeyId: string, projectId: string, stage: 
 
 async function loadJourneyDetail(journeyId: string, projectId: string) {
   const [journey, analysis] = await Promise.all([
-    getQualityJourney({ journeyId, targetProjectId: projectId }).then(
-      value => value,
-      error => {
-        if (error instanceof ServiceError && error.code === 'NOT_FOUND') return notFound()
-        throw error
-      },
-    ),
+    getQualityJourney({ journeyId, targetProjectId: projectId }),
     getQualityJourneyAnalysis({ journeyId, targetProjectId: projectId }),
   ])
   const { revision, view: activeAnalysis } = currentJourneyAnalysis(journey, analysis)
@@ -501,6 +491,9 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
         <section id="analysis" tabIndex={-1} className="space-y-3">
           <AnalysisReviewControls
             discoveryReady={discoverySetup?.ready ?? true}
+            needsTargetUrl={discoverySetup?.needsTargetUrl}
+            suggestedTargetUrl={discoverySetup?.suggestedTargetUrl}
+            targetProjectId={projectId}
             previousAnalyses={detail.previousAnalyses}
             analysis={activeAnalysis}
             answerable={answerable}
@@ -511,17 +504,27 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
             unresolvedQuestionIds={journey.journey.unresolvedQuestionIds}
           />
 
-          {discoverySetup && !discoverySetup.ready && !journey.journey.unresolvedQuestionIds.length ? (
+          {discoverySetup && discoverySetup.missing.length > 0 && !journey.journey.unresolvedQuestionIds.length ? (
             <DiscoverySetupPanel prerequisites={discoverySetup} projectId={projectId} />
           ) : null}
         </section>
       ) : null
-    case 'DISCOVERY':
+    case 'DISCOVERY': {
+      const browser = discoveryBrowserView(discovery, environments)
       return (
         <section id="discovery" tabIndex={-1}>
+          {browser ? (
+            <JourneyBrowserPreview
+              key={browser.id}
+              journeyId={journeyId}
+              projectId={projectId}
+              discoveryRevisionId={browser.id}
+              inspecting={detail.discoveryCaptureStatus === 'INSPECTING'}
+            />
+          ) : null}
           <DiscoveryBrowserPanel
             journeyId={journeyId}
-            discovery={discoveryBrowserView(discovery, environments)}
+            discovery={browser}
             automaticStatus={detail.discoveryCaptureStatus ?? undefined}
             managedReview={detail.managedScoutEvidenceReview}
           />
@@ -538,6 +541,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
           ) : null}
         </section>
       )
+    }
     case 'SCENARIO_DESIGN':
     case 'SCENARIO_REVIEW':
       return (
@@ -602,6 +606,14 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
         <>
           {
             <section className="space-y-3" id="triage" tabIndex={-1}>
+              <TriageReportPanel
+                projectId={projectId}
+                journeyId={journeyId}
+                retainedNotes={retainedNotes}
+                stage={stage}
+                stateHash={stateHash}
+                triage={triage}
+              />
               {stage !== 'CLOSED' &&
               (execution.cycles.length > 0 ||
                 presentation.requestedExecutionConsentCount > 0 ||
@@ -624,14 +636,6 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
                   The recorded outcomes and evidence are available under Test results.
                 </p>
               ) : null}
-              <TriageReportPanel
-                projectId={projectId}
-                journeyId={journeyId}
-                retainedNotes={retainedNotes}
-                stage={stage}
-                stateHash={stateHash}
-                triage={triage}
-              />
             </section>
           }
           {stage === 'TRIAGE' ? null : (
@@ -727,12 +731,19 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const project = await requireActiveProject(parameters ? parameters.project : undefined)
   const before = Number(parameters?.before)
   const beforeOrdinal = Number.isSafeInteger(before) && before > 0 ? before : undefined
-  const [detail, closure, initialSnapshot, thread] = await Promise.all([
-    loadJourneyDetail(journeyId, project.id),
-    getQualityJourneyClosure({ journeyId, targetProjectId: project.id }),
-    getQualityJourneyStatusSnapshot({ journeyId, targetProjectId: project.id }),
-    readJourneyConversation({ journeyId, targetProjectId: project.id }, beforeOrdinal),
-  ])
+  const scope = { journeyId, targetProjectId: project.id }
+  const [[detail, closure, initialSnapshot], thread] = await Promise.all([
+    (async () => {
+      const detail = await loadJourneyDetail(journeyId, project.id)
+      const closure = await getQualityJourneyClosure(scope)
+      const snapshot = await getQualityJourneyStatusSnapshot(scope)
+      return [detail, closure, snapshot] as const
+    })(),
+    readJourneyConversation(scope, beforeOrdinal),
+  ]).catch(error => {
+    if (error instanceof ServiceError && error.code === 'NOT_FOUND') return notFound()
+    throw error
+  })
   const { activeAnalysis, answerable, journey, execution, requirementSummary } = detail
   const presentation = detailPresentation(detail, closure)
   const managedActive = journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' && journey.journey.status === 'ACTIVE'
@@ -781,6 +792,16 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     : []
 
   const title = requirementSummary.split('\n')[0].slice(0, 100)
+  const titleWords = requirementSummary
+    .split('\n', 1)[0]
+    .replace(/https?:\/\/\S+/gi, '')
+    .split(/(?<=[.!?])\s+/, 1)[0]
+    .trim()
+  const displayTitle =
+    (titleWords.length > 76 ? `${titleWords.slice(0, 77).replace(/\s+\S*$/, '')}…` : titleWords) || 'Quality Journey'
+  const focusHasDecisionCard =
+    (focus.destination === 'analysis' && Boolean(activeAnalysis)) ||
+    (focus.kind === 'review-changes' && stage === 'SCENARIO_REVIEW')
   const threadPath = withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id)
   const firstOrdinal = thread?.messages[0]?.ordinal ?? 1
   const canReply = !paused && !legacy && !journey.blockers.length && !beforeOrdinal
@@ -818,11 +839,15 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     { journeyId, projectId: project.id },
     detail.automation?.materializations.filter(item => capsuleIds.has(item.preparedCapsule?.id ?? '')) ?? [],
   )
+  const exportScope = detail.journey.journey.stage === 'AUTOMATION' && detail.journey.journey.status === 'ACTIVE' && prepared.some(item => item.compatibility?.eligible && item.capsuleHash)
+    ? {journeyId,projectId:project.id,environments:await preparedExportEnvironments(project.id)}
+    : undefined
   const conversationPath = thread ? `/conversations/${thread.conversation.id}` : threadPath
 
   return (
     <JourneyStatusObservationProvider
       initialSnapshot={initialSnapshot}
+      liveProgress={managedActive}
       journeyId={journeyId}
       projectId={project.id}
       stage={journey.journey.stage}
@@ -832,15 +857,27 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       <ConversationViewport
         label="Journey conversation"
         followLatest={!beforeOrdinal}
+        journeyArtifacts={{ journeyId, projectId: project.id }}
         header={
           <header className="space-y-4 pb-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-[1_1_12rem] space-y-1">
                 <JourneyStageLabel stage={stage} question={hasQuestion} />
-                <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
+                <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{displayTitle}</h1>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <OriginalBrief brief={requirementSummary} />
+                {recordedResults.length > 0 && (
+                  <Button nativeButton={false} size="sm" variant="outline" render={<a href="#run-results" />}>
+                    <ListChecks aria-hidden="true" />
+                    View run results
+                  </Button>
+                )}
+                <Link
+                  className="app-focus rounded-sm text-sm underline underline-offset-4"
+                  href={withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}/stages`, project.id)}
+                >
+                  Journey stages
+                </Link>
                 <JourneyRecoveryPanel
                   journeyId={journeyId}
                   status={journey.journey.status}
@@ -909,6 +946,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               <p className={userMessageClass}>{requirementSummary}</p>
             </li>
           )}
+          {!beforeOrdinal && !legacy && <JourneyAgentMessages lastSavedOrdinal={thread?.messages.at(-1)?.ordinal} />}
         </ol>
         {activeAnalysis?.decision?.decision === 'APPROVED' &&
           !receiptInTranscript &&
@@ -928,13 +966,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           !journey.blockers.length &&
           focus.kind !== 'activity' &&
           !(focus.kind === 'result-evidence' && recordedResults.length) ? (
-            <JourneyFocusCard focus={focus}>
-              {bindings?.analysisQuestion && (
-                <p className="text-sm text-muted-foreground">
-                  To reply in the conversation, start your message with <strong>Answer:</strong>.
-                </p>
-              )}
-            </JourneyFocusCard>
+            <JourneyFocusCard focus={focus} onlyWhenStale={focusHasDecisionCard} />
           ) : null}
           <div
             className={
@@ -1003,9 +1035,21 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             </section>
           ) : null}
           {!paused && !legacy && journey.blockers.length > 0 ? <BlockerCard blockers={journey.blockers} /> : null}
-          {recordedResults.length > 0 && <ChatJourneyResultCard runs={recordedResults} />}
-          {latestCycle && !showChatRun && ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
-            <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
+          {recordedResults.length > 0 && (
+            <ChatJourneyResultCard
+              id="run-results"
+              runs={recordedResults}
+              scope={{ projectId: project.id, journeyId }}
+            />
+          )}
+          {stage === 'AUTOMATION' && (
+            <PinnedStage scope={{ targetProjectId: project.id, journeyId }} point="BEFORE_EXECUTION" />
+          )}
+          {latestCycle && ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+            <PinnedStage
+              scope={{ targetProjectId: project.id, journeyId, executionCycleId: latestCycle.id }}
+              point="AFTER_RESULTS"
+            />
           )}
           {!paused && !legacy ? (
             <JourneyCurrentWork
@@ -1016,6 +1060,9 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               runCard={showChatRun ? chatExecution.card : undefined}
             />
           ) : null}
+          {latestCycle && !showChatRun && ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+            <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
+          )}
           {prepared.length > 0 && (
             <details className="space-y-3">
               <summary className="app-focus w-fit cursor-pointer rounded-md text-sm font-medium text-selection">
@@ -1024,6 +1071,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               <PreparedScenarioFlow
                 key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
                 scenarios={prepared}
+                exportScope={exportScope}
               />
             </details>
           )}

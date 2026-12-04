@@ -2,6 +2,10 @@ import type { Prisma } from '@prisma/client'
 import type { JourneyRuntimeStatus } from '@/lib/quality-journey/runtime-status'
 import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
+import { readAppManagedWorkerAvailability } from './app-managed-worker-pool'
+import { readAppManagedWorkerProgress } from './app-managed-worker-progress'
+import { readRecentJourneyAgentMessages } from '@/services/conversation/journey-conversation-thread-storage'
+import type { ManagedWorkerProgressKind } from '@/lib/quality-journey/managed-progress'
 
 type JsonRecord = Record<string, string>
 
@@ -37,7 +41,7 @@ export async function listRecentJourneyNavigation(projectIds: string[]) {
         },
       },
       qualityJourneyDrafts: {
-        where: { status: 'ACTIVE' },
+        where: { status: 'ACTIVE', conversation: null },
         orderBy,
         take: 20,
         select: { id: true, updatedAt: true, requirementJson: true },
@@ -100,6 +104,13 @@ export type QualityJourneyStatusSnapshot = {
   runtimeStatus: JourneyRuntimeStatus | null
   observedAt: string
   closed: boolean
+  agentMessages?: Array<{ id: string; ordinal: number; content: string }>
+  agentProgress?: {
+    attemptId: string
+    events: ManagedWorkerProgressKind[]
+    messages?: string[]
+    active: boolean
+  }
   activity?: {
     id: string
     workItemId: string
@@ -126,6 +137,8 @@ export type QualityJourneyStatusSnapshot = {
   attention: {
     unresolvedQuestionCount: number
     awaitingExecutionConsent?: boolean
+    providerReconciliationRequired?: true
+    managedWorkerCapacityReached?: true
     activeBlockers: Array<{
       id: string
       reasonCode: string
@@ -300,11 +313,15 @@ function localAttemptActivity(attempt: WorkObservation['attempts'][number], now:
   return null
 }
 
-function currentManagedActivity(journey: RuntimeObservation, now: Date): QualityJourneyStatusSnapshot['activity'] {
+function currentManagedActivity(
+  journey: RuntimeObservation,
+  now: Date,
+  activeOnly = true,
+): QualityJourneyStatusSnapshot['activity'] {
   const activeIds = stringArray(journey.activeWorkItemIdsJson)
   const current = journey.workItems
     .flatMap(item =>
-      item.cycleId !== journey.activeCycleId || !activeIds.includes(item.id)
+      activeOnly && (item.cycleId !== journey.activeCycleId || !activeIds.includes(item.id))
         ? []
         : item.attempts
             .filter(
@@ -356,6 +373,21 @@ function currentManagedActivity(journey: RuntimeObservation, now: Date): Quality
     needsRecovery: activity === 'RECOVERY',
     running: activity === 'RUNNING',
   }
+}
+
+function agentMessageProgress(
+  journey: RuntimeObservation,
+  activity: NonNullable<QualityJourneyStatusSnapshot['activity']>,
+  active: boolean,
+): QualityJourneyStatusSnapshot['agentProgress'] {
+  const { events: observedEvents, messages } = readAppManagedWorkerProgress({
+    journeyId: journey.id,
+    targetProjectId: journey.targetProjectId,
+    attemptId: activity.id,
+  })
+  const events: ManagedWorkerProgressKind[] = ['ASSIGNMENT_PREPARED', ...observedEvents]
+  if (activity.status === 'COMPLETED' && !activity.needsRecovery && activity.completedAt) events.push('RESULT_RECORDED')
+  return { attemptId: activity.id, events, active, ...(messages.length ? { messages } : {}) }
 }
 
 function hasOpenHumanGate(journey: RuntimeObservation, questionCount: number, work: WorkObservation[]) {
@@ -438,6 +470,19 @@ function projectRuntimeStatus(
   )
 }
 
+function awaitsInitialAnalysis(journey: RuntimeObservation, runtimeStatus: JourneyRuntimeStatus | null) {
+  if (journey.stage !== 'ANALYSIS' || (runtimeStatus !== 'QUEUED' && runtimeStatus !== 'BLOCKED')) return false
+  const activeIds = stringArray(journey.activeWorkItemIdsJson)
+  return journey.workItems.some(
+    item =>
+      activeIds.includes(item.id) &&
+      item.cycleId === journey.activeCycleId &&
+      item.role === 'REQUIREMENT_ANALYZER' &&
+      item.status === 'ELIGIBLE' &&
+      item.currentAttempt === 0,
+  )
+}
+
 /**
  * A deliberately small read model for UI observation. It does not construct
  * lifecycle commands, authorize work, or return stored artifact payloads.
@@ -446,24 +491,41 @@ export async function getQualityJourneyStatusSnapshot(input: {
   journeyId: string
   targetProjectId: string
 }): Promise<QualityJourneyStatusSnapshot> {
-  const journey = await prisma.$transaction(tx =>
-    tx.qualityJourney.findFirst({
-      where: { id: input.journeyId, targetProjectId: input.targetProjectId },
-      select: statusSelection(input.targetProjectId),
-    }),
-  )
-  if (!journey) throw new ServiceError('Quality Journey was not found in the active project.', 'NOT_FOUND')
+  const { journey, now, closed, runtimeStatus, unresolvedQuestionCount, workerAvailability, agentMessages } =
+    await prisma.$transaction(async tx => {
+      const journey = await tx.qualityJourney.findFirst({
+        where: { id: input.journeyId, targetProjectId: input.targetProjectId },
+        select: statusSelection(input.targetProjectId),
+      })
+      if (!journey) throw new ServiceError('Quality Journey was not found in the active project.', 'NOT_FOUND')
 
-  const now = new Date()
-  const closed = journey.stage === 'CLOSED' || journey.status === 'CLOSED'
-  const unresolvedQuestionCount = stringArray(journey.unresolvedQuestionIdsJson).length
+      const now = new Date()
+      const closed = journey.stage === 'CLOSED' || journey.status === 'CLOSED'
+      const unresolvedQuestionCount = stringArray(journey.unresolvedQuestionIdsJson).length
+      const runtimeStatus = closed ? null : projectRuntimeStatus(journey, unresolvedQuestionCount, now)
+      const workerAvailability =
+        awaitsInitialAnalysis(journey, runtimeStatus) || runtimeStatus === 'QUEUED'
+          ? await readAppManagedWorkerAvailability(input, tx, now)
+          : null
+      const agentMessages =
+        journey.hostingMode === 'APP_SERVER_LOCAL_V1' ? await readRecentJourneyAgentMessages(input, tx) : undefined
+      return { journey, now, closed, runtimeStatus, unresolvedQuestionCount, workerAvailability, agentMessages }
+    })
+  const managed = journey.hostingMode === 'APP_SERVER_LOCAL_V1'
+  const activity = managed ? currentManagedActivity(journey, now) : null
+  const recent = managed ? (activity ?? currentManagedActivity(journey, now, false)) : null
+  const agentProgress = recent
+    ? agentMessageProgress(journey, recent, Boolean(activity?.running && runtimeStatus === 'RUNNING'))
+    : undefined
   return {
     journeyId: journey.id,
     targetProjectId: journey.targetProjectId,
-    runtimeStatus: closed ? null : projectRuntimeStatus(journey, unresolvedQuestionCount, now),
+    runtimeStatus,
     observedAt: now.toISOString(),
     closed,
-    activity: journey.hostingMode === 'APP_SERVER_LOCAL_V1' ? currentManagedActivity(journey, now) : null,
+    activity,
+    agentMessages,
+    ...(agentProgress ? { agentProgress } : {}),
     lifecycle: {
       stage: journey.stage,
       status: journey.status,
@@ -475,6 +537,8 @@ export async function getQualityJourneyStatusSnapshot(input: {
     },
     attention: {
       unresolvedQuestionCount,
+      ...(workerAvailability === 'RECONCILIATION' ? { providerReconciliationRequired: true } : {}),
+      ...(workerAvailability === 'CAPACITY' ? { managedWorkerCapacityReached: true } : {}),
       awaitingExecutionConsent: Boolean(journey.executionConsents?.length),
       activeBlockers: journey.blockers,
       activeWork: journey.workItems

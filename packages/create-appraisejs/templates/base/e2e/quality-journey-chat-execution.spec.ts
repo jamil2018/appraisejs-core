@@ -1,21 +1,93 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { PrismaClient } from '@prisma/client'
 import { expect, test } from '@playwright/test'
+import type { BrowserContext, FrameLocator, Locator, Page } from '@playwright/test'
 
-function checkoutFixture<T>(...args: string[]): T {
+// A cold sealed capsule starts a second Chromium process before visiting the local fixture.
+const capsuleStartTimeout = 45_000
+
+function journeyFixture<T>(fixture: 'chat-execution' | 'analysis', ...args: string[]): T {
   const output = execFileSync(
     process.execPath,
-    ['--import', 'tsx', 'e2e/helpers/quality-journey-chat-execution-fixture.ts', ...args],
+    ['--import', 'tsx', `e2e/helpers/quality-journey-${fixture}-fixture.ts`, ...args],
     { encoding: 'utf8' },
   )
   const prefix = 'APPRAISE_E2E_FIXTURE='
   const result = output.split('\n').find(line => line.startsWith(prefix))
-  if (!result) throw new Error('The checkout fixture did not return its saved scope.')
+  if (!result) throw new Error('The Journey fixture did not return its saved scope.')
   return JSON.parse(result.slice(prefix.length)) as T
+}
+
+async function tabToEmbeddedLink(page: Page, link: Locator, limit: number) {
+  for (let tab = 0; tab < limit && !(await link.evaluate(element => element === document.activeElement)); tab++) {
+    await page.keyboard.press('Tab')
+  }
+  await expect(link).toBeFocused()
+}
+
+async function followHistoricalAssertion(
+  page: Page,
+  frame: FrameLocator,
+  tabLimit: number,
+  revised: { revisedAssertion: string; decisionId: string },
+) {
+  const failedStep = frame.getByRole('link', { name: /Failed step.*Order number:/ })
+  await expect(failedStep).toBeVisible()
+  await tabToEmbeddedLink(page, failedStep, tabLimit)
+  await page.keyboard.press('Enter')
+  const evidence = frame.getByRole('region', { name: 'Step evidence' })
+  await expect(evidence).toContainText('Order number:')
+  const assertionLink = evidence.getByRole('link', { name: 'View approved assertion' })
+  await assertionLink.focus()
+  await expect(assertionLink).toBeFocused()
+  await page.keyboard.press('Enter')
+  const assertion = frame.getByRole('region', { name: 'Approved scenario and assertion' })
+  await expect(assertion).toBeFocused()
+  await expect(assertion).toContainText('scenario-r1')
+  await expect(assertion).toContainText('The confirmation element should contain the text "Order number:".')
+  await expect(assertion).toContainText('decision-execution')
+  await expect(assertion).not.toContainText(revised.revisedAssertion)
+  await expect(assertion).not.toContainText(revised.decisionId)
+  const back = evidence.getByRole('link', { name: 'Back to report' })
+  await back.focus()
+  await page.keyboard.press('Enter')
+  await expect(frame.getByRole('heading', { name: /Test Run Report/ })).toBeVisible()
+  await expect(failedStep).toBeFocused()
+}
+
+async function verifyMissingSealedReport(
+  context: BrowserContext,
+  baseURL: string,
+  evidenceHref: string,
+  testRunId: string,
+  targetProjectId: string,
+) {
+  const sealedReport = journeyFixture<{ absolutePath: string }>(
+    'chat-execution',
+    'report-path',
+    testRunId,
+    targetProjectId,
+  )
+  const missingReportPath = `${sealedReport.absolutePath}.missing-${randomUUID()}`
+  const missingEvidencePage = await context.newPage()
+  let reportHidden = false
+  try {
+    await rename(sealedReport.absolutePath, missingReportPath)
+    reportHidden = true
+    await missingEvidencePage.goto(new URL(evidenceHref, baseURL).toString())
+    const invalidStep = missingEvidencePage.getByRole('region', { name: 'Step evidence' })
+    await expect(invalidStep).toContainText('The approved assertion could not be verified')
+    await expect(invalidStep.getByRole('link', { name: 'View approved assertion' })).toHaveCount(0)
+    await expect(invalidStep.getByRole('region', { name: 'Approved scenario and assertion' })).toHaveCount(0)
+  } finally {
+    if (reportHidden) await rename(missingReportPath, sealedReport.absolutePath)
+    await missingEvidencePage.close()
+  }
 }
 
 test('saved checkout chat restores one authorized failing attempt and its scoped evidence', async ({
@@ -23,6 +95,7 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
   context,
   baseURL,
 }) => {
+  test.setTimeout(180_000)
   const databaseUrl = process.env.DATABASE_URL
   if (!databaseUrl?.startsWith('file:') || databaseUrl.includes('project.db')) {
     throw new Error('The checkout fixture requires a disposable SQLite database.')
@@ -56,18 +129,85 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     const address = target.address()
     if (!address || typeof address === 'string') throw new Error('Checkout fixture has no local address.')
     const targetUrl = `http://127.0.0.1:${address.port}/checkout`
-    const prepared = checkoutFixture<{
+    const prepared = journeyFixture<{
       targetProjectId: string
       journeyId: string
       conversationId: string
+      testCaseId: string
       preparedRuntimeCapsuleIds: string[]
-    }>('seed', workspace, targetUrl)
+    }>('chat-execution', 'seed', workspace, targetUrl)
     const { targetProjectId, journeyId, conversationId } = prepared
     const where = { targetProjectId, journeyId }
     await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
     const chatPath = `/conversations/${conversationId}`
     const chatUrl = `${chatPath}?project=${targetProjectId}`
     await page.goto(chatUrl)
+    const navigation = page.locator('#workspace-navigation-pane')
+    const leftResize = navigation.getByRole('separator', { name: 'Resize left sidebar' })
+    await leftResize.press('Home')
+    const initialLeftWidth = Number(await leftResize.getAttribute('aria-valuenow'))
+    await expect(navigation).toHaveCSS('width', `${initialLeftWidth}px`)
+    const brand = navigation.getByRole('link', { name: 'AppraiseJS home' })
+    await expect(brand.getByText('Appraise', { exact: true })).toBeInViewport({ ratio: 1 })
+    await leftResize.press('ArrowRight')
+    await expect(leftResize).toHaveAttribute('aria-valuenow', String(initialLeftWidth + 16))
+    const search = navigation.getByRole('button', { name: 'Search recent chats and Journeys' })
+    expect(await search.evaluate(element => element.nextElementSibling?.getAttribute('aria-label'))).toBe(
+      'Collapse sidebar',
+    )
+    await navigation.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await expect(navigation).toBeHidden()
+    const expand = page.getByRole('button', { name: 'Expand sidebar' })
+    const rail = page.getByRole('navigation', { name: 'App sections' })
+    const [railBox, expandBox] = await Promise.all([rail.boundingBox(), expand.boundingBox()])
+    expect(expandBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width)
+    expect(expandBox!.y - railBox!.y).toBeLessThan(24)
+    await expand.click()
+    await expect(leftResize).toHaveAttribute('aria-valuenow', String(initialLeftWidth + 16))
+    const artifacts = page.getByRole('complementary', { name: 'Journey artifacts' })
+    for (const section of ['Brief', 'Requirements', 'Scenarios', 'Runs', 'Reports']) {
+      await expect(artifacts.getByRole('region', { name: section })).toBeVisible()
+    }
+    const brief = artifacts.getByRole('region', { name: 'Brief' })
+    const artifactViewer = page.getByRole('complementary', { name: 'Artifact viewer' })
+    const closeViewer = artifactViewer.getByRole('button', { name: 'Close artifact viewer' })
+    await brief.getByRole('link', { name: 'Original brief' }).click()
+    const briefFrame = artifactViewer.frameLocator('iframe[title="Original brief details"]')
+    await expect(briefFrame.getByText('Guest checkout', { exact: true })).toBeVisible()
+    await closeViewer.click()
+    const runs = artifacts.getByRole('region', { name: 'Runs' })
+    const reports = artifacts.getByRole('region', { name: 'Reports' })
+    await expect(runs).toContainText('No test runs yet.')
+    await expect(reports).toContainText('No reports yet.')
+    const scenario = artifacts.getByRole('region', { name: 'Scenarios' }).getByRole('link', { name: /Guest checkout/ })
+    const draft = page.getByRole('textbox', { name: 'Message the assistant' })
+    await draft.fill('Draft while reading the scenario')
+    await expect(scenario).toHaveAttribute('href', `/test-cases/${prepared.testCaseId}?project=${targetProjectId}`)
+    await scenario.click()
+    const scenarioFrame = artifactViewer.frameLocator('iframe[title="Guest checkout details"]')
+    await expect(scenarioFrame.getByRole('heading', { name: 'Guest checkout', exact: true })).toBeVisible()
+    await expect(scenarioFrame.getByRole('navigation', { name: 'App sections' })).toHaveCount(0)
+    await expect(artifacts).toBeHidden()
+    await expect(page).toHaveURL(new URL(chatUrl, baseURL!).toString())
+    await expect(draft).toHaveValue('Draft while reading the scenario')
+    const rightResize = artifactViewer.getByRole('separator', { name: 'Resize right sidebar' })
+    const initialRightWidth = Number(await rightResize.getAttribute('aria-valuenow'))
+    await expect.poll(async () => (await artifactViewer.boundingBox())?.width).toBe(initialRightWidth)
+    const handle = (await rightResize.boundingBox())!
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(handle.x + handle.width / 2 - 30, handle.y + handle.height / 2, { steps: 3 })
+    await page.mouse.up()
+    await expect(rightResize).toHaveAttribute('aria-valuenow', String(initialRightWidth + 30))
+    expect((await artifactViewer.boundingBox())!.width).toBe(initialRightWidth + 30)
+    await artifactViewer.getByRole('button', { name: 'Close artifact viewer' }).click()
+    await expect(artifactViewer).toHaveCount(0)
+    await expect(artifacts).toBeVisible()
+    await expect(scenario).toBeFocused()
+    await scenario.click()
+    await expect(rightResize).toHaveAttribute('aria-valuenow', String(initialRightWidth + 30))
+    await artifactViewer.getByRole('button', { name: 'Close artifact viewer' }).click()
+    await draft.clear()
     await page.getByRole('button', { name: 'Review run permission' }).click()
     const permission = page.getByRole('article', { name: 'Run permission' })
     await expect(permission.getByRole('button', { name: 'Allow and run these tests' })).toBeEnabled()
@@ -80,8 +220,10 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await expect(permission).toContainText(requested.scopeHash)
     await expect(permission).toContainText('Chromium')
 
-    // Keep a second tab on the original permission while the first loses the action response.
+    // Keep the original review in the second tab while the first loses the action response.
+    // Background Journeys stop observing progress, so this tab can still submit the stale review.
     const duplicate = await context.newPage()
+    await duplicate.addInitScript(() => Object.defineProperty(document, 'visibilityState', { value: 'hidden' }))
     await duplicate.goto(chatUrl)
     const staleButton = duplicate.getByRole('button', { name: 'Allow and run these tests' })
     await expect(staleButton).toBeEnabled()
@@ -97,8 +239,8 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
       responseDropped = true
     })
     await permission.getByRole('button', { name: 'Allow and run these tests' }).click()
-    await expect.poll(() => checkoutVisits).toBe(1)
-    await expect.poll(() => responseDropped).toBe(true)
+    await expect.poll(() => checkoutVisits, { timeout: capsuleStartTimeout }).toBe(1)
+    await expect.poll(() => responseDropped, { timeout: capsuleStartTimeout }).toBe(true)
     const original = await client.qualityJourneyExecutionCycle.findFirstOrThrow({ where, include: { testRuns: true } })
     expect(original.testRuns).toHaveLength(1)
     const originalRun = original.testRuns[0]!
@@ -121,6 +263,8 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
       'href',
       `/test-runs/${originalRun.testRunId}?project=${targetProjectId}`,
     )
+    const runHref = `/test-runs/${originalRun.testRunId}?project=${targetProjectId}`
+    await expect(runs.getByRole('link', { name: /Guest checkout/ })).toHaveAttribute('href', runHref)
     const providers = page.getByRole('region', { name: 'Lookup provider' })
     await providers.getByRole('button', { name: 'Use ChatGPT for lookups' }).click()
     await expect(providers.getByText('Lookup provider · ChatGPT')).toBeVisible()
@@ -135,13 +279,20 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
 
     releaseCheckout()
     await expect
-      .poll(() => client.testRun.findUnique({ where: { id: originalRun.testRunId } }))
+      .poll(() => client.testRun.findUnique({ where: { id: originalRun.testRunId } }), { timeout: capsuleStartTimeout })
       .toMatchObject({
         status: 'COMPLETED',
         result: 'FAILED',
       })
     await expect(activity).toContainText('Failed', { timeout: 20_000 })
     const report = await client.report.findFirstOrThrow({ where: { testRunId: originalRun.testRunId } })
+    const reportHref = `/reports/${report.id}?project=${targetProjectId}`
+    await expect(reports.getByRole('link', { name: /Guest checkout/ })).toHaveAttribute('href', reportHref, {
+      timeout: 20_000,
+    })
+    const foreignProject = await client.targetProject.findFirstOrThrow({ where: { id: { not: targetProjectId } } })
+    const artifactsUrl = `/api/quality-journeys/${journeyId}/artifacts?project=${encodeURIComponent(foreignProject.id)}`
+    expect((await page.request.get(artifactsUrl)).status()).toBe(404)
     const steps = await client.reportStep.findMany({
       where: { reportScenario: { reportFeature: { reportId: report.id } } },
       orderBy: { order: 'asc' },
@@ -222,7 +373,16 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await expect(page).toHaveURL(new URL(evidenceHref, baseURL!).toString())
     await expect(page.getByRole('region', { name: 'Step evidence' })).toContainText('Order number:')
 
-    expect(checkoutFixture('pause', journeyId, targetProjectId)).toEqual({ operationalStatus: 'PAUSED' })
+    expect(journeyFixture('chat-execution', 'pause', journeyId, targetProjectId)).toEqual({
+      operationalStatus: 'PAUSED',
+    })
+    const revised = journeyFixture<{
+      scenarioRevisionId: string
+      decisionId: string
+      revisedAssertion: string
+    }>('chat-execution', 'revise', journeyId, targetProjectId)
+    expect(revised.scenarioRevisionId).toBe('scenario-r2')
+    expect(revised.revisedAssertion).toContain('Receipt reference:')
     await page.goto(chatUrl)
     await expect(activity).toContainText('The Journey is paused.')
     await expect(activity).toContainText('Failed')
@@ -230,10 +390,82 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
       'href',
       `/test-runs/${originalRun.testRunId}?project=${targetProjectId}`,
     )
+    const desktopDraft = page.getByRole('textbox', { name: 'Message' })
+    await desktopDraft.fill('Keep this desktop draft while inspecting the old run')
+    const savedReportLink = reports.getByRole('link', { name: /Guest checkout/ })
+    await savedReportLink.click()
+    const desktopReportFrame = artifactViewer.frameLocator('iframe[title="Guest checkout details"]')
+    await expect(closeViewer).toBeFocused()
+    await followHistoricalAssertion(page, desktopReportFrame, 12, revised)
+    await closeViewer.click()
+    await expect(savedReportLink).toBeFocused()
+    await expect(desktopDraft).toHaveValue('Keep this desktop draft while inspecting the old run')
     expect(await client.qualityJourneyExecutionCycle.count({ where })).toBe(1)
     expect(await client.qualityJourneyExecutionConsent.count({ where })).toBe(1)
+    expect(await client.testRun.count({ where: { targetProjectId } })).toBe(1)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const composer = page.getByRole('textbox', { name: 'Message' })
+    await composer.fill('Draft kept while browsing artifacts')
+    const openArtifacts = page.getByRole('button', { name: 'Journey artifacts' })
+    await openArtifacts.click()
+    const sheet = page.getByRole('dialog', { name: 'Journey artifacts' })
+    const reportLink = sheet.getByRole('region', { name: 'Reports' }).getByRole('link')
+    await expect(reportLink).toHaveAttribute('href', reportHref)
+    await reportLink.click()
+    const reportViewer = page.getByRole('dialog', { name: 'Guest checkout', exact: true })
+    const reportFrame = reportViewer.frameLocator('iframe[title="Guest checkout details"]')
+    await expect(reportFrame.getByRole('heading', { name: /Test Run Report/ })).toBeVisible()
+    await followHistoricalAssertion(page, reportFrame, 16, revised)
+    await expect(sheet).toBeHidden()
+    await expect(page).toHaveURL(new URL(chatUrl, baseURL!).toString())
+    const closeMobileViewer = reportViewer.getByRole('button', { name: 'Close' })
+    await closeMobileViewer.focus()
+    await page.keyboard.press('Enter')
+    await expect(reportViewer).toBeHidden()
+    await expect(sheet).toBeVisible()
+    await expect(reportLink).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+    await expect(openArtifacts).toBeFocused()
+    await expect(composer).toHaveValue('Draft kept while browsing artifacts')
+    expect(await client.qualityJourneyExecutionCycle.count({ where })).toBe(1)
+    expect(await client.qualityJourneyExecutionConsent.count({ where })).toBe(1)
+    expect(await client.testRun.count({ where: { targetProjectId } })).toBe(1)
     expect(await client.runtimeCapsuleExecutionAttempt.count({ where: { testRunId: originalRun.testRunId } })).toBe(1)
     expect(checkoutVisits).toBe(1)
+
+    // A historical report whose sealed bytes are missing must never display a
+    // convenient current revision as though it governed the original run.
+    await verifyMissingSealedReport(context, baseURL!, evidenceHref, originalRun.testRunId, targetProjectId)
+
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await navigation.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await page.reload()
+    await expect(expand).toBeVisible()
+    await reports.getByRole('link', { name: /Guest checkout/ }).click()
+    await expect(rightResize).toHaveAttribute('aria-valuenow', String(initialRightWidth + 30))
+
+    const second = journeyFixture<{ journey: { journeyId: string } }>(
+      'analysis',
+      JSON.stringify({ targetProjectId, questions: [] }),
+    )
+    await page.goto(`/quality-journeys/${second.journey.journeyId}?project=${targetProjectId}`)
+    await expect(expand).toBeVisible()
+    const requirements = artifacts.getByRole('region', { name: 'Requirements' })
+    const requirementLink = requirements.getByRole('link', { name: /Requirements · Revision 1/ })
+    await expect(requirementLink).toHaveAttribute('href', /^\/knowledge\/requirements\//)
+    await requirementLink.click()
+    const requirementFrame = artifactViewer.frameLocator('iframe[title="Requirements · Revision 1 details"]')
+    await expect(requirementFrame.getByRole('heading', { name: 'Requirements', exact: true })).toBeVisible()
+    await expect(rightResize).toHaveAttribute('aria-valuenow', String(initialRightWidth + 30))
+    await expand.click()
+    await expect(leftResize).toHaveAttribute('aria-valuenow', String(initialLeftWidth + 16))
+    await page.getByRole('navigation', { name: 'App sections' }).getByRole('link', { name: 'Workspace' }).click()
+    await page.getByRole('link', { name: 'Project knowledge', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Project knowledge', exact: true })).toBeVisible()
+    await expect(
+      page.getByRole('region', { name: 'Requirements' }).getByRole('link', { name: /Revision 1/ }),
+    ).toHaveCount(1)
   } finally {
     releaseCheckout()
     if (target.listening) await new Promise<void>(resolve => target.close(() => resolve()))
@@ -252,6 +484,7 @@ test('typed run permission starts one passing checkout only after the exact card
     throw new Error('The checkout fixture requires a disposable SQLite database.')
   }
   const client = new PrismaClient({ datasources: { db: { url: `${databaseUrl}?connection_limit=1` } } })
+  test.setTimeout(120_000)
   const workspace = await mkdtemp(path.join(os.tmpdir(), 'appraise-chat-checkout-passed-'))
   let checkoutVisits = 0
   const target = createServer((request, response) => {
@@ -268,12 +501,12 @@ test('typed run permission starts one passing checkout only after the exact card
     })
     const address = target.address()
     if (!address || typeof address === 'string') throw new Error('Checkout fixture has no local address.')
-    const prepared = checkoutFixture<{
+    const prepared = journeyFixture<{
       targetProjectId: string
       journeyId: string
       conversationId: string
       preparedRuntimeCapsuleIds: string[]
-    }>('seed', workspace, `http://127.0.0.1:${address.port}/checkout`, 'passed')
+    }>('chat-execution', 'seed', workspace, `http://127.0.0.1:${address.port}/checkout`, 'passed')
     const { targetProjectId, journeyId, conversationId } = prepared
     const where = { targetProjectId, journeyId }
     await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
@@ -292,13 +525,13 @@ test('typed run permission starts one passing checkout only after the exact card
     await composer.fill('Allow and run these tests')
     await composer.press('Enter')
     const receipt = transcript.getByText(/Run permission recorded\. Check the saved Journey activity/)
-    await expect(receipt).toBeVisible()
-    await expect.poll(() => checkoutVisits).toBe(1)
+    await expect(receipt).toBeVisible({ timeout: capsuleStartTimeout })
+    await expect.poll(() => checkoutVisits, { timeout: capsuleStartTimeout }).toBe(1)
     const cycle = await client.qualityJourneyExecutionCycle.findFirstOrThrow({ where, include: { testRuns: true } })
     expect(cycle.testRuns).toHaveLength(1)
     const run = cycle.testRuns[0]!
     await expect
-      .poll(() => client.testRun.findUnique({ where: { id: run.testRunId } }))
+      .poll(() => client.testRun.findUnique({ where: { id: run.testRunId } }), { timeout: capsuleStartTimeout })
       .toMatchObject({
         status: 'COMPLETED',
         result: 'PASSED',

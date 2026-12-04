@@ -1,0 +1,6 @@
+{
+  "prismaSchemaSha256": "f44dd690979cb7c4d02d158f35389c7fd6c55d2d0d6dfa932ed23f6247814f9d",
+  "sqliteSchemaSha256": "63c151bf241d1abffcdae960b62b95f7fc7300528accf2b2cefcffb1f34ef097",
+  "migrationsSha256": "46c3aef3533e443642cbd9282e064fa16bc409cae9257779ce0cdeac9007d7bd",
+  "migrationName": "20261202020000_add_first_publication_v2_storage"
+}

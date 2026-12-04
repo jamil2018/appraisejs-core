@@ -6,6 +6,7 @@ import { z } from 'zod'
 
 import { environmentSchema } from '@/constants/form-opts/environment-form-opts'
 import { hashQualityJourneyRequirement, qualityJourneyRequirementSchema } from '@/lib/quality-journey'
+import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
 import {
   managedWorkerEffortSchema,
   managedWorkerModelSchema,
@@ -170,6 +171,13 @@ function qualityJourneyActionError(error: unknown): ActionResponse {
   }
 }
 
+async function requireDisplayedDraftProject(displayedProjectId?: string) {
+  const project = await requireActiveProjectForMutation()
+  if (displayedProjectId !== undefined && displayedProjectId !== project.id)
+    throw new ServiceError('This brief belongs to a different project. Reopen it in its project.', 'CONFLICT', 409)
+  return project
+}
+
 async function mutateQualityJourneyDraft<T extends { draftId: string }>(
   input: unknown,
   schema: z.ZodType<T>,
@@ -178,7 +186,7 @@ async function mutateQualityJourneyDraft<T extends { draftId: string }>(
 ): Promise<ActionResponse> {
   try {
     const value = schema.parse(input)
-    const project = await requireActiveProjectForMutation(targetProjectId)
+    const project = await requireDisplayedDraftProject(targetProjectId)
     const draft = await operation({ ...value, targetProjectId: project.id })
     revalidatePath('/quality-journeys')
     revalidatePath(`/quality-journeys/drafts/${value.draftId}`)
@@ -282,7 +290,7 @@ export async function createQualityJourneyDraftAction(
 ): Promise<ActionResponse> {
   try {
     const value = createDraftSchema.parse(input)
-    const project = await requireActiveProjectForMutation(targetProjectId)
+    const project = await requireDisplayedDraftProject(targetProjectId)
     const result = await createQualityJourneyDraft({ ...value, targetProjectId: project.id })
     revalidatePath('/quality-journeys')
     return { status: result.replayed ? 200 : 201, success: true, data: result }
@@ -319,14 +327,20 @@ export async function archiveQualityJourneyDraftAction(input: unknown): Promise<
   return mutateQualityJourneyDraft(input, moveDraftSchema, archiveQualityJourneyDraft)
 }
 
-export async function restoreQualityJourneyDraftAction(input: unknown): Promise<ActionResponse> {
-  return mutateQualityJourneyDraft(input, moveDraftSchema, restoreQualityJourneyDraft)
+export async function restoreQualityJourneyDraftAction(
+  input: unknown,
+  targetProjectId?: string,
+): Promise<ActionResponse> {
+  return mutateQualityJourneyDraft(input, moveDraftSchema, restoreQualityJourneyDraft, targetProjectId)
 }
 
-export async function confirmQualityJourneyDraftAction(input: unknown): Promise<ActionResponse> {
+export async function confirmQualityJourneyDraftAction(
+  input: unknown,
+  targetProjectId?: string,
+): Promise<ActionResponse> {
   try {
     const value = confirmDraftSchema.parse(input)
-    const project = await requireActiveProjectForMutation()
+    const project = await requireDisplayedDraftProject(targetProjectId)
     const draft = await getQualityJourneyDraft({ draftId: value.draftId, targetProjectId: project.id })
     if (draft.status === 'ACTIVE') {
       await requireManagedJourneyReady(project.id, draft.managedWorkerProvider)
@@ -409,6 +423,12 @@ export async function answerQualityJourneyAnalysisQuestionAction(input: unknown)
   }
 }
 
+async function continueAfterJourneyReview<T>(journeyId: string, targetProjectId: string, result: T) {
+  await scheduleStartedJourney(journeyId, targetProjectId)
+  revalidatePath(`/quality-journeys/${journeyId}`)
+  return { status: 200, success: true, data: result }
+}
+
 export async function requestQualityJourneyAnalysisRevisionAction(input: unknown): Promise<ActionResponse> {
   try {
     const value = requestRevisionSchema.parse(input)
@@ -443,9 +463,7 @@ export async function requestQualityJourneyAnalysisRevisionAction(input: unknown
       undefined,
       trustedHumanCoordinatorSession,
     )
-    await scheduleStartedJourney(value.journeyId, project.id)
-    revalidatePath(`/quality-journeys/${value.journeyId}`)
-    return { status: 200, success: true, data: result }
+    return await continueAfterJourneyReview(value.journeyId, project.id, result)
   } catch (error) {
     return qualityJourneyActionError(error)
   }
@@ -453,8 +471,10 @@ export async function requestQualityJourneyAnalysisRevisionAction(input: unknown
 
 export async function approveQualityJourneyAnalysisAction(input: unknown): Promise<ActionResponse> {
   try {
-    const value = reviewCommandSchema.parse(input)
-    const project = await requireActiveProjectForMutation()
+    const value = reviewCommandSchema
+      .extend({ discoveryTargetUrl: discoveryTargetUrlSchema.optional(), targetProjectId: id.optional() })
+      .parse(input)
+    const project = await requireActiveProjectForMutation(value.targetProjectId)
     const result = await decideQualityJourneyAnalysis(
       {
         schemaVersion: 'appraise.quality-journey/v1',
@@ -473,14 +493,17 @@ export async function approveQualityJourneyAnalysisAction(input: unknown): Promi
             contentHash: value.contentHash,
           },
         ],
-        payload: { revisionId: value.analysisRevisionId, contentHash: value.contentHash, decision: 'APPROVED' },
+        payload: {
+          revisionId: value.analysisRevisionId,
+          contentHash: value.contentHash,
+          decision: 'APPROVED',
+          ...(value.discoveryTargetUrl ? { discoveryTargetUrl: value.discoveryTargetUrl } : {}),
+        },
       },
       undefined,
       trustedHumanCoordinatorSession,
     )
-    await scheduleStartedJourney(value.journeyId, project.id)
-    revalidatePath(`/quality-journeys/${value.journeyId}`)
-    return { status: 200, success: true, data: result }
+    return await continueAfterJourneyReview(value.journeyId, project.id, result)
   } catch (error) {
     return qualityJourneyActionError(error)
   }
@@ -527,9 +550,7 @@ export async function decideQualityJourneyScenariosAction(input: unknown): Promi
       undefined,
       trustedHumanCoordinatorSession,
     )
-    await scheduleStartedJourney(value.journeyId, project.id)
-    revalidatePath(`/quality-journeys/${value.journeyId}`)
-    return { status: 200, success: true, data: result }
+    return await continueAfterJourneyReview(value.journeyId, project.id, result)
   } catch (error) {
     return qualityJourneyActionError(error)
   }
@@ -598,9 +619,7 @@ export async function requestQualityJourneyScenarioRevisionAction(input: unknown
       undefined,
       trustedHumanCoordinatorSession,
     )
-    await scheduleStartedJourney(value.journeyId, project.id)
-    revalidatePath(`/quality-journeys/${value.journeyId}`)
-    return { status: 200, success: true, data: result }
+    return await continueAfterJourneyReview(value.journeyId, project.id, result)
   } catch (error) {
     return qualityJourneyActionError(error)
   }

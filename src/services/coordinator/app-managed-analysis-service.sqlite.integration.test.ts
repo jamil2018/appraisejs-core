@@ -1,4 +1,5 @@
 import * as analysisService from './quality-journey-analysis-service'
+import { Prisma } from '@prisma/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProviderFixture } from '@/test/quality-journey-provider-fixture'
 import {
@@ -8,6 +9,8 @@ import {
 } from './quality-journey-service'
 import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
 import { startAppManagedAnalysis } from './app-managed-analysis-service'
+import { continueAppManagedJourney, drainAppManagedWorkerQueue } from './app-managed-progression-service'
+import { AppManagedWorkerCapacityError, withAppManagedWorker } from './app-managed-worker-pool'
 import {
   answerQualityJourneyAnalysisQuestion,
   requestQualityJourneyAnalysisRevision,
@@ -21,6 +24,8 @@ import {
   recoverAppManagedAnalysisRetained,
 } from './app-managed-analysis-retained-recovery'
 import { ServiceError } from '@/services/shared/errors'
+import { getQualityJourneyAnalysisDiscoverySetup } from './quality-journey-managed-discovery-setup'
+import { getQualityJourneyDiscovery, revalidateQualityJourneyDiscovery } from './quality-journey-discovery-service'
 
 const sender = vi.hoisted(() => ({
   run: vi.fn(),
@@ -85,6 +90,7 @@ vi.mock('./quality-journey-analysis-service', async importOriginal => {
 })
 vi.mock('@/lib/quality-journey/codex-app-server/managed-analysis-sender', () => ({
   runManagedAnalysis: sender.run,
+  observeManagedAnalysisCleanup: () => ({ state: 'UNKNOWN' }),
   inspectManagedCodexPrerequisites: async () => ({ usableForDispatch: true, state: 'candidate' }),
   classifyManagedAnalysisFailure: () => 'Managed Analysis failed; outcome UNKNOWN',
 }))
@@ -111,19 +117,24 @@ beforeEach(() => {
   sender.releaseSubmission = undefined
 })
 afterEach(async () => {
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
   await Promise.all(fixtures.splice(0).map(f => f.cleanup()))
 })
 
-async function ready(existing?: Awaited<ReturnType<typeof createProviderFixture>>, key = 'real-ui-analysis') {
+async function ready(
+  existing?: Awaited<ReturnType<typeof createProviderFixture>>,
+  key = 'real-ui-analysis',
+  objective = 'A shopper can pay for an order.',
+) {
   const f = existing ?? (await createProviderFixture())
   if (!existing) fixtures.push(f)
   const created = await createAppManagedJourney(
     {
       targetProjectId: f.scope.targetProjectId,
       idempotencyKey: key,
-      requirement: { objective: 'A shopper can pay for an order.', context: 'Cards only.' },
+      requirement: { objective, context: 'Cards only.' },
     },
     f.client,
   )
@@ -208,7 +219,118 @@ function output(prompt: string, requiredQuestion = false) {
   })
 }
 
+async function registerExistingDiscoverySetup(
+  fixture: Awaited<ReturnType<typeof createProviderFixture>>,
+  { reuse, explicit, pageUrl }: { reuse: boolean; explicit: boolean; pageUrl: string },
+) {
+  if (!reuse) return null
+  const {
+    client,
+    scope: { targetProjectId },
+  } = fixture
+  const environment = await client.environment.create({
+    data: {
+      targetProjectId,
+      name: 'Staging',
+      baseUrl: explicit ? new URL(pageUrl).origin : pageUrl,
+    },
+  })
+  if (explicit) {
+    const destination = await client.module.create({ data: { targetProjectId, name: 'Checkout' } })
+    await client.locatorGroup.create({
+      data: { targetProjectId, name: 'Cart', route: '/cart', moduleId: destination.id },
+    })
+  }
+  return environment
+}
+
 describe('local managed Analysis dispatch', () => {
+  it.each([
+    { reuse: false, explicit: false },
+    { reuse: true, explicit: false },
+    { reuse: true, explicit: true },
+  ])(
+    'provisions and freezes an exact page at approval (existing environment: $reuse, URL in brief: $explicit)',
+    async ({ reuse, explicit }) => {
+      const pageUrl = 'https://checkout.example.test/pay'
+      const f = await ready(undefined, 'real-ui-analysis', explicit ? `Test payment at ${pageUrl}` : undefined)
+      sender.run.mockImplementation((prompt: string) => output(prompt))
+      await startAppManagedAnalysis(f.input, f.client)
+      const beforeApproval = await getQualityJourney(f.scope, f.client)
+      const revision = (await getQualityJourneyAnalysis(f.scope, f.client)).revisions[0]
+      const previousEnvironment = await registerExistingDiscoverySetup(f, { reuse, explicit, pageUrl })
+      expect(await getQualityJourneyAnalysisDiscoverySetup(f.scope, f.client)).toEqual(
+        reuse
+          ? { ready: true, missing: [], suggestedTargetUrl: pageUrl }
+          : { ready: false, missing: [], needsTargetUrl: true },
+      )
+      const decision = {
+        ...f.scope,
+        schemaVersion: 'appraise.quality-journey/v1',
+        actor: 'USER',
+        command: 'DECIDE_ANALYSIS',
+        commandId: 'approve-with-page',
+        idempotencyKey: 'approve-with-page',
+        expectedStateHash: beforeApproval.journey.stateHash,
+        inputArtifactRefs: [
+          {
+            kind: 'ANALYSIS_CHARTER_REVISION',
+            artifactId: revision.artifact.artifactId,
+            revisionId: revision.artifactRevisionId,
+            contentHash: revision.contentHash,
+          },
+        ],
+        payload: { revisionId: revision.artifactRevisionId, contentHash: revision.contentHash, decision: 'APPROVED' },
+      }
+      const approve = (value: typeof decision) =>
+        analysisService.decideQualityJourneyAnalysis(value, f.client, trustedHumanCoordinatorSession)
+      if (!reuse) {
+        await expect(approve(decision)).rejects.toThrow('Which page should this Journey check?')
+        expect(await f.client.module.count()).toBe(0)
+        expect(await f.client.qualityJourneyAnalysisDecision.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
+      }
+      const targetDecision = {
+        ...decision,
+        payload: { ...decision.payload, ...(!reuse ? { discoveryTargetUrl: pageUrl } : {}) },
+      }
+      await expect(approve(targetDecision)).resolves.toMatchObject({
+        outcome: 'COMMITTED',
+        successorStage: 'DISCOVERY',
+      })
+      await expect(approve(targetDecision)).resolves.toMatchObject({ outcome: 'COMMITTED', replayed: true })
+      const environment = await f.client.environment.findFirstOrThrow({
+        where: { targetProjectId: f.scope.targetProjectId },
+      })
+      if (previousEnvironment) expect(environment.id).toBe(previousEnvironment.id)
+      const route = await f.client.locatorGroup.findFirstOrThrow({
+        where: { targetProjectId: f.scope.targetProjectId, route: '/pay' },
+      })
+      expect(route.route).toBe('/pay')
+      expect(await f.client.environment.count({ where: { targetProjectId: f.scope.targetProjectId } })).toBe(1)
+      expect(await f.client.locatorGroup.count({ where: { targetProjectId: f.scope.targetProjectId } })).toBe(
+        explicit ? 2 : 1,
+      )
+      expect(await f.client.module.count({ where: { targetProjectId: f.scope.targetProjectId } })).toBe(1)
+      const discovery = (await getQualityJourneyDiscovery(f.scope, f.client)).revisions[0]
+      expect(JSON.parse(discovery.scoutScopeJson)).toMatchObject({
+        environmentIds: [environment.id],
+        locatorGroupIds: [route.id],
+        routes: ['/pay'],
+      })
+      await f.client.environment.create({
+        data: { targetProjectId: f.scope.targetProjectId, name: 'Unrelated', baseUrl: 'https://another.example.test' },
+      })
+      await expect(
+        revalidateQualityJourneyDiscovery(
+          { ...f.scope, expectedActiveDiscoveryRevisionId: discovery.id },
+          f.client,
+          trustedHumanCoordinatorSession,
+        ),
+      ).resolves.toBeDefined()
+      expect(await f.client.qualityJourneyExecutionConsent.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
+    },
+  )
+
   it('binds Claude before claim and records its immutable sender identity with the role marker', async () => {
     const f = await ready()
     vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
@@ -792,16 +914,193 @@ describe('local managed Analysis dispatch', () => {
     ).toBe(0)
   })
 
-  it('blocks another Journey while the original native dispatch remains unresolved', async () => {
+  it('isolates an uncertain dispatch across clients and preserves the one-send fence', async () => {
     const f = await ready()
     const other = await ready(f, 'other-analysis')
-    sender.run.mockRejectedValue(new Error('native UNKNOWN'))
+    sender.run.mockRejectedValueOnce(new Error('native UNKNOWN')).mockImplementation(output)
     await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
-    await expect(startAppManagedAnalysis(other.input, other.client)).rejects.toThrow('reconciliation')
-    expect(sender.run).toHaveBeenCalledTimes(1)
-    expect(
-      await f.client.qualityJourneyWorkAttempt.count({ where: { workItem: { journeyId: other.scope.journeyId } } }),
-    ).toBe(0)
+    const reopened = f.connect()
+    await expect(startAppManagedAnalysis(f.input, reopened)).rejects.toThrow('reconciliation')
+    await expect(startAppManagedAnalysis(other.input, reopened)).resolves.toMatchObject({ awaitingAnswers: false })
+    expect(sender.run).toHaveBeenCalledTimes(2)
+    expect(await reopened.qualityJourneyManagedWorkerSlot.count({ where: { attemptId: { not: null } } })).toBe(1)
+    expect(await reopened.qualityJourneyManagedWorkerSlot.findFirst({ where: f.scope })).toMatchObject({
+      attemptId: expect.any(String),
+      setupExpiresAt: null,
+    })
+  })
+
+  it('times out a hung sender, discards its late proposal and releases capacity only after it returns', async () => {
+    const f = await ready()
+    const pending = Promise.withResolvers<string>()
+    sender.run.mockReturnValueOnce(pending.promise)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const dispatched = expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    await vi.waitFor(() => expect(sender.run).toHaveBeenCalledOnce())
+    await vi.advanceTimersByTimeAsync(210_000)
+    await dispatched
+    expect(sender.run.mock.calls[0]![2].signal.aborted).toBe(true)
+    expect(await f.client.qualityJourneyManagedWorkerSlot.findFirst({ where: f.scope })).toMatchObject({
+      attemptId: expect.any(String),
+    })
+    vi.useRealTimers()
+    const cleanupWrite = vi.spyOn(f.client.qualityJourneyManagedWorkerSlot, 'updateMany').mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('synthetic SQLite write conflict', {
+        code: 'P2034',
+        clientVersion: 'test',
+      }),
+    )
+    pending.resolve(output(sender.run.mock.calls[0]![0]))
+    await vi.waitFor(async () => {
+      expect(await f.client.qualityJourneyManagedWorkerSlot.count({ where: f.scope })).toBe(0)
+    })
+    expect(cleanupWrite).toHaveBeenCalledTimes(2)
+    expect(await f.client.qualityJourneyAnalysisRevision.count({ where: f.scope })).toBe(0)
+    await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('reconciliation')
+    expect(sender.run).toHaveBeenCalledOnce()
+  })
+
+  it('leaves an earlier pre-pool reconciliation hold scoped to its owning Journey', async () => {
+    const first = await ready()
+    const second = await ready(first, 'older-hold-sibling')
+    const original = await first.client.qualityJourneyWorkAttempt.findUniqueOrThrow({
+      where: { id: first.binding.attemptId },
+    })
+    await first.client.qualityJourneyWorkAttempt.update({
+      where: { id: original.id },
+      data: { status: 'EXPIRED', dispatchReservedAt: new Date(), dispatchStartedAt: new Date() },
+    })
+    sender.run.mockImplementation(output)
+    const older = await first.client.qualityJourney.findUniqueOrThrow({ where: { id: first.binding.journeyId } })
+    await expect(
+      startAppManagedAnalysis({ ...first.binding, expectedStateHash: older.stateHash }, first.client),
+    ).rejects.toThrow('reconciliation')
+    await expect(startAppManagedAnalysis(second.input, first.connect())).resolves.toMatchObject({
+      awaitingAnswers: false,
+    })
+    expect(sender.run).toHaveBeenCalledOnce()
+    expect(await first.client.qualityJourneyWorkAttempt.findUnique({ where: { id: original.id } })).toMatchObject({
+      status: 'EXPIRED',
+      dispatchStartedAt: expect.any(Date),
+      managedWorkerPoolDispatch: false,
+    })
+  })
+
+  it('dispatches three independent Journeys and leaves the fourth eligible until a worker is released', async () => {
+    const first = await ready()
+    const second = await ready(first, 'second-pool-journey')
+    const third = await ready(first, 'third-pool-journey')
+    const fourth = await ready(first, 'fourth-pool-journey')
+    const pending: (() => void)[] = []
+    sender.run.mockImplementation(
+      (prompt: string) =>
+        new Promise<string>(resolve => {
+          pending.push(() => resolve(output(prompt)))
+        }),
+    )
+    const starts: Promise<unknown>[] = []
+    try {
+      for (const entry of [first, second, third]) {
+        const start = startAppManagedAnalysis(entry.input, first.connect())
+        // Observe any early rejection without leaving the synthetic sender unresolved.
+        void start.catch(() => undefined)
+        starts.push(start)
+        await vi.waitFor(() => expect(pending).toHaveLength(starts.length))
+      }
+      await expect(startAppManagedAnalysis(first.input, first.connect())).rejects.toThrow('already has')
+      await expect(startAppManagedAnalysis(fourth.input, first.connect())).rejects.toThrow('workers are busy')
+      await expect(continueAppManagedJourney(fourth.input, first.connect())).resolves.toMatchObject({
+        waitingForWorker: true,
+      })
+      expect(await first.client.qualityJourneyManagedWorkerWait.count({ where: fourth.scope })).toBe(1)
+      expect(await first.client.qualityJourneyWorkAttempt.count({ where: { workItem: fourth.scope } })).toBe(0)
+      expect(await first.client.qualityJourneyManagedWorkerSlot.count({ where: { attemptId: { not: null } } })).toBe(3)
+
+      pending[0]!()
+      await starts[0]
+      await drainAppManagedWorkerQueue(first.connect())
+      await vi.waitFor(() => expect(pending).toHaveLength(4))
+      expect(await first.client.qualityJourneyManagedWorkerSlot.count({ where: { attemptId: { not: null } } })).toBe(3)
+    } finally {
+      for (const release of pending) release()
+      await Promise.allSettled(starts)
+    }
+    await vi.waitFor(async () => {
+      expect(await first.client.qualityJourneyManagedWorkerWait.count({ where: fourth.scope })).toBe(0)
+    })
+    expect(sender.run).toHaveBeenCalledTimes(4)
+    expect(await first.client.qualityJourneyManagedWorkerSlot.count({ where: { reservationId: { not: null } } })).toBe(
+      0,
+    )
+  })
+
+  it('enforces both capacity and unique Journey ownership at racing SQLite connections', async () => {
+    const first = await ready()
+    const others = [
+      await ready(first, 'allocation-race-second'),
+      await ready(first, 'allocation-race-third'),
+      await ready(first, 'allocation-race-fourth'),
+    ]
+    const finish = Promise.withResolvers<void>()
+    const allocated: string[] = []
+    const rejected: unknown[] = []
+    const attempts = [first, ...others, first].map(entry => {
+      const disposition = Promise.withResolvers<void>()
+      const done = withAppManagedWorker(entry.input, first.connect(), async () => {
+        allocated.push(entry.scope.journeyId)
+        disposition.resolve()
+        await finish.promise
+      }).catch(error => {
+        rejected.push(error)
+        disposition.resolve()
+      })
+      return { disposition: disposition.promise, done }
+    })
+    try {
+      await Promise.all(attempts.map(attempt => attempt.disposition))
+      expect(allocated).toHaveLength(3)
+      expect(rejected).toHaveLength(2)
+      expect(new Set(allocated).size).toBe(3)
+      expect(rejected.every(error => error instanceof ServiceError && error.code === 'CONFLICT')).toBe(true)
+      expect(rejected.filter(error => error instanceof AppManagedWorkerCapacityError)).toHaveLength(1)
+      expect(rejected).toContainEqual(
+        expect.objectContaining({ message: 'This Journey already has a managed worker or requires reconciliation.' }),
+      )
+    } finally {
+      finish.resolve()
+      await Promise.all(attempts.map(attempt => attempt.done))
+    }
+    expect(await first.client.qualityJourneyManagedWorkerSlot.count({ where: { reservationId: { not: null } } })).toBe(
+      0,
+    )
+  })
+
+  it('reclaims an expired setup and fences its stale reservation from arming or clearing the new slot', async () => {
+    const f = await ready()
+    const originalReady = Promise.withResolvers<void>()
+    const verifyExpired = Promise.withResolvers<void>()
+    const original = withAppManagedWorker(f.input, f.client, async worker => {
+      originalReady.resolve()
+      await verifyExpired.promise
+      await expect(f.client.$transaction(tx => worker.assertSetup(tx))).rejects.toThrow('no longer current')
+    })
+    try {
+      await originalReady.promise
+      await f.client.qualityJourneyManagedWorkerSlot.updateMany({
+        where: f.scope,
+        data: { setupExpiresAt: new Date(0) },
+      })
+      await withAppManagedWorker(f.input, f.connect(), async replacement => {
+        verifyExpired.resolve()
+        await original
+        await expect(f.client.$transaction(tx => replacement.assertSetup(tx))).resolves.toBeUndefined()
+        expect(await f.client.qualityJourneyManagedWorkerSlot.count({ where: f.scope })).toBe(1)
+      })
+    } finally {
+      verifyExpired.resolve()
+      await original
+    }
+    expect(await f.client.qualityJourneyManagedWorkerSlot.count({ where: f.scope })).toBe(0)
   })
 
   it('retains the original private caller credential across a database reconnect and separates session scope', async () => {

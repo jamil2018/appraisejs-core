@@ -1,0 +1,451 @@
+import type { PrismaClient } from '@prisma/client'
+import { z } from 'zod'
+
+import prisma from '@/config/db-config'
+import { readNativeFailureObservation } from '@/lib/runtime-capsule/native-report'
+import { preparedRuntimeCapsuleSchema } from '@/lib/quality-journey/automation-contracts'
+import { readApprovedScenario } from '@/services/coordinator/prepared-scenario-approval'
+import {
+  hashRuntimeCapsuleBytes,
+  hashRuntimeCapsuleValue,
+  parseCanonicalRuntimeCapsuleManifest,
+} from '@/lib/runtime-capsule/contracts'
+import {
+  reconcileFrozenJourneyReport,
+  validateFrozenJourneySelection,
+  type FrozenJourneySelection,
+} from '@/lib/test-run/matching'
+import { getStepKeywordEnum, parseCucumberReportText } from '@/lib/test-run/report-parser'
+import { journeyReportSealInclude, matches, readReportSeal } from '@/services/test-run/journey-report-seal'
+import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
+
+const hash = hashRuntimeCapsuleValue
+const identity = z.string().min(1)
+const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
+const stepReference = z.object({ id: identity, version: identity })
+const frozenSnapshotSchema = z.object({
+  journey: z.object({
+    nativeTarget: z.enum(['playwright', 'selenium']).optional(),
+    preparedCapsuleId: identity,
+    capsuleHash: digest,
+    manifestHash: digest,
+    materializationId: identity,
+    scenarioRevisionId: identity,
+    scenarioContentHash: digest,
+    manifestJson: z.string(),
+  }),
+  selection: z
+    .array(
+      z.object({
+        suite: z.object({ id: identity }),
+        testCase: z.object({
+          id: identity,
+          steps: z
+            .array(
+              z.object({
+                id: identity.optional(),
+                order: z.number().int().nonnegative(),
+                gherkinStep: z.string(),
+                invocation: z.object({ step: stepReference }),
+              }),
+            )
+            .min(1)
+            .max(128),
+        }),
+      }),
+    )
+    .length(1),
+})
+
+const preparedManifestSchema = z.object({
+  materializationId: identity,
+  sourceScenarioRevisionId: identity,
+  sourceScenarioContentHash: digest,
+  testCaseId: identity,
+  suiteId: identity,
+  steps: z
+    .array(z.object({ stepId: identity, definition: stepReference }))
+    .min(1)
+    .max(128),
+})
+
+type Scope = { reportId: string; reportStepId: string; targetProjectId: string }
+
+const historicalRunEvidence = {
+  ...journeyReportSealInclude,
+  testCases: { select: { id: true, testRunId: true, testCaseId: true, testSuiteId: true } },
+} as const
+
+async function loadReportStep(client: PrismaClient, scope: Scope) {
+  return client.report.findFirst({
+    where: {
+      id: scope.reportId,
+      targetProjectId: scope.targetProjectId,
+      testRun: { targetProjectId: scope.targetProjectId },
+    },
+    include: {
+      testRun: { include: historicalRunEvidence },
+      testCases: {
+        where: { reportScenario: { steps: { some: { id: scope.reportStepId } } } },
+        include: {
+          reportScenario: {
+            include: {
+              reportFeature: { select: { reportId: true, uri: true } },
+              steps: { where: { id: scope.reportStepId } },
+            },
+          },
+        },
+        take: 2,
+      },
+    },
+  })
+}
+
+type HistoricalReport = NonNullable<Awaited<ReturnType<typeof loadReportStep>>>
+type HistoricalRun = HistoricalReport['testRun']
+type FrozenSnapshot = z.infer<typeof frozenSnapshotSchema>
+
+type ReadArtifacts = Pick<TestRunArtifactAccessService, 'readBytes'>
+async function readSealedReport(
+  access: ReadArtifacts,
+  run: HistoricalRun,
+  sealedReport: NonNullable<ReturnType<typeof readReportSeal>>['report'],
+) {
+  const { bytes } = await access.readBytes({
+    runId: run.runId,
+    kind: 'report',
+    storedPath: run.reportPath,
+    expectedTargetProjectId: run.targetProjectId,
+  })
+  if (bytes.length !== sealedReport.size || hashRuntimeCapsuleBytes(bytes) !== sealedReport.contentHash) return null
+  const text = bytes.toString('utf8')
+  return {
+    ...parseCucumberReportText(text),
+    nativeEvidence: (JSON.parse(text) as Array<{ appraiseNative?: unknown }>)[0]?.appraiseNative,
+  }
+}
+
+type ParsedReport = NonNullable<Awaited<ReturnType<typeof readSealedReport>>>
+
+function readSelectedFailure(report: HistoricalReport) {
+  if (report.testCases.length !== 1) return null
+  const { reportScenario, testRunTestCaseId, testCaseId } = report.testCases[0]
+  if (reportScenario?.reportFeature.reportId !== report.id) return null
+  const step = reportScenario.steps[0]
+  if (step?.status !== 'FAILED') return null
+  return { reportScenario, step, testRunTestCaseId, testCaseId }
+}
+
+function readExecutedScenario(
+  parsed: ParsedReport,
+  selection: FrozenJourneySelection,
+  selected: NonNullable<ReturnType<typeof readSelectedFailure>>,
+) {
+  const actualScenarios = parsed.features.flatMap(feature =>
+    feature.scenarios.map(scenario => ({
+      scenario,
+      uri: feature.uri,
+      scenarioTags: scenario.tags.map(tag => tag.name),
+    })),
+  )
+  const matched = reconcileFrozenJourneyReport(selection, actualScenarios)
+  if (!matched.ok) return null
+  const caseIndex = matched.matches.findIndex(
+    ({ link }) => link.id === selected.testRunTestCaseId && link.testCaseId === selected.testCaseId,
+  )
+  const actual = actualScenarios[caseIndex]
+  if (!actual || actual.uri !== selected.reportScenario.reportFeature.uri) return null
+  return actual.scenario.cucumberId === selected.reportScenario.cucumberId ? actual.scenario : null
+}
+
+function readObservedStepIndex(
+  executed: ParsedReport['features'][number]['scenarios'][number]['steps'],
+  selectedStep: NonNullable<ReturnType<typeof readSelectedFailure>>['step'],
+) {
+  const index = executed.findIndex(step => step.order === selectedStep.order)
+  const observed = executed[index]
+  if (observed?.status.toLowerCase() !== 'failed') return null
+  return matches(selectedStep, {
+    line: observed.line,
+    keyword: getStepKeywordEnum(observed.keyword),
+    name: observed.name,
+    hidden: observed.hidden,
+  })
+    ? index
+    : null
+}
+
+function matchesExecutedSteps(
+  executed: ParsedReport['features'][number]['scenarios'][number]['steps'],
+  frozen: FrozenSnapshot,
+) {
+  const authored = frozen.selection[0].testCase.steps.toSorted((a, b) => a.order - b.order)
+  if (authored.length !== executed.length || new Set(authored.map(step => step.order)).size !== authored.length)
+    return false
+  return executed.every((step, i) => !step.hidden && `${step.keyword} ${step.name}` === authored[i].gherkinStep)
+}
+
+async function loadPreparedScenario(client: PrismaClient, preparedCapsuleId: string, targetProjectId: string) {
+  return client.qualityJourneyPreparedRuntimeCapsule.findFirst({
+    where: { id: preparedCapsuleId, targetProjectId },
+    include: { materialization: { include: { scenarioRevision: true, portfolioRevision: true, decision: true } } },
+  })
+}
+
+type Prepared = NonNullable<Awaited<ReturnType<typeof loadPreparedScenario>>>
+type Seal = NonNullable<ReturnType<typeof readReportSeal>>
+
+function verifyPreparedIdentity(prepared: Prepared, frozen: FrozenSnapshot, seal: Seal) {
+  const { journey } = frozen
+  const { materialization } = prepared
+  const scope = { targetProjectId: seal.cycle.targetProjectId, journeyId: seal.cycle.journeyId }
+  if (
+    !matches(prepared, {
+      ...scope,
+      materializationId: journey.materializationId,
+      capsuleHash: journey.capsuleHash,
+      manifestHash: journey.manifestHash,
+      manifestJson: journey.manifestJson,
+    })
+  )
+    return false
+  const identity = preparedRuntimeCapsuleSchema.parse({
+    schemaVersion: 'appraise.quality-journey/v1',
+    ...scope,
+    capsuleId: prepared.id,
+    cycleId: prepared.cycleId,
+    materializationId: prepared.materializationId,
+    inputHash: prepared.inputHash,
+    manifestHash: prepared.manifestHash,
+    status: prepared.status,
+  })
+  return (
+    hash(identity) === prepared.capsuleHash &&
+    matches(materialization, {
+      ...scope,
+      cycleId: prepared.cycleId,
+      status: 'MATERIALIZED',
+      scenarioRevisionId: journey.scenarioRevisionId,
+      scenarioContentHash: journey.scenarioContentHash,
+    })
+  )
+}
+
+function readPreparedSteps(prepared: Prepared, frozen: FrozenSnapshot) {
+  const { journey } = frozen
+  const { suite, testCase } = frozen.selection[0]
+  const manifest = preparedManifestSchema.parse(JSON.parse(prepared.manifestJson))
+  if (
+    !matches(manifest, {
+      materializationId: prepared.materializationId,
+      sourceScenarioRevisionId: journey.scenarioRevisionId,
+      sourceScenarioContentHash: journey.scenarioContentHash,
+      testCaseId: testCase.id,
+      suiteId: suite.id,
+    })
+  )
+    return null
+  const authored = testCase.steps.toSorted((a, b) => a.order - b.order)
+  if (manifest.steps.length !== authored.length) return null
+  if (manifest.steps.some((step, i) => !matches(authored[i].invocation.step, step.definition))) return null
+  return manifest.steps.map(step => step.stepId)
+}
+
+function readFrozenExecution(run: HistoricalRun, seal: Seal) {
+  const selection = validateFrozenJourneySelection(run)
+  if (!selection.ok) return null
+  const manifest = parseCanonicalRuntimeCapsuleManifest(seal.capsule.manifestJson)
+  if (manifest.source.kind !== 'AUTHORED_TEST_SNAPSHOT') return null
+  const frozen = frozenSnapshotSchema.parse(manifest.source.snapshot)
+  const nativeScript =
+    frozen.journey.nativeTarget &&
+    manifest.files.find(f => f.role === 'native-script' && f.path === `appraise.${frozen.journey.nativeTarget}.cjs`)
+  return {
+    selection: selection.selection,
+    frozen,
+    nativeScriptHash: nativeScript?.hash,
+    commandReceiptHash: manifest.commandReceipt.hash,
+  }
+}
+
+function verifyExecutedStep(
+  parsed: ParsedReport,
+  snapshot: NonNullable<ReturnType<typeof readFrozenExecution>>,
+  selected: NonNullable<ReturnType<typeof readSelectedFailure>>,
+) {
+  const executed = readExecutedScenario(parsed, snapshot.selection, selected)
+  if (!executed || !matchesExecutedSteps(executed.steps, snapshot.frozen)) return null
+  const stepIndex = readObservedStepIndex(executed.steps, selected.step)
+  return stepIndex === null ? null : { stepIndex, observed: executed.steps[stepIndex]! }
+}
+
+async function readExecutedFailure(report: HistoricalReport, access: ReadArtifacts) {
+  const run = report.testRun
+  const seal = readReportSeal(run)
+  if (!seal) return null
+  const snapshot = readFrozenExecution(run, seal)
+  if (!snapshot) return null
+  const selected = readSelectedFailure(report)
+  if (!selected) return null
+  const parsed = await readSealedReport(access, run, seal.report)
+  if (!parsed) return null
+  const verified = verifyExecutedStep(parsed, snapshot, selected)
+  return (
+    verified && {
+      seal,
+      frozen: snapshot.frozen,
+      ...verified,
+      nativeEvidence: parsed.nativeEvidence,
+      nativeScriptHash: snapshot.nativeScriptHash,
+      commandReceiptHash: snapshot.commandReceiptHash,
+    }
+  )
+}
+
+function readMappedApproval(prepared: Prepared, frozen: FrozenSnapshot, stepIndex: number) {
+  const approval = readApprovedScenario(prepared)
+  const mapping = readPreparedSteps(prepared, frozen)
+  if (!approval || !mapping) return null
+  const { steps } = approval.exact.behavioralIntent
+  // The Automator seals the one-to-one source-step mapping, including its order.
+  if (mapping.length !== steps.length || mapping.some((stepId, i) => stepId !== steps[i].stepId)) return null
+  if (new Set(mapping).size !== mapping.length) return null
+  return { ...approval, step: steps[stepIndex] }
+}
+
+async function readVerifiedLineage(report: HistoricalReport, client: PrismaClient, access: ReadArtifacts) {
+  const failure = await readExecutedFailure(report, access)
+  if (!failure) return null
+  const { seal, frozen, stepIndex } = failure
+
+  const prepared = await loadPreparedScenario(client, frozen.journey.preparedCapsuleId, seal.cycle.targetProjectId)
+  if (!prepared || !verifyPreparedIdentity(prepared, frozen, seal)) return null
+  const approval = readMappedApproval(prepared, frozen, stepIndex)
+  if (!approval) return null
+  const nativeObservation =
+    frozen.journey.nativeTarget &&
+    failure.nativeScriptHash &&
+    report.testRun.runtimeCapsuleExecutionAttempt?.receiptHash === failure.commandReceiptHash
+      ? readNativeFailureObservation(failure.nativeEvidence, {
+          runId: report.testRun.runId,
+          testRunId: report.testRun.id,
+          attemptId: seal.attemptId,
+          receiptHash: failure.commandReceiptHash,
+          target: frozen.journey.nativeTarget,
+          sourceHash: failure.nativeScriptHash,
+          scenarioRevisionId: approval.exact.scenarioRevisionId,
+          scenarioContentHash: frozen.journey.scenarioContentHash,
+          stepIndex,
+          approvedStepId: approval.step.stepId,
+          selectedStepId: frozen.selection[0].testCase.steps[stepIndex]?.id ?? '',
+        })
+      : undefined
+  return {
+    scenarioTitle: approval.exact.behavioralIntent.title,
+    scenarioRevisionId: approval.exact.scenarioRevisionId,
+    portfolioRevision: approval.portfolio.revision,
+    approvalId: approval.decision.id,
+    approvedAt: approval.decision.createdAt,
+    attemptId: seal.attemptId,
+    evidenceReceiptId: seal.receiptId,
+    receiptHash: seal.receiptHash,
+    reportHash: seal.report.contentHash,
+    testRunId: report.testRun.id,
+    journeyId: seal.cycle.journeyId,
+    executionCycleId: seal.cycle.id,
+    definition: frozen.selection[0].testCase.steps.toSorted((a, b) => a.order - b.order)[stepIndex].invocation.step,
+    observedError: failure.observed.errorMessage?.slice(0, 1000),
+    ...(nativeObservation ? { nativeObservation } : {}),
+    step: approval.step,
+  }
+}
+
+/** Resolve the failed step against its own attempt. This path never reads the active Journey revision or writes state. */
+export async function readReportJourneyAssertion(
+  scope: Scope,
+  client: PrismaClient = prisma,
+  access: ReadArtifacts = new TestRunArtifactAccessService(client),
+) {
+  const report = await loadReportStep(client, scope)
+  if (!report || report.testRun.result !== 'FAILED') return null
+  try {
+    return await readVerifiedLineage(report, client, access)
+  } catch (error) {
+    // An old report may outlive its capsule bytes or contain an unreadable retained projection.
+    if (error instanceof Error) return null
+    throw error
+  }
+}
+
+/** Verify a run's retained approval and sealed report before offering that exact check again. */
+export async function readHistoricalRunApproval(
+  scope: { testRunId: string; targetProjectId: string; requiredResult?: 'PASSED' | 'FAILED' },
+  client: PrismaClient = prisma,
+  access: ReadArtifacts = new TestRunArtifactAccessService(client),
+) {
+  const run = await client.testRun.findFirst({
+    where: { id: scope.testRunId, targetProjectId: scope.targetProjectId, intent: 'QUALITY_JOURNEY' },
+    include: historicalRunEvidence,
+  })
+  if (!run) return null
+  try {
+    const seal = readReportSeal(run)
+    if (!seal || seal.cycle.status !== 'COMPLETED') return null
+    const execution = readFrozenExecution(run, seal)
+    if (!execution) return null
+    const parsed = await readSealedReport(access, run, seal.report)
+    const executed = parsed?.features.flatMap(feature => feature.scenarios)
+    if (!executed || executed.length !== 1 || !matchesExecutedSteps(executed[0].steps, execution.frozen)) return null
+    if (
+      !reconcileFrozenJourneyReport(
+        execution.selection,
+        executed.map(s => ({ scenarioTags: s.tags.map(t => t.name) })),
+      ).ok
+    )
+      return null
+    if (scope.requiredResult) {
+      const scenario = executed[0]
+      if (
+        run.status !== 'COMPLETED' ||
+        run.evidenceHealth !== 'valid' ||
+        run.result !== scope.requiredResult ||
+        !scenario.steps.length ||
+        (scope.requiredResult === 'PASSED' &&
+          [...scenario.steps, ...scenario.hooks].some(step => step.status.toUpperCase() !== 'PASSED')) ||
+        (scope.requiredResult === 'FAILED' && !scenario.steps.some(step => step.status.toUpperCase() === 'FAILED'))
+      )
+        return null
+    }
+    const frozenJourney = execution.frozen.journey
+    const prepared = await loadPreparedScenario(client, frozenJourney.preparedCapsuleId, scope.targetProjectId)
+    if (!prepared || !verifyPreparedIdentity(prepared, execution.frozen, seal)) return null
+    const approval = readMappedApproval(prepared, execution.frozen, 0)
+    if (!approval) return null
+    // The lower-level rerun API selects by revision. Refuse a revision that would select a sibling capsule too.
+    const siblings = z
+      .array(z.object({ scenarioRevisionId: identity }))
+      .parse(JSON.parse(seal.cycle.preparedCapsulesJson))
+    if (siblings.filter(item => item.scenarioRevisionId === frozenJourney.scenarioRevisionId).length !== 1) return null
+    return {
+      journeyId: seal.cycle.journeyId,
+      cycleId: seal.cycle.cycleId,
+      sourceCycleId: seal.cycle.id,
+      scenarioRevisionId: frozenJourney.scenarioRevisionId,
+      preparedCapsuleId: prepared.id,
+      attemptId: seal.attemptId,
+      scenarioTitle: approval.exact.behavioralIntent.title,
+      steps: approval.exact.behavioralIntent.steps,
+      portfolioRevision: approval.portfolio.revision,
+      approvalId: approval.decision.id,
+      receiptId: seal.receiptId,
+      receiptHash: run.qualityJourneyExecutionEvidence!.receiptHash,
+      environmentId: seal.cycle.environmentId,
+      environmentSnapshotHash: seal.cycle.environmentSnapshotHash,
+      targetFingerprint: seal.cycle.targetFingerprint,
+      browserEngine: seal.cycle.browserEngine,
+    }
+  } catch (error) {
+    if (error instanceof Error) return null
+    throw error
+  }
+}

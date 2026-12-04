@@ -1,3 +1,4 @@
+import type { AppManagedWorkerReservation } from './app-managed-worker-pool'
 import type { PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { assignmentManifestSchema } from '@/lib/quality-journey'
@@ -10,7 +11,6 @@ import { assertCurrentCoordinatorSession, type CoordinatorSessionBinding } from 
 import { readInternalDiscoveryAssignment } from './quality-journey-discovery-service'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
 import { createManagedQualityJourneyRoleDelivery } from './quality-journey-managed-role-delivery'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
 import {
   admitExternalQualityJourneyWork,
   claimExternalQualityJourneyWork,
@@ -25,6 +25,7 @@ function conflict(message: string): never {
 export async function prepareAppManagedDiscoveryTask(
   input: CoordinatorSessionBinding & { role: ManagedDiscoveryRole; expectedStateHash: string },
   client: PrismaClient,
+  worker: AppManagedWorkerReservation,
 ) {
   const prepared = await client.$transaction(async tx => {
     const { journey, session } = await assertCurrentCoordinatorSession(input, tx)
@@ -75,9 +76,7 @@ export async function prepareAppManagedDiscoveryTask(
       conflict('Discovery was already claimed. Only its original preparation may resume.')
     if (!['ELIGIBLE', 'WORKER_REQUESTED', 'IN_PROGRESS'].includes(item.status))
       conflict('Discovery requires recovery before dispatch.')
-    const hub = await tx.qualityJourneyProviderSlot.findUnique({ where: { id: 'HUB' } })
-    if (hub?.intentId || hub?.providerRunId) conflict('The local Codex worker requires reconciliation before reuse.')
-    await assertHistoricalHubQuiescent(tx)
+    await worker.assertSetup(tx)
     return { assignment, item, key }
   })
   const principal = { principalId: input.coordinatorPrincipalId!, assurance: 'PROJECT_CREDENTIAL_ONLY' as const }
@@ -95,6 +94,7 @@ export async function prepareAppManagedDiscoveryTask(
   const claimed = await claimExternalQualityJourneyWork(
     { ...input, principal, assignmentSecret, idempotencyKey: `${prepared.key}:claim`, leaseSeconds: 900 },
     client,
+    worker,
   )
   const assignment = assignmentManifestSchema.parse(claimed.assignment)
   if (

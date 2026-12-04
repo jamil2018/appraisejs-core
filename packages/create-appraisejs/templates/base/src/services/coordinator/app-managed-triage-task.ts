@@ -1,3 +1,4 @@
+import type { AppManagedWorkerReservation } from './app-managed-worker-pool'
 import type { PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { assignmentManifestSchema, qualityJourneyContractVersion } from '@/lib/quality-journey'
@@ -5,7 +6,6 @@ import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { ServiceError } from '@/services/shared/errors'
 import { assertCurrentCoordinatorSession, type CoordinatorSessionBinding } from './quality-journey-coordinator-session'
 import { createManagedQualityJourneyRoleDelivery } from './quality-journey-managed-role-delivery'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
 import { readInternalTriagerAssignment } from './quality-journey-triage-service'
 import {
   admitExternalQualityJourneyWork,
@@ -29,6 +29,7 @@ export async function prepareAppManagedTriageTask(
   input: Input,
   client: PrismaClient,
   mode: 'native' | 'operator' = 'native',
+  worker?: AppManagedWorkerReservation,
 ) {
   const request = structuredClone(input)
   if (request.coordinatorHandoffId || request.principal.principalId !== request.coordinatorPrincipalId)
@@ -84,10 +85,10 @@ export async function prepareAppManagedTriageTask(
     if (!['ELIGIBLE', 'WORKER_REQUESTED', 'IN_PROGRESS'].includes(item.status)) conflict('Triage requires recovery.')
     if (await tx.qualityJourneyProviderRun.count({ where: { workItemId: item.id } }))
       conflict('This Triager assignment has provider history and requires recovery.')
-    const slot = await tx.qualityJourneyProviderSlot.findUnique({ where: { id: 'HUB' } })
-    if (slot?.intentId || slot?.providerRunId) conflict('The provider hub requires reconciliation before triage.')
-    if (mode === 'native') await assertHistoricalHubQuiescent(tx)
-    else if (
+    if (mode === 'native') {
+      if (!worker) conflict('Native triage requires a managed worker reservation.')
+      await worker.assertSetup(tx)
+    } else if (
       !(await hasOperatorPreparation(
         { journeyId: journey.id, targetProjectId: journey.targetProjectId, cycleId: journey.activeCycleId },
         tx,
@@ -99,6 +100,7 @@ export async function prepareAppManagedTriageTask(
   const claimed = await claimExternalQualityJourneyWork(
     { ...request, role: 'TRIAGER', idempotencyKey: prepared.keys.claim, leaseSeconds: 900 },
     client,
+    worker,
   )
   const assignment = assignmentManifestSchema.parse(claimed.assignment)
   if (

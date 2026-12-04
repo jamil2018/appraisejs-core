@@ -16,7 +16,7 @@ export const productionScope = {
 }
 
 /** Synthetic persistence only; this fixture never qualifies human authentication. */
-export function productionFixtureClient(baseUrl: string, authPolicyJson: string) {
+export function productionFixtureClient(baseUrl: string, authPolicyJson: string | null) {
   const artifacts = new Map<string, { identityKey: string; contentHash: string; artifactJson: string }>()
   const ownedBrowsers = ownedBrowserLedgerFixture()
   const environmentScope = { scopeVersion: 1, discoveryAuthTransitPolicyJson: authPolicyJson }

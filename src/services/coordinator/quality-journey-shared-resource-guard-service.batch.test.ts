@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { sharedResourceBounds, type SharedResourceKind } from '@/lib/quality-journey/shared-resource-contract'
 import {
   assertSharedResourcesMutable,
+  hasTestCaseEditCoverage,
   prepareSharedResourceMutationInTransaction,
   refuseUnqualifiedSharedResourceCoverageBootstrap,
   reserveSharedResourceInsert,
@@ -120,6 +121,23 @@ function fixture(options: {
   }
   return { tx, models, coverage, guards, trace, authored, owningTransaction }
 }
+
+describe('read-only case editor availability', () => {
+  it('recognizes exact available coverage without contending epochs or retaining new state', async () => {
+    const { tx, trace } = fixture({ existing: [caseKey] })
+    expect(await hasTestCaseEditCoverage(tx, targetProjectId, caseKey.resourceId)).toBe(true)
+    expect(trace).toEqual([])
+  })
+
+  it('refuses missing coverage or an active claim before the form opens', async () => {
+    const unknown = fixture({ existing: [caseKey], unknownKinds: ['TEST_CASE'] })
+    const claimed = fixture({ existing: [caseKey], protectedKey: caseKey })
+    expect(await hasTestCaseEditCoverage(unknown.tx, targetProjectId, caseKey.resourceId)).toBe(false)
+    expect(await hasTestCaseEditCoverage(claimed.tx, targetProjectId, caseKey.resourceId)).toBe(false)
+    expect(unknown.trace).toEqual([])
+    expect(claimed.trace).toEqual([])
+  })
+})
 
 describe('shared resource mutation batch preparation', () => {
   it('refuses bootstrap while the canonical closure issuer is unqualified', () => {

@@ -76,6 +76,7 @@ type AnalysisFixtureInput = {
   targetProjectId: string
   questions: FixtureQuestion[]
   existing?: { journeyId: string }
+  receiptOnly?: boolean | 'saved-heading'
   orderNumberPilot?: { journeyId: string; predecessorRevisionId: string } | true
   successor?: { journeyId: string; predecessorRevisionId: string }
 }
@@ -85,6 +86,7 @@ async function seed({
   questions,
   existing,
   orderNumberPilot,
+  receiptOnly,
   successor: answered,
 }: AnalysisFixtureInput) {
   const successor = answered ?? (typeof orderNumberPilot === 'object' ? orderNumberPilot : undefined)
@@ -145,48 +147,89 @@ async function seed({
         select: { answerId: true, artifact: { select: { artifactJson: true } } },
       })
     : []
+  const receiptSignal =
+    receiptOnly === 'saved-heading'
+      ? 'The saved Receipt heading is visible and contains LOCAL-123'
+      : 'An order ID is shown'
   const charter = {
     charterId: artifactId,
     analysisRevisionId: revisionId,
     cycleId: journey.activeCycleId,
     requirementRevisionId: journey.activeRevisionIds.journey,
-    objectives: ['Checkout works'],
-    scope: {
-      included: [
-        'Guest checkout',
-        ...recordedAnswers.map(row => JSON.parse(row.artifact.artifactJson).answer as string),
-      ],
-      excluded: ['Refunds'],
-    },
-    actors: ['Shopper'],
-    requirements: [
-      { requirementId: 'REQ-CHECKOUT', statement: 'A shopper submits an order.', sourceRefs: ['intake.objective'] },
-    ],
-    obligations: [
-      {
-        obligationId: 'AC-CONFIRM',
-        requirementId: 'REQ-CHECKOUT',
-        statement:
-          orderNumberPilot && successor
-            ? 'The order confirmation includes an order number.'
-            : 'An order confirmation appears.',
-        acceptanceSignals: [confirmationSignal],
-      },
-      ...(orderNumberPilot
-        ? [
+    ...(receiptOnly
+      ? {
+          objectives: ['Verify the preseeded guest checkout receipt without submitting an order.'],
+          scope: {
+            included: [
+              'Read an existing guest checkout receipt',
+              ...(receiptOnly === 'saved-heading' ? ['Use the saved Receipt heading in M10 checkout'] : []),
+            ],
+            excluded: ['Order submission', 'Refunds'],
+          },
+          actors: ['Shopper'],
+          requirements: [
             {
-              obligationId: 'AC-ITEM',
               requirementId: 'REQ-CHECKOUT',
-              statement: 'The selected item is purchased.',
-              acceptanceSignals: [itemSignal],
+              statement: 'A shopper can read an existing receipt.',
+              sourceRefs: ['intake.objective'],
             },
-          ]
-        : []),
-    ],
-    constraints: ['No production payments'],
-    assumptions: ['A test account exists'],
-    risks: ['Duplicate submission'],
-    acceptanceSignals: orderNumberPilot ? [confirmationSignal, itemSignal] : [confirmationSignal],
+          ],
+          obligations: [
+            {
+              obligationId: 'AC-CONFIRM',
+              requirementId: 'REQ-CHECKOUT',
+              statement: 'The existing receipt shows order number LOCAL-123.',
+              acceptanceSignals: [receiptSignal],
+            },
+          ],
+          constraints: ['Read only. Do not submit an order.'],
+          assumptions: ['A synthetic receipt already exists'],
+          risks: ['The receipt may be missing'],
+          acceptanceSignals: [receiptSignal],
+        }
+      : {
+          objectives: ['Checkout works'],
+          scope: {
+            included: [
+              'Guest checkout',
+              ...recordedAnswers.map(row => JSON.parse(row.artifact.artifactJson).answer as string),
+            ],
+            excluded: ['Refunds'],
+          },
+          actors: ['Shopper'],
+          requirements: [
+            {
+              requirementId: 'REQ-CHECKOUT',
+              statement: 'A shopper submits an order.',
+              sourceRefs: ['intake.objective'],
+            },
+          ],
+          obligations: [
+            {
+              obligationId: 'AC-CONFIRM',
+              requirementId: 'REQ-CHECKOUT',
+              statement:
+                orderNumberPilot && successor
+                  ? 'The order confirmation includes an order number.'
+                  : 'An order confirmation appears.',
+              acceptanceSignals: [confirmationSignal],
+            },
+            ...(orderNumberPilot
+              ? [
+                  {
+                    obligationId: 'AC-ITEM',
+                    requirementId: 'REQ-CHECKOUT',
+                    statement: 'The selected item is purchased.',
+                    acceptanceSignals: [itemSignal],
+                  },
+                ]
+              : []),
+          ],
+          constraints: ['No production payments'],
+          assumptions: ['A test account exists'],
+          risks: ['Duplicate submission'],
+          acceptanceSignals: orderNumberPilot ? [confirmationSignal, itemSignal] : [confirmationSignal],
+        }),
     retiredRequirementIds: [],
     questions,
     resolvedQuestionAnswerIds: recordedAnswers.map(row => row.answerId),
@@ -232,19 +275,25 @@ async function seed({
 const input = JSON.parse(process.argv[2] ?? '{}') as
   | AnalysisFixtureInput
   | {
-      approvalProbe: Parameters<typeof appendConversationTurn>[0]
+      approvalProbes: Parameters<typeof appendConversationTurn>[0][]
     }
 if (!process.env.DATABASE_URL || process.env.DATABASE_URL.includes('project.db'))
   throw new Error('Fixture requires the disposable browser database.')
-async function runFixture() {
-  if (!('approvalProbe' in input)) return seed(input)
+async function probeApproval(request: Parameters<typeof appendConversationTurn>[0]) {
   try {
-    const turn = await appendConversationTurn(input.approvalProbe, prisma)
+    const turn = await appendConversationTurn(request, prisma)
     return { outcome: 'COMMITTED', replayed: turn.replayed }
   } catch (error) {
     if (error instanceof ServiceError) return { outcome: error.code }
     throw error
   }
+}
+
+async function runFixture() {
+  if (!('approvalProbes' in input)) return seed(input)
+  const outcomes = []
+  for (const request of input.approvalProbes) outcomes.push(await probeApproval(request))
+  return outcomes
 }
 
 void runFixture()

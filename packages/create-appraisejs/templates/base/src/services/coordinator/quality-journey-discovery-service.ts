@@ -26,6 +26,7 @@ import { readVisibleResourceOwnerships } from '@/services/project-resource/proje
 import { ServiceError } from '@/services/shared/errors'
 import { readSealedManagedScoutEvidence } from './app-managed-discovery-evidence'
 import { readDiscoveryResourceLabels } from './quality-journey-discovery-resource-labels'
+import { readAnalysisDiscoveryTarget, type DiscoveryTargetBinding } from './quality-journey-managed-discovery-setup'
 import {
   assertDiscoveryPrerequisites,
   discoveryPrerequisites,
@@ -163,8 +164,12 @@ function canonicalArtifacts(
   ]
 }
 
-async function compileFrozenScope(targetProjectId: string, db: Db): Promise<FrozenScope> {
-  const [registries, allLocators, steps, ownerships] = await Promise.all([
+async function compileFrozenScope(
+  targetProjectId: string,
+  db: Db,
+  target?: DiscoveryTargetBinding,
+): Promise<FrozenScope> {
+  const [registry, allLocators, steps, ownerships] = await Promise.all([
     readDiscoveryRegistries(targetProjectId, db),
     db.locator.findMany({ select: { id: true, value: true, updatedAt: true, targetProjectId: true } }),
     db.stepDefinition.findMany({
@@ -173,6 +178,14 @@ async function compileFrozenScope(targetProjectId: string, db: Db): Promise<Froz
     }),
     readVisibleResourceOwnerships(targetProjectId, ['locator-group', 'locator', 'step-definition'], db),
   ])
+  const selectedGroups = target ? registry.locatorGroups.filter(group => group.id === target.locatorGroupId) : []
+  const registries = target
+    ? {
+        environments: registry.environments.filter(environment => environment.id === target.environmentId),
+        locatorGroups: selectedGroups,
+        modules: registry.modules.filter(module => selectedGroups.some(group => group.moduleId === module.id)),
+      }
+    : registry
   assertDiscoveryPrerequisites(discoveryPrerequisites(registries))
   const { environments, modules, locatorGroups: allGroups } = registries
   const visible = (entityType: string, entityId: string, ownTarget = targetProjectId) =>
@@ -392,7 +405,11 @@ export async function ensureQualityJourneyDiscoveryForApprovedAnalysis(
   const analysisArtifact = await tx.qualityJourneyArtifact.findUnique({ where: { id: analysis.artifactRecordId } })
   if (!analysisArtifact) throw new ServiceError('Approved analysis artifact is missing.', 'CONFLICT')
   const requirements = approvedRequirementSetHash(analysisArtifact.artifactJson)
-  const frozen = await compileFrozenScope(journey.targetProjectId, tx)
+  const frozen = await compileFrozenScope(
+    journey.targetProjectId,
+    tx,
+    readAnalysisDiscoveryTarget(decision.artifact.artifactJson),
+  )
   const artifacts = canonicalArtifacts(analysis, {
     artifactId: decision.artifact.artifactId,
     contentHash: decision.artifact.contentHash,
@@ -514,12 +531,19 @@ async function registryStillCurrent(revision: Awaited<ReturnType<typeof getDisco
   const { analysis, decision } = await approvedAnalysisOrThrow(journey, db)
   if (analysis.id !== revision.analysisRevisionId || decision.id !== revision.analysisDecisionId)
     throw new ServiceError('Discovery analysis lineage is stale.', 'CONFLICT')
-  const frozen = await compileFrozenScope(revision.targetProjectId, db)
+  const frozen = await compileFrozenScope(
+    revision.targetProjectId,
+    db,
+    readAnalysisDiscoveryTarget(decision.artifact.artifactJson),
+  )
   const artifacts = canonicalArtifacts(analysis, {
     artifactId: revision.analysisApprovalArtifactId,
     contentHash: revision.analysisApprovalContentHash,
   })
-  const compiled = scopes(frozen, revision.approvedRequirementSetHash, artifacts, journey)
+  const compiled = scopes(frozen, revision.approvedRequirementSetHash, artifacts, {
+    ...journey,
+    activeCycleId: revision.cycleId,
+  })
   const current = [
     [revision.environmentRegistryHash, compiled.environmentRegistryHash],
     [revision.locatorRegistryHash, compiled.locatorRegistryHash],
@@ -629,11 +653,15 @@ export async function readInternalDiscoveryAssignment(
 }
 
 /** Exact, accepted Discovery inputs for downstream managed scenario design. */
-export async function readCompletedInternalDiscovery(journey: QualityJourney, tx: Prisma.TransactionClient) {
+export async function readCompletedInternalDiscovery(
+  journey: QualityJourney,
+  tx: Prisma.TransactionClient,
+  expectedCycleId = journey.activeCycleId,
+) {
   const revision = await getDiscoveryRevision(journeyScope(journey), tx)
   if (
     revision.status !== 'COMPLETED' ||
-    revision.cycleId !== journey.activeCycleId ||
+    revision.cycleId !== expectedCycleId ||
     !revision.targetObservationJson ||
     !revision.resourceResolutionJson
   )

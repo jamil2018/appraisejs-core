@@ -2,7 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 export const DataCardGrid = ({ children }: { children: React.ReactNode }) => {
   return (
-    <Card>
+    <Card className="border-border/60">
       <CardHeader className="relative px-4 pb-3 pt-4">
         <CardTitle className="text-base font-semibold text-foreground">Workspace inventory</CardTitle>
       </CardHeader>

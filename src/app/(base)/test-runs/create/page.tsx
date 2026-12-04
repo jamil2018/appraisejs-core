@@ -4,6 +4,8 @@ import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import React from 'react'
 import TestRunForm from '../test-run-form'
+import { requireActiveProjectForMutation } from '@/lib/active-project'
+import { withProjectScope } from '@/lib/project-scope'
 import { Metadata } from 'next'
 
 import { loadCreateTestRunPageData } from '../create-test-run-page-data'
@@ -14,13 +16,13 @@ export const metadata: Metadata = {
 }
 
 const CreateTestRun = async () => {
-  const pageData = await loadCreateTestRunPageData()
+  const [project, pageData] = await Promise.all([requireActiveProjectForMutation(), loadCreateTestRunPageData()])
 
   if (pageData.status === 'error') {
     return (
       <AuthoringLoadError
         title="Create Test Run"
-        listHref="/test-runs"
+        listHref={withProjectScope('/test-runs', project.id)}
         listLabel="Back to test runs"
         message={pageData.message}
       />
@@ -34,6 +36,7 @@ const CreateTestRun = async () => {
         <HeaderSubtitle>Create a new test run to execute selected suites or tagged tests</HeaderSubtitle>
       </div>
       <TestRunForm
+        projectId={project.id}
         testSuites={pageData.testSuites}
         environments={pageData.environments}
         tags={pageData.tags}

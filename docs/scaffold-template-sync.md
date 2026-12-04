@@ -35,6 +35,9 @@ The internal C1 diagnostic recorder and its portable inert-child tests synchroni
 recorder exports only bounded phase/status/reason codes and cannot grant physical reconciliation authority. The real
 owned-supervisor fixture executes an inert Node child with synthetic credentials; its success is not installed-native
 or provider qualification. Host-specific genuine-profile probes and native case evidence remain outside the scaffold.
+Repository release qualification targets under `scripts/fixtures/qualification-targets/` are excluded from the packed
+scaffold. They support the repository's qualification checks and have no installed runtime consumer. The GitHub setup, setup PR and Land review tests
+also stay in the repository because they import or execute fixtures under `scripts/tests/`.
 
 ## Sync Flow
 
@@ -62,6 +65,8 @@ MCP package; generated applications retain their self-contained tests and must n
 That boundary also keeps the MCP agent capability test and the managed Analysis, Triager, and Discovery tests
 that import excluded M06 or M10 fixtures in the repository. Production builds type-check the bundled sources and
 self-contained tests.
+The disabled native search research tests stay in the producer repository with their companion files under `review/`.
+Bundled apps still type-check the self-contained native tests.
 The Quality OS certifier resolves repository-only suites only when their files exist, so generated apps never attempt
 to run excluded parity tests or record them in their certification receipt.
 

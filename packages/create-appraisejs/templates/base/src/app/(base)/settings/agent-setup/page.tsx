@@ -30,7 +30,9 @@ function safeReturnTo(value: string | undefined, projectId: string) {
   try {
     const url = new URL(value, 'http://appraise.local')
     if (url.origin !== 'http://appraise.local' || url.searchParams.get('project') !== projectId) return null
-    if (!/^\/quality-journeys\/(?:new|[A-Za-z0-9._:-]+|drafts\/[A-Za-z0-9._:-]+)$/.test(url.pathname)) return null
+    const journeyPath = /^\/quality-journeys\/(?:new|[A-Za-z0-9._:-]+|drafts\/[A-Za-z0-9._:-]+)$/
+    const chatPath = /^\/conversations\/[0-9a-f-]{36}$/i
+    if (!journeyPath.test(url.pathname) && !chatPath.test(url.pathname)) return null
     return `${url.pathname}${url.search}${url.hash}`
   } catch {
     return null
@@ -98,12 +100,12 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
   const cursorStatus = showCursorControls ? await getCursorConnection() : null
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-4">
+    <div className="mx-auto flex min-w-0 max-w-2xl flex-col gap-4">
       <Link className="app-focus w-fit text-sm text-muted-foreground underline" href={backHref}>
         Return to your brief
       </Link>
-      <Card>
-        <CardHeader>
+      <Card className="min-w-0">
+        <CardHeader className="p-4 pb-3">
           <CardTitle>Set up {name}</CardTitle>
           <CardDescription>
             {selected.ready
@@ -111,7 +113,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
               : (selected.reason ?? `${name} needs setup before it can work on your Journey.`)}
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 p-4 pt-0">
           {provider === 'CODEX' && selected.state === 'sign_in' ? (
             <div className="space-y-3 text-sm">
               <p>Open ChatGPT on this computer, choose Codex, and sign in. Then return here and check again.</p>
@@ -145,7 +147,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
           {showClaudeControls && claudeStatus ? (
             <div className="space-y-3">
               <p className="text-sm">Use the connection control below, then check again.</p>
-              <div className="rounded-lg border border-border">
+              <div className="app-surface min-w-0 rounded-lg">
                 <ClaudeCodeSettings initialStatus={claudeStatus} />
               </div>
               <AgentSetupRefresh />
@@ -154,7 +156,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
           {cursorStatus ? (
             <div className="space-y-3">
               <p className="text-sm">Use the connection control below, then check again.</p>
-              <div className="rounded-lg border border-border">
+              <div className="app-surface min-w-0 rounded-lg">
                 <CursorSettings initialStatus={cursorStatus} />
               </div>
               <AgentSetupRefresh />

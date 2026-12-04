@@ -29,6 +29,95 @@ export function isCheckoutOrderNumberRequest(text: string): boolean {
   )
 }
 
+export const journeyTargetPrompt =
+  'Which feature or behavior in this project would you like to test? Reply with “Test” followed by the feature, or choose one of the alternatives you named.'
+export const journeyOfferPrompt = 'Review the brief and choose Start journey when you’re ready.'
+
+function existingCheckRequest(
+  subject: string,
+  rerun: boolean,
+): WorkspaceRequest | 'rerun' | 'rerun-target' | undefined {
+  const target = subject.replace(/^(?:(?:the|an?|my|existing|previous|saved|last|latest|recent)\s+)*/i, '').trim()
+  if (/^(?:test|check)s?$/i.test(target)) return 'rerun'
+  if (!rerun && /^(?:whether|if) (?:the |my |our )?(?:last|previous|latest) (?:test )?run\b/i.test(target))
+    return { kind: 'TEST_RUN', query: '' }
+  if (!rerun && /^(?:that|whether|if)\b/i.test(target)) return undefined
+  // Reuse the project-scoped workspace reader for typed record names and quoted titles.
+  const record = parseWorkspaceRequest('Find ' + target)
+  if (record) return rerun && !record.query ? 'rerun' : record
+  const suffix = /^(.+?)\s+(?:(?:test\s+)?(check|test|case|run|suite|report))s?$/i.exec(target)
+  const kind = suffix?.[2]?.toLowerCase() ?? 'case'
+  const name = (suffix?.[1] ?? target.replace(/^(?:checks?|tests?)\b(?:\s+(?:named|called|for|about))?\s*/i, ''))
+    .replace(/^["“]|["”]$/g, '')
+    .trim()
+  if (!rerun && !suffix && !/^(?:checks?|tests?)\s+(?:named|called)\b/i.test(target)) return undefined
+  if (name.length > 160) return 'rerun-target'
+  if (!name || /^(?:(?:this|that|it|them|these|those)(?:\s+\w+)?|(?:failed|corrected))$/i.test(name)) return 'rerun'
+  const recordType = kind === 'test' || kind === 'check' ? 'case' : kind
+  return parseWorkspaceRequest('Find ' + recordType + ' named ' + name) ?? 'rerun'
+}
+
+/** Recognize test authoring after record edits, status reads, and other exact workspace commands. */
+export function parseJourneyTestRequest(
+  body: string,
+): WorkspaceRequest | 'advice' | 'rerun' | 'rerun-target' | 'project' | 'target' | 'brief' | undefined {
+  const text = body
+    .trim()
+    .replace(/^please\s+/i, '')
+    .replace(/[.!?]+$/, '')
+  const request = text.replace(/^(?:(?:can|could|would) you (?:please )?|i(?: want|'d like) to )/i, '')
+  if (
+    /^(?:how (?:should|can|could|do|would) (?:i|we|you)\b|what (?:should|can|could|would) (?:i|we)\b|(?:explain|tell me|show me) how\b|(?:advise me|give me advice) on\b)/i.test(
+      request,
+    ) &&
+    /\b(?:tests?|testing|check|verify)\b/i.test(request)
+  )
+    return 'advice'
+  const rerun =
+    /^(?:re-?run|retest)\b\s*(.*)$/i.exec(request) ??
+    /^(?:run|test|check|verify)\s+(.+?)\s+again$/i.exec(request) ??
+    /^run\s+(.*\b(?:check|test|suite|case)s?\b.*)$/i.exec(request)
+  const author =
+    /^(test|check|verify|(?:write|create|add) (?:an? )?(?:new )?tests?(?: for| that| to verify)?)(?:\s+([\s\S]*))?$/i.exec(
+      request,
+    )
+  if (!rerun && (!author || (body.trim().endsWith('?') && request === text))) return undefined
+  if (/\bprojects?\b/i.test(request.replace(/\b(?:this|the current|the active) project\b/gi, ''))) return 'project'
+  if (rerun) return /\bor\b/i.test(rerun[1]) ? 'rerun-target' : (existingCheckRequest(rerun[1], true) ?? 'rerun')
+  const target = (author?.[2] ?? '').trim()
+  if (/\bor\b/i.test(target)) return 'target'
+  if (author && /^(?:test|check|verify)$/i.test(author[1])) {
+    const existing = existingCheckRequest(target, false)
+    if (existing) return existing
+    if (/^how to (?:test|verify|check)\b/i.test(target)) return 'advice'
+    if (/^(?:how many\b|how much\b|out\b|(?:the )?(?:status|results?|statistics|stats|coverage)\b)/i.test(target))
+      return undefined
+  }
+  if (
+    !/[\p{L}\p{N}]/u.test(target) ||
+    /^(?:in|on|for|from)\b/i.test(target) ||
+    /^(?:(?:whether|if|that) )?(?:it|them|something|everything)\b/i.test(target) ||
+    /^(?:this|that|these|those)(?:$| (?:in|on|for|project|works?|flows?|features?|pages?|targets?|ones?)\b)/i.test(
+      target,
+    ) ||
+    /^(?:(?:the|a|an) )?(?:app|flow|feature|page|target)$/i.test(target)
+  )
+    return 'target'
+  return 'brief'
+}
+
+/** A bare reply may pick a literal alternative in the immediately preceding target question. */
+export function isJourneyTargetChoice(request: string, answer: string) {
+  if (parseJourneyTestRequest(request) !== 'target' || parseJourneyTestRequest('Test ' + answer) !== 'brief')
+    return false
+  const options = request
+    .trim()
+    .replace(/^(?:please )?(?:test|check|verify)\s+/i, '')
+    .replace(/[.!?]+$/, '')
+    .split(/\s+or\s+/i)
+  return options.length > 1 && options.some(option => option.trim().toLowerCase() === answer.trim().toLowerCase())
+}
+
 export function parseAttachedCaseRename(body: string): string | undefined {
   const request = /^(?:please\s+)?rename (?:this|the attached) (?:test )?case to (.+)$/i.exec(body.trim())
   if (!request) return undefined
@@ -235,8 +324,31 @@ export function parseExactCaseFromTemplate(body: string): { title: string; templ
   return { title, templateName }
 }
 
+/** A partial suite request opens the ordinary editor so the user chooses its module and cases. */
+export function parseSuiteEditorRequest(body: string): { title?: string } | undefined {
+  const match =
+    /^(?:please\s+)?(?:create|add)\s+(?:(?:a|new)\s+)*(?:test\s+)?suite(?:\s+(?:named|called)\s+(.+?))?[.!]?$/i.exec(
+      body.trim(),
+    )
+  if (!match) return undefined
+  if (!match[1]) return {}
+  const raw = match[1]
+  const quoted = /^(?:"([^"\r\n]+)"|“([^”\r\n]+)”)$/u.exec(raw)
+  if (!quoted && /\b(?:or|and|in|from|with|for|project|module)\b/i.test(raw)) return undefined
+  const title = (quoted?.[1] ?? quoted?.[2] ?? raw).trim()
+  const validName = quoted ? !/[\p{Cc}\p{Cf}]/u.test(title) : /^[\p{L}\p{N}][\p{L}\p{N} _'-]*$/u.test(title)
+  return title.length >= 3 && title.length <= 160 && validName ? { title } : undefined
+}
+
+export function suiteRequestClarification(body: string) {
+  const outsideNames = body.replace(/"[^"\r\n]*"|“[^”\r\n]*”/gu, '')
+  return /\bprojects?\b/i.test(outsideNames)
+    ? 'Which project should own the suite? Open its project chat and repeat the request there.'
+    : 'Which suite should I create? Give one suite name in quotes to review it in the editor, or name one suite and one existing module in quotes.'
+}
+
 export function isSuiteCreateRequest(body: string): boolean {
-  return suiteCreateRequest.test(body.trim())
+  return suiteCreateRequest.test(body.trim()) && !parseSuiteEditorRequest(body)
 }
 
 /** Bind a suite to one named module in the current project; names with spaces must be quoted. */

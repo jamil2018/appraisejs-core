@@ -12,7 +12,12 @@ const state = vi.hoisted(() => ({
       activeRevisionIds: { analysis: 'approved' },
       analysisReviewHash: null,
     },
-    attention: { unresolvedQuestionCount: 0, activeBlockers: [], awaitingExecutionConsent: false },
+    attention: {
+      unresolvedQuestionCount: 0,
+      activeBlockers: [],
+      awaitingExecutionConsent: false,
+      providerReconciliationRequired: undefined as true | undefined,
+    },
     runtimeStatus: 'RUNNING',
     activity: { running: true, role: 'TEST_SCENARIO_DESIGNER', criteriaSubmissionInterrupted: false },
   },
@@ -100,6 +105,38 @@ it('identifies the operator decision after the real run completes', () => {
       />,
     )
     expect(screen.getByRole('status')).toHaveTextContent('Test run complete. Review the results.')
+  } finally {
+    state.snapshot = original
+  }
+})
+
+it('shows the earlier dispatch hold as queued work in the chat', () => {
+  const original = state.snapshot
+  try {
+    state.snapshot = {
+      ...original,
+      lifecycle: { ...original.lifecycle, stage: 'ANALYSIS' },
+      runtimeStatus: 'QUEUED',
+      activity: { running: false, role: 'REQUIREMENT_ANALYZER', criteriaSubmissionInterrupted: false },
+      attention: { ...original.attention, providerReconciliationRequired: true },
+    }
+    render(
+      <JourneyActivity
+        stage="ANALYSIS"
+        status="ACTIVE"
+        reviewing={false}
+        question={false}
+        readyToRun={false}
+        revision={false}
+        analyzingEnabled
+        legacy={false}
+        blocked={false}
+        consent={false}
+      />,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Queued · This Journey has a dispatch that needs reconciliation',
+    )
   } finally {
     state.snapshot = original
   }

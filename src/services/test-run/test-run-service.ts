@@ -1,3 +1,4 @@
+import { journeyRunBindingSelection, runAttemptSelection, withRunSummary } from './test-run-summary'
 import prisma from '@/config/db-config'
 import { OwnedProcessStopError, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import {
@@ -116,16 +117,19 @@ async function getTestRunPageItems(input: {
         ],
       }
     : {}
-  return prisma.testRun.findMany({
+  const runs = await prisma.testRun.findMany({
     where: { AND: [input.whereClause, { targetProjectId: input.targetProjectId }, cursorWhere] },
     include: {
       testCases: true,
       tags: true,
       environment: true,
+      runtimeCapsuleExecutionAttempt: runAttemptSelection,
+      qualityJourneyExecutionBinding: journeyRunBindingSelection,
     },
     orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
     take: input.limit + 1,
   })
+  return runs.map(withRunSummary)
 }
 
 export async function getTestRunByIdOrThrow(id: string, targetProjectId: string) {
@@ -139,10 +143,21 @@ export async function getTestRunByIdOrThrow(id: string, targetProjectId: string)
         include: {
           testCase: true,
           testSuite: true,
+          reportTestCases: {
+            where: {
+              report: { targetProjectId, testRun: { OR: [{ id }, { runId: id }] } },
+              reportScenarioId: { not: null },
+            },
+            orderBy: [{ report: { createdAt: 'desc' } }, { id: 'desc' }],
+            take: 1,
+            select: { reportScenario: { select: { name: true } } },
+          },
         },
       },
       tags: true,
       environment: true,
+      runtimeCapsuleExecutionAttempt: runAttemptSelection,
+      qualityJourneyExecutionBinding: journeyRunBindingSelection,
       reports: true,
     },
   })
@@ -151,7 +166,13 @@ export async function getTestRunByIdOrThrow(id: string, targetProjectId: string)
     throw new ServiceError('Test run not found', 'NOT_FOUND', 404)
   }
 
-  return testRun
+  return withRunSummary({
+    ...testRun,
+    testCases: testRun.testCases.map(({ reportTestCases, ...item }) => ({
+      ...item,
+      recordedTitle: reportTestCases[0]?.reportScenario?.name ?? null,
+    })),
+  })
 }
 
 export async function listTestSuiteTestCases(targetProjectId: string) {

@@ -23,9 +23,64 @@ it('passes only selected supported model and effort flags to Claude Code', () =>
   expect(journeyArguments()).not.toContain('--model')
   expect(journeyArguments()).not.toContain('--effort')
   expect(() => journeyArguments(undefined, { journeyModel: 'gpt-6.1-sol' })).toThrow('unavailable')
+  const streaming = journeyArguments({}, { reportJourneyProgress: () => {} })
+  expect(streaming).toContain('--include-partial-messages')
+  expect(streaming).toContain('--verbose')
+  expect(streaming[streaming.indexOf('--output-format') + 1]).toBe('stream-json')
+  expect(streaming).toContain('--json-schema')
 })
 
 describe('owned Claude Code Journey child', () => {
+  it('publishes tagged assistant text from partial events before returning the terminal result', async () => {
+    const message = Promise.withResolvers<string>()
+    const updates: unknown[] = []
+    const terminal = { type: 'result', subtype: 'success', is_error: false, structured_output: { ready: true } }
+    const delta = (type: string, text: string, parent_tool_use_id?: string) => ({
+      type: 'stream_event',
+      parent_tool_use_id,
+      event: { type: 'content_block_delta', delta: { type, text } },
+    })
+    const lines = [
+      { type: 'system', subtype: 'init' },
+      { type: 'stream_event', event: { type: 'message_start' } },
+      delta('thinking_delta', '[Journey update]Private thinking[/Journey update]'),
+      delta('text_delta', '[Journey update]Nested assistant[/Journey update]', 'child'),
+      delta('text_delta', '[Journey up'),
+      delta('text_delta', 'date]I’m checking the booking brief.[/Journey update]'),
+      delta('text_delta', '{"privateProposal":true}'),
+    ].map(value => JSON.stringify(value) + '\n')
+    let complete = false
+    const reply = runOwnedJourneyCommand(
+      process.execPath,
+      [
+        '-e',
+        `const text = ${JSON.stringify(lines.join(''))};
+         process.stdout.write(text.slice(0, 19));
+         setTimeout(() => process.stdout.write(text.slice(19)), 15);
+         setTimeout(() => process.stdout.write(${JSON.stringify(JSON.stringify(terminal))}), 200);`,
+      ],
+      {
+        ...options,
+        reportJourneyProgress: update => {
+          updates.push(update)
+          if (typeof update !== 'string') message.resolve(update.text)
+        },
+      },
+      'fixture',
+    ).then(result => {
+      complete = true
+      return result
+    })
+    expect(await message.promise).toBe('I’m checking the booking brief.')
+    expect(complete).toBe(false)
+    expect(await reply).toEqual({ exitCode: 0, output: JSON.stringify(terminal) })
+    expect(updates).toEqual([
+      'TURN_STARTED',
+      'RESPONSE_STARTED',
+      { kind: 'COMMENTARY', text: 'I’m checking the booking brief.' },
+    ])
+  })
+
   it('accepts a closed, bounded process with no surviving child group', async () => {
     const reply = await runOwnedJourneyCommand(
       process.execPath,

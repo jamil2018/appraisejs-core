@@ -13,6 +13,7 @@ import { listRecentProjectConversations } from '@/services/conversation/conversa
 import { listRecentJourneyNavigation } from '@/services/coordinator/quality-journey-query-service'
 import ProjectRequiredEmptyState from '@/components/data-state/project-required-empty-state'
 import { APPRAISE_REQUEST_TARGET_HEADER, isProjectScopedPath, staleProjectScopeReturnTo } from '@/lib/project-scope'
+import { isJourneyArtifactViewerRequest } from '@/lib/quality-journey/artifact-viewer'
 
 const appTitle = 'AppraiseJS'
 const appDescription =
@@ -82,21 +83,36 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const requestHeaders = await headers()
+  const requestTarget = requestHeaders.get(APPRAISE_REQUEST_TARGET_HEADER) ?? '/'
+
+  if (isJourneyArtifactViewerRequest(requestTarget)) {
+    return (
+      <html lang="en" className="dark" suppressHydrationWarning>
+        <body className="min-h-screen bg-card antialiased">
+          <ThemeProvider>
+            <main id="main-content" className="min-w-0 p-4">
+              {children}
+            </main>
+            <Toaster />
+          </ThemeProvider>
+        </body>
+      </html>
+    )
+  }
+
   const providerRunsEnabled = isProviderNativeRunsEnabled()
-  const [projects, cookieProjectId, requestHeaders] = await Promise.all([
-    listTargetProjects(),
-    readActiveProjectCookie(),
-    headers(),
-  ])
+  const [projects, cookieProjectId] = await Promise.all([listTargetProjects(), readActiveProjectCookie()])
   const projectOptions = projects.map(project => ({
     id: project.id,
     displayName: project.displayName,
+    description: project.description,
     canonicalPath: project.canonicalPath ?? project.normalizedRemoteOrigin ?? project.canonicalIdentity,
   }))
   const requiresProject = isProjectScopedPath(requestHeaders.get('x-appraise-pathname') ?? '/')
   const registeredProjectIds = new Set(projectOptions.map(project => project.id))
   redirectInvalidProjectScope({
-    requestTarget: requestHeaders.get(APPRAISE_REQUEST_TARGET_HEADER) ?? '/',
+    requestTarget,
     registeredProjectIds,
     cookieProjectId,
   })

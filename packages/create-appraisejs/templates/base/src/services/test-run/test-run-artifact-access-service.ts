@@ -7,6 +7,7 @@ import prisma from '@/config/db-config'
 import {
   hashCapsuleCommandReceipt,
   hashRuntimeCapsuleValue,
+  hashRuntimeCapsuleBytes,
   assertTrustedRuntimeCapsuleContainment,
   parseCanonicalCapsuleCommandReceipt,
   parseCanonicalRuntimeCapsuleManifest,
@@ -20,6 +21,7 @@ type ArtifactInput = {
   testCaseId?: string
   storedPath?: string | null
   expectedTargetProjectId?: string
+  expectedTestRunId?: string
 }
 
 const HARD_CAPS: Record<TestRunArtifactKind, number> = {
@@ -31,13 +33,13 @@ const HARD_CAPS: Record<TestRunArtifactKind, number> = {
 
 export class TestRunArtifactAccessService {
   constructor(
-    private readonly client: PrismaClient = prisma,
+    private readonly client: Pick<PrismaClient, 'testRun' | 'runtimeCapsule'> = prisma,
     private readonly appraiseRoot = path.join(process.cwd(), '.appraise'),
     private readonly openVerifiedDescriptor: (filePath: string, flags: number) => Promise<FileHandle> = fs.open,
   ) {}
 
   async resolve(input: ArtifactInput) {
-    const { run, root, receipt } = await this.loadAuthority(input)
+    const { run, root, receipt } = await this.loadAuthority(input, input.kind === 'trace')
     const { relativePath, maxBytes } = this.selectArtifact(input, root, run.testCases, receipt)
     const verified = await this.verifyAnchored(root, this.toRelative(root, relativePath), maxBytes)
     const { absolutePath } = verified
@@ -52,7 +54,12 @@ export class TestRunArtifactAccessService {
     }
   }
 
-  private async loadAuthority(input: ArtifactInput) {
+  async readTraceWithheldReason(input: { runId: string; expectedTargetProjectId: string; expectedTestRunId: string }) {
+    const { receipt } = await this.loadAuthority(input, true)
+    return receipt.outputs.artifactEvidence.traces.withheldReason ?? null
+  }
+
+  private async loadAuthority(input: Omit<ArtifactInput, 'kind'>, verifyTraceAttempt = false) {
     const { run, capsule, root } = await this.loadOwnedCapsule(input)
     let manifest
     try {
@@ -63,23 +70,41 @@ export class TestRunArtifactAccessService {
     if (!this.manifestMatches(manifest, capsule, run.runId))
       throw new ServiceError('Capsule manifest ownership is corrupt.', 'CONFLICT', 409)
 
-    const receiptPath = (await this.verifyAnchored(root, manifest.commandReceipt.path, 1024 * 1024)).absolutePath
+    const receiptFile = await this.verifyAnchored(root, manifest.commandReceipt.path, 1024 * 1024)
     let receipt
     try {
-      receipt = parseCanonicalCapsuleCommandReceipt(await fs.readFile(receiptPath, 'utf8'))
+      const bytes = await this.readVerifiedBytes(
+        receiptFile.absolutePath,
+        receiptFile.stat.dev,
+        receiptFile.stat.ino,
+        1024 * 1024,
+      )
+      receipt = parseCanonicalCapsuleCommandReceipt(bytes.toString('utf8'))
     } catch {
       throw new ServiceError('Capsule receipt is corrupt.', 'CONFLICT', 409)
     }
     if (!this.receiptMatches(receipt, manifest.commandReceipt.hash, capsule.targetProjectId, run.id, run.runId))
       throw new ServiceError('Capsule receipt ownership is corrupt.', 'CONFLICT', 409)
-    return { run, root, receipt }
+    const attempt = run.runtimeCapsuleExecutionAttempt
+    if (
+      verifyTraceAttempt &&
+      attempt &&
+      (attempt.receiptHash !== manifest.commandReceipt.hash || attempt.capsuleId !== capsule.id)
+    )
+      throw new ServiceError('Capsule trace attempt ownership is corrupt.', 'CONFLICT', 409)
+    return { run, root, receipt, manifest }
   }
 
-  private async loadOwnedCapsule(input: ArtifactInput) {
+  private async loadOwnedCapsule(input: Omit<ArtifactInput, 'kind'>) {
     const run = await this.client.testRun.findUnique({
-      where: { runId: input.runId },
+      where: {
+        runId: input.runId,
+        ...(input.expectedTestRunId !== undefined && { id: input.expectedTestRunId }),
+        ...(input.expectedTargetProjectId !== undefined && { targetProjectId: input.expectedTargetProjectId }),
+      },
       include: {
         runtimeCapsule: true,
+        runtimeCapsuleExecutionAttempt: { select: { receiptHash: true, capsuleId: true } },
         testCases: { select: { id: true, testCaseId: true, tracePath: true } },
       },
     })
@@ -102,26 +127,87 @@ export class TestRunArtifactAccessService {
     return { run, capsule, root }
   }
 
+  /** Only the native source listed in the sealed run manifest and command receipt may leave the capsule. */
+  async readNativeSource(input: { runId: string; expectedTargetProjectId: string; expectedTestRunId?: string }) {
+    const candidate = await this.client.runtimeCapsule.findFirst({
+      where: {
+        targetProjectId: input.expectedTargetProjectId,
+        testRun: {
+          runId: input.runId,
+          targetProjectId: input.expectedTargetProjectId,
+          ...(input.expectedTestRunId && { id: input.expectedTestRunId }),
+        },
+      },
+      select: { manifestJson: true },
+    })
+    // Legacy capsules do not declare native code. Avoid opening artifact storage on their Runs page.
+    if (!candidate?.manifestJson.includes('"native-script"')) return null
+    try {
+      if (
+        !parseCanonicalRuntimeCapsuleManifest(candidate.manifestJson).files.some(file => file.role === 'native-script')
+      )
+        return null
+    } catch {
+      throw new ServiceError('Capsule manifest is corrupt.', 'CONFLICT', 409)
+    }
+    const { run, root, manifest, receipt } = await this.loadAuthority(input)
+    const native = receipt.nativeExecution
+    const files = manifest.files.filter(file => file.role === 'native-script')
+    const attempt = run.runtimeCapsuleExecutionAttempt
+    if (
+      !native ||
+      files.length !== 1 ||
+      files[0].path !== native.script ||
+      files[0].hash !== native.sourceHash ||
+      (attempt &&
+        (attempt.receiptHash !== manifest.commandReceipt.hash || attempt.capsuleId !== run.runtimeCapsule!.id))
+    )
+      throw new ServiceError('Native source identity is inconsistent.', 'CONFLICT', 409)
+    const entry = files[0]
+    const verified = await this.verifyAnchored(root, entry.path, Math.min(entry.size, 1024 * 1024))
+    const bytes = await this.readVerifiedBytes(
+      verified.absolutePath,
+      verified.stat.dev,
+      verified.stat.ino,
+      Math.min(entry.size, 1024 * 1024),
+    )
+    if (bytes.length !== entry.size || hashRuntimeCapsuleBytes(bytes) !== native.sourceHash)
+      throw new ServiceError('Native source no longer matches its receipt.', 'CONFLICT', 409)
+    return {
+      compiler: native.compiler,
+      target: native.target,
+      filename: native.script,
+      source: bytes.toString('utf8'),
+      sourceHash: native.sourceHash,
+      planHash: native.planHash,
+      scenarioRevisionId: native.scenarioRevisionId,
+      caseTitle: native.caseTitle,
+      steps: native.steps,
+    }
+  }
+
   async readBytes(input: Parameters<TestRunArtifactAccessService['resolve']>[0]) {
     const artifact = await this.resolve(input)
-    const handle = await this.openVerifiedDescriptor(
+    const bytes = await this.readVerifiedBytes(
       artifact.absolutePath,
-      fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW,
+      artifact.device,
+      artifact.inode,
+      artifact.maxBytes,
     )
+    this.assertContentType(input.kind, bytes.subarray(0, 8))
+    return { bytes, contentType: artifact.contentType, maxBytes: artifact.maxBytes }
+  }
+
+  private async readVerifiedBytes(filePath: string, device: number, inode: number, maxBytes: number) {
+    const handle = await this.openVerifiedDescriptor(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW)
     try {
       const stat = await handle.stat()
-      if (
-        !stat.isFile() ||
-        stat.dev !== artifact.device ||
-        stat.ino !== artifact.inode ||
-        stat.size > artifact.maxBytes
-      )
+      if (!stat.isFile() || stat.dev !== device || stat.ino !== inode || stat.size > maxBytes)
         throw new ServiceError('Capsule artifact changed during verification.', 'CONFLICT', 409)
       const bytes = Buffer.alloc(stat.size)
       const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0)
       if (bytesRead !== stat.size) throw new ServiceError('Capsule artifact read was incomplete.', 'CONFLICT', 409)
-      this.assertContentType(input.kind, bytes.subarray(0, 8))
-      return { bytes, contentType: artifact.contentType, maxBytes: artifact.maxBytes }
+      return bytes
     } finally {
       await handle.close()
     }
@@ -202,6 +288,10 @@ export class TestRunArtifactAccessService {
         relativePath: receipt.outputs.report.path,
         maxBytes: Math.min(HARD_CAPS.report, receipt.outputs.report.maxBytes),
       }
+    if (input.kind === 'trace' && receipt.outputs.artifactEvidence.traces.withheldReason)
+      throw new ServiceError('Artifact not found.', 'NOT_FOUND', 404, {
+        withheldReason: receipt.outputs.artifactEvidence.traces.withheldReason,
+      })
     return this.selectEvidenceArtifact(input, root, testCases, receipt)
   }
 

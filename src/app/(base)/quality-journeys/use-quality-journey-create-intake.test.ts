@@ -79,13 +79,20 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     expect(mocks.hash).toHaveBeenCalledWith(expect.objectContaining({ objective: 'Checkout' }))
 
     await act(async () => digest.resolve(hash))
-    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ requirement: mocks.hash.mock.calls[0]![0] }))
-    expect(mocks.confirm).toHaveBeenCalledWith({
-      draftId: 'draft-1',
-      expectedVersion: 5,
-      expectedDraftHash: `sha256:${'b'.repeat(64)}`,
-      requirementHash: hash,
-    })
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ requirement: mocks.hash.mock.calls[0]![0] }),
+      'project-1',
+      true,
+    )
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      {
+        draftId: 'draft-1',
+        expectedVersion: 5,
+        expectedDraftHash: `sha256:${'b'.repeat(64)}`,
+        requirementHash: hash,
+      },
+      'project-1',
+    )
     expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-1?project=project-1')
   })
 
@@ -140,7 +147,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     await act(async () => result.current.actions.submit())
     expect(mocks.save).toHaveBeenCalledOnce()
     expect(mocks.hash).toHaveBeenCalledOnce()
-    expect(mocks.confirm).toHaveBeenNthCalledWith(2, original)
+    expect(mocks.confirm).toHaveBeenNthCalledWith(2, original, 'project-1')
     expect(mocks.push).toHaveBeenCalledOnce()
   })
   it('recovers the first save with its original payload before saving later edits', async () => {
@@ -160,7 +167,11 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     })
     expect(mocks.create.mock.calls[1]![0]).toEqual(mocks.create.mock.calls[0]![0])
     expect(mocks.create.mock.calls[0]![0].requirement).toEqual({ objective: 'First brief' })
-    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ requirement: { objective: 'Refined brief' } }))
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ requirement: { objective: 'Refined brief' } }),
+      'project-1',
+      true,
+    )
     expect(result.current.saveStatus).toBe('saved')
   })
 })

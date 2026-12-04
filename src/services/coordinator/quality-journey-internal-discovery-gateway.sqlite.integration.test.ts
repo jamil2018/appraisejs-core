@@ -1,4 +1,6 @@
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
+import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
+import { readJourneyConversation } from '@/services/conversation/journey-conversation-service'
 import * as scenarioServices from './quality-journey-scenario-service'
 import {
   getAppManagedPreparationRecovery,
@@ -929,6 +931,121 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       },
     })
   }
+  function incompleteScenarioOutput(prompt: string) {
+    const output = JSON.parse(scenarioOutput(prompt))
+    const intent = output.arguments.portfolio.scenarios[0].behavioralIntent
+    delete intent.requirementIds
+    intent.exploratoryRationale = 'Observe checkout before drafting the required check.'
+    return JSON.stringify(output)
+  }
+
+  it('revises a draft with missing coverage before any scenario review is published', async () => {
+    const f = await localFixture()
+    localSender.run.mockImplementationOnce(
+      async (prompt: string, _schema: unknown, options: { reportProgress: ReportManagedProviderProgress }) => {
+        options.reportProgress({ kind: 'COMMENTARY', text: 'Checking checkout coverage.' })
+        options.reportProgress({ kind: 'COMMENTARY', text: 'Checking checkout coverage.' })
+        return incompleteScenarioOutput(prompt)
+      },
+    )
+    localSender.run.mockImplementation(
+      async (prompt: string, _schema: unknown, options: { reportProgress: ReportManagedProviderProgress }) => {
+        options.reportProgress({ kind: 'COMMENTARY', text: 'Drafting the missing checkout check.' })
+        return scenarioOutput(prompt)
+      },
+    )
+
+    await continueAppManagedJourney(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
+
+    expect(localSender.run).toHaveBeenCalledTimes(2)
+    expect(localSender.run.mock.calls[1]![0]).toContain(
+      '"rejection":{"kind":"COVERAGE","missingRequirementIds":["REQ-CHECKOUT-1"]}',
+    )
+    expect((await getQualityJourney(f.scope, f.client)).journey.stage).toBe('SCENARIO_REVIEW')
+    expect(await f.client.qualityJourneyScenarioPortfolioRevision.count()).toBe(1)
+    expect(await f.client.qualityJourneyScenarioDecision.count()).toBe(0)
+    const reopened = await readJourneyConversation(f.scope, undefined, f.client)
+    expect(reopened?.messages.slice(1).map(message => message.content)).toEqual([
+      'Checking checkout coverage.',
+      'Drafting the missing checkout check.',
+    ])
+  }, 30_000)
+
+  it('stops incomplete scenario drafts at the existing attempt budget', async () => {
+    const f = await localFixture()
+    localSender.run.mockImplementation(async (prompt: string) => incompleteScenarioOutput(prompt))
+
+    await continueAppManagedJourney(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
+    await continueAppManagedJourney(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
+
+    expect(localSender.run).toHaveBeenCalledTimes(3)
+    expect((await getQualityJourney(f.scope, f.client)).journey.stage).toBe('SCENARIO_DESIGN')
+    expect(await f.client.qualityJourneyScenarioPortfolioRevision.count()).toBe(0)
+    expect(await f.client.qualityJourneyBlocker.count({ where: { reasonCode: 'ATTEMPT_BUDGET_EXHAUSTED' } })).toBe(1)
+  }, 30_000)
+
+  it('requests a new scenario for the coverage lost by a human rejection', async () => {
+    const f = await localFixture()
+    localSender.run.mockImplementationOnce(async (prompt: string) => scenarioOutput(prompt))
+    localSender.run.mockImplementation(async (prompt: string) => {
+      const output = JSON.parse(scenarioOutput(prompt))
+      const scenario = output.arguments.portfolio.scenarios[0]
+      scenario.scenarioKey = 'checkout-alternative'
+      scenario.behavioralIntent.title = 'Visit checkout from storefront'
+      return JSON.stringify(output)
+    })
+    await startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
+    const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
+    const decision = {
+      approvedScenarioRevisionIds: [],
+      rejectedScenarioRevisionIds: [portfolio.scenarios[0]!.scenarioRevisionId],
+    }
+    const scope = await f.input('TEST_SCENARIO_DESIGNER')
+    await expect(
+      decideQualityJourneyScenarios(
+        {
+          ...decision,
+          feedback: 'Check a realistic navigation path into checkout.',
+          expectedReviewHash: portfolio.reviewHash,
+          command: {
+            ...f.scope,
+            schemaVersion: qualityJourneyContractVersion,
+            actor: 'USER',
+            command: 'DECIDE_SCENARIOS',
+            commandId: 'local-reject-only-scenario',
+            idempotencyKey: 'local-reject-only-scenario',
+            expectedStateHash: scope.expectedStateHash,
+            inputArtifactRefs: [
+              {
+                kind: 'SCENARIO_PORTFOLIO_REVISION',
+                artifactId: portfolio.artifactId,
+                revisionId: portfolio.artifactRevisionId,
+                contentHash: portfolio.contentHash,
+              },
+            ],
+            payload: {
+              ...decision,
+              portfolioRevisionId: portfolio.artifactRevisionId,
+              portfolioHash: portfolio.contentHash,
+            },
+          },
+        },
+        f.client,
+        trustedHumanCoordinatorSession,
+      ),
+    ).resolves.toMatchObject({ outcome: 'REVISION_REQUIRED' })
+
+    await continueAppManagedJourney(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
+
+    expect(localSender.run).toHaveBeenCalledTimes(2)
+    expect(localSender.run.mock.calls[1]![0]).toContain(
+      'Appraise found missing approved requirement coverage: REQ-CHECKOUT-1',
+    )
+    const next = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
+    expect(next.portfolio).toMatchObject({ status: 'IN_REVIEW', predecessorPortfolioRevisionId: portfolio.id })
+    expect(await f.client.qualityJourneyScenarioDecision.count({ where: { decision: 'APPROVED' } })).toBe(0)
+  }, 30_000)
+
   it('publishes accepted scenarios for exact human review and materializes approved tests without execution consent', async () => {
     const f = await localFixture()
     const original = await f.input('TEST_SCENARIO_DESIGNER')
@@ -1144,7 +1261,11 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       const attempt = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
         where: { dispatchAdapterId: 'APP_SERVER_LOCAL_V1_PREPARATION_TEST_SCENARIO_DESIGNER' },
       })
-      expect(localSender.run.mock.calls[0][2]).toEqual({ attemptId: attempt.id })
+      expect(localSender.run.mock.calls[0][2]).toEqual({
+        attemptId: attempt.id,
+        signal: expect.any(AbortSignal),
+        reportProgress: expect.any(Function),
+      })
       expect(localSender.cleanup).toHaveBeenCalledWith(attempt.id)
       expect(JSON.parse(attempt.failureJson!)).toMatchObject({
         state: 'UNKNOWN',

@@ -14,6 +14,13 @@ import {
 import type { readInternalScenarioDesignerAssignment } from './quality-journey-scenario-service'
 import type { readInternalAutomatorAssignment } from './quality-journey-automation-service'
 import {
+  explorePreparationOperations,
+  explorePreparationScenario,
+  type ExplorePreparationEvidence,
+} from './explore-preparation-evidence'
+import { exploreOperationInputs } from './explore-preparation-recovery-record'
+import { ManagedScenarioCoverageError, missingScenarioRequirements } from './managed-scenario-coverage'
+import {
   appManagedScenarioAutomationOutputSchema,
   type AppManagedScenarioAutomationRole,
 } from './app-managed-scenario-automation-contract'
@@ -24,6 +31,30 @@ type DesignerContext = Awaited<ReturnType<typeof readInternalScenarioDesignerAss
 type AutomatorContext = Awaited<ReturnType<typeof readInternalAutomatorAssignment>>
 function deny(message: string): never {
   throw new ServiceError(message, 'CONFLICT')
+}
+function rejectedScenarioIntents(context: DesignerContext) {
+  const revision = context.revisionContext
+  const decisions = revision?.feedback?.decisions as Array<{ scenarioRevisionId: string; decision: string }> | undefined
+  const rejected = new Set(decisions?.filter(row => row.decision === 'REJECTED').map(row => row.scenarioRevisionId))
+  return new Set(
+    revision?.portfolio.scenarios
+      .filter(scenario => rejected.has(scenario.scenarioRevisionId))
+      .map(scenario => hashCanonical(scenario.behavioralIntent)),
+  )
+}
+function assertManagedScenarioCoverage(
+  context: DesignerContext,
+  requiredIds: string[],
+  scenarios: Array<{ behavioralIntent: { requirementIds?: string[] } }>,
+) {
+  const rejected = rejectedScenarioIntents(context)
+  const missing = missingScenarioRequirements(
+    requiredIds,
+    scenarios
+      .filter(scenario => !rejected.has(hashCanonical(scenario.behavioralIntent)))
+      .flatMap(scenario => scenario.behavioralIntent.requirementIds ?? []),
+  )
+  if (missing.length) throw new ManagedScenarioCoverageError(missing)
 }
 const sorted = (values: string[]) => [...new Set(values)].sort()
 const generatedId = (kind: string, ...parts: unknown[]) => `${kind}:${hashCanonical(parts).slice(7)}`
@@ -38,7 +69,60 @@ function decodeValue(value: unknown): unknown {
   return value
 }
 
-export function appManagedPreparationProjection(role: AppManagedScenarioAutomationRole, value: unknown) {
+type LocatorRequirement = z.infer<
+  typeof automationScenarioMaterializationSchema
+>['steps'][number]['locatorRequirements'][number]
+
+function assertVerifiedCorrectionPlan(
+  proposed: Array<{ bindingId: string; sourceStepIndex?: number }>,
+  verified: Array<{ bindingId: string; sourceStepIndex: number }> | undefined,
+  evidence?: ExplorePreparationEvidence,
+) {
+  if (!evidence?.loadingRaceVerified) return
+  if (
+    !verified ||
+    proposed.length !== verified.length ||
+    proposed.some(
+      (step, index) =>
+        step.bindingId !== verified[index]!.bindingId || step.sourceStepIndex !== verified[index]!.sourceStepIndex,
+    )
+  )
+    deny('The agent did not confirm the exact verified correction plan.')
+}
+
+function hasMixedSourceIndexes(steps: Array<{ sourceStepIndex?: number }>) {
+  return (
+    steps.some(step => step.sourceStepIndex !== undefined) && steps.some(step => step.sourceStepIndex === undefined)
+  )
+}
+
+function projectReviewedSelector(
+  locator: LocatorRequirement,
+  authorized: LocatorRequirement['reviewedSelector'],
+  scenarioRevisionId: string,
+  evidence?: ExplorePreparationEvidence,
+): LocatorRequirement {
+  if (locator.reviewedSelector?.evidenceHash) deny('A provider cannot supply its own preparation evidence digest.')
+  if (!locator.reviewedSelector) return locator
+  const reviewedSelector =
+    evidence &&
+    authorized &&
+    authorized.selector === locator.reviewedSelector.selector &&
+    authorized.reason === locator.reviewedSelector.reason
+      ? { ...locator.reviewedSelector, evidenceHash: hashCanonical(evidence) }
+      : locator.reviewedSelector
+  return {
+    ...locator,
+    reviewedSelector,
+    requirementId: operatorLocatorRequirementId(scenarioRevisionId, reviewedSelector),
+  }
+}
+
+export function appManagedPreparationProjection(
+  role: AppManagedScenarioAutomationRole,
+  value: unknown,
+  evidence?: ExplorePreparationEvidence,
+) {
   const designer = value as DesignerContext
   const automator = value as AutomatorContext
   const requirementIds =
@@ -100,16 +184,50 @@ export function appManagedPreparationProjection(role: AppManagedScenarioAutomati
     role === 'AUTOMATOR'
       ? automator.scenarios.map((scenario, index) => ({ scenarioKey: `scenario-${index + 1}`, scenario }))
       : []
+  const directed = evidence && explorePreparationOperations(evidence)
+  const recoveryMappings =
+    directed &&
+    sourceScenarios.map(({ scenarioKey, scenario }) => {
+      const key = explorePreparationScenario(scenario.behavioralIntent)
+      if (!key) return deny('Explore evidence does not cover the exact approved scenario.')
+      const steps = directed[key].flatMap((operations, sourceStepIndex) =>
+        operations.map(operation => {
+          const binding = bindings.find(row => row.operation.id === operation.operation)
+          if (!binding) return deny('Explore evidence requires a missing frozen operation binding.')
+          const inputs = exploreOperationInputs(operation, scenario.scenarioRevisionId, evidence!)
+          return {
+            sourceStepIndex,
+            bindingId: binding.bindingId,
+            ...inputs,
+            parameters: inputs.parameters.map(parameter => ({
+              ...parameter,
+              value: parameter.type === 'json' ? { json: JSON.stringify(parameter.value) } : parameter.value,
+            })),
+            locatorRequirements: inputs.locatorRequirements.map(locator => ({
+              ...locator,
+              locatorId: undefined,
+              reviewedSelector: {
+                selector: locator.reviewedSelector.selector,
+                reason: locator.reviewedSelector.reason,
+              },
+            })),
+          }
+        }),
+      )
+      return { scenarioKey, steps }
+    })
   const choices =
     role === 'TEST_SCENARIO_DESIGNER'
       ? {
           requirementIds,
           observationIds,
           resourceAssumptionIds: resourceIds,
+          bindings: undefined,
           scenarioKeys:
             'Choose unique short local keys; graph edges and shared setup refer to those keys. Appraise generates all artifact and step IDs.',
         }
       : {
+          ...(recoveryMappings ? { verifiedExploreMappings: recoveryMappings } : {}),
           bindings: bindings.map(binding => ({
             bindingId: binding.bindingId,
             operationId: binding.operation.id,
@@ -193,6 +311,7 @@ export function appManagedPreparationProjection(role: AppManagedScenarioAutomati
             `${b.sourceScenarioRevisionId}\0${b.targetScenarioRevisionId}\0${b.relation}`,
           ),
         )
+      assertManagedScenarioCoverage(designer, requirementIds, scenarios)
       const portfolio = scenarioPortfolioSchema.parse({
         schemaVersion: 'appraise.quality-journey/v1',
         journeyId: 'projection',
@@ -234,21 +353,24 @@ export function appManagedPreparationProjection(role: AppManagedScenarioAutomati
     )
       deny('Automation must cover every approved scenario exactly once.')
     const scenarios = output.arguments.scenarios.map(proposal => {
+      const recovery = recoveryMappings?.find(row => row.scenarioKey === proposal.scenarioKey)
       const source = sourceScenarios.find(row => row.scenarioKey === proposal.scenarioKey)?.scenario
-      const sourceIndexes = proposal.steps.map((step, index) => step.sourceStepIndex ?? index)
+      assertVerifiedCorrectionPlan(proposal.steps, recovery?.steps, evidence)
+      // The verified repair owns selector and inventory inputs. Provider text cannot alter or transcribe them.
+      const proposedSteps = evidence?.loadingRaceVerified && recovery ? recovery.steps : proposal.steps
+      const sourceIndexes = proposedSteps.map((step, index) => step.sourceStepIndex ?? index)
       if (
         !source ||
         !preservesOrderedScenarioSteps(
           source.behavioralIntent.steps.map((_, index) => String(index)),
           sourceIndexes.map(String),
         ) ||
-        (proposal.steps.some(step => step.sourceStepIndex !== undefined) &&
-          proposal.steps.some(step => step.sourceStepIndex === undefined))
+        hasMixedSourceIndexes(proposal.steps)
       )
         deny('Automation changed the approved scenario steps.')
       return automationScenarioMaterializationSchema.parse({
         scenarioRevisionId: source.scenarioRevisionId,
-        steps: proposal.steps.map(({ bindingId, sourceStepIndex, ...step }, index) => {
+        steps: proposedSteps.map(({ bindingId, sourceStepIndex, ...step }, index) => {
           const sourceIndex = sourceStepIndex ?? index
           const binding = bindings.find(row => row.bindingId === bindingId)
           if (!binding) deny('Automation selected a binding outside the frozen resources.')
@@ -270,12 +392,12 @@ export function appManagedPreparationProjection(role: AppManagedScenarioAutomati
             testData: step.testData.map(parameter => ({ ...parameter, value: decodeValue(parameter.value) })),
             locatorRequirements: [
               ...step.locatorRequirements.map(locator =>
-                locator.reviewedSelector
-                  ? {
-                      ...locator,
-                      requirementId: operatorLocatorRequirementId(source.scenarioRevisionId, locator.reviewedSelector),
-                    }
-                  : locator,
+                projectReviewedSelector(
+                  locator,
+                  recovery?.steps[index]?.locatorRequirements[0]?.reviewedSelector,
+                  source.scenarioRevisionId,
+                  evidence,
+                ),
               ),
               ...locatorParameters.map(parameter => ({
                 requirementId: generatedId(

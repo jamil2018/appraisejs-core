@@ -61,7 +61,14 @@ export function getTestRunResultText(result: TestRunResult) {
   }
 }
 
-export function getEvidenceHealthMeta(evidenceHealth: TestRunEvidenceHealth): StatusMeta {
+export function getEvidenceHealthMeta(
+  evidenceHealth: TestRunEvidenceHealth,
+  status?: TestRunStatus,
+  neverStarted = false,
+): StatusMeta {
+  if (neverStarted) return { label: 'No execution evidence expected', icon: Clock }
+  if (status && status !== 'COMPLETED' && status !== 'CANCELLED' && evidenceHealth === 'invalid_missing_report')
+    return { label: 'Awaiting report', icon: Clock }
   switch (evidenceHealth) {
     case 'valid':
       return {
@@ -89,7 +96,7 @@ export function getEvidenceHealthMeta(evidenceHealth: TestRunEvidenceHealth): St
       }
     case 'invalid_missing_report':
       return {
-        label: 'Missing report',
+        label: 'Missing Cucumber report artifact',
         icon: AlertTriangle,
         badgeClassName: 'border-danger-border bg-danger-surface text-danger',
       }
