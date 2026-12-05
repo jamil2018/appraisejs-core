@@ -4,26 +4,37 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { withProjectScope } from '@/lib/project-scope'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { compareProjectReports } from '@/services/report/report-comparison-service'
 import { ServiceError } from '@/services/shared/errors'
 import type { ReportWithRelations } from '@/types/report'
 
 type Props = {
   projectId: string
+  moduleId?: string
+  q?: string
   reports: ReportWithRelations[]
   baselineReportId?: string
   candidateReportId?: string
 }
 
-const reportHref = (projectId: string, reportId: string) =>
-  withProjectScope(`/reports/${encodeURIComponent(reportId)}`, projectId)
+const reportHref = (projectId: string, reportId: string, moduleId?: string, q?: string) =>
+  moduleExecutionHref(`/reports/${encodeURIComponent(reportId)}`, projectId, moduleId, { q })
 
-export async function ReportComparison({ projectId, reports, baselineReportId, candidateReportId }: Props) {
+export async function ReportComparison({
+  projectId,
+  moduleId,
+  q,
+  reports,
+  baselineReportId,
+  candidateReportId,
+}: Props) {
   let comparison: Awaited<ReturnType<typeof compareProjectReports>> | null = null
   let error: string | null = null
   if (baselineReportId && candidateReportId) {
     try {
+      if (moduleId && ![baselineReportId, candidateReportId].every(id => reports.some(report => report.id === id)))
+        throw new ServiceError('Choose two reports from this module.', 'VALIDATION', 400)
       comparison = await compareProjectReports({ targetProjectId: projectId, baselineReportId, candidateReportId })
     } catch (cause) {
       if (!(cause instanceof ServiceError)) throw cause
@@ -48,6 +59,8 @@ export async function ReportComparison({ projectId, reports, baselineReportId, c
         method="get"
       >
         <input name="project" type="hidden" value={projectId} />
+        {q && <input name="q" type="hidden" value={q} />}
+        {moduleId && <input name="module" type="hidden" value={moduleId} />}
         {(
           [
             ['baseline', 'Baseline report', baselineReportId],
@@ -100,7 +113,7 @@ export async function ReportComparison({ projectId, reports, baselineReportId, c
                 <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>
                 <Link
                   className="app-focus font-medium text-primary hover:underline"
-                  href={reportHref(projectId, item.reportId)}
+                  href={reportHref(projectId, item.reportId, moduleId, q)}
                 >
                   {item.name}
                 </Link>

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import prisma from '../src/config/db-config'
 
 import {
   disconnectPrisma,
@@ -29,6 +30,7 @@ test.describe('Navigation @navigation', () => {
     { path: '/settings', heading: 'Settings' },
     { path: '/modules', heading: 'Modules' },
     { path: '/environments', heading: 'Environments' },
+    { path: '/settings/environments', heading: 'Environments' },
     { path: '/tags', heading: 'Tags' },
     { path: '/locator-groups', heading: 'Locator Groups' },
     { path: '/locators', heading: 'Locators' },
@@ -61,25 +63,43 @@ test.describe('Navigation @navigation', () => {
   })
 
   test('home opens the project brief and Workspace opens the metrics dashboard', async ({ page }) => {
+    await prisma.projectConversation.createMany({
+      data: [
+        { targetProjectId: seededIds.targetProject, title: 'Older checkout chat', updatedAt: new Date('2025-01-01') },
+        ...Array.from({ length: 35 }, (_, index) => ({
+          targetProjectId: seededIds.targetProject,
+          title: 'Recent chat ' + index,
+          updatedAt: new Date('2026-04-01'),
+        })),
+      ],
+    })
     await page.goto(`/?project=${seededIds.targetProject}`)
     await expectPageHeading(page, 'What would you like to check?')
     await expect(page).toHaveURL(/\/quality-journeys\/new\?project=/)
 
     const areas = page.getByRole('navigation', { name: 'App sections' })
     await expect(areas.getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'true')
-    const search = page.getByRole('button', { name: 'Search recent chats and Journeys' })
+    const search = page.getByRole('button', { name: 'Search chats and Journeys' })
     await search.click()
-    const input = page.getByRole('searchbox', { name: 'Filter recent chats and Journeys' })
+    const input = page.getByRole('searchbox', { name: 'Search recent chats and Journeys' })
     await expect(input).toBeFocused()
-    await input.fill('missing brief')
-    await expect(page.getByText('No recent chats or Journeys found.')).toBeVisible()
+    await input.fill('Older checkout')
+    await expect(page.getByText('No recent matches. Search full history for older items.')).toBeVisible()
     await input.press('Escape')
     await expect(search).toBeFocused()
+    await search.press('Enter')
+    await input.fill('Older checkout')
+    await page.getByRole('link', { name: 'Search full history', exact: true }).click()
+    await expect(page.getByRole('searchbox', { name: 'Search titles' })).toHaveValue('Older checkout')
+    await expect(page.getByRole('link', { name: /Older checkout chat/ })).toHaveAttribute(
+      'href',
+      new RegExp('project=' + seededIds.targetProject),
+    )
 
     await areas.getByRole('link', { name: 'Workspace' }).click()
     await expectPageHeading(page, 'Dashboard')
     await expect(areas.getByRole('link', { name: 'Workspace' })).toHaveAttribute('aria-current', 'true')
-    await expect(page.getByRole('link', { name: 'Test Cases', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Test Cases 2', exact: true })).toBeVisible()
   })
 
   test('test cases keep creation, search, and selection actions together', async ({ page }) => {
@@ -88,13 +108,13 @@ test.describe('Navigation @navigation', () => {
     const create = page.getByRole('button', { name: 'New test case', exact: true })
     await expect(create).toHaveCount(1)
     await create.press('ArrowDown')
-    await expect(page.getByRole('menuitem', { name: 'From scratch' })).toHaveAttribute(
+    await expect(page.getByRole('menuitem', { name: 'Guided scenario draft' })).toHaveAttribute(
+      'href',
+      `/authoring/drafts/new?project=${seededIds.targetProject}`,
+    )
+    await expect(page.getByRole('menuitem', { name: 'Manual test case' })).toHaveAttribute(
       'href',
       `/test-cases/create?project=${seededIds.targetProject}`,
-    )
-    await expect(page.getByRole('menuitem', { name: 'From template' })).toHaveAttribute(
-      'href',
-      `/test-cases/create-from-template?project=${seededIds.targetProject}`,
     )
     await page.keyboard.press('Escape')
     await expect(create).toBeFocused()
@@ -399,7 +419,7 @@ test('empty libraries keep their heading and next action together on a narrow sc
   const create = page.getByRole('button', { name: 'New test case' })
   await expect(create).toBeInViewport()
   await create.click()
-  await expect(page.getByRole('menuitem', { name: 'From template' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Manual test case' })).toBeVisible()
   await page.keyboard.press('Escape')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 

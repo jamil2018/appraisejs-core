@@ -7,13 +7,21 @@ import { saveScenarioDraft } from '@/actions/authoring/authoring-actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { scenarioDraftHref, withAuthoringReturn } from '@/lib/authoring-location'
 import { withProjectScope } from '@/lib/project-scope'
 import type { AuthoringModule } from '@/services/authoring/authoring-browser'
 
 const newSuiteOption = ':new-suite'
-const selectClass = 'app-focus min-h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm'
 
 export function NewScenarioForm({
   projectId,
@@ -31,16 +39,24 @@ export function NewScenarioForm({
   const router = useRouter()
   const requestId = useRef<string | undefined>(undefined)
   const [choice, setChoice] = useState(suiteId ?? '')
+  const [newSuiteModule, setNewSuiteModule] = useState('')
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   const canChoose = !suiteId
+  const suiteOptions = modules.flatMap(module => module.suites.map(suite => ({ value: suite.id, label: suite.name })))
+  if (modules.length > 0) suiteOptions.push({ value: newSuiteOption, label: 'Create a suite' })
+  const moduleOptions = modules.map(module => ({ value: module.id, label: module.label }))
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const suite =
       choice === newSuiteOption ? { kind: 'new', name: form.get('suiteName') } : { kind: 'existing', id: choice }
-    const selectedModule = moduleId ?? (choice === newSuiteOption ? form.get('moduleId') : undefined)
+    const selectedModule = moduleId ?? (choice === newSuiteOption ? newSuiteModule : undefined)
+    if (!choice || (choice === newSuiteOption && !selectedModule)) {
+      setError(choice ? 'Choose a module for the new suite.' : 'Choose a suite.')
+      return
+    }
     startTransition(async () => {
       setError('')
       const result = await saveScenarioDraft({
@@ -63,28 +79,29 @@ export function NewScenarioForm({
         {canChoose ? (
           <div className="grid gap-1.5">
             <Label htmlFor="scenario-suite">Suite</Label>
-            <select
-              id="scenario-suite"
-              className={selectClass}
-              value={choice}
-              required
-              onChange={event => setChoice(event.target.value)}
-            >
-              <option value="">Select a suite</option>
-              {modules.map(
-                module =>
-                  module.suites.length > 0 && (
-                    <optgroup key={module.id} label={module.label}>
-                      {module.suites.map(suite => (
-                        <option key={suite.id} value={suite.id}>
-                          {suite.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ),
-              )}
-              {modules.length > 0 && <option value={newSuiteOption}>Create a suite</option>}
-            </select>
+            <Select items={suiteOptions} value={choice} onValueChange={setChoice} required disabled={!modules.length}>
+              <SelectTrigger id="scenario-suite">
+                <SelectValue placeholder="Select a suite" />
+              </SelectTrigger>
+              <SelectContent className="max-w-[calc(100vw-2rem)]">
+                {modules.map(
+                  module =>
+                    module.suites.length > 0 && (
+                      <SelectGroup key={module.id}>
+                        <SelectGroupLabel className="px-2 pb-1 pt-2 text-xs font-semibold text-muted-foreground">
+                          {module.label}
+                        </SelectGroupLabel>
+                        {module.suites.map(suite => (
+                          <SelectItem key={suite.id} value={suite.id} className="break-words">
+                            {suite.name}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ),
+                )}
+                {modules.length > 0 && <SelectItem value={newSuiteOption}>Create a suite</SelectItem>}
+              </SelectContent>
+            </Select>
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -98,14 +115,18 @@ export function NewScenarioForm({
             {!moduleId && (
               <>
                 <Label htmlFor="scenario-new-suite-module">Module for the new suite</Label>
-                <select id="scenario-new-suite-module" className={selectClass} name="moduleId" required>
-                  <option value="">Select a module</option>
-                  {modules.map(module => (
-                    <option key={module.id} value={module.id}>
-                      {module.label}
-                    </option>
-                  ))}
-                </select>
+                <Select items={moduleOptions} value={newSuiteModule} onValueChange={setNewSuiteModule} required>
+                  <SelectTrigger id="scenario-new-suite-module">
+                    <SelectValue placeholder="Select a module" />
+                  </SelectTrigger>
+                  <SelectContent className="max-w-[calc(100vw-2rem)]">
+                    {moduleOptions.map(module => (
+                      <SelectItem key={module.value} value={module.value} className="break-words">
+                        {module.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </>
             )}
             <Label htmlFor="scenario-new-suite-name">New suite name</Label>
@@ -134,6 +155,18 @@ export function NewScenarioForm({
           </Button>
           <Button variant="outline" nativeButton={false} render={<Link href={returnTo} />}>
             Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            nativeButton={false}
+            render={
+              <Link
+                href={withAuthoringReturn(withProjectScope('/test-cases/create-from-template', projectId), returnTo)}
+              />
+            }
+          >
+            Use an existing case template
           </Button>
           {modules.length === 0 && (
             <Link

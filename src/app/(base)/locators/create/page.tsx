@@ -1,9 +1,9 @@
 import { getAllEnvironmentsAction } from '@/actions/environments/environment-actions'
 import { getAllLocatorGroupsAction } from '@/actions/locator-groups/locator-group-actions'
 import { getAllModulesAction } from '@/actions/modules/module-actions'
-import PageHeader from '@/components/typography/page-header'
-import HeaderSubtitle from '@/components/typography/page-header-subtitle'
-import { Crosshair } from 'lucide-react'
+import { EntityHeader } from '@/components/data-state/entity-screen'
+import { authoringReturnTo, authoringHref } from '@/lib/authoring-location'
+import { requireExecutionModule } from '@/services/module/module-execution-scope'
 import type { Metadata } from 'next'
 import { z } from 'zod'
 import { getEnvironmentRows, getLocatorGroupRows, getModuleRows } from './create-locator-workspace-helpers'
@@ -20,10 +20,11 @@ export const metadata: Metadata = {
 const CreateLocatorPage = async ({
   searchParams,
 }: {
-  searchParams?: Promise<{ project?: string; fromChat?: string }>
+  searchParams?: Promise<{ project?: string; fromChat?: string; module?: string; back?: string }>
 }) => {
   const params = await searchParams
   const project = await requireActiveProject(params?.project)
+  const selectedModule = await requireExecutionModule(project.id, params?.module)
   const conversationId = z.string().uuid().safeParse(params?.fromChat).data
   const [
     { data: environments, error: environmentsError },
@@ -54,22 +55,34 @@ const CreateLocatorPage = async ({
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="min-w-0">
-        <PageHeader>
-          <span className="flex items-center gap-2">
-            <Crosshair className="size-7 shrink-0 sm:size-8" />
-            Create Locator
-          </span>
-        </PageHeader>
-        <HeaderSubtitle>
-          Launch Chromium, use the built-in picker overlay to capture one live selector, then finalize the locator name
-          and group details here.
-        </HeaderSubtitle>
-      </div>
+      <EntityHeader
+        title="Create Locator"
+        context={selectedModule?.name ?? project.displayName}
+        description="Pick a selector in Chromium or enter one manually."
+        back={
+          selectedModule
+            ? {
+                href:
+                  authoringReturnTo(params?.back, project.id) ??
+                  authoringHref(project.id, { module: selectedModule.id, view: 'locators' }),
+                label: 'Back to module locators',
+              }
+            : undefined
+        }
+      />
       <CreateLocatorWorkspace
         environments={environmentRows}
-        locatorGroups={locatorGroupRows}
-        modules={moduleRows}
+        locatorGroups={
+          selectedModule ? locatorGroupRows.filter(group => group.moduleId === selectedModule.id) : locatorGroupRows
+        }
+        modules={selectedModule ? moduleRows.filter(item => item.id === selectedModule.id) : moduleRows}
+        initialValues={selectedModule ? { moduleId: selectedModule.id } : undefined}
+        authoringReturn={
+          selectedModule
+            ? (authoringReturnTo(params?.back, project.id) ??
+              authoringHref(project.id, { module: selectedModule.id, view: 'locators' }))
+            : undefined
+        }
         projectId={project.id}
         returnToChat={returnToChat}
       />

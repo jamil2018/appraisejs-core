@@ -37,6 +37,7 @@ const TestCaseFlow = ({
         <LinearStepEditor
           nodeOrder={nodesOrder}
           stepDefinitions={stepDefinitions}
+          showReusableSteps
           locators={resources.locators}
           locatorGroups={resources.locatorGroups}
           environments={resources.environments}
@@ -51,6 +52,7 @@ const TestCaseFlow = ({
         <FlowDiagram
           nodeOrder={nodesOrder}
           stepDefinitions={stepDefinitions}
+          showReusableSteps
           defaultValueInput={false}
           onNodeOrderChange={next => onNodeOrderChange(next as NodeOrderMap)}
           locators={resources.locators}

@@ -2,13 +2,14 @@
 
 import { useMemo, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { Clock3, LayoutGrid, List, MoreHorizontal, PencilLine, Trash2 } from 'lucide-react'
+import { Clock3, LayoutGrid, List, MoreHorizontal, PencilLine, Search, Trash2 } from 'lucide-react'
 
 import {
   createStepDefinitionVersionDraftAction,
   deleteStepDefinitionDraftAction,
   deprecateStepDefinitionAction,
 } from '@/actions/step-definition/step-definition-actions'
+import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -408,12 +409,22 @@ export function StepDefinitionRegistry({
           Showing {filteredDefinitions.length} of {definitions.length} ready Step Definitions
         </p>
         {filteredDefinitions.length === 0 ? (
-          <Card className="border-dashed bg-muted/20 shadow-none">
-            <CardContent className="py-10 text-center">
-              <p className="font-medium">No Step Definitions match the current filters.</p>
-              <p className="mt-1 text-sm text-muted-foreground">Try a broader search or another category.</p>
-            </CardContent>
-          </Card>
+          <CollectionEmpty
+            title="No Step Definitions match the current filters."
+            description="Try a broader search or another category."
+            icon={<Search />}
+          >
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setQuery('')
+                setGroup('all')
+              }}
+            >
+              Clear filters
+            </Button>
+          </CollectionEmpty>
         ) : (
           <div className={view === 'cards' ? 'grid gap-3 lg:grid-cols-2' : 'space-y-2'}>
             {filteredDefinitions.map(definition =>

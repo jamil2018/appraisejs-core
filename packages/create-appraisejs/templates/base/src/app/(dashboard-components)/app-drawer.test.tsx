@@ -30,14 +30,10 @@ describe('AppDrawer', () => {
     render(
       <AppDrawer
         metrics={{
-          id: 'metrics',
           failedRecentRunsCount: 2,
           repeatedlyFailingTestsCount: 0,
           flakyTestsCount: 0,
           suitesNotExecutedRecentlyCount: 0,
-          lastUpdatedAt: new Date(),
-          createdAt: new Date(),
-          targetProjectId: 'project-1',
         }}
         title="Attention Needed"
         hasExecutionEvidence={true}

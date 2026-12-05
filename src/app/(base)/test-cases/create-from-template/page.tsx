@@ -12,6 +12,8 @@ import {
 } from './create-from-template-route-helpers'
 import { getTemplateTestCasesWithSteps } from './create-from-template-helpers'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
+import Link from 'next/link'
+import { authoringReturnTo } from '@/lib/authoring-location'
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
@@ -22,12 +24,13 @@ export const metadata: Metadata = {
 const CreateTestCaseFromTemplate = async ({
   searchParams,
 }: {
-  searchParams?: Promise<{ templateTestCaseId?: string }>
+  searchParams?: Promise<{ templateTestCaseId?: string; back?: string }>
 }) => {
   const resolvedSearchParams = searchParams ? await searchParams : {}
   const selectedTemplateTestCaseId = resolvedSearchParams.templateTestCaseId ?? ''
   const project = await requireActiveProjectForMutation()
 
+  const back = authoringReturnTo(resolvedSearchParams.back, project.id)
   const { templateTestCasesResponse, resourceResponses } = await loadCreateFromTemplateRouteResources()
   const templateTestCases = getTemplateTestCasesWithSteps(templateTestCasesResponse.data)
   const editorDefinitionsResponse = await listReferencedStepDefinitionOptionsAction(
@@ -57,6 +60,11 @@ const CreateTestCaseFromTemplate = async ({
   return (
     <div>
       <div className="mb-3">
+        {back && (
+          <Link href={back} className="app-focus text-sm text-info underline">
+            Back to Authoring
+          </Link>
+        )}
         <PageHeader>Create Test Case From Template</PageHeader>
       </div>
       <CreateFromTemplateForm
@@ -64,7 +72,7 @@ const CreateTestCaseFromTemplate = async ({
         templateTestCases={templateTestCases}
         selectedTemplateTestCase={selectedTemplateTestCase}
         convertedTemplateData={convertedTemplateData}
-        returnPath={withProjectScope('/test-cases', project.id)}
+        returnPath={back ?? withProjectScope('/test-cases', project.id)}
       />
     </div>
   )

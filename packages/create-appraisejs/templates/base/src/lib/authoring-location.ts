@@ -35,9 +35,16 @@ export function withAuthoringReturn(href: string, back: string) {
   return url.pathname + url.search + url.hash
 }
 
-export function scenarioDraftHref(projectId: string, draftId: string, suiteId?: string, moduleId?: string) {
+export function scenarioDraftHref(
+  projectId: string,
+  draftId: string,
+  suiteId?: string,
+  moduleId?: string,
+  fromScenario?: string,
+) {
   const params = new URLSearchParams({ project: projectId })
   if (suiteId) params.set('suite', suiteId)
   if (moduleId) params.set('module', moduleId)
+  if (fromScenario) params.set('fromScenario', fromScenario)
   return '/authoring/drafts/' + encodeURIComponent(draftId) + '?' + params
 }

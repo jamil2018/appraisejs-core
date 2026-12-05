@@ -1,7 +1,7 @@
+import { EntityHeader } from '@/components/data-state/entity-screen'
+import { withProjectScope } from '@/lib/project-scope'
 import { getEnvironmentByIdAction, updateEnvironmentAction } from '@/actions/environments/environment-actions'
 import EnvironmentForm from '../../environment-form'
-import PageHeader from '@/components/typography/page-header'
-import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import { Metadata } from 'next'
 import { requireActiveProject } from '@/lib/active-project'
 import { getEnvironmentTableRows } from '../../environment-helpers'
@@ -37,10 +37,12 @@ const ModifyEnvironment = async ({
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="min-w-0">
-        <PageHeader>Modify Environment</PageHeader>
-        <HeaderSubtitle>Update the environment configuration.</HeaderSubtitle>
-      </div>
+      <EntityHeader
+        title="Modify Environment"
+        context={project.displayName}
+        description="Update the environment configuration."
+        back={{ href: withProjectScope('/settings/environments', project.id), label: 'Back to environments' }}
+      />
       <EnvironmentForm
         projectId={project.id}
         id={id}

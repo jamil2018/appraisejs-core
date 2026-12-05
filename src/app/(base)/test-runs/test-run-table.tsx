@@ -15,10 +15,16 @@ type TestRunData = TestRun & {
 interface TestRunTableProps {
   initialData: TestRunData[]
   filter: 'recentFailed' | 'all'
+  moduleId?: string
+  q?: string
+  cursor?: string
+  searchToolbar?: React.ReactNode
 }
 
-const TestRunTable = ({ initialData, filter = 'all' }: TestRunTableProps) => {
+const TestRunTable = ({ initialData, filter = 'all', moduleId, q, cursor, searchToolbar }: TestRunTableProps) => {
   const [testRuns, setTestRuns] = useState<TestRunData[]>(initialData)
+  const columns = useMemo(() => testRunTableCols(moduleId, filter, q, cursor), [moduleId, filter, q, cursor])
+  const viewKey = `test-runs:${initialData[0].targetProjectId}:${moduleId ?? 'project'}:${filter}`
   const pollingRef = useRef<NodeJS.Timeout | null>(null)
 
   // Memoize running test run IDs to avoid unnecessary effect re-runs
@@ -119,10 +125,12 @@ const TestRunTable = ({ initialData, filter = 'all' }: TestRunTableProps) => {
     <>
       <DataTable
         tableLabel="Test runs"
-        columns={testRunTableCols}
+        columns={columns}
         data={testRuns}
         filterColumn="name"
         filterPlaceholder="Search test runs"
+        searchToolbar={searchToolbar}
+        pinRowActions
         deleteAction={deleteTestRunAction}
         density="compact"
         initialColumnVisibility={{
@@ -132,8 +140,8 @@ const TestRunTable = ({ initialData, filter = 'all' }: TestRunTableProps) => {
           tags: false,
           completedAt: false,
         }}
-        key={`test-runs:${initialData[0].targetProjectId}:${filter}`}
-        viewKey={`test-runs:${initialData[0].targetProjectId}:${filter}`}
+        key={viewKey}
+        viewKey={viewKey}
       />
     </>
   )

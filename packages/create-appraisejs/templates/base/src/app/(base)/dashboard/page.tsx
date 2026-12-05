@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
+import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import AppDrawer from '../../(dashboard-components)/app-drawer'
@@ -14,7 +16,6 @@ import { DataCardGrid } from '../../(dashboard-components)/data-card-grid'
 import { ExecutionHealthPanel } from '../../(dashboard-components)/execution-health-panel'
 import { LayoutDashboard } from 'lucide-react'
 import { requireActiveProject } from '@/lib/active-project'
-import { listLatestAgentPreflightReceipts } from '@/services/agent-preflight/agent-preflight-service'
 import { DashboardStartPanel } from '../../(dashboard-components)/dashboard-start-panel'
 import { withProjectScope } from '@/lib/project-scope'
 
@@ -28,14 +29,12 @@ export const dynamic = 'force-dynamic'
 const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: string }> }) => {
   const { project } = await searchParams
   const activeProject = await requireActiveProject(project)
-  const [entityMetrics, metrics, testSuiteExecutionData, preflightReceipts] = await Promise.all([
+  const [entityMetrics, metrics, testSuiteExecutionData] = await Promise.all([
     getEntityMetrics(activeProject.id),
     getDashboardMetrics(activeProject.id),
     getTestSuiteExecutionData(activeProject.id),
-    listLatestAgentPreflightReceipts([activeProject.id]),
   ])
-  const { testCasesCount, testSuitesCount, stepDefinitionsCount, runningTestRunsCount } = entityMetrics
-  const agentReady = preflightReceipts[activeProject.id]?.ready ?? null
+  const { testCasesCount, testSuitesCount, runningTestRunsCount } = entityMetrics
 
   return (
     <div className="space-y-5">
@@ -46,10 +45,26 @@ const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: s
             Dashboard
           </span>
         </PageHeader>
-        <HeaderSubtitle>Review recent execution and manage quality work for this project.</HeaderSubtitle>
+        <HeaderSubtitle>Review recent execution and quality work for {activeProject.displayName}.</HeaderSubtitle>
       </div>
 
-      <DashboardStartPanel entityMetrics={entityMetrics} projectId={activeProject.id} agentReady={agentReady} />
+      <nav aria-label="Project execution" className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          nativeButton={false}
+          render={<Link href={withProjectScope('/test-runs', activeProject.id)} />}
+        >
+          All project runs
+        </Button>
+        <Button
+          variant="outline"
+          nativeButton={false}
+          render={<Link href={withProjectScope('/reports', activeProject.id)} />}
+        >
+          All project reports
+        </Button>
+      </nav>
+      <DashboardStartPanel entityMetrics={entityMetrics} projectId={activeProject.id} />
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(18rem,1fr)]" id="dashboard-content">
         <div className="grid min-w-0 gap-4">
@@ -70,11 +85,6 @@ const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: s
                 title="Test Suites"
                 value={testSuitesCount}
                 link={withProjectScope('/test-suites', activeProject.id)}
-              />
-              <DataCard
-                title="Step Definitions"
-                value={stepDefinitionsCount}
-                link={withProjectScope('/step-definitions', activeProject.id)}
               />
               <OngoingTestRunsCard
                 key={activeProject.id}

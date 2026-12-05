@@ -5,7 +5,7 @@ import { playwrightSetupReviewHref, redirectLegacyPlaywrightSetup } from './play
 describe('Playwright setup review links', () => {
   it('pins the export and destination review to the same explicit project under Integrations', () => {
     expect(playwrightSetupReviewHref('project-a', 'export-id', 'checkout-id')).toBe(
-      '/collaboration/setup-ci?export=export-id&review=checkout-id&project=project-a',
+      '/collaboration/export-ci/setup?export=export-id&review=checkout-id&project=project-a',
     )
   })
 
@@ -17,6 +17,6 @@ describe('Playwright setup review links', () => {
         review: 'checkout-id',
         returnTo: '/x',
       }),
-    ).toBe('/collaboration/setup-ci?project=a&project=b&export=export-id&review=checkout-id')
+    ).toBe('/collaboration/export-ci/setup?project=a&project=b&export=export-id&review=checkout-id')
   })
 })

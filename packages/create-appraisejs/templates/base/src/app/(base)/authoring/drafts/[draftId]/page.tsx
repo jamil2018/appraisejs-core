@@ -1,14 +1,25 @@
 import Link from 'next/link'
+import { randomUUID } from 'node:crypto'
 import { notFound } from 'next/navigation'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
-import { authoringHref } from '@/lib/authoring-location'
+import { authoringHref, withAuthoringReturn } from '@/lib/authoring-location'
 import { getScenarioDraft } from '@/services/authoring/scenario-draft-service'
 import { listAuthoringModules } from '@/services/authoring/authoring-browser'
 import { createTagAction } from '@/actions/tags/tag-actions'
 import { createTestSuiteAction } from '@/actions/test-suite/test-suite-actions'
 import { listReferencedStepDefinitionOptionsAction } from '@/actions/step-definition/step-definition-actions'
 import PageHeader from '@/components/typography/page-header'
+import { scenarioDraftContentSchema } from '@/lib/authoring-scenario-draft'
+import prisma from '@/config/db-config'
+import { hasTestCaseEditCoverage } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import { getTestCaseByIdOrThrow } from '@/services/test-case/test-case-service'
+import { ServiceError } from '@/services/shared/errors'
+import { isSharedResourceId } from '@/lib/quality-journey/shared-resource-contract'
+import {
+  buildFlowBlocksFromTestCaseRows,
+  buildNodeOrderFromTestCaseSteps,
+} from '../../../test-cases/editable-test-case-builders'
 import type { NodeOrderMap } from '@/types/diagram/diagram'
 import TestCaseForm from '../../../test-cases/test-case-form'
 import {
@@ -17,14 +28,41 @@ import {
   loadTestCaseFormResourceResponses,
 } from '../../../test-cases/test-case-route-resource-helpers'
 
+async function loadScenarioCopy(projectId: string, scenarioId: string, suiteId?: string) {
+  if (!isSharedResourceId(scenarioId)) notFound()
+  const source = await getTestCaseByIdOrThrow(scenarioId, projectId).catch(error => {
+    if (error instanceof ServiceError && error.code === 'NOT_FOUND') notFound()
+    throw error
+  })
+  if (suiteId && !source.testSuiteIds.includes(suiteId)) notFound()
+  const canReadAssociations = await hasTestCaseEditCoverage(prisma, projectId, source.id)
+  if (!canReadAssociations) return null
+  // Relational locator attachments from older scenarios cannot be represented by draft step parameters.
+  if (source.steps.some(step => step.parameters.some(parameter => parameter.locatorId))) return null
+  try {
+    const steps = Object.values(buildNodeOrderFromTestCaseSteps(source.steps))
+    if (steps.length !== source.steps.length) return null
+    return scenarioDraftContentSchema.parse({
+      title: 'Copy of ' + source.title.slice(0, 152),
+      description: source.description,
+      tagIds: source.tagIds,
+      steps,
+      flowBlocks: buildFlowBlocksFromTestCaseRows(source.flowBlocks).map(block => ({ ...block, id: randomUUID() })),
+    })
+  } catch {
+    return null
+  }
+}
+
 export default async function ScenarioDraftPage({
   params,
   searchParams,
 }: {
   params: Promise<{ draftId: string }>
-  searchParams: Promise<{ suite?: string; module?: string }>
+  searchParams: Promise<{ suite?: string; module?: string; fromScenario?: string }>
 }) {
   const [project, { draftId }, query] = await Promise.all([requireActiveProjectForMutation(), params, searchParams])
+  if (query.fromScenario !== undefined && draftId !== 'new') notFound()
   const draft = draftId === 'new' ? null : await getScenarioDraft(project.id, draftId)
   if (draftId !== 'new' && !draft) notFound()
   if (draft && query.suite && query.suite !== draft.suiteId) notFound()
@@ -36,8 +74,25 @@ export default async function ScenarioDraftPage({
   const selectedSuite = selectedModule?.suites.find(suite => suite.id === requestedSuite)
   if (!draft && requestedSuite && !selectedSuite) notFound()
   const back = authoringHref(project.id, { suite: selectedSuite?.id, module: query.module })
-  const details = draft?.content
-  const heading = details?.title ?? 'New guided scenario draft'
+  const copy =
+    query.fromScenario !== undefined
+      ? await loadScenarioCopy(project.id, query.fromScenario, requestedSuite)
+      : undefined
+  const details = draft?.content ?? copy
+  const heading = details?.title ?? (query.fromScenario ? 'Duplicate scenario' : 'New guided scenario draft')
+  if (copy === null) {
+    return (
+      <div className="space-y-3">
+        <PageHeader>{heading}</PageHeader>
+        <p role="alert">
+          AppraiseJS could not verify that this scenario’s step and resource references can be copied into a draft.
+        </p>
+        <Link href={back} className="app-focus inline-block text-sm text-info underline">
+          Back to Authoring
+        </Link>
+      </div>
+    )
+  }
   if (draft?.publication) {
     const { caseId, version } = draft.publication
     return (
@@ -91,6 +146,14 @@ export default async function ScenarioDraftPage({
           Publishing to a suite requires verified shared-resource coverage.
         </p>
       </div>
+      {query.fromScenario === undefined && draftId === 'new' && (
+        <Link
+          href={withAuthoringReturn(withProjectScope('/test-cases/create-from-template', project.id), back)}
+          className="app-focus inline-block text-sm text-info underline"
+        >
+          Use an existing case template
+        </Link>
+      )}
       {requestedSuite && !selectedSuite ? (
         <p role="status">The intended suite is unavailable. This draft remains saved in Authoring.</p>
       ) : loadError ? (

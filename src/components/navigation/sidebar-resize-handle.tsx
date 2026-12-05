@@ -48,8 +48,10 @@ export function SidebarResizeHandle({
       aria-valuenow={width}
       aria-valuetext={`${width} pixels`}
       className={cn(
-        'absolute inset-y-0 z-10 w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 hover:after:bg-primary focus-visible:after:bg-primary data-[dragging=true]:after:bg-primary',
-        side === 'left' ? '-right-1' : '-left-1',
+        'absolute inset-y-0 z-10 w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2',
+        side === 'left'
+          ? '-right-1 hover:after:bg-muted-foreground/30 focus-visible:after:bg-muted-foreground/75 data-[dragging=true]:after:bg-muted-foreground/55'
+          : '-left-1 hover:after:bg-primary focus-visible:after:bg-primary data-[dragging=true]:after:bg-primary',
       )}
       data-dragging={dragging}
       onKeyDown={event => {

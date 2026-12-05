@@ -1,6 +1,7 @@
 import { withProjectScope } from '@/lib/project-scope'
 
-const setupPath = '/collaboration/setup-ci'
+export const playwrightExportPath = '/collaboration/export-ci'
+const setupPath = playwrightExportPath + '/setup'
 
 export function playwrightSetupReviewHref(projectId: string, exportFingerprint: string, checkoutFingerprint?: string) {
   const query = new URLSearchParams({ export: exportFingerprint })

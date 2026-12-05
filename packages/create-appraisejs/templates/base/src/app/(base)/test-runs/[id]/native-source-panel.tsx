@@ -1,3 +1,4 @@
+import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
 import { ServiceError } from '@/services/shared/errors'
 
@@ -44,8 +45,7 @@ export async function NativeSourcePanel({
           Download native source
         </a>
       </div>
-      <details>
-        <summary className="cursor-pointer text-sm font-medium">Approved step mapping</summary>
+      <EvidenceDisclosure title="Approved step mapping">
         <p className="mt-2 break-words text-sm">
           {artifact.caseTitle} · Scenario revision <code>{artifact.scenarioRevisionId}</code>
         </p>
@@ -59,9 +59,8 @@ export async function NativeSourcePanel({
             </li>
           ))}
         </ol>
-      </details>
-      <details>
-        <summary className="cursor-pointer text-sm font-medium">Preview native code</summary>
+      </EvidenceDisclosure>
+      <EvidenceDisclosure title="Preview native code">
         <p className="my-2 break-all font-mono text-xs text-muted-foreground">
           Plan {artifact.planHash}
           <br />
@@ -74,7 +73,7 @@ export async function NativeSourcePanel({
         >
           <code>{artifact.source}</code>
         </pre>
-      </details>
+      </EvidenceDisclosure>
     </section>
   )
 }

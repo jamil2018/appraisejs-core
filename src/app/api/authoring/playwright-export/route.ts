@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   const projectId = query.get('project')
   const review = query.get('review')
   if (query.size !== 2 || !projectId || !review || !/^[a-f0-9]{64}$/.test(review))
-    return new Response('Review a single project export in Authoring first.', { headers, status: 400 })
+    return new Response('Review a single project export in Export & CI first.', { headers, status: 400 })
   try {
     const project = await requireActiveProject(projectId)
     if (project.id !== projectId) throw new ServiceError('Select the requested project.', 'CONFLICT', 409)

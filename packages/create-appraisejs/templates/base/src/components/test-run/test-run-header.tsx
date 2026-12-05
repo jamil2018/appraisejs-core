@@ -2,7 +2,7 @@
 
 import { DiscussRecordLink } from '@/components/navigation/discuss-record-link'
 
-import PageHeader from '@/components/typography/page-header'
+import { EntityHeader } from '@/components/data-state/entity-screen'
 import { ViewReportButton } from '@/components/test-run/view-report-button'
 import { TestRunResultBadge } from '@/components/test-run/test-run-report-badges'
 import { Button } from '@/components/ui/button'
@@ -15,9 +15,20 @@ import { useTestRunHeader } from './use-test-run-header'
 type TestRunHeaderProps = {
   initialTestRun: TestRunDetailsData
   artifactView?: boolean
+  context?: string
+  back?: { href: string; label: string }
+  moduleId?: string
+  filter?: string
 }
 
-export function TestRunHeader({ initialTestRun, artifactView = false }: TestRunHeaderProps) {
+export function TestRunHeader({
+  initialTestRun,
+  artifactView = false,
+  moduleId,
+  filter,
+  context,
+  back,
+}: TestRunHeaderProps) {
   const { testRun } = useTestRunHeader({ initialTestRun })
   const failedCases = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.FAILED)
   const passedCount = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.PASSED).length
@@ -39,35 +50,31 @@ export function TestRunHeader({ initialTestRun, artifactView = false }: TestRunH
 
   return (
     <div className="mb-4 flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <PageHeader>Test Run Details</PageHeader>
-          <p className="text-sm text-muted-foreground">{testRun.name}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!artifactView && (
-            <>
-              <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'test-run', id: testRun.id }} />
-              <Button
-                nativeButton={false}
-                variant="secondary"
-                size="sm"
-                render={
-                  <Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'test-run', id: testRun.id })} />
-                }
-              >
-                Use in a Journey
-              </Button>
-            </>
-          )}
-          <ViewReportButton
-            testRunStatus={testRun.status}
-            reports={testRun.reports}
-            reportUnavailable={testRun.evidenceHealth === 'invalid_missing_report' || summary?.neverStarted}
-            artifactView={artifactView}
-          />
-        </div>
-      </div>
+      <EntityHeader title="Test Run Details" context={context} description={testRun.name} back={back}>
+        {!artifactView && (
+          <>
+            <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'test-run', id: testRun.id }} />
+            <Button
+              nativeButton={false}
+              variant="secondary"
+              size="sm"
+              render={
+                <Link href={journeyRecordBriefHref(testRun.targetProjectId, { kind: 'test-run', id: testRun.id })} />
+              }
+            >
+              Use in a Journey
+            </Button>
+          </>
+        )}
+        <ViewReportButton
+          testRunStatus={testRun.status}
+          reports={testRun.reports}
+          reportUnavailable={testRun.evidenceHealth === 'invalid_missing_report' || summary?.neverStarted}
+          artifactView={artifactView}
+          moduleId={moduleId}
+          filter={filter}
+        />
+      </EntityHeader>
       <section aria-labelledby="test-run-outcome-heading" className="rounded-xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-center gap-2">
           <TestRunResultBadge result={testRun.result} />

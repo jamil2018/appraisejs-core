@@ -1,6 +1,6 @@
 import prisma from '@/config/db-config'
 import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
-import { TestRunTestCaseResult, TestRunTestCaseStatus } from '@prisma/client'
+import { TestRunTestCaseResult, TestRunTestCaseStatus, type PrismaClient } from '@prisma/client'
 
 /**
  * Threshold for consecutive failures to be considered "repeatedly failing"
@@ -277,78 +277,83 @@ async function updateTestSuitesForTestRun(testRunId: string, executedAt: Date): 
 /**
  * Updates dashboard metrics with aggregated counts
  */
+export async function readDashboardMetricCounts(targetProjectId: string, client: PrismaClient = prisma) {
+  const recentPeriodDate = getRecentPeriodDate()
+
+  // Count failed recent runs
+  const failedRecentRunsCount = await client.testRun.count({
+    where: {
+      targetProjectId,
+      result: 'FAILED',
+      completedAt: {
+        gte: recentPeriodDate,
+      },
+    },
+  })
+
+  // Count repeatedly failing live tests
+  const repeatedlyFailingTestsCount = await client.testCase.count({
+    where: {
+      targetProjectId,
+      archivedAt: null,
+      metrics: {
+        is: {
+          isRepeatedlyFailing: true,
+        },
+      },
+    },
+  })
+
+  // Count flaky live tests
+  const flakyTestsCount = await client.testCase.count({
+    where: {
+      targetProjectId,
+      archivedAt: null,
+      metrics: {
+        is: {
+          isFlaky: true,
+        },
+      },
+    },
+  })
+
+  // Count live suites with no execution metrics or stale execution metrics
+  const suitesNotExecutedRecentlyCount = await client.testSuite.count({
+    where: {
+      targetProjectId,
+      archivedAt: null,
+      OR: [
+        {
+          metrics: {
+            is: null,
+          },
+        },
+        {
+          metrics: {
+            is: {
+              lastExecutedAt: null,
+            },
+          },
+        },
+        {
+          metrics: {
+            is: {
+              lastExecutedAt: {
+                lt: recentPeriodDate,
+              },
+            },
+          },
+        },
+      ],
+    },
+  })
+
+  return { failedRecentRunsCount, repeatedlyFailingTestsCount, flakyTestsCount, suitesNotExecutedRecentlyCount }
+}
+
 export async function updateDashboardMetrics(targetProjectId: string): Promise<void> {
   try {
-    const recentPeriodDate = getRecentPeriodDate()
-
-    // Count failed recent runs
-    const failedRecentRunsCount = await prisma.testRun.count({
-      where: {
-        targetProjectId,
-        result: 'FAILED',
-        completedAt: {
-          gte: recentPeriodDate,
-        },
-      },
-    })
-
-    // Count repeatedly failing live tests
-    const repeatedlyFailingTestsCount = await prisma.testCase.count({
-      where: {
-        targetProjectId,
-        archivedAt: null,
-        metrics: {
-          is: {
-            isRepeatedlyFailing: true,
-          },
-        },
-      },
-    })
-
-    // Count flaky live tests
-    const flakyTestsCount = await prisma.testCase.count({
-      where: {
-        targetProjectId,
-        archivedAt: null,
-        metrics: {
-          is: {
-            isFlaky: true,
-          },
-        },
-      },
-    })
-
-    // Count live suites with no execution metrics or stale execution metrics
-    const suitesNotExecutedRecentlyCount = await prisma.testSuite.count({
-      where: {
-        targetProjectId,
-        archivedAt: null,
-        OR: [
-          {
-            metrics: {
-              is: null,
-            },
-          },
-          {
-            metrics: {
-              is: {
-                lastExecutedAt: null,
-              },
-            },
-          },
-          {
-            metrics: {
-              is: {
-                lastExecutedAt: {
-                  lt: recentPeriodDate,
-                },
-              },
-            },
-          },
-        ],
-      },
-    })
-
+    const counts = await readDashboardMetricCounts(targetProjectId)
     // Update or create dashboard metrics (singleton pattern)
     const existingMetrics = await prisma.dashboardMetrics.findFirst({ where: { targetProjectId } })
 
@@ -357,10 +362,7 @@ export async function updateDashboardMetrics(targetProjectId: string): Promise<v
         where: { id: existingMetrics.id },
         data: {
           targetProjectId,
-          failedRecentRunsCount,
-          repeatedlyFailingTestsCount,
-          flakyTestsCount,
-          suitesNotExecutedRecentlyCount,
+          ...counts,
           lastUpdatedAt: new Date(),
         },
       })
@@ -368,10 +370,7 @@ export async function updateDashboardMetrics(targetProjectId: string): Promise<v
       await prisma.dashboardMetrics.create({
         data: {
           targetProjectId,
-          failedRecentRunsCount,
-          repeatedlyFailingTestsCount,
-          flakyTestsCount,
-          suitesNotExecutedRecentlyCount,
+          ...counts,
           lastUpdatedAt: new Date(),
         },
       })

@@ -1,26 +1,13 @@
 'use client'
 
-import {
-  ArrowLeft,
-  ArrowRight,
-  CircleCheck,
-  CircleHelp,
-  CircleX,
-  FolderGit2,
-  Pencil,
-  Search,
-  Trash2,
-} from 'lucide-react'
-import Link from 'next/link'
+import { ArrowRight, CircleCheck, CircleHelp, CircleX, FolderGit2, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
-import {
-  deleteTargetProjectAction,
-  renameTargetProjectAction,
-  selectTargetProjectAction,
-} from '@/actions/target-project/target-project-actions'
+import { deleteTargetProjectAction, selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
+import { CollectionEmpty } from '@/components/data-state/collection-layout'
+import EditProjectDialog from '@/components/projects/edit-project-dialog'
 import RegisterProjectDialog from '@/components/projects/register-project-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -35,7 +22,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
 import type { AgentPreflightReceiptSummary } from '@/lib/agent-preflight/contracts'
 
@@ -60,19 +46,13 @@ function projectIdentityLabel(
 const projectDateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
 export default function ProjectManagement({
-  agentSetup,
-  highlightedProjectId,
   settingsProjectId,
   projects,
   highlightedPreflightId,
-  returnTo,
 }: {
-  agentSetup?: string
-  highlightedProjectId?: string
   settingsProjectId?: string
   projects: Project[]
   highlightedPreflightId?: string
-  returnTo?: string
 }) {
   const [query, setQuery] = useState('')
   const filteredProjects = useMemo(() => {
@@ -97,12 +77,6 @@ export default function ProjectManagement({
         <RegisterProjectDialog />
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3 p-4 pt-0">
-        {agentSetup === 'codex' ? (
-          <AgentSetupGuidance
-            project={projects.find(project => project.id === highlightedProjectId)}
-            returnTo={returnTo}
-          />
-        ) : null}
         <div className="relative max-w-md">
           <Search
             aria-hidden="true"
@@ -119,18 +93,17 @@ export default function ProjectManagement({
         </div>
 
         {projects.length === 0 ? (
-          <div className="app-surface flex min-h-24 flex-col items-center justify-center gap-2 rounded-lg p-4 text-center">
-            <FolderGit2 aria-hidden="true" className="size-8 text-muted-foreground" />
-            <p className="font-medium">No projects registered</p>
-            <p className="text-sm text-muted-foreground">Register a local workspace or remote target to begin.</p>
-          </div>
+          <CollectionEmpty
+            title="No projects registered"
+            description="Register a local workspace or remote target to begin."
+            icon={<FolderGit2 />}
+          />
         ) : filteredProjects.length === 0 ? (
-          <div
-            className="app-surface flex min-h-16 items-center justify-center rounded-lg p-4 text-sm text-muted-foreground"
-            role="status"
-          >
-            No projects match “{query}”.
-          </div>
+          <CollectionEmpty title={`No projects match “${query}”.`} icon={<Search />} role="status">
+            <Button type="button" variant="outline" onClick={() => setQuery('')}>
+              Clear filters
+            </Button>
+          </CollectionEmpty>
         ) : (
           <Table scrollLabel="Projects">
             <TableHeader>
@@ -138,7 +111,7 @@ export default function ProjectManagement({
                 <TableHead>Project</TableHead>
                 <TableHead>Target identity</TableHead>
                 <TableHead>Last detected</TableHead>
-                <TableHead>Agent readiness</TableHead>
+                {highlightedPreflightId ? <TableHead>Agent readiness</TableHead> : null}
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -148,6 +121,7 @@ export default function ProjectManagement({
                   key={project.id + (settingsProjectId === project.id ? '-settings' : '')}
                   project={project}
                   openSettings={settingsProjectId === project.id}
+                  showPreflight={Boolean(highlightedPreflightId)}
                   highlightPreflight={project.preflight?.id === highlightedPreflightId}
                 />
               ))}
@@ -159,51 +133,14 @@ export default function ProjectManagement({
   )
 }
 
-function safeReturnPath(returnTo?: string, projectId?: string) {
-  if (!returnTo?.startsWith('/') || returnTo.startsWith('//')) return '/quality-journeys'
-  const destination = new URL(returnTo, 'http://appraise.local')
-  if (!destination.pathname.startsWith('/quality-journeys/') || destination.searchParams.get('project') !== projectId)
-    return '/quality-journeys'
-  return `${destination.pathname}${destination.search}${destination.hash}`
-}
-
-function AgentSetupGuidance({ project, returnTo }: { project?: Project; returnTo?: string }) {
-  const readiness = project?.preflight
-  return (
-    <section className="app-surface rounded-lg p-4" aria-labelledby="agent-setup-title">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="max-w-3xl space-y-2">
-          <h2 className="font-semibold" id="agent-setup-title">
-            Connect Codex{project ? ` to ${project.displayName}` : ''}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Start AppraiseJS&apos;s MCP server, register it in Codex for this workspace, then run project_diagnostic
-            from the Codex task. A saved receipt records the last observation; it does not prove Codex is still
-            connected.
-          </p>
-          <p className="text-sm">
-            {readiness
-              ? readiness.ready
-                ? 'The latest diagnostic receipt was ready. Return to the journey and prepare its one-time coordinator prompt.'
-                : 'The latest diagnostic found a setup problem. Open its readiness details below, correct the missing capability or binding, then run project_diagnostic again.'
-              : 'No diagnostic receipt has been observed for this project. Complete setup in Codex and run project_diagnostic before returning.'}
-          </p>
-        </div>
-        <Button variant="outline" render={<Link href={safeReturnPath(returnTo, project?.id)} />} nativeButton={false}>
-          <ArrowLeft aria-hidden="true" className="mr-2 size-4" />
-          Return to journey
-        </Button>
-      </div>
-    </section>
-  )
-}
-
 function ProjectRow({
   project,
+  showPreflight,
   highlightPreflight,
   openSettings,
 }: {
   project: Project
+  showPreflight: boolean
   highlightPreflight: boolean
   openSettings: boolean
 }) {
@@ -224,9 +161,11 @@ function ProjectRow({
       <TableCell className="whitespace-nowrap text-muted-foreground">
         {projectDateFormatter.format(new Date(project.lastDetectedAt))}
       </TableCell>
-      <TableCell>
-        <AgentPreflightDialog receipt={project.preflight} initiallyOpen={highlightPreflight} />
-      </TableCell>
+      {showPreflight ? (
+        <TableCell>
+          <AgentPreflightDialog receipt={project.preflight} initiallyOpen={highlightPreflight} />
+        </TableCell>
+      ) : null}
       <TableCell>
         <div className="flex justify-end gap-2">
           <EditProjectDialog project={project} initiallyOpen={openSettings} />
@@ -354,80 +293,6 @@ function AgentPreflightDialog({
           <p>MCP surface: {receipt.mcpSurfaceVersion}</p>
           <p>Server started: {new Date(receipt.mcpServerStartedAt).toLocaleString()}</p>
         </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function EditProjectDialog({ project, initiallyOpen }: { project: Project; initiallyOpen: boolean }) {
-  const { refresh, replace } = useRouter()
-  const [open, setOpen] = useState(initiallyOpen)
-  const [name, setName] = useState(project.displayName)
-  const [description, setDescription] = useState(project.description ?? '')
-  const [isPending, startTransition] = useTransition()
-
-  function setDialogOpen(nextOpen: boolean) {
-    setOpen(nextOpen)
-    if (!nextOpen) {
-      setName(project.displayName)
-      setDescription(project.description ?? '')
-      if (initiallyOpen) replace('/projects?project=' + encodeURIComponent(project.id), { scroll: false })
-    }
-  }
-
-  function save() {
-    startTransition(async () => {
-      const response = await renameTargetProjectAction({ targetProjectId: project.id, displayName: name, description })
-      if (!response.success) {
-        toast({ title: 'Project rename failed', description: response.message, variant: 'destructive' })
-        return
-      }
-      setDialogOpen(false)
-      toast({ title: 'Project renamed' })
-      refresh()
-    })
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={setDialogOpen}>
-      <Button
-        aria-label={`Rename ${project.displayName}`}
-        variant="outline"
-        onClick={() => setOpen(true)}
-        size="icon"
-        title="Rename project"
-      >
-        <Pencil aria-hidden="true" />
-      </Button>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{initiallyOpen ? 'Project settings' : 'Rename project'}</DialogTitle>
-          <DialogDescription>
-            Only project metadata changes. The canonical target identity, project ID, and ownership history stay
-            unchanged.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`project-name-${project.id}`}>Display name</Label>
-          <Input id={`project-name-${project.id}`} value={name} onChange={event => setName(event.target.value)} />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`project-description-${project.id}`}>Description (optional)</Label>
-          <Textarea
-            id={`project-description-${project.id}`}
-            value={description}
-            onChange={event => setDescription(event.target.value)}
-            placeholder="What is this workspace used for?"
-          />
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={isPending} onClick={() => setDialogOpen(false)}>
-            Cancel
-          </Button>
-          <Button disabled={isPending || !name.trim()} onClick={save}>
-            {isPending ? 'Saving...' : 'Save changes'}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

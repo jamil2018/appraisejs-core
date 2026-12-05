@@ -16,10 +16,10 @@ function reportActionErrorResponse(error: unknown, context: string): ActionRespo
   return unknownErrorToActionResponse(error)
 }
 
-export async function getAllReportsAction(): Promise<ActionResponse> {
+export async function getAllReportsAction(moduleId?: string, targetProjectId?: string): Promise<ActionResponse> {
   try {
-    const project = await requireActiveProjectForMutation()
-    const reports = await listReports(project.id)
+    const project = await requireActiveProjectForMutation(targetProjectId)
+    const reports = await listReports(project.id, moduleId)
 
     return {
       status: 200,
@@ -31,9 +31,9 @@ export async function getAllReportsAction(): Promise<ActionResponse> {
   }
 }
 
-export async function getReportByIdAction(reportId: string): Promise<ActionResponse> {
+export async function getReportByIdAction(reportId: string, targetProjectId?: string): Promise<ActionResponse> {
   try {
-    const project = await requireActiveProjectForMutation()
+    const project = await requireActiveProjectForMutation(targetProjectId)
     const report = await getReportByIdOrThrow(reportId, project.id)
 
     return {

@@ -48,7 +48,7 @@ test.describe('Chat-first project setup scope', () => {
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Staging A')
     await page.getByRole('textbox', { name: 'Base URL', exact: true }).fill('https://staging.example.test')
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page).toHaveURL(`/environments?project=${originalProjectId}`)
+    await expect(page).toHaveURL(`/settings/environments?project=${originalProjectId}`)
 
     const created = await prisma.environment.findFirstOrThrow({
       where: { name: 'Staging A', targetProjectId: originalProjectId },
@@ -61,7 +61,7 @@ test.describe('Chat-first project setup scope', () => {
     await edit.click()
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Staging A revised')
     await page.getByRole('button', { name: 'Save' }).click()
-    await expect(page).toHaveURL(`/environments?project=${originalProjectId}`)
+    await expect(page).toHaveURL(`/settings/environments?project=${originalProjectId}`)
 
     const revised = await prisma.environment.findUniqueOrThrow({ where: { id: created.id } })
     expect(revised).toMatchObject({ id: created.id, targetProjectId: originalProjectId, name: 'Staging A revised' })
@@ -145,7 +145,7 @@ test.describe('Chat-first project setup scope', () => {
     await expect(page.getByRole('heading', { name: 'Agent setup' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Manage environments' })).toHaveAttribute(
       'href',
-      `/environments?project=${originalProjectId}`,
+      `/settings/environments?project=${originalProjectId}`,
     )
     await expect(page.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', chatPath)
     await page.getByRole('link', { name: 'Return to chat' }).click()

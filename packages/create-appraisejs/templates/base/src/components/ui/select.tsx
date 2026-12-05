@@ -22,6 +22,7 @@ function Select({ onValueChange, value, defaultValue, ...props }: SelectProps) {
 }
 const SelectValue = SelectPrimitive.Value
 const SelectGroup = SelectPrimitive.Group
+const SelectGroupLabel = SelectPrimitive.GroupLabel
 function SelectTrigger({
   className,
   children,
@@ -117,4 +118,4 @@ function SelectItem({
   )
 }
 
-export { Select, SelectValue, SelectGroup, SelectTrigger, SelectContent, SelectItem }
+export { Select, SelectValue, SelectGroup, SelectGroupLabel, SelectTrigger, SelectContent, SelectItem }

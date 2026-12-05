@@ -1,3 +1,5 @@
+import { entityQuery } from '@/lib/entity-search'
+import { moduleRunWhere } from '@/services/module/module-execution-scope'
 import { journeyRunBindingSelection, runAttemptSelection, withRunSummary } from './test-run-summary'
 import prisma from '@/config/db-config'
 import { OwnedProcessStopError, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
@@ -89,17 +91,26 @@ export async function isTestRunNameTaken(name: string, targetProjectId: string, 
 export async function listTestRuns(
   targetProjectId: string,
   filter?: string,
-  page: PageRequest = {},
+  page: PageRequest & { moduleId?: string; q?: string } = {},
 ): Promise<Page<Awaited<ReturnType<typeof getTestRunPageItems>>[number]>> {
-  const whereClause = buildTestRunsWhereClause(filter)
+  const filterWhere = buildTestRunsWhereClause(filter)
+  const query = entityQuery(page.q)
+  const scope = query
+    ? JSON.stringify([targetProjectId, page.moduleId ?? '', filter ?? '', query])
+    : page.moduleId
+      ? JSON.stringify([targetProjectId, page.moduleId, filter ?? ''])
+      : targetProjectId
+  const conditions = [filterWhere]
+  if (page.moduleId) conditions.push(moduleRunWhere(targetProjectId, page.moduleId))
+  if (query) conditions.push({ name: { contains: query } })
+  const whereClause = { AND: conditions }
   const limit = appliedPageLimit(page.limit)
-  const cursor = decodePageCursor(page.cursor, targetProjectId)
+  const cursor = decodePageCursor(page.cursor, scope)
   const items = await getTestRunPageItems({ targetProjectId, whereClause, cursor, limit })
   return pageFromItems({
     items,
     limit,
-    encodeCursor: last =>
-      encodePageCursor({ scope: targetProjectId, id: last.id, sortValue: last.startedAt.toISOString() }),
+    encodeCursor: last => encodePageCursor({ scope, id: last.id, sortValue: last.startedAt.toISOString() }),
   })
 }
 
@@ -978,12 +989,16 @@ export async function scheduleTestRunCompletion(args: {
 export async function createTestRunFromValidatedValue(
   value: TestRunFormValue,
   targetProjectId: string,
+  moduleId?: string,
 ): Promise<{ runId: string; id: string }> {
+  if (moduleId && (value.tags.length || !value.testSuites.length))
+    throw new ServiceError('Choose suites from this module.', 'VALIDATION', 400)
   const { tags, testRunTestCases } = await resolveTagExpressionAndTestCases(value, targetProjectId)
   if (testRunTestCases.some(selection => !selection.testSuiteId))
     throw new ServiceError('Independent authored runs require explicit suite/case selections.', 'VALIDATION', 400)
   return createIndependentAuthoredCapsuleTestRun({
     targetProjectId,
+    moduleId,
     environmentId: value.environmentId,
     name: value.name,
     selections: testRunTestCases.map(selection => ({
@@ -998,6 +1013,7 @@ export async function createTestRunFromValidatedValue(
 
 export type IndependentAuthoredSelectionInput = {
   targetProjectId: string
+  moduleId?: string
   environmentId: string
   name: string
   selections: Array<{ testSuiteId: string; testCaseId: string }>
@@ -1092,6 +1108,19 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
     ])
     if (!currentEnvironment || !currentTarget)
       throw new ServiceError('Target-owned environment not found.', 'VALIDATION', 400)
+    if (input.moduleId !== undefined) {
+      const suiteIds = [...new Set(selections.map(item => item.testSuiteId))]
+      const count = await tx.testSuite.count({
+        where: {
+          id: { in: suiteIds },
+          targetProjectId: input.targetProjectId,
+          moduleId: input.moduleId,
+          archivedAt: null,
+          module: { targetProjectId: input.targetProjectId, archivedAt: null },
+        },
+      })
+      if (count !== suiteIds.length) throw new ServiceError('Choose suites from this module.', 'VALIDATION', 400)
+    }
     const environmentSnapshot =
       currentTarget.kind === 'REMOTE_BLACK_BOX' ? frozenRemoteEnvironmentPacketSnapshot(currentEnvironment) : null
     return tx.testRun.create({

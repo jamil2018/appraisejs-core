@@ -1,11 +1,11 @@
+import { EntityHeader } from '@/components/data-state/entity-screen'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import { createTestRunAction } from '@/actions/test-run/test-run-actions'
-import PageHeader from '@/components/typography/page-header'
-import HeaderSubtitle from '@/components/typography/page-header-subtitle'
-import React from 'react'
+import type { TestRun } from '@/constants/form-opts/test-run-form-opts'
 import TestRunForm from '../test-run-form'
-import { requireActiveProjectForMutation } from '@/lib/active-project'
-import { withProjectScope } from '@/lib/project-scope'
+import { requireActiveProject } from '@/lib/active-project'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
+import { requireExecutionModule } from '@/services/module/module-execution-scope'
 import { Metadata } from 'next'
 
 import { loadCreateTestRunPageData } from '../create-test-run-page-data'
@@ -15,14 +15,30 @@ export const metadata: Metadata = {
   description: 'Create a new test run to execute your selected suites or tagged tests',
 }
 
-const CreateTestRun = async () => {
-  const [project, pageData] = await Promise.all([requireActiveProjectForMutation(), loadCreateTestRunPageData()])
+const CreateTestRun = async ({
+  searchParams,
+}: { searchParams?: Promise<{ project?: string; module?: string }> } = {}) => {
+  const query = await searchParams
+  const project = await requireActiveProject(query?.project)
+  const selectedModule = await requireExecutionModule(project.id, query?.module)
+  const back = moduleExecutionHref('/test-runs', project.id, selectedModule?.id)
+  const pageData = await loadCreateTestRunPageData(project.id)
+
+  async function createScopedRun(previous: unknown, value: TestRun) {
+    'use server'
+    return createTestRunAction(
+      previous,
+      value,
+      undefined,
+      selectedModule && { projectId: project.id, moduleId: selectedModule.id },
+    )
+  }
 
   if (pageData.status === 'error') {
     return (
       <AuthoringLoadError
         title="Create Test Run"
-        listHref={withProjectScope('/test-runs', project.id)}
+        listHref={back}
         listLabel="Back to test runs"
         message={pageData.message}
       />
@@ -30,21 +46,34 @@ const CreateTestRun = async () => {
   }
 
   return (
-    <>
-      <div className="mb-4">
-        <PageHeader>Create Test Run</PageHeader>
-        <HeaderSubtitle>Create a new test run to execute selected suites or tagged tests</HeaderSubtitle>
-      </div>
+    <div className="flex min-w-0 flex-col gap-4">
+      <EntityHeader
+        title={selectedModule ? `Create a run for ${selectedModule.name}` : 'Create Test Run'}
+        context={project.displayName}
+        description={
+          selectedModule
+            ? 'Choose suites and an environment for this run.'
+            : 'Choose suites or tagged tests and an environment for this run.'
+        }
+        back={{ href: back, label: selectedModule ? 'Back to module runs' : 'Back to project runs' }}
+      />
       <TestRunForm
         projectId={project.id}
-        testSuites={pageData.testSuites}
+        moduleId={selectedModule?.id}
+        testSuites={
+          selectedModule
+            ? pageData.testSuites.filter(
+                suite => suite.moduleId === selectedModule.id && suite.targetProjectId === project.id,
+              )
+            : pageData.testSuites
+        }
         environments={pageData.environments}
         tags={pageData.tags}
-        onSubmitAction={createTestRunAction}
+        onSubmitAction={selectedModule ? createScopedRun : createTestRunAction}
         successTitle="Test Run Created"
         successMessage="The test run has been created successfully"
       />
-    </>
+    </div>
   )
 }
 

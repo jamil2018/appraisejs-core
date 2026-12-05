@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation'
 import { Check, ClipboardCheck, Search } from 'lucide-react'
 import { useMemo, useState, useTransition } from 'react'
 
+import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { journeyStageName } from '@/lib/quality-journey/journey-stages'
@@ -62,22 +62,17 @@ export function QualityJourneysBrowser({ items, projectId }: { items: QualityJou
         />
       </div>
       {items.length === 0 ? (
-        <Card className="border-dashed border-border bg-card shadow-none">
-          <CardContent className="flex min-h-52 flex-col items-center justify-center p-6 text-center">
-            <ClipboardCheck aria-hidden="true" className="size-8 text-muted-foreground" />
-            <h2 className="mt-4 text-base font-semibold">No Quality Journeys yet</h2>
-            <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-              Choose New journey to start with a brief.
-            </p>
-          </CardContent>
-        </Card>
+        <CollectionEmpty
+          title="No Quality Journeys yet"
+          description="Choose New journey to start with a brief."
+          icon={<ClipboardCheck />}
+        />
       ) : visibleItems.length === 0 ? (
-        <p
-          className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground"
-          role="status"
-        >
-          No Quality Journeys match “{query}”.
-        </p>
+        <CollectionEmpty title={`No Quality Journeys match “${query}”.`} icon={<Search />} role="status">
+          <Button type="button" variant="outline" onClick={() => setQuery('')}>
+            Clear filters
+          </Button>
+        </CollectionEmpty>
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
           {visibleItems.map(item => (

@@ -89,16 +89,10 @@ export default async function HelpPage({ searchParams }: { searchParams?: Promis
           </CardHeader>
           <CardContent className="space-y-3 p-4 pt-0 text-sm text-muted-foreground">
             <p>
-              A diagnostic receipt records the last check. Open the Journey for recovery controls when managed work is
-              interrupted.
+              Manage assistant connections in Settings. Open the Journey for recovery controls if work is interrupted.
             </p>
-            <Button
-              size="sm"
-              variant="outline"
-              render={<Link href={scoped('/projects?agentSetup=codex')} />}
-              nativeButton={false}
-            >
-              Open Codex setup
+            <Button size="sm" variant="outline" render={<Link href={scoped('/settings')} />} nativeButton={false}>
+              Open assistant settings
             </Button>
           </CardContent>
         </Card>

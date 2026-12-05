@@ -1,10 +1,15 @@
+import { EntityCount, EntityHeader, EntitySearch, entityToolbarClass } from '@/components/data-state/entity-screen'
+import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
+import { entityQuery, matchesEntityQuery } from '@/lib/entity-search'
 import { getAllReportsAction } from '@/actions/reports/report-actions'
-import { CollectionEmpty, CollectionHeader } from '@/components/data-state/collection-layout'
+import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { requireActiveProject } from '@/lib/active-project'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
+import { requireExecutionModule } from '@/services/module/module-execution-scope'
 import { withProjectScope } from '@/lib/project-scope'
 
 import { isValidReportList } from './report-detail-helpers'
@@ -19,51 +24,97 @@ export const metadata: Metadata = {
 export default async function Reports({
   searchParams,
 }: {
-  searchParams: Promise<{ project?: string; baseline?: string | string[]; candidate?: string | string[] }>
+  searchParams: Promise<{
+    project?: string
+    module?: string
+    q?: string
+    baseline?: string | string[]
+    candidate?: string | string[]
+  }>
 }) {
-  const { project, baseline, candidate } = await searchParams
+  const { project, module: moduleId, baseline, candidate, q } = await searchParams
   const activeProject = await requireActiveProject(project)
-  const { data, error, success, message } = await getAllReportsAction()
+  const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
+  const runsHref = moduleExecutionHref('/test-runs', activeProject.id, selectedModule?.id)
+  const createHref = moduleExecutionHref('/test-runs/create', activeProject.id, selectedModule?.id)
+  const { data, error, success, message } = await getAllReportsAction(selectedModule?.id, activeProject.id)
   const invalidData = !error && success !== false && !isValidReportList(data)
-  const reports = isValidReportList(data) ? data : []
+  const allReports = isValidReportList(data) ? data : []
+  const hasError = success === false || Boolean(error) || invalidData
+  const query = entityQuery(q)
+  const reports = allReports.filter(report => matchesEntityQuery(query, report.name, report.testRun.name))
+  const clearHref = moduleExecutionHref('/reports', activeProject.id, selectedModule?.id)
+  const search = (
+    <div className={entityToolbarClass + ' flex-1'}>
+      <EntitySearch
+        action="/reports"
+        query={query}
+        label="Search reports"
+        params={{
+          project: activeProject.id,
+          module: selectedModule?.id,
+          baseline: typeof baseline === 'string' ? baseline : undefined,
+          candidate: typeof candidate === 'string' ? candidate : undefined,
+        }}
+      />
+      {!hasError && <EntityCount count={reports.length} singular="report" />}
+    </div>
+  )
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <CollectionHeader title="Reports">
-        <Button
-          render={<Link href={withProjectScope('/quality-journeys/new', activeProject.id)} />}
-          nativeButton={false}
-          className="rounded-xl"
-        >
-          Start a Quality Journey
+      <EntityHeader
+        title={selectedModule ? `${selectedModule.name} · Reports` : 'Reports'}
+        context={activeProject.displayName}
+        description={selectedModule ? 'Reports show the full run, including checks from other modules.' : undefined}
+      >
+        {selectedModule && (
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link href={withProjectScope('/reports', activeProject.id)} />}
+          >
+            All project reports
+          </Button>
+        )}
+        <Button nativeButton={false} render={<Link href={runsHref} />}>
+          {selectedModule ? 'Module runs' : 'View runs'}
         </Button>
-      </CollectionHeader>
-      {success === false || error || invalidData ? (
+      </EntityHeader>
+      {(hasError || reports.length === 0) && search}
+      {hasError ? (
         <Alert variant="destructive">
           <AlertTitle>Couldn’t load reports</AlertTitle>
           <AlertDescription>{error || message || 'The report data could not be read.'}</AlertDescription>
         </Alert>
       ) : reports.length === 0 ? (
-        <CollectionEmpty title="No completed-run reports yet">
-          <Link
-            href={withProjectScope('/test-runs/create', activeProject.id)}
-            className="app-focus rounded-md text-sm text-primary hover:underline"
-          >
-            Prepare an independent run
-          </Link>
+        <CollectionEmpty
+          title={query ? 'No matching reports' : 'No completed-run reports yet'}
+          description={query ? 'Try a different report or run name.' : 'Reports appear after a run completes.'}
+        >
+          <Button nativeButton={false} render={<Link href={query ? clearHref : runsHref} />}>
+            {query ? 'Clear filters' : 'View runs'}
+          </Button>
+          {!query && (
+            <Button variant="outline" nativeButton={false} render={<Link href={createHref} />}>
+              Prepare an independent run
+            </Button>
+          )}
         </CollectionEmpty>
       ) : (
-        <>
-          {reports.length > 1 && (
-            <ReportComparison
-              projectId={activeProject.id}
-              reports={reports}
-              baselineReportId={typeof baseline === 'string' ? baseline : undefined}
-              candidateReportId={typeof candidate === 'string' ? candidate : undefined}
-            />
-          )}
-          <ReportTable reports={reports} />
-        </>
+        <ReportTable reports={reports} moduleId={selectedModule?.id} q={query} searchToolbar={search} />
+      )}
+      {!hasError && allReports.length > 1 && (
+        <EvidenceDisclosure title="Compare reports" defaultOpen={Boolean(baseline && candidate)}>
+          <ReportComparison
+            projectId={activeProject.id}
+            moduleId={selectedModule?.id}
+            reports={allReports}
+            q={query}
+            baselineReportId={typeof baseline === 'string' ? baseline : undefined}
+            candidateReportId={typeof candidate === 'string' ? candidate : undefined}
+          />
+        </EvidenceDisclosure>
       )}
     </div>
   )

@@ -24,7 +24,10 @@ test.describe('Smoke @smoke', () => {
     await expectPageHeading(page, 'Dashboard')
     await expect(page.getByRole('button', { name: 'Test Cases' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Test Suites' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Step Definitions' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'All project runs' })).toHaveAttribute(
+      'href',
+      `/test-runs?project=${seededIds.targetProject}`,
+    )
     await expect(page.getByText('Attention Needed')).toBeVisible()
   })
 

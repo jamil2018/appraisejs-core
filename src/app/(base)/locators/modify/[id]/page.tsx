@@ -4,6 +4,8 @@ import { getLocatorByIdAction } from '@/actions/locator/locator-actions'
 import { getAllModulesAction } from '@/actions/modules/module-actions'
 import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
+import Link from 'next/link'
+import { authoringReturnTo } from '@/lib/authoring-location'
 import { Crosshair } from 'lucide-react'
 import React from 'react'
 import { Metadata } from 'next'
@@ -26,9 +28,11 @@ const ModifyLocator = async ({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams?: Promise<{ project?: string }>
+  searchParams?: Promise<{ project?: string; back?: string }>
 }) => {
-  const project = await requireActiveProject((await searchParams)?.project)
+  const query = await searchParams
+  const project = await requireActiveProject(query?.project)
+  const back = authoringReturnTo(query?.back, project.id)
   const { id } = await params
   const [
     { data: locatorData, error: locatorError },
@@ -60,6 +64,11 @@ const ModifyLocator = async ({
 
   return (
     <div className="min-w-0 space-y-4">
+      {back && (
+        <Link href={back} className="app-focus text-sm text-info underline">
+          Back to module locators
+        </Link>
+      )}
       <div className="min-w-0">
         <PageHeader>
           <span className="flex items-center gap-2">
@@ -77,6 +86,7 @@ const ModifyLocator = async ({
         locatorGroups={locatorGroups}
         modules={modules}
         mode="modify"
+        authoringReturn={back}
         locatorId={id}
         projectId={project.id}
         initialValues={{

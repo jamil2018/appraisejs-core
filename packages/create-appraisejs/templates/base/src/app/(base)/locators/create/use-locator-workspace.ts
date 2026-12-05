@@ -36,6 +36,7 @@ export function useLocatorWorkspace({
   locatorId,
   projectId,
   returnToChat,
+  authoringReturn,
   initialValues,
   onSaveSuccess,
   onClose,
@@ -193,7 +194,7 @@ export function useLocatorWorkspace({
       } else if (returnToChat) {
         await handleReturnToChat()
       } else {
-        router.push(projectId ? withProjectScope('/locators', projectId) : '/locators')
+        router.push(authoringReturn ?? (projectId ? withProjectScope('/locators', projectId) : '/locators'))
         router.refresh()
       }
       return

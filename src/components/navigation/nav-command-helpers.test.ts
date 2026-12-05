@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { getSidebarNavigationSections } from './nav-command-helpers'
+import { getNavigationCommandGroups, getSidebarNavigationSections, searchCommandItems } from './nav-command-helpers'
 
 describe('getSidebarNavigationSections', () => {
   it('exposes the project quality-control routes', () => {
@@ -16,32 +16,17 @@ describe('getSidebarNavigationSections', () => {
     ])
   })
 
-  it('groups reusable project resources under Library', () => {
+  it('keeps contextual tools out of the command palette and indexes Help aliases', () => {
     const sections = getSidebarNavigationSections()
     const library = sections.find(section => section.label === 'Library')
-    const system = sections.find(section => section.label === 'System')
+    const items = getNavigationCommandGroups().flatMap(group => group.items)
 
-    expect(library?.items.map(item => item.label)).toEqual([
-      'Project knowledge',
-      'Step Definitions',
-      'Case Templates',
-      'Locators',
-      'Locator Groups',
-      'Modules',
-      'Environments',
-      'Tags',
-    ])
-    expect(system?.items.map(item => item.label)).toEqual(['Projects', 'Settings', 'Help'])
-    expect(library?.items.find(item => item.label === 'Step Definitions')?.href).toBe('/step-definitions')
-  })
-
-  it('uses Case Templates consistently and indexes Help aliases', () => {
-    const sections = getSidebarNavigationSections()
-    const help = sections.flatMap(section => section.items).find(item => item.href === '/help')
-
-    expect(sections.flatMap(section => section.items).find(item => item.href === '/template-test-cases')?.label).toBe(
-      'Case Templates',
-    )
-    expect(help?.keywords).toEqual(expect.arrayContaining(['setup', 'glossary']))
+    expect(library?.items.map(item => item.label)).toEqual(['Project knowledge', 'Locators', 'Modules'])
+    expect(items.find(item => item.href === '/help')?.keywords).toEqual(expect.arrayContaining(['setup', 'glossary']))
+    expect(items.map(item => item.href)).not.toContain('/tags')
+    expect(items.map(item => item.href)).not.toContain('/locator-groups')
+    expect(items.map(item => item.href)).not.toContain('/environments')
+    expect(items.some(item => /^\/(?:step-definitions|template-test-cases)(?:\/|$)/.test(item.href))).toBe(false)
+    expect(searchCommandItems.some(item => /template/i.test(item.label))).toBe(false)
   })
 })

@@ -6,6 +6,7 @@ import type { InlineLocatorSaveResult } from '@/app/(base)/locators/create/creat
 export type FlowDiagramProps = {
   nodeOrder: NodeOrderMap | TemplateTestCaseNodeOrderMap
   stepDefinitions: StepDefinitionOption[]
+  showReusableSteps?: boolean
   locators: Array<Pick<Locator, 'id' | 'name' | 'locatorGroupId'>>
   locatorGroups: Array<Pick<LocatorGroup, 'id' | 'name' | 'route' | 'moduleId'>>
   environments: Array<Pick<Environment, 'id' | 'name'>>

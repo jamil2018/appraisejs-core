@@ -217,6 +217,7 @@ export default function FlowDiagram(props: FlowDiagramWithControllerProps) {
           </DrawerHeader>
           <FlowAuthoringSidebar
             definitions={stepDefinitions}
+            showReusableSteps={props.showReusableSteps}
             value={editor.activeDefinition}
             onDefinitionChange={selectDefinitionForDrawer}
           >

@@ -1,7 +1,11 @@
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, BookOpen } from 'lucide-react'
 import Link from 'next/link'
 
-import PageHeader from '@/components/typography/page-header'
+import { CollectionEmpty } from '@/components/data-state/collection-layout'
+import { EntityCount, EntityHeader, EntitySearch, entityToolbarClass } from '@/components/data-state/entity-screen'
+import { entityQuery } from '@/lib/entity-search'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
@@ -12,12 +16,25 @@ export const metadata = { title: 'Project knowledge | AppraiseJS' }
 type KnowledgeResult = Awaited<ReturnType<typeof listProjectKnowledgeRequirements>>
 type KnowledgeEntry = KnowledgeResult['entries'][number]
 
-function RequirementRevision({ entry, projectId }: { entry: KnowledgeEntry; projectId: string }) {
+function RequirementRevision({
+  entry,
+  projectId,
+  q,
+  page,
+}: {
+  entry: KnowledgeEntry
+  projectId: string
+  q: string
+  page: number
+}) {
+  const params = new URLSearchParams()
+  if (q) params.set('q', q)
+  if (page > 1) params.set('page', String(page))
   return (
     <li>
       <Link
-        href={withProjectScope(`/knowledge/requirements/${encodeURIComponent(entry.id)}`, projectId)}
-        className="app-focus flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:border-info-border hover:bg-accent"
+        href={withProjectScope(`/knowledge/requirements/${encodeURIComponent(entry.id)}?${params}`, projectId)}
+        className="app-focus flex min-w-0 items-start gap-3 px-3 py-2.5 transition-colors hover:bg-accent"
       >
         <span className="min-w-0 flex-1 space-y-1">
           <span className="block break-words font-medium">{entry.journeyTitle}</span>
@@ -36,14 +53,19 @@ function RequirementRevision({ entry, projectId }: { entry: KnowledgeEntry; proj
   )
 }
 
-function KnowledgePages({ result, projectId }: { result: KnowledgeResult; projectId: string }) {
+function KnowledgePages({ result, projectId, q }: { result: KnowledgeResult; projectId: string; q: string }) {
+  function href(page: number) {
+    const params = new URLSearchParams({ page: String(page) })
+    if (q) params.set('q', q)
+    return withProjectScope('/knowledge?' + params, projectId)
+  }
   if (result.pages <= 1) return null
   return (
     <nav aria-label="Knowledge pages" className="flex items-center justify-between gap-3 text-sm">
       {result.page > 1 ? (
         <Link
-          className="app-focus rounded-lg px-3 py-2 text-selection hover:underline"
-          href={withProjectScope(`/knowledge?page=${result.page - 1}`, projectId)}
+          className="app-focus rounded-lg border border-border bg-card px-3 py-2 hover:bg-accent"
+          href={href(result.page - 1)}
         >
           Previous
         </Link>
@@ -55,8 +77,8 @@ function KnowledgePages({ result, projectId }: { result: KnowledgeResult; projec
       </span>
       {result.page < result.pages ? (
         <Link
-          className="app-focus rounded-lg px-3 py-2 text-selection hover:underline"
-          href={withProjectScope(`/knowledge?page=${result.page + 1}`, projectId)}
+          className="app-focus rounded-lg border border-border bg-card px-3 py-2 hover:bg-accent"
+          href={href(result.page + 1)}
         >
           Next
         </Link>
@@ -67,60 +89,65 @@ function KnowledgePages({ result, projectId }: { result: KnowledgeResult; projec
   )
 }
 
-function RequirementsCollection({ result, projectId }: { result: KnowledgeResult; projectId: string }) {
-  if (!result.entries.length) {
-    return (
-      <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-        No requirements have been generated for this project yet.
-      </p>
-    )
-  }
-  return (
-    <ul className="space-y-2">
-      {result.entries.map(entry => (
-        <RequirementRevision key={entry.id} entry={entry} projectId={projectId} />
-      ))}
-    </ul>
-  )
-}
-
-function KnowledgeView({
-  result,
-  projectId,
-  projectName,
-}: {
-  result: KnowledgeResult
-  projectId: string
-  projectName: string
-}) {
-  return (
-    <div className="space-y-5">
-      <header className="space-y-1">
-        <PageHeader>Project knowledge</PageHeader>
-        <p className="text-sm text-muted-foreground">Requirements captured across {projectName} Journeys.</p>
-      </header>
-      <section aria-labelledby="knowledge-requirements-heading" className="space-y-3">
-        <div className="flex items-baseline gap-2">
-          <h2 id="knowledge-requirements-heading" className="text-base font-semibold">
-            Requirements
-          </h2>
-          <span className="text-sm text-muted-foreground">{result.total}</span>
-        </div>
-        <RequirementsCollection result={result} projectId={projectId} />
-        <KnowledgePages result={result} projectId={projectId} />
-      </section>
-    </div>
-  )
-}
-
 export default async function ProjectKnowledgePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ project?: string; page?: string }>
+  searchParams?: Promise<{ project?: string; page?: string; q?: string }>
 }) {
-  const query = (await searchParams) ?? {}
-  const project = await requireActiveProject(query.project)
-  const requestedPage = query.page ? Number(query.page) : 1
-  const result = await listProjectKnowledgeRequirements({ targetProjectId: project.id, page: requestedPage })
-  return <KnowledgeView result={result} projectId={project.id} projectName={project.displayName} />
+  const params = (await searchParams) ?? {}
+  const project = await requireActiveProject(params.project)
+  const requestedPage = Number(params.page)
+  const page =
+    Number.isSafeInteger(requestedPage) && requestedPage > 0 && Number.isSafeInteger(requestedPage * 40)
+      ? requestedPage
+      : 1
+  const q = entityQuery(params.q)
+  const result = await listProjectKnowledgeRequirements({ targetProjectId: project.id, page, q }).catch(() => null)
+  const journeys = withProjectScope('/quality-journeys', project.id)
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <EntityHeader
+        title="Project knowledge"
+        context={project.displayName}
+        description="Requirement revisions saved from Journeys."
+      >
+        <Button nativeButton={false} render={<Link href={journeys} />}>
+          Open Journeys
+        </Button>
+      </EntityHeader>
+      <div className={entityToolbarClass}>
+        <EntitySearch action="/knowledge" params={{ project: project.id }} query={q} label="Search requirements" />
+        {result && <EntityCount count={result.total} singular="revision" />}
+      </div>
+      {!result ? (
+        <Alert variant="destructive">
+          <AlertTitle>Couldn’t load project knowledge</AlertTitle>
+          <AlertDescription>Try refreshing this page.</AlertDescription>
+        </Alert>
+      ) : result.entries.length === 0 ? (
+        <CollectionEmpty
+          title={q ? 'No matching requirements' : page > 1 ? 'No more requirement revisions' : 'No requirements yet'}
+          description={q ? 'Try a different Journey title or objective.' : undefined}
+          icon={<BookOpen />}
+        >
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link href={q || page > 1 ? withProjectScope('/knowledge', project.id) : journeys} />}
+          >
+            {q ? 'Clear filters' : page > 1 ? 'Back to newest' : 'Open Journeys'}
+          </Button>
+        </CollectionEmpty>
+      ) : (
+        <section aria-label="Requirements">
+          <ul className="divide-y divide-border rounded-xl border border-border bg-card/40">
+            {result.entries.map(entry => (
+              <RequirementRevision key={entry.id} entry={entry} projectId={project.id} q={q} page={page} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {result && <KnowledgePages result={result} projectId={project.id} q={q} />}
+    </div>
+  )
 }

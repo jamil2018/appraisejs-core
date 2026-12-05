@@ -1,5 +1,6 @@
 'use client'
 
+import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -101,8 +102,7 @@ export function HistoricalRerunControl({
           </li>
         ))}
       </ul>
-      <details className="text-muted-foreground">
-        <summary className="app-focus w-fit cursor-pointer">Original approval and execution</summary>
+      <EvidenceDisclosure title="Original approval and execution" compact>
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           <dt>Approval</dt>
           <dd className="break-all">{review.approvalId}</dd>
@@ -113,7 +113,7 @@ export function HistoricalRerunControl({
           <dt>Evidence receipt</dt>
           <dd className="break-all">{review.receiptId}</dd>
         </dl>
-      </details>
+      </EvidenceDisclosure>
       <h3 className="font-medium">Original target</h3>
       <p className="break-words">
         {review.environmentName} · {review.environmentUrl} · {review.browserEngine}

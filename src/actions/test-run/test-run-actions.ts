@@ -24,10 +24,11 @@ import { requireActiveProjectForMutation } from '@/lib/active-project'
 
 export async function getAllTestRunsAction(
   filter?: string,
-  page?: { cursor?: string; limit?: number },
+  page?: { cursor?: string; limit?: number; moduleId?: string; q?: string },
+  targetProjectId?: string,
 ): Promise<ActionResponse> {
   try {
-    const project = await requireActiveProjectForMutation()
+    const project = await requireActiveProjectForMutation(targetProjectId)
     const testRuns = page ? await listTestRuns(project.id, filter, page) : await listTestRuns(project.id, filter)
     return {
       status: 200,
@@ -89,9 +90,9 @@ export async function deleteTestRunAction(id: string[]): Promise<ActionResponse>
   }
 }
 
-export async function getAllTestSuiteTestCasesAction(): Promise<ActionResponse> {
+export async function getAllTestSuiteTestCasesAction(targetProjectId?: string): Promise<ActionResponse> {
   try {
-    const project = await requireActiveProjectForMutation()
+    const project = await requireActiveProjectForMutation(targetProjectId)
     const testSuiteTestCases = await listTestSuiteTestCases(project.id)
     return {
       status: 200,
@@ -123,12 +124,14 @@ export async function getTestRunLogsAction(testRunId: string, targetProjectId?: 
 export async function createTestRunAction(
   _prev: unknown,
   value: z.infer<typeof testRunSchema>,
+  _id?: string,
+  scope?: { projectId: string; moduleId: string },
 ): Promise<ActionResponse> {
   try {
     testRunSchema.parse(value)
 
-    const project = await requireActiveProjectForMutation()
-    const result = await createTestRunFromValidatedValue(value, project.id)
+    const project = await requireActiveProjectForMutation(scope?.projectId)
+    const result = await createTestRunFromValidatedValue(value, project.id, scope?.moduleId)
     await new RuntimeCapsuleTestRunService().startIndependentAuthored({ testRunDbId: result.id })
 
     return {

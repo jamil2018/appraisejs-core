@@ -28,9 +28,9 @@ export async function getAllModulesAction(): Promise<ActionResponse> {
   }
 }
 
-export async function deleteModuleAction(ids: string[]): Promise<ActionResponse> {
+export async function deleteModuleAction(ids: string[], projectId?: string): Promise<ActionResponse> {
   try {
-    const project = await requireActiveProjectForMutation()
+    const project = await requireActiveProjectForMutation(projectId)
     await deleteModules(ids, project.id)
     revalidatePath('/modules')
     return {

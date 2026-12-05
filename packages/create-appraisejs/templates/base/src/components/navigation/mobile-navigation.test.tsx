@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import MobileNavigation from './mobile-navigation'
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/reports',
+  usePathname: () => '/dashboard',
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }))
@@ -24,6 +24,7 @@ describe('MobileNavigation', () => {
     await user.click(screen.getByRole('button', { name: 'Open navigation menu' }))
 
     expect(screen.getByRole('dialog', { name: 'Navigation menu' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Workspace' })).toHaveAttribute('href', '/dashboard')
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page')
   })
 })

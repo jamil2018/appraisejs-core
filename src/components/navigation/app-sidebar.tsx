@@ -7,17 +7,18 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Plug,
   Route,
   Search,
+  Settings,
   SquarePen,
   Sun,
 } from 'lucide-react'
 import Link from 'next/link'
 import { useTheme } from 'next-themes'
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 
 import Logo from '@/components/logo'
+import EditProjectDialog from '@/components/projects/edit-project-dialog'
 import { useThemeHydrated } from '@/components/theme/theme-provider'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,7 +28,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+  workspaceHistoryHref,
+  workspaceHistoryLabel,
+  workspaceHistoryQueryLimit,
+} from '@/lib/conversation/workspace-history'
 import { displayStageForQualityJourney, qualityJourneyLabel } from '@/lib/quality-journey/presentation'
 import { withProjectScope } from '@/lib/project-scope'
 import type { JourneyNavigationItem } from '@/services/coordinator/quality-journey-query-service'
@@ -38,7 +45,7 @@ import NavigationSections from './navigation-sections'
 import ProjectSelector from './project-selector'
 import { navigationSidebarWidth, saveSidebarPreferences, useSidebarPreferences } from './sidebar-preferences'
 import { SidebarResizeHandle } from './sidebar-resize-handle'
-import type { NavigationCommandItem, NavigationSection } from './nav-command-helpers'
+import { integrationNavigationItems, type NavigationCommandItem, type NavigationSection } from './nav-command-helpers'
 import {
   currentNavigationArea,
   emptyNavigationProjects,
@@ -113,10 +120,12 @@ function RecentItemLink({
   item,
   projectId,
   activePath,
+  onNavigate,
 }: {
   item: RecentWorkspaceItem
   projectId: string
   activePath?: string
+  onNavigate?: () => void
 }) {
   const id = encodeURIComponent(item.id)
   const path = `${recentItemRoutes[item.kind]}/${id}`
@@ -130,6 +139,7 @@ function RecentItemLink({
       className={navLinkClass}
       aria-current={activePath === path ? 'page' : undefined}
       title={`${item.title} · ${status}`}
+      onNavigate={onNavigate}
     >
       <span className="min-w-0 flex-1 truncate">{item.title}</span>
       {needsAttention && <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />}
@@ -138,9 +148,19 @@ function RecentItemLink({
   )
 }
 
+const projectActionClass =
+  'app-focus grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground'
+
+const recentItemLimit = 5
 const recentGroups = [
-  { kind: 'chat', label: 'Chats', href: '/conversations', viewAll: 'View all chats' },
-  { kind: 'journey', label: 'Journeys', href: '/quality-journeys', viewAll: 'View all Journeys' },
+  { kind: 'chat', label: 'Chats', href: '/conversations', viewAll: 'View all chats', empty: 'No chats yet' },
+  {
+    kind: 'journey',
+    label: 'Journeys',
+    href: '/quality-journeys',
+    viewAll: 'View all Journeys',
+    empty: 'No Journeys yet',
+  },
 ] as const
 
 function RecentItemGroup({
@@ -148,37 +168,37 @@ function RecentItemGroup({
   items,
   projectId,
   activePath,
-  searching,
   sort,
 }: {
   group: (typeof recentGroups)[number]
   items: RecentWorkspaceItem[]
   projectId: string
   activePath?: string
-  searching: boolean
   sort: 'recent' | 'title'
 }) {
-  const { kind, label, href, viewAll } = group
-  const recent = items.filter(item => (item.kind === 'chat') === (kind === 'chat')).slice(0, 5)
-  if (searching && !recent.length) return null
+  const { kind, label, href, viewAll, empty } = group
+  const recent = items.filter(item => (item.kind === 'chat') === (kind === 'chat')).slice(0, recentItemLimit)
   const visibleItems = sort === 'title' ? recent.toSorted((a, b) => a.title.localeCompare(b.title)) : recent
 
   return (
     <section aria-label={label} className="space-y-px">
       <h3 className="px-2 py-1 text-xs font-semibold text-selection">{label}</h3>
+      {!recent.length && <p className="px-2 py-1 text-xs text-muted-foreground">{empty}</p>}
       {visibleItems.map(item => (
         <RecentItemLink key={item.id} item={item} projectId={projectId} activePath={activePath} />
       ))}
-      <Button
-        className="mt-1 h-7 w-full justify-between px-2 text-xs"
-        nativeButton={false}
-        render={<Link href={withProjectScope(href, projectId)} prefetch={false} />}
-        size="sm"
-        variant="outline"
-      >
-        {viewAll}
-        <ChevronRight className="size-3" aria-hidden="true" />
-      </Button>
+      {recent.length === recentItemLimit && (
+        <Button
+          className="mt-1 h-7 w-full justify-between px-2 text-xs"
+          nativeButton={false}
+          render={<Link href={withProjectScope(href, projectId)} prefetch={false} />}
+          size="sm"
+          variant="outline"
+        >
+          {viewAll}
+          <ChevronRight className="size-3" aria-hidden="true" />
+        </Button>
+      )}
     </section>
   )
 }
@@ -188,41 +208,22 @@ function RecentItems({
   recentItems,
   projectId,
   pathname,
-  search,
   sort,
 }: {
   projects: NonNullable<ProjectNavigationProps['projects']>
   recentItems: NonNullable<AppSidebarProps['recentItems']>
   projectId?: string
   pathname: string
-  search: string
   sort: 'recent' | 'title'
 }) {
-  const term = search.trim().toLocaleLowerCase()
-  const groups = projects.map(project => {
-    const matches = (recentItems[project.id] ?? []).filter(item =>
-      [project.displayName, item.title].some(text => text.toLocaleLowerCase().includes(term)),
-    )
-    return { project, items: matches }
-  })
-
   return (
     <div className="space-y-1">
-      {term && groups.every(group => !group.items.length) ? (
-        <p className="px-2 text-sm text-muted-foreground" role="status">
-          No recent chats or Journeys found.
-        </p>
-      ) : null}
-      {groups
-        .filter(({ items }) => !term || items.length)
-        .map(({ project, items }) => (
+      {projects.map(project => {
+        const items = recentItems[project.id] ?? []
+        return (
           <div key={project.id} className="group/row relative">
-            <details
-              open={Boolean(term) || project.id === projectId}
-              className="group/project"
-              data-project-journeys={project.id}
-            >
-              <summary className="app-focus flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-xl pl-2 pr-16 text-sm font-medium text-foreground hover:bg-muted [&::-webkit-details-marker]:hidden">
+            <details open={project.id === projectId} className="group/project" data-project-journeys={project.id}>
+              <summary className="app-focus flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-foreground hover:bg-muted group-has-[[data-project-actions]:focus-within]/row:pr-[5.5rem] group-has-[[data-project-actions]:hover]/row:pr-[5.5rem] group-has-[summary:focus-visible]/row:pr-[5.5rem] group-has-[summary:hover]/row:pr-[5.5rem] [&::-webkit-details-marker]:hidden [@media(hover:none)]:pr-[5.5rem]">
                 <ChevronRight
                   className="size-3 shrink-0 group-open/project:rotate-90 motion-safe:transition-transform"
                   aria-hidden="true"
@@ -232,7 +233,7 @@ function RecentItems({
                   {project.displayName}
                 </span>
               </summary>
-              <div className="ml-3.5 space-y-3 border-l border-border pb-2 pl-2.5 pt-1">
+              <div className="ml-3.5 space-y-3 border-l border-border pb-2 pl-2.5 pt-1 motion-safe:duration-150 motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:group-open/project:animate-in">
                 {recentGroups.map(group => (
                   <RecentItemGroup
                     key={group.kind}
@@ -240,13 +241,15 @@ function RecentItems({
                     items={items}
                     projectId={project.id}
                     activePath={project.id === projectId ? pathname : undefined}
-                    searching={Boolean(term)}
                     sort={sort}
                   />
                 ))}
               </div>
             </details>
-            <div className="absolute right-1 top-0 flex h-8 items-center opacity-0 focus-within:translate-x-0 focus-within:opacity-100 hover:translate-x-0 hover:opacity-100 group-has-[summary:focus-visible]/row:translate-x-0 group-has-[summary:hover]/row:translate-x-0 group-has-[summary:focus-visible]/row:opacity-100 group-has-[summary:hover]/row:opacity-100 motion-safe:translate-x-1 motion-safe:transition-[opacity,transform] motion-safe:duration-200 [@media(hover:none)]:translate-x-0 [@media(hover:none)]:opacity-100">
+            <div
+              data-project-actions
+              className="absolute right-1 top-0 flex h-8 items-center opacity-0 focus-within:translate-x-0 focus-within:opacity-100 hover:translate-x-0 hover:opacity-100 group-has-[summary:focus-visible]/row:translate-x-0 group-has-[summary:hover]/row:translate-x-0 group-has-[summary:focus-visible]/row:opacity-100 group-has-[summary:hover]/row:opacity-100 motion-safe:translate-x-1 motion-safe:transition-[opacity,transform] motion-safe:duration-200 [@media(hover:none)]:translate-x-0 [@media(hover:none)]:opacity-100"
+            >
               {[
                 { label: 'New chat', href: '/conversations/new', Icon: SquarePen },
                 { label: 'New Journey', href: '/quality-journeys/new', Icon: Route },
@@ -256,14 +259,30 @@ function RecentItems({
                   href={withProjectScope(href, project.id)}
                   aria-label={`${label} in ${project.displayName}`}
                   title={label}
-                  className="app-focus grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className={projectActionClass}
                 >
                   <Icon className="size-3.5" aria-hidden="true" />
                 </Link>
               ))}
+              <EditProjectDialog
+                project={project}
+                title="Project settings"
+                popover
+                trigger={
+                  <button
+                    type="button"
+                    aria-label={`Project settings in ${project.displayName}`}
+                    title="Project settings"
+                    className={projectActionClass}
+                  >
+                    <Settings className="size-3.5" aria-hidden="true" />
+                  </button>
+                }
+              />
             </div>
           </div>
-        ))}
+        )
+      })}
     </div>
   )
 }
@@ -301,22 +320,12 @@ function SectionLinks({
   pathname: string
   projectId?: string
 }) {
-  const [control, , , system] = sections
+  const [, , , system] = sections
   const renderItem = (item: NavigationCommandItem) => (
     <SidebarNavItem key={item.href} item={item} pathname={pathname} projectId={projectId} />
   )
   if (area === 'integrations') {
-    return (
-      <>
-        {control.items.filter(item => item.href === '/collaboration').map(renderItem)}
-        <Link
-          className={navLinkClass}
-          href={projectId ? withProjectScope('/projects?agentSetup=codex', projectId) : '/projects?agentSetup=codex'}
-        >
-          <Plug className="size-4" aria-hidden="true" /> Codex setup
-        </Link>
-      </>
-    )
+    return <>{integrationNavigationItems.map(renderItem)}</>
   }
 
   if (area === 'workspace') {
@@ -535,8 +544,8 @@ function SidebarPane({
         inert={collapsed}
         data-collapsed={collapsed}
         data-resizing={dragWidth !== null}
-        className="group/navigation relative h-full motion-safe:transition-[width] motion-safe:ease-in-out motion-safe:[transition-duration:220ms] motion-safe:data-[resizing=true]:transition-none motion-safe:data-[collapsed=true]:[transition-delay:120ms]"
-        style={{ width: collapsed ? 0 : navigationWidth }}
+        className="group/navigation relative h-full motion-safe:transition-[width] motion-safe:ease-in-out motion-safe:[transition-duration:220ms] motion-safe:data-[resizing=true]:transition-none"
+        style={{ width: collapsed ? '3rem' : navigationWidth }}
       >
         {!collapsed && (
           <SidebarResizeHandle
@@ -549,9 +558,9 @@ function SidebarPane({
             onResizeCommit={onResizeCommit}
           />
         )}
-        <div className="absolute inset-0 overflow-clip bg-card">
+        <div className="absolute inset-0 overflow-clip bg-card group-data-[collapsed=true]/navigation:bg-transparent">
           <div
-            className="@container absolute inset-y-0 right-0 flex flex-col border-r border-border/35 group-data-[collapsed=true]/navigation:opacity-0 motion-safe:transition-opacity motion-safe:[transition-delay:220ms] motion-safe:[transition-duration:120ms] motion-safe:group-data-[collapsed=true]/navigation:[transition-delay:0ms]"
+            className="@container absolute inset-y-0 right-0 flex flex-col border-r border-border/35 group-data-[collapsed=true]/navigation:opacity-0 motion-safe:transition-opacity motion-safe:ease-in-out motion-safe:[transition-duration:220ms]"
             style={{ width: navigationWidth }}
           >
             {children}
@@ -562,34 +571,110 @@ function SidebarPane({
   )
 }
 
-function SidebarSearchInput({
-  visible,
-  value,
-  inputRef,
-  onChange,
-  onEscape,
+function SidebarRecentSearch({
+  projects,
+  projectId,
+  recentItems,
+  sort,
 }: {
-  visible: boolean
-  value: string
-  inputRef: RefObject<HTMLInputElement | null>
-  onChange: (value: string) => void
-  onEscape: () => void
+  projectId?: string
+  projects: NonNullable<ProjectNavigationProps['projects']>
+  recentItems: NonNullable<AppSidebarProps['recentItems']>
+  sort: 'recent' | 'title'
 }) {
-  if (!visible) return null
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const term = query.trim().toLocaleLowerCase()
+  const scopedProjects = projectId ? projects.filter(project => project.id === projectId) : projects
+  const hasRecent = scopedProjects.some(project => Boolean(recentItems[project.id]?.length))
+  const groups = scopedProjects.flatMap(project => {
+    const nameMatches = project.displayName.toLocaleLowerCase().includes(term)
+    const matches = (recentItems[project.id] ?? []).filter(
+      item => nameMatches || item.title.toLocaleLowerCase().includes(term),
+    )
+    if (!matches.length) return []
+    return [
+      { project, matches: sort === 'title' ? matches.toSorted((a, b) => a.title.localeCompare(b.title)) : matches },
+    ]
+  })
 
   return (
-    <Input
-      id="recent-journey-search"
-      type="search"
-      aria-label="Filter recent chats and Journeys"
-      placeholder="Search recent chats and Journeys"
-      value={value}
-      ref={inputRef}
-      onChange={event => onChange(event.target.value)}
-      onKeyDown={event => {
-        if (event.key === 'Escape') onEscape()
+    <Popover
+      open={open}
+      onOpenChange={next => {
+        if (next) setQuery('')
+        setOpen(next)
       }}
-    />
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="size-7 rounded-xl"
+            aria-label={workspaceHistoryLabel}
+          />
+        }
+      >
+        <Search aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent align="start" initialFocus={input} aria-label={workspaceHistoryLabel} className="w-80 p-2">
+        <form
+          action="/conversations/search"
+          onSubmit={event => {
+            if (!projectId) event.preventDefault()
+          }}
+        >
+          {projectId && <input type="hidden" name="project" value={projectId} />}
+          <Input
+            ref={input}
+            className="focus-visible:outline-muted-foreground/60"
+            type="search"
+            name="q"
+            autoComplete="off"
+            maxLength={workspaceHistoryQueryLimit}
+            aria-label="Search recent chats and Journeys"
+            placeholder="Search recent chats and Journeys"
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+          />
+          <button type="submit" hidden />
+        </form>
+        <div className="mt-1 max-h-[min(20rem,50dvh)] overflow-y-auto">
+          {groups.length === 0 && (
+            <p className="px-2 py-3 text-sm text-muted-foreground" role="status">
+              {hasRecent && term
+                ? 'No recent matches. Search full history for older items.'
+                : 'No recent chats or Journeys.'}
+            </p>
+          )}
+          {groups.map(({ project, matches }) => (
+            <section key={project.id} aria-label={project.displayName}>
+              <h3 className="px-2 py-1 text-xs font-semibold text-muted-foreground">{project.displayName}</h3>
+              {matches.map(item => (
+                <RecentItemLink key={item.id} item={item} projectId={project.id} onNavigate={() => setOpen(false)} />
+              ))}
+            </section>
+          ))}
+        </div>
+        {scopedProjects.length > 0 && (
+          <div className="mt-2 space-y-1 border-t border-border pt-2">
+            {scopedProjects.map(project => (
+              <Link
+                key={project.id}
+                href={workspaceHistoryHref(project.id, query)}
+                className={navLinkClass}
+                onNavigate={() => setOpen(false)}
+              >
+                Search full history{scopedProjects.length > 1 ? ' · ' + project.displayName : ''}
+              </Link>
+            ))}
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -599,30 +684,17 @@ export default function AppSidebar({
   cookieProjectId,
   recentItems = emptyRecentItems,
 }: AppSidebarProps) {
-  const { pathname, projectId, sections, searchParams } = useProjectNavigationState({
+  const { pathname, projectId, sections } = useProjectNavigationState({
     providerRunsEnabled,
     projects,
     cookieProjectId,
   })
-  const area = currentNavigationArea(pathname, searchParams.get('agentSetup') === 'codex')
+  const area = currentNavigationArea(pathname)
   const { navigationCollapsed: collapsed, navigationWidth: savedWidth } = useSidebarPreferences()
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const navigationWidth = dragWidth ?? savedWidth
-  const [search, setSearch] = useState('')
-  const [showSearch, setShowSearch] = useState(false)
   const [sort, setSort] = useState<'recent' | 'title'>('recent')
-  const searchInput = useRef<HTMLInputElement>(null)
-  const searchTrigger = useRef<HTMLButtonElement>(null)
   const chats = area === 'chats'
-  const searchVisible = chats && showSearch
-  useEffect(() => {
-    if (searchVisible) searchInput.current?.focus()
-  }, [searchVisible])
-
-  function closeSearch() {
-    setShowSearch(false)
-    setSearch('')
-  }
 
   function toggleNavigation() {
     saveSidebarPreferences({ navigationCollapsed: !collapsed })
@@ -648,8 +720,7 @@ export default function AppSidebar({
           <div className="flex h-8 items-center justify-between">
             <Link
               href={projectScopedHref('/', projectId)}
-              className="app-focus rounded-lg [&[data-compact=true]>div]:gap-1 [&[data-compact=true]_img]:size-6 [&[data-compact=true]_span]:text-[11px] [&[data-compact=true]_span]:tracking-normal"
-              data-compact={navigationWidth < 248}
+              className="app-focus rounded-lg"
               aria-label="AppraiseJS home"
             >
               <Logo compact />
@@ -680,46 +751,28 @@ export default function AppSidebar({
                       </DropdownMenuCheckboxItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <Button
-                    type="button"
-                    size="icon"
-                    className="size-7 rounded-xl"
-                    variant="ghost"
-                    ref={searchTrigger}
-                    aria-label="Search recent chats and Journeys"
-                    aria-expanded={showSearch}
-                    aria-controls="recent-journey-search"
-                    onClick={() => {
-                      if (showSearch) closeSearch()
-                      else setShowSearch(true)
-                    }}
-                  >
-                    <Search aria-hidden="true" />
-                  </Button>
+                  <SidebarRecentSearch
+                    projects={projects}
+                    projectId={projectId}
+                    recentItems={recentItems}
+                    sort={sort}
+                  />
                 </>
               )}
               <SidebarToggle onToggle={toggleNavigation} />
             </div>
           </div>
           <NewChatLink area={area} projectId={projectId} projectCount={projects.length} />
-          <div className="flex items-center gap-1">
-            <ProjectSelector
-              projects={projects}
-              cookieProjectId={cookieProjectId}
-              className="h-8 min-w-0 flex-1 text-xs"
-            />
-            <NavCommand variant="icon" projectId={projectId} providerRunsEnabled={providerRunsEnabled} />
-          </div>
-          <SidebarSearchInput
-            visible={searchVisible}
-            value={search}
-            inputRef={searchInput}
-            onChange={setSearch}
-            onEscape={() => {
-              closeSearch()
-              searchTrigger.current?.focus()
-            }}
-          />
+          {!chats && (
+            <div className="flex items-center gap-1">
+              <ProjectSelector
+                projects={projects}
+                cookieProjectId={cookieProjectId}
+                className="h-8 min-w-0 flex-1 text-xs"
+              />
+              <NavCommand variant="icon" projectId={projectId} providerRunsEnabled={providerRunsEnabled} />
+            </div>
+          )}
         </div>
         <SidebarSection area={area} sections={sections} pathname={pathname} projectId={projectId}>
           <RecentItems
@@ -727,7 +780,6 @@ export default function AppSidebar({
             recentItems={recentItems}
             projectId={projectId}
             pathname={pathname}
-            search={search}
             sort={sort}
           />
         </SidebarSection>

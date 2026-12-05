@@ -1,5 +1,5 @@
 import prisma from '@/config/db-config'
-import { updateDashboardMetrics } from '@/lib/metrics/metric-calculator'
+import { readDashboardMetricCounts } from '@/lib/metrics/metric-calculator'
 import { TestRunStatus, TestRunTestCaseResult, type TestRunResult, type PrismaClient } from '@prisma/client'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
 import { ServiceError } from '@/services/shared/errors'
@@ -17,7 +17,6 @@ export type TestSuiteExecutionData = Array<{
 export type EntityMetrics = {
   testCasesCount: number
   testSuitesCount: number
-  stepDefinitionsCount: number
   runningTestRunsCount: number
   completedTestRunsCount: number
   qualityJourneysCount: number
@@ -63,15 +62,13 @@ export async function getProjectRunOutcomes(
 }
 
 export async function getDashboardMetrics(targetProjectId: string) {
-  await updateDashboardMetrics(targetProjectId)
-  return prisma.dashboardMetrics.findFirst({ where: { targetProjectId } })
+  return readDashboardMetricCounts(targetProjectId)
 }
 
-export async function getEntityMetrics(targetProjectId: string): Promise<EntityMetrics> {
-  const testCases = await prisma.testCase.count({ where: { targetProjectId, archivedAt: null } })
-  const testSuites = await prisma.testSuite.count({ where: { targetProjectId, archivedAt: null } })
-  const stepDefinitions = await prisma.stepDefinition.count({ where: { status: 'ready' } })
-  const runningTestRuns = await prisma.testRun.count({
+export async function getEntityMetrics(targetProjectId: string, client: PrismaClient = prisma): Promise<EntityMetrics> {
+  const testCases = await client.testCase.count({ where: { targetProjectId, archivedAt: null } })
+  const testSuites = await client.testSuite.count({ where: { targetProjectId, archivedAt: null } })
+  const runningTestRuns = await client.testRun.count({
     where: {
       targetProjectId,
       status: {
@@ -79,15 +76,14 @@ export async function getEntityMetrics(targetProjectId: string): Promise<EntityM
       },
     },
   })
-  const completedTestRuns = await prisma.testRun.count({
+  const completedTestRuns = await client.testRun.count({
     where: { targetProjectId, status: TestRunStatus.COMPLETED },
   })
-  const qualityJourneys = await prisma.qualityJourney.count({ where: { targetProjectId } })
+  const qualityJourneys = await client.qualityJourney.count({ where: { targetProjectId } })
 
   return {
     testCasesCount: testCases,
     testSuitesCount: testSuites,
-    stepDefinitionsCount: stepDefinitions,
     runningTestRunsCount: runningTestRuns,
     completedTestRunsCount: completedTestRuns,
     qualityJourneysCount: qualityJourneys,
@@ -105,8 +101,11 @@ export async function getRunningTestRunsCount(targetProjectId: string): Promise<
   })
 }
 
-export async function getTestSuiteExecutionData(targetProjectId: string): Promise<TestSuiteExecutionData> {
-  const testRuns = await prisma.testRun.findMany({
+export async function getTestSuiteExecutionData(
+  targetProjectId: string,
+  client: PrismaClient = prisma,
+): Promise<TestSuiteExecutionData> {
+  const testRuns = await client.testRun.findMany({
     where: {
       targetProjectId,
       status: TestRunStatus.COMPLETED,
@@ -129,20 +128,22 @@ export async function getTestSuiteExecutionData(targetProjectId: string): Promis
 
   const testRunIds = testRuns.map(tr => tr.id)
 
-  const reports = await prisma.report.findMany({
+  const reports = await client.report.findMany({
     where: {
+      targetProjectId,
       testRunId: {
         in: testRunIds,
       },
     },
     include: {
       testCases: {
+        where: { testRunTestCase: { testRun: { targetProjectId }, testCase: { targetProjectId } } },
         include: {
           testRunTestCase: {
             include: {
               testCase: {
                 include: {
-                  TestSuite: true,
+                  TestSuite: { where: { targetProjectId, module: { targetProjectId } } },
                 },
               },
             },

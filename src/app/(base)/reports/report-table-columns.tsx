@@ -11,21 +11,29 @@ import Link from 'next/link'
 import { formatDuration } from './report-detail-helpers'
 import type { ReportWithRelations } from '@/types/report'
 import { TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
-import { withProjectScope } from '@/lib/project-scope'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
 
-export const reportTableCols: ColumnDef<ReportWithRelations>[] = [
+export const reportTableCols = (moduleId?: string, q?: string): ColumnDef<ReportWithRelations>[] => [
   {
     id: 'testRunName',
     accessorFn: row => row.testRun.name || '',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Run Name" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Run" />,
     cell: ({ row }) => {
-      return <div className="font-medium">{row.original.testRun.name}</div>
+      return <div className="min-w-28 font-medium sm:min-w-36">{row.original.testRun.name}</div>
+    },
+  },
+  {
+    id: 'testRunResult',
+    accessorFn: row => row.testRun.result || '',
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Result" />,
+    cell: ({ row }) => {
+      return <TestRunResultBadge result={row.original.testRun.result} />
     },
   },
   {
     id: 'testRunStatus',
     accessorFn: row => row.testRun.status || '',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Run Status" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
     cell: ({ row }) => {
       return <TestRunStatusBadge status={row.original.testRun.status} />
     },
@@ -76,24 +84,28 @@ export const reportTableCols: ColumnDef<ReportWithRelations>[] = [
     },
   },
   {
-    id: 'testRunResult',
-    accessorFn: row => row.testRun.result || '',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Test Run Result" />,
-    cell: ({ row }) => {
-      return <TestRunResultBadge result={row.original.testRun.result} />
-    },
-  },
-  {
     id: 'actions',
     cell: ({ row }) => {
       const report = row.original
       return (
-        <Link href={withProjectScope(`/reports/${encodeURIComponent(report.id)}`, report.testRun.targetProjectId)}>
-          <Button variant="outline" size="sm" className="flex items-center gap-2">
-            <Eye className="size-4" />
-            View
-          </Button>
-        </Link>
+        <Button
+          variant="ghost"
+          size="sm"
+          nativeButton={false}
+          render={
+            <Link
+              href={moduleExecutionHref(
+                `/reports/${encodeURIComponent(report.id)}`,
+                report.testRun.targetProjectId,
+                moduleId,
+                { q },
+              )}
+            />
+          }
+          aria-label="View"
+        >
+          <Eye aria-hidden="true" /> View
+        </Button>
       )
     },
   },

@@ -1,8 +1,9 @@
-import type { PrismaClient } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { analysisCharterSchema } from '@/lib/quality-journey/analysis-contracts'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
+import { entityQuery } from '@/lib/entity-search'
 import { ServiceError } from '@/services/shared/errors'
 
 const pageSize = 40
@@ -34,17 +35,44 @@ function parseCharter(
 }
 
 export async function listProjectKnowledgeRequirements(
-  { targetProjectId, page = 1 }: { targetProjectId: string; page?: number },
+  { targetProjectId, page = 1, q }: { targetProjectId: string; page?: number; q?: string },
   client: PrismaClient = prisma,
 ) {
   if (!Number.isSafeInteger(page) || page < 1) throw new ServiceError('Page is invalid.', 'VALIDATION', 400)
-  const where = { targetProjectId, artifact: { targetProjectId } }
+  const scope = { targetProjectId, artifact: { targetProjectId } }
+  const search = entityQuery(q)
+  const offset = (page - 1) * pageSize
+  const matching = Prisma.sql`
+    FROM QualityJourneyAnalysisRevision AS revision
+    JOIN QualityJourneyArtifact AS artifact ON artifact.id = revision.artifactRecordId
+    LEFT JOIN QualityJourneyRevision AS brief ON brief.id = (
+      SELECT first.id FROM QualityJourneyRevision AS first
+      WHERE first.journeyId = revision.journeyId ORDER BY first.revision ASC LIMIT 1
+    )
+    WHERE revision.targetProjectId = ${targetProjectId} AND artifact.targetProjectId = ${targetProjectId}
+      AND (
+        instr(lower(CASE WHEN json_valid(brief.contentJson)
+          THEN json_extract(brief.contentJson, '$.objective') END), lower(${search})) > 0
+        OR instr(lower(CASE WHEN json_valid(artifact.artifactJson)
+          THEN json_extract(artifact.artifactJson, '$.objectives[0]') END), lower(${search})) > 0
+      )
+  `
+  const matches = search
+    ? await client.$transaction([
+        client.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`SELECT count(*) AS total ${matching}`),
+        client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          SELECT revision.id ${matching}
+          ORDER BY revision.createdAt DESC, revision.id DESC LIMIT ${pageSize} OFFSET ${offset}
+        `),
+      ])
+    : undefined
+  const where = matches ? { ...scope, id: { in: matches[1].map(row => row.id) } } : scope
   const [total, rows] = await Promise.all([
-    client.qualityJourneyAnalysisRevision.count({ where }),
+    matches ? Number(matches[0][0]?.total ?? 0) : client.qualityJourneyAnalysisRevision.count({ where }),
     client.qualityJourneyAnalysisRevision.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      skip: (page - 1) * pageSize,
+      skip: matches ? 0 : offset,
       take: pageSize,
       select: {
         id: true,
