@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
+import { Button } from '@/components/ui/button'
+import { playwrightExportPath } from '@/lib/project-export/playwright-export-links'
 import PageHeader from '@/components/typography/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -19,7 +21,7 @@ function CollaborationHeader({ displayName, connectionState }: { displayName: st
   return (
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
-        <PageHeader>Repository collaboration</PageHeader>
+        <PageHeader>Integrations</PageHeader>
         <p className="text-sm text-muted-foreground">{displayName}</p>
       </div>
       <Badge variant="outline">{connectionState ?? 'NOT CONNECTED'}</Badge>
@@ -102,12 +104,18 @@ export default async function CollaborationPage({ searchParams }: { searchParams
   return (
     <div className="min-w-0 space-y-4">
       <CollaborationHeader displayName={project.displayName} connectionState={status?.connectionState} />
-      <Link
-        className="app-focus text-sm text-info underline"
-        href={withProjectScope('/collaboration/github', project.id)}
-      >
-        GitHub setup
-      </Link>
+      <nav aria-label="Project integrations" className="flex flex-wrap gap-2">
+        <Button nativeButton={false} render={<Link href={withProjectScope(playwrightExportPath, project.id)} />}>
+          Export &amp; CI
+        </Button>
+        <Button
+          variant="outline"
+          nativeButton={false}
+          render={<Link href={withProjectScope('/collaboration/github', project.id)} />}
+        >
+          GitHub setup
+        </Button>
+      </nav>
       <CollaborationControls projectId={project.id} status={status} />
       <StatusSections status={status} />
     </div>

@@ -5,7 +5,6 @@ import { getDashboardExperienceState } from './dashboard-start-panel'
 const metrics = {
   testCasesCount: 0,
   testSuitesCount: 0,
-  stepDefinitionsCount: 12,
   runningTestRunsCount: 0,
   completedTestRunsCount: 0,
   qualityJourneysCount: 0,

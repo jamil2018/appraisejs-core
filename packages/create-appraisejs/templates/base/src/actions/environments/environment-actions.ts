@@ -14,9 +14,9 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 
-export async function getAllEnvironmentsAction(): Promise<ActionResponse> {
+export async function getAllEnvironmentsAction(targetProjectId?: string): Promise<ActionResponse> {
   try {
-    const project = await requireActiveProjectForMutation()
+    const project = await requireActiveProjectForMutation(targetProjectId)
     const environments = await listEnvironments(project.id)
     return {
       status: 200,

@@ -164,15 +164,23 @@ type FlowAuthoringSidebarProps = {
   value?: StepDefinitionOption
   onDefinitionChange: (definition?: StepDefinitionOption) => void
   children?: ReactNode
+  showReusableSteps?: boolean
 }
 
-export function FlowAuthoringSidebar({ definitions, value, onDefinitionChange, children }: FlowAuthoringSidebarProps) {
+export function FlowAuthoringSidebar({
+  definitions,
+  value,
+  onDefinitionChange,
+  children,
+  showReusableSteps,
+}: FlowAuthoringSidebarProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
       <div className="flex flex-col gap-4">
         <StepDefinitionPicker
           id="graph-step-definition"
           definitions={definitions}
+          showReusableSteps={showReusableSteps}
           value={value}
           onChange={onDefinitionChange}
         />

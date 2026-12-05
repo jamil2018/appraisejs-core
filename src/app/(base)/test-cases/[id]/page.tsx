@@ -1,10 +1,10 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
-import PageHeader from '@/components/typography/page-header'
+import { EntityHeader } from '@/components/data-state/entity-screen'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { authoringReturnTo, withAuthoringReturn } from '@/lib/authoring-location'
+import { authoringReturnTo, scenarioDraftHref, withAuthoringReturn } from '@/lib/authoring-location'
 import { requireActiveProject } from '@/lib/active-project'
 import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
 import { withProjectScope } from '@/lib/project-scope'
@@ -51,36 +51,46 @@ function TestCaseDetails({
   back?: string
 }) {
   const id = testCase.id
+  const scope = back ? new URL(back, 'http://appraise.local').searchParams : null
+  const duplicate = scenarioDraftHref(
+    projectId,
+    'new',
+    scope?.get('suite') ?? undefined,
+    scope?.get('module') ?? undefined,
+    testCase.id,
+  )
   const editor = withProjectScope(`/test-cases/modify/${encodeURIComponent(id)}`, projectId)
 
   return (
     <div className="space-y-4">
-      {!embedded && (
-        <Button
-          nativeButton={false}
-          render={<Link href={back ?? withProjectScope('/test-cases', projectId)} />}
-          size="sm"
-          variant="ghost"
-        >
-          {back ? 'Back to Authoring' : 'Back to test cases'}
-        </Button>
-      )}
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-2">
-          <p className="text-sm text-muted-foreground">Test case</p>
-          <PageHeader className="break-words">{testCase.title}</PageHeader>
-        </div>
+      <EntityHeader
+        title={testCase.title}
+        context="Test scenario"
+        back={
+          embedded
+            ? undefined
+            : {
+                href: back ?? withProjectScope('/test-cases', projectId),
+                label: back ? 'Back to Authoring' : 'Back to test cases',
+              }
+        }
+      >
         {!embedded && canEdit && (
-          <Button
-            nativeButton={false}
-            render={<Link href={back ? withAuthoringReturn(editor, back) : editor} />}
-            size="sm"
-            variant="outline"
-          >
-            Edit test case
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              nativeButton={false}
+              render={<Link href={back ? withAuthoringReturn(editor, back) : editor} />}
+              size="sm"
+              variant="outline"
+            >
+              Edit test case
+            </Button>
+            <Button nativeButton={false} render={<Link href={duplicate} />} size="sm" variant="outline">
+              Duplicate as draft
+            </Button>
+          </div>
         )}
-      </header>
+      </EntityHeader>
       {!embedded && !canEdit && (
         <p role="status" className="text-sm text-muted-foreground">
           Editing is unavailable because the required coverage and association checks could not be verified for this

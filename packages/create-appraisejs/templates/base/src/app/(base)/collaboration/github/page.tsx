@@ -1,3 +1,4 @@
+import { playwrightExportPath } from '@/lib/project-export/playwright-export-links'
 import Link from 'next/link'
 
 import PageHeader from '@/components/typography/page-header'
@@ -61,7 +62,7 @@ export default async function GithubSetupPage({ searchParams }: { searchParams: 
           key={project.id}
           initial={preferences.value}
           check={check}
-          exportHref={withProjectScope('/authoring/playwright-export', project.id)}
+          exportHref={withProjectScope(playwrightExportPath, project.id)}
         />
       )}
     </section>

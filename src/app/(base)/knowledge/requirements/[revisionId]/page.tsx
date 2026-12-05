@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
-import PageHeader from '@/components/typography/page-header'
+import { EntityHeader } from '@/components/data-state/entity-screen'
+import { entityQuery } from '@/lib/entity-search'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { requireActiveProject } from '@/lib/active-project'
@@ -98,40 +99,44 @@ function RequirementsView({
   revision,
   projectId,
   inArtifactView,
+  q,
+  page,
 }: {
   revision: KnowledgeRevision
   projectId: string
   inArtifactView: boolean
+  q: string
+  page?: string
 }) {
+  const params = new URLSearchParams()
+  if (q) params.set('q', q)
+  if (page && /^\d{1,12}$/.test(page)) params.set('page', page)
   return (
-    <div className="min-w-0 space-y-5">
-      {!inArtifactView && (
-        <Button
-          nativeButton={false}
-          size="sm"
-          variant="ghost"
-          render={<Link href={withProjectScope('/knowledge', projectId)} />}
-        >
-          Project knowledge
-        </Button>
-      )}
-      <header className="space-y-2">
-        <p className="text-xs font-medium text-muted-foreground">{revision.journeyTitle}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <PageHeader>Requirements · Revision {revision.revision}</PageHeader>
-          <Badge variant="outline">{revision.status}</Badge>
-        </div>
-        <p className="text-sm text-muted-foreground">Saved {revision.createdAt.toLocaleString()}</p>
-      </header>
+    <div className="flex min-w-0 flex-col gap-4">
+      <EntityHeader
+        title={`Requirements · Revision ${revision.revision}`}
+        context={revision.journeyTitle}
+        description={`Saved ${revision.createdAt.toLocaleString()}`}
+        back={
+          inArtifactView
+            ? undefined
+            : { href: withProjectScope('/knowledge?' + params, projectId), label: 'Project knowledge' }
+        }
+      >
+        <Badge variant="outline">{revision.status}</Badge>
+        {!inArtifactView && (
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={
+              <Link href={withProjectScope(`/quality-journeys/${encodeURIComponent(revision.journeyId)}`, projectId)} />
+            }
+          >
+            Open Journey
+          </Button>
+        )}
+      </EntityHeader>
       <RequirementsContent charter={revision.charter} />
-      {!inArtifactView && (
-        <Link
-          className="app-focus inline-flex rounded-lg text-sm text-selection hover:underline"
-          href={withProjectScope(`/quality-journeys/${encodeURIComponent(revision.journeyId)}`, projectId)}
-        >
-          Open Journey
-        </Link>
-      )}
     </div>
   )
 }
@@ -141,7 +146,7 @@ export default async function RequirementsDetailPage({
   searchParams,
 }: {
   params: Promise<{ revisionId: string }>
-  searchParams?: Promise<{ project?: string; view?: string }>
+  searchParams?: Promise<{ project?: string; view?: string; q?: string; page?: string }>
 }) {
   const [{ revisionId }, query] = await Promise.all([params, searchParams])
   const project = await requireActiveProject(query?.project)
@@ -150,6 +155,12 @@ export default async function RequirementsDetailPage({
     throw error
   })
   return (
-    <RequirementsView revision={revision} projectId={project.id} inArtifactView={query?.view === journeyArtifactView} />
+    <RequirementsView
+      revision={revision}
+      projectId={project.id}
+      q={entityQuery(query?.q)}
+      page={query?.page}
+      inArtifactView={query?.view === journeyArtifactView}
+    />
   )
 }

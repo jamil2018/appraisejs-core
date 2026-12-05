@@ -151,7 +151,7 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await expect(brand.getByText('Appraise', { exact: true })).toBeInViewport({ ratio: 1 })
     await leftResize.press('ArrowRight')
     await expect(leftResize).toHaveAttribute('aria-valuenow', String(initialLeftWidth + 16))
-    const search = navigation.getByRole('button', { name: 'Search recent chats and Journeys' })
+    const search = navigation.getByRole('button', { name: 'Search chats and Journeys' })
     expect(await search.evaluate(element => element.nextElementSibling?.getAttribute('aria-label'))).toBe(
       'Collapse sidebar',
     )

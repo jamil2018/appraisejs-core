@@ -1,7 +1,10 @@
+import { redirect } from 'next/navigation'
 import type { Metadata } from 'next'
 
 import PageHeader from '@/components/typography/page-header'
-import { listTargetProjects } from '@/services/target-project/target-project-service'
+import { readActiveProjectCookie } from '@/lib/active-project'
+import { withProjectScope } from '@/lib/project-scope'
+import { listTargetProjects, resolveActiveProject } from '@/services/target-project/target-project-service'
 import { listLatestAgentPreflightReceipts } from '@/services/agent-preflight/agent-preflight-service'
 
 import ProjectManagement from './project-management'
@@ -18,10 +21,6 @@ type ProjectSearchParams = {
   configure?: string
 }
 
-function preflightHighlight(searchParams: ProjectSearchParams | undefined): string | undefined {
-  return searchParams?.preflight
-}
-
 function ProjectSelectionPrompt({
   searchParams,
   projects,
@@ -35,7 +34,19 @@ function ProjectSelectionPrompt({
 
 export default async function ProjectsPage({ searchParams }: { searchParams?: Promise<ProjectSearchParams> }) {
   const [resolvedSearchParams, projects] = await Promise.all([searchParams, listTargetProjects()])
-  const preflightReceipts = await listLatestAgentPreflightReceipts(projects.map(project => project.id))
+  if (resolvedSearchParams?.agentSetup === 'codex') {
+    const project = await resolveActiveProject({
+      urlProjectId: resolvedSearchParams.project,
+      cookieProjectId: await readActiveProjectCookie(),
+    })
+    if (!project) redirect('/projects')
+    const setup = new URLSearchParams({ provider: 'CODEX' })
+    if (typeof resolvedSearchParams.returnTo === 'string') setup.set('returnTo', resolvedSearchParams.returnTo)
+    redirect(withProjectScope('/settings/agent-setup?' + setup.toString(), project.id))
+  }
+  const preflightReceipts = resolvedSearchParams?.preflight
+    ? await listLatestAgentPreflightReceipts(projects.map(project => project.id))
+    : {}
   const projectOptions = projects.map(project => ({
     id: project.id,
     displayName: project.displayName,
@@ -46,8 +57,6 @@ export default async function ProjectsPage({ searchParams }: { searchParams?: Pr
     <div className="min-w-0 space-y-4">
       <PageHeader>Projects</PageHeader>
       <ProjectManagement
-        agentSetup={resolvedSearchParams?.agentSetup}
-        highlightedProjectId={resolvedSearchParams?.project}
         settingsProjectId={resolvedSearchParams?.configure === '1' ? resolvedSearchParams.project : undefined}
         projects={projects.map(
           ({
@@ -71,8 +80,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams?: Pr
             preflight: preflightReceipts[id],
           }),
         )}
-        highlightedPreflightId={preflightHighlight(resolvedSearchParams)}
-        returnTo={resolvedSearchParams?.returnTo}
+        highlightedPreflightId={resolvedSearchParams?.preflight}
       />
       <ProjectSelectionPrompt searchParams={resolvedSearchParams} projects={projectOptions} />
     </div>

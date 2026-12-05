@@ -1,5 +1,9 @@
+import { entityQuery } from '@/lib/entity-search'
+import AuthoringLoadError from '@/components/data-state/authoring-load-error'
+import { requireActiveProject } from '@/lib/active-project'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
+import { requireExecutionModule, requireModuleRun } from '@/services/module/module-execution-scope'
 import { authoringReturnTo } from '@/lib/authoring-location'
-import Link from 'next/link'
 import { NativeSourcePanel } from './native-source-panel'
 import { HistoricalRerunControl } from './historical-rerun-control'
 import { readHistoricalRerun } from '@/services/test-run/historical-rerun-service'
@@ -18,52 +22,77 @@ export const metadata: Metadata = {
 
 interface TestRunDetailPageProps {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ project?: string; view?: string; back?: string }>
+  searchParams: Promise<{
+    project?: string
+    view?: string
+    back?: string
+    module?: string
+    filter?: string
+    q?: string
+    cursor?: string
+  }>
 }
 
 export default async function TestRunDetailPage({ params, searchParams }: TestRunDetailPageProps) {
   const { id } = await params
-  const { project, view, back: returnTo } = await searchParams
-  const response = await getTestRunByIdAction(id, project)
-
-  if (response.error || !response.data) {
-    return (
-      <div className="flex items-center justify-center p-8">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold">Test Run Not Found</h2>
-          <p className="mt-2 text-muted-foreground">
-            {response.error || 'The test run you are looking for does not exist.'}
-          </p>
-        </div>
-      </div>
-    )
-  }
+  const { project, view, back: returnTo, module: moduleId, filter, q, cursor } = await searchParams
+  const activeProject = await requireActiveProject(project)
+  const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
+  if (selectedModule) await requireModuleRun(activeProject.id, selectedModule.id, id)
+  const response = await getTestRunByIdAction(id, activeProject.id)
 
   const testRun = getTestRunDetailsData(response.data)
-  if (!testRun) {
+  if (response.error || !testRun) {
     return (
-      <div className="flex items-center justify-center p-8">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold">Test Run Not Found</h2>
-          <p className="mt-2 text-muted-foreground">The test run data could not be parsed.</p>
-        </div>
-      </div>
+      <AuthoringLoadError
+        title={response.status === 404 ? 'Test Run Not Found' : 'Couldn’t load test run'}
+        listHref={moduleExecutionHref('/test-runs', activeProject.id, selectedModule?.id, {
+          filter,
+          q: entityQuery(q),
+          cursor,
+        })}
+        listLabel={selectedModule ? 'Back to module runs' : 'Back to project runs'}
+        message={response.error ?? 'The saved test run could not be read.'}
+      />
     )
   }
 
-  const back = view === journeyArtifactView ? undefined : authoringReturnTo(returnTo, testRun.targetProjectId)
+  const authoringBack = view === journeyArtifactView ? undefined : authoringReturnTo(returnTo, testRun.targetProjectId)
+  const back = selectedModule
+    ? moduleExecutionHref('/test-runs', testRun.targetProjectId, selectedModule.id, {
+        filter,
+        q: entityQuery(q),
+        cursor,
+      })
+    : (authoringBack ??
+      (view === journeyArtifactView
+        ? undefined
+        : moduleExecutionHref('/test-runs', testRun.targetProjectId, undefined, { filter, q: entityQuery(q), cursor })))
   const completedJourneyRun = testRun.intent === 'QUALITY_JOURNEY' && testRun.status === 'COMPLETED'
   const rerun = completedJourneyRun
     ? await readHistoricalRerun({ testRunId: testRun.id, targetProjectId: testRun.targetProjectId })
     : null
   return (
     <>
-      {back && (
-        <Link href={back} className="app-focus mb-2 inline-block text-sm text-info underline">
-          Back to Authoring
-        </Link>
-      )}
-      <TestRunHeader initialTestRun={testRun} artifactView={view === journeyArtifactView} />
+      <TestRunHeader
+        context={selectedModule?.name ?? activeProject.displayName}
+        back={
+          back
+            ? {
+                href: back,
+                label: selectedModule
+                  ? 'Back to module runs'
+                  : authoringBack
+                    ? 'Back to Authoring'
+                    : 'Back to project runs',
+              }
+            : undefined
+        }
+        initialTestRun={testRun}
+        artifactView={view === journeyArtifactView}
+        moduleId={selectedModule?.id}
+        filter={filter}
+      />
 
       <div className="flex min-w-0 flex-col gap-4">
         {typeof response.data === 'object' &&
@@ -72,6 +101,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
           typeof response.data.reportVerificationNote === 'string' && (
             <p className="text-sm text-muted-foreground">{response.data.reportVerificationNote}</p>
           )}
+        <TestRunDetails testRun={testRun} />
         {completedJourneyRun && !rerun && (
           <p className="text-sm text-muted-foreground">A verified rerun scope is unavailable for this saved run.</p>
         )}
@@ -84,7 +114,6 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
             projectId={testRun.targetProjectId}
           />
         )}
-        <TestRunDetails testRun={testRun} />
         {testRun.intent === 'QUALITY_JOURNEY' && (
           <NativeSourcePanel runId={testRun.runId} testRunId={testRun.id} projectId={testRun.targetProjectId} />
         )}

@@ -6,18 +6,18 @@ import { usePathname, useSearchParams } from 'next/navigation'
 import { getSidebarNavigationSections } from './nav-command-helpers'
 
 export const navigationAreas = [
-  { id: 'chats', label: 'Chats', href: '/conversations', Icon: MessagesSquare },
-  { id: 'workspace', label: 'Workspace', href: '/authoring', Icon: Layers3 },
+  { id: 'chats', label: 'Chats', href: '/conversations/new', Icon: MessagesSquare },
+  { id: 'workspace', label: 'Workspace', href: '/dashboard', Icon: Layers3 },
   { id: 'integrations', label: 'Integrations', href: '/collaboration', Icon: Plug },
   { id: 'settings', label: 'Settings', href: '/settings', Icon: Settings },
 ] as const
 
 export type NavigationArea = (typeof navigationAreas)[number]['id']
 
-export function currentNavigationArea(pathname: string, agentSetup: boolean): NavigationArea {
+export function currentNavigationArea(pathname: string): NavigationArea {
   const segment = pathname.split('/')[1]
   if (!segment || segment === 'quality-journeys' || segment === 'conversations') return 'chats'
-  if (segment === 'collaboration' || (segment === 'projects' && agentSetup)) return 'integrations'
+  if (segment === 'collaboration') return 'integrations'
   if (segment === 'settings' || segment === 'help') return 'settings'
   return 'workspace'
 }

@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { TestRunTestCaseResult } from '@prisma/client'
 import { getDashboardMetrics, getEntityMetrics, getTestSuiteExecutionData } from './dashboard-service'
 
-const { updateDashboardMetricsMock } = vi.hoisted(() => ({
-  updateDashboardMetricsMock: vi.fn(),
+const { readDashboardMetricCountsMock } = vi.hoisted(() => ({
+  readDashboardMetricCountsMock: vi.fn(),
 }))
 
 vi.mock('@/config/db-config', () => ({
@@ -11,56 +11,49 @@ vi.mock('@/config/db-config', () => ({
     testRun: { findMany: vi.fn(), count: vi.fn() },
     testCase: { count: vi.fn() },
     testSuite: { count: vi.fn() },
-    stepDefinition: { count: vi.fn() },
     qualityJourney: { count: vi.fn() },
     report: { findMany: vi.fn() },
-    dashboardMetrics: { findFirst: vi.fn() },
   },
 }))
 
 vi.mock('@/lib/metrics/metric-calculator', () => ({
-  updateDashboardMetrics: updateDashboardMetricsMock,
+  readDashboardMetricCounts: readDashboardMetricCountsMock,
 }))
 
 import prisma from '@/config/db-config'
 
 describe('getDashboardMetrics', () => {
-  it('refreshes dashboard aggregates before returning the persisted row', async () => {
+  it('returns the read-only aggregates for the selected project', async () => {
     const metrics = {
       failedRecentRunsCount: 0,
       repeatedlyFailingTestsCount: 0,
       flakyTestsCount: 0,
       suitesNotExecutedRecentlyCount: 0,
     }
-    updateDashboardMetricsMock.mockResolvedValue(undefined)
-    vi.mocked(prisma.dashboardMetrics.findFirst).mockResolvedValue(metrics as never)
+    readDashboardMetricCountsMock.mockResolvedValue(metrics)
 
     await expect(getDashboardMetrics('project-1')).resolves.toBe(metrics)
 
-    expect(updateDashboardMetricsMock).toHaveBeenCalledOnce()
-    expect(prisma.dashboardMetrics.findFirst).toHaveBeenCalledOnce()
+    expect(readDashboardMetricCountsMock).toHaveBeenCalledExactlyOnceWith('project-1')
   })
 })
 
 describe('getEntityMetrics', () => {
-  it('returns the ready unified Step Definition count', async () => {
+  it('counts the entities in the selected project', async () => {
     vi.mocked(prisma.testCase.count).mockResolvedValue(2)
     vi.mocked(prisma.testSuite.count).mockResolvedValue(3)
-    vi.mocked(prisma.stepDefinition.count).mockResolvedValue(7)
     vi.mocked(prisma.testRun.count).mockResolvedValueOnce(1).mockResolvedValueOnce(4)
     vi.mocked(prisma.qualityJourney.count).mockResolvedValue(2)
 
     await expect(getEntityMetrics('project-1')).resolves.toEqual({
       testCasesCount: 2,
       testSuitesCount: 3,
-      stepDefinitionsCount: 7,
       runningTestRunsCount: 1,
       completedTestRunsCount: 4,
       qualityJourneysCount: 2,
     })
     expect(prisma.testCase.count).toHaveBeenCalledWith({ where: { targetProjectId: 'project-1', archivedAt: null } })
     expect(prisma.testSuite.count).toHaveBeenCalledWith({ where: { targetProjectId: 'project-1', archivedAt: null } })
-    expect(prisma.stepDefinition.count).toHaveBeenCalledWith({ where: { status: 'ready' } })
     expect(prisma.qualityJourney.count).toHaveBeenCalledWith({ where: { targetProjectId: 'project-1' } })
   })
 })

@@ -55,18 +55,19 @@ const environments = [
 ]
 
 describe('EnvironmentRegistry', () => {
-  it('presents environments as runtime cards with their configuration details', () => {
+  it('presents compact environment rows with expandable configuration details', async () => {
+    const user = userEvent.setup()
     render(<EnvironmentRegistry environments={environments} />)
 
     expect(screen.getByRole('heading', { name: 'Environment registry' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Local' })).toBeVisible()
+    for (const summary of screen.getAllByText('Configuration details')) await user.click(summary)
     expect(screen.getByText('http://localhost:3000/api')).toBeVisible()
     expect(screen.getByText('qa-user')).toBeVisible()
     expect(screen.getByText('Not configured')).toBeVisible()
     expect(screen.getByText('No username')).toBeVisible()
 
-    expect(screen.getByRole('region', { name: 'Environment registry' })).toHaveClass('bg-card')
-    expect(screen.getByRole('heading', { name: 'Local' }).closest('article')).toHaveClass('bg-card')
+    expect(screen.getAllByRole('article')).toHaveLength(2)
   })
 
   it('filters environments by endpoint and reports an empty search state', async () => {

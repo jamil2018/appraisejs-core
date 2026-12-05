@@ -1,3 +1,4 @@
+import { moduleReportWhere } from '@/services/module/module-execution-scope'
 import prisma from '@/config/db-config'
 import {
   parseCucumberReportText,
@@ -56,9 +57,9 @@ type ExecutedTestCaseSets = {
   legacyTestCaseIds: Set<string>
 }
 
-export async function listReports(targetProjectId: string): Promise<ReportWithRelations[]> {
+export async function listReports(targetProjectId: string, moduleId?: string): Promise<ReportWithRelations[]> {
   const reports = await prisma.report.findMany({
-    where: { testRun: { targetProjectId } },
+    where: moduleId ? moduleReportWhere(targetProjectId, moduleId) : { targetProjectId, testRun: { targetProjectId } },
     include: {
       testRun: {
         include: {

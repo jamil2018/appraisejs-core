@@ -15,7 +15,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/hooks/use-toast'
+import { workspaceHistoryHref } from '@/lib/conversation/workspace-history'
 import { authoringReturnTo } from '@/lib/authoring-location'
+import { playwrightExportPath } from '@/lib/project-export/playwright-export-links'
 import { withProjectScope } from '@/lib/project-scope'
 import { cn } from '@/lib/utils'
 import { resolveNavigationProjectId, type ProjectNavigationProps } from './project-navigation-helpers'
@@ -36,9 +38,12 @@ const COLLECTION_ROUTES = new Set([
 ])
 
 function equivalentProjectRoute(pathname: string) {
+  if (pathname === '/collaboration/export-ci/setup' || pathname === '/collaboration/setup-ci')
+    return playwrightExportPath
   const [segment] = pathname.split('/').filter(Boolean)
   if (segment === 'quality-journeys' && pathname !== '/quality-journeys/new') return '/quality-journeys'
-  if (segment === 'conversations') return '/conversations'
+  if (segment === 'conversations' && pathname !== '/conversations/new' && pathname !== '/conversations/search')
+    return '/conversations'
   return segment && COLLECTION_ROUTES.has(segment) ? `/${segment}` : pathname
 }
 
@@ -46,10 +51,12 @@ export default function ProjectSelector({
   projects,
   cookieProjectId,
   className,
+  composer = false,
 }: {
   projects: NonNullable<ProjectNavigationProps['projects']>
   cookieProjectId?: string
   className?: string
+  composer?: boolean
 }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -67,9 +74,15 @@ export default function ProjectSelector({
         activeProjectId &&
         /^(\/test-cases|\/test-suites|\/locators)\//.test(pathname) &&
         authoringReturnTo(searchParams.get('back'), activeProjectId)
-      if (response.success)
+      if (!response.success) {
+        toast({ title: 'Project selection failed', description: response.message, variant: 'destructive' })
+        return
+      }
+      if (pathname === '/conversations/search') {
+        push(workspaceHistoryHref(targetProjectId, searchParams.get('q') ?? ''))
+      } else {
         push(withProjectScope(fromAuthoring ? '/authoring' : equivalentProjectRoute(pathname), targetProjectId))
-      else toast({ title: 'Project selection failed', description: response.message, variant: 'destructive' })
+      }
     })
   }
 
@@ -79,19 +92,23 @@ export default function ProjectSelector({
         <DropdownMenuTrigger
           render={
             <Button
-              variant="outline"
+              variant={composer ? 'ghost' : 'outline'}
               size="sm"
               disabled={isPending}
-              className="h-full min-w-0 flex-1 justify-between"
-              aria-label="Active project"
+              className={cn('h-full min-w-0 flex-1', composer ? 'justify-start px-2 text-xs' : 'justify-between')}
+              aria-label={
+                composer ? `Switch project (current: ${activeProject?.displayName ?? 'none'})` : 'Active project'
+              }
             />
           }
         >
-          <Folder className="shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-left">{activeProject?.displayName ?? 'Select project'}</span>
+          <Folder className={cn('shrink-0', composer && 'text-primary')} aria-hidden="true" />
+          <span className={cn('min-w-0 truncate text-left', !composer && 'flex-1')}>
+            {activeProject?.displayName ?? 'Select project'}
+          </span>
           <ChevronsUpDown aria-hidden="true" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent className="w-64 max-w-[calc(100vw-2rem)]">
+        <DropdownMenuContent side={composer ? 'top' : 'bottom'} className="w-64 max-w-[calc(100vw-2rem)]">
           {projects.map(project => (
             <DropdownMenuItem
               key={project.id}
@@ -110,13 +127,17 @@ export default function ProjectSelector({
               {project.id === activeProjectId && <Check aria-hidden="true" />}
             </DropdownMenuItem>
           ))}
-          {projects.length > 0 && <DropdownMenuSeparator />}
-          <DropdownMenuItem onClick={() => setRegisterOpen(true)}>
-            <Plus aria-hidden="true" /> New project
-          </DropdownMenuItem>
+          {!composer && (
+            <>
+              {projects.length > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuItem onClick={() => setRegisterOpen(true)}>
+                <Plus aria-hidden="true" /> New project
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {activeProject && (
+      {!composer && activeProject && (
         <Button
           variant="ghost"
           size="icon"
@@ -129,17 +150,21 @@ export default function ProjectSelector({
           <Settings aria-hidden="true" />
         </Button>
       )}
-      <Button
-        variant="ghost"
-        size="icon"
-        className="size-8 shrink-0"
-        onClick={() => setRegisterOpen(true)}
-        aria-label="New project"
-        title="New project"
-      >
-        <Plus aria-hidden="true" />
-      </Button>
-      <RegisterProjectDialog open={registerOpen} onOpenChange={setRegisterOpen} hideTrigger />
+      {!composer && (
+        <>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0"
+            onClick={() => setRegisterOpen(true)}
+            aria-label="New project"
+            title="New project"
+          >
+            <Plus aria-hidden="true" />
+          </Button>
+          <RegisterProjectDialog open={registerOpen} onOpenChange={setRegisterOpen} hideTrigger />
+        </>
+      )}
     </div>
   )
 }

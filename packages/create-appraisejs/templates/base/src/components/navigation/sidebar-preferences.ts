@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react'
 
-export const navigationSidebarWidth = { min: 200, max: 360 }
+export const navigationSidebarWidth = { min: 264, max: 360 }
 export const artifactSidebarWidth = { min: 320, max: 672 }
 
 type SidebarPreferences = {
@@ -13,7 +13,7 @@ type SidebarPreferences = {
 
 const storageKey = 'appraise:sidebar-preferences:v1'
 const defaults: SidebarPreferences = {
-  navigationWidth: 232,
+  navigationWidth: navigationSidebarWidth.min,
   navigationCollapsed: false,
   viewerWidth: null,
 }

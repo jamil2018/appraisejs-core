@@ -108,42 +108,20 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   const main = page.getByRole('main')
   const tree = page.getByRole('region', { name: 'Authoring', exact: true })
   const workspace = page.getByRole('navigation', { name: 'Section navigation' })
-  await expect(workspace.getByRole('link', { name: 'Test Runs', exact: true })).toHaveCount(1)
-  await expect(workspace.getByRole('link', { name: 'Reports', exact: true })).toHaveCount(1)
+  await expect(workspace.getByText('Workspace tools', { exact: true })).toHaveCount(0)
   await expect(workspace.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible()
   await expect(workspace.getByRole('link', { name: 'Project knowledge', exact: true })).toBeVisible()
-  const utilityRoutes = [
-    ['Test suite library', '/test-suites'],
-    ['Test case library', '/test-cases'],
-    ['Manage modules', '/modules'],
-    ['All locators', '/locators'],
-    ['Locator groups', '/locator-groups'],
-    ['Step definitions', '/step-definitions'],
-    ['Case templates', '/template-test-cases'],
-    ['Tags', '/tags'],
-    ['Environments', '/environments'],
-    ['Manage projects', '/projects'],
-  ] as const
-  const toolsPage = await page.context().newPage()
-  await toolsPage.goto('/authoring?project=' + projectId)
-  const toolsWorkspace = toolsPage.getByRole('navigation', { name: 'Section navigation' })
-  const disclosure = toolsWorkspace.locator('details').filter({ hasText: 'Workspace tools' })
-  for (const [name, route] of utilityRoutes) {
-    if ((await disclosure.getAttribute('open')) === null) {
-      await expect(toolsWorkspace.getByRole('link', { name, exact: true })).toBeHidden()
-      await disclosure.locator('summary').press('Enter')
-    }
-    const item = toolsWorkspace.getByRole('link', { name, exact: true })
-    await expect(item).toHaveAttribute('href', route + '?project=' + projectId)
-    await item.press('Enter')
-    await expect(toolsPage).toHaveURL(route + '?project=' + projectId)
-    await expect(toolsPage.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()
-  }
-  await toolsPage.close()
   await expect(tree.getByRole('button', { name: 'Checkout', exact: true })).toHaveAttribute('aria-expanded', 'true')
   await expect(tree.getByRole('button', { name: 'Orders', exact: true })).toHaveAttribute('aria-expanded', 'false')
   const checkoutTree = tree.getByRole('list', { name: 'Checkout', exact: true })
-  await expect(checkoutTree.getByRole('link')).toHaveCount(3)
+  await expect(checkoutTree.getByRole('link')).toHaveCount(5)
+  for (const [label, path] of [
+    ['Runs', '/test-runs'],
+    ['Reports', '/reports'],
+  ] as const) {
+    const link = checkoutTree.getByRole('link', { name: label, exact: true })
+    await expect(link).toHaveAttribute('href', path + '?module=' + checkout + '&project=' + projectId)
+  }
   await expect(checkoutTree.getByRole('link', { name: 'Test scenarios 21' })).toBeVisible()
   await main.getByLabel('Search scenarios').fill('Receipt')
   await main.getByRole('button', { name: 'Apply filters' }).click()
@@ -158,6 +136,28 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
     await page.screenshot({ path: process.env.AUTHORING_REVIEW_SCREENSHOT, animations: 'disabled' })
   await preview.getByRole('link', { name: 'Open scenario' }).press('Enter')
   await expect(page).toHaveURL(new RegExp('/test-cases/' + caseId + '\\?'))
+  const copyPage = await page.context().newPage()
+  await copyPage.goto((await main.getByRole('link', { name: 'Duplicate as draft' }).getAttribute('href'))!)
+  await expect(copyPage.getByRole('heading', { name: 'Copy of ' + title })).toBeVisible()
+  await expect(copyPage.getByText('Draft / Not runnable', { exact: true })).toBeVisible()
+  await selectTestSuites(copyPage, 'Checkout / Smoke')
+  await copyPage.getByRole('button', { name: /Continue/ }).click()
+  await expect(copyPage.getByRole('button', { name: 'Save test case' })).toHaveCount(0)
+  await copyPage.getByRole('button', { name: 'Save draft' }).click()
+  const copyEntry = copyPage
+    .getByRole('region', { name: 'Scenario drafts' })
+    .getByRole('link', { name: 'Copy of ' + title, exact: true })
+  await expect(copyEntry).toBeVisible()
+  const copyId = (await copyEntry.getAttribute('href'))!.split('?')[0].split('/').at(-1)
+  const storedCopy = await prisma.authoringScenarioDraft.findFirstOrThrow({
+    where: { id: copyId, targetProjectId: projectId },
+  })
+  const original = await prisma.testCase.findUniqueOrThrow({ where: { id: caseId }, include: { steps: true } })
+  expect(original.title).toBe(title)
+  expect(storedCopy.suiteId).toBe(checkoutSmoke)
+  expect(JSON.parse(storedCopy.contentJson).steps[0].invocation).toEqual(JSON.parse(original.steps[0].invocationJson))
+  expect(JSON.parse(storedCopy.contentJson).steps[0].invocation.inputs[field]).toBe(seededIds.locator)
+  await copyPage.close()
   await main.getByRole('link', { name: 'Back to Authoring' }).press('Enter')
   await expect(main.getByText('Page 2 of 2')).toBeVisible()
   await expect(main.getByLabel('Search scenarios')).toHaveValue('Receipt')
@@ -188,7 +188,8 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
 
   await tree.getByRole('button', { name: 'Checkout', exact: true }).click()
   await checkoutTree.getByRole('link', { name: 'Test scenarios 21' }).click()
-  await main.getByLabel('Suite', { exact: true }).selectOption(guest.id)
+  await main.getByRole('combobox', { name: 'Suite', exact: true }).click()
+  await page.getByRole('option', { name: 'Guest checkout', exact: true }).click()
   await main.getByRole('button', { name: 'Apply filters' }).click()
   await expect.poll(() => new URL(page.url()).searchParams.get('suite')).toBe(guest.id)
   await expect(main.getByRole('link', { name: title, exact: true })).toHaveCount(1)
@@ -196,14 +197,16 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
     'href',
     new RegExp('/test-cases/' + caseId),
   )
-  await main.getByLabel('Suite', { exact: true }).selectOption(checkoutSmoke)
+  await main.getByRole('combobox', { name: 'Suite', exact: true }).click()
+  await page.getByRole('option', { name: 'Smoke', exact: true }).first().click()
   await main.getByLabel('Search scenarios').fill(title)
   await main.getByRole('button', { name: 'Apply filters' }).click()
   await expect.poll(() => new URL(page.url()).searchParams.get('suite')).toBe(checkoutSmoke)
   await expect(main.getByRole('link', { name: title, exact: true })).toHaveCount(1)
 
   await checkoutTree.getByRole('link', { name: 'Test suites', exact: true }).click()
-  await main.getByRole('link', { name: 'Add scenario to Guest checkout' }).click()
+  await main.getByRole('button', { name: 'Actions for Guest checkout' }).click()
+  await page.getByRole('menuitem', { name: 'Add scenario to Guest checkout' }).click()
   await main.getByLabel('Scenario name').fill('One scoped guest scenario')
   await main.getByRole('button', { name: 'Save draft' }).click()
   await expect(main.getByRole('heading', { name: 'One scoped guest scenario' })).toBeVisible()
@@ -221,7 +224,8 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await expect(main.getByRole('heading', { name: 'Test scenarios', exact: true })).toBeVisible()
   await main.getByRole('link', { name: 'New scenario' }).click()
   const newScenario = main.getByRole('region', { name: 'New scenario', exact: true })
-  await newScenario.getByLabel('Suite', { exact: true }).selectOption({ label: 'Create a suite' })
+  await newScenario.getByRole('combobox', { name: 'Suite', exact: true }).press('Enter')
+  await page.getByRole('option', { name: 'Create a suite', exact: true }).click()
   await main.getByLabel('New suite name').fill('Receipt variants')
   await main.getByLabel('Scenario name').fill('Receipt variant draft')
   await main.getByRole('button', { name: 'Save draft' }).click()
@@ -372,8 +376,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   if (process.env.AUTHORING_MOBILE_SCREENSHOT) {
     await page.screenshot({ path: process.env.AUTHORING_MOBILE_SCREENSHOT, animations: 'disabled' })
   }
-  await drawer.locator('summary').filter({ hasText: 'Workspace tools' }).press('Enter')
-  await expect(drawer.getByRole('link', { name: 'Test case library', exact: true })).toBeVisible()
+  await expect(drawer.getByText('Workspace tools', { exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(navigationTrigger).toBeFocused()
   await main.getByLabel('Search scenarios').fill(title)
@@ -394,11 +397,12 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await main.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(main.getByRole('heading', { name: 'All scenarios' })).toBeVisible()
   await tree.getByRole('list', { name: 'Catalog', exact: true }).getByRole('link', { name: 'Test suites' }).click()
-  await main.getByRole('link', { name: 'New suite' }).click()
+  await main.getByRole('link', { name: 'New suite', exact: true }).first().click()
   await expect(main.getByRole('combobox', { name: 'Module' })).toHaveText('Catalog')
   await main.getByPlaceholder('Enter name for your test suite').fill('Smoke')
   await main.getByRole('button', { name: 'Save', exact: true }).click()
-  await main.getByRole('link', { name: 'Add scenario to Smoke', exact: true }).click()
+  await main.getByRole('button', { name: 'Actions for Smoke', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Add scenario to Smoke', exact: true }).click()
   const intendedSuite = await prisma.testSuite.findFirstOrThrow({
     where: { targetProjectId: otherId, name: 'Smoke', module: { name: 'Catalog' } },
   })

@@ -1,12 +1,15 @@
 'use client'
 
-import { Check, ChevronsUpDown } from 'lucide-react'
+import { Check, ChevronsUpDown, ExternalLink } from 'lucide-react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { withProjectScope } from '@/lib/project-scope'
 import { cn } from '@/lib/utils'
 import type { StepDefinitionOption } from '@/types/step-definition-option'
 
@@ -15,6 +18,7 @@ type StepDefinitionPickerProps = {
   value?: StepDefinitionOption
   onChange: (definition: StepDefinitionOption | undefined) => void
   id?: string
+  showReusableSteps?: boolean
 }
 
 function keyOf(definition: StepDefinitionOption): string {
@@ -26,7 +30,11 @@ export function StepDefinitionPicker({
   value,
   onChange,
   id = 'step-definition',
+  showReusableSteps = false,
 }: StepDefinitionPickerProps) {
+  const params = useSearchParams()
+  const projectId = params?.get('project')
+  const manageHref = projectId ? withProjectScope('/step-definitions', projectId) : '/step-definitions'
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const filtered = useMemo(() => {
@@ -39,8 +47,8 @@ export function StepDefinitionPicker({
   }, [definitions, query])
 
   return (
-    <div className="flex min-w-64 flex-1 flex-col gap-2">
-      <Label htmlFor={id}>Step Definition</Label>
+    <div className="flex min-w-0 flex-1 flex-col gap-2 sm:min-w-64">
+      <Label htmlFor={id}>{showReusableSteps ? 'Reusable steps' : 'Step Definition'}</Label>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           render={
@@ -54,7 +62,9 @@ export function StepDefinitionPicker({
               aria-controls={`${id}-list`}
               className="h-9 w-full justify-between px-3 py-2 text-left font-normal"
             >
-              <span className="min-w-0 truncate">{value ? value.title : 'Select a ready Step Definition'}</span>
+              <span className="min-w-0 truncate">
+                {value ? value.title : showReusableSteps ? 'Choose a reusable step' : 'Select a ready Step Definition'}
+              </span>
               <ChevronsUpDown data-icon="inline-end" className="text-muted-foreground" aria-hidden />
             </Button>
           }
@@ -72,7 +82,7 @@ export function StepDefinitionPicker({
               }}
             >
               <CommandEmpty>No ready Step Definitions match.</CommandEmpty>
-              <CommandGroup heading="Ready Step Definitions">
+              <CommandGroup heading={showReusableSteps ? 'Reusable steps' : 'Ready Step Definitions'}>
                 {filtered.map(definition => {
                   const selected = value ? keyOf(value) === keyOf(definition) : false
                   return (
@@ -104,6 +114,20 @@ export function StepDefinitionPicker({
               </CommandGroup>
             </CommandList>
           </Command>
+          {showReusableSteps && (
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t p-2 text-xs">
+              <span className="text-muted-foreground">Cucumber runtime</span>
+              <Link
+                href={manageHref}
+                target="_blank"
+                rel="noopener"
+                className="app-focus inline-flex items-center gap-1 text-info underline"
+              >
+                Manage reusable steps <ExternalLink className="size-3" aria-hidden="true" />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </Link>
+            </div>
+          )}
         </PopoverContent>
       </Popover>
       {definitions.length === 0 ? (

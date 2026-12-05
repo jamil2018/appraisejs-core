@@ -6,6 +6,7 @@ import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import PageHeader from '@/components/typography/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { requireActiveProject } from '@/lib/active-project'
@@ -132,7 +133,12 @@ export default async function QualityJourneyArtifactLibraryPage({ params, search
         </form>
       </header>
 
-      <ArtifactEntries entries={library.entries} journeyId={journeyId} projectId={project.id} />
+      <ArtifactEntries
+        entries={library.entries}
+        journeyId={journeyId}
+        projectId={project.id}
+        clearHref={query?.kind || query?.query ? href(journeyId, project.id, {}) : undefined}
+      />
 
       <nav className="flex items-center justify-between gap-3" aria-label="Artifact library pagination">
         {hasPrevious ? (
@@ -192,10 +198,12 @@ function ArtifactEntries({
   entries,
   journeyId,
   projectId,
+  clearHref,
 }: {
   entries: LibraryEntry[]
   journeyId: string
   projectId: string
+  clearHref?: string
 }) {
   return (
     <section className="space-y-3" aria-label="Journey artifacts">
@@ -204,7 +212,7 @@ function ArtifactEntries({
           <ArtifactCard key={entry.entryId} entry={entry} journeyId={journeyId} projectId={projectId} />
         ))
       ) : (
-        <EmptyArtifacts />
+        <EmptyArtifacts clearHref={clearHref} />
       )}
     </section>
   )
@@ -240,13 +248,17 @@ function ArtifactCard({ entry, journeyId, projectId }: { entry: LibraryEntry; jo
     </Card>
   )
 }
-function EmptyArtifacts() {
+function EmptyArtifacts({ clearHref }: { clearHref?: string }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>No matching artifacts</CardTitle>
-        <CardDescription>Try another artifact kind or return after the journey records durable output.</CardDescription>
-      </CardHeader>
-    </Card>
+    <CollectionEmpty
+      title="No matching artifacts"
+      description="Try another artifact kind or return after the journey records durable output."
+    >
+      {clearHref && (
+        <Button variant="outline" nativeButton={false} render={<Link href={clearHref} />}>
+          Clear filters
+        </Button>
+      )}
+    </CollectionEmpty>
   )
 }

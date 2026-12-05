@@ -1,9 +1,23 @@
 import { cookies, headers } from 'next/headers'
-import { resolveActiveProject, type ActiveProjectContext } from '@/services/target-project/target-project-service'
+import { cache } from 'react'
+import {
+  listTargetProjects,
+  resolveActiveProject,
+  type ActiveProjectContext,
+} from '@/services/target-project/target-project-service'
 import { ServiceError } from '@/services/shared/errors'
 import { ACTIVE_PROJECT_COOKIE, APPRAISE_REQUEST_TARGET_HEADER, isProjectScopedPath } from '@/lib/project-scope'
 
 export { ACTIVE_PROJECT_COOKIE } from '@/lib/project-scope'
+
+export const listProjectNavigationOptions = cache(async () =>
+  (await listTargetProjects()).map(project => ({
+    id: project.id,
+    displayName: project.displayName,
+    description: project.description,
+    canonicalPath: project.canonicalPath ?? project.normalizedRemoteOrigin ?? project.canonicalIdentity,
+  })),
+)
 
 export async function readActiveProjectCookie(): Promise<string | undefined> {
   const cookieStore = await cookies()

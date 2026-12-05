@@ -28,6 +28,7 @@ export type LinearStepEditorProps = {
   flowBlocks?: FlowBlock[]
   onFlowBlocksChange?: (flowBlocks: FlowBlock[]) => void
   invocationController: FlowInvocationController
+  showReusableSteps?: boolean
 }
 
 type LinearStepListProps = {
@@ -141,6 +142,7 @@ export function LinearStepEditor({
   modules = EMPTY_RESOURCES,
   onInlineLocatorSave,
   invocationController,
+  showReusableSteps,
 }: LinearStepEditorProps) {
   const flow = useMemo(() => flowFromNodeOrder(nodeOrder), [nodeOrder])
   const editor = invocationController
@@ -151,6 +153,7 @@ export function LinearStepEditor({
       <div className="flex flex-wrap items-end gap-3">
         <StepDefinitionPicker
           definitions={stepDefinitions}
+          showReusableSteps={showReusableSteps}
           value={editor.activeDefinition}
           onChange={editor.setSelectedDefinition}
         />

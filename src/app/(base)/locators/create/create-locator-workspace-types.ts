@@ -45,6 +45,7 @@ export type CreateLocatorWorkspaceProps = {
   locatorId?: string
   projectId?: string
   returnToChat?: string
+  authoringReturn?: string
   initialValues?: LocatorWorkspaceInitialValues
   onSaveSuccess?: (result: InlineLocatorSaveResult) => void | Promise<void>
   onClose?: () => void

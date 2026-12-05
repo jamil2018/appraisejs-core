@@ -8,9 +8,9 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 
-export async function getAllTagsAction(): Promise<ActionResponse> {
+export async function getAllTagsAction(targetProjectId?: string): Promise<ActionResponse> {
   try {
-    const project = await requireActiveProjectForMutation()
+    const project = await requireActiveProjectForMutation(targetProjectId)
     const tags = await listFilterTags(project.id)
     return {
       status: 200,

@@ -7,7 +7,7 @@ import { FileText, LoaderCircle, XCircle } from 'lucide-react'
 import { AnimatePresence, LazyMotion, domAnimation } from 'motion/react'
 import * as motion from 'motion/react-m'
 import Link from 'next/link'
-import { withProjectScope } from '@/lib/project-scope'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { journeyArtifactViewerHref } from '@/lib/quality-journey/artifact-viewer'
 
 interface ViewReportButtonProps {
@@ -16,6 +16,8 @@ interface ViewReportButtonProps {
   className?: string
   reportUnavailable?: boolean
   artifactView?: boolean
+  moduleId?: string
+  filter?: string
 }
 
 const fadeSlideTransition = { duration: 0.3, ease: 'easeOut' as const }
@@ -56,6 +58,8 @@ export function ViewReportButton({
   reports,
   className,
   artifactView = false,
+  moduleId,
+  filter,
   reportUnavailable = false,
 }: ViewReportButtonProps) {
   const shouldShowReportButton =
@@ -95,7 +99,12 @@ export function ViewReportButton({
   }
 
   const report = reports[0]
-  const reportHref = withProjectScope(`/reports/${encodeURIComponent(report.id)}`, report.targetProjectId)
+  const reportHref = moduleExecutionHref(
+    `/reports/${encodeURIComponent(report.id)}`,
+    report.targetProjectId,
+    moduleId,
+    { filter },
+  )
 
   return (
     <AnimatedReportShell>

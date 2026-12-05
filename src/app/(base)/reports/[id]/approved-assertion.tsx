@@ -1,3 +1,4 @@
+import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import { readReportJourneyAssertion } from '@/services/report/journey-assertion-lineage'
 
 export async function ApprovedAssertion({
@@ -60,8 +61,7 @@ export async function ApprovedAssertion({
             </dd>
           </div>
         </dl>
-        <details className="text-xs text-muted-foreground">
-          <summary className="app-focus w-fit cursor-pointer rounded-sm">Execution lineage</summary>
+        <EvidenceDisclosure title="Execution lineage" compact>
           <dl className="mt-2 space-y-1 break-all">
             <div>
               <dt>Approved step ID</dt>
@@ -76,7 +76,7 @@ export async function ApprovedAssertion({
               <dd className="font-mono">{assertion.evidenceReceiptId}</dd>
             </div>
           </dl>
-        </details>
+        </EvidenceDisclosure>
       </section>
     </>
   )

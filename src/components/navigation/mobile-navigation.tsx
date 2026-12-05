@@ -1,16 +1,17 @@
 'use client'
 
 import Link from 'next/link'
-import { Menu, Plug, Route, SquarePen } from 'lucide-react'
+import { History, Menu, Route, Search } from 'lucide-react'
 import { useState } from 'react'
 
 import Logo from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { withProjectScope } from '@/lib/project-scope'
+import { workspaceHistoryHref, workspaceHistoryLabel } from '@/lib/conversation/workspace-history'
 
 import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
+import { integrationNavigationItems } from './nav-command-helpers'
 import ProjectSelector from './project-selector'
 import {
   currentNavigationArea,
@@ -29,13 +30,13 @@ export default function MobileNavigation({
   projects = emptyNavigationProjects,
   cookieProjectId,
 }: ProjectNavigationProps) {
-  const { pathname, projectId, sections, searchParams } = useProjectNavigationState({
+  const { pathname, projectId, sections } = useProjectNavigationState({
     providerRunsEnabled,
     projects,
     cookieProjectId,
   })
   const [open, setOpen] = useState(false)
-  const area = currentNavigationArea(pathname, searchParams.get('agentSetup') === 'codex')
+  const area = currentNavigationArea(pathname)
   const close = () => setOpen(false)
 
   return (
@@ -86,12 +87,11 @@ export default function MobileNavigation({
           </div>
           {area === 'chats' && (
             <>
-              <Link
-                href={projectScopedHref('/conversations/new', projectId)}
-                className={mobileLinkClass}
-                onClick={close}
-              >
-                <SquarePen className="size-4 shrink-0" aria-hidden="true" /> New chat
+              <Link href={workspaceHistoryHref(projectId)} className={mobileLinkClass} onClick={close}>
+                <Search className="size-4 shrink-0" aria-hidden="true" /> {workspaceHistoryLabel}
+              </Link>
+              <Link href={projectScopedHref('/conversations', projectId)} className={mobileLinkClass} onClick={close}>
+                <History className="size-4 shrink-0" aria-hidden="true" /> Chat history
               </Link>
               <Link
                 href={projectScopedHref('/quality-journeys', projectId)}
@@ -106,15 +106,13 @@ export default function MobileNavigation({
             <WorkspaceNavigation sections={sections} pathname={pathname} projectId={projectId} onNavigate={close} />
           )}
           {area === 'integrations' && (
-            <Link
-              className={mobileLinkClass}
-              href={
-                projectId ? withProjectScope('/projects?agentSetup=codex', projectId) : '/projects?agentSetup=codex'
-              }
-              onClick={close}
-            >
-              <Plug className="size-4 shrink-0" aria-hidden="true" /> Codex setup
-            </Link>
+            <>
+              {integrationNavigationItems.map(({ href, label, icon: Icon }) => (
+                <Link key={href} href={projectScopedHref(href, projectId)} className={mobileLinkClass} onClick={close}>
+                  <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
+                </Link>
+              ))}
+            </>
           )}
           {area === 'settings' && (
             <Link className={mobileLinkClass} href={projectScopedHref('/help', projectId)} onClick={close}>

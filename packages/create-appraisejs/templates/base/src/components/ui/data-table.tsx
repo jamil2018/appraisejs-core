@@ -12,6 +12,7 @@ import {
   type VisibilityState,
 } from '@tanstack/react-table'
 
+import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Input } from '@/components/ui/input'
 import { useRef } from 'react'
@@ -32,6 +33,7 @@ import {
   DropdownMenuTrigger,
 } from './dropdown-menu'
 import { useDataTableView } from './use-data-table-view'
+import { cn } from '@/lib/utils'
 import { withProjectScope } from '@/lib/project-scope'
 
 type DataTableRowLike = {
@@ -50,6 +52,8 @@ export type DataTableProps<TData, TValue> = {
   data: TData[]
   filterColumn: string
   filterPlaceholder: string
+  searchToolbar?: React.ReactNode
+  pinRowActions?: boolean
   tableLabel: string
   createLink?: string
   modifyLink?: string
@@ -152,6 +156,8 @@ export function DataTable<TData, TValue>({
   data,
   filterColumn,
   filterPlaceholder,
+  searchToolbar,
+  pinRowActions,
   tableLabel,
   createLink,
   multiOptionCreateButton,
@@ -186,7 +192,7 @@ export function DataTable<TData, TValue>({
     onPaginationChange: update('pagination'),
     onRowSelectionChange: update('rowSelection'),
     onColumnVisibilityChange: update('columnVisibility'),
-    state,
+    state: searchToolbar ? { ...state, columnFilters: [] } : state,
     getRowId: (row, index) => getResolvedRowId(row, index, getRowId),
   })
 
@@ -230,7 +236,11 @@ export function DataTable<TData, TValue>({
       className="app-surface group/data-table min-w-0 space-y-3 p-3 data-[density=compact]:border-0 data-[density=compact]:bg-transparent data-[density=compact]:p-0 sm:p-4"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <DataTableSearch table={table} filterColumn={filterColumn} label={filterPlaceholder} />
+        {searchToolbar ? (
+          <div className="min-w-0 basis-full sm:flex-1">{searchToolbar}</div>
+        ) : (
+          <DataTableSearch table={table} filterColumn={filterColumn} label={filterPlaceholder} />
+        )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <DataTableViewOptions table={table} />
           {createLink && (
@@ -332,7 +342,15 @@ export function DataTable<TData, TValue>({
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map(header => {
                   return (
-                    <TableHead key={header.id} className="font-medium text-muted-foreground">
+                    <TableHead
+                      key={header.id}
+                      className={cn(
+                        'font-medium text-muted-foreground',
+                        pinRowActions &&
+                          header.column.id === 'actions' &&
+                          'sticky right-0 z-10 border-l border-border/70 bg-card sm:static sm:border-0 sm:bg-transparent',
+                      )}
+                    >
                       {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
                     </TableHead>
                   )
@@ -350,7 +368,15 @@ export function DataTable<TData, TValue>({
                     className={rowHasConflicts(row.original) ? 'bg-destructive/10' : ''}
                   >
                     {row.getVisibleCells().map(cell => (
-                      <TableCell key={cell.id} className="group-data-[density=compact]/data-table:py-0.5">
+                      <TableCell
+                        key={cell.id}
+                        className={cn(
+                          'group-data-[density=compact]/data-table:py-1.5',
+                          pinRowActions &&
+                            cell.column.id === 'actions' &&
+                            'sticky right-0 z-10 border-l border-border/70 bg-card sm:static sm:border-0 sm:bg-transparent',
+                        )}
+                      >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </TableCell>
                     ))}
@@ -359,8 +385,14 @@ export function DataTable<TData, TValue>({
               })
             ) : (
               <TableRow>
-                <TableCell colSpan={table.getVisibleLeafColumns().length} className="h-16 text-center">
-                  No results.
+                <TableCell colSpan={table.getVisibleLeafColumns().length} className="p-3">
+                  <CollectionEmpty title="No results." icon={<Search />}>
+                    {table.getState().columnFilters.length > 0 && (
+                      <Button type="button" variant="outline" onClick={() => table.resetColumnFilters(true)}>
+                        Clear filters
+                      </Button>
+                    )}
+                  </CollectionEmpty>
                 </TableCell>
               </TableRow>
             )}

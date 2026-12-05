@@ -71,7 +71,7 @@ export default async function SettingsPage({
             </h2>
             <div className="app-surface divide-y divide-border rounded-xl">
               <SettingsLink href={scoped('/projects')} title="Manage projects" />
-              <SettingsLink href={scoped('/environments')} title="Manage environments" />
+              <SettingsLink href={scoped('/settings/environments')} title="Manage environments" />
             </div>
           </section>
         </div>
@@ -81,7 +81,6 @@ export default async function SettingsPage({
           </h2>
           <div className="app-surface divide-y divide-border rounded-xl">
             <ChatGptSettings initialStatus={chatGptStatus} profiles={chatGptProfiles} />
-            <SettingsLink href={scoped('/projects?agentSetup=codex')} title="Codex diagnostic" />
             <ClaudeCodeSettings initialStatus={claudeCodeStatus} />
             <CursorSettings initialStatus={cursorStatus} />
           </div>

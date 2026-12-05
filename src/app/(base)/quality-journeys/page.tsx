@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowRight, FilePenLine } from 'lucide-react'
 
+import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import PageHeader from '@/components/typography/page-header'
 import { Button } from '@/components/ui/button'
 import { requireActiveProject } from '@/lib/active-project'
@@ -32,12 +33,7 @@ const draftTabs = [
 ]
 
 function DraftCards({ drafts, projectId }: { drafts: DraftSummary[]; projectId: string }) {
-  if (!drafts.length)
-    return (
-      <p className="rounded-xl border border-dashed border-border bg-secondary p-4 text-sm text-muted-foreground">
-        No drafts yet.
-      </p>
-    )
+  if (!drafts.length) return <CollectionEmpty title="No drafts yet." icon={<FilePenLine />} />
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       {drafts.map(draft => (

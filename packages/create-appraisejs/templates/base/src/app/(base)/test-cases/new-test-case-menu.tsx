@@ -1,5 +1,6 @@
 import { ChevronDown, Plus } from 'lucide-react'
 import Link from 'next/link'
+import { scenarioDraftHref } from '@/lib/authoring-location'
 import { withProjectScope } from '@/lib/project-scope'
 
 import { Button } from '@/components/ui/button'
@@ -21,17 +22,14 @@ export function NewTestCaseMenu({ projectId }: { projectId: string }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
+          <DropdownMenuItem render={<Link href={scenarioDraftHref(projectId, 'new')} />} nativeButton={false}>
+            Guided scenario draft
+          </DropdownMenuItem>
           <DropdownMenuItem
             render={<Link href={withProjectScope('/test-cases/create', projectId)} />}
             nativeButton={false}
           >
-            From scratch
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            render={<Link href={withProjectScope('/test-cases/create-from-template', projectId)} />}
-            nativeButton={false}
-          >
-            From template
+            Manual test case
           </DropdownMenuItem>
         </DropdownMenuGroup>
       </DropdownMenuContent>

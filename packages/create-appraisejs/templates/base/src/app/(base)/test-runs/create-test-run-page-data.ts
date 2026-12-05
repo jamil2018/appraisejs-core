@@ -13,17 +13,17 @@ export type CreateTestRunPageData =
       tags: ReturnType<typeof getTagRows>
     }
 
-export async function loadCreateTestRunPageData(): Promise<CreateTestRunPageData> {
+export async function loadCreateTestRunPageData(projectId?: string): Promise<CreateTestRunPageData> {
   const [{ data: environments, error: environmentsError }, { data: tags, error: tagsError }] = await Promise.all([
-    getAllEnvironmentsAction(),
-    getAllTagsAction(),
+    getAllEnvironmentsAction(projectId),
+    getAllTagsAction(projectId),
   ])
 
   if (environmentsError || tagsError) {
     return { status: 'error', message: environmentsError || tagsError || 'Failed to load page data' }
   }
 
-  const { data: testSuites, error: testSuitesError } = await getAllTestSuiteTestCasesAction()
+  const { data: testSuites, error: testSuitesError } = await getAllTestSuiteTestCasesAction(projectId)
 
   if (testSuitesError) {
     return { status: 'error', message: testSuitesError }

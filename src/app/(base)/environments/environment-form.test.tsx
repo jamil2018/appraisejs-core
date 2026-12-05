@@ -63,7 +63,7 @@ describe('EnvironmentForm', () => {
       title: 'Environment created',
       description: 'Environment created successfully',
     })
-    expect(push).toHaveBeenCalledWith('/environments')
+    expect(push).toHaveBeenCalledWith('/settings/environments')
   })
 
   it('shows validation feedback for invalid base URLs and environment variable names', async () => {
@@ -117,6 +117,6 @@ describe('EnvironmentForm', () => {
     await user.type(screen.getByLabelText('Name'), 'Staging 2')
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/environments?project=project-a'))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/settings/environments?project=project-a'))
   })
 })

@@ -218,12 +218,25 @@ export async function listModuleLocators(
       id: true,
       name: true,
       value: true,
-      locatorGroup: { select: { name: true, targetProjectId: true } },
+      locatorGroupId: true,
     },
   })
-  return rows.map(({ locatorGroup, ...locator }) => ({
-    ...locator,
-    group: locatorGroup?.targetProjectId === projectId ? locatorGroup.name : null,
-    uses: [...(references.get(locator.id)?.values() ?? [])],
-  }))
+  const groups = await client.locatorGroup.findMany({
+    where: {
+      ...scope,
+      module: scope,
+      OR: [{ moduleId }, { id: { in: rows.flatMap(row => row.locatorGroupId ?? []) } }],
+    },
+    orderBy: [...byName],
+    select: { id: true, name: true, route: true, moduleId: true },
+  })
+  const groupIds = new Set(groups.map(group => group.id))
+  return {
+    groups,
+    rows: rows.map(locator => ({
+      ...locator,
+      locatorGroupId: locator.locatorGroupId && groupIds.has(locator.locatorGroupId) ? locator.locatorGroupId : null,
+      uses: [...(references.get(locator.id)?.values() ?? [])],
+    })),
+  }
 }

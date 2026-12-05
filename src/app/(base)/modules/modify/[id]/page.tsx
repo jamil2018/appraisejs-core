@@ -1,3 +1,5 @@
+import Link from 'next/link'
+import { authoringReturnTo } from '@/lib/authoring-location'
 import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import { getAllModulesAction, getModuleByIdAction, updateModuleAction } from '@/actions/modules/module-actions'
@@ -11,8 +13,14 @@ export const metadata: Metadata = {
   description: 'Update module configuration',
 }
 
-const ModifyModule = async ({ params }: { params: Promise<{ id: string }> }) => {
-  const { id } = await params
+const ModifyModule = async ({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams?: Promise<{ back?: string }>
+}) => {
+  const [{ id }, query] = await Promise.all([params, searchParams])
   if (!id?.trim()) {
     return <div>Error: Invalid module id.</div>
   }
@@ -32,11 +40,17 @@ const ModifyModule = async ({ params }: { params: Promise<{ id: string }> }) => 
     return <div>Error: {modulesError}</div>
   }
 
+  const back = authoringReturnTo(query?.back, moduleData.targetProjectId)
   const parentOptions = getModuleParentOptions(getModuleTableRows(modulesData), moduleData.id)
 
   return (
     <div className="min-w-0 space-y-4">
       <div>
+        {back && (
+          <Link href={back} className="app-focus mb-2 inline-block text-sm text-info underline">
+            Back to Authoring
+          </Link>
+        )}
         <PageHeader>Modify Module</PageHeader>
         <HeaderSubtitle>Update the module configuration.</HeaderSubtitle>
       </div>
@@ -51,7 +65,7 @@ const ModifyModule = async ({ params }: { params: Promise<{ id: string }> }) => 
         successMessage="Module updated successfully"
         parentOptions={parentOptions}
         onSubmitAction={updateModuleAction}
-        redirectPath={withProjectScope('/modules', moduleData.targetProjectId)}
+        redirectPath={back ?? withProjectScope('/modules', moduleData.targetProjectId)}
       />
     </div>
   )

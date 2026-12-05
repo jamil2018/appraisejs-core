@@ -12,6 +12,7 @@ import { toast } from '@/hooks/use-toast'
 import { BrowserEngine, Environment, Tag } from '@prisma/client'
 import { useForm } from '@tanstack/react-form'
 import { TanStackForm } from '@/lib/form/tanstack-form'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { withProjectScope } from '@/lib/project-scope'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -39,6 +40,7 @@ import { useTestRunNameValidation } from './use-test-run-name-validation'
 
 type TestRunFormProps = {
   projectId: string
+  moduleId?: string
   defaultValues?: TestRun
   successTitle: string
   successMessage: string
@@ -70,6 +72,7 @@ function TestRunFieldErrors({ errors, isTouched }: TestRunFieldErrorsProps) {
 
 const TestRunForm = ({
   projectId,
+  moduleId,
   defaultValues,
   successTitle,
   successMessage,
@@ -82,7 +85,7 @@ const TestRunForm = ({
   const { push, refresh } = useRouter()
   const { debouncedNameValidation } = useTestRunNameValidation(id)
   const [testSelectionType, setTestSelectionType] = useState<TestSelectionType>(() =>
-    getInitialTestSelectionType(defaultValues),
+    moduleId ? testSelectionTypes.TEST_SUITES : getInitialTestSelectionType(defaultValues),
   )
   const testSelectionTypeRef = useRef<TestSelectionType>(testSelectionType)
 
@@ -97,7 +100,7 @@ const TestRunForm = ({
           title: successTitle,
           description: successMessage,
         })
-        push(withProjectScope(getTestRunSuccessPath(res.data), projectId))
+        push(moduleExecutionHref(getTestRunSuccessPath(res.data), projectId, moduleId))
       }
       if (res.status === 400) {
         toast({
@@ -172,20 +175,22 @@ const TestRunForm = ({
               <CardDescription>Select the tests this run will execute.</CardDescription>
             </CardHeader>
             <CardContent className="p-4 pt-0">
-              <RadioGroup
-                value={testSelectionType}
-                onValueChange={value => handleSelectionTypeChange(value as TestSelectionType)}
-                className="mb-4 flex flex-wrap gap-x-6 gap-y-3"
-              >
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value={testSelectionTypes.TAGS} id={testSelectionTypes.TAGS} />
-                  <Label htmlFor={testSelectionTypes.TAGS}>By Tags</Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <RadioGroupItem value={testSelectionTypes.TEST_SUITES} id={testSelectionTypes.TEST_SUITES} />
-                  <Label htmlFor={testSelectionTypes.TEST_SUITES}>By Test Suites</Label>
-                </div>
-              </RadioGroup>
+              {!moduleId && (
+                <RadioGroup
+                  value={testSelectionType}
+                  onValueChange={value => handleSelectionTypeChange(value as TestSelectionType)}
+                  className="mb-4 flex flex-wrap gap-x-6 gap-y-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem value={testSelectionTypes.TAGS} id={testSelectionTypes.TAGS} />
+                    <Label htmlFor={testSelectionTypes.TAGS}>By Tags</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem value={testSelectionTypes.TEST_SUITES} id={testSelectionTypes.TEST_SUITES} />
+                    <Label htmlFor={testSelectionTypes.TEST_SUITES}>By Test Suites</Label>
+                  </div>
+                </RadioGroup>
+              )}
 
               <form.Field
                 name="tags"
@@ -231,7 +236,11 @@ const TestRunForm = ({
                         dialogTitle="Select Test Suites"
                         dialogDescription="Browse suites, expand child test cases, and save the suite-scoped selection for this test run."
                         selectedLabel="Selected test suite(s)"
-                        emptyActionHref="/test-suites/create"
+                        emptyActionHref={
+                          moduleId
+                            ? moduleExecutionHref('/test-suites/create', projectId, moduleId)
+                            : '/test-suites/create'
+                        }
                         onRefresh={() => refresh()}
                       />
                       <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
@@ -286,7 +295,17 @@ const TestRunForm = ({
                 {field => {
                   return (
                     <div className="flex min-w-0 flex-col gap-2">
-                      <Label htmlFor={field.name}>Environment</Label>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <Label htmlFor={field.name}>Environment</Label>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          nativeButton={false}
+                          render={<Link href={withProjectScope('/settings/environments', projectId)} />}
+                        >
+                          Manage environments
+                        </Button>
+                      </div>
                       <Select
                         items={environments.map(environment => ({ value: environment.id, label: environment.name }))}
                         value={field.state.value}

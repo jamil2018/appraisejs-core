@@ -7,8 +7,7 @@ import { Toaster } from '@/components/ui/toaster'
 import AppSidebar, { type RecentWorkspaceItem } from '@/components/navigation/app-sidebar'
 import MobileNavigation from '@/components/navigation/mobile-navigation'
 import { isProviderNativeRunsEnabled } from '@/lib/feature-flags'
-import { readActiveProjectCookie } from '@/lib/active-project'
-import { listTargetProjects } from '@/services/target-project/target-project-service'
+import { listProjectNavigationOptions, readActiveProjectCookie } from '@/lib/active-project'
 import { listRecentProjectConversations } from '@/services/conversation/conversation-service'
 import { listRecentJourneyNavigation } from '@/services/coordinator/quality-journey-query-service'
 import ProjectRequiredEmptyState from '@/components/data-state/project-required-empty-state'
@@ -102,13 +101,10 @@ export default async function RootLayout({
   }
 
   const providerRunsEnabled = isProviderNativeRunsEnabled()
-  const [projects, cookieProjectId] = await Promise.all([listTargetProjects(), readActiveProjectCookie()])
-  const projectOptions = projects.map(project => ({
-    id: project.id,
-    displayName: project.displayName,
-    description: project.description,
-    canonicalPath: project.canonicalPath ?? project.normalizedRemoteOrigin ?? project.canonicalIdentity,
-  }))
+  const [projectOptions, cookieProjectId] = await Promise.all([
+    listProjectNavigationOptions(),
+    readActiveProjectCookie(),
+  ])
   const requiresProject = isProjectScopedPath(requestHeaders.get('x-appraise-pathname') ?? '/')
   const registeredProjectIds = new Set(projectOptions.map(project => project.id))
   redirectInvalidProjectScope({
@@ -159,7 +155,7 @@ export default async function RootLayout({
               className="min-w-0 flex-1 scroll-mt-4 bg-background px-4 pb-6 pt-16 focus:outline-none sm:px-6 lg:min-h-dvh lg:py-5"
             >
               <div className="relative min-w-0">
-                <ProjectScopedContent hasProjects={projects.length > 0} requiresProject={requiresProject}>
+                <ProjectScopedContent hasProjects={projectOptions.length > 0} requiresProject={requiresProject}>
                   {children}
                 </ProjectScopedContent>
               </div>

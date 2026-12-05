@@ -1,10 +1,13 @@
+import { entityQuery } from '@/lib/entity-search'
+import AuthoringLoadError from '@/components/data-state/authoring-load-error'
+import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import { reportByteVerificationMessage } from '@/services/test-run/journey-report-seal'
 import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 import { ReportTraceNotice } from './report-trace-notice'
 import { DiscussRecordLink } from '@/components/navigation/discuss-record-link'
-import PageHeader from '@/components/typography/page-header'
+import { EntityHeader } from '@/components/data-state/entity-screen'
 import { BrowserEngine } from '@prisma/client'
-import { Calendar, ChartLine, Clock } from 'lucide-react'
+import { ChartLine } from 'lucide-react'
 import { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -23,7 +26,9 @@ import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
 import { journeyArtifactView, journeyArtifactViewerHref } from '@/lib/quality-journey/artifact-viewer'
 import { reportStepEvidenceHref, reportStepScreenshotHref } from '@/lib/report-step-evidence'
 import { cn } from '@/lib/utils'
-import { withProjectScope } from '@/lib/project-scope'
+import { requireActiveProject } from '@/lib/active-project'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
+import { requireExecutionModule, requireModuleReport } from '@/services/module/module-execution-scope'
 import { FailureExplanation } from './failure-explanation'
 import { ApprovedAssertion } from './approved-assertion'
 import { ReportEvidenceFocus } from './report-evidence-focus'
@@ -66,15 +71,35 @@ const ViewReport = async ({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ step?: string | string[]; view?: string; back?: string }>
+  searchParams: Promise<{
+    step?: string | string[]
+    view?: string
+    back?: string
+    project?: string
+    module?: string
+    filter?: string
+    q?: string
+  }>
 }) => {
-  const [{ id }, { step: selectedStepId, view, back: returnTo }] = await Promise.all([params, searchParams])
+  const [{ id }, { step: selectedStepId, view, back: returnTo, project, module: moduleId, filter, q }] =
+    await Promise.all([params, searchParams])
   const artifactView = view === journeyArtifactView
+  const activeProject = await requireActiveProject(project)
+  const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
+  if (selectedModule) await requireModuleReport(activeProject.id, selectedModule.id, id)
 
   // Fetch report data
-  const reportResponse = await getReportByIdAction(id)
+  const reportResponse = await getReportByIdAction(id, activeProject.id)
+  if (reportResponse.status === 404) notFound()
   if (reportResponse.status !== 200 || !reportResponse.data) {
-    notFound()
+    return (
+      <AuthoringLoadError
+        title="Couldn’t load report"
+        listHref={moduleExecutionHref('/reports', activeProject.id, selectedModule?.id)}
+        listLabel={selectedModule ? 'Back to module reports' : 'Back to project reports'}
+        message={reportResponse.error ?? 'The saved report could not be read.'}
+      />
+    )
   }
 
   if (!isValidReportDetail(reportResponse.data)) {
@@ -98,12 +123,22 @@ const ViewReport = async ({
       : undefined
   const selectedStep = selectedCase?.reportScenario?.steps.find(step => step.id === selectedStepId)
   if (selectedStepId !== undefined && !selectedStep) notFound()
-  const back = artifactView ? undefined : authoringReturnTo(returnTo, testRun.targetProjectId)
+  const authoringBack = artifactView ? undefined : authoringReturnTo(returnTo, testRun.targetProjectId)
+  const back = selectedModule
+    ? moduleExecutionHref('/reports', testRun.targetProjectId, selectedModule.id, { q: entityQuery(q) })
+    : (authoringBack ??
+      (artifactView
+        ? undefined
+        : moduleExecutionHref('/reports', testRun.targetProjectId, undefined, { q: entityQuery(q) })))
+  const evidenceScope = { moduleId: selectedModule?.id, filter, back: authoringBack, q: entityQuery(q) }
   const reportPath = journeyArtifactViewerHref(
-    withProjectScope(`/reports/${encodeURIComponent(id)}`, testRun.targetProjectId),
+    moduleExecutionHref(`/reports/${encodeURIComponent(id)}`, testRun.targetProjectId, selectedModule?.id, {
+      filter,
+      q: entityQuery(q),
+    }),
     artifactView,
   )
-  const reportHref = back ? withAuthoringReturn(reportPath, back) : reportPath
+  const reportHref = authoringBack ? withAuthoringReturn(reportPath, authoringBack) : reportPath
   const linkedFailedStep = selectedCase?.reportScenario?.steps.find(step => step.status === 'FAILED')
   const returnAnchor = linkedFailedStep ? `failed-report-step-${linkedFailedStep.id}` : 'report-outcome'
 
@@ -117,37 +152,34 @@ const ViewReport = async ({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <ReportEvidenceFocus stepId={selectedStep?.id} />
-      {back && (
-        <Link href={back} className="app-focus w-fit text-sm text-info underline">
-          Back to Authoring
-        </Link>
-      )}
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p aria-hidden="true" className="mb-1 text-xs font-medium text-muted-foreground">
-            Run report
-          </p>
-          <PageHeader className="mb-2 break-words">
-            <span className="text-muted-foreground">Test Run Report: </span>
-            {report.testRun.name}
-          </PageHeader>
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
-            {testRun.completedAt && (
-              <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                <Calendar className="size-4" />
-                {formatDateTime(testRun.completedAt)}
-              </div>
-            )}
-            {testRun.completedAt && testRun.startedAt && (
-              <div className="flex items-center gap-1 text-sm text-muted-foreground">
-                <Clock className="size-4" />
-                {formatDuration(testRun.startedAt, testRun.completedAt)}
-              </div>
-            )}
-          </div>
-        </div>
+      <EntityHeader
+        title={'Test Run Report: ' + report.testRun.name}
+        context={selectedModule?.name ?? activeProject.displayName}
+        description={
+          testRun.completedAt
+            ? [
+                formatDateTime(testRun.completedAt),
+                testRun.startedAt && formatDuration(testRun.startedAt, testRun.completedAt),
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : undefined
+        }
+        back={
+          back
+            ? {
+                href: back,
+                label: selectedModule
+                  ? 'Back to module reports'
+                  : authoringBack
+                    ? 'Back to Authoring'
+                    : 'Back to project reports',
+              }
+            : undefined
+        }
+      >
         {!artifactView && (
-          <div className="flex flex-wrap items-center gap-2">
+          <>
             <DiscussRecordLink projectId={testRun.targetProjectId} reference={{ kind: 'report', id: report.id }} />
             <Button
               nativeButton={false}
@@ -159,9 +191,9 @@ const ViewReport = async ({
             >
               Use in a Journey
             </Button>
-          </div>
+          </>
         )}
-      </div>
+      </EntityHeader>
       {selectedStep && selectedCase && (
         <section
           id="step-evidence"
@@ -212,6 +244,7 @@ const ViewReport = async ({
               reportStepId={selectedStep.id}
               targetProjectId={testRun.targetProjectId}
               artifactView={artifactView}
+              evidenceScope={evidenceScope}
             />
           )}
           {selectedStep.screenshotPath ? (
@@ -274,7 +307,7 @@ const ViewReport = async ({
                         id={`failed-report-step-${failedStep.id}`}
                         prefetch={false}
                         href={journeyArtifactViewerHref(
-                          reportStepEvidenceHref(testRun.targetProjectId, report.id, failedStep.id),
+                          reportStepEvidenceHref(testRun.targetProjectId, report.id, failedStep.id, evidenceScope),
                           artifactView,
                         )}
                         className="app-focus block w-fit break-words rounded-sm text-info underline underline-offset-4"
@@ -290,6 +323,7 @@ const ViewReport = async ({
                         reportStepId={failedStep.id}
                         targetProjectId={testRun.targetProjectId}
                         artifactView={artifactView}
+                        evidenceScope={evidenceScope}
                       />
                     )}
                   </li>
@@ -299,16 +333,13 @@ const ViewReport = async ({
           </div>
         ) : null}
       </section>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
         <ReportMetricCard title="Total Tests" value={totalTests.toString()} />
         <ReportMetricCard title="Passed" value={passedTests.toString()} />
         <ReportMetricCard title="Failed" value={failedTests.toString()} />
         <ReportMetricCard title="Untested" value={untestedTests.toString()} />
       </div>
-      <section aria-labelledby="report-artifacts-heading" className="app-subtle-surface rounded-xl border p-4">
-        <h2 id="report-artifacts-heading" className="text-sm font-semibold">
-          Run evidence and diagnostics
-        </h2>
+      <EvidenceDisclosure title="Run evidence and diagnostics" defaultOpen>
         <p className="mt-1 text-sm text-muted-foreground">
           Recorded evidence status: {testRun.evidenceHealth.replaceAll('_', ' ')}
         </p>
@@ -328,15 +359,26 @@ const ViewReport = async ({
           />
         )}
         <div className="mt-3 flex flex-wrap gap-3 text-sm">
-          <Link
-            className="app-focus rounded-sm text-primary underline underline-offset-4"
-            href={journeyArtifactViewerHref(
-              withProjectScope(`/test-runs/${encodeURIComponent(testRun.id)}`, testRun.targetProjectId),
-              artifactView,
-            )}
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={
+              <Link
+                href={journeyArtifactViewerHref(
+                  moduleExecutionHref(
+                    `/test-runs/${encodeURIComponent(testRun.id)}`,
+                    testRun.targetProjectId,
+                    selectedModule?.id,
+                    { filter },
+                  ),
+                  artifactView,
+                )}
+              />
+            }
           >
             View run diagnostics
-          </Link>
+          </Button>
           {currentEvidence?.evidenceHealth === 'valid' ? (
             <a
               className="app-focus rounded-sm text-primary underline underline-offset-4"
@@ -348,7 +390,7 @@ const ViewReport = async ({
             <span className="text-muted-foreground">Recorded artifact download is unavailable for this run.</span>
           )}
         </div>
-      </section>
+      </EvidenceDisclosure>
       <section aria-labelledby="report-checks-heading" className="min-w-0">
         <h2 id="report-checks-heading" className="mb-2 text-base font-semibold">
           Check outcomes and evidence
@@ -383,39 +425,34 @@ const ViewReport = async ({
           </CardContent>
         </Card>
       </div>
-      <details className="app-subtle-surface rounded-xl border border-border">
-        <summary className="app-focus cursor-pointer rounded-xl px-4 py-3 text-sm font-medium">
-          Run configuration
-        </summary>
-        <div className="border-t border-border p-4">
-          <dl className="flex flex-col gap-3 text-sm text-muted-foreground">
-            {[
-              ['Environment Name', testRun.environment.name],
-              ['Environment Base URL', testRun.environment.baseUrl],
-              ['Environment API Base URL', testRun.environment.apiBaseUrl || '-'],
-              ['Test Workers Count', testRun.testWorkersCount || 1],
-            ].map(([label, value]) => (
-              <div
-                key={label}
-                className="grid gap-1 border-b border-border pb-3 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3"
-              >
-                <dt>{label}</dt>
-                <dd className="min-w-0 break-words font-medium text-foreground">{value}</dd>
-              </div>
-            ))}
-            <div className="grid gap-1 border-b border-border pb-3 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3">
-              <dt>Browser Engine</dt>
-              <dd>{browserEngineToBadge(testRun.browserEngine)}</dd>
+      <EvidenceDisclosure title="Run configuration">
+        <dl className="flex flex-col gap-3 text-sm text-muted-foreground">
+          {[
+            ['Environment Name', testRun.environment.name],
+            ['Environment Base URL', testRun.environment.baseUrl],
+            ['Environment API Base URL', testRun.environment.apiBaseUrl || '-'],
+            ['Test Workers Count', testRun.testWorkersCount || 1],
+          ].map(([label, value]) => (
+            <div
+              key={label}
+              className="grid gap-1 border-b border-border pb-3 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3"
+            >
+              <dt>{label}</dt>
+              <dd className="min-w-0 break-words font-medium text-foreground">{value}</dd>
             </div>
-            <div className="grid gap-1 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3">
-              <dt>Test Run Status</dt>
-              <dd>
-                <TestRunStatusBadge status={testRun.status} />
-              </dd>
-            </div>
-          </dl>
-        </div>
-      </details>
+          ))}
+          <div className="grid gap-1 border-b border-border pb-3 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3">
+            <dt>Browser Engine</dt>
+            <dd>{browserEngineToBadge(testRun.browserEngine)}</dd>
+          </div>
+          <div className="grid gap-1 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.2fr)] sm:gap-3">
+            <dt>Test Run Status</dt>
+            <dd>
+              <TestRunStatusBadge status={testRun.status} />
+            </dd>
+          </div>
+        </dl>
+      </EvidenceDisclosure>
     </div>
   )
 }

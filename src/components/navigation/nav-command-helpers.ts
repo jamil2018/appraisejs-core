@@ -1,11 +1,10 @@
 import {
-  Blocks,
   CircleHelp,
+  Download,
+  Github,
   Code,
   FileCheck,
-  Group,
   LayoutDashboard,
-  LayoutTemplate,
   LibraryBig,
   MessagesSquare,
   ListChecks,
@@ -13,18 +12,16 @@ import {
   GitPullRequestArrow,
   Puzzle,
   Route,
-  Server,
   Settings2,
-  Tag,
   TestTubeDiagonal,
   TestTubes,
   type LucideIcon,
 } from 'lucide-react'
 
-import { presentationVocabulary } from '@/lib/presentation-vocabulary'
+import { workspaceHistoryHref, workspaceHistoryLabel } from '@/lib/conversation/workspace-history'
+import { playwrightExportPath } from '@/lib/project-export/playwright-export-links'
 
-export type SearchCommandMode =
-  'search-test-suite' | 'search-test-case' | 'search-test-run' | 'search-template-test-case'
+export type SearchCommandMode = 'search-test-suite' | 'search-test-case' | 'search-test-run'
 
 export type CommandMode = SearchCommandMode | null
 
@@ -34,6 +31,16 @@ export type NavigationCommandItem = {
   icon: LucideIcon
   keywords?: string[]
 }
+
+export const integrationNavigationItems: NavigationCommandItem[] = [
+  {
+    href: playwrightExportPath,
+    label: 'Export & CI',
+    icon: Download,
+    keywords: ['playwright', 'zip', 'changes', 'continuous integration'],
+  },
+  { href: '/collaboration/github', label: 'GitHub setup', icon: Github, keywords: ['repository', 'connection'] },
+]
 
 export type NavigationCommandGroup = {
   heading: string
@@ -52,14 +59,12 @@ export const commandModePlaceholders: Record<SearchCommandMode, string> = {
   'search-test-suite': 'Search Test Suite by Name...',
   'search-test-case': 'Search Test Case by Title...',
   'search-test-run': 'Search Test Run by Name...',
-  'search-template-test-case': 'Search Case Template by Name...',
 }
 
 const commandModeLabels: Record<SearchCommandMode, string> = {
   'search-test-suite': 'Search Test Suite',
   'search-test-case': 'Search Test Case',
   'search-test-run': 'Search Test Run',
-  'search-template-test-case': 'Search Case Templates',
 }
 
 export type NavigationCommandGroupOptions = {
@@ -111,13 +116,8 @@ function getLibrarySection(): NavigationSection {
         icon: LibraryBig,
         keywords: ['requirements', 'documentation', 'intelligence'],
       },
-      { href: '/step-definitions', label: 'Step Definitions', icon: LayoutTemplate },
-      { href: '/template-test-cases', label: presentationVocabulary.caseTemplate.plural, icon: Blocks },
       { href: '/locators', label: 'Locators', icon: Code },
-      { href: '/locator-groups', label: 'Locator Groups', icon: Group },
       { href: '/modules', label: 'Modules', icon: Puzzle },
-      { href: '/environments', label: 'Environments', icon: Server },
-      { href: '/tags', label: 'Tags', icon: Tag },
     ],
   }
 }
@@ -143,7 +143,11 @@ export function getNavigationCommandGroups(_options: NavigationCommandGroupOptio
   const [control, execution, library, system] = getSidebarNavigationSections()
 
   return [
-    { heading: control.label, items: control.items },
+    {
+      heading: control.label,
+      items: [...control.items, { href: workspaceHistoryHref(), label: workspaceHistoryLabel, icon: MessagesSquare }],
+    },
+    { heading: 'Integrations', items: integrationNavigationItems },
     {
       heading: execution.label,
       items: [
@@ -155,11 +159,7 @@ export function getNavigationCommandGroups(_options: NavigationCommandGroupOptio
     },
     {
       heading: library.label,
-      items: [
-        ...library.items,
-        { href: '/step-definitions/create', label: 'Create Step Definition', icon: LayoutTemplate },
-        { href: '/template-test-cases/create', label: presentationVocabulary.caseTemplate.create, icon: Blocks },
-      ],
+      items: library.items,
     },
     { heading: system.label, items: system.items },
   ]
@@ -169,7 +169,6 @@ export const searchCommandItems: SearchCommandItem[] = [
   { mode: 'search-test-case', label: 'Search Test Cases', icon: TestTubeDiagonal },
   { mode: 'search-test-suite', label: 'Search Test Suites', icon: TestTubes },
   { mode: 'search-test-run', label: 'Search Test Runs', icon: ListChecks },
-  { mode: 'search-template-test-case', label: presentationVocabulary.caseTemplate.search, icon: Blocks },
 ]
 
 export function getCommandBadge(commandMode: CommandMode, onClose: () => void) {

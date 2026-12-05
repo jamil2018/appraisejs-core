@@ -1,13 +1,17 @@
 'use client'
 
-import { ChevronRight, FileText, Folder, Layers3, ListChecks, Plus, ScanLine } from 'lucide-react'
+import { ChevronRight, FileText, Folder, Layers3, ListChecks, Pencil, Plus, ScanLine, Trash2 } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
-import { usePathname, useSearchParams } from 'next/navigation'
+import { useEffect, useState, type ReactNode } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { deleteModuleAction } from '@/actions/modules/module-actions'
 import { getAuthoringNavigation } from '@/actions/authoring/authoring-actions'
+import DeletePrompt from '@/components/user-prompt/delete-prompt'
+import { toast } from '@/hooks/use-toast'
 import { Input } from '@/components/ui/input'
-import { authoringHref, withAuthoringReturn } from '@/lib/authoring-location'
 import { withProjectScope } from '@/lib/project-scope'
+import { authoringHref, withAuthoringReturn } from '@/lib/authoring-location'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
 import type { AuthoringModule } from '@/services/authoring/authoring-browser'
 
 const itemClass =
@@ -18,14 +22,61 @@ const categories = [
   { label: 'Locators', view: 'locators', Icon: ScanLine },
 ] as const
 
+const actionClass =
+  'app-focus grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground'
+
+function ModuleNavRow({
+  children,
+  label,
+  editHref,
+  onNavigate,
+  onDelete,
+}: {
+  children: ReactNode
+  label: string
+  editHref: string
+  onNavigate?: () => void
+  onDelete: () => void
+}) {
+  return (
+    <div className="group/module-row flex min-w-0 items-center">
+      {children}
+      <div className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/module-row:opacity-100 group-hover/module-row:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
+        <Link
+          href={editHref}
+          className={actionClass}
+          aria-label={`Edit module ${label}`}
+          title="Edit module"
+          onClick={onNavigate}
+        >
+          <Pencil className="size-3.5" aria-hidden="true" />
+        </Link>
+        <button
+          type="button"
+          className={actionClass}
+          aria-label={`Delete module ${label}`}
+          title="Delete module"
+          onClick={onDelete}
+        >
+          <Trash2 className="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export default function AuthoringNavigation({ projectId, onNavigate }: { projectId: string; onNavigate?: () => void }) {
+  const router = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
-  const activeModule = pathname === '/authoring' ? (params.get('module') ?? undefined) : undefined
+  const onAuthoring = pathname === '/authoring'
+  const onModuleExecution = /^\/(test-runs|reports)(\/|$)/.test(pathname)
+  const activeModule = onAuthoring || onModuleExecution ? (params.get('module') ?? undefined) : undefined
   const activeView = params.get('view') ?? undefined
   const [modules, setModules] = useState<AuthoringModule[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [query, setQuery] = useState('')
+  const [moduleToDelete, setModuleToDelete] = useState<AuthoringModule | null>(null)
   const [selection, setSelection] = useState<{ from?: string; module: string | null }>()
   useEffect(() => {
     let current = true
@@ -47,6 +98,50 @@ export default function AuthoringNavigation({ projectId, onNavigate }: { project
 
   const expanded = selection && selection.from === activeModule ? selection.module : (activeModule ?? modules?.[0]?.id)
   const term = query.trim().toLocaleLowerCase()
+  const home = authoringHref(projectId)
+  const currentAuthoringHref =
+    pathname === '/authoring' ? withProjectScope('/authoring?' + params.toString(), projectId) : undefined
+
+  function moduleRow(module: AuthoringModule, content: ReactNode) {
+    return (
+      <ModuleNavRow
+        label={module.label}
+        editHref={withAuthoringReturn(
+          withProjectScope('/modules/modify/' + encodeURIComponent(module.id), projectId),
+          currentAuthoringHref ?? authoringHref(projectId, { module: module.id }),
+        )}
+        onNavigate={onNavigate}
+        onDelete={() => setModuleToDelete(module)}
+      >
+        {content}
+      </ModuleNavRow>
+    )
+  }
+
+  async function deleteSelectedModule() {
+    if (!moduleToDelete) return false
+    const result = await deleteModuleAction([moduleToDelete.id], projectId).catch(() => null)
+    if (!result?.success) {
+      toast({ title: 'Couldn’t delete module', description: result?.error ?? result?.message, variant: 'destructive' })
+      return false
+    }
+
+    const suiteId = pathname === '/authoring' ? params.get('suite') : null
+    const rows = await getAuthoringNavigation(projectId).catch(() => null)
+    setModules(rows)
+    setFailed(rows === null)
+    toast({ title: 'Module deleted' })
+    if (
+      (activeModule && !rows?.some(module => module.id === activeModule)) ||
+      (suiteId && !rows?.some(module => module.suites.some(suite => suite.id === suiteId)))
+    ) {
+      router.replace(home)
+    } else {
+      router.refresh()
+    }
+    onNavigate?.()
+    return true
+  }
 
   return (
     <section aria-label="Authoring" className="space-y-1">
@@ -58,22 +153,6 @@ export default function AuthoringNavigation({ projectId, onNavigate }: { project
           aria-current={pathname === '/authoring' && !activeModule ? 'page' : undefined}
         >
           <Layers3 className="size-4" aria-hidden="true" /> All scenarios
-        </Link>
-        <Link
-          className={itemClass}
-          href={withProjectScope('/test-runs', projectId)}
-          onClick={onNavigate}
-          aria-current={pathname === '/test-runs' ? 'page' : undefined}
-        >
-          <ListChecks className="size-4" aria-hidden="true" /> Test Runs
-        </Link>
-        <Link
-          className={itemClass}
-          href={withProjectScope('/reports', projectId)}
-          onClick={onNavigate}
-          aria-current={pathname === '/reports' ? 'page' : undefined}
-        >
-          <FileText className="size-4" aria-hidden="true" /> Reports
         </Link>
       </nav>
       <div className="flex items-center justify-between border-t pt-1">
@@ -112,9 +191,19 @@ export default function AuthoringNavigation({ projectId, onNavigate }: { project
             if (!matchesModule && !matchesSuites.length) return null
             return (
               <li key={module.id}>
-                <Link className={itemClass} onClick={onNavigate} href={authoringHref(projectId, { module: module.id })}>
-                  <Folder className="size-4" aria-hidden="true" /> {module.label}
-                </Link>
+                {moduleRow(
+                  module,
+                  <Link
+                    className={itemClass + ' min-w-0 flex-1'}
+                    onClick={onNavigate}
+                    href={authoringHref(projectId, { module: module.id })}
+                  >
+                    <Folder className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 truncate" title={module.label}>
+                      {module.label}
+                    </span>
+                  </Link>,
+                )}
                 {matchesSuites.map(suite => (
                   <Link
                     className={itemClass + ' ml-3'}
@@ -133,21 +222,26 @@ export default function AuthoringNavigation({ projectId, onNavigate }: { project
         <ul>
           {modules?.map(module => (
             <li key={module.id}>
-              <button
-                type="button"
-                className={itemClass + ' w-full text-left'}
-                aria-expanded={expanded === module.id}
-                onClick={() => setSelection({ from: activeModule, module: expanded === module.id ? null : module.id })}
-              >
-                <ChevronRight
-                  className="size-3.5 shrink-0 transition-transform [[aria-expanded=true]>&]:rotate-90"
-                  aria-hidden="true"
-                />
-                <Folder className="size-4 shrink-0" aria-hidden="true" />
-                <span className="min-w-0 truncate" title={module.label}>
-                  {module.label}
-                </span>
-              </button>
+              {moduleRow(
+                module,
+                <button
+                  type="button"
+                  className={itemClass + ' min-w-0 flex-1 text-left'}
+                  aria-expanded={expanded === module.id}
+                  onClick={() =>
+                    setSelection({ from: activeModule, module: expanded === module.id ? null : module.id })
+                  }
+                >
+                  <ChevronRight
+                    className="size-3.5 shrink-0 transition-transform [[aria-expanded=true]>&]:rotate-90"
+                    aria-hidden="true"
+                  />
+                  <Folder className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 truncate" title={module.label}>
+                    {module.label}
+                  </span>
+                </button>,
+              )}
               {expanded === module.id && (
                 <ul aria-label={module.label} className="ml-4 border-l pl-1">
                   {categories.map(({ label, view, Icon }) => (
@@ -165,12 +259,37 @@ export default function AuthoringNavigation({ projectId, onNavigate }: { project
                       </Link>
                     </li>
                   ))}
+                  {[
+                    { label: 'Runs', path: '/test-runs', Icon: ListChecks },
+                    { label: 'Reports', path: '/reports', Icon: FileText },
+                  ].map(({ label, path, Icon }) => (
+                    <li key={path}>
+                      <Link
+                        className={itemClass}
+                        onClick={onNavigate}
+                        aria-current={activeModule === module.id && pathname === path ? 'page' : undefined}
+                        href={moduleExecutionHref(path, projectId, module.id)}
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
+                      </Link>
+                    </li>
+                  ))}
                 </ul>
               )}
             </li>
           ))}
         </ul>
       )}
+      <DeletePrompt
+        open={Boolean(moduleToDelete)}
+        onOpenChange={open => {
+          if (!open) setModuleToDelete(null)
+        }}
+        dialogTitle="Delete module"
+        dialogDescription="Deleting a module also removes its child modules, test suites, and locators."
+        confirmationText={moduleToDelete ? `Delete “${moduleToDelete.label}”?` : ''}
+        deleteHandler={deleteSelectedModule}
+      />
     </section>
   )
 }

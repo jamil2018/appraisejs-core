@@ -3,7 +3,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { AlertCircle, AlertTriangle, Clock, XCircle, CheckCircle2, ArrowRight } from 'lucide-react'
-import { DashboardMetrics } from '@prisma/client'
+import type { readDashboardMetricCounts } from '@/lib/metrics/metric-calculator'
 import { useRouter } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { withProjectScope } from '@/lib/project-scope'
@@ -82,7 +82,7 @@ export default function AppDrawer({
   hasExecutionEvidence,
   projectId,
 }: {
-  metrics: DashboardMetrics | null
+  metrics: Awaited<ReturnType<typeof readDashboardMetricCounts>> | null
   title: string
   hasExecutionEvidence: boolean
   projectId: string

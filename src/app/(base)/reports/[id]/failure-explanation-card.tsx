@@ -1,12 +1,13 @@
 'use client'
 
+import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import Link from 'next/link'
 import { useEffect, useRef, useState, useTransition } from 'react'
 
 import { explainReportFailureAction } from '@/actions/reports/failure-explanation-action'
 import { Button } from '@/components/ui/button'
 import { useHydrated } from '@/hooks/use-hydrated'
-import { withProjectScope } from '@/lib/project-scope'
+import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { journeyArtifactViewerHref } from '@/lib/quality-journey/artifact-viewer'
 import type { ReportFailureExplanationView } from '@/lib/report-failure-explanation'
 import { reportStepEvidenceHref } from '@/lib/report-step-evidence'
@@ -17,11 +18,19 @@ type Props = {
   reportId: string
   reportStepId: string
   artifactView: boolean
+  evidenceScope?: Parameters<typeof reportStepEvidenceHref>[3]
 }
 
 const citationClass = 'app-focus w-fit rounded-sm text-info underline underline-offset-4'
 
-export function FailureExplanationCard({ view, projectId, reportId, reportStepId, artifactView }: Props) {
+export function FailureExplanationCard({
+  view,
+  projectId,
+  reportId,
+  reportStepId,
+  artifactView,
+  evidenceScope,
+}: Props) {
   const hydrated = useHydrated()
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState('')
@@ -90,10 +99,15 @@ export function FailureExplanationCard({ view, projectId, reportId, reportStepId
     )
   }
   const { sources } = explanation
-  const stepHref = journeyArtifactViewerHref(reportStepEvidenceHref(projectId, reportId, reportStepId), artifactView)
+  const stepHref = journeyArtifactViewerHref(
+    reportStepEvidenceHref(projectId, reportId, reportStepId, evidenceScope),
+    artifactView,
+  )
   const approvalHref = stepHref.replace(/#step-evidence$/, '#approved-assertion')
   const runHref = journeyArtifactViewerHref(
-    withProjectScope(`/test-runs/${encodeURIComponent(sources.testRunId)}`, projectId),
+    moduleExecutionHref(`/test-runs/${encodeURIComponent(sources.testRunId)}`, projectId, evidenceScope?.moduleId, {
+      filter: evidenceScope?.filter,
+    }),
     artifactView,
   )
   return (
@@ -139,8 +153,7 @@ export function FailureExplanationCard({ view, projectId, reportId, reportStepId
           Execution attempt
         </Link>
       </div>
-      <details className="text-xs text-muted-foreground">
-        <summary className="app-focus w-fit cursor-pointer rounded-sm">Evidence citations</summary>
+      <EvidenceDisclosure title="Evidence citations" compact>
         <dl className="mt-2 space-y-1">
           {[
             ['Report', sources.reportId],
@@ -163,7 +176,7 @@ export function FailureExplanationCard({ view, projectId, reportId, reportStepId
               </div>
             ))}
         </dl>
-      </details>
+      </EvidenceDisclosure>
     </section>
   )
 }

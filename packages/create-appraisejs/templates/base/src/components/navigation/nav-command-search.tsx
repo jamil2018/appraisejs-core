@@ -1,10 +1,9 @@
 'use client'
 
 import type { ActionResponseData } from '@/types/form/actionHandler'
-import type { TemplateTestCase, TestCase, TestRun, TestSuite } from '@prisma/client'
-import { Blocks, ListChecks, TestTubeDiagonal, TestTubes } from 'lucide-react'
+import type { TestCase, TestRun, TestSuite } from '@prisma/client'
+import { ListChecks, TestTubeDiagonal, TestTubes } from 'lucide-react'
 
-import { getAllTemplateTestCasesAction } from '@/actions/template-test-case/template-test-case-actions'
 import { getAllTestCasesAction } from '@/actions/test-case/test-case-actions'
 import { getAllTestRunsAction } from '@/actions/test-run/test-run-actions'
 import { getAllTestSuitesAction } from '@/actions/test-suite/test-suite-actions'
@@ -30,10 +29,6 @@ function isTestRunRow(value: unknown): value is TestRun {
   return typeof value === 'object' && value !== null && 'id' in value && 'name' in value
 }
 
-function isTemplateTestCaseRow(value: unknown): value is TemplateTestCase {
-  return typeof value === 'object' && value !== null && 'id' in value && 'name' in value
-}
-
 function getTestSuiteRows(data: ActionResponseData | undefined): TestSuite[] {
   return Array.isArray(data) ? data.filter(isTestSuiteRow) : []
 }
@@ -44,10 +39,6 @@ function getTestCaseRows(data: ActionResponseData | undefined): TestCase[] {
 
 function getTestRunRows(data: ActionResponseData | undefined): TestRun[] {
   return Array.isArray(data) ? data.filter(isTestRunRow) : []
-}
-
-function getTemplateTestCaseRows(data: ActionResponseData | undefined): TemplateTestCase[] {
-  return Array.isArray(data) ? data.filter(isTemplateTestCaseRow) : []
 }
 
 export function NavCommandSearch({ commandMode, searchQuery, onSelectRoute }: NavCommandSearchProps) {
@@ -86,18 +77,6 @@ export function NavCommandSearch({ commandMode, searchQuery, onSelectRoute }: Na
           searchKey="name"
           icon={<ListChecks className="size-4" />}
           onSelect={testRun => onSelectRoute(`/test-runs/${testRun.id}`)}
-        />
-      )
-    case 'search-template-test-case':
-      return (
-        <EntitySearchCommand
-          searchQuery={searchQuery}
-          entityName="Case Template"
-          fetchAction={getAllTemplateTestCasesAction}
-          getEntities={getTemplateTestCaseRows}
-          searchKey="name"
-          icon={<Blocks className="size-4" />}
-          onSelect={templateTestCase => onSelectRoute(`/template-test-cases/modify/${templateTestCase.id}`)}
         />
       )
   }
