@@ -281,7 +281,7 @@ export function ConversationComposer({
     setShowProviderSetup(false)
 
     const stream = selected && setLiveTurn
-    const cancellation = stream && selected.provider === 'CHATGPT' ? new AbortController() : null
+    const cancellation = stream ? new AbortController() : null
     replyAbort.current = cancellation
     if (stream)
       setLiveTurn({ prompt: submittedMessage, status: 'waiting', provider: chatReplyProviderNames[selected.provider] })
@@ -316,7 +316,9 @@ export function ConversationComposer({
               input,
               event => {
                 setLiveTurn(turn => {
-                  if (!turn || event.kind === 'waiting') return turn
+                  if (!turn) return turn
+                  if (event.kind === 'preparing') return { ...turn, status: event.stage }
+                  if (event.kind === 'waiting') return { ...turn, status: 'waiting' }
                   if (event.kind === 'settled') {
                     return {
                       ...turn,
@@ -388,7 +390,7 @@ export function ConversationComposer({
         }
         refresh()
       } catch {
-        if (stream) setLiveTurn(turn => (turn ? { ...turn, status: 'interrupted' } : null))
+        if (stream) setLiveTurn(turn => (turn ? { ...turn, text: undefined, status: 'interrupted' } : null))
         setError(
           cancellation?.signal.aborted
             ? 'Reply stopped. Press Enter to recover the same message.'

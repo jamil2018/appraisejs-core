@@ -2,14 +2,12 @@ import type { ReportManagedProviderProgress } from '@/lib/quality-journey/manage
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
-import type {
-  ManagedWorkerModelOption,
-  ManagedWorkerPreferences,
-} from '@/lib/quality-journey/managed-worker-preferences'
+import type { ManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
 import { ServiceError } from '@/services/shared/errors'
 
 import { requestCursorJourney, requestCursorModelOptions } from './cursor-acp'
 import { cursorCanConnectWithoutProfile, type CursorCli, resolveCursorCli } from './cursor-cli'
+import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
 
 export type CursorConnectionStatus = {
@@ -70,7 +68,7 @@ export function createCursorConnection(
   let failure: CursorConnectionStatus | undefined
   let revision = 0
   let activeReads = 0
-  let catalog: { account: string; digest?: string; expiresAt: number; options: ManagedWorkerModelOption[] } | undefined
+  const catalog = createNativeModelCatalog()
 
   async function status(): Promise<CursorConnectionStatus> {
     if (operation) return { state: 'authorizing' }
@@ -82,6 +80,7 @@ export function createCursorConnection(
     if (startedAt !== revision) return status()
     if (!cli) return unavailable
     const observed = await observedAccount(cli)
+    if (observed !== 'connected') catalog.clear()
     if (startedAt !== revision) return status()
     if (observed === 'connected') {
       failure = undefined
@@ -96,7 +95,7 @@ export function createCursorConnection(
     operation = command
     revision += 1
     failure = undefined
-    catalog = undefined
+    catalog.clear()
 
     async function finish(cli: CursorCli) {
       try {
@@ -156,6 +155,23 @@ export function createCursorConnection(
     })
   }
 
+  async function readVerifiedModels(cli: CursorCli, account: string, startedAt: number) {
+    const digest = cli.bundleSha256
+    if (operation || startedAt !== revision) return
+    return catalog.read(account, digest, async () => {
+      const signal = AbortSignal.timeout(30_000)
+      activeReads += 1
+      try {
+        const options = await cli.lookup((child, cwd) => requestCursorModelOptions(child, cwd, signal), signal)
+        if (operation || startedAt !== revision) return
+
+        return options
+      } finally {
+        activeReads -= 1
+      }
+    })
+  }
+
   async function modelOptions() {
     if (operation) return
     const startedAt = revision
@@ -164,14 +180,11 @@ export function createCursorConnection(
     activeReads += 1
     try {
       const account = await readAccount(cli)
-      if (!account || operation || startedAt !== revision) return
-      if (catalog?.account === account && catalog.digest === cli.bundleSha256 && Date.now() < catalog.expiresAt) {
-        return catalog.options
+      if (!account || operation || startedAt !== revision) {
+        catalog.clear()
+        return
       }
-      const signal = AbortSignal.timeout(30_000)
-      const options = await cli.lookup((child, cwd) => requestCursorModelOptions(child, cwd, signal), signal)
-      catalog = { account, digest: cli.bundleSha256, expiresAt: Date.now() + 60_000, options }
-      return options
+      return await readVerifiedModels(cli, account, startedAt)
     } finally {
       activeReads -= 1
     }
@@ -194,12 +207,19 @@ export function createCursorConnection(
     let consumed = false
     return {
       identity,
+      async modelOptions() {
+        if (operation || revision !== boundRevision) throw disconnected()
+        const options = await readVerifiedModels(cli, account, boundRevision)
+        if (!options) throw disconnected()
+        return options
+      },
       async run(
         prompt: string,
         outputSchema?: object,
         preferences: ManagedWorkerPreferences = {},
         dispatchSignal?: AbortSignal,
         reportProgress?: ReportManagedProviderProgress,
+        onChatText?: (text: string) => void,
       ) {
         dispatchSignal?.throwIfAborted()
         if (consumed || operation || revision !== boundRevision) throw disconnected()
@@ -220,6 +240,7 @@ export function createCursorConnection(
                 outputSchema,
                 model: preferences.managedWorkerModel ?? undefined,
                 ...(reportProgress ? { reportProgress } : {}),
+                ...(onChatText ? { onChatText } : {}),
               }),
             signal,
             { journey: true },

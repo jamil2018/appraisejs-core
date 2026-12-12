@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 
-const { runJourney } = vi.hoisted(() => ({ runJourney: vi.fn() }))
-vi.mock('./cursor-acp', () => ({ requestCursorJourney: runJourney }))
+const { runJourney, runModels } = vi.hoisted(() => ({ runJourney: vi.fn(), runModels: vi.fn() }))
+vi.mock('./cursor-acp', () => ({ requestCursorJourney: runJourney, requestCursorModelOptions: runModels }))
 
 import type { CursorCli } from './cursor-cli'
 import { createCursorConnection } from './cursor-connection-service'
@@ -59,3 +59,31 @@ it.each(['unauthenticated', 'partially-authenticated'])(
     expect(selected.lookup).not.toHaveBeenCalled()
   },
 )
+
+it('reuses the bound account and cached model catalog', async () => {
+  const selected = cli('a'.repeat(64))
+  runModels.mockResolvedValue([{ value: 'auto', label: 'Auto' }])
+  const connection = createCursorConnection(async () => selected)
+  const sender = await connection.bindJourney()
+  const first = await sender.modelOptions()
+  const second = await sender.modelOptions()
+  expect(first).toBe(second)
+  expect(selected.auth).toHaveBeenCalledTimes(1)
+  expect(selected.lookup).toHaveBeenCalledOnce()
+  await connection.signOut()
+  await expect(sender.modelOptions()).rejects.toThrow('Connect Grok Build')
+})
+
+it('deduplicates simultaneous catalog reads through bound and public entry points', async () => {
+  const selected = cli('a'.repeat(64))
+  const gate = Promise.withResolvers<Array<{ value: string; label: string }>>()
+  selected.lookup.mockImplementation(async () => gate.promise as never)
+  const connection = createCursorConnection(async () => selected)
+  const sender = await connection.bindJourney()
+  const first = sender.modelOptions()
+  const second = connection.modelOptions()
+  await vi.waitFor(() => expect(selected.lookup).toHaveBeenCalledOnce())
+  gate.resolve([{ value: 'auto', label: 'Auto' }])
+  expect(await first).toEqual([{ value: 'auto', label: 'Auto' }])
+  expect(await second).toEqual([{ value: 'auto', label: 'Auto' }])
+})

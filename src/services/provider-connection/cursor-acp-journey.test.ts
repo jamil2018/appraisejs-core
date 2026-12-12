@@ -210,3 +210,94 @@ it.each(['not json', '[]', '{"ok":true}{"extra":true}'])(
     ).rejects.toThrow(/invalid JSON|JSON object/)
   },
 )
+
+it('streams plain chat text before completion while ignoring non-message updates', async () => {
+  const arrived = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const chunks: string[] = []
+  const { child, sent } = sessionChild((packet, send) => {
+    standardReply(packet, send)
+    if (packet.method !== 'session/prompt') return
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'session-1',
+        update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'private' } },
+      },
+    })
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'session-1',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello ' } },
+      },
+    })
+    void finish.promise.then(() => {
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: 'session-1',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'there.' } },
+        },
+      })
+      send({ id: packet.id, result: { stopReason: 'end_turn' } })
+    })
+  })
+  const reply = requestCursorJourney(child, '/private/tmp/appraise-cursor', new AbortController().signal, {
+    prompt: 'Say hello',
+    onChatText: text => {
+      chunks.push(text)
+      arrived.resolve()
+    },
+  })
+  try {
+    await arrived.promise
+    expect(chunks).toEqual(['Hello '])
+    const prompt = sent.find(packet => packet.method === 'session/prompt')
+    expect(JSON.stringify(prompt?.params)).toContain('plain text')
+  } finally {
+    finish.resolve()
+  }
+  await expect(reply).resolves.toBe('Hello there.')
+  expect(chunks).toEqual(['Hello ', 'there.'])
+})
+
+it('rejects an empty plain chat response', async () => {
+  const { child } = sessionChild((packet, send) => {
+    standardReply(packet, send)
+    if (packet.method === 'session/prompt') send({ id: packet.id, result: { stopReason: 'end_turn' } })
+  })
+  await expect(
+    requestCursorJourney(child, '/private/tmp/appraise-cursor', new AbortController().signal, {
+      prompt: 'Say hello',
+      onChatText: vi.fn(),
+    }),
+  ).rejects.toThrow('response was empty')
+})
+
+it('stops emitting chat text after the provider requests a tool', async () => {
+  const onChatText = vi.fn()
+  const { child } = sessionChild((packet, send) => {
+    standardReply(packet, send)
+    if (packet.method !== 'session/prompt') return
+    send({
+      method: 'session/update',
+      params: { sessionId: 'session-1', update: { sessionUpdate: 'tool_call' } },
+    })
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'session-1',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Untrusted' } },
+      },
+    })
+    send({ id: packet.id, result: { stopReason: 'end_turn' } })
+  })
+  await expect(
+    requestCursorJourney(child, '/private/tmp/appraise-cursor', new AbortController().signal, {
+      prompt: 'Say hello',
+      onChatText,
+    }),
+  ).rejects.toThrow('requested a tool')
+  expect(onChatText).not.toHaveBeenCalled()
+})

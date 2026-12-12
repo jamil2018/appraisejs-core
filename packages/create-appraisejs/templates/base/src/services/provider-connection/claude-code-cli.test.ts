@@ -30,6 +30,52 @@ it('passes only selected supported model and effort flags to Claude Code', () =>
   expect(streaming).toContain('--json-schema')
 })
 
+it('streams only top-level Claude chat text before the verified terminal reply', async () => {
+  const first = Promise.withResolvers<string>()
+  const updates: string[] = []
+  const terminal = { type: 'result', subtype: 'success', is_error: false, result: 'Hello, world.' }
+  const delta = (type: string, text: string, parent_tool_use_id?: string) => ({
+    type: 'stream_event',
+    parent_tool_use_id,
+    event: { type: 'content_block_delta', delta: { type, text } },
+  })
+  const lines = [
+    { type: 'system', subtype: 'init' },
+    delta('thinking_delta', 'private reasoning'),
+    delta('text_delta', 'nested', 'child'),
+    delta('text_delta', 'Hello, '),
+    delta('text_delta', 'world.'),
+  ]
+    .map(value => JSON.stringify(value) + '\n')
+    .join('')
+  let complete = false
+  const reply = runOwnedJourneyCommand(
+    process.execPath,
+    [
+      '-e',
+      `process.stdout.write(${JSON.stringify(lines)}); setTimeout(() => process.stdout.write(${JSON.stringify(JSON.stringify(terminal))}), 150);`,
+    ],
+    {
+      ...options,
+      onChatText: text => {
+        updates.push(text)
+        first.resolve(text)
+      },
+    },
+    'fixture',
+  ).then(value => {
+    complete = true
+    return value
+  })
+  expect(await first.promise).toBe('Hello, ')
+  expect(complete).toBe(false)
+  expect(await reply).toEqual({ exitCode: 0, output: JSON.stringify(terminal) })
+  expect(updates).toEqual(['Hello, ', 'world.'])
+  const args = journeyArguments(undefined, { onChatText: () => {} })
+  expect(args).toContain('--include-partial-messages')
+  expect(args).not.toContain('--json-schema')
+})
+
 describe('owned Claude Code Journey child', () => {
   it('publishes tagged assistant text from partial events before returning the terminal result', async () => {
     const message = Promise.withResolvers<string>()

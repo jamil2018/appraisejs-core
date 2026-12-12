@@ -38,6 +38,12 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllEnvs())
 
+function chatResult(emit: (text: string) => void) {
+  emit('Chat ')
+  emit('fixture')
+  return { result: 'Chat fixture' }
+}
+
 it('feeds Chat and Journey through the same Claude Code sign-in and checks the selected model when reopened', async () => {
   let loggedIn = false
   const model = 'sonnet'
@@ -70,12 +76,11 @@ it('feeds Chat and Journey through the same Claude Code sign-in and checks the s
       }
     }
     if (command === 'journey') {
-      const structured_output = options?.input?.includes('Appraise Chat')
-        ? { answer: 'Chat fixture' }
-        : { role: 'analysis' }
+      const emit = options?.onChatText
+      const payload = emit ? chatResult(emit) : { structured_output: { role: 'analysis' } }
       return {
         exitCode: 0,
-        output: JSON.stringify({ type: 'result', subtype: 'success', is_error: false, structured_output }),
+        output: JSON.stringify({ type: 'result', subtype: 'success', is_error: false, ...payload }),
       }
     }
     return { exitCode: 0, output: '' }
@@ -88,10 +93,12 @@ it('feeds Chat and Journey through the same Claude Code sign-in and checks the s
   fixtures.claude = createClaudeCodeConnection(resolve)
   const chat = await bindNativeChatReply('CLAUDE_CODE', model)
   const journey = await bindManagedJourneySender('CLAUDE_CODE', { managedWorkerModel: model })
-  await expect(chat('Fresh typed text', new AbortController().signal)).resolves.toEqual({
+  const chunks: string[] = []
+  await expect(chat('Fresh typed text', new AbortController().signal, text => chunks.push(text))).resolves.toEqual({
     status: 'completed',
     text: 'Chat fixture',
   })
+  expect(chunks).toEqual(['Chat ', 'fixture'])
   await expect(journey.run('Journey evidence', { type: 'object' })).resolves.toEqual('{"role":"analysis"}')
   expect(native.mock.calls.filter(([command]) => command === 'login')).toHaveLength(1)
   expect(
@@ -125,10 +132,13 @@ it('uses one verified Grok Build account for selected-model Chat and Journey, fe
     }
   })
   fixtures.cursorModels.mockResolvedValue([{ value: model, label: 'Grok Build model' }])
-  fixtures.cursorTurn.mockImplementation(async (_child, _cwd, _signal, request) =>
-    request.prompt.includes('Appraise Chat') ? '{"answer":"Chat fixture"}' : '{"role":"analysis"}',
-  )
-  const lookup = (async (task, _signal) => task({} as never, '/synthetic')) satisfies CursorCli['lookup']
+  fixtures.cursorTurn.mockImplementation(async (_child, _cwd, _signal, request) => {
+    if (!request.onChatText) return '{"role":"analysis"}'
+    request.onChatText('Chat ')
+    request.onChatText('fixture')
+    return 'Chat fixture'
+  })
+  const lookup = (async task => task({} as never, '/synthetic')) satisfies CursorCli['lookup']
   const resolve = async () => ({ bundleSha256: 'b'.repeat(64), auth, lookup })
   fixtures.cursor = createCursorConnection(resolve)
   await expect(bindNativeChatReply('CURSOR', model)).rejects.toThrow(/check grok build/i)
@@ -137,10 +147,12 @@ it('uses one verified Grok Build account for selected-model Chat and Journey, fe
   fixtures.cursor = createCursorConnection(resolve)
   const chat = await bindNativeChatReply('CURSOR', model)
   const journey = await bindManagedJourneySender('CURSOR', { managedWorkerModel: model })
-  await expect(chat('Fresh typed text', new AbortController().signal)).resolves.toEqual({
+  const chunks: string[] = []
+  await expect(chat('Fresh typed text', new AbortController().signal, text => chunks.push(text))).resolves.toEqual({
     status: 'completed',
     text: 'Chat fixture',
   })
+  expect(chunks).toEqual(['Chat ', 'fixture'])
   await expect(journey.run('Journey evidence', { type: 'object' })).resolves.toEqual('{"role":"analysis"}')
   expect(auth.mock.calls.filter(([command]) => command === 'login')).toHaveLength(1)
   expect(fixtures.cursorTurn.mock.calls.map(([, , , request]) => request.model)).toEqual([model, model])

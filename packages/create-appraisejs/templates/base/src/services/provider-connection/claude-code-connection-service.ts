@@ -14,6 +14,7 @@ import {
   type ClaudeCodeReply,
   resolveClaudeCodeCli,
 } from './claude-code-cli'
+import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
 
 export type ClaudeCodeConnectionStatus = {
@@ -94,6 +95,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
   let failure: ClaudeCodeConnectionStatus | undefined
   let revision = 0
   let activeReads = 0
+  const catalog = createNativeModelCatalog()
 
   async function status(): Promise<ClaudeCodeConnectionStatus> {
     if (operation) return { state: 'authorizing' }
@@ -113,6 +115,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     operation = command
     revision += 1
     failure = undefined
+    catalog.clear()
 
     const cli = await resolveCli()
     if (!cli) {
@@ -189,12 +192,24 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     let consumed = false
     return {
       identity,
+      modelOptions: () => readModels(cli, subscription, boundRevision),
+      authorizationFailed() {
+        if (operation || revision !== boundRevision) return
+        catalog.clear()
+        revision += 1
+        failure = {
+          state: 'failed',
+          message:
+            'Claude Code could not renew access. Check that your Mac keychain is unlocked, then connect Claude Code again.',
+        }
+      },
       async run(
         prompt: string,
         outputSchema?: object,
         preferences: ManagedWorkerPreferences = {},
         signal?: AbortSignal,
         reportProgress?: ReportManagedProviderProgress,
+        onChatText?: (text: string) => void,
       ): Promise<ClaudeCodeReply> {
         signal?.throwIfAborted()
         if (consumed || operation || revision !== boundRevision) throw unavailableSession()
@@ -215,6 +230,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
             journeySchema: outputSchema,
             ...(signal ? { signal } : {}),
             ...(reportProgress ? { reportJourneyProgress: reportProgress } : {}),
+            ...(onChatText ? { onChatText } : {}),
             ...(preferences.managedWorkerModel ? { journeyModel: preferences.managedWorkerModel } : {}),
             ...(preferences.managedWorkerEffort ? { journeyEffort: preferences.managedWorkerEffort } : {}),
           })
@@ -223,6 +239,34 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         }
       },
     }
+  }
+
+  async function readModels(cli: ClaudeCodeCli, subscription: string, boundRevision: number) {
+    if (!cli.executableSha256 || operation || revision !== boundRevision) return
+    const digest = cli.executableSha256
+    return catalog.read(subscription, digest, async () => {
+      activeReads += 1
+      try {
+        const reply = await cli.run('models')
+        if (reply.exitCode !== 0 || operation || revision !== boundRevision) return
+        for (const line of reply.output.trim().split('\n')) {
+          let packet: ReturnType<typeof modelListReply.safeParse>
+          try {
+            packet = modelListReply.safeParse(JSON.parse(line))
+          } catch {
+            continue
+          }
+          if (packet.success) {
+            return managedWorkerModelOptions(
+              'CLAUDE_CODE',
+              packet.data.response.response.models.map(model => ({ value: model.value, label: model.displayName })),
+            )
+          }
+        }
+      } finally {
+        activeReads -= 1
+      }
+    })
   }
 
   async function modelOptions() {
@@ -234,22 +278,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
       .then(identifySubscription)
       .catch(() => undefined)
     if (!subscription || operation || revision !== startedAt) return
-    activeReads += 1
-    try {
-      const reply = await cli.run('models')
-      if (reply.exitCode !== 0 || revision !== startedAt) return
-      for (const line of reply.output.trim().split('\n')) {
-        const packet = modelListReply.safeParse(JSON.parse(line))
-        if (packet.success) {
-          return managedWorkerModelOptions(
-            'CLAUDE_CODE',
-            packet.data.response.response.models.map(model => ({ value: model.value, label: model.displayName })),
-          )
-        }
-      }
-    } finally {
-      activeReads -= 1
-    }
+    return readModels(cli, subscription, startedAt)
   }
 
   return {

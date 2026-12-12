@@ -2,7 +2,7 @@ import { revalidatePath } from 'next/cache'
 
 import prisma from '@/config/db-config'
 import { chatReplyProviderNames, type ChatReplySelection } from '@/lib/conversation/reply-selection'
-import { chatReplyCancellation, chatReplyProgress } from '@/services/conversation/chat-reply-progress'
+import { chatReplyCancellation, chatReplyProgress, startChatTiming } from '@/services/conversation/chat-reply-progress'
 import { bindChatGptPlainReply } from '@/services/conversation/chatgpt-reply-provider'
 import {
   appendConversationTurn,
@@ -53,10 +53,22 @@ export async function replyToPlainConversationMessage(
   if (isChatGptReviewMode()) {
     throw new ServiceError(`${name} replies are unavailable in this review. Your draft is still here.`, 'CONFLICT')
   }
+  const mark = startChatTiming(replySelection.provider)
+  const observe = chatReplyProgress.getStore()
+  const cancellation = chatReplyCancellation.getStore()
+  cancellation?.throwIfAborted()
+  observe?.({ kind: 'preparing', stage: 'account' })
+  const onAccount = () => {
+    cancellation?.throwIfAborted()
+    mark('account')
+    observe?.({ kind: 'preparing', stage: 'models' })
+  }
   const ask =
     replySelection.provider === 'CHATGPT'
-      ? await bindChatGptReply(replySelection.model, input.targetProjectId)
-      : await bindNativeChatReply(replySelection.provider, replySelection.model)
+      ? await bindChatGptReply(replySelection.model, input.targetProjectId, onAccount)
+      : await bindNativeChatReply(replySelection.provider, replySelection.model, onAccount)
+  cancellation?.throwIfAborted()
+  mark('models')
   const pending = `${name} reply pending. If the app closed during the request, the reply could not be confirmed.`
 
   const turn =
@@ -79,23 +91,31 @@ export async function replyToPlainConversationMessage(
       ).count === 1
     : !turn.replayed
   if (ownsReply) {
-    const observe = chatReplyProgress.getStore()
+    mark('dispatch')
     observe?.({ kind: 'waiting' })
     const timeout = AbortSignal.timeout(replySelection.provider === 'CHATGPT' ? 45_000 : 180_000)
-    const cancellation = replySelection.provider === 'CHATGPT' ? chatReplyCancellation.getStore() : undefined
     const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout
     let remaining = 7900
-    const request =
-      observe && replySelection.provider === 'CHATGPT'
-        ? ask(input.content, signal, delta => {
-            const text = delta.slice(0, remaining)
-            remaining -= text.length
-            if (text) observe({ kind: 'delta', text })
-          })
-        : ask(input.content, signal)
-    const result = await request.catch(() => ({
+    const request = observe
+      ? ask(input.content, signal, delta => {
+          if (signal.aborted || !remaining || !delta) return
+          mark('firstText')
+          const text = delta.slice(0, remaining)
+          remaining -= text.length
+          if (text) observe({ kind: 'delta', text })
+        })
+      : ask(input.content, signal)
+    const received = await request.catch(() => ({
       status: signal.aborted ? ('interrupted' as const) : ('unconfirmed' as const),
     }))
+    const result = signal.aborted ? { status: 'interrupted' as const } : received
+    mark(
+      result.status === 'completed' || result.status === 'grounded'
+        ? 'completed'
+        : result.status === 'interrupted'
+          ? 'interrupted'
+          : 'failed',
+    )
     const answer =
       result.status === 'grounded'
         ? result.text
@@ -136,9 +156,10 @@ export async function replyToPlainConversationMessage(
   return turn
 }
 
-async function bindChatGptReply(model: string, targetProjectId: string) {
+async function bindChatGptReply(model: string, targetProjectId: string, onAccount: () => void) {
   const profile = isChatGptConnectionSupported() ? await chatGptConnection.readLookupProfile() : undefined
   if (!profile) throw new ServiceError(connect, 'CONFLICT')
+  onAccount()
   const bound = await bindChatGptPlainReply(
     () => chatGptConnection.readLookupAccessToken(profile.key),
     AbortSignal.timeout(10_000),

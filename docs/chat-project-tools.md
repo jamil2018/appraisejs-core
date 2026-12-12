@@ -12,6 +12,16 @@ Use the project picker below a new chat or Journey to switch projects. Hover ove
 
 Chat and Journeys share the account model catalog. Grok Build’s Auto option keeps the provider’s exact model ID. ChatGPT choices come from GPT text models listed by the connected account. The picker can show cached choices while providers refresh. Appraise checks availability again before dispatch and never substitutes a different model for an explicit selection.
 
+## Live replies
+
+Claude Code and Grok Build use the signed-in subscription CLIs. Start the local server with APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true to enable Claude Code. Ordinary chat sends the message without project tools and previews assistant text as it arrives. Journey requests keep their structured output. ChatGPT project tools continue to withhold unverified prose.
+
+If Claude Code cannot renew access, unlock the macOS login keychain if needed and reconnect in **Integrations → AI providers**. A local CLI sign-in check alone cannot confirm that the provider accepts a request.
+
+The composer shows connection and model checks before waiting for a reply. Stop cancels the request and preserves the draft. Press Enter with the unchanged draft to recover the same turn. A saved interruption is never replaced by a partial answer. Send a new turn to ask again after a confirmed interruption.
+
+Native model lists can be reused for five minutes for the same account and CLI build. Appraise rechecks account identity before sending. For local performance diagnostics, start with APPRAISE_CHAT_TIMINGS=1 to log elapsed milliseconds at account verification, model resolution, dispatch, first visible text delta (when available), and completion. Timing records contain no message, profile, or token data.
+
 ## Review and editing paths
 
 - Guided scenario, module, locator, and suite suggestions lead to editable forms. Scenario, module, and locator suggestions use the exact saved Chat receipt. The ordinary save path decides what to persist. A scenario draft is not runnable, and existing scenario steps are edited in the native scenario editor.

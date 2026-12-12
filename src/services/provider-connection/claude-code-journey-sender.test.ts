@@ -64,6 +64,24 @@ describe('Claude Code Journey sender', () => {
     expect(run.mock.calls.filter(([command]) => command === 'journey')).toHaveLength(1)
   })
 
+  it('returns plain chat text and forwards only an authorized partial callback', async () => {
+    const onText = vi.fn()
+    const run = vi.fn<ClaudeCodeCli['run']>().mockImplementation(async (command, options) => {
+      if (command === 'status') return statusReply('person@example.test')
+      options?.onChatText?.('Hello, ')
+      return {
+        exitCode: 0,
+        output: JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Hello, world.' }),
+      }
+    })
+    const sender = await createClaudeCodeJourneySender(
+      createClaudeCodeConnection(async () => ({ executableSha256: image, run })).bindJourney,
+    )
+    expect(await sender.run('Chat message', undefined, {}, undefined, undefined, onText)).toBe('Hello, world.')
+    expect(onText).toHaveBeenCalledWith('Hello, ')
+    expect(run.mock.calls.at(-1)?.[1]).toMatchObject({ onChatText: onText })
+  })
+
   it('passes an exact schema and rejects a changed account reply', async () => {
     let email = 'person@example.test'
     const run = vi
@@ -141,6 +159,8 @@ describe('Claude Code Journey sender', () => {
     },
   ])('treats incomplete or failed CLI output as unknown without raw details', async ({ reply, schema }) => {
     const sender = await createClaudeCodeJourneySender(async () => ({
+      modelOptions: async () => undefined,
+      authorizationFailed: vi.fn(),
       identity: {
         executableSha256: image,
         accountFingerprint: 'b'.repeat(64),
@@ -156,6 +176,8 @@ describe('Claude Code Journey sender', () => {
     { reply: result({ ok: true }), schema: { type: 'object' }, expected: 'null' },
   ])('passes completed but invalid proposals to the owning role validator', async ({ reply, schema, expected }) => {
     const sender = await createClaudeCodeJourneySender(async () => ({
+      modelOptions: async () => undefined,
+      authorizationFailed: vi.fn(),
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
       run: async () => reply,
     }))
@@ -172,6 +194,8 @@ describe('Claude Code Journey sender', () => {
   ])('reports only allowlisted terminal failure categories for $code', async ({ code, detail }) => {
     const privateMessage = 'private account and request details'
     const sender = await createClaudeCodeJourneySender(async () => ({
+      modelOptions: async () => undefined,
+      authorizationFailed: vi.fn(),
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
       run: async () => ({
         exitCode: 1,
@@ -199,6 +223,8 @@ describe('Claude Code Journey sender', () => {
 
   it.each(['', 'Failed to authenticate. '])('reports a recognized CLI status prefix %j safely', async prefix => {
     const sender = await createClaudeCodeJourneySender(async () => ({
+      modelOptions: async () => undefined,
+      authorizationFailed: vi.fn(),
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
       run: async () => ({
         exitCode: 1,
@@ -213,6 +239,32 @@ describe('Claude Code Journey sender', () => {
     const failure = await sender.run('prompt').catch((error: unknown) => error)
     expect(classifyClaudeCodeJourneyFailure(failure)).toContain('authorization error')
     expect(classifyClaudeCodeJourneyFailure(failure)).not.toContain('private account details')
+  })
+
+  it('reports failed token renewal even when CLI account status remains signed in', async () => {
+    const connection = createClaudeCodeConnection(async () => ({
+      executableSha256: image,
+      run: async command =>
+        command === 'status'
+          ? statusReply('person@example.test')
+          : {
+              exitCode: 1,
+              output: JSON.stringify({
+                type: 'result',
+                subtype: 'success',
+                is_error: true,
+                result: 'Failed to refresh OAuth token: private details',
+              }),
+            },
+    }))
+    const sender = await createClaudeCodeJourneySender(connection.bindJourney)
+    await expect(sender.run('hello', undefined, {}, undefined, undefined, vi.fn())).rejects.toMatchObject({
+      reason: 'TERMINAL_AUTHORIZATION',
+    })
+    expect(await connection.status()).toMatchObject({
+      state: 'failed',
+      message: expect.stringContaining('renew access'),
+    })
   })
 
   it('uses one fixed generic detail for unexpected errors', () => {

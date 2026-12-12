@@ -1,5 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
+import {
+  chatReplyCancellation,
+  chatReplyProgress,
+  type ChatReplyProgress,
+} from '@/services/conversation/chat-reply-progress'
 import type { ConversationTurn } from '@/services/conversation/conversation-service'
 
 import { isRetryableConversationReply, replyToPlainConversationMessage } from './conversation-reply-actions'
@@ -13,6 +18,12 @@ const mocks = vi.hoisted(() => ({
   bind: vi.fn(),
 }))
 
+vi.mock('@/services/conversation/native-chat-reply-provider', () => ({
+  bindNativeChatReply: async (_provider: string, _model: string, ready: () => void) => {
+    ready()
+    return mocks.ask
+  },
+}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/config/db-config', () => ({ default: { projectConversationMessage: { updateMany: mocks.complete } } }))
 vi.mock('@/services/conversation/conversation-service', () => ({
@@ -152,4 +163,50 @@ it.each(['Cursor', 'Grok Build'])('recognizes saved %s connection failures only 
   } as ConversationTurn
   expect(isRetryableConversationReply(turn, { provider: 'CURSOR', model: 'default[]' })).toBe(true)
   expect(isRetryableConversationReply(turn, selection)).toBe(false)
+})
+
+it.each(['CLAUDE_CODE', 'CURSOR'] as const)(
+  'streams %s previews before saving only the terminal answer',
+  async provider => {
+    const events: ChatReplyProgress[] = []
+    mocks.append.mockResolvedValue(saved)
+    mocks.ask.mockImplementation(async (_content, _signal, emit) => {
+      emit('First')
+      expect(events.at(-1)).toEqual({ kind: 'delta', text: 'First' })
+      expect(mocks.complete).not.toHaveBeenCalled()
+      emit(' second')
+      return { status: 'completed', text: 'First second' }
+    })
+    await chatReplyProgress.run(
+      event => events.push(event),
+      () => replyToPlainConversationMessage(input, { provider, model: 'test' }),
+    )
+    expect(events.map(e => e.kind)).toEqual(['preparing', 'preparing', 'waiting', 'delta', 'delta', 'settled'])
+    expect(mocks.complete).toHaveBeenCalledOnce()
+    expect(mocks.complete.mock.calls[0][0].data.content).toMatch(/reply\n\nFirst second$/)
+  },
+)
+
+it.each(['CLAUDE_CODE', 'CURSOR'] as const)('discards partial and late %s text on Stop', async provider => {
+  const events: ChatReplyProgress[] = []
+  const stop = new AbortController()
+  mocks.append.mockResolvedValue(saved)
+  mocks.ask.mockImplementation(async (_content, signal, emit) => {
+    emit('preview')
+    stop.abort()
+    expect(signal.aborted).toBe(true)
+    emit('late')
+    return { status: 'completed', text: 'late' }
+  })
+  await chatReplyCancellation.run(stop.signal, () =>
+    chatReplyProgress.run(
+      event => events.push(event),
+      () => replyToPlainConversationMessage(input, { provider, model: 'test' }),
+    ),
+  )
+  expect(events.slice(-2)).toEqual([
+    { kind: 'delta', text: 'preview' },
+    { kind: 'settled', failed: true },
+  ])
+  expect(mocks.complete.mock.calls[0][0].data.content).toMatch(/^Appraise stopped/)
 })

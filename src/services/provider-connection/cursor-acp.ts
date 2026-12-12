@@ -161,6 +161,7 @@ const modelsSession = newSession.extend({
 
 type JourneyRequest = {
   reportProgress?: ReportManagedProviderProgress
+  onChatText?: (text: string) => void
   prompt: string
   outputSchema?: object
   model?: string
@@ -185,7 +186,7 @@ async function withCursorSession<T>(
     session: z.infer<typeof modelsSession>,
     request: (method: string, params: object) => Promise<unknown>,
   ) => Promise<T>,
-  collect?: (packet: z.infer<typeof envelope>, rejectTool: () => void) => void,
+  collect?: (packet: z.infer<typeof envelope>, rejectTool: () => void, toolRejected: () => boolean) => void,
 ): Promise<T> {
   let receivedBytes = 0
   let requestId = 0
@@ -225,7 +226,7 @@ async function withCursorSession<T>(
         }
         continue
       }
-      collect?.(packet, rejectTool)
+      collect?.(packet, rejectTool, () => requestedTool)
       if (packet.id !== id) continue
       if (packet.error !== undefined) throw new Error(`Grok Build ACP could not complete ${method}.`)
       if (requestedTool) throw new Error('Grok Build ACP requested a tool.')
@@ -261,6 +262,14 @@ export async function requestCursorModelOptions(
   })
 }
 
+function promptInstructions(input: JourneyRequest, serializedSchema?: string) {
+  return input.onChatText
+    ? `Answer the Appraise Chat user message in plain text. Do not use tools or access files.\n\n${input.prompt}`
+    : serializedSchema
+      ? `Return exactly one JSON object matching this schema. Do not use tools or access files. Schema: ${serializedSchema}\n\n${input.prompt}`
+      : `Return exactly one JSON object. Do not use tools or access files.\n\n${input.prompt}`
+}
+
 export async function requestCursorJourney(
   child: ChildProcessWithoutNullStreams,
   cwd: string,
@@ -290,9 +299,7 @@ export async function requestCursorJourney(
         }
         z.object({}).parse(await request('session/set_model', { sessionId: session.sessionId, modelId: input.model }))
       }
-      const instructions = serializedSchema
-        ? `Return exactly one JSON object matching this schema. Do not use tools or access files. Schema: ${serializedSchema}\n\n${input.prompt}`
-        : `Return exactly one JSON object. Do not use tools or access files.\n\n${input.prompt}`
+      const instructions = promptInstructions(input, serializedSchema)
       activeSession = session.sessionId
       return z.object({ stopReason: z.literal('end_turn') }).parse(
         await request('session/prompt', {
@@ -303,12 +310,14 @@ export async function requestCursorJourney(
         }),
       )
     },
-    (packet, rejectTool) => {
+    (packet, rejectTool, toolRejected) => {
       if (packet.method !== 'session/update') return
       const update = updateSchema.parse(packet.params)
       if (update.update.sessionUpdate === 'tool_call' || update.update.sessionUpdate === 'tool_call_update') {
         rejectTool()
+        return
       }
+      if (toolRejected()) return
       if (!activeSession) return
       if (update.sessionId !== activeSession) throw new Error('Grok Build ACP sent an update for a different session.')
       if (update.update.sessionUpdate !== 'agent_message_chunk' || update.update.content?.type !== 'text') return
@@ -320,10 +329,15 @@ export async function requestCursorJourney(
       }
       if (firstText) input.reportProgress?.('RESPONSE_STARTED')
       message += commentary ? commentary.push(chunk) : chunk
+      if (input.onChatText && chunk) input.onChatText(chunk)
     },
   )
   void result
   if (commentary) message += commentary.finish()
+  if (input.onChatText) {
+    if (!message.trim()) throw new Error('Grok Build Chat response was empty.')
+    return message
+  }
   let proposal: unknown
   try {
     proposal = JSON.parse(message)
