@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: 'AI providers' }
 const providers = [
   { id: 'chatgpt', name: 'ChatGPT' },
   { id: 'claude-code', name: 'Claude Code' },
-  { id: 'cursor', name: 'Cursor' },
+  { id: 'cursor', name: 'Grok Build' },
 ] as const
 
 async function providerControls(provider: string) {

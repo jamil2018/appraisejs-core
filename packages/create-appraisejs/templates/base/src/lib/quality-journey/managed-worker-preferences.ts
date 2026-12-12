@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { chatReplyModels } from '../conversation/reply-selection-models'
+import { isChatGptReplyModel } from '../conversation/reply-selection-models'
 
 export const managedWorkerEfforts = ['low', 'medium', 'high'] as const
 export type ManagedWorkerEffort = (typeof managedWorkerEfforts)[number]
@@ -13,12 +13,12 @@ export const managedWorkerProviderLabels: Record<ManagedWorkerProvider, string> 
   CHATGPT: 'ChatGPT',
   CODEX: 'Codex',
   CLAUDE_CODE: 'Claude Code',
-  CURSOR: 'Cursor',
+  CURSOR: 'Grok Build',
 }
 
 export type ManagedWorkerModelOption = { value: ManagedWorkerModel; label: string }
 export const managedWorkerOptions: Record<ManagedWorkerProvider, readonly ManagedWorkerModelOption[]> = {
-  CHATGPT: chatReplyModels,
+  CHATGPT: [],
   CODEX: [{ value: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' }],
   CLAUDE_CODE: [
     { value: 'haiku', label: 'Claude Haiku' },
@@ -44,8 +44,8 @@ export const defaultManagedWorkerModel = {
 function supportsManagedWorkerModel(provider: ManagedWorkerProvider, model: string) {
   if (!managedWorkerModelSchema.safeParse(model).success || model === 'default') return false
   if (provider === 'CURSOR') return true
-  if (provider === 'CHATGPT') return chatReplyModels.some(option => option.value === model)
-  // Codex and Claude use CLI/config arguments. Cursor model variants are JSON-RPC string values.
+  if (provider === 'CHATGPT') return isChatGptReplyModel(model)
+  // Codex and Claude use CLI/config arguments. Grok Build model variants are JSON-RPC string values.
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._:[\]-]{0,127}$/.test(model)) return false
   if (provider === 'CODEX') return /^(gpt-|codex-|o[1-9])/.test(model)
   return /^(claude-|(?:haiku|sonnet|opus|fable|opusplan)(?:\[1m\])?$)/.test(model)
@@ -83,6 +83,6 @@ export function parseManagedWorkerPreferences(
   if (model && !supportsManagedWorkerModel(provider, model))
     throw new Error('The selected model is unavailable for this provider.')
   if (provider === 'CHATGPT' && effort) throw new Error('ChatGPT Journeys use the selected model’s default effort.')
-  if (provider === 'CURSOR' && effort) throw new Error('Cursor chooses reasoning effort with its model.')
+  if (provider === 'CURSOR' && effort) throw new Error('Grok Build chooses reasoning effort with its model.')
   return { managedWorkerModel: model, managedWorkerEffort: effort }
 }

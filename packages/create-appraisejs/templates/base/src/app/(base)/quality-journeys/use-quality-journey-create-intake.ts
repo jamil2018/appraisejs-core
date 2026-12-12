@@ -1,13 +1,11 @@
 'use client'
 
-import { createElement, useCallback, useEffect, useReducer, useRef, useState, useTransition } from 'react'
+import { useReducer, useRef, useTransition } from 'react'
 
-import { Button } from '@/components/ui/button'
 import { toast } from '@/hooks/use-toast'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
-import { getBriefFileContext, type JourneyRecordContext } from '@/lib/quality-journey/record-context'
+import { type JourneyRecordContext } from '@/lib/quality-journey/record-context'
 import { hashQualityJourneyRequirementForBrowser } from '@/lib/quality-journey/requirement-browser'
-import type { ActionResponse } from '@/types/form/actionHandler'
 
 import {
   confirmQualityJourneyDraftAction,
@@ -48,26 +46,6 @@ function savedDraftFrom(response: Awaited<ReturnType<typeof createQualityJourney
 
 function draftRequirementForSave(requirement: ReturnType<typeof buildBriefRequirement>) {
   return Object.fromEntries(Object.entries(requirement).filter(([, value]) => value !== undefined && value !== ''))
-}
-
-async function writeDepartingDraft(
-  projectId: string,
-  kind: 'create' | 'save',
-  input: unknown,
-): Promise<ActionResponse> {
-  const body = JSON.stringify({ kind, input })
-  const response = await fetch(`/api/quality-journeys/drafts?project=${encodeURIComponent(projectId)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body,
-    keepalive: new TextEncoder().encode(body).byteLength <= 60_000,
-  })
-  return response.json()
-}
-
-function warnBeforeUnload(event: BeforeUnloadEvent) {
-  event.preventDefault()
-  event.returnValue = ''
 }
 
 type BriefRevision = {
@@ -130,11 +108,7 @@ export function useQualityJourneyCreateIntake({
       }
     | undefined
   >(undefined)
-  const saveQueue = useRef(Promise.resolve())
   const editRevision = useRef(0)
-  const savedRevision = useRef(0)
-  const conflictRef = useRef(false)
-  const mounted = useRef(true)
   const confirmationRef = useRef<
     | {
         revision: number
@@ -148,10 +122,6 @@ export function useQualityJourneyCreateIntake({
       }
     | undefined
   >(undefined)
-  const [saveStatus, setSaveStatus] = useState<'idle' | 'dirty' | 'saving' | 'saved' | 'failed'>(
-    draft ? 'saved' : 'idle',
-  )
-  const [saveConflict, setSaveConflict] = useState(false)
   const [isPending, startTransition] = useTransition()
   const requirement = buildBriefRequirement(state, draft?.requirement, recordContext)
   const snapshot = {
@@ -163,22 +133,8 @@ export function useQualityJourneyCreateIntake({
   }
   const latest = useRef(snapshot)
   latest.current = snapshot
-  const canSaveDraft = Boolean(draftRef.current || requirement.objective || getBriefFileContext(requirement.context))
-  const hasUnsavedBrief = canSaveDraft && editRevision.current !== savedRevision.current
-
-  const downloadEdits = useCallback(() => {
-    const blob = new Blob([JSON.stringify(latest.current, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'journey-brief-edits.json'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 0)
-  }, [])
-
   const update = (patch: Partial<IntakeState>) => {
     editRevision.current += 1
-    setSaveStatus('dirty')
     dispatch(patch)
   }
 
@@ -186,178 +142,75 @@ export function useQualityJourneyCreateIntake({
     dispatch(patch)
   }
 
-  const enqueueSave = useCallback(
-    function enqueueSave({
-      departing = false,
-      snapshot = latest.current,
-    }: {
-      departing?: boolean
-      snapshot?: BriefRevision
-    } = {}) {
-      const {
-        requirement: requirementToSave,
+  async function prepareStart(snapshot: BriefRevision) {
+    const {
+      requirement: requirementToSave,
+      currentStep: stepToSave,
+      managedWorkerProvider: managedWorkerProviderToSave,
+      managedWorkerModel: managedWorkerModelToSave,
+      managedWorkerEffort: managedWorkerEffortToSave,
+    } = snapshot
+    const requestedRevision = editRevision.current
+    const draftRequirement = draftRequirementForSave(requirementToSave)
+    let activeDraft = draftRef.current
+    let response: Awaited<ReturnType<typeof createQualityJourneyDraftAction>>
+    if (!activeDraft) {
+      pendingCreate.current ??= {
+        idempotencyKey: idempotencyKey.current,
+        requirement: draftRequirement,
         currentStep: stepToSave,
         managedWorkerProvider: managedWorkerProviderToSave,
-        managedWorkerModel: managedWorkerModelToSave,
-        managedWorkerEffort: managedWorkerEffortToSave,
-      } = snapshot
-      const requestedRevision = editRevision.current
-      const draftRequirement = draftRequirementForSave(requirementToSave)
-      const operation = saveQueue.current
-        .then(async () => {
-          if (departing && requestedRevision === savedRevision.current) return true
-          if (mounted.current) setSaveStatus('saving')
-          let activeDraft = draftRef.current
-          let response: Awaited<ReturnType<typeof createQualityJourneyDraftAction>>
-          if (!activeDraft) {
-            pendingCreate.current ??= {
-              idempotencyKey: idempotencyKey.current,
-              requirement: draftRequirement,
-              currentStep: stepToSave,
-              managedWorkerProvider: managedWorkerProviderToSave,
-              ...(managedWorkerModelToSave !== undefined ? { managedWorkerModel: managedWorkerModelToSave } : {}),
-              ...(managedWorkerEffortToSave !== undefined ? { managedWorkerEffort: managedWorkerEffortToSave } : {}),
-              ...(predecessorJourneyId ? { predecessorJourneyId } : {}),
-            }
-            // Recover an interrupted creation with the original request identity and payload.
-            response = departing
-              ? await writeDepartingDraft(projectId, 'create', pendingCreate.current)
-              : await createQualityJourneyDraftAction(pendingCreate.current, projectId)
-            const created = savedDraftFrom(response)
-            if (created) {
-              draftRef.current = created
-              const captured = pendingCreate.current
-              pendingCreate.current = undefined
-              if (
-                JSON.stringify(captured.requirement) !== JSON.stringify(draftRequirement) ||
-                captured.currentStep !== stepToSave ||
-                captured.managedWorkerProvider !== managedWorkerProviderToSave ||
-                captured.managedWorkerModel !== managedWorkerModelToSave ||
-                captured.managedWorkerEffort !== managedWorkerEffortToSave
-              )
-                activeDraft = created
-            }
-          }
-          if (activeDraft) {
-            const input = {
-              draftId: activeDraft.id,
-              expectedVersion: activeDraft.version,
-              requirement: draftRequirement,
-              currentStep: stepToSave,
-              managedWorkerProvider: managedWorkerProviderToSave,
-              ...(managedWorkerModelToSave !== undefined ? { managedWorkerModel: managedWorkerModelToSave } : {}),
-              ...(managedWorkerEffortToSave !== undefined ? { managedWorkerEffort: managedWorkerEffortToSave } : {}),
-              ...(activeDraft.predecessorJourneyId ? { predecessorJourneyId: activeDraft.predecessorJourneyId } : {}),
-            }
-            response = departing
-              ? await writeDepartingDraft(projectId, 'save', input)
-              : await saveQualityJourneyDraftAction(input, projectId, true)
-          }
-          const saved = savedDraftFrom(response!)
-          if (!saved) {
-            conflictRef.current = response!.status === 409 || Boolean(response!.error?.includes('newer saved version'))
-            if (mounted.current) {
-              setSaveStatus('failed')
-              setSaveConflict(conflictRef.current)
-            }
-            return false
-          }
-          draftRef.current = saved
-          savedRevision.current = requestedRevision
-          const isLatestEdit = editRevision.current === requestedRevision
-          conflictRef.current = false
-          if (mounted.current) setSaveStatus(isLatestEdit ? 'saved' : 'dirty')
-          if (isLatestEdit && mounted.current) {
-            setSaveConflict(false)
-            const currentUrl = new URL(window.location.href)
-            if (currentUrl.searchParams.has('assistant')) {
-              currentUrl.searchParams.delete('assistant')
-              window.history.replaceState(window.history.state, '', currentUrl)
-            }
-          }
-          return isLatestEdit
-        })
-        .catch(() => {
-          if (mounted.current) setSaveStatus('failed')
-          return false
-        })
-      saveQueue.current = operation.then(() => undefined)
-      return operation
-    },
-    [predecessorJourneyId, projectId],
-  )
-
-  useEffect(() => {
-    mounted.current = true
-    async function saveAfterLeaving() {
-      const warnWhileSaving = (event: BeforeUnloadEvent) => warnBeforeUnload(event)
-      window.addEventListener('beforeunload', warnWhileSaving)
-      const stopWarning = () => window.removeEventListener('beforeunload', warnWhileSaving)
-      if (await enqueueSave({ departing: true })) {
-        stopWarning()
-        refresh?.()
-        return
+        ...(managedWorkerModelToSave !== undefined ? { managedWorkerModel: managedWorkerModelToSave } : {}),
+        ...(managedWorkerEffortToSave !== undefined ? { managedWorkerEffort: managedWorkerEffortToSave } : {}),
+        ...(predecessorJourneyId ? { predecessorJourneyId } : {}),
       }
-      const conflict = conflictRef.current
-      const notification = toast({
-        title: 'Couldn’t save your Journey brief',
-        description:
-          conflict && conversationHref
-            ? 'Download your unsaved edits before closing this message.'
-            : conflict
-              ? 'A newer version is already saved.'
-              : 'Retry to keep the changes you just made.',
-        variant: 'destructive',
-        duration: 0,
-        onOpenChange: open => {
-          if (!open) stopWarning()
-        },
-        action: createElement(
-          Button,
-          {
-            size: 'sm',
-            variant: 'outline',
-            onClick: () => {
-              if (conflict && conversationHref) {
-                downloadEdits()
-                return
-              }
-              stopWarning()
-              notification?.dismiss()
-              if (conflict) {
-                draftRef.current = undefined
-                idempotencyKey.current = actionId('quality-journey-draft')
-                pendingCreate.current = undefined
-                conflictRef.current = false
-              }
-              void saveAfterLeaving()
-            },
-          },
-          conflict ? (conversationHref ? 'Download my edits' : 'Save as a new draft') : 'Retry save',
-        ),
+      // Recover an interrupted creation with the original request identity and payload.
+      response = await createQualityJourneyDraftAction(pendingCreate.current, projectId)
+      const created = savedDraftFrom(response)
+      if (created) {
+        draftRef.current = created
+        const captured = pendingCreate.current
+        pendingCreate.current = undefined
+        if (
+          JSON.stringify(captured.requirement) !== JSON.stringify(draftRequirement) ||
+          captured.currentStep !== stepToSave ||
+          captured.managedWorkerProvider !== managedWorkerProviderToSave ||
+          captured.managedWorkerModel !== managedWorkerModelToSave ||
+          captured.managedWorkerEffort !== managedWorkerEffortToSave
+        )
+          activeDraft = created
+      }
+    }
+    if (activeDraft) {
+      const input = {
+        draftId: activeDraft.id,
+        expectedVersion: activeDraft.version,
+        requirement: draftRequirement,
+        currentStep: stepToSave,
+        managedWorkerProvider: managedWorkerProviderToSave,
+        ...(managedWorkerModelToSave !== undefined ? { managedWorkerModel: managedWorkerModelToSave } : {}),
+        ...(managedWorkerEffortToSave !== undefined ? { managedWorkerEffort: managedWorkerEffortToSave } : {}),
+        ...(activeDraft.predecessorJourneyId ? { predecessorJourneyId: activeDraft.predecessorJourneyId } : {}),
+      }
+      response = await saveQualityJourneyDraftAction(input, projectId, true)
+    }
+    const saved = savedDraftFrom(response!)
+    if (!saved) {
+      updateView({
+        error:
+          response!.status === 409
+            ? 'This brief changed. Reload before starting the Journey.'
+            : (response!.error ?? 'Unable to prepare this Journey. Try again.'),
       })
+      return false
     }
-    return () => {
-      mounted.current = false
-      const { requirement } = latest.current
-      if (editRevision.current === savedRevision.current) return
-      if (!draftRef.current && !requirement.objective && !getBriefFileContext(requirement.context)) return
-      void saveAfterLeaving()
+    draftRef.current = saved
+    if (requestedRevision !== editRevision.current) {
+      updateView({ error: 'Your brief changed. Review it before starting the Journey.' })
+      return false
     }
-  }, [conversationHref, downloadEdits, enqueueSave, refresh])
-
-  useEffect(() => {
-    if (!hasUnsavedBrief) return
-    function saveOnPageHide() {
-      void enqueueSave({ departing: true })
-    }
-    window.addEventListener('beforeunload', warnBeforeUnload)
-    window.addEventListener('pagehide', saveOnPageHide)
-    return () => {
-      window.removeEventListener('beforeunload', warnBeforeUnload)
-      window.removeEventListener('pagehide', saveOnPageHide)
-    }
-  }, [hasUnsavedBrief, enqueueSave])
+    return true
+  }
 
   async function verifyCurrentRequirement() {
     const revision = editRevision.current
@@ -396,12 +249,9 @@ export function useQualityJourneyCreateIntake({
         ) {
           const verified = await verifyCurrentRequirement()
           if (!verified) return
-          const savedLatest = await enqueueSave({ snapshot: verified.snapshot })
+          const savedLatest = await prepareStart(verified.snapshot)
           const activeDraft = draftRef.current
-          if (!activeDraft || !savedLatest || saveConflict || editRevision.current !== verified.revision) {
-            updateView({ error: 'Your brief has not been saved yet. Retry after it is saved.' })
-            return
-          }
+          if (!activeDraft || !savedLatest) return
           confirmation = {
             revision: verified.revision,
             input: {
@@ -460,38 +310,10 @@ export function useQualityJourneyCreateIntake({
     })
   }
 
-  function openProviderSetup(settingsHref: string) {
-    startTransition(async () => {
-      const revision = editRevision.current
-      if (hasUnsavedBrief && !(await enqueueSave())) {
-        updateView({ error: 'Save your brief before opening setup.' })
-        return
-      }
-      if (revision !== editRevision.current) return
-      const settings = new URL(settingsHref, window.location.origin)
-      const saved = draftRef.current
-      if (saved) {
-        const returnTo = `/quality-journeys/drafts/${encodeURIComponent(saved.id)}?project=${encodeURIComponent(projectId)}`
-        settings.searchParams.set('returnTo', conversationHref ?? returnTo)
-      }
-      push(`${settings.pathname}${settings.search}`)
-    })
-  }
-
-  function saveAsNewDraft() {
-    draftRef.current = undefined
-    idempotencyKey.current = actionId('quality-journey-draft')
-    pendingCreate.current = undefined
-    setSaveConflict(false)
-    void enqueueSave()
-  }
-
   return {
-    actions: { downloadEdits, enqueueSave, openProviderSetup, restore, saveAsNewDraft, submit },
+    actions: { restore, submit },
     isPending,
     requirement,
-    saveConflict,
-    saveStatus: canSaveDraft ? saveStatus : 'idle',
     state,
     update,
     updateView,

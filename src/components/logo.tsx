@@ -5,7 +5,7 @@ type LogoProps = {
   compactMarkSize?: number
 }
 
-const markClassName = 'size-8 shrink-0 [.light_&]:invert'
+const markClassName = 'size-8 shrink-0 [.light_&]:content-[url(/logo-light.svg)]'
 
 function CompactLogo({ markSize }: { markSize: number }) {
   return (
@@ -16,11 +16,11 @@ function CompactLogo({ markSize }: { markSize: number }) {
         width={markSize}
         height={markSize}
         priority
-        className="shrink-0 [.light_&]:invert"
+        className="shrink-0 [.light_&]:content-[url(/logo-light.svg)]"
       />
       <span className="flex items-baseline gap-1">
-        <span className="text-sm font-semibold uppercase tracking-[0.08em] text-foreground">Appraise</span>
-        <span className="text-sm font-semibold uppercase tracking-[0.08em] text-primary">JS</span>
+        <span className="text-[0.8125rem] font-semibold uppercase tracking-[0.08em] text-foreground">Appraise</span>
+        <span className="text-[0.8125rem] font-semibold uppercase tracking-[0.08em] text-primary">JS</span>
       </span>
     </div>
   )

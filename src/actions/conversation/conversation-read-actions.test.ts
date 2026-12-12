@@ -224,7 +224,7 @@ describe('ChatGPT lookup action', () => {
     expect(mocks.token).not.toHaveBeenCalled()
   })
 
-  it('routes a Cursor lookup through its own connection and provider', async () => {
+  it('routes a Grok Build lookup through its own connection and provider', async () => {
     const provider = vi.fn()
     mocks.cursorProvider.mockResolvedValue(provider)
     expect(
@@ -243,7 +243,7 @@ describe('ChatGPT lookup action', () => {
     expect(mocks.claudeProvider).not.toHaveBeenCalled()
   })
 
-  it('requires a connected Cursor session before reserving a read', async () => {
+  it('requires a connected Grok Build session before reserving a read', async () => {
     mocks.cursorConnection.mockResolvedValueOnce({ state: 'disconnected' })
     expect(
       await runConversationCursorLookup({
@@ -252,12 +252,12 @@ describe('ChatGPT lookup action', () => {
         messageId: input.messageId,
         engine: 'CURSOR_CLI',
       }),
-    ).toMatchObject({ success: false, error: /Connect Cursor/ })
+    ).toMatchObject({ success: false, error: /Connect Grok Build/ })
     expect(mocks.cursorProvider).not.toHaveBeenCalled()
     expect(mocks.verify).not.toHaveBeenCalled()
   })
 
-  it('selects Cursor without reading another provider credential', async () => {
+  it('selects Grok Build without reading another provider credential', async () => {
     expect(
       await selectConversationReadProvider({
         projectId: input.projectId,
@@ -276,7 +276,7 @@ describe('ChatGPT lookup action', () => {
     expect(mocks.claudeConnection).not.toHaveBeenCalled()
   })
 
-  it('rejects Cursor when the local CLI is unavailable', async () => {
+  it('rejects Grok Build when the local CLI is unavailable', async () => {
     mocks.cursorConnection.mockResolvedValueOnce({ state: 'unavailable' })
     expect(
       await selectConversationReadProvider({
@@ -285,7 +285,7 @@ describe('ChatGPT lookup action', () => {
         provider: 'CURSOR',
         engine: 'CURSOR_CLI',
       }),
-    ).toMatchObject({ success: false, error: /Cursor is unavailable/ })
+    ).toMatchObject({ success: false, error: /Grok Build is unavailable/ })
     expect(mocks.select).not.toHaveBeenCalled()
   })
 })

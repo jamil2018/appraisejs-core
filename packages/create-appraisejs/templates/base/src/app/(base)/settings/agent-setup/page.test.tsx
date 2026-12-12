@@ -102,14 +102,14 @@ it('does not mistake a connected lookup status for managed Journey readiness', a
   )
 })
 
-it('links to the canonical Cursor connection and shows other ready providers for a saved brief', async () => {
+it('links to the canonical Grok Build connection and shows other ready providers for a saved brief', async () => {
   setReadiness({
     CODEX: ready('CODEX'),
     CLAUDE_CODE: blocked('CLAUDE_CODE'),
     CURSOR: {
       ...blocked('CURSOR'),
       state: 'sign_in',
-      reason: 'Cursor needs your sign-in.',
+      reason: 'Grok Build needs your sign-in.',
       connectionStatus: { state: 'disconnected' },
     },
   })
@@ -118,7 +118,7 @@ it('links to the canonical Cursor connection and shows other ready providers for
       searchParams: Promise.resolve({ project: 'project-1', provider: 'CURSOR', returnTo: draftHref }),
     }),
   )
-  expect(screen.getByRole('link', { name: 'Manage Cursor in Integrations' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Manage Grok Build in Integrations' })).toHaveAttribute(
     'href',
     `/collaboration/ai-providers?${new URLSearchParams({ provider: 'cursor', project: 'project-1', returnTo: draftHref })}`,
   )

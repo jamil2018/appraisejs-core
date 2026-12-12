@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 
 import { selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
+import { CreateModulePopover } from '@/components/modules/create-module-popover'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type {
@@ -11,7 +12,7 @@ import type {
   DiscoverySetupItem,
 } from '@/services/coordinator/quality-journey-discovery-prerequisites'
 
-const setupItems: Record<DiscoverySetupItem, { label: string; description: string; href: string }> = {
+const setupItems = {
   environment: {
     label: 'Create environment',
     description: 'Register the target base URL in an active environment.',
@@ -20,14 +21,13 @@ const setupItems: Record<DiscoverySetupItem, { label: string; description: strin
   module: {
     label: 'Create module',
     description: 'Choose a destination module for the tests Discovery will inform.',
-    href: '/modules/create',
   },
   'locator-group': {
     label: 'Create locator group',
     description: 'In that module, explicitly register each route Discovery may inspect. No locators are required yet.',
     href: '/locator-groups/create',
   },
-}
+} satisfies Record<DiscoverySetupItem, { label: string; description: string; href?: string }>
 
 type DiscoverySetupPanelProps = { prerequisites: DiscoveryPrerequisites; projectId: string }
 
@@ -69,9 +69,20 @@ export function DiscoverySetupPanel({ prerequisites, projectId }: DiscoverySetup
           {prerequisites.missing.map(item => (
             <li key={item} className="space-y-2">
               <p className="text-sm text-muted-foreground">{setupItems[item].description}</p>
-              <Button disabled={pending} onClick={() => openSetup(setupItems[item].href)} variant="outline">
-                {setupItems[item].label}
-              </Button>
+              {item === 'module' ? (
+                <CreateModulePopover
+                  projectId={projectId}
+                  trigger={
+                    <Button type="button" disabled={pending} variant="outline">
+                      {setupItems[item].label}
+                    </Button>
+                  }
+                />
+              ) : (
+                <Button disabled={pending} onClick={() => openSetup(setupItems[item].href)} variant="outline">
+                  {setupItems[item].label}
+                </Button>
+              )}
             </li>
           ))}
         </ol>

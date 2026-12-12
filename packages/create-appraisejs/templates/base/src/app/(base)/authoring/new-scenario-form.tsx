@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useRef, useState, useTransition, type FormEvent } from 'react'
 import { saveScenarioDraft } from '@/actions/authoring/authoring-actions'
+import { CreateModulePopover } from '@/components/modules/create-module-popover'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -192,12 +193,14 @@ export function NewScenarioForm({
             Use an existing case template
           </Button>
           {modules.length === 0 && (
-            <Link
-              className="app-focus text-sm underline"
-              href={withAuthoringReturn(withProjectScope('/modules/create', projectId), returnTo)}
-            >
-              Create a module
-            </Link>
+            <CreateModulePopover
+              projectId={projectId}
+              trigger={
+                <button type="button" className="app-focus text-sm underline">
+                  Create a module
+                </button>
+              }
+            />
           )}
         </div>
       </form>

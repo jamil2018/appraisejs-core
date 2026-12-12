@@ -38,9 +38,10 @@ test('fresh project saves a suite draft and refuses publication without qualifie
     const authoring = `/authoring?project=${targetProjectId}`
     await page.goto(authoring)
     const main = page.getByRole('main')
-    await page.getByRole('link', { name: 'New module', exact: true }).click()
-    await main.getByLabel('Name', { exact: true }).fill('Catalog')
-    await main.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('button', { name: 'New module', exact: true }).click()
+    const createPopup = page.getByRole('dialog', { name: 'New module' })
+    await createPopup.getByLabel('Name', { exact: true }).fill('Catalog')
+    await createPopup.getByRole('button', { name: 'Save', exact: true }).click()
     await page.getByRole('list', { name: 'Catalog', exact: true }).getByRole('link', { name: 'Test suites' }).click()
     await main.getByRole('link', { name: 'New suite' }).click()
     await main.getByPlaceholder('Enter name for your test suite').fill('Smoke')

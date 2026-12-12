@@ -11,7 +11,7 @@ const scope = { targetProjectId: 'project-a', returnTo: '/quality-journeys/new?p
 const cold: JourneyProviderChoices = { readiness: {}, availableModels: {}, refreshing: true }
 const warm: JourneyProviderChoices = {
   readiness: {},
-  availableModels: { CURSOR: [{ value: 'model-cursor', label: 'Cursor Model' }] },
+  availableModels: { CURSOR: [{ value: 'model-cursor', label: 'Grok Build Model' }] },
   refreshing: false,
 }
 
@@ -67,8 +67,8 @@ it('updates a warm composer through disconnect and reconnect, including a change
         provider: 'CURSOR',
         ready: false,
         state: 'sign_in',
-        reason: 'Cursor needs your sign-in.',
-        actionLabel: 'Sign in to Cursor',
+        reason: 'Grok Build needs your sign-in.',
+        actionLabel: 'Sign in to Grok Build',
         settingsHref: '/settings/agent-setup?provider=CURSOR',
       },
     },

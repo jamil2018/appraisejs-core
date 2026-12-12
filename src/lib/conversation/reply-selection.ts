@@ -2,18 +2,16 @@ import { z } from 'zod'
 
 import { managedWorkerModelOptions, managedWorkerModelSchema } from '@/lib/quality-journey/managed-worker-preferences'
 
-import { chatReplyModels } from './reply-selection-models'
+import { isChatGptReplyModel } from './reply-selection-models'
 
-export { chatReplyModels } from './reply-selection-models'
-
-export const chatReplyProviderNames = { CHATGPT: 'ChatGPT', CLAUDE_CODE: 'Claude Code', CURSOR: 'Cursor' } as const
+export const chatReplyProviderNames = { CHATGPT: 'ChatGPT', CLAUDE_CODE: 'Claude Code', CURSOR: 'Grok Build' } as const
 export const chatReplyProviderRoutes = { CHATGPT: 'chatgpt', CLAUDE_CODE: 'claude-code', CURSOR: 'cursor' } as const
 export const nativeChatReplyProvider = z.enum(['CLAUDE_CODE', 'CURSOR'])
 
 const openAiSelection = z
   .object({
     provider: z.literal('CHATGPT'),
-    model: z.enum([chatReplyModels[0].value, chatReplyModels[1].value]),
+    model: managedWorkerModelSchema.refine(isChatGptReplyModel),
   })
   .strict()
 
@@ -27,10 +25,10 @@ export const chatReplySelectionSchema = z.union([
 
 export type NativeChatReplyProvider = z.infer<typeof nativeChatReplyProvider>
 export type ChatReplyCatalog = Record<
-  NativeChatReplyProvider,
+  NativeChatReplyProvider | 'CHATGPT',
   {
     models: { value: string; label: string }[]
-    state: 'available' | 'unsupported' | 'unavailable'
+    state: 'available' | 'unsupported' | 'unavailable' | 'sign_in'
   }
 >
 

@@ -1,8 +1,16 @@
 # Project tools in Chat
 
-In an ordinary project Chat with the connected ChatGPT provider, AppraiseJS advertises typed project tools on Send. Appraise resolves the selected project, validates each call, and executes the allowlisted read or creates a local review link. A turn allows up to four calls within 45 seconds. Calls are sequential, repeated requests are stopped, and a human review ends the tool sequence. Appraise displays its verified observations as they arrive. It does not show speculative provider prose during a tool turn.
+In an ordinary project Chat with the connected ChatGPT provider, AppraiseJS advertises typed project tools when you press Enter. Appraise resolves the selected project, validates each call, and executes the allowlisted read or creates a local review link. A turn allows up to four calls within 45 seconds. Calls are sequential, repeated requests are stopped, and a human review ends the tool sequence. Appraise displays its verified observations as they arrive. It does not show speculative provider prose during a tool turn.
 
 The provider receives the current message and small, per-tool views of results when needed to continue. The model cannot set the project. Local editor titles, comments, drafts, raw selectors, report artifacts, logs, credentials, and repository connection details do not enter a tool receipt. Treat any tool data as untrusted. The native editor or review page receives the saved project reference and independently applies its own permission and version checks.
+
+## Starting a chat or Journey
+
+Enter submits the message or starts an eligible Journey brief. Shift+Enter adds a line. A new Journey groups its brief, template, and provider controls under the centered heading. After it starts, the conversation stays above the composer at the bottom of the workspace.
+
+Use the project picker below a new chat or Journey to switch projects. Hover over **Projects** in the chat sidebar or tab to its controls to add a project or collapse all project chats. Expand a project again by selecting its name.
+
+Chat and Journeys share the account model catalog. Grok Build’s Auto option keeps the provider’s exact model ID. ChatGPT choices come from GPT text models listed by the connected account. The picker can show cached choices while providers refresh. Appraise checks availability again before dispatch and never substitutes a different model for an explicit selection.
 
 ## Review and editing paths
 

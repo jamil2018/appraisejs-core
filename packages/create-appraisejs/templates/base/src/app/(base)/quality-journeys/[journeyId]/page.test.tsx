@@ -993,7 +993,7 @@ it('keeps the exact Journey return link when Claude Code needs sign-in', async (
       provider: 'CURSOR',
       ready: false,
       state: 'unavailable',
-      reason: 'Cursor unavailable',
+      reason: 'Grok Build unavailable',
       actionLabel: null,
       settingsHref: '',
     },

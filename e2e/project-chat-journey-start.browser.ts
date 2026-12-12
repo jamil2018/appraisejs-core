@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { expect, test, type BrowserContext } from '@playwright/test'
 import prisma from '../src/config/db-config'
 import { hashQualityJourneyExecutionValue } from '../src/lib/quality-journey'
@@ -60,10 +59,7 @@ test('a saved project chat offers an editable Journey, starts once and resumes w
   const objective = 'Check guest checkout and the displayed order number.'
   await brief.fill(objective)
   await expect(brief).toHaveValue(objective)
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click()
-  await expect(page.getByText('Saved to this workspace', { exact: true })).toBeVisible()
-  await page.reload()
-  await expect(brief).toHaveValue(objective)
+  await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0)
   expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(0)
   await start.click()
   const resume = page.getByRole('link', { name: 'Resume Journey', exact: true })
@@ -139,11 +135,7 @@ test('a first-message brief reopens from the saved chats list before Start', asy
   expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(0)
 })
 
-test('a conflicting chat brief can download local edits while the winning save stays bound', async ({
-  page,
-  context,
-  baseURL,
-}) => {
+test('unsubmitted chat brief edits stay local to each tab', async ({ page, context, baseURL }) => {
   test.setTimeout(120_000)
   const project = await openProject(context, baseURL!)
   await page.goto(`/conversations/new?project=${project}`)
@@ -157,27 +149,12 @@ test('a conflicting chat brief can download local edits while the winning save s
   const winningText = 'Test the German checkout receipt.'
   const localText = 'Test the French checkout receipt.'
   await otherEditor.getByRole('textbox', { name: 'What do you want to validate?' }).fill(winningText)
-  await otherEditor.getByRole('button', { name: 'Save draft', exact: true }).click()
-  await expect(otherEditor.getByText('Saved to this workspace', { exact: true })).toBeVisible()
   await brief.fill(localText)
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click()
-  const recover = page.getByRole('button', { name: 'Download my edits' })
-  await expect(recover).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Start journey', exact: true })).toBeDisabled()
-  const downloadPromise = page.waitForEvent('download')
-  await recover.click()
-  const download = await downloadPromise
-  expect(download.suggestedFilename()).toBe('journey-brief-edits.json')
-  expect(JSON.parse(await readFile((await download.path())!, 'utf8')).requirement.objective).toBe(localText)
-  await expect(brief).toHaveValue(localText)
-  await expect(recover).toBeVisible()
+  await expect(otherEditor.getByRole('textbox', { name: 'What do you want to validate?' })).toHaveValue(winningText)
+  await otherEditor.close()
+  await page.reload()
+  await expect(brief).toHaveValue('Test guest checkout')
   expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(0)
-  const drafts = await prisma.qualityJourneyDraft.findMany({ where: { targetProjectId: project } })
-  expect(drafts).toHaveLength(1)
-  expect(JSON.parse(drafts[0].requirementJson).objective).toBe(winningText)
-  page.once('dialog', async dialog => dialog.accept())
-  await page.getByRole('button', { name: 'Discard my edits and reload' }).click()
-  await expect(brief).toHaveValue(winningText)
 })
 
 test('Journey stage previews, published versions and pins keep their own scope and authority', async ({

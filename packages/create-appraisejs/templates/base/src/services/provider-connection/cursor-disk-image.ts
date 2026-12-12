@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { z } from 'zod'
 
 export function cursorProfileUnavailable() {
-  return new Error('Cursor’s encrypted profile could not be opened.')
+  return new Error('Grok Build’s encrypted profile could not be opened.')
 }
 
 function diskTool(executable: string, args: string[], input?: string) {

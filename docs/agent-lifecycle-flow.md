@@ -40,7 +40,7 @@ The UI and canonical requirement contract accept an objective alone. Starting co
 records rather than private per-user records. Confirmed drafts are immutable, and archive is recoverable rather than
 destructive.
 
-New public Journeys use app-managed hosting. Confirmation carries the selected Codex, Claude Code, or Cursor provider
+New public Journeys use app-managed hosting. Confirmation carries the selected Codex, Claude Code, or Grok Build provider
 and model from the exact saved draft into the Journey. Existing records default to Codex. The project chat lookup
 provider can change independently.
 The worker can return structured proposals through its assigned role gateway. Appraise owns accepted artifacts, human

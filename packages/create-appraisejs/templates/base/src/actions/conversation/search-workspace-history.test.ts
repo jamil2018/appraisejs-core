@@ -26,15 +26,15 @@ describe('project history search', () => {
   })
 
   it('preserves only scoped bookmark fields and queries the requested draft page', async () => {
-    const search = parseHistorySearch({ history: 'drafts', q: '  A & B  ', page: '2' })
-    expect(workspaceHistoryHref('one', search)).toBe('/conversations/new?history=drafts&q=A+%26+B&page=2&project=one')
+    const search = parseHistorySearch({ history: 'journeys', q: '  A & B  ', page: '2' })
+    expect(workspaceHistoryHref('one', search)).toBe('/conversations/new?history=journeys&q=A+%26+B&page=2&project=one')
     mocks.list.mockResolvedValue({ items: [], hasMore: false })
     expect(await searchWorkspaceHistory('one', search)).toEqual({
       projectName: 'Project one',
       items: [],
       hasMore: false,
     })
-    expect(mocks.list).toHaveBeenCalledWith('one', 'A & B', 2, undefined, 'drafts')
+    expect(mocks.list).toHaveBeenCalledWith('one', 'A & B', 2, undefined, 'journeys')
     expect(parseHistorySearch({ history: 'constructor', page: '1e200' })).toEqual({ filter: 'all', query: '', page: 1 })
   })
 })

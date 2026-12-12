@@ -7,13 +7,9 @@ import { moduleFormOpts, type Module, ROOT_MODULE_UUID } from '@/constants/form-
 import { useForm } from '@tanstack/react-form'
 import { TanStackForm } from '@/lib/form/tanstack-form'
 import { handleStandardFormResult } from '@/lib/form/standard-form-result'
-import { useRouter } from 'next/navigation'
-import {
-  getActionErrorMessage,
-  moduleFieldValidators,
-  type ModuleFormSubmitAction,
-  type ModuleParentOption,
-} from './module-helpers'
+import { Button } from '@/components/ui/button'
+import type { ModuleParentOption } from './module-types'
+import { getActionErrorMessage, moduleFieldValidators, type ModuleFormSubmitAction } from './module-form-helpers'
 
 type ModuleFormProps = {
   defaultValues?: Module
@@ -22,7 +18,8 @@ type ModuleFormProps = {
   parentOptions?: ModuleParentOption[]
   id?: string
   onSubmitAction: ModuleFormSubmitAction
-  redirectPath?: string
+  onSaved: () => void
+  onCancel?: () => void
   expectedUpdatedAt?: string
 }
 
@@ -35,10 +32,10 @@ const ModuleForm = ({
   parentOptions = EMPTY_PARENT_OPTIONS,
   id,
   onSubmitAction,
-  redirectPath = '/modules',
+  onSaved,
+  onCancel,
   expectedUpdatedAt,
 }: ModuleFormProps) => {
-  const { push } = useRouter()
   const form = useForm({
     defaultValues: defaultValues ?? moduleFormOpts.defaultValues,
     validators: moduleFormOpts.validators,
@@ -52,15 +49,12 @@ const ModuleForm = ({
         successTitle,
         successMessage,
         errorMessage: getActionErrorMessage(res),
-        onSuccess: () => push(redirectPath),
+        onSuccess: onSaved,
       })
     },
   })
   return (
-    <TanStackForm
-      className="app-surface grid w-full min-w-0 gap-4 rounded-xl border border-border bg-card p-4 lg:grid-cols-2"
-      onSubmit={() => form.handleSubmit()}
-    >
+    <TanStackForm className="grid min-w-0 gap-3" onSubmit={() => form.handleSubmit()}>
       <form.Field
         name="name"
         validators={{
@@ -102,10 +96,17 @@ const ModuleForm = ({
           )
         }}
       </form.Field>
-      <div className="flex border-t border-border pt-4 lg:col-span-2">
+      <div className="flex justify-end gap-2">
         <form.Subscribe selector={formState => [formState.canSubmit, formState.isSubmitting]}>
           {([canSubmit, isSubmitting]) => (
-            <FormSubmitButton canSubmit={canSubmit && !isSubmitting} isSubmitting={isSubmitting} />
+            <>
+              {onCancel && (
+                <Button type="button" variant="ghost" disabled={isSubmitting} onClick={onCancel}>
+                  Cancel
+                </Button>
+              )}
+              <FormSubmitButton canSubmit={canSubmit && !isSubmitting} isSubmitting={isSubmitting} />
+            </>
           )}
         </form.Subscribe>
       </div>

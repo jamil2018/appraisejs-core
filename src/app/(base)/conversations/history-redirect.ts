@@ -19,7 +19,5 @@ export async function redirectHistory({ searchParams }: HistoryBookmark, filter:
     cookieProjectId: await readActiveProjectCookie(),
   })
   if (!project) redirect('/projects')
-  const history =
-    filter === 'journeys' && (params.view === 'drafts' || params.view === 'archived') ? params.view : filter
-  redirect(workspaceHistoryHref(project.id, parseHistorySearch({ ...params, history })))
+  redirect(workspaceHistoryHref(project.id, parseHistorySearch({ ...params, history: filter })))
 }

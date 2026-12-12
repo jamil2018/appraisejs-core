@@ -1,7 +1,7 @@
 'use client'
 
 import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
-import { History, Check, Paperclip } from 'lucide-react'
+import { History, Paperclip } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -35,68 +35,6 @@ import { useQualityJourneyCreateIntake } from './use-quality-journey-create-inta
 
 const emptyProviderChoices: JourneyProviderChoices = { readiness: {}, availableModels: {}, refreshing: false }
 
-function DraftSaveStatus({
-  saveConflict,
-  saveStatus,
-  onRetry,
-  onSave,
-  onSaveAsNewDraft,
-  onDownloadEdits,
-}: {
-  saveConflict: boolean
-  saveStatus: 'idle' | 'dirty' | 'saving' | 'saved' | 'failed'
-  onRetry: () => void
-  onSave: () => void
-  onSaveAsNewDraft?: () => void
-  onDownloadEdits?: () => void
-}) {
-  const message =
-    saveStatus === 'saving'
-      ? 'Saving…'
-      : saveStatus === 'saved'
-        ? 'Saved to this workspace'
-        : saveStatus === 'dirty'
-          ? 'Unsaved changes'
-          : saveStatus === 'failed'
-            ? saveConflict
-              ? 'Your edits conflict with the saved brief.'
-              : 'Couldn’t save your brief.'
-            : 'Drafts save when you leave.'
-  return (
-    <div className={saveStatus === 'idle' ? 'sr-only' : 'flex min-w-0 flex-wrap items-center gap-x-2'}>
-      <p className="flex items-center gap-1.5 text-xs leading-5 text-muted-foreground" role="status">
-        {saveStatus === 'saved' ? <Check aria-hidden="true" className="size-3.5 shrink-0" /> : null}
-        {message}
-      </p>
-      {saveConflict ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button onClick={() => window.location.reload()} size="sm" type="button" variant="outline">
-            {onDownloadEdits ? 'Discard my edits and reload' : 'Load saved version'}
-          </Button>
-          {onDownloadEdits && (
-            <Button onClick={onDownloadEdits} size="sm" type="button" variant="outline">
-              Download my edits
-            </Button>
-          )}
-          {onSaveAsNewDraft && (
-            <Button onClick={onSaveAsNewDraft} size="sm" type="button" variant="outline">
-              Save my edits as a new draft
-            </Button>
-          )}
-        </div>
-      ) : saveStatus === 'failed' ? (
-        <Button className="mt-3" onClick={onRetry} size="sm" type="button" variant="outline">
-          Retry save
-        </Button>
-      ) : saveStatus === 'dirty' ? (
-        <Button className="h-6 px-2 text-xs" onClick={onSave} size="sm" type="button" variant="ghost">
-          Save draft
-        </Button>
-      ) : null}
-    </div>
-  )
-}
-
 function BriefContext({ draft, recordContext }: { draft?: DraftSnapshot; recordContext?: JourneyRecordContext }) {
   const attachment = recordContext ?? getBriefRecordContext(draft?.requirement.context)
   if (attachment) {
@@ -121,6 +59,7 @@ function BriefContext({ draft, recordContext }: { draft?: DraftSnapshot; recordC
 export function QualityJourneyCreateForm({
   projectId,
   projectName,
+  projectSelector,
   predecessorJourneyId,
   preferredProvider,
   defaultSelection,
@@ -134,6 +73,7 @@ export function QualityJourneyCreateForm({
 }: {
   projectId: string
   projectName?: string
+  projectSelector?: ReactNode
   predecessorJourneyId?: string
   preferredProvider?: ManagedWorkerProvider
   defaultSelection?: ChatReplySelection
@@ -154,31 +94,39 @@ export function QualityJourneyCreateForm({
   const fileInput = useRef<HTMLInputElement>(null)
   const [templateVersionId, setTemplateVersionId] = useState<string>()
   const [readingFile, setReadingFile] = useState(false)
-  const { actions, isPending, requirement, saveConflict, saveStatus, state, update, updateView } =
-    useQualityJourneyCreateIntake({
-      draft,
-      predecessorJourneyId,
-      conversationHref,
-      preferredProvider,
-      defaultSelection,
-      projectId,
-      push,
-      refresh,
-      recordContext,
-    })
+  const { actions, isPending, requirement, state, update, updateView } = useQualityJourneyCreateIntake({
+    draft,
+    predecessorJourneyId,
+    conversationHref,
+    preferredProvider,
+    defaultSelection,
+    projectId,
+    push,
+    refresh,
+    recordContext,
+  })
   const objectiveRef = useAutoResizeTextarea(state.objective, 144)
   const selectedReadiness = providerChoices.readiness[state.managedWorkerProvider]
   const selectedModels = providerChoices.availableModels[state.managedWorkerProvider]
   const knownModels = selectedModels ?? managedWorkerOptions[state.managedWorkerProvider]
   const savedModelMissing =
     Boolean(state.managedWorkerModel) && !knownModels.some(option => option.value === state.managedWorkerModel)
-  const modelUnavailable = selectedModels !== undefined && savedModelMissing
+  const chatGpt = state.managedWorkerProvider === 'CHATGPT'
+  const missingDefault =
+    chatGpt &&
+    selectedModels !== undefined &&
+    !selectedModels.some(option => option.value === defaultManagedWorkerModel.CHATGPT)
+  const modelUnavailable =
+    selectedModels !== undefined && (savedModelMissing || (!state.managedWorkerModel && missingDefault))
   const modelOptions = [
     {
       value: 'default',
-      label: defaultManagedWorkerModel[state.managedWorkerProvider]
-        ? `Default (${defaultManagedWorkerModel[state.managedWorkerProvider]})`
-        : 'Provider default',
+      disabled: missingDefault,
+      label: chatGpt
+        ? 'Provider default'
+        : defaultManagedWorkerModel[state.managedWorkerProvider]
+          ? `Default (${defaultManagedWorkerModel[state.managedWorkerProvider]})`
+          : 'Provider default',
     },
     ...knownModels,
     ...(savedModelMissing && state.managedWorkerModel
@@ -191,6 +139,13 @@ export function QualityJourneyCreateForm({
         ]
       : []),
   ]
+  const canStart =
+    hydrated &&
+    !isPending &&
+    !readingFile &&
+    !modelUnavailable &&
+    Boolean(requirement.objective) &&
+    !(selectedReadiness && !selectedReadiness.ready)
   if (draft?.status === 'ARCHIVED')
     return (
       <section className="app-surface p-6">
@@ -205,34 +160,28 @@ export function QualityJourneyCreateForm({
     )
   const editor = (
     <>
-      <div className={saveStatus === 'idle' ? undefined : 'px-3 pb-1.5'}>
-        <DraftSaveStatus
-          onSave={() => void actions.enqueueSave()}
-          onRetry={() => void actions.enqueueSave()}
-          onDownloadEdits={conversationHref ? actions.downloadEdits : undefined}
-          onSaveAsNewDraft={conversationHref ? undefined : actions.saveAsNewDraft}
-          saveConflict={saveConflict}
-          saveStatus={saveStatus}
-        />
-      </div>
-      {projectName && (
-        <p className="mb-1 break-words px-2 text-sm font-medium text-foreground">
-          {projectName} · Quality Journey brief
-        </p>
+      {conversationHref && (
+        <>
+          {projectName && (
+            <p className="mb-1 break-words px-2 text-sm font-medium text-foreground">
+              {projectName} · Quality Journey brief
+            </p>
+          )}
+          <p className="mb-2 px-2 text-xs leading-5 text-muted-foreground" id="quality-journey-brief-help">
+            Describe what should happen and any risks to check.
+          </p>
+        </>
       )}
-      <p className="mb-2 px-2 text-xs leading-5 text-muted-foreground" id="quality-journey-brief-help">
-        Describe what should happen and any risks to check.
-      </p>
       {state.managedWorkerProvider === 'CODEX' && (
         <p className="px-2 text-xs text-muted-foreground">
-          Codex is available for Journeys. Conversational replies use ChatGPT, Claude Code, or Cursor.
+          Codex is available for Journeys. Conversational replies use ChatGPT, Claude Code, or Grok Build.
         </p>
       )}
       <form
         className="journey-chat-surface journey-composer grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
         onSubmit={event => {
           event.preventDefault()
-          actions.submit(templateVersionId)
+          if (canStart) actions.submit(templateVersionId)
         }}
       >
         <div className="space-y-2">
@@ -247,7 +196,13 @@ export function QualityJourneyCreateForm({
             autoFocus={!conversationHref && !draft}
             id="quality-journey-objective"
             maxLength={8000}
+            enterKeyHint="send"
             onChange={event => update({ objective: event.target.value, error: null })}
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+              event.preventDefault()
+              if (canStart) event.currentTarget.form?.requestSubmit()
+            }}
             placeholder="Describe the behavior you want to check"
             ref={objectiveRef}
             rows={1}
@@ -306,24 +261,29 @@ export function QualityJourneyCreateForm({
           <p className="flex flex-wrap items-center gap-x-2 px-2 text-xs text-warning" role="status">
             {selectedReadiness.reason}
             {selectedReadiness.actionLabel ? (
-              <Link
-                aria-disabled={isPending || readingFile || saveConflict}
-                className="app-focus font-medium underline underline-offset-2"
-                href={selectedReadiness.settingsHref}
-                onNavigate={event => {
-                  event.preventDefault()
-                  if (!isPending && !readingFile && !saveConflict)
-                    actions.openProviderSetup(selectedReadiness.settingsHref)
-                }}
-              >
-                {selectedReadiness.actionLabel}
-              </Link>
+              <>
+                {(state.objective.trim() || state.attachedFile) && (
+                  <span>Opening setup will discard unsent changes.</span>
+                )}
+                <Link
+                  aria-disabled={isPending || readingFile}
+                  onNavigate={event => {
+                    if (isPending || readingFile) event.preventDefault()
+                  }}
+                  className="app-focus font-medium underline underline-offset-2"
+                  href={selectedReadiness.settingsHref}
+                >
+                  {selectedReadiness.actionLabel}
+                </Link>
+              </>
             ) : null}
           </p>
         ) : null}
         {modelUnavailable ? (
           <p className="px-2 text-xs text-warning" role="status">
-            The saved model is unavailable. Choose another model before starting.
+            {savedModelMissing
+              ? 'The saved model is unavailable. Choose another model before starting.'
+              : 'The default model is unavailable. Choose a listed ChatGPT model before starting.'}
           </p>
         ) : null}
         {state.error ? (
@@ -354,6 +314,7 @@ export function QualityJourneyCreateForm({
           )}
           <div className="flex min-w-0 max-w-full items-center justify-end gap-1 sm:gap-2">
             <JourneyComposerSettings
+              loadingModels={providerChoices.refreshing && selectedModels === undefined && !knownModels.length}
               provider={state.managedWorkerProvider}
               model={state.managedWorkerModel ?? null}
               models={modelOptions}
@@ -362,7 +323,8 @@ export function QualityJourneyCreateForm({
               onProviderChange={provider =>
                 update({
                   managedWorkerProvider: provider,
-                  managedWorkerModel: null,
+                  managedWorkerModel:
+                    provider === 'CHATGPT' ? (providerChoices.availableModels.CHATGPT?.[0]?.value ?? null) : null,
                   managedWorkerEffort: null,
                   error: null,
                 })
@@ -374,15 +336,7 @@ export function QualityJourneyCreateForm({
               accessibleLabel="Start journey"
               label={isPending ? 'Starting…' : 'Start journey'}
               hasDraft={Boolean(requirement.objective)}
-              disabled={
-                !hydrated ||
-                isPending ||
-                readingFile ||
-                saveConflict ||
-                modelUnavailable ||
-                !requirement.objective ||
-                Boolean(selectedReadiness && !selectedReadiness.ready)
-              }
+              disabled={!canStart}
             />
           </div>
         </div>
@@ -396,44 +350,52 @@ export function QualityJourneyCreateForm({
       </section>
     )
   return (
-    <div className="flex min-h-[calc(100dvh-5.5rem)] w-full max-w-4xl flex-col pb-3 lg:min-h-[calc(100dvh-2.5rem)]">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <WorkspaceHistorySearch
-          className="app-focus inline-flex min-h-8 w-fit items-center gap-2 rounded-md text-sm text-muted-foreground hover:text-foreground"
-          projectId={projectId}
-          defaultFilter={draft ? 'drafts' : 'journeys'}
-          label="Journey history and drafts"
-        >
-          <History aria-hidden="true" className="size-4" /> History and drafts
-        </WorkspaceHistorySearch>
-        {headerAction}
+    <div className="-mx-4 -mb-6 flex min-h-[calc(100dvh-4rem)] min-w-0 flex-col sm:-mx-6 lg:-my-5 lg:min-h-dvh">
+      <div className="mx-auto flex w-full max-w-[50rem] flex-1 flex-col justify-end px-4 pb-4 pt-6 sm:px-6">
+        <header className="flex flex-col items-center gap-2 text-center">
+          <div className="relative grid h-12 w-[4.25rem] place-items-center" aria-hidden="true">
+            <Image
+              src="/logo.svg"
+              alt=""
+              width={68}
+              height={68}
+              className="absolute [.light_&]:content-[url(/logo-light.svg)]"
+            />
+          </div>
+          <h1 className="text-2xl">{draft ? 'Continue your Journey brief' : 'What would you like to check?'}</h1>
+          {predecessorJourneyId ? (
+            <p className="text-sm text-muted-foreground">
+              Follow-up to{' '}
+              <Link
+                className="app-focus rounded-sm font-medium text-foreground underline underline-offset-4"
+                href={`/quality-journeys/${encodeURIComponent(predecessorJourneyId)}?project=${encodeURIComponent(projectId)}`}
+              >
+                the previous Journey
+              </Link>
+            </p>
+          ) : null}
+        </header>
       </div>
-      <header className="flex min-h-40 flex-1 flex-col items-center justify-center gap-5 px-2 pb-10 pt-6 text-center">
-        <div aria-hidden="true" className="relative h-11 w-[4.25rem] overflow-hidden">
-          <Image
-            src="/logo.svg"
-            alt=""
-            width={68}
-            height={68}
-            className="absolute top-1/2 -translate-y-1/2 opacity-85 [.light_&]:invert"
-          />
-        </div>
-        <h1 className="text-[clamp(1.625rem,4vw,2.125rem)] font-semibold leading-tight tracking-tight">
-          {draft ? 'Continue your Journey brief' : 'What would you like to check?'}
-        </h1>
-        {predecessorJourneyId ? (
-          <p className="text-sm text-muted-foreground">
-            Follow-up to{' '}
-            <Link
-              className="app-focus rounded-sm font-medium text-foreground underline underline-offset-4"
-              href={`/quality-journeys/${encodeURIComponent(predecessorJourneyId)}?project=${encodeURIComponent(projectId)}`}
-            >
-              the previous Journey
-            </Link>
+      <div className="mx-auto w-full max-w-[50rem] flex-1 px-4 pt-2 sm:px-6">
+        <div className="space-y-1.5">
+          {editor}
+          <p className="px-2 text-xs text-muted-foreground" id="quality-journey-brief-help">
+            Describe what should happen and any risks to check.
           </p>
-        ) : null}
-      </header>
-      {editor}
+          <div className="flex min-w-0 items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+            {projectSelector ?? <p className="truncate">{projectName}</p>}
+            <WorkspaceHistorySearch
+              className="app-focus flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 hover:bg-muted hover:text-foreground"
+              projectId={projectId}
+              defaultFilter="journeys"
+              label="Journey history"
+            >
+              <History aria-hidden="true" className="size-3.5" /> History
+            </WorkspaceHistorySearch>
+          </div>
+          {headerAction}
+        </div>
+      </div>
     </div>
   )
 }

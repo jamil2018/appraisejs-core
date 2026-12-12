@@ -23,7 +23,7 @@ async function releaseBody(url: string, maxBytes: number, timeout: number) {
   })
   if (response.status !== 200 || !response.body || Number(response.headers.get('content-length')) > maxBytes) {
     await response.body?.cancel()
-    throw new Error('Cursor release data is unavailable.')
+    throw new Error('Grok Build release data is unavailable.')
   }
   return response.body
 }
@@ -47,7 +47,7 @@ async function releaseText(url: string, maxBytes: number) {
   let bytes = 0
   for await (const chunk of bodyChunks(stream)) {
     bytes += chunk.byteLength
-    if (bytes > maxBytes) throw new Error('Cursor release metadata is too large.')
+    if (bytes > maxBytes) throw new Error('Grok Build release metadata is too large.')
     chunks.push(chunk)
   }
   return Buffer.concat(chunks).toString('utf8')
@@ -58,11 +58,11 @@ export async function resolveCursorRelease(arch: 'arm64' | 'x64') {
   const installer = await releaseText(installerUrl, 64 * 1024)
   const assignments = installer.match(/^\s*DOWNLOAD_URL\s*=/gm) ?? []
   const version = installer.match(installerAssignment)?.[1]
-  if (assignments.length !== 1 || !version) throw new Error('Cursor release metadata is incompatible.')
+  if (assignments.length !== 1 || !version) throw new Error('Grok Build release metadata is incompatible.')
   const url = `${downloadOrigin}/lab/${version}/darwin/${arch}/agent-cli-package.tar.gz`
   const checksum = await releaseText(`${url}.sha256`, 256)
   const digest = checksum.match(checksumLine)?.[1]
-  if (!digest) throw new Error('Cursor release checksum is incompatible.')
+  if (!digest) throw new Error('Grok Build release checksum is incompatible.')
   return { url, digest }
 }
 
@@ -74,7 +74,7 @@ export async function downloadCursorRelease(url: string, destination: string) {
     new Transform({
       transform(chunk: Buffer, _encoding, callback) {
         bytes += chunk.length
-        if (bytes > maxCursorArchiveBytes) callback(new Error('Cursor CLI archive is too large.'))
+        if (bytes > maxCursorArchiveBytes) callback(new Error('Grok Build CLI archive is too large.'))
         else callback(null, chunk)
       },
     }),

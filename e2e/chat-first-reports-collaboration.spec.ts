@@ -78,7 +78,7 @@ test.describe('Chat-first report evidence and comparison', () => {
     const project = seededIds.targetProject
     await page.goto(`/conversations/new?project=${project}`)
     await page.getByRole('textbox', { name: 'Message' }).fill('Show recent reports')
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await page.getByRole('textbox', { name: 'Message' }).press('Enter')
     await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
     const transcript = page.getByRole('list', { name: 'Messages' })
     await expect(transcript.getByText(/E2E Completed Run/)).toBeVisible()
@@ -87,7 +87,7 @@ test.describe('Chat-first report evidence and comparison', () => {
       where: { testRunId: seededIds.failedTestRun, targetProjectId: project },
     })
     await page.getByRole('textbox', { name: 'Message' }).fill(`Compare reports ${seededIds.report} and ${candidate.id}`)
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await page.getByRole('textbox', { name: 'Message' }).press('Enter')
     const outcome = transcript.getByText(/baseline recorded passed and the candidate recorded failed/i)
     await expect(outcome).toBeVisible()
     await page.reload()
@@ -162,11 +162,11 @@ test.describe('Chat-first collaboration operation', () => {
     await page.goto(`/conversations/new?project=${project}`)
     const message = page.getByRole('textbox', { name: 'Message' })
     await message.fill('Show reports')
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await message.press('Enter')
     await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
     const conversationId = new URL(page.url()).pathname.split('/').at(-1)!
     await message.fill('Prepare publication')
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await message.press('Enter')
     await expect(page.getByRole('list', { name: 'Messages' }).getByText(/Prepared operation recorded/i)).toBeVisible()
     const first = await prisma.collaborationOperation.findFirstOrThrow({
       where: { bindingId, intent: 'PUBLISH' },
@@ -183,7 +183,7 @@ test.describe('Chat-first collaboration operation', () => {
     await page.goBack()
     await page.reload()
     await message.fill('Show collaboration status')
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await message.press('Enter')
     expect(await prisma.collaborationOperation.count({ where: { bindingId, intent: 'PUBLISH' } })).toBe(1)
 
     const preparedId = await collaborationFixture('prepare-review', project, repositoryRoot, conversationId)

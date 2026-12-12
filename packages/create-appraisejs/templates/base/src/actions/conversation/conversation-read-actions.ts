@@ -79,7 +79,7 @@ export async function selectConversationReadProvider(input: unknown) {
     if (value.provider === 'CURSOR') {
       const connection = await getCursorConnection()
       if (connection.state === 'unavailable') {
-        throw new ServiceError('Cursor is unavailable in this app session.', 'CONFLICT')
+        throw new ServiceError('Grok Build is unavailable in this app session.', 'CONFLICT')
       }
     }
     return setConversationReadProvider(
@@ -119,7 +119,7 @@ export async function runConversationCursorLookup(input: unknown) {
   return scopedReadAction(verifyCursor, input, async value => {
     const connection = await getCursorConnection()
     if (connection.state !== 'connected') {
-      throw new ServiceError('Connect Cursor in AI providers, then review this lookup again.', 'CONFLICT')
+      throw new ServiceError('Connect Grok Build in AI providers, then review this lookup again.', 'CONFLICT')
     }
     const provider = await createCursorReadProvider()
     await verifyConversationLookup({ ...value, expectedEngine: 'CURSOR_CLI' }, provider)

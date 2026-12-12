@@ -52,7 +52,7 @@ export function startCursorCommand(
   if (!hasPipes(child)) {
     child.once('error', () => undefined)
     stop()
-    throw new Error('Cursor command pipes are unavailable.')
+    throw new Error('Grok Build command pipes are unavailable.')
   }
   signal?.addEventListener('abort', stop, { once: true })
   child.once('close', () => signal?.removeEventListener('abort', stop))

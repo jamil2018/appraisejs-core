@@ -7,6 +7,7 @@ import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  catalog: vi.fn(),
   submit: vi.fn(),
   replace: vi.fn(),
   refresh: vi.fn(),
@@ -15,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: mocks.replace, refresh: mocks.refresh }),
 }))
-vi.mock('@/actions/conversation/chat-reply-catalog-actions', () => ({ readChatReplyCatalog: vi.fn() }))
+vi.mock('@/actions/conversation/chat-reply-catalog-actions', () => ({ readChatReplyCatalog: mocks.catalog }))
 vi.mock('@/actions/conversation/conversation-actions', () => ({ submitConversationMessage: mocks.submit }))
 vi.mock('../quality-journeys/[journeyId]/journey-status-observation', () => ({
   useJourneyStatusFreshness: () => ({ newerVersionAvailable: false }),
@@ -88,7 +89,7 @@ it('keeps the ordinary draft through reconnect and sends it with the chosen mode
   expect(mocks.submit.mock.calls[1][0].idempotencyKey).toBe(first.idempotencyKey)
 })
 
-it('names Send after a stopped reply and recovers the same draft by keyboard', async () => {
+it('returns focus to the draft after Stop so Enter can retry without a Send button', async () => {
   const stream = vi.spyOn(chatLiveTurn, 'streamChatSend')
   stream
     .mockImplementationOnce(
@@ -110,15 +111,19 @@ it('names Send after a stopped reply and recovers the same draft by keyboard', a
       </chatLiveTurn.ChatLiveTurnProvider>,
     )
     const message = screen.getByRole('textbox', { name: 'Message the assistant' })
-    await user.type(message, 'Check guest checkout')
+    await user.type(message, 'Check{Shift>}{Enter}{/Shift}guest checkout')
+    expect(message).toHaveValue('Check\nguest checkout')
+    expect(stream).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Send message' })).not.toBeInTheDocument()
     await user.keyboard('{Enter}')
     const stop = await screen.findByRole('button', { name: 'Stop reply' })
     stop.focus()
     await user.keyboard('{Enter}')
-    expect(await screen.findByRole('alert')).toHaveTextContent('Reply stopped. Use Send to recover the same message.')
-    expect(message).toHaveValue('Check guest checkout')
-    const send = screen.getByRole('button', { name: 'Send message' })
-    send.focus()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Reply stopped. Press Enter to recover the same message.',
+    )
+    expect(message).toHaveValue('Check\nguest checkout')
+    expect(message).toHaveFocus()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(stream).toHaveBeenCalledTimes(2))
     expect(stream.mock.calls[1][1]).toEqual(stream.mock.calls[0][1])
@@ -201,6 +206,46 @@ it('keeps the selected failed step attached to a saved chat message', async () =
         conversationId: 'saved-chat',
         context: { kind: 'REPORT', id: 'report-1', shownTitle: title, reportStepId: 'step-2' },
       }),
+    ),
+  )
+})
+
+it('labels Grok Build Auto before discovery, then offers the account models and preserves the selected ID', async () => {
+  const user = userEvent.setup()
+  mocks.catalog.mockResolvedValueOnce({
+    refreshing: false,
+    CHATGPT: { state: 'available', models: [{ value: 'gpt-7-sol', label: 'GPT-7 Sol' }] },
+    CURSOR: {
+      state: 'available',
+      models: [
+        { value: 'default[]', label: 'Auto' },
+        { value: 'composer-2', label: 'Composer 2' },
+      ],
+    },
+    CLAUDE_CODE: { state: 'unsupported', models: [] },
+  })
+  mocks.submit.mockResolvedValueOnce({ success: true, conversationId: 'conversation-1' })
+  render(
+    <ConversationComposer
+      projectId="project-1"
+      allowProviderReply
+      initialReplySelection={{ provider: 'CURSOR', model: 'default[]' }}
+    />,
+  )
+  const trigger = screen.getByRole('button', { name: 'Provider and model settings' })
+  expect(trigger).toHaveTextContent('Auto')
+  await user.click(trigger)
+  await user.click(await screen.findByRole('combobox', { name: 'Model' }))
+  expect(await screen.findByRole('option', { name: 'Composer 2' })).toBeVisible()
+  await user.keyboard('{Escape}')
+  await user.click(screen.getByRole('combobox', { name: 'Provider' }))
+  await user.click(await screen.findByRole('option', { name: 'ChatGPT' }))
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveTextContent('GPT-7 Sol')
+  await user.keyboard('{Escape}')
+  await user.type(screen.getByRole('textbox', { name: 'Message the assistant' }), 'hello{Enter}')
+  await waitFor(() =>
+    expect(mocks.submit).toHaveBeenCalledWith(
+      expect.objectContaining({ replySelection: { provider: 'CHATGPT', model: 'gpt-7-sol' } }),
     ),
   )
 })

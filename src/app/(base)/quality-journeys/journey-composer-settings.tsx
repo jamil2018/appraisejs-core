@@ -50,6 +50,7 @@ type JourneyComposerSettingsProps = {
   onProviderChange: (value: ManagedWorkerProvider) => void
   onModelChange: (value: string | null) => void
   onEffortChange: (value: ManagedWorkerEffort | null) => void
+  loadingModels?: boolean
   mode?: 'chat'
   unavailableProviders?: Partial<Record<ManagedWorkerProvider, string>>
   onOpenChange?: (open: boolean) => void
@@ -101,22 +102,27 @@ export function JourneyComposerSettings({
   onModelChange,
   onEffortChange,
   mode,
+  loadingModels,
   unavailableProviders,
   onOpenChange,
 }: JourneyComposerSettingsProps) {
   const supportsEffort = mode !== 'chat' && provider !== 'CURSOR' && provider !== 'CHATGPT'
+  if (provider === 'CURSOR') {
+    models = models.map(option =>
+      option.value === 'default[]'
+        ? { ...option, label: option.label.startsWith('Unavailable') ? 'Unavailable (Auto)' : 'Auto' }
+        : option,
+    )
+  }
   const providerOptions =
     mode === 'chat'
       ? providers
           .filter(option => option.value !== 'CODEX')
           .map(option => ({
             ...option,
-            label:
-              option.value === 'CHATGPT'
-                ? 'ChatGPT'
-                : unavailableProviders?.[option.value]
-                  ? `${option.label} · ${unavailableProviders[option.value]}`
-                  : option.label,
+            label: unavailableProviders?.[option.value]
+              ? `${option.label} · ${unavailableProviders[option.value]}`
+              : option.label,
           }))
       : providers.filter(option => option.value !== 'CODEX' || provider === 'CODEX')
   const label = displayModel(provider, model, models)
@@ -158,7 +164,7 @@ export function JourneyComposerSettings({
         <div className="flex min-w-0 items-center gap-1.5">
           <ProviderIcon provider={provider} />
           <Select
-            disabled={disabled}
+            disabled={disabled || loadingModels || !models.some(option => !option.disabled)}
             items={models}
             onValueChange={value => onModelChange(value === 'default' ? null : value)}
             value={model ?? 'default'}
@@ -195,6 +201,20 @@ export function JourneyComposerSettings({
             </Button>
           )}
         </div>
+        {loadingModels ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            Loading models…
+          </p>
+        ) : (
+          mode === 'chat' &&
+          !models.some(option => option.value === model && !option.disabled) && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {unavailableProviders?.[provider]
+                ? 'Models unavailable. Check the connection in Integrations.'
+                : 'Selected model unavailable. Choose another model.'}
+            </p>
+          )
+        )}
         {supportsEffort && <EffortControl effort={effort} disabled={disabled} onEffortChange={onEffortChange} />}
         <div className="flex items-center gap-2 border-t border-border/60 pt-1.5">
           <span className="shrink-0 text-xs text-muted-foreground">Provider</span>

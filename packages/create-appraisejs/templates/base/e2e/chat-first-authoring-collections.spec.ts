@@ -95,7 +95,9 @@ test.describe('Scoped authoring collections', () => {
     for (const collection of collections) {
       await page.goto(`/${collection.path}?project=${secondProjectId}`)
       await expect(page.getByRole('heading', { name: new RegExp(`No .+ yet`) })).toBeVisible()
-      if (collection.path === 'test-cases') {
+      if (collection.path === 'modules') {
+        await expect(page.getByRole('main').getByRole('button', { name: collection.create })).toBeVisible()
+      } else if (collection.path === 'test-cases') {
         await page.getByRole('button', { name: collection.create }).click()
         await expect(page.getByRole('menuitem', { name: 'From scratch' })).toHaveAttribute(
           'href',
@@ -111,10 +113,11 @@ test.describe('Scoped authoring collections', () => {
     }
 
     await page.goto(`/modules?project=${secondProjectId}`)
-    await page.getByRole('main').getByRole('link', { name: 'New module' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'New module' }).click()
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('CF08 delete one')
     await page.getByRole('button', { name: /^Save$/ }).click()
     await expect(page).toHaveURL(new RegExp(`/modules\\?project=${secondProjectId}$`))
+    await expect(page.getByRole('dialog', { name: 'New module' })).toBeHidden()
     const first = await prisma.module.findFirstOrThrow({
       where: { targetProjectId: secondProjectId, name: 'CF08 delete one' },
     })

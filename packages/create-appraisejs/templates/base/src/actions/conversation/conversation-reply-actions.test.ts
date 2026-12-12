@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import type { ConversationTurn } from '@/services/conversation/conversation-service'
 
-import { replyToPlainConversationMessage } from './conversation-reply-actions'
+import { isRetryableConversationReply, replyToPlainConversationMessage } from './conversation-reply-actions'
 
 const mocks = vi.hoisted(() => ({
   profile: vi.fn(),
@@ -135,4 +135,21 @@ it('reuses the saved reply slot when the user retries after a known connection r
       data: { content: 'ChatGPT reply\n\nRecovered' },
     }),
   )
+})
+
+it.each(['Cursor', 'Grok Build'])('recognizes saved %s connection failures only for Grok Build', name => {
+  const turn = {
+    ...saved,
+    messages: [
+      {
+        id: 'reserved-reply',
+        role: 'APPRAISE',
+        content:
+          name +
+          ' disconnected while sending. This message is saved. Reconnect in Integrations → AI providers and retry.',
+      },
+    ],
+  } as ConversationTurn
+  expect(isRetryableConversationReply(turn, { provider: 'CURSOR', model: 'default[]' })).toBe(true)
+  expect(isRetryableConversationReply(turn, selection)).toBe(false)
 })

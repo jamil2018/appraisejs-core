@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ select: vi.fn(), push: vi.fn() }))
+vi.mock('@/actions/modules/module-actions', () => ({ createModuleAction: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }))
 vi.mock('@/actions/target-project/target-project-actions', () => ({ selectTargetProjectAction: mocks.select }))
 
@@ -31,8 +32,8 @@ it('selects the Journey project before opening canonical setup forms', async () 
 
 it('stays in the Journey when selecting the setup project fails', async () => {
   mocks.select.mockResolvedValue({ success: false, error: 'Project unavailable' })
-  render(<DiscoverySetupPanel projectId="project-b" prerequisites={{ ready: false, missing: ['module'] }} />)
-  await userEvent.click(screen.getByRole('button', { name: 'Create module' }))
+  render(<DiscoverySetupPanel projectId="project-b" prerequisites={{ ready: false, missing: ['environment'] }} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Create environment' }))
   expect(screen.getByRole('alert')).toHaveTextContent('Project unavailable')
   expect(mocks.push).not.toHaveBeenCalled()
 })
@@ -44,8 +45,16 @@ it('does not offer setup when the project is ready', () => {
 
 it('keeps setup recoverable if project selection is interrupted', async () => {
   mocks.select.mockRejectedValue(new Error('Connection lost'))
+  render(<DiscoverySetupPanel projectId="project-b" prerequisites={{ ready: false, missing: ['environment'] }} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Create environment' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Project selection was interrupted')
+  expect(mocks.push).not.toHaveBeenCalled()
+})
+
+it('opens a scoped name popup without navigating or switching the active project', async () => {
   render(<DiscoverySetupPanel projectId="project-b" prerequisites={{ ready: false, missing: ['module'] }} />)
   await userEvent.click(screen.getByRole('button', { name: 'Create module' }))
-  expect(screen.getByRole('alert')).toHaveTextContent('Project selection was interrupted')
+  expect(await screen.findByRole('textbox', { name: 'Name' })).toBeVisible()
+  expect(mocks.select).not.toHaveBeenCalled()
   expect(mocks.push).not.toHaveBeenCalled()
 })

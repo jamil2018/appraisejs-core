@@ -25,7 +25,7 @@ export async function completeNamedCreate(
 
 export async function createModule(page: Page, name: string): Promise<void> {
   await page.goto('/modules/create')
-  await expectPageHeading(page, 'Create Module')
+  await expect(page.getByRole('dialog', { name: 'New module' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
   await completeNamedCreate(page, name, /\/modules$/)
 }

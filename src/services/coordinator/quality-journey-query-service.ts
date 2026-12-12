@@ -15,7 +15,7 @@ type JsonRecord = Record<string, string>
 
 export type JourneyNavigationItem = {
   id: string
-  kind: 'journey' | 'draft'
+  kind: 'journey'
   title: string
   updatedAt: number
   status: string
@@ -43,12 +43,6 @@ export async function listRecentJourneyNavigation(projectIds: string[]) {
           },
         },
       },
-      qualityJourneyDrafts: {
-        where: { status: 'ACTIVE', conversation: null },
-        orderBy,
-        take: 20,
-        select: { id: true, updatedAt: true, requirementJson: true },
-      },
     },
   })
 
@@ -63,14 +57,7 @@ export async function listRecentJourneyNavigation(projectIds: string[]) {
         status: journey.status === 'ACTIVE' ? journey.stage : journey.status,
         presentation: summaryPresentation(journey, now),
       }))
-      const drafts: JourneyNavigationItem[] = project.qualityJourneyDrafts.map(draft => ({
-        id: draft.id,
-        kind: 'draft',
-        title: requirementSummary(draft.requirementJson, 'Untitled brief'),
-        updatedAt: draft.updatedAt.getTime(),
-        status: 'DRAFT',
-      }))
-      return [project.id, [...journeys, ...drafts].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 20)]
+      return [project.id, journeys]
     }),
   )
 }

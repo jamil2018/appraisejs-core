@@ -63,7 +63,13 @@ export default async function NewConversationPage({
   const hero = (
     <div className="flex flex-col items-center gap-2 text-center">
       <div className="relative grid h-12 w-[4.25rem] place-items-center">
-        <Image src="/logo.svg" alt="" width={68} height={68} className="absolute [.light_&]:invert" />
+        <Image
+          src="/logo.svg"
+          alt=""
+          width={68}
+          height={68}
+          className="absolute [.light_&]:content-[url(/logo-light.svg)]"
+        />
       </div>
       <h1 id="new-chat-title" className="text-2xl">
         What are we testing?

@@ -51,7 +51,8 @@ export async function requestCursorLookup(
   child.stdin.on('error', error => child.stdout.destroy(error))
   child.stdout.on('data', (chunk: Buffer) => {
     responseBytes += chunk.length
-    if (responseBytes > maxResponseBytes) child.stdout.destroy(new Error('Cursor ACP exceeded its response budget.'))
+    if (responseBytes > maxResponseBytes)
+      child.stdout.destroy(new Error('Grok Build ACP exceeded its response budget.'))
   })
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
   const replies = lines[Symbol.asyncIterator]()
@@ -75,13 +76,13 @@ export async function requestCursorLookup(
     if (sessionUpdate !== 'agent_message_chunk') return
     if (content?.type !== 'text') return
     message += content.text ?? ''
-    if (message.length > maxMessageLength) throw new Error('Cursor ACP returned too much text.')
+    if (message.length > maxMessageLength) throw new Error('Grok Build ACP returned too much text.')
   }
 
   function collectUpdate(packet: z.infer<typeof envelope>) {
     if (packet.method !== 'session/update' || !prompting) return
     const notice = updateSchema.parse(packet.params)
-    if (notice.sessionId !== sessionId) throw new Error('Cursor ACP sent an update for a different session.')
+    if (notice.sessionId !== sessionId) throw new Error('Grok Build ACP sent an update for a different session.')
     if (['tool_call', 'tool_call_update'].includes(notice.update.sessionUpdate)) toolRequested = true
     appendMessageChunk(notice.update)
   }
@@ -92,12 +93,12 @@ export async function requestCursorLookup(
     send({ id, method, params })
     for (;;) {
       const next = await replies.next()
-      if (next.done) throw new Error('Cursor ACP closed before replying.')
+      if (next.done) throw new Error('Grok Build ACP closed before replying.')
       const packet = envelope.parse(JSON.parse(next.value))
       if (answerServerRequest(packet)) continue
       collectUpdate(packet)
       if (packet.id !== id) continue
-      if (packet.error !== undefined) throw new Error(`Cursor ACP could not complete ${method}.`)
+      if (packet.error !== undefined) throw new Error(`Grok Build ACP could not complete ${method}.`)
       return packet.result
     }
   }
@@ -167,11 +168,11 @@ type JourneyRequest = {
 
 export function assertCursorJourneyRequest(prompt: string, schema?: object) {
   if (!prompt.trim() || Buffer.byteLength(prompt) > journeyPromptBytes) {
-    throw new Error('Cursor Journey prompt is invalid.')
+    throw new Error('Grok Build Journey prompt is invalid.')
   }
   const serialized = schema === undefined ? undefined : JSON.stringify(schema)
   if (serialized && Buffer.byteLength(serialized) > journeySchemaBytes) {
-    throw new Error('Cursor Journey schema is too large.')
+    throw new Error('Grok Build Journey schema is too large.')
   }
   return serialized
 }
@@ -197,7 +198,7 @@ async function withCursorSession<T>(
   child.stdout.on('data', (chunk: Buffer) => {
     receivedBytes += chunk.length
     if (receivedBytes > journeyResponseBytes)
-      child.stdout.destroy(new Error('Cursor ACP exceeded its response budget.'))
+      child.stdout.destroy(new Error('Grok Build ACP exceeded its response budget.'))
   })
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
   const replies = lines[Symbol.asyncIterator]()
@@ -213,7 +214,7 @@ async function withCursorSession<T>(
     for (;;) {
       signal.throwIfAborted()
       const next = await replies.next()
-      if (next.done) throw new Error('Cursor ACP closed before replying.')
+      if (next.done) throw new Error('Grok Build ACP closed before replying.')
       const packet = envelope.parse(JSON.parse(next.value))
       if (packet.method && packet.id != null) {
         rejectTool()
@@ -226,8 +227,8 @@ async function withCursorSession<T>(
       }
       collect?.(packet, rejectTool)
       if (packet.id !== id) continue
-      if (packet.error !== undefined) throw new Error(`Cursor ACP could not complete ${method}.`)
-      if (requestedTool) throw new Error('Cursor ACP requested a tool.')
+      if (packet.error !== undefined) throw new Error(`Grok Build ACP could not complete ${method}.`)
+      if (requestedTool) throw new Error('Grok Build ACP requested a tool.')
       return packet.result
     }
   }
@@ -252,7 +253,7 @@ export async function requestCursorModelOptions(
   signal: AbortSignal,
 ): Promise<ManagedWorkerModelOption[]> {
   return withCursorSession(child, cwd, signal, async session => {
-    if (!session.models) throw new Error('Cursor ACP did not report model options.')
+    if (!session.models) throw new Error('Grok Build ACP did not report model options.')
     return managedWorkerModelOptions(
       'CURSOR',
       session.models.availableModels.map(model => ({ value: model.modelId, label: model.name ?? model.displayName })),
@@ -279,13 +280,13 @@ export async function requestCursorJourney(
     async (session, request) => {
       if (session.modes.currentModeId !== 'ask') {
         if (!session.modes.availableModes.some(mode => mode.id === 'ask')) {
-          throw new Error('Cursor ACP Ask mode is unavailable.')
+          throw new Error('Grok Build ACP Ask mode is unavailable.')
         }
         z.object({}).parse(await request('session/set_mode', { sessionId: session.sessionId, modeId: 'ask' }))
       }
       if (input.model && input.model !== session.models?.currentModelId) {
         if (!session.models?.availableModels.some(model => model.modelId === input.model)) {
-          throw new Error('The selected Cursor model is unavailable.')
+          throw new Error('The selected Grok Build model is unavailable.')
         }
         z.object({}).parse(await request('session/set_model', { sessionId: session.sessionId, modelId: input.model }))
       }
@@ -309,13 +310,13 @@ export async function requestCursorJourney(
         rejectTool()
       }
       if (!activeSession) return
-      if (update.sessionId !== activeSession) throw new Error('Cursor ACP sent an update for a different session.')
+      if (update.sessionId !== activeSession) throw new Error('Grok Build ACP sent an update for a different session.')
       if (update.update.sessionUpdate !== 'agent_message_chunk' || update.update.content?.type !== 'text') return
       const chunk = update.update.content.text ?? ''
       const firstText = messageBytes === 0 && chunk.length > 0
       messageBytes += Buffer.byteLength(chunk)
       if (messageBytes > journeyMessageBytes) {
-        throw new Error('Cursor ACP returned too much Journey output.')
+        throw new Error('Grok Build ACP returned too much Journey output.')
       }
       if (firstText) input.reportProgress?.('RESPONSE_STARTED')
       message += commentary ? commentary.push(chunk) : chunk
@@ -327,10 +328,10 @@ export async function requestCursorJourney(
   try {
     proposal = JSON.parse(message)
   } catch {
-    throw new Error('Cursor Journey response is invalid JSON.')
+    throw new Error('Grok Build Journey response is invalid JSON.')
   }
   if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal)) {
-    throw new Error('Cursor Journey response must be a JSON object.')
+    throw new Error('Grok Build Journey response must be a JSON object.')
   }
   return message
 }

@@ -141,7 +141,7 @@ export async function bindManagedJourneySender(
       }),
       run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) =>
         sender.run(prompt, outputSchema, preferences, custody?.signal, custody?.reportProgress),
-      failureDetail: () => 'Cursor sender did not complete; the original outcome may be unknown.',
+      failureDetail: () => 'Grok Build sender did not complete; the original outcome may be unknown.',
       cleanupVerified: () => false,
     }
   }

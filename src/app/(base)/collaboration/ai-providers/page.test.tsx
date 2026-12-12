@@ -48,7 +48,7 @@ it('keeps an owned saved return when selecting a provider and drops foreign work
   expect(screen.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', returnTo)
   expect(
     new URL(
-      screen.getByRole('link', { name: 'Cursor' }).getAttribute('href')!,
+      screen.getByRole('link', { name: 'Grok Build' }).getAttribute('href')!,
       'http://appraise.local',
     ).searchParams.get('returnTo'),
   ).toBe(returnTo)
