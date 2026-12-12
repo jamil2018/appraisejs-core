@@ -4,6 +4,16 @@ import { useEffect, useState, useTransition } from 'react'
 
 import { Button } from '@/components/ui/button'
 
+import { ClearProviderConnection, ProviderConnectionCard } from './provider-connection-card'
+
+const stateLabel = {
+  unavailable: 'Unavailable',
+  disconnected: 'Disconnected',
+  authorizing: 'Connecting',
+  connected: 'Connected',
+  failed: 'Connection failed',
+}
+
 export type NativeProviderStatus = {
   state: 'unavailable' | 'disconnected' | 'authorizing' | 'connected' | 'failed'
   message?: string
@@ -13,6 +23,7 @@ export type NativeProviderStatus = {
 type SettingsProps<T extends NativeProviderStatus> = {
   initialStatus: T
   name: string
+  provider: 'claude-code' | 'cursor'
   description: Record<NativeProviderStatus['state'], string>
   setup: { href: string; label: string }
   read: () => Promise<T>
@@ -86,15 +97,11 @@ function ConnectionControl<T extends NativeProviderStatus>({
   act: (action: () => Promise<T>) => void
 }) {
   if (status.state === 'connected' || status.requiresDisconnect) {
-    return (
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => act(disconnect)}>
-        Disconnect locally
-      </Button>
-    )
+    return <ClearProviderConnection name={name} disabled={busy} onClear={() => act(disconnect)} />
   }
   if (!connectableStates.has(status.state)) return null
   return (
-    <Button size="sm" variant="outline" disabled={busy} onClick={() => act(connect)}>
+    <Button size="sm" disabled={busy} onClick={() => act(connect)}>
       Connect {name}
     </Button>
   )
@@ -103,24 +110,28 @@ function ConnectionControl<T extends NativeProviderStatus>({
 export function NativeProviderSettings<T extends NativeProviderStatus>(props: SettingsProps<T>) {
   const { status, busy, actionError, act } = useNativeProviderStatus(props)
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-      <div className="min-w-0 space-y-0.5">
-        <p className="font-medium">{props.name}</p>
-        <p className="text-xs leading-5 text-muted-foreground" role="status">
-          {actionError
-            ? `Couldn’t check ${props.name}. Refresh Settings and try again.`
-            : status.message || props.description[status.state]}
-        </p>
-        {status.state === 'unavailable' && <SetupLink {...props.setup} />}
-      </div>
-      <ConnectionControl
-        status={status}
-        busy={busy}
-        act={act}
-        connect={props.connect}
-        disconnect={props.disconnect}
-        name={props.name}
-      />
-    </div>
+    <ProviderConnectionCard
+      provider={props.provider}
+      name={props.name}
+      label={status.requiresDisconnect && status.state !== 'connected' ? 'Action needed' : stateLabel[status.state]}
+      attention={status.requiresDisconnect && status.state !== 'connected'}
+      description={
+        actionError
+          ? `Couldn’t check ${props.name}. Refresh AI providers and try again.`
+          : status.message || props.description[status.state]
+      }
+      actions={
+        <ConnectionControl
+          status={status}
+          busy={busy}
+          act={act}
+          connect={props.connect}
+          disconnect={props.disconnect}
+          name={props.name}
+        />
+      }
+    >
+      {status.state === 'unavailable' && <SetupLink {...props.setup} />}
+    </ProviderConnectionCard>
   )
 }

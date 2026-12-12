@@ -1,4 +1,7 @@
+import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
+import { hasVerifiedPreparedIntent, preparedIntentRelations } from './prepared-approved-intent'
 import { assertSavedLocatorInventory, captureSavedLocatorInventory } from '@/lib/quality-journey/saved-locator-snapshot'
+import { assertApprovedBrowserAssertions } from '@/lib/quality-journey/approved-browser-assertions'
 import { exploreEvidenceMismatch } from './managed-automator-preparation-rejection'
 import {
   explorePreparationOperations,
@@ -50,7 +53,11 @@ import {
   type WorkerResultEnvelope,
 } from '@/lib/quality-journey'
 import { ServiceError } from '@/services/shared/errors'
-import { preservesOrderedScenarioSteps, operatorLocatorRequirementId, validateAutomationLocatorSemantics } from '@/lib/quality-journey/automation-contracts'
+import {
+  preservesOrderedScenarioSteps,
+  operatorLocatorRequirementId,
+  validateAutomationLocatorSemantics,
+} from '@/lib/quality-journey/automation-contracts'
 import { assertOperatorAutomationLocatorAuthority } from './app-managed-automation-operator-authority'
 import {
   assertCoordinatorMutationSession,
@@ -73,7 +80,10 @@ import {
   type QueueAttemptTerminal,
 } from './quality-journey-business-write-join'
 import type { E2BusinessScope } from './quality-journey-e2-retirement-service'
-import { prepareSharedResourceMutationInTransaction, type SharedResourceMutationKey } from './quality-journey-shared-resource-guard-service'
+import {
+  prepareSharedResourceMutationInTransaction,
+  type SharedResourceMutationKey,
+} from './quality-journey-shared-resource-guard-service'
 import {
   acquireSharedResourceUseInBusinessGroupInTransaction,
   resolveAutomationMaterializationUseRequestInTransaction,
@@ -159,11 +169,18 @@ type AutomationResourceAuthority = {
 }
 
 /** Capture original authentication scalars before any await, preserving M03 legacy credentials. */
-function snapshotAutomationCoordinatorCredentials(value: CoordinatorSessionCredentials | undefined): CoordinatorSessionCredentials | undefined {
+function snapshotAutomationCoordinatorCredentials(
+  value: CoordinatorSessionCredentials | undefined,
+): CoordinatorSessionCredentials | undefined {
   if (!value || typeof value !== 'object') return value
-  return { journeyId: value.journeyId, targetProjectId: value.targetProjectId,
-    coordinatorSessionId: value.coordinatorSessionId, coordinatorGeneration: value.coordinatorGeneration,
-    coordinatorHandoffId: value.coordinatorHandoffId, coordinatorPrincipalId: value.coordinatorPrincipalId }
+  return {
+    journeyId: value.journeyId,
+    targetProjectId: value.targetProjectId,
+    coordinatorSessionId: value.coordinatorSessionId,
+    coordinatorGeneration: value.coordinatorGeneration,
+    coordinatorHandoffId: value.coordinatorHandoffId,
+    coordinatorPrincipalId: value.coordinatorPrincipalId,
+  }
 }
 
 /** Original caller authority only. Retained source rows never supply credentials. */
@@ -172,38 +189,65 @@ async function automationSharedUseScope(
   request: Pick<AutomationMaterializationRequest, 'journeyId' | 'targetProjectId'>,
   original: CoordinatorSessionCredentials | undefined,
 ): Promise<E2BusinessScope | null> {
-  if (await readJourneyBusinessEnrollmentKindInTransaction(tx, request) === 'LEGACY') return null
-  if (!original || typeof original !== 'object' || !original.coordinatorSessionId || !original.coordinatorGeneration ||
-    original.journeyId !== request.journeyId || original.targetProjectId !== request.targetProjectId)
-    throw new ServiceError('E2 Automator materialization requires the original current coordinator binding.', 'UNAUTHORIZED')
-  return { journeyId: request.journeyId, targetProjectId: request.targetProjectId,
-    coordinatorSessionId: original.coordinatorSessionId, generation: original.coordinatorGeneration,
-    credentials: { ...original, journeyId: original.journeyId, targetProjectId: original.targetProjectId } }
+  if ((await readJourneyBusinessEnrollmentKindInTransaction(tx, request)) === 'LEGACY') return null
+  if (
+    !original ||
+    typeof original !== 'object' ||
+    !original.coordinatorSessionId ||
+    !original.coordinatorGeneration ||
+    original.journeyId !== request.journeyId ||
+    original.targetProjectId !== request.targetProjectId
+  )
+    throw new ServiceError(
+      'E2 Automator materialization requires the original current coordinator binding.',
+      'UNAUTHORIZED',
+    )
+  return {
+    journeyId: request.journeyId,
+    targetProjectId: request.targetProjectId,
+    coordinatorSessionId: original.coordinatorSessionId,
+    generation: original.coordinatorGeneration,
+    credentials: { ...original, journeyId: original.journeyId, targetProjectId: original.targetProjectId },
+  }
 }
 
 async function validateSelectedAutomationResources(
-  tx: Prisma.TransactionClient, ownScope: E2BusinessScope | null, resources: AutomationResourceAuthority,
+  tx: Prisma.TransactionClient,
+  ownScope: E2BusinessScope | null,
+  resources: AutomationResourceAuthority,
 ): Promise<void> {
   if (!ownScope) return
-  const request = await resolveResourceResolutionUseRequestInTransaction(tx, { scope: ownScope,
-    discoveryRevisionId: resources.discoveryRevisionId, resourceResolutionHash: resources.resourceResolutionHash })
+  const request = await resolveResourceResolutionUseRequestInTransaction(tx, {
+    scope: ownScope,
+    discoveryRevisionId: resources.discoveryRevisionId,
+    resourceResolutionHash: resources.resourceResolutionHash,
+  })
   await validateActiveSharedResourceUseInTransaction(tx, request)
 }
 
 /** Retained replay results are metadata until their exact own Use and complete root-owner closure pass. */
 async function validateRetainedAutomationMaterialization(
-  tx: Prisma.TransactionClient, ownScope: E2BusinessScope,
+  tx: Prisma.TransactionClient,
+  ownScope: E2BusinessScope,
   materialization: { id: string; materializationHash: string },
 ): Promise<void> {
-  const request = await resolveAutomationMaterializationUseRequestInTransaction(tx, { scope: ownScope,
-    materializationId: materialization.id, materializationHash: materialization.materializationHash })
+  const request = await resolveAutomationMaterializationUseRequestInTransaction(tx, {
+    scope: ownScope,
+    materializationId: materialization.id,
+    materializationHash: materialization.materializationHash,
+  })
   await validateActiveSharedResourceUseInTransaction(tx, request)
   const associations = await tx.qualityJourneyAutomationMaterializationBinding.findMany({
-    where: { materializationId: materialization.id }, orderBy: { bindingId: 'asc' }, take: 4097,
+    where: { materializationId: materialization.id },
+    orderBy: { bindingId: 'asc' },
+    take: 4097,
   })
   if (associations.length !== 1 || associations[0]!.materializationId !== materialization.id)
     throw new ServiceError('Retained Automator materialization requires its exact binding association.', 'CONFLICT')
-  await validateAutomationMaterializationOwnersInTransaction(tx, { scope: ownScope, targetBindingId: associations[0]!.bindingId })
+  await validateAutomationMaterializationOwnersInTransaction(tx, {
+    scope: ownScope,
+    targetBindingId: associations[0]!.bindingId,
+  })
 }
 
 async function activeAutomationJourney(journeyId: string, targetProjectId: string, db: Db) {
@@ -331,10 +375,12 @@ async function automationResourceAuthority(value: ApprovedInput, db: Db): Promis
   const repair = value.remediation?.verifiedExploreRepair
   const repairStep = `step:${exploreWaitOperation}:1`
   const repairOperation = `operation:${exploreWaitOperation}:1`
-  const allowedResourceIds = [...new Set([
-    ...bundle.reusable.map(resource => resource.resourceId),
-    ...(repair ? [repairStep, repairOperation] : []),
-  ])].sort()
+  const allowedResourceIds = [
+    ...new Set([
+      ...bundle.reusable.map(resource => resource.resourceId),
+      ...(repair ? [repairStep, repairOperation] : []),
+    ]),
+  ].sort()
   const frozenScope = await db.qualityJourneyDiscoveryRevision.findUniqueOrThrow({
     where: { id: value.portfolio.discoveryRevisionId },
     select: { resourceScopeJson: true },
@@ -348,10 +394,15 @@ async function automationResourceAuthority(value: ApprovedInput, db: Db): Promis
     .sort((left, right) => left.id.localeCompare(right.id))
   if (frozenResourceHashes.length !== allowedResourceIds.length)
     throw new ServiceError('Automator materialization has incomplete frozen Resource Explorer authority.', 'CONFLICT')
-  const operationReferences = new Set(bundle.reusable.filter(resource => resource.resourceKind === 'OPERATION').map(resource => resource.resourceId))
+  const operationReferences = new Set(
+    bundle.reusable.filter(resource => resource.resourceKind === 'OPERATION').map(resource => resource.resourceId),
+  )
   if (repair) {
     const operation = defaultOperationDefinitions.find(row => row.id === exploreWaitOperation && row.version === '1')
-    if (!operation || frozenResourceHashes.find(resource => resource.id === repairOperation)?.contentHash !== hash(operation))
+    if (
+      !operation ||
+      frozenResourceHashes.find(resource => resource.id === repairOperation)?.contentHash !== hash(operation)
+    )
       throw new ServiceError('Timing repair requires the exact frozen wait operation.', 'CONFLICT')
     operationReferences.add(repairOperation)
   }
@@ -391,24 +442,43 @@ async function automationResourceAuthority(value: ApprovedInput, db: Db): Promis
     )
   }
   if (manualObservation) {
-    const definitions = await db.stepDefinition.findMany({ where: { status: 'ready', OR: bundle.reusable.filter(row => row.resourceKind === 'STEP_DEFINITION').map(row => {
-      const [, id, version] = row.resourceId.split(':'); return { id, version }
-    }) }, include: { executionBinding: true } })
+    const definitions = await db.stepDefinition.findMany({
+      where: {
+        status: 'ready',
+        OR: bundle.reusable
+          .filter(row => row.resourceKind === 'STEP_DEFINITION')
+          .map(row => {
+            const [, id, version] = row.resourceId.split(':')
+            return { id, version }
+          }),
+      },
+      include: { executionBinding: true },
+    })
     const ready = readyDefinitionIndex(definitions)
     for (const { definition } of ready.values()) {
       const ref = `step:${definition.identity.id}:${definition.identity.version}`
-      if (frozenResourceHashes.find(resource => resource.id === ref)?.contentHash !== computeStepDefinitionHashes(definition).definitionHash)
+      if (
+        frozenResourceHashes.find(resource => resource.id === ref)?.contentHash !==
+        computeStepDefinitionHashes(definition).definitionHash
+      )
         throw new ServiceError('Manual preparation requires the exact approved READY definition bytes.', 'CONFLICT')
       if (definition.execution.kind !== 'operation') continue
       const execution = definition.execution
-      const operation = defaultOperationDefinitions.find(row => row.id === definition.identity.id && row.version === definition.identity.version && row.handler.id === execution.handlerId && row.handler.version === execution.handlerVersion)
+      const operation = defaultOperationDefinitions.find(
+        row =>
+          row.id === definition.identity.id &&
+          row.version === definition.identity.version &&
+          row.handler.id === execution.handlerId &&
+          row.handler.version === execution.handlerVersion,
+      )
       if (!operation) continue
       const operationRef = `operation:${operation.id}:${operation.version}`
       const frozen = frozenScopeContents.resources.find(row => row.id === operationRef)
       if (!frozen || frozen.contentHash !== hash(operation))
         throw new ServiceError('Manual preparation requires the exact frozen canonical operation bytes.', 'CONFLICT')
       operationReferences.add(operationRef)
-      if (!frozenResourceHashes.some(row => row.id === operationRef)) frozenResourceHashes.push({ id: operationRef, contentHash: frozen.contentHash })
+      if (!frozenResourceHashes.some(row => row.id === operationRef))
+        frozenResourceHashes.push({ id: operationRef, contentHash: frozen.contentHash })
     }
     frozenResourceHashes.sort((a, b) => a.id.localeCompare(b.id))
   }
@@ -417,14 +487,12 @@ async function automationResourceAuthority(value: ApprovedInput, db: Db): Promis
     resourceResolutionHash: discovery.resourceResolutionHash,
     destinationModuleId: bundle.destinationModuleId,
     allowedResourceIds,
-    stepDefinitionReferences: new Set(
-      [
-        ...bundle.reusable
-          .filter(resource => resource.resourceKind === 'STEP_DEFINITION')
-          .map(resource => resource.resourceId),
-        ...(repair ? [repairStep] : []),
-      ],
-    ),
+    stepDefinitionReferences: new Set([
+      ...bundle.reusable
+        .filter(resource => resource.resourceKind === 'STEP_DEFINITION')
+        .map(resource => resource.resourceId),
+      ...(repair ? [repairStep] : []),
+    ]),
     locatorIds: new Set(
       bundle.reusable.filter(resource => resource.resourceKind === 'LOCATOR').map(resource => resource.resourceId),
     ),
@@ -480,6 +548,11 @@ export async function ensureQualityJourneyAutomationForApprovedScenarios(
 ) {
   if (typeof beforeWrite !== 'function')
     throw new ServiceError('Automation bootstrap requires its owning business write join.', 'UNAUTHORIZED')
+  const target = await tx.targetProject.findUnique({
+    where: { id: input.targetProjectId },
+    select: { automationFramework: true },
+  })
+  requireCompatibleProjectAutomation(input.targetProjectId, target?.automationFramework)
   const approved = await approvedInput(input.journeyId, input.targetProjectId, tx)
   const compiled = await scope(approved, tx)
   const workItemId = qualityJourneyWorkItemId(approved.journey.id, approved.journey.activeCycleId, 'AUTOMATOR')
@@ -637,7 +710,10 @@ function parseAndValidateScenarioIntent(scenario: ApprovedScenario, proposal: Au
   const intent = JSON.parse(scenario.behavioralIntentJson) as ScenarioIntent
   if (
     proposal.scenarioRevisionId !== scenario.scenarioRevisionId ||
-    !preservesOrderedScenarioSteps(intent.steps.map(step => step.stepId), proposal.steps.map(step => step.sourceScenarioStepId))
+    !preservesOrderedScenarioSteps(
+      intent.steps.map(step => step.stepId),
+      proposal.steps.map(step => step.sourceScenarioStepId),
+    )
   )
     throw new ServiceError('Automator proposal does not preserve exact source scenario step IDs and order.', 'CONFLICT')
   return intent
@@ -749,7 +825,10 @@ function addLocatorInputs(
   try {
     validateAutomationLocatorSemantics(operation.id, mapping.locatorRequirements)
   } catch (error) {
-    throw new ServiceError(error instanceof Error ? error.message : 'Automation locator semantics are invalid.', 'CONFLICT')
+    throw new ServiceError(
+      error instanceof Error ? error.message : 'Automation locator semantics are invalid.',
+      'CONFLICT',
+    )
   }
   for (const requirement of mapping.locatorRequirements) {
     if (requirement.locatorId && !knownLocators.has(requirement.locatorId))
@@ -809,9 +888,16 @@ function materializeSteps(
   operationReferences: ReadonlySet<string>,
 ) {
   const mapped = proposal.steps.map(mapping =>
-    materializeStep(intent.steps.find(step => step.stepId === mapping.sourceScenarioStepId)!, mapping, definitions, knownLocators, operationReferences),
+    materializeStep(
+      intent.steps.find(step => step.stepId === mapping.sourceScenarioStepId)!,
+      mapping,
+      definitions,
+      knownLocators,
+      operationReferences,
+    ),
   )
   assertApplicationPageEstablished(mapped)
+  assertApprovedBrowserAssertions(intent.steps, proposal.steps)
   return mapped
 }
 
@@ -825,8 +911,10 @@ const applicationPageRequiredOperations = new Set([
 function assertApplicationPageEstablished(steps: readonly MappedStep[]) {
   let established = false
   for (const step of steps) {
-    if ((step.operation.pageContext === 'requires' || applicationPageRequiredOperations.has(step.operation.id)) &&
-      !established)
+    if (
+      (step.operation.pageContext === 'requires' || applicationPageRequiredOperations.has(step.operation.id)) &&
+      !established
+    )
       throw new ServiceError(
         'Automator proposal must establish the application page before checking an element in this scenario.',
         'CONFLICT',
@@ -995,8 +1083,12 @@ async function resolveDurableTargetBinding(
   ownScope: E2BusinessScope | null,
 ) {
   if (!ownScope)
-    throw new ServiceError('Legacy Automator cannot add an unsupported retained materialization owner to a durable target.',
-      'CONFLICT', 409, { reason: 'UNSUPPORTED_LEGACY_MATERIALIZATION_OWNER_LINEAGE' })
+    throw new ServiceError(
+      'Legacy Automator cannot add an unsupported retained materialization owner to a durable target.',
+      'CONFLICT',
+      409,
+      { reason: 'UNSUPPORTED_LEGACY_MATERIALIZATION_OWNER_LINEAGE' },
+    )
   await validateAutomationMaterializationOwnersInTransaction(db, { scope: ownScope, targetBindingId: durable.id })
   const existingCase = await loadTargetCase(durable.testCaseId, request.targetProjectId, db)
   if (!existingCase || !bindingMatchesCandidate(existingCase, request, intent, moduleId, steps))
@@ -1041,15 +1133,24 @@ type PlannedMaterialization = {
   scenario: ApprovedScenario
   proposal: AutomationProposal
   requestHash: string
-} & ({ replay: RetainedAutomationMaterialization; fresh: null } | {
-  replay: null
-  fresh: { materializationId: string; mappedSteps: MappedStep[]; target: PlannedMaterializationTarget }
-})
+} & (
+  | { replay: RetainedAutomationMaterialization; fresh: null }
+  | {
+      replay: null
+      fresh: { materializationId: string; mappedSteps: MappedStep[]; target: PlannedMaterializationTarget }
+    }
+)
 
 async function planMaterializationTarget(
-  request: AutomationMaterializationRequest, intent: ScenarioIntent, mappedSteps: MappedStep[], materializationId: string,
-  moduleId: string, resources: AutomationResourceAuthority, tx: Prisma.TransactionClient,
-  ownScope: E2BusinessScope | null, targets: Map<string, PlannedMaterializationTarget>,
+  request: AutomationMaterializationRequest,
+  intent: ScenarioIntent,
+  mappedSteps: MappedStep[],
+  materializationId: string,
+  moduleId: string,
+  resources: AutomationResourceAuthority,
+  tx: Prisma.TransactionClient,
+  ownScope: E2BusinessScope | null,
+  targets: Map<string, PlannedMaterializationTarget>,
 ): Promise<PlannedMaterializationTarget> {
   const steps = expectedTargetSteps(mappedSteps)
   const suite = { id: idFor('suite', materializationId), name: intent.title, description: intent.narrative }
@@ -1063,12 +1164,28 @@ async function planMaterializationTarget(
   })
   let target: PlannedMaterializationTarget
   if (durable) {
-    const existing = await resolveDurableTargetBinding(durable, request, intent, moduleId, steps, semanticHash, resources, tx, ownScope)
+    const existing = await resolveDurableTargetBinding(
+      durable,
+      request,
+      intent,
+      moduleId,
+      steps,
+      semanticHash,
+      resources,
+      tx,
+      ownScope,
+    )
     target = { ...existing, fresh: false, steps: [] }
   } else {
-    target = { suite, testCase, binding: provisional, semanticHash,
-      targetBindingId: idFor('target-binding', materializationId), fresh: true,
-      steps: steps.map((step, index) => ({ id: idFor('step', materializationId, String(index)), ...step })) }
+    target = {
+      suite,
+      testCase,
+      binding: provisional,
+      semanticHash,
+      targetBindingId: idFor('target-binding', materializationId),
+      fresh: true,
+      steps: steps.map((step, index) => ({ id: idFor('step', materializationId, String(index)), ...step })),
+    }
   }
   targets.set(semanticHash, target)
   return target
@@ -1076,17 +1193,32 @@ async function planMaterializationTarget(
 
 /** No target lookup or identity substitution occurs after the complete effect batch. */
 async function insertPlannedMaterializationTarget(
-  request: AutomationMaterializationRequest, target: PlannedMaterializationTarget, db: Prisma.TransactionClient,
+  request: AutomationMaterializationRequest,
+  target: PlannedMaterializationTarget,
+  db: Prisma.TransactionClient,
 ) {
-  await db.testSuite.create({ data: { ...target.suite, moduleId: target.binding.moduleId, targetProjectId: request.targetProjectId } })
-  await db.testCase.create({ data: { ...target.testCase, targetProjectId: request.targetProjectId,
-    TestSuite: { connect: { id: target.suite.id } }, steps: { create: target.steps } } })
+  await db.testSuite.create({
+    data: { ...target.suite, moduleId: target.binding.moduleId, targetProjectId: request.targetProjectId },
+  })
+  await db.testCase.create({
+    data: {
+      ...target.testCase,
+      targetProjectId: request.targetProjectId,
+      TestSuite: { connect: { id: target.suite.id } },
+      steps: { create: target.steps },
+    },
+  })
 }
 
 async function materializeOne(
-  request: AutomationMaterializationRequest, approved: ApprovedInput, resources: AutomationResourceAuthority,
-  plan: PlannedMaterialization, db: Prisma.TransactionClient, beforeWrite: BeforeJourneyBusinessWrite,
-  ownScope: E2BusinessScope | null, insertedTargets: Set<string>,
+  request: AutomationMaterializationRequest,
+  approved: ApprovedInput,
+  resources: AutomationResourceAuthority,
+  plan: PlannedMaterialization,
+  db: Prisma.TransactionClient,
+  beforeWrite: BeforeJourneyBusinessWrite,
+  ownScope: E2BusinessScope | null,
+  insertedTargets: Set<string>,
 ): Promise<MaterializationResult> {
   // The complete planning pass validated every E2 replay before any writer.
   if (plan.replay) return { materialization: plan.replay, replayed: true }
@@ -1096,10 +1228,28 @@ async function materializeOne(
     await insertPlannedMaterializationTarget(request, target, db)
     insertedTargets.add(target.semanticHash)
   }
-  return persistMaterialization({ request, approved, resources, scenario: plan.scenario, proposal: plan.proposal,
-    decision: plan.scenario.decisions.find(candidate => candidate.decision === 'APPROVED')!, requestHash: plan.requestHash,
-    materializationId, suite: target.suite, testCase: target.testCase, binding: target.binding,
-    semanticHash: target.semanticHash, targetBindingId: target.targetBindingId, createTargetBinding }, mappedSteps, db, beforeWrite, ownScope)
+  return persistMaterialization(
+    {
+      request,
+      approved,
+      resources,
+      scenario: plan.scenario,
+      proposal: plan.proposal,
+      decision: plan.scenario.decisions.find(candidate => candidate.decision === 'APPROVED')!,
+      requestHash: plan.requestHash,
+      materializationId,
+      suite: target.suite,
+      testCase: target.testCase,
+      binding: target.binding,
+      semanticHash: target.semanticHash,
+      targetBindingId: target.targetBindingId,
+      createTargetBinding,
+    },
+    mappedSteps,
+    db,
+    beforeWrite,
+    ownScope,
+  )
 }
 
 type MaterializationPersistenceInput = {
@@ -1141,16 +1291,36 @@ async function persistMaterialization(
     targetBindingId,
   } = value
   const locatorRequirements = mappedSteps.flatMap(step => step.mapping.locatorRequirements)
-  const savedReferences = locatorRequirements.flatMap(requirement => requirement.locatorId ? [requirement.locatorId] : [])
-  const savedLocators = !ownScope && savedReferences.length
-    ? await captureSavedLocatorInventory(db, request.targetProjectId, value.resources.frozenResourceHashes
-        .filter(resource => resource.id.startsWith('locator:')).map(resource => resource.id.slice('locator:'.length)))
-    : undefined
+  const savedReferences = locatorRequirements.flatMap(requirement =>
+    requirement.locatorId ? [requirement.locatorId] : [],
+  )
+  const savedLocators =
+    !ownScope && savedReferences.length
+      ? await captureSavedLocatorInventory(
+          db,
+          request.targetProjectId,
+          value.resources.frozenResourceHashes
+            .filter(resource => resource.id.startsWith('locator:'))
+            .map(resource => resource.id.slice('locator:'.length)),
+        )
+      : undefined
   if (savedLocators) {
-    assertSavedLocatorInventory(request.targetProjectId, savedLocators, savedReferences, value.resources.frozenResourceHashes)
+    assertSavedLocatorInventory(
+      request.targetProjectId,
+      savedLocators,
+      savedReferences,
+      value.resources.frozenResourceHashes,
+    )
     const supplemental = locatorRequirements.flatMap(requirement =>
-      requirement.reviewedSelector ? [{ id: requirement.requirementId, name: requirement.reviewedSelector.reason }] : [])
-    if (savedLocators.some(row => supplemental.some(other => other.id === row.id || other.id === row.name || other.name === row.id)))
+      requirement.reviewedSelector
+        ? [{ id: requirement.requirementId, name: requirement.reviewedSelector.reason }]
+        : [],
+    )
+    if (
+      savedLocators.some(row =>
+        supplemental.some(other => other.id === row.id || other.id === row.name || other.name === row.id),
+      )
+    )
       throw new ServiceError('Saved and supplemental locator bindings collide.', 'CONFLICT', 409)
   }
   const manifest = {
@@ -1253,18 +1423,28 @@ async function persistMaterialization(
       // Legacy cannot acquire a final Use for a newly added retained owner.
       // Even identical future scalar IDs do not prove a concurrent binding's
       // complete owner set. Refuse adoption and roll back the owning transaction.
-      throw new ServiceError('Concurrent Automator binding requires unsupported legacy retained-owner publication.',
-        'CONFLICT', 409, { reason: 'UNSUPPORTED_LEGACY_MATERIALIZATION_OWNER_LINEAGE' })
+      throw new ServiceError(
+        'Concurrent Automator binding requires unsupported legacy retained-owner publication.',
+        'CONFLICT',
+        409,
+        { reason: 'UNSUPPORTED_LEGACY_MATERIALIZATION_OWNER_LINEAGE' },
+      )
     }
   }
   await db.qualityJourneyAutomationMaterializationBinding.create({
     data: { materializationId, bindingId: resolvedTargetBindingId },
   })
   if (ownScope) {
-    const useRequest = await resolveAutomationMaterializationUseRequestInTransaction(db, { scope: ownScope,
-      materializationId, materializationHash: materialization.materializationHash })
+    const useRequest = await resolveAutomationMaterializationUseRequestInTransaction(db, {
+      scope: ownScope,
+      materializationId,
+      materializationHash: materialization.materializationHash,
+    })
     await acquireSharedResourceUseInBusinessGroupInTransaction(db, useRequest, beforeWrite)
-    await validateAutomationMaterializationOwnersInTransaction(db, { scope: ownScope, targetBindingId: resolvedTargetBindingId })
+    await validateAutomationMaterializationOwnersInTransaction(db, {
+      scope: ownScope,
+      targetBindingId: resolvedTargetBindingId,
+    })
     await validateSelectedAutomationResources(db, ownScope, value.resources)
   }
   const capsulePayload = preparedRuntimeCapsuleSchema.parse({
@@ -1460,7 +1640,9 @@ async function persistAutomationFailure(
       })
       const failedScenarioRevisionIds =
         error instanceof ServiceError && Array.isArray(error.details?.failedScenarioRevisionIds)
-          ? new Set(error.details.failedScenarioRevisionIds.filter((value): value is string => typeof value === 'string'))
+          ? new Set(
+              error.details.failedScenarioRevisionIds.filter((value): value is string => typeof value === 'string'),
+            )
           : null
       const diagnosis = {
         schemaVersion: 'appraise.quality-journey/v1',
@@ -1666,8 +1848,7 @@ function assertExactExploreEvidenceBindings(
       locatorRequirements: step.locatorRequirements,
       testData: step.testData,
     }))
-    if (!expected || json(expected) !== json(actual))
-      throw new ServiceError(exploreEvidenceMismatch, 'CONFLICT')
+    if (!expected || json(expected) !== json(actual)) throw new ServiceError(exploreEvidenceMismatch, 'CONFLICT')
   }
 }
 
@@ -1725,17 +1906,28 @@ async function authorizeMaterializationRequest(
 }
 
 async function planAuthorizedScenarios(
-  request: AutomationMaterializationRequest, approvedRows: ApprovedScenario[], resources: AutomationResourceAuthority,
-  tx: Prisma.TransactionClient, ownScope: E2BusinessScope | null,
+  request: AutomationMaterializationRequest,
+  approvedRows: ApprovedScenario[],
+  resources: AutomationResourceAuthority,
+  tx: Prisma.TransactionClient,
+  ownScope: E2BusinessScope | null,
 ) {
   const plans: PlannedMaterialization[] = []
   const pending: Array<{ scenario: ApprovedScenario; proposal: AutomationProposal; requestHash: string }> = []
   // Every immutable consumed-key conflict precedes consumer references and planning.
-  for (const proposal of [...request.scenarios].sort((left, right) => left.scenarioRevisionId.localeCompare(right.scenarioRevisionId))) {
+  for (const proposal of [...request.scenarios].sort((left, right) =>
+    left.scenarioRevisionId.localeCompare(right.scenarioRevisionId),
+  )) {
     const scenario = approvedRows.find(candidate => candidate.scenarioRevisionId === proposal.scenarioRevisionId)!
     const requestHash = hash({ ...request, scenarios: [proposal] })
-    const replay = await findMaterializationReplay(request, scenario, proposal, requestHash,
-      `${request.idempotencyKey}:${scenario.scenarioRevisionId}`, tx)
+    const replay = await findMaterializationReplay(
+      request,
+      scenario,
+      proposal,
+      requestHash,
+      `${request.idempotencyKey}:${scenario.scenarioRevisionId}`,
+      tx,
+    )
     if (replay) {
       if (ownScope) await validateRetainedAutomationMaterialization(tx, ownScope, replay)
       plans.push({ scenario, proposal, requestHash, replay, fresh: null })
@@ -1743,7 +1935,8 @@ async function planAuthorizedScenarios(
   }
   if (pending.length) {
     const [module, definitions, locators] = await loadMaterializationReferences(request, resources, tx)
-    if (!module) throw new ServiceError('Materialization requires the frozen target-owned destination module.', 'CONFLICT')
+    if (!module)
+      throw new ServiceError('Materialization requires the frozen target-owned destination module.', 'CONFLICT')
     assertFrozenResourceContent(resources, module, definitions, locators)
     const readyDefinitions = readyDefinitionIndex(definitions)
     const knownLocators = new Set(locators.map(locator => locator.id))
@@ -1753,32 +1946,66 @@ async function planAuthorizedScenarios(
     for (const { scenario, proposal, requestHash } of pending) {
       try {
         const intent = parseAndValidateScenarioIntent(scenario, proposal)
-        const mappedSteps = materializeSteps(proposal, intent, readyDefinitions, knownLocators, resources.operationReferences)
-        const materializationId = idFor('materialization', request.journeyId, scenario.scenarioRevisionId, request.expectedInputHash)
-        const target = await planMaterializationTarget(request, intent, mappedSteps, materializationId,
-          module.id, resources, tx, ownScope, targets)
+        const mappedSteps = materializeSteps(
+          proposal,
+          intent,
+          readyDefinitions,
+          knownLocators,
+          resources.operationReferences,
+        )
+        const materializationId = idFor(
+          'materialization',
+          request.journeyId,
+          scenario.scenarioRevisionId,
+          request.expectedInputHash,
+        )
+        const target = await planMaterializationTarget(
+          request,
+          intent,
+          mappedSteps,
+          materializationId,
+          module.id,
+          resources,
+          tx,
+          ownScope,
+          targets,
+        )
         plans.push({ scenario, proposal, requestHash, replay: null, fresh: { materializationId, mappedSteps, target } })
       } catch (error) {
         failedScenarioRevisionIds.push(proposal.scenarioRevisionId)
-        if (!first) first = error instanceof ServiceError ? error : new ServiceError('Automator proposal validation failed.', 'CONFLICT')
+        if (!first)
+          first =
+            error instanceof ServiceError
+              ? error
+              : new ServiceError('Automator proposal validation failed.', 'CONFLICT')
       }
     }
-    if (first) throw new ServiceError(first.message, first.code, first.statusCode,
-      { ...first.details, failedScenarioRevisionIds: failedScenarioRevisionIds.sort() })
+    if (first)
+      throw new ServiceError(first.message, first.code, first.statusCode, {
+        ...first.details,
+        failedScenarioRevisionIds: failedScenarioRevisionIds.sort(),
+      })
   }
   return plans.sort((left, right) => left.proposal.scenarioRevisionId.localeCompare(right.proposal.scenarioRevisionId))
 }
 
 async function materializeAuthorizedScenarios(
-  request: AutomationMaterializationRequest, approved: ApprovedInput, resources: AutomationResourceAuthority,
-  plans: PlannedMaterialization[], tx: Prisma.TransactionClient, beforeWrite: BeforeJourneyBusinessWrite,
+  request: AutomationMaterializationRequest,
+  approved: ApprovedInput,
+  resources: AutomationResourceAuthority,
+  plans: PlannedMaterialization[],
+  tx: Prisma.TransactionClient,
+  beforeWrite: BeforeJourneyBusinessWrite,
   ownScope: E2BusinessScope | null,
 ) {
   const targets = new Map<string, PlannedMaterializationTarget>()
   for (const plan of plans) if (plan.fresh?.target.fresh) targets.set(plan.fresh.target.semanticHash, plan.fresh.target)
   const newRoots: SharedResourceMutationKey[] = []
-  for (const target of targets.values()) newRoots.push(
-    { kind: 'TEST_SUITE', resourceId: target.suite.id }, { kind: 'TEST_CASE', resourceId: target.testCase.id })
+  for (const target of targets.values())
+    newRoots.push(
+      { kind: 'TEST_SUITE', resourceId: target.suite.id },
+      { kind: 'TEST_CASE', resourceId: target.testCase.id },
+    )
   newRoots.sort((left, right) => left.kind.localeCompare(right.kind) || left.resourceId.localeCompare(right.resourceId))
   // The unchanged Module parent is an FK read, not a mutable collection effect.
   // Fresh nested steps belong to their new Case roots. No existing target is changed.
@@ -1786,7 +2013,8 @@ async function materializeAuthorizedScenarios(
   await prepareSharedResourceMutationInTransaction(tx, request.targetProjectId, { existing: [], newRoots, deleted: [] })
   const results: MaterializationResult[] = []
   const insertedTargets = new Set<string>()
-  for (const plan of plans) results.push(await materializeOne(request, approved, resources, plan, tx, beforeWrite, ownScope, insertedTargets))
+  for (const plan of plans)
+    results.push(await materializeOne(request, approved, resources, plan, tx, beforeWrite, ownScope, insertedTargets))
   return results
 }
 
@@ -1894,7 +2122,9 @@ async function materializeQualityJourneyApprovedScenariosInTransaction(
   const ownScope = await automationSharedUseScope(tx, request, coordinatorSession)
   await validateSelectedAutomationResources(tx, ownScope, compiled.resources)
   if (replay) {
-    if (ownScope) for (const materialization of replay) await validateRetainedAutomationMaterialization(tx, ownScope, materialization)
+    if (ownScope)
+      for (const materialization of replay)
+        await validateRetainedAutomationMaterialization(tx, ownScope, materialization)
     // Legacy exact replay exposes the already retained frozen receipt metadata;
     // it does not dereference a live target or mint an authoritative Use.
     return {
@@ -1908,11 +2138,20 @@ async function materializeQualityJourneyApprovedScenariosInTransaction(
   // Retain the staged E2 terminal gate until integrated verification and exact review.
   await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, request)
   const plans = await planAuthorizedScenarios(request, approvedRows, compiled.resources, tx, ownScope)
-  const results = await materializeAuthorizedScenarios(request, approved, compiled.resources, plans, tx, beforeWrite, ownScope)
+  const results = await materializeAuthorizedScenarios(
+    request,
+    approved,
+    compiled.resources,
+    plans,
+    tx,
+    beforeWrite,
+    ownScope,
+  )
   await verifyRemediationChanged(approved, results, tx)
   const completedRequest = materializedAutomationResult(request, results, deriveManagedOutputs)
   await validateSelectedAutomationResources(tx, ownScope, compiled.resources)
-  if (ownScope) for (const result of results) await validateRetainedAutomationMaterialization(tx, ownScope, result.materialization)
+  if (ownScope)
+    for (const result of results) await validateRetainedAutomationMaterialization(tx, ownScope, result.materialization)
   const completion = await completeMaterializedAutomatorWork(
     completedRequest,
     tx,
@@ -2029,32 +2268,71 @@ async function acceptExternalAutomation(
     if (accepted.replayed) {
       const ownScope = await automationSharedUseScope(tx, normalized, coordinatorSession)
       if (ownScope) {
-        if (accepted.outcome.materializations.length !== normalized.scenarios.length ||
-          new Set(accepted.outcome.materializations.map(row => row.scenarioRevisionId)).size !== normalized.scenarios.length)
+        if (
+          accepted.outcome.materializations.length !== normalized.scenarios.length ||
+          new Set(accepted.outcome.materializations.map(row => row.scenarioRevisionId)).size !==
+            normalized.scenarios.length
+        )
           throw new ServiceError('Retained Automator replay has incomplete scenario materializations.', 'CONFLICT')
         const discoveries = new Set<string>()
         for (const materialization of accepted.outcome.materializations) {
-          const retained = await tx.qualityJourneyAutomationMaterialization.findUnique({ where: { id: materialization.id },
-            select: { id: true, journeyId: true, targetProjectId: true, scenarioRevisionId: true, materializationHash: true,
-              portfolioRecordId: true, portfolioRevisionId: true, portfolioContentHash: true } })
-          if (!retained || retained.id !== materialization.id || retained.journeyId !== normalized.journeyId ||
-            retained.targetProjectId !== normalized.targetProjectId || retained.materializationHash !== materialization.materializationHash ||
+          const retained = await tx.qualityJourneyAutomationMaterialization.findUnique({
+            where: { id: materialization.id },
+            select: {
+              id: true,
+              journeyId: true,
+              targetProjectId: true,
+              scenarioRevisionId: true,
+              materializationHash: true,
+              portfolioRecordId: true,
+              portfolioRevisionId: true,
+              portfolioContentHash: true,
+            },
+          })
+          if (
+            !retained ||
+            retained.id !== materialization.id ||
+            retained.journeyId !== normalized.journeyId ||
+            retained.targetProjectId !== normalized.targetProjectId ||
+            retained.materializationHash !== materialization.materializationHash ||
             retained.scenarioRevisionId !== materialization.scenarioRevisionId ||
-            !normalized.scenarios.some(proposal => proposal.scenarioRevisionId === retained.scenarioRevisionId))
-            throw new ServiceError('Retained Automator replay has foreign or changed materialization identity.', 'CONFLICT')
+            !normalized.scenarios.some(proposal => proposal.scenarioRevisionId === retained.scenarioRevisionId)
+          )
+            throw new ServiceError(
+              'Retained Automator replay has foreign or changed materialization identity.',
+              'CONFLICT',
+            )
           const portfolio = await tx.qualityJourneyScenarioPortfolioRevision.findUnique({
             where: { id: retained.portfolioRecordId },
-            select: { journeyId: true, targetProjectId: true, discoveryRevisionId: true, artifactRevisionId: true, contentHash: true },
+            select: {
+              journeyId: true,
+              targetProjectId: true,
+              discoveryRevisionId: true,
+              artifactRevisionId: true,
+              contentHash: true,
+            },
           })
-          if (!portfolio || portfolio.journeyId !== normalized.journeyId || portfolio.targetProjectId !== normalized.targetProjectId ||
-            portfolio.artifactRevisionId !== retained.portfolioRevisionId || portfolio.contentHash !== retained.portfolioContentHash)
-            throw new ServiceError('Retained Automator replay has foreign or missing Discovery selection lineage.', 'CONFLICT')
+          if (
+            !portfolio ||
+            portfolio.journeyId !== normalized.journeyId ||
+            portfolio.targetProjectId !== normalized.targetProjectId ||
+            portfolio.artifactRevisionId !== retained.portfolioRevisionId ||
+            portfolio.contentHash !== retained.portfolioContentHash
+          )
+            throw new ServiceError(
+              'Retained Automator replay has foreign or missing Discovery selection lineage.',
+              'CONFLICT',
+            )
           if (!discoveries.has(portfolio.discoveryRevisionId)) {
             const discovery = await tx.qualityJourneyDiscoveryRevision.findUnique({
-              where: { id: portfolio.discoveryRevisionId }, select: { resourceResolutionHash: true },
+              where: { id: portfolio.discoveryRevisionId },
+              select: { resourceResolutionHash: true },
             })
-            const selected = await resolveResourceResolutionUseRequestInTransaction(tx, { scope: ownScope,
-              discoveryRevisionId: portfolio.discoveryRevisionId, resourceResolutionHash: discovery?.resourceResolutionHash ?? '' })
+            const selected = await resolveResourceResolutionUseRequestInTransaction(tx, {
+              scope: ownScope,
+              discoveryRevisionId: portfolio.discoveryRevisionId,
+              resourceResolutionHash: discovery?.resourceResolutionHash ?? '',
+            })
             await validateActiveSharedResourceUseInTransaction(tx, selected)
             discoveries.add(portfolio.discoveryRevisionId)
           }
@@ -2066,6 +2344,11 @@ async function acceptExternalAutomation(
     }
     return { ...accepted.outcome, replayed: accepted.replayed || accepted.outcome.replayed }
   })
+}
+
+function preparationView(row: Parameters<typeof hasVerifiedPreparedIntent>[0]) {
+  const { scenarioRevision, decision, portfolioRevision, artifact, targetBindingAssociations, ...record } = row
+  return { ...record, preparationVerified: hasVerifiedPreparedIntent(row) }
 }
 
 export async function getQualityJourneyAutomationContext(
@@ -2086,8 +2369,13 @@ export async function getQualityJourneyAutomationContext(
   const approved = await approvedInput(input.journeyId, input.targetProjectId, client)
   const compiled = await scope(approved, client)
   const materializations = await client.qualityJourneyAutomationMaterialization.findMany({
-    where: { journeyId: input.journeyId, cycleId: approved.journey.activeCycleId, inputHash: compiled.inputHash },
-    include: { preparedCapsule: true },
+    where: {
+      journeyId: input.journeyId,
+      cycleId: approved.journey.activeCycleId,
+      inputHash: compiled.inputHash,
+      artifact: { is: { journeyId: input.journeyId, targetProjectId: input.targetProjectId } },
+    },
+    include: preparedIntentRelations,
     orderBy: { scenarioRevisionId: 'asc' },
   })
   return {
@@ -2097,9 +2385,9 @@ export async function getQualityJourneyAutomationContext(
     remediation: approved.remediation ?? null,
     portfolioRevisionId: approved.portfolio.artifactRevisionId,
     scenarioRevisionIds: approvedScenarios(approved).map(s => s.scenarioRevisionId),
-    materializations: materializations.filter(
-      materialization => materialization.status !== 'MATERIALIZED' || materialization.preparedCapsule,
-    ),
+    materializations: materializations
+      .filter(materialization => materialization.status !== 'MATERIALIZED' || materialization.preparedCapsule)
+      .map(preparationView),
     failedMaterializations: materializations.filter(materialization => materialization.status === 'FAILED'),
   }
 }
@@ -2109,8 +2397,8 @@ async function readHistoricalAutomationContext(
   client: PrismaClient,
 ) {
   const materializations = await client.qualityJourneyAutomationMaterialization.findMany({
-    where: { journeyId: input.journeyId, targetProjectId: input.targetProjectId },
-    include: { preparedCapsule: true },
+    where: { ...input, artifact: { is: { journeyId: input.journeyId, targetProjectId: input.targetProjectId } } },
+    include: preparedIntentRelations,
     orderBy: [{ createdAt: 'asc' }, { scenarioRevisionId: 'asc' }],
   })
   const inputHashes = [...new Set(materializations.map(materialization => materialization.inputHash))]
@@ -2126,7 +2414,7 @@ async function readHistoricalAutomationContext(
     scenarioRevisionIds: [
       ...new Set(materializations.map(materialization => materialization.scenarioRevisionId)),
     ].sort(),
-    materializations: visibleMaterializations,
+    materializations: visibleMaterializations.map(preparationView),
     failedMaterializations: materializations.filter(materialization => materialization.status === 'FAILED'),
   }
 }

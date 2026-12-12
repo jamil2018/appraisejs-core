@@ -13,7 +13,7 @@ import type { Metadata } from 'next'
 import TagTable from './tag-table'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Tags',
+  title: 'Tags',
   description: 'Manage tags for categorizing test cases and test runs',
 }
 

@@ -1,3 +1,13 @@
+import { randomUUID } from 'node:crypto'
+
+import { submitConversationMessage } from '@/actions/conversation/conversation-actions'
+import {
+  confirmQualityJourneyDraftAction,
+  createQualityJourneyDraftAction,
+} from '@/app/(base)/quality-journeys/quality-journey-actions'
+import { hashQualityJourneyRequirement } from '@/lib/quality-journey'
+import type { PrismaClient } from '@prisma/client'
+
 import * as analysisService from './quality-journey-analysis-service'
 import { Prisma } from '@prisma/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -27,6 +37,43 @@ import { ServiceError } from '@/services/shared/errors'
 import { getQualityJourneyAnalysisDiscoverySetup } from './quality-journey-managed-discovery-setup'
 import { getQualityJourneyDiscovery, revalidateQualityJourneyDiscovery } from './quality-journey-discovery-service'
 
+const entry = vi.hoisted(() => ({
+  projectId: '',
+  client: undefined as PrismaClient | undefined,
+  token: undefined as string | undefined,
+  account: 'a'.repeat(64),
+  after: [] as Array<() => Promise<unknown>>,
+}))
+vi.mock('@/config/db-config', async original => {
+  const config = await original<typeof import('@/config/db-config')>()
+  return {
+    ...config,
+    default: new Proxy(config.default, {
+      get(target, key) {
+        const client = entry.client ?? target
+        const value = Reflect.get(client, key, client)
+        return typeof value === 'function' ? value.bind(client) : value
+      },
+    }),
+  }
+})
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/server', async original => ({
+  ...(await original<typeof import('next/server')>()),
+  after: (callback: () => Promise<unknown>) => entry.after.push(callback),
+}))
+vi.mock('@/lib/active-project', () => ({
+  requireActiveProjectForMutation: async () => ({ id: entry.projectId }),
+}))
+vi.mock('@/services/provider-connection/chatgpt-connection-service', async original => ({
+  ...(await original<typeof import('@/services/provider-connection/chatgpt-connection-service')>()),
+  chatGptConnection: {
+    readLookupProfile: async () => (entry.token ? { key: entry.account } : undefined),
+    readLookupAccessToken: async (key: string) => (key === entry.account ? entry.token : undefined),
+  },
+  isChatGptReviewMode: () => false,
+  isChatGptConnectionSupported: () => true,
+}))
 const sender = vi.hoisted(() => ({
   run: vi.fn(),
   claudeRun: vi.fn(),
@@ -90,6 +137,7 @@ vi.mock('./quality-journey-analysis-service', async importOriginal => {
 })
 vi.mock('@/lib/quality-journey/codex-app-server/managed-analysis-sender', () => ({
   runManagedAnalysis: sender.run,
+  listManagedCodexModels: async () => [],
   observeManagedAnalysisCleanup: () => ({ state: 'UNKNOWN' }),
   inspectManagedCodexPrerequisites: async () => ({ usableForDispatch: true, state: 'candidate' }),
   classifyManagedAnalysisFailure: () => 'Managed Analysis failed; outcome UNKNOWN',
@@ -117,6 +165,11 @@ beforeEach(() => {
   sender.releaseSubmission = undefined
 })
 afterEach(async () => {
+  entry.client = undefined
+  entry.token = undefined
+  entry.account = 'a'.repeat(64)
+  entry.after.length = 0
+  vi.unstubAllGlobals()
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
@@ -614,6 +667,136 @@ describe('local managed Analysis dispatch', () => {
     expect(sender.run).toHaveBeenCalledTimes(1)
   })
 
+  it('runs two ordinary plan-backed sends and starts direct ChatGPT Analysis from the normal brief action', async () => {
+    const f = await createProviderFixture()
+    fixtures.push(f)
+    entry.client = f.client
+    entry.projectId = f.scope.targetProjectId
+    entry.token = 'one-fixture-connection'
+    const model = 'gpt-6.1-sol'
+    let modelListed = true
+    const posts: string[] = []
+    const transport = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer one-fixture-connection')
+      if (url === 'https://api.openai.com/v1/models')
+        return Response.json({ models: modelListed ? [{ slug: model, visibility: 'list' }] : [] })
+      expect(url).toBe('https://api.openai.com/v1/responses')
+      const body = JSON.parse(String(init?.body))
+      const allowed = ['model', 'store', 'stream', 'instructions', 'input']
+      if (posts.length < 2) {
+        allowed.push('tools', 'tool_choice', 'parallel_tool_calls', 'include')
+        expect(body).toMatchObject({
+          tool_choice: 'auto',
+          parallel_tool_calls: false,
+          tools: [{ type: 'namespace', tools: expect.any(Array) }],
+          include: ['reasoning.encrypted_content'],
+        })
+      }
+      if (Object.keys(body).some(key => !allowed.includes(key)) || body.store !== false || body.stream !== true)
+        return Response.json({ error: { code: 'subscription_sharing_unsupported_capability' } }, { status: 400 })
+      expect(body.model).toBe(model)
+      expect(body.input).toHaveLength(1)
+      const message = body.input[0].content
+      const analysis = message.includes('TRANSPORT OUTPUT CONTRACT')
+      posts.push(analysis ? 'analysis' : message)
+      const event = {
+        type: 'response.completed',
+        response: {
+          id: 'same-connection-fixture',
+          status: 'completed',
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: analysis ? output(message) : 'Reply to ' + message }],
+            },
+          ],
+        },
+      }
+      return new Response(`data: ${JSON.stringify(event)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+    })
+    vi.stubGlobal('fetch', transport)
+    const base = { projectId: entry.projectId, replySelection: { provider: 'CHATGPT', model } }
+    const first = await submitConversationMessage({ ...base, idempotencyKey: randomUUID(), content: 'hi' })
+    expect(first.success).toBe(true)
+    if (!first.success) throw new Error(first.error)
+    await expect(
+      submitConversationMessage({
+        ...base,
+        conversationId: first.conversationId,
+        idempotencyKey: randomUUID(),
+        content: 'hello',
+      }),
+    ).resolves.toMatchObject({ success: true })
+    expect(
+      await f.client.projectConversationMessage.count({
+        where: { conversationId: first.conversationId, role: 'APPRAISE' },
+      }),
+    ).toBe(2)
+
+    const requirement = { objective: 'A shopper can pay for an order.', context: 'Cards only.' }
+    const created = await createQualityJourneyDraftAction(
+      {
+        idempotencyKey: randomUUID(),
+        requirement,
+        currentStep: 3,
+        managedWorkerProvider: 'CHATGPT',
+        managedWorkerModel: model,
+      },
+      entry.projectId,
+    )
+    expect(created).toMatchObject({ success: true })
+    const draft = await f.client.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId: entry.projectId } })
+    const confirmation = {
+      draftId: draft.id,
+      expectedVersion: draft.version,
+      expectedDraftHash: draft.draftHash,
+      requirementHash: hashQualityJourneyRequirement(requirement),
+    }
+    await expect(confirmQualityJourneyDraftAction(confirmation, 'different-project')).resolves.toMatchObject({
+      success: false,
+    })
+    const callsBeforeStale = transport.mock.calls.length
+    await expect(
+      confirmQualityJourneyDraftAction({ ...confirmation, expectedVersion: draft.version + 1 }, entry.projectId),
+    ).resolves.toMatchObject({ success: false })
+    expect(transport).toHaveBeenCalledTimes(callsBeforeStale)
+    expect(posts).toEqual(['hi', 'hello'])
+    const confirmed = await confirmQualityJourneyDraftAction(confirmation, entry.projectId)
+    expect(confirmed).toMatchObject({ success: true })
+    const journeyId = (confirmed.data as { journeyId: string }).journeyId
+    expect(entry.after).toHaveLength(1)
+    const dormant = await f.client.qualityJourney.findFirstOrThrow({
+      where: { id: journeyId, targetProjectId: entry.projectId },
+    })
+    expect(dormant.managedChatGptAccountKey).toBe(entry.account)
+    const input = { journeyId, targetProjectId: entry.projectId, expectedStateHash: dormant.stateHash }
+    const callsBeforeConnectionFailure = transport.mock.calls.length
+    entry.account = 'b'.repeat(64)
+    await expect(confirmQualityJourneyDraftAction(confirmation, entry.projectId)).resolves.toMatchObject({
+      success: false,
+    })
+    await expect(startAppManagedAnalysis(input, f.client)).rejects.toThrow(/originally used/)
+    entry.account = 'a'.repeat(64)
+    entry.token = undefined
+    await expect(startAppManagedAnalysis(input, f.client)).rejects.toThrow(/originally used/)
+    expect(transport).toHaveBeenCalledTimes(callsBeforeConnectionFailure)
+    expect(await f.client.qualityJourneyWorkAttempt.count({ where: { workItem: { journeyId } } })).toBe(0)
+    entry.token = 'one-fixture-connection'
+    modelListed = false
+    await expect(startAppManagedAnalysis(input, f.client)).rejects.toThrow(/selected model is unavailable/)
+    expect(await f.client.qualityJourneyWorkAttempt.count({ where: { workItem: { journeyId } } })).toBe(0)
+    expect(posts).toEqual(['hi', 'hello'])
+    modelListed = true
+    await entry.after.shift()?.()
+    expect(sender.run).not.toHaveBeenCalled()
+    const journey = await f.client.qualityJourney.findFirstOrThrow({
+      where: { id: journeyId, targetProjectId: entry.projectId },
+    })
+    expect(journey.stage).toBe('ANALYSIS_REVIEW')
+    expect(await f.client.qualityJourneyAnalysisPublication.count({ where: { journeyId: journey.id } })).toBe(1)
+    expect(posts).toEqual(['hi', 'hello', 'analysis'])
+  })
   it('includes bounded read-only page labels in the model prompt without form values or scripts', async () => {
     const f = await ready()
     await f.client.environment.create({

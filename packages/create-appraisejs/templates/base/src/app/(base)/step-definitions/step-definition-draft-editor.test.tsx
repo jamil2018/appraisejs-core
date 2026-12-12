@@ -124,6 +124,42 @@ describe('StepDefinitionDraftEditor', () => {
     expect(await screen.findByText('Draft revision 1')).toBeInTheDocument()
   })
 
+  it('focuses an editable Chat proposal and saves text through the native draft without generating an artifact', async () => {
+    const user = userEvent.setup()
+    const scope = { projectId: 'project-a', conversationId: 'chat-id', messageId: 'offer-id' }
+    render(
+      <StepDefinitionDraftEditor
+        proposal={{
+          scope,
+          prefill: {
+            kind: 'step-definition',
+            title: 'Check receipt label',
+            description: 'Read the receipt label.',
+            signature: 'I check the receipt label',
+          },
+        }}
+      />,
+    )
+    const title = screen.getByLabelText('Title')
+    expect(title).toHaveFocus()
+    expect(title).toHaveValue('Check receipt label')
+    expect(screen.getByLabelText('Purpose')).toHaveValue('Read the receipt label.')
+    expect(screen.getByLabelText('Readable Gherkin sentence')).toHaveValue('I check the receipt label')
+    expect(mocks.create).not.toHaveBeenCalled()
+    await user.clear(title)
+    await user.type(title, 'Read the confirmed receipt label')
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        intent: expect.objectContaining({ title: 'Read the confirmed receipt label' }),
+      }),
+      scope,
+    )
+    expect(mocks.saveArtifact).not.toHaveBeenCalled()
+    expect(mocks.publish).not.toHaveBeenCalled()
+    expect(mocks.push).toHaveBeenCalledWith('/step-definitions/drafts/draft-1?project=project-a')
+  })
+
   it('requires descriptions for inputs derived from named placeholders', async () => {
     const user = userEvent.setup()
     render(<StepDefinitionDraftEditor />)

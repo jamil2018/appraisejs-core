@@ -6,6 +6,8 @@ import { withProjectScope } from '@/lib/project-scope'
 import { listJourneyStageVersions, readJourneyStagePins } from '@/services/coordinator/journey-stage-registry'
 import { StageEditor } from './stage-editor'
 
+export const metadata = { title: 'Journey stages' }
+
 export default async function JourneyStagesPage({
   params,
   searchParams,
@@ -17,7 +19,12 @@ export default async function JourneyStagesPage({
   const project = await requireActiveProject(query.project)
   const journey = await prisma.qualityJourney.findFirst({
     where: { id: journeyId, targetProjectId: project.id },
-    select: { stage: true, status: true, _count: { select: { executionCycles: true, executionConsents: true } } },
+    select: {
+      stage: true,
+      status: true,
+      templateSelection: { select: { templateVersion: { select: { name: true, version: true } } } },
+      _count: { select: { executionCycles: true, executionConsents: true } },
+    },
   })
   if (!journey) notFound()
   const [versions, pins] = await Promise.all([
@@ -25,7 +32,7 @@ export default async function JourneyStagesPage({
     readJourneyStagePins(project.id, journeyId),
   ])
   return (
-    <div className="mx-auto max-w-3xl space-y-5 p-4">
+    <div className="max-w-3xl space-y-5">
       <Link
         href={withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id)}
         className="app-focus text-sm underline"
@@ -33,6 +40,12 @@ export default async function JourneyStagesPage({
         Back to Journey
       </Link>
       <h1 className="text-xl font-semibold">Journey stages</h1>
+      {journey.templateSelection && (
+        <p className="text-sm text-muted-foreground">
+          Template · {journey.templateSelection.templateVersion.name} v
+          {journey.templateSelection.templateVersion.version}
+        </p>
+      )}
       <StageEditor
         projectId={project.id}
         journeyId={journeyId}

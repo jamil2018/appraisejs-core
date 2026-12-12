@@ -17,7 +17,7 @@ import { authoringReturnTo } from '@/lib/authoring-location'
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Test Case From Template',
+  title: 'Create Test Case From Template',
   description: 'Select a template test case to create a new test case from',
 }
 

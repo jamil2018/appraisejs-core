@@ -60,6 +60,17 @@ describe('TestRunHeader', () => {
     getTestRunByIdAction.mockReset()
   })
 
+  it('shows unresolved termination while the saved run is still running and pending', () => {
+    const run = createTestRun({
+      runSummary: { target: 'Synthetic target', attempt: null, neverStarted: false, ownershipUnconfirmed: true },
+    })
+    render(<TestRunHeader initialTestRun={run} />)
+    expect(screen.getByRole('heading', { name: 'Termination unverified' })).toBeInTheDocument()
+    expect(screen.getByText('Needs attention')).toBeInTheDocument()
+    expect(run.status).toBe(TestRunStatus.RUNNING)
+    expect(run.result).toBe(TestRunResult.PENDING)
+  })
+
   it('refreshes report state after a completed run publishes a report', async () => {
     vi.useFakeTimers()
     getTestRunByIdAction.mockResolvedValue({

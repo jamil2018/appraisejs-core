@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
-import type { Prisma, PrismaClient, StepDefinitionStatus, StepExecutionKind } from '@prisma/client'
+import { Prisma, type PrismaClient, type StepDefinitionStatus, type StepExecutionKind } from '@prisma/client'
 import { z } from 'zod'
 import {
   canonicalStepDefinitionJson,
   computeStepExecutableReadiness,
   computeStepDefinitionHashes,
+  computeStepReferenceHash,
   stepDefinitionContentHash,
   stepDefinitionDraftAuthoringSchema,
   stepDefinitionSchema,
@@ -221,7 +222,11 @@ type DraftWithArtifact = Prisma.StepDefinitionDraftGetPayload<{ include: { artif
 type PersistedDefinition = Awaited<ReturnType<PrismaClient['stepDefinition']['findUnique']>>
 type DraftDefinition = z.infer<typeof stepDefinitionDraftAuthoringSchema>
 type ReuseEvidence = z.infer<typeof reuseEvidenceSchema>
-type CreateDraftOptions = { sourceRegistration?: boolean; reuseEvidence?: unknown }
+type CreateDraftOptions = {
+  sourceRegistration?: boolean
+  reuseEvidence?: unknown
+  chatOffer?: { draftId: string; proposedAt: Date }
+}
 type PublishDraftInput = { draftId: string; expectedRevision: number; conformanceRunId?: string }
 type SearchReceipt = NonNullable<Awaited<ReturnType<PrismaClient['stepDefinitionSearchReceipt']['findUnique']>>>
 type ReviewedExtensionArtifact = NonNullable<DraftWithArtifact['artifact']>
@@ -529,11 +534,33 @@ export class StepDefinitionRegistryService {
 
   async createDraft(definition: unknown, reuseJustification?: string, options: CreateDraftOptions = {}) {
     const parsed = stepDefinitionDraftAuthoringSchema.parse(definition)
+    if (options.chatOffer) {
+      const lifecycle = z.object({ supersedes: z.never().optional() }).safeParse(parsed.lifecycle ?? {})
+      if (parsed.provenance.creationMethod !== 'human-form' || parsed.identity.version !== '1' || !lifecycle.success)
+        throw new StepDefinitionRegistryError(
+          'invalid_transition',
+          'A Chat proposal can only start a new human-reviewed definition.',
+        )
+      parsed.provenance.createdAt = options.chatOffer.proposedAt.toISOString()
+    }
     assertDraftCreationIsAllowed(parsed, options)
     const reuseEvidence = parseReuseEvidence(parsed, options.reuseEvidence)
     assertReuseEvidenceIsFresh(reuseEvidence)
     await this.assertReuseEvidenceIsCurrent(reuseEvidence)
-    const created = await this.persistDraft(parsed, reuseJustification, reuseEvidence)
+    let created
+    try {
+      created = await this.persistDraft(parsed, reuseJustification, reuseEvidence, options.chatOffer?.draftId)
+    } catch (error) {
+      if (!options.chatOffer || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002')
+        throw error
+      const prior = await this.database.stepDefinitionDraft.findUnique({ where: { id: options.chatOffer.draftId } })
+      if (!prior || prior.revision !== 1 || prior.draftHash !== stepDefinitionContentHash(parsed))
+        throw new StepDefinitionRegistryError(
+          'stale_revision',
+          'This proposal already has a saved draft. Reopen the proposal to resume it.',
+        )
+      return prior
+    }
     await this.recordDraftCreation(parsed, reuseEvidence)
     return created
   }
@@ -584,10 +611,11 @@ export class StepDefinitionRegistryService {
     definition: DraftDefinition,
     reuseJustification: string | undefined,
     reuseEvidence: ReuseEvidence | undefined,
+    draftId?: string,
   ) {
     return this.database.stepDefinitionDraft.create({
       data: {
-        id: randomUUID(),
+        id: draftId ?? randomUUID(),
         proposedStepId: definition.identity.id,
         proposedVersion: definition.identity.version,
         draftJson: canonicalStepDefinitionJson(definition),
@@ -976,9 +1004,23 @@ export class StepDefinitionRegistryService {
     return { ...definition, definition: stepDefinitionSchema.parse(JSON.parse(definition.definitionJson)) }
   }
 
-  async createVersionDraft(input: { stepId: string; version: string; newVersion: string; createdBy: string }) {
+  async createVersionDraft(input: {
+    stepId: string
+    version: string
+    newVersion: string
+    createdBy: string
+    expectedReferenceHash?: string
+  }) {
     const current = await this.read(input.stepId, input.version)
     const definition = current.definition
+    if (
+      input.expectedReferenceHash &&
+      (current.status !== 'ready' || computeStepReferenceHash(definition) !== input.expectedReferenceHash)
+    )
+      throw new StepDefinitionRegistryError(
+        'stale_revision',
+        'The selected Step Definition version changed. Reopen it before creating a draft.',
+      )
     if (definition.provenance.creationMethod === 'built-in-source')
       throw new StepDefinitionRegistryError(
         'immutable_definition',

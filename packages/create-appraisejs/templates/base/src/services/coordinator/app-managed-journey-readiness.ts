@@ -1,4 +1,7 @@
 import { inspectManagedCodexPrerequisites } from '@/lib/quality-journey/codex-app-server/managed-analysis-sender'
+import { AI_PROVIDERS_PATH } from '@/lib/project-scope'
+import { isChatGptConnectionSupported } from '@/services/provider-connection/chatgpt-connection-service'
+import { readChatGptJourneyConnection } from './chatgpt-journey-sender'
 import { managedWorkerProviderLabels } from '@/lib/quality-journey/managed-worker-preferences'
 import { getClaudeCodeConnection } from '@/services/provider-connection/claude-code-connection-service'
 import type { ClaudeCodeConnectionStatus } from '@/services/provider-connection/claude-code-connection-service'
@@ -23,9 +26,12 @@ type Scope = { targetProjectId: string; returnTo?: string }
 export type ManagedJourneyProviderObservation = Omit<ManagedJourneyProviderReadiness, 'provider' | 'settingsHref'>
 
 function setupHref(scope: Scope, provider: ManagedJourneyProvider) {
-  const params = new URLSearchParams({ provider, project: scope.targetProjectId })
+  const params = new URLSearchParams({
+    provider: provider === 'CHATGPT' ? 'chatgpt' : provider,
+    project: scope.targetProjectId,
+  })
   if (scope.returnTo) params.set('returnTo', scope.returnTo)
-  return `/settings/agent-setup?${params}`
+  return provider === 'CHATGPT' ? `${AI_PROVIDERS_PATH}?${params}` : `/settings/agent-setup?${params}`
 }
 
 export function presentManagedJourneyProviderReadiness(
@@ -45,7 +51,7 @@ function view(
 }
 
 export function observeNativeJourneyConnection(
-  provider: Exclude<ManagedJourneyProvider, 'CODEX'>,
+  provider: 'CLAUDE_CODE' | 'CURSOR',
   connectionStatus: ClaudeCodeConnectionStatus | CursorConnectionStatus,
 ): ManagedJourneyProviderObservation {
   const label = managedWorkerProviderLabels[provider]
@@ -64,6 +70,13 @@ export function observeNativeJourneyConnection(
 export async function getManagedJourneyProviderObservation(
   provider: ManagedJourneyProvider,
 ): Promise<ManagedJourneyProviderObservation> {
+  if (provider === 'CHATGPT') {
+    if (!isChatGptConnectionSupported())
+      return view('unavailable', 'ChatGPT is unavailable on this host or in this review.', null)
+    return (await readChatGptJourneyConnection())
+      ? view('ready', null, null)
+      : view('sign_in', 'Connect ChatGPT in Integrations → AI providers.', 'Connect ChatGPT')
+  }
   if (provider !== 'CODEX') {
     const connectionStatus = managedJourneyProviderEnabled(provider)
       ? await (provider === 'CURSOR' ? getCursorConnection() : getClaudeCodeConnection()).catch(() => ({
@@ -97,10 +110,11 @@ export async function getManagedJourneyReadinessForProvider(
 export async function getManagedJourneyProviderReadiness(
   scope: Scope,
 ): Promise<Record<ManagedJourneyProvider, ManagedJourneyProviderReadiness>> {
-  const [CODEX, CLAUDE_CODE, CURSOR] = await Promise.all([
+  const [CHATGPT, CODEX, CLAUDE_CODE, CURSOR] = await Promise.all([
+    getManagedJourneyReadinessForProvider(scope, 'CHATGPT'),
     getManagedJourneyReadinessForProvider(scope, 'CODEX'),
     getManagedJourneyReadinessForProvider(scope, 'CLAUDE_CODE'),
     getManagedJourneyReadinessForProvider(scope, 'CURSOR'),
   ])
-  return { CODEX, CLAUDE_CODE, CURSOR }
+  return { CHATGPT, CODEX, CLAUDE_CODE, CURSOR }
 }

@@ -1,7 +1,5 @@
-'use client'
-
 import { ArrowRight, BookOpenCheck, HelpCircle, TestTubeDiagonal, TestTubes, type LucideIcon } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 
 interface DataCardProps {
   title: string
@@ -10,23 +8,19 @@ interface DataCardProps {
 }
 
 const entityIcons: Record<string, LucideIcon> = {
-  'Test Cases': TestTubeDiagonal,
-  'Test Suites': TestTubes,
+  'Test scenarios': TestTubeDiagonal,
+  'Test suites': TestTubes,
   'Step Definitions': BookOpenCheck,
 }
 
 export default function DataCard({ title, value, link }: DataCardProps) {
-  const { push } = useRouter()
   const isEmpty = value === 0
   const Icon = entityIcons[title] ?? HelpCircle
 
-  return (
-    <button
-      type="button"
-      onClick={() => push(link)}
-      disabled={isEmpty}
-      className="app-focus flex min-h-20 w-full min-w-0 flex-col justify-between gap-2 rounded-xl border border-border/35 bg-muted/55 p-3 text-left transition-colors enabled:hover:bg-accent disabled:cursor-not-allowed"
-    >
+  const className =
+    'flex min-h-20 w-full min-w-0 flex-col justify-between gap-2 rounded-xl border border-border/35 bg-muted/55 p-3 text-left'
+  const content = (
+    <>
       <span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
         {title}
         <Icon className="size-4 shrink-0" aria-hidden />
@@ -35,6 +29,13 @@ export default function DataCard({ title, value, link }: DataCardProps) {
         <span className="text-2xl font-semibold tabular-nums text-foreground">{value}</span>
         {!isEmpty && <ArrowRight className="size-4 text-muted-foreground" aria-hidden />}
       </span>
-    </button>
+    </>
+  )
+  return isEmpty ? (
+    <div className={className}>{content}</div>
+  ) : (
+    <Link href={link} prefetch={false} className={className + ' app-focus hover:bg-accent'}>
+      {content}
+    </Link>
   )
 }

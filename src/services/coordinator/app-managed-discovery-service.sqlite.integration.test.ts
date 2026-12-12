@@ -28,6 +28,15 @@ import {
   startQualityJourneyDiscoveryBrowserSession,
   type DiscoveryBrowserRuntime,
 } from './quality-journey-discovery-browser-service'
+const plan = vi.hoisted(() => ({ account: 'a'.repeat(64), token: 'fixture-only' }))
+vi.mock('@/services/provider-connection/chatgpt-connection-service', () => ({
+  isChatGptConnectionSupported: () => true,
+  chatGptConnection: {
+    readLookupProfile: async () => (plan.token ? { key: plan.account } : undefined),
+    readLookupAccessToken: async (key: string) => (key === plan.account ? plan.token : undefined),
+  },
+}))
+
 const sender = vi.hoisted(() => ({ run: vi.fn(), verify: vi.fn(), claudeRun: vi.fn(), claudeBind: vi.fn() }))
 vi.mock('@/lib/quality-journey/codex-app-server/managed-analysis-sender', () => ({
   runManagedAnalysis: sender.run,
@@ -59,6 +68,9 @@ beforeEach(() => {
 })
 afterEach(async () => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  plan.account = 'a'.repeat(64)
+  plan.token = 'fixture-only'
   await Promise.all(fixtures.splice(0).map(f => f.cleanup()))
 })
 async function ready(existing?: Awaited<ReturnType<typeof createProviderFixture>>, key = 'real-ui-analysis') {
@@ -240,7 +252,14 @@ function discoveryOutput(prompt: string) {
   })
 }
 /** Canonical capture/admission coverage without native browser or provider effects. */
-function captureRuntime(passwordInput = false, onLaunch = () => undefined): DiscoveryBrowserRuntime {
+type CaptureContext = Awaited<ReturnType<Awaited<ReturnType<DiscoveryBrowserRuntime['launch']>>['newContext']>>
+type CaptureRouteHandler = Parameters<CaptureContext['route']>[1]
+
+function captureRuntime(
+  passwordInput = false,
+  onLaunch = () => undefined,
+  responseStatus = 200,
+): DiscoveryBrowserRuntime {
   let url = 'about:blank'
   const frame = { url: () => url }
   return {
@@ -251,14 +270,20 @@ function captureRuntime(passwordInput = false, onLaunch = () => undefined): Disc
         isConnected: () => true,
         async close() {},
         async newContext() {
+          let handleRoute: CaptureRouteHandler
           return {
             on() {},
             async close() {},
-            async route() {},
+            async route(_pattern, handler) {
+              handleRoute = handler
+            },
             async routeWebSocket() {},
             async newPage() {
+              let onNavigation: (value: unknown) => void
               return {
-                on() {},
+                on(event, listener) {
+                  if (event === 'framenavigated') onNavigation = listener
+                },
                 isClosed: () => false,
                 async close() {},
                 url: frame.url,
@@ -270,7 +295,26 @@ function captureRuntime(passwordInput = false, onLaunch = () => undefined): Disc
                 assertCaptureDocument: async () => undefined,
                 mainFrame: () => frame,
                 async goto(next) {
-                  url = next
+                  await handleRoute({
+                    request: () => ({
+                      url: () => next,
+                      method: () => 'GET',
+                      isNavigationRequest: () => true,
+                      resourceType: () => 'document',
+                      frame: () => frame,
+                    }),
+                    abort: async () => {
+                      throw new Error('Fixture document was not admitted.')
+                    },
+                    continue: async () => {
+                      throw new Error('Fixture document skipped response admission.')
+                    },
+                    fetch: async () => ({ headers: () => ({}), status: () => responseStatus }),
+                    fulfill: async () => {
+                      url = next
+                      onNavigation(frame)
+                    },
+                  })
                 },
               }
             },
@@ -384,13 +428,14 @@ describe('app-managed Discovery dispatch', () => {
     expect((await f.client.$transaction(tx => readAppManagedAnonymousDiscoveryCapture(f.input, tx))).status).toBe(
       'READY',
     )
-    const captured = await captureAppManagedAnonymousDiscovery(f.input, f.client, captureRuntime(false, launch))
+    const captured = await captureAppManagedAnonymousDiscovery(f.input, f.client, captureRuntime(true, launch))
     expect(captured.receipt).toMatchObject({
       accessMode: 'ANONYMOUS',
       accessOutcome: 'ACTIVE',
       routeId: '/checkout',
       environmentId: 'discovery-env',
     })
+    expect(captured.receipt.observationFacts).toEqual(expect.arrayContaining([expect.stringMatching(/password/i)]))
     expect(await f.client.qualityJourneyOwnedBrowser.findMany({ where: { journeyId: f.scope.journeyId } })).toEqual([
       expect.objectContaining({ status: 'STOP_OBSERVED' }),
     ])
@@ -487,12 +532,12 @@ describe('app-managed Discovery dispatch', () => {
     expect(sender.run).not.toHaveBeenCalled()
     expect(await f.client.qualityJourneyOwnedBrowser.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
   })
-  it('does not persist anonymous sign-in-screen evidence or automatically replay its closed attempt', async () => {
+  it('does not persist an HTTP 401 document or automatically replay its closed attempt', async () => {
     const f = await discoveryReady()
     const launch = vi.fn()
-    await expect(captureAppManagedAnonymousDiscovery(f.input, f.client, captureRuntime(true, launch))).rejects.toThrow(
-      'human inspection or sign-in',
-    )
+    await expect(
+      captureAppManagedAnonymousDiscovery(f.input, f.client, captureRuntime(true, launch, 401)),
+    ).rejects.toThrow('human inspection or sign-in')
     expect(
       await f.client.qualityJourneyArtifact.count({
         where: { journeyId: f.scope.journeyId, kind: 'DISCOVERY_BROWSER_RECEIPT' },
@@ -667,6 +712,70 @@ describe('app-managed Discovery dispatch', () => {
     ).toBe(0)
     await expect(startAppManagedDiscovery({ ...f.input, role: 'SCOUT' }, f.client)).rejects.toThrow()
     expect(sender.run).toHaveBeenCalledTimes(2)
+  })
+  it('qualifies both structured plan-backed Discovery roles without bypassing the sealed-evidence gate', async () => {
+    const f = await discoveryReady()
+    const model = 'gpt-6.1-sol'
+    const calls: object[] = []
+    const transport = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      if (url === 'https://api.openai.com/v1/models')
+        return Response.json({ models: [{ slug: model, visibility: 'list' }] })
+      expect(url).toBe('https://api.openai.com/v1/responses')
+      const body = JSON.parse(String(init?.body))
+      if (
+        Object.keys(body).some(key => !['model', 'store', 'stream', 'instructions', 'input', 'text'].includes(key)) ||
+        body.store !== false ||
+        body.stream !== true ||
+        body.text?.format?.type !== 'json_schema'
+      )
+        return Response.json({ error: { code: 'subscription_sharing_unsupported_capability' } }, { status: 400 })
+      expect(body.text.format.strict).toBe(true)
+      expect(body.model).toBe(model)
+      expect(init?.headers).toMatchObject({ Authorization: 'Bearer fixture-only' })
+      const prompt = body.input[0].content
+      const context = JSON.parse(prompt.split('\n\n').find((part: string) => part.startsWith('{')))
+      expect(body.text.format.schema).toEqual(context.outputSchema)
+      expect(prompt).not.toContain('assignmentSecret')
+      expect(prompt).not.toContain('Private title')
+      expect(prompt).not.toContain('discoveryAuthTransitPolicyJson')
+      calls.push(body.text.format.schema)
+      const event = {
+        type: 'response.completed',
+        response: {
+          id: 'discovery-fixture',
+          status: 'completed',
+          output: [
+            { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: discoveryOutput(prompt) }] },
+          ],
+        },
+      }
+      return new Response(`data: ${JSON.stringify(event)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+    })
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: { managedWorkerProvider: 'CHATGPT', managedChatGptAccountKey: plan.account, managedWorkerModel: model },
+    })
+    sender.run.mockClear()
+    await expect(startAppManagedDiscovery({ ...f.input, role: 'SCOUT' }, f.client)).rejects.toThrow()
+    await capture(f)
+    vi.stubGlobal('fetch', transport)
+    for (const role of ['RESOURCE_EXPLORER', 'SCOUT'] as const) {
+      await expect(startAppManagedDiscovery({ ...f.input, role }, f.client)).resolves.toMatchObject({
+        role,
+        accepted: true,
+      })
+    }
+    expect(calls).toHaveLength(2)
+    const revision = await f.client.qualityJourneyDiscoveryRevision.findUniqueOrThrow({ where: { id: f.discovery.id } })
+    expect(revision.status).toBe('COMPLETED')
+    expect(
+      await f.client.qualityJourneyScenarioDecision.count({
+        where: { portfolioRevision: { journeyId: f.scope.journeyId } },
+      }),
+    ).toBe(0)
+    expect(sender.run).not.toHaveBeenCalled()
+    await expect(startAppManagedDiscovery({ ...f.input, role: 'SCOUT' }, f.client)).rejects.toThrow()
+    expect(calls).toHaveLength(2)
   })
   it('durably retains UNKNOWN and refuses replay after reconnect', async () => {
     const f = await discoveryReady()

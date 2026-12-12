@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -41,6 +41,14 @@ export function ManualAutomationControl({ journeyId, stateHash, recovery, issued
   const [message, setMessage] = useState('')
   const [uncertain, setUncertain] = useState(false)
   const currentEventId = issued?.eventId ?? eventId
+  const availableAt = recovery?.availableAt
+  useEffect(() => {
+    if (!availableAt || currentEventId) return
+    const until = Date.parse(availableAt) - Date.now()
+    if (!Number.isFinite(until)) return
+    const timer = window.setTimeout(refresh, Math.min(Math.max(until + 250, 0), 2_147_483_647))
+    return () => window.clearTimeout(timer)
+  }, [availableAt, currentEventId, refresh])
   function changeDraft(text: string) {
     setProposal({ draft: text, reviewed: false })
   }
@@ -54,7 +62,8 @@ export function ManualAutomationControl({ journeyId, stateHash, recovery, issued
           Manual preparation
         </h2>
         <p className="text-sm text-muted-foreground">
-          The approved checks are saved. Manual preparation becomes available when the previous attempt expires.
+          The approval is saved. Appraise will check manual preparation when the previous lease expires at{' '}
+          <time dateTime={recovery.availableAt}>{new Date(recovery.availableAt).toUTCString()}</time>.
         </p>
         <Button variant="outline" onClick={() => refresh()}>
           Check availability
@@ -111,6 +120,10 @@ export function ManualAutomationControl({ journeyId, stateHash, recovery, issued
             <p className="mt-2 text-sm">
               Use the displayed scenarioKey and bindingId values. Cover every approved step in source order; an action
               may use several operations with the same sourceStepIndex. Supply inputs required by each mapping.
+            </p>
+            <p className="mt-2 text-sm">
+              Clicks and other interactive operations require a locator ID from this Journey’s approved mappings. A
+              reviewed supplemental CSS selector can be supplied for an observation, such as checking visible text.
             </p>
             <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">
               {JSON.stringify(choices, null, 2)}
@@ -179,7 +192,11 @@ export function ManualAutomationControl({ journeyId, stateHash, recovery, issued
                 <summary className="cursor-pointer text-sm">JSON format example</summary>
                 <pre className="mt-2 overflow-auto whitespace-pre-wrap text-xs">{example}</pre>
                 <p className="text-sm">
-                  Replace the example mappings and input arrays with reviewed values from the available mappings.
+                  Replace the example mappings and input arrays with reviewed values from the available mappings. For
+                  interactive operations, supply <code>requirementId</code>, <code>parameterName</code> and the listed{' '}
+                  <code>locatorId</code> in <code>locatorRequirements</code>. For a reviewed observation selector,
+                  supply <code>runtimeParameter: true</code> and <code>reviewedSelector</code> with a <code>css=</code>
+                  selector and a reason. Use the parameter name from the selected binding.
                 </p>
               </details>
               <Label className="flex items-start gap-2">

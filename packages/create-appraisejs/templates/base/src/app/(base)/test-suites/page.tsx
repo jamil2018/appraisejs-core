@@ -14,7 +14,7 @@ import { buildTestSuiteInfoCards, getTestSuiteTableRows } from './test-suite-hel
 import TestSuiteTable from './test-suite-table'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Test Suites',
+  title: 'Test Suites',
   description: 'Manage test suites and their configurations',
 }
 

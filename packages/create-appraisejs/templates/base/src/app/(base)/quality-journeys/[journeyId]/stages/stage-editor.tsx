@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useHydrated } from '@/hooks/use-hydrated'
 import {
@@ -15,18 +16,17 @@ import type {
   listJourneyStageVersions,
   previewJourneyStageForPublication,
 } from '@/services/coordinator/journey-stage-registry'
-import { pinStageAction, previewStageAction, publishStageAction } from './stage-actions'
+import { pinStageAction, previewStageAction, proposeStageAction, publishStageAction } from './stage-actions'
 import { StageFinding } from './stage-finding'
 import { StageAgentReview } from './stage-agent-review'
 
 type Versions = Awaited<ReturnType<typeof listJourneyStageVersions>>
 const initial: JourneyStageDefinition = {
-  title: 'Release review',
+  title: '',
   insertionPoint: 'AFTER_RESULTS',
   behavior: { kind: 'EVIDENCE_REVIEW', input: 'RUN_EVIDENCE', output: 'FINDING' },
   presentation: { layout: 'SUMMARY' },
 }
-const inputClass = 'app-field app-focus w-full rounded-lg border px-3 py-2 text-sm'
 const pointLabel = { BEFORE_EXECUTION: 'Before execution', AFTER_RESULTS: 'After results' }
 const fixtureLabel: Record<JourneyStageFixture, string> = {
   RESULT_FAILED: 'Failed test',
@@ -36,40 +36,101 @@ const fixtureLabel: Record<JourneyStageFixture, string> = {
   READINESS_MISSING: 'Preparation pending',
 }
 
+function StageSelect<T extends string>({
+  label,
+  value,
+  options,
+  disabled,
+  onValueChange,
+}: {
+  label: string
+  value: T
+  options: Partial<Record<T, string>>
+  disabled: boolean
+  onValueChange: (value: T) => void
+}) {
+  const items = (Object.keys(options) as T[]).flatMap(key => {
+    const label = options[key]
+    return label ? [{ value: key, label }] : []
+  })
+  return (
+    <div className="space-y-1 text-sm">
+      <span>{label}</span>
+      <Select
+        items={items}
+        value={value}
+        disabled={disabled}
+        onValueChange={next => {
+          const selected = items.find(item => item.value === next)
+          if (selected) onValueChange(selected.value)
+        }}
+      >
+        <SelectTrigger aria-label={label} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map(item => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
 export function StageEditor({
   projectId,
   journeyId,
-  mutable,
-  canPinBefore,
+  mutable = false,
+  canPinBefore = false,
   versions,
-  pins,
+  pins = [],
+  initialVersion,
 }: {
   projectId: string
-  journeyId: string
-  mutable: boolean
-  canPinBefore: boolean
+  journeyId?: string
+  mutable?: boolean
+  canPinBefore?: boolean
   versions: Versions
-  pins: Versions
+  pins?: Versions
+  initialVersion?: Versions[number]
 }) {
   const router = useRouter()
   const hydrated = useHydrated()
   const [pending, start] = useTransition()
-  const [key, setKey] = useState('release-review')
-  const [base, setBase] = useState(0)
-  const [definition, setDefinition] = useState(initial)
-  const [fixture, setFixture] = useState<JourneyStageFixture>('RESULT_FAILED')
+  const [key, setKey] = useState(initialVersion?.stageKey ?? '')
+  const [base, setBase] = useState(initialVersion?.version ?? 0)
+  const [definition, setDefinition] = useState(initialVersion?.definition ?? initial)
+  const [fixture, setFixture] = useState<JourneyStageFixture>(
+    initialVersion?.definition.insertionPoint === 'BEFORE_EXECUTION' ? 'READINESS_MISSING' : 'RESULT_FAILED',
+  )
   const [preview, setPreview] = useState<ReturnType<typeof previewJourneyStageForPublication> | null>(null)
   const [notice, setNotice] = useState('')
+  const [purpose, setPurpose] = useState('')
+  const [variants, setVariants] = useState<JourneyStageDefinition[]>([])
+  const latestVersion = versions.find(version => version.stageKey === key)
+  const stale = base > 0 && latestVersion != null && latestVersion.version > base
   const locked = !hydrated || pending
+  const previewFixtures =
+    definition.insertionPoint === 'BEFORE_EXECUTION'
+      ? { READINESS_READY: fixtureLabel.READINESS_READY, READINESS_MISSING: fixtureLabel.READINESS_MISSING }
+      : {
+          RESULT_FAILED: fixtureLabel.RESULT_FAILED,
+          RESULT_PASSED: fixtureLabel.RESULT_PASSED,
+          EVIDENCE_UNAVAILABLE: fixtureLabel.EVIDENCE_UNAVAILABLE,
+        }
   function edit(next: JourneyStageDefinition) {
+    setVariants([])
     setDefinition(next)
     setPreview(null)
     setNotice('')
   }
-  function work(job: () => Promise<void>) {
+  function work(job: () => Promise<void>, startingNotice = '') {
     start(async () => {
       try {
-        setNotice('')
+        setNotice(startingNotice)
         await job()
       } catch {
         setNotice('Could not reach Appraise. Reopen this page to check the saved versions.')
@@ -79,7 +140,7 @@ export function StageEditor({
   function load(version?: Versions[number]) {
     const next = version?.definition ?? initial
     edit(next)
-    setKey(version?.stageKey ?? 'release-review')
+    setKey(version?.stageKey ?? '')
     setBase(version?.version ?? 0)
     setFixture(next.insertionPoint === 'AFTER_RESULTS' ? 'RESULT_FAILED' : 'READINESS_MISSING')
   }
@@ -88,10 +149,12 @@ export function StageEditor({
       <fieldset disabled={locked} className="space-y-5">
         <section className="space-y-3">
           <h2 className="font-semibold">Behavior</h2>
+          {base > 0 && <p className="text-sm text-muted-foreground">Editing from published version {base}.</p>}
           <label className="block space-y-1 text-sm">
             Stage key
             <Input
               value={key}
+              placeholder="release-review"
               maxLength={80}
               readOnly={base > 0}
               onChange={e => {
@@ -104,49 +167,44 @@ export function StageEditor({
             Stage name
             <Input
               value={definition.title}
+              placeholder="Release review"
               maxLength={100}
               onChange={e => edit({ ...definition, title: e.target.value })}
             />
           </label>
-          <label className="block space-y-1 text-sm">
-            Insertion point
-            <select
-              className={inputClass}
-              value={definition.insertionPoint}
-              onChange={e => {
-                const before = e.target.value === 'BEFORE_EXECUTION'
-                edit({
-                  ...definition,
-                  insertionPoint: before ? 'BEFORE_EXECUTION' : 'AFTER_RESULTS',
-                  behavior: { ...definition.behavior, input: before ? 'READINESS' : 'RUN_EVIDENCE' },
-                })
-                setFixture(before ? 'READINESS_MISSING' : 'RESULT_FAILED')
-              }}
-            >
-              <option value="BEFORE_EXECUTION">Before execution</option>
-              <option value="AFTER_RESULTS">After results</option>
-            </select>
-          </label>
-          <label className="block space-y-1 text-sm">
-            Stage requirement
-            <select
-              className={inputClass}
-              value={definition.behavior.mode ?? 'ADVISORY'}
-              onChange={e => {
-                const behavior = { ...definition.behavior }
-                if (e.target.value === 'REQUIRE_READY') behavior.mode = 'REQUIRE_READY'
-                else delete behavior.mode
-                edit({ ...definition, behavior })
-              }}
-            >
-              <option value="ADVISORY">Advisory</option>
-              <option value="REQUIRE_READY">
-                {definition.insertionPoint === 'BEFORE_EXECUTION'
+          <StageSelect
+            label="Insertion point"
+            value={definition.insertionPoint}
+            options={pointLabel}
+            disabled={locked}
+            onValueChange={insertionPoint => {
+              const before = insertionPoint === 'BEFORE_EXECUTION'
+              edit({
+                ...definition,
+                insertionPoint,
+                behavior: { ...definition.behavior, input: before ? 'READINESS' : 'RUN_EVIDENCE' },
+              })
+              setFixture(before ? 'READINESS_MISSING' : 'RESULT_FAILED')
+            }}
+          />
+          <StageSelect
+            label="Stage requirement"
+            value={definition.behavior.mode ?? 'ADVISORY'}
+            options={{
+              ADVISORY: 'Advisory',
+              REQUIRE_READY:
+                definition.insertionPoint === 'BEFORE_EXECUTION'
                   ? 'Require approved preparation before execution'
-                  : 'Require passing results before closure'}
-              </option>
-            </select>
-          </label>
+                  : 'Require passing results before closure',
+            }}
+            disabled={locked}
+            onValueChange={mode => {
+              const behavior = { ...definition.behavior }
+              if (mode === 'REQUIRE_READY') behavior.mode = mode
+              else delete behavior.mode
+              edit({ ...definition, behavior })
+            }}
+          />
           <p className="text-sm text-muted-foreground">
             {definition.behavior.input === 'READINESS'
               ? 'The finding uses the approved test preparation.'
@@ -163,91 +221,150 @@ export function StageEditor({
             />
           </label>
         </section>
+        {!journeyId && base === 0 && (
+          <details className="space-y-3 rounded-lg border p-3">
+            <summary className="cursor-pointer font-medium">Suggest an advisory stage</summary>
+            <p className="text-sm text-muted-foreground">
+              Share only the purpose below and the selected insertion point with connected ChatGPT.
+            </p>
+            <label className="block space-y-1 text-sm">
+              Stage purpose
+              <Textarea
+                maxLength={400}
+                value={purpose}
+                onChange={event => {
+                  setPurpose(event.target.value)
+                  setVariants([])
+                }}
+              />
+            </label>
+            <Button
+              variant="outline"
+              disabled={locked || !purpose.trim()}
+              onClick={() => {
+                setVariants([])
+                work(async () => {
+                  const result = await proposeStageAction({
+                    projectId,
+                    insertionPoint: definition.insertionPoint,
+                    purpose,
+                  })
+                  if (result.ok) {
+                    setVariants(result.variants)
+                    setNotice('Choose a layout to use as your draft.')
+                  } else setNotice(result.error)
+                }, 'Asking ChatGPT for draft options…')
+              }}
+            >
+              Suggest draft options
+            </Button>
+            {variants.length > 0 && (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {variants.map(variant => (
+                  <li key={variant.presentation.layout} className="space-y-2 rounded-lg border p-3">
+                    <p className="break-words text-sm font-medium">{variant.title}</p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        edit(variant)
+                        setNotice('Draft updated. Preview it before publishing.')
+                      }}
+                    >
+                      Use {variant.presentation.layout === 'SUMMARY' ? 'Summary' : 'Checklist'} draft
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        )}
         <section className="space-y-2">
           <h2 className="font-semibold">Presentation</h2>
-          <label className="block space-y-1 text-sm">
-            Layout
-            <select
-              className={inputClass}
-              value={definition.presentation.layout}
-              onChange={e =>
-                edit({
-                  ...definition,
-                  presentation: { layout: e.target.value === 'SUMMARY' ? 'SUMMARY' : 'CHECKLIST' },
-                })
-              }
-            >
-              <option value="SUMMARY">Summary</option>
-              <option value="CHECKLIST">Checklist</option>
-            </select>
-          </label>
+          <StageSelect
+            label="Layout"
+            value={definition.presentation.layout}
+            options={{ SUMMARY: 'Summary', CHECKLIST: 'Checklist' }}
+            disabled={locked}
+            onValueChange={layout => edit({ ...definition, presentation: { layout } })}
+          />
         </section>
         <section className="space-y-2">
           <h2 className="font-semibold">Preview</h2>
-          <label className="block space-y-1 text-sm">
-            Preview fixture
-            <select
-              className={inputClass}
-              value={fixture}
-              onChange={e => {
-                setFixture(e.target.value as JourneyStageFixture)
-                setPreview(null)
-              }}
-            >
-              {(Object.keys(fixtureLabel) as JourneyStageFixture[])
-                .filter(i => i.startsWith('READINESS') === (definition.insertionPoint === 'BEFORE_EXECUTION'))
-                .map(i => (
-                  <option key={i} value={i}>
-                    {fixtureLabel[i]}
-                  </option>
-                ))}
-            </select>
-          </label>
+          <StageSelect
+            label="Preview fixture"
+            value={fixture}
+            options={previewFixtures}
+            disabled={locked}
+            onValueChange={value => {
+              setFixture(value)
+              setPreview(null)
+              setNotice('')
+            }}
+          />
           <Button
             variant="outline"
+            disabled={locked || !definition.title.trim()}
             onClick={() =>
               work(async () => {
-                const r = await previewStageAction({ projectId, definition, fixture })
-                if (r.ok) setPreview(r.preview)
-                else setNotice(r.error)
-              })
+                const result = await previewStageAction({ projectId, definition, fixture })
+                if (result.ok) {
+                  setPreview(result.preview)
+                  setNotice('Preview ready.')
+                } else setNotice(result.error)
+              }, 'Previewing stage…')
             }
           >
-            Preview stage
+            {pending && notice === 'Previewing stage…' ? 'Previewing…' : 'Preview stage'}
           </Button>
         </section>
         {preview && (
           <div className="space-y-3">
+            <p className="text-sm font-medium">
+              Decision · {preview.decision === 'HOLD' ? 'Hold' : preview.decision === 'ALLOW' ? 'Allow' : 'Advisory'}
+            </p>
             <StageFinding definition={preview.definition} finding={preview.output} />
             <StageAgentReview
               key={preview.previewHash}
               definition={preview.definition}
               input={journeyStageFixtureInput(preview.fixture)}
             />
-            <Button
-              onClick={() =>
-                work(async () => {
-                  const r = await publishStageAction({
-                    projectId,
-                    stageKey: key,
-                    expectedVersion: base,
-                    definition,
-                    fixture,
-                    previewHash: preview.previewHash,
-                  })
-                  if (r.ok) {
-                    setNotice(`Published ${r.version.definition.title} v${r.version.version}.`)
-                    setBase(r.version.version)
-                    setPreview(null)
-                    router.refresh()
-                  } else setNotice(r.error)
-                })
-              }
-            >
-              Publish version
-            </Button>
           </div>
         )}
+        <div className="space-y-2">
+          <p id="stage-publish-help" className="text-sm text-muted-foreground">
+            {stale
+              ? 'A newer version exists. Open its editor below before publishing.'
+              : preview && key.trim()
+                ? 'Publishing records this preview as an immutable version.'
+                : 'Enter a stage key and name, then preview this version before publishing.'}
+          </p>
+          <Button
+            aria-describedby="stage-publish-help"
+            disabled={locked || stale || !preview || !key.trim()}
+            onClick={() => {
+              if (stale || !preview || !key.trim()) return
+              work(async () => {
+                const result = await publishStageAction({
+                  projectId,
+                  stageKey: key,
+                  expectedVersion: base,
+                  definition,
+                  fixture,
+                  previewHash: preview.previewHash,
+                })
+                if (result.ok) {
+                  setNotice(`Published ${result.version.definition.title} v${result.version.version}.`)
+                  setBase(result.version.version)
+                  setPreview(null)
+                  router.refresh()
+                } else setNotice(result.error)
+              }, 'Publishing version…')
+            }}
+          >
+            Publish version
+          </Button>
+        </div>
       </fieldset>
       <p role="status" aria-live="polite" className="text-sm">
         {notice}
@@ -285,6 +402,7 @@ export function StageEditor({
                 {pinned?.id === version.id ? (
                   <p className="text-sm">Used by this Journey</p>
                 ) : (
+                  journeyId &&
                   !pinned &&
                   !closed &&
                   !tooLate && (

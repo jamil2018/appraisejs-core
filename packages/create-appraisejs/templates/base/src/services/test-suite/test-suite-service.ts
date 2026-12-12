@@ -171,10 +171,23 @@ async function createIdentifier(tx: Tx, targetProjectId: string) {
 }
 
 export async function listTestSuites(targetProjectId: string) {
-  await ensureTestSuiteIdentifierTags(undefined, targetProjectId)
+  try {
+    await ensureTestSuiteIdentifierTags(undefined, targetProjectId)
+  } catch (error) {
+    // Missing coverage blocks identifier repair, even when the saved suites are safe to list.
+    if (
+      !(error instanceof ServiceError) ||
+      error.code !== 'CONFLICT' ||
+      error.details?.protocol !== 'M06_SHARED_RESOURCE_V1' ||
+      (error.details.reason !== 'DOMAIN_COVERAGE_INCOMPLETE_OR_CORRUPT' &&
+        error.details.reason !== 'RESOURCE_COVERAGE_INCOMPLETE_OR_CORRUPT')
+    )
+      throw error
+  }
+  const activeScope = { targetProjectId, archivedAt: null }
   return prisma.testSuite.findMany({
-    where: { targetProjectId, archivedAt: null, module: { is: { archivedAt: null } } },
-    include: { module: true, testCases: { where: { archivedAt: null } }, tags: { where: { archivedAt: null } } },
+    where: { ...activeScope, module: { is: activeScope } },
+    include: { module: true, testCases: { where: activeScope }, tags: { where: activeScope } },
   })
 }
 

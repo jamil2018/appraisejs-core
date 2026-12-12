@@ -1,6 +1,7 @@
-import type { PrismaClient } from '@prisma/client'
+import type { CollaborationOperationState, Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
+import { collaborationHash } from '@/lib/repository-collaboration/canonical'
 import { ServiceError } from '@/services/shared/errors'
 
 import { runCollaborationSchedulerTick } from './queue-service'
@@ -159,4 +160,174 @@ export async function requireCollaborationOperationForProject(
   })
   if (!operation) throw new ServiceError('Collaboration operation was not found.', 'NOT_FOUND', 404)
   return operation
+}
+
+export async function readCollaborationBinding(targetProjectId: string, client: PrismaClient = prisma) {
+  const binding = await client.collaborationBinding.findUnique({
+    where: { targetProjectId },
+    select: {
+      repositoryRoot: true,
+      remoteName: true,
+      trackedBranch: true,
+      observedCapabilitiesJson: true,
+      remoteAuthRepairRequired: true,
+      policyGrants: {
+        where: { revokedAt: null },
+        orderBy: { permission: 'asc' },
+        select: { permission: true, enabled: true },
+      },
+      workers: {
+        where: { connectionState: 'CONNECTED', expiresAt: { gt: new Date() } },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  })
+  if (!binding) return null
+  const capabilities = parseJson(binding.observedCapabilitiesJson)
+  return {
+    repositoryRoot: binding.repositoryRoot,
+    remoteName: binding.remoteName,
+    trackedBranch: binding.trackedBranch,
+    remoteAuthRepairRequired: binding.remoteAuthRepairRequired,
+    grants: binding.policyGrants,
+    connection: {
+      mode: binding.workers.length ? 'CONNECTED_WORKER' : 'INTERACTIVE_HANDOFF',
+      workerAvailable: binding.workers.length > 0,
+      nativeWakeSupported: false,
+      observedCapabilities: Array.isArray(capabilities)
+        ? capabilities.filter((item): item is string => typeof item === 'string')
+        : [],
+    },
+  }
+}
+
+const operationReviewFields = {
+  id: true,
+  intent: true,
+  state: true,
+  version: true,
+  preparedDigest: true,
+  acceptedDigest: true,
+  preparedJson: true,
+  artifacts: {
+    where: { kind: 'DIVERGENT_PROPOSAL_REVIEW' },
+    orderBy: { revision: 'desc' },
+    take: 1,
+    select: { payloadJson: true, payloadHash: true },
+  },
+} satisfies Prisma.CollaborationOperationSelect
+
+function verifiedHex(value: unknown) {
+  return typeof value === 'string' && /^[a-f0-9]{40,64}$/.test(value) ? value : null
+}
+
+type OperationReviewRow = Prisma.CollaborationOperationGetPayload<{ select: typeof operationReviewFields }>
+
+function readProposal(artifact: OperationReviewRow['artifacts'][number] | undefined) {
+  if (!artifact) return null
+  const payload = parseJson(artifact.payloadJson) as {
+    review?: {
+      reviewDigest?: unknown
+      proposedSnapshotHash?: unknown
+      preparation?: { sourceRevision?: unknown; targetRevision?: unknown }
+    }
+  } | null
+  if (!payload?.review || artifact.payloadHash !== collaborationHash(payload)) return null
+  return summarizeProposal(payload.review)
+}
+
+function summarizeProposal(review: {
+  reviewDigest?: unknown
+  proposedSnapshotHash?: unknown
+  preparation?: { sourceRevision?: unknown; targetRevision?: unknown }
+}) {
+  const digest = verifiedHex(review.reviewDigest)
+  if (digest?.length !== 64) return null
+  return {
+    digest: 'sha256:' + digest,
+    snapshot: verifiedHex(review.proposedSnapshotHash),
+    source: verifiedHex(review.preparation?.sourceRevision),
+    target: verifiedHex(review.preparation?.targetRevision),
+  }
+}
+
+function boundedString(value: unknown, max: number) {
+  return typeof value === 'string' && value.length <= max
+}
+
+function reviewItemsForUi(summary: ReturnType<typeof preparedSummary>) {
+  if (summary.reviewItems.length !== summary.decisionCount) return []
+  return summary.reviewItems.every(item => boundedString(item.recordKey, 512) && boundedString(item.disposition, 128))
+    ? summary.reviewItems
+    : []
+}
+
+function operationReview(row: OperationReviewRow) {
+  const summary = preparedSummary(row.preparedJson)
+  return {
+    id: row.id,
+    intent: row.intent,
+    state: row.state,
+    version: row.version,
+    preparedDigest: collaborationPublicDigest(row.preparedDigest),
+    acceptedDigest: collaborationPublicDigest(row.acceptedDigest),
+    proposal: readProposal(row.artifacts[0]),
+    ...summary,
+    reviewItems: reviewItemsForUi(summary),
+  }
+}
+
+export type CollaborationOperationReview = ReturnType<typeof operationReview>
+
+// Exact links are independent of the recent history limit. This read cannot enqueue,
+// poll, check a remote, or return raw operation artifacts and diagnostics.
+export async function readCollaborationOperation(
+  targetProjectId: string,
+  operationId: string,
+  client: PrismaClient = prisma,
+) {
+  if (!/^[A-Za-z0-9._:-]{1,200}$/.test(operationId)) return null
+  const row = await client.collaborationOperation.findFirst({
+    where: { id: operationId, binding: { targetProjectId } },
+    select: operationReviewFields,
+  })
+  return row ? operationReview(row) : null
+}
+
+const activeOperationStates = [
+  'QUEUED',
+  'PREPARING',
+  'WAITING_FOR_AGENT',
+  'WAITING_FOR_DECISION',
+  'READY',
+  'APPLYING',
+  'BLOCKED',
+] satisfies CollaborationOperationState[]
+
+export async function readCollaborationChanges(targetProjectId: string, client: PrismaClient = prisma) {
+  const binding = await client.collaborationBinding.findUnique({
+    where: { targetProjectId },
+    select: { id: true, remoteAuthRepairRequired: true },
+  })
+  if (!binding) return null
+  const where = { bindingId: binding.id, binding: { targetProjectId } }
+  const orderBy = [
+    { createdAt: 'desc' },
+    { id: 'desc' },
+  ] satisfies Prisma.CollaborationOperationOrderByWithRelationInput[]
+  const [active, history] = await Promise.all([
+    client.collaborationOperation.findFirst({
+      where: { ...where, state: { in: activeOperationStates } },
+      orderBy,
+      select: operationReviewFields,
+    }),
+    client.collaborationOperation.findMany({
+      where,
+      orderBy,
+      take: 50,
+      select: { id: true, intent: true, state: true, updatedAt: true },
+    }),
+  ])
+  return { active: active ? operationReview(active) : null, history, needsRepair: binding.remoteAuthRepairRequired }
 }

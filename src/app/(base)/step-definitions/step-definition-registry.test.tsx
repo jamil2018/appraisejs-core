@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -100,6 +100,34 @@ describe('StepDefinitionRegistry', () => {
     expect(screen.getByRole('searchbox', { name: 'Search Step Definitions' })).toHaveValue('open')
     expect(screen.getByText('browser.navigation.goto@1')).toBeInTheDocument()
     expect(screen.getByText('Source managed')).toBeInTheDocument()
+  })
+
+  it('focuses the exact reviewed version and requires explicit confirmation before creating a version draft', async () => {
+    const user = userEvent.setup()
+    const selected = definitions[1]!
+    mocks.createVersion.mockResolvedValue({ status: 200, success: true, data: { id: 'version-draft' } })
+    render(<StepDefinitionRegistry definitions={definitions} drafts={[]} selected={selected} projectId="project-a" />)
+    const review = screen.getByRole('region', { name: 'Review exact Step Definition version' })
+    expect(within(review).getByRole('heading')).toHaveFocus()
+    expect(within(review).getByText('Check visibility v1')).toBeInTheDocument()
+    const start = within(review).getByRole('button', { name: 'Create a version draft' })
+    expect(mocks.createVersion).not.toHaveBeenCalled()
+    await user.click(start)
+    const dialog = screen.getByRole('dialog', { name: 'Create a new version' })
+    expect(within(dialog).getByLabelText('New version')).toHaveValue('2')
+    await user.keyboard('{Escape}')
+    expect(mocks.createVersion).not.toHaveBeenCalled()
+    expect(start).toHaveFocus()
+    await user.click(start)
+    await user.click(screen.getByRole('button', { name: 'Create version draft' }))
+    expect(mocks.createVersion).toHaveBeenCalledWith({
+      stepId: selected.reference.id,
+      version: selected.reference.version,
+      expectedReferenceHash: selected.reference.definitionHash,
+      expectedProjectId: 'project-a',
+      newVersion: '2',
+    })
+    expect(mocks.push).toHaveBeenCalledWith('/step-definitions/drafts/version-draft?project=project-a')
   })
 
   it('resumes and deletes human drafts with optimistic revision protection', async () => {

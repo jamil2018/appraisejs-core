@@ -16,6 +16,7 @@ export type GitInvocation =
   | { kind: 'ci-review-branch' }
   | { kind: 'ci-review-tree'; commit: string }
   | { kind: 'ci-review-index' }
+  | { kind: 'ci-review-index-flags' }
   | { kind: 'ci-review-full-tree'; commit: string }
   | { kind: 'ci-review-blob'; object: string }
   | { kind: 'ci-review-merge-bases'; head: string; base: string }
@@ -50,6 +51,7 @@ const argumentBuilders: ArgumentBuilders = {
   'ci-review-branch': () => ['symbolic-ref', '--quiet', 'HEAD'],
   'ci-review-tree': input => ['ls-tree', '-rz', '--name-only', input.commit],
   'ci-review-index': () => ['ls-files', '--stage', '-z'],
+  'ci-review-index-flags': () => ['ls-files', '--stage', '--debug', '-z'],
   'ci-review-full-tree': input => ['ls-tree', '-r', '-z', '--full-tree', input.commit],
   'ci-review-blob': input => ['cat-file', 'blob', input.object],
   'ci-review-merge-bases': input => ['merge-base', '--all', input.head, input.base],
@@ -137,7 +139,7 @@ export async function runGit(repositoryRoot: string, invocation: GitInvocation):
         cwd: repositoryRoot,
         windowsHide: true,
         timeout: commandTimeoutMs,
-        maxBuffer: commandBufferBytes,
+        maxBuffer: invocation.kind === 'ci-review-index-flags' ? 3 * commandBufferBytes : commandBufferBytes,
         encoding: 'utf8',
       },
     )

@@ -19,7 +19,7 @@ import CreateLocatorWorkspace from '../../create/create-locator-workspace'
 import { requireActiveProject } from '@/lib/active-project'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Modify Locator',
+  title: 'Modify Locator',
   description: 'Update locator configuration with the Chromium picker workspace',
 }
 

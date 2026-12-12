@@ -47,3 +47,38 @@ it('rechecks a saved chat after reconnect even while its older read is pending',
     view.unmount()
   }
 })
+
+it('refreshes the prepared view while an approval page still renders the previous result', async () => {
+  refresh.mockClear()
+  read.mockResolvedValue({
+    success: true,
+    data: {
+      journeyId: 'journey',
+      targetProjectId: 'project',
+      closed: false,
+      observedAt: '2026-12-02T12:00:00Z',
+      lifecycle: { version: 2, stage: 'AUTOMATION', status: 'ACTIVE', stateHash: 'same' },
+      presentation: { stageLabel: 'Test preparation', statusLabel: 'Ready to run', preparationReady: true },
+      attention: { unresolvedQuestionCount: 0 },
+    },
+  })
+  const view = render(
+    <JourneyStatusObservationProvider
+      journeyId="journey"
+      projectId="project"
+      stage="AUTOMATION"
+      version={2}
+      stateHash="same"
+      renderedPreparationReady={false}
+    >
+      <main>
+        <textarea defaultValue="Retained chat draft" aria-label="Draft" />
+      </main>
+    </JourneyStatusObservationProvider>,
+  )
+  try {
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+  } finally {
+    view.unmount()
+  }
+})

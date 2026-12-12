@@ -6,6 +6,7 @@ import { submitConversationMessage } from './conversation-actions'
 
 const mocks = vi.hoisted(() => ({
   activeProject: vi.fn(),
+  sendPlain: vi.fn(),
   replay: vi.fn(),
   append: vi.fn(),
   loadContext: vi.fn(),
@@ -24,6 +25,10 @@ const mocks = vi.hoisted(() => ({
   continueCollaboration: vi.fn(),
 }))
 
+vi.mock('./conversation-reply-actions', () => ({
+  isRetryableConversationReply: () => false,
+  replyToPlainConversationMessage: mocks.sendPlain,
+}))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 vi.mock('next/server', () => ({ after: mocks.after }))
 vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: mocks.activeProject }))
@@ -70,6 +75,32 @@ describe('conversation action boundaries', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.activeProject.mockResolvedValue({ id: order.projectId })
+  })
+
+  it('turns a previously silent plain Send into first and second provider replies with the same explicit model', async () => {
+    const input = { ...order, context: undefined, content: 'hi' }
+    const saved = { conversation: { id: 'saved' }, messages: [] }
+    mocks.append.mockResolvedValue(saved)
+    expect(await submitConversationMessage(input)).toMatchObject({ success: true })
+    expect(mocks.append).toHaveBeenCalledWith(expect.objectContaining({ reply: undefined }))
+    expect(mocks.sendPlain).not.toHaveBeenCalled()
+
+    mocks.sendPlain.mockResolvedValue(saved)
+    const replySelection = { provider: 'CHATGPT', model: 'gpt-6.1-sol' }
+    await expect(submitConversationMessage({ ...input, replySelection })).resolves.toMatchObject({ success: true })
+    await expect(
+      submitConversationMessage({
+        ...input,
+        content: 'hello',
+        conversationId: '69f37126-5f30-4477-9ad8-2f58b41a9d46',
+        idempotencyKey: 'e42c1c0a-009a-4e20-926c-bf1b11d44f19',
+        replySelection,
+      }),
+    ).resolves.toMatchObject({ success: true })
+    expect(mocks.sendPlain.mock.calls.map(([turn, selected]) => [turn.content, selected])).toEqual([
+      ['hi', replySelection],
+      ['hello', replySelection],
+    ])
   })
 
   it('checks the trusted project before reading any conversation or record', async () => {

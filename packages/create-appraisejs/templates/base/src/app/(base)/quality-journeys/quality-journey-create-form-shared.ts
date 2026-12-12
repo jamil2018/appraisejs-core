@@ -55,7 +55,7 @@ export function buildBriefRequirement(
 export function initialIntakeState(draft?: DraftSnapshot): IntakeState {
   return {
     objective: draft?.requirement.objective ?? '',
-    managedWorkerProvider: draft?.managedWorkerProvider ?? 'CODEX',
+    managedWorkerProvider: draft?.managedWorkerProvider ?? 'CHATGPT',
     managedWorkerModel: draft?.managedWorkerModel,
     managedWorkerEffort: draft?.managedWorkerEffort,
     attachedFile: getBriefFileContext(draft?.requirement.context)?.file ?? null,

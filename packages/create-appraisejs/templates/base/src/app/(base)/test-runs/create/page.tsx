@@ -11,7 +11,7 @@ import { Metadata } from 'next'
 import { loadCreateTestRunPageData } from '../create-test-run-page-data'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Test Run',
+  title: 'Create run',
   description: 'Create a new test run to execute your selected suites or tagged tests',
 }
 
@@ -36,19 +36,14 @@ const CreateTestRun = async ({
 
   if (pageData.status === 'error') {
     return (
-      <AuthoringLoadError
-        title="Create Test Run"
-        listHref={back}
-        listLabel="Back to test runs"
-        message={pageData.message}
-      />
+      <AuthoringLoadError title="Create run" listHref={back} listLabel="Back to test runs" message={pageData.message} />
     )
   }
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <EntityHeader
-        title={selectedModule ? `Create a run for ${selectedModule.name}` : 'Create Test Run'}
+        title={selectedModule ? `Create a run for ${selectedModule.name}` : 'Create run'}
         context={project.displayName}
         description={
           selectedModule

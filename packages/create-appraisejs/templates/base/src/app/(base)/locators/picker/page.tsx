@@ -4,7 +4,7 @@ import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Locator Picker',
+  title: 'Locator Picker',
   description: 'Opens the locator workspace to pick or create locators.',
 }
 

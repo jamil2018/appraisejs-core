@@ -138,18 +138,21 @@ function pluralSuffix(count: number) {
 function attentionItems(input: QualityJourneyNextActionInput): AttentionItem[] {
   return [
     input.blockerCount
-      ? { kind: 'blockers', summary: `${input.blockerCount} item${pluralSuffix(input.blockerCount)} needs attention` }
+      ? {
+          kind: 'blockers',
+          summary: `${input.blockerCount} ${input.blockerCount === 1 ? 'item needs' : 'items need'} attention`,
+        }
       : null,
     input.unresolvedRequiredQuestionCount
       ? {
           kind: 'questions',
-          summary: `${input.unresolvedRequiredQuestionCount} required question${pluralSuffix(input.unresolvedRequiredQuestionCount)} is open`,
+          summary: `${input.unresolvedRequiredQuestionCount} required ${input.unresolvedRequiredQuestionCount === 1 ? 'question is' : 'questions are'} open`,
         }
       : null,
     input.requestedExecutionConsentCount
       ? {
           kind: 'permissions',
-          summary: `${input.requestedExecutionConsentCount} permission request${pluralSuffix(input.requestedExecutionConsentCount)} awaits a decision`,
+          summary: `${input.requestedExecutionConsentCount} permission ${input.requestedExecutionConsentCount === 1 ? 'request awaits' : 'requests await'} a decision`,
         }
       : null,
   ].filter((item): item is AttentionItem => item !== null)
@@ -324,9 +327,9 @@ function closedCandidate(input: QualityJourneyStatusProjectionInput): StatusCand
 function blockerCandidate(input: QualityJourneyStatusProjectionInput): StatusCandidate | null {
   if (!input.blockerCount) return null
   return {
-    summary: `${input.blockerCount} item${pluralSuffix(input.blockerCount)} needs attention before Appraise can safely continue.`,
+    summary: `${input.blockerCount} ${input.blockerCount === 1 ? 'item needs' : 'items need'} attention before Appraise can safely continue.`,
     nextActor: input.blockerResponsibleActor ?? 'The responsible owner',
-    secondarySummary: `${input.blockerCount} item${pluralSuffix(input.blockerCount)} needs attention`,
+    secondarySummary: `${input.blockerCount} ${input.blockerCount === 1 ? 'item needs' : 'items need'} attention`,
   }
 }
 
@@ -335,7 +338,7 @@ function questionCandidate(input: QualityJourneyStatusProjectionInput): StatusCa
   return {
     summary: `${input.unresolvedRequiredQuestionCount} required question${pluralSuffix(input.unresolvedRequiredQuestionCount)} must be answered.`,
     nextActor: 'You',
-    secondarySummary: `${input.unresolvedRequiredQuestionCount} required question${pluralSuffix(input.unresolvedRequiredQuestionCount)} is open`,
+    secondarySummary: `${input.unresolvedRequiredQuestionCount} required ${input.unresolvedRequiredQuestionCount === 1 ? 'question is' : 'questions are'} open`,
   }
 }
 
@@ -352,7 +355,7 @@ function permissionCandidate(input: QualityJourneyStatusProjectionInput): Status
   return {
     summary: `${input.requestedExecutionConsentCount} permission request${pluralSuffix(input.requestedExecutionConsentCount)} awaits your decision.`,
     nextActor: 'You',
-    secondarySummary: `${input.requestedExecutionConsentCount} permission request${pluralSuffix(input.requestedExecutionConsentCount)} awaits a decision`,
+    secondarySummary: `${input.requestedExecutionConsentCount} permission ${input.requestedExecutionConsentCount === 1 ? 'request awaits' : 'requests await'} a decision`,
   }
 }
 

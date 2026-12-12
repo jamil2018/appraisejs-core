@@ -1,4 +1,6 @@
-import { withProjectScope } from '@/lib/project-scope'
+import { workspaceHistoryHref } from './workspace-history'
+import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
+import type { EditorPrefill } from '@/services/conversation/editor-handoff'
 import { reportStepEvidenceHref } from '@/lib/report-step-evidence'
 
 export const workspaceRecordKinds = ['TEST_CASE', 'TEST_SUITE', 'CASE_TEMPLATE', 'TEST_RUN', 'REPORT'] as const
@@ -14,6 +16,7 @@ export type WorkspaceRecord = {
 export const conversationRecordKinds = [
   ...workspaceRecordKinds,
   'MODULE',
+  'SCENARIO_DRAFT',
   'TAG',
   'PROJECT',
   'ENVIRONMENT',
@@ -25,7 +28,17 @@ export const conversationRecordKinds = [
   'HELP',
   'COLLABORATION',
   'STEP_DEFINITION',
+  'STEP_DEFINITION_REVIEW',
   'QUALITY_JOURNEY',
+  'STUDIO',
+  'CHANGES',
+  'CHANGES_REVIEW',
+  'EXPORT_CI',
+  'CI_STATUS',
+  'WORKSPACE_SETTINGS',
+  'AGENT_SETUP',
+  'STUDIO_STAGE',
+  'STUDIO_TEMPLATE',
 ] as const
 type ConversationRecordKind = (typeof conversationRecordKinds)[number]
 export type ConversationRecord = Omit<WorkspaceRecord, 'kind'> & {
@@ -34,6 +47,8 @@ export type ConversationRecord = Omit<WorkspaceRecord, 'kind'> & {
   rerunRole?: 'source' | 'successor'
   historicalRerun?: { reviewHash: string; reportId?: string; reportStepId?: string }
   suitePrefill?: { name?: string }
+  editorPrefill?: EditorPrefill
+  stageDefinitionHash?: string
   /** Saved editable brief for a Journey offered inside this chat. */
   journeyDraftId?: string
   /** Exact published definition link; absent on older saved list links. */
@@ -64,6 +79,7 @@ const records: Record<ConversationRecordKind, { label: string; plural: string; r
   TEST_RUN: { label: 'Test run', plural: 'test runs', route: '/test-runs' },
   REPORT: { label: 'Report', plural: 'reports', route: '/reports' },
   MODULE: { label: 'Module', plural: 'modules', route: '/modules/modify' },
+  SCENARIO_DRAFT: { label: 'Scenario draft', plural: 'scenario drafts', route: '/authoring/drafts' },
   TAG: { label: 'Tag', plural: 'tags', route: '/tags/modify' },
   PROJECT: { label: 'Project', plural: 'projects', route: '/projects' },
   ENVIRONMENT: { label: 'Environment', plural: 'environments', route: '/environments/modify' },
@@ -72,9 +88,20 @@ const records: Record<ConversationRecordKind, { label: string; plural: string; r
   DASHBOARD: { label: 'Dashboard', plural: 'dashboard', route: '/dashboard' },
   KNOWLEDGE: { label: 'Knowledge', plural: 'knowledge', route: '/knowledge' },
   HELP: { label: 'Help', plural: 'help', route: '/help' },
-  SETTINGS: { label: 'Settings', plural: 'settings', route: '/settings' },
+  SETTINGS: { label: 'AI providers', plural: 'provider settings', route: AI_PROVIDERS_PATH },
+  STUDIO: { label: 'Studio', plural: 'Studio', route: '/studio' },
+  CHANGES: { label: 'Changes', plural: 'changes', route: '/collaboration/changes' },
+  // A link to the native review. Unlike COLLABORATION it never binds an approval to this Chat.
+  CHANGES_REVIEW: { label: 'Changes review', plural: 'Changes reviews', route: '/collaboration/changes' },
+  EXPORT_CI: { label: 'Export & CI', plural: 'Export & CI', route: '/collaboration/export-ci' },
+  CI_STATUS: { label: 'GitHub Actions', plural: 'GitHub Actions', route: '/test-runs/ci' },
+  WORKSPACE_SETTINGS: { label: 'Workspace settings', plural: 'Workspace settings', route: '/settings' },
+  AGENT_SETUP: { label: 'Agent setup', plural: 'Agent setup', route: '/settings/agent-setup' },
+  STUDIO_STAGE: { label: 'Studio stage', plural: 'Studio stages', route: '/studio' },
+  STUDIO_TEMPLATE: { label: 'Journey template', plural: 'Journey templates', route: '/studio' },
   COLLABORATION: { label: 'Collaboration', plural: 'collaboration operations', route: '/collaboration' },
   STEP_DEFINITION: { label: 'Step definition', plural: 'step definitions', route: '/step-definitions' },
+  STEP_DEFINITION_REVIEW: { label: 'Step version', plural: 'step versions', route: '/step-definitions' },
   QUALITY_JOURNEY: { label: 'Quality Journey', plural: 'Quality Journeys', route: '/quality-journeys' },
 }
 
@@ -91,8 +118,27 @@ export function workspaceRecordHref(
   record: ConversationRecord,
   source?: { conversationId: string; messageId: string },
 ) {
+  if (record.destination === 'list' && record.kind === 'QUALITY_JOURNEY')
+    return workspaceHistoryHref(projectId, { filter: 'journeys', query: '', page: 1 })
   if (record.destination === 'list')
     return withProjectScope(records[record.kind].route.replace(/\/modify$/, ''), projectId)
+  if (record.editorPrefill && record.destination === 'create' && source) {
+    const query = new URLSearchParams({ fromChat: source.conversationId, offer: source.messageId })
+    if (record.kind === 'TEST_CASE' && record.editorPrefill.kind === 'scenario')
+      return withProjectScope(`/authoring/drafts/new?${query}`, projectId)
+    if (record.kind === 'MODULE' && record.editorPrefill.kind === 'module')
+      return withProjectScope(`/modules/create?${query}`, projectId)
+    if (record.kind === 'LOCATOR' && record.editorPrefill.kind === 'locator')
+      return withProjectScope(`/locators/create?${query}`, projectId)
+    if (record.kind === 'STEP_DEFINITION' && record.editorPrefill.kind === 'step-definition')
+      return withProjectScope(`/step-definitions/create?${query}`, projectId)
+  }
+  if (record.kind === 'STUDIO_STAGE' && record.stageDefinitionHash) {
+    const query = new URLSearchParams({ stage: record.id, hash: record.stageDefinitionHash })
+    return withProjectScope(`/studio?${query}`, projectId)
+  }
+  if (record.kind === 'STUDIO_TEMPLATE')
+    return withProjectScope(`/studio?${new URLSearchParams({ template: record.id })}`, projectId)
   if (record.kind === 'TEST_SUITE' && record.destination === 'create' && record.suitePrefill && source) {
     const query = new URLSearchParams({ fromChat: source.conversationId, offer: source.messageId })
     return withProjectScope(`${creationRoutes.TEST_SUITE}?${query}`, projectId)
@@ -106,9 +152,20 @@ export function workspaceRecordHref(
     record.kind === 'SETTINGS' ||
     record.kind === 'DASHBOARD' ||
     record.kind === 'HELP' ||
-    record.kind === 'KNOWLEDGE'
+    record.kind === 'KNOWLEDGE' ||
+    record.kind === 'STUDIO' ||
+    record.kind === 'CHANGES' ||
+    record.kind === 'EXPORT_CI'
   )
     return withProjectScope(records[record.kind].route, projectId)
+  if (record.kind === 'STEP_DEFINITION_REVIEW' && record.stepReference) {
+    const query = new URLSearchParams({
+      step: record.id,
+      version: record.stepReference.version,
+      reference: record.stepReference.definitionHash,
+    })
+    return withProjectScope(`/step-definitions?${query}`, projectId)
+  }
   if (record.kind === 'STEP_DEFINITION') {
     if (record.stepReference) {
       const search = new URLSearchParams({
@@ -120,7 +177,12 @@ export function workspaceRecordHref(
     }
     return withProjectScope(records.STEP_DEFINITION.route, projectId)
   }
+  if (record.kind === 'CHANGES_REVIEW')
+    return withProjectScope(
+      `${records.CHANGES_REVIEW.route}?${new URLSearchParams({ operation: record.id })}`,
+      projectId,
+    )
   if (record.kind === 'COLLABORATION')
-    return `${withProjectScope(`${records.COLLABORATION.route}?${new URLSearchParams({ operation: record.id })}`, projectId)}#operation-history`
+    return `${withProjectScope(`${records.COLLABORATION.route}/changes?${new URLSearchParams({ operation: record.id })}`, projectId)}`
   return withProjectScope(`${records[record.kind].route}/${encodeURIComponent(record.id)}`, projectId)
 }

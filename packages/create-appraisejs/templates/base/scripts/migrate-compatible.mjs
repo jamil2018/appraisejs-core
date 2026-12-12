@@ -1,9 +1,10 @@
+import { PrismaClient } from '@prisma/client'
 import { spawnSync } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 import { assertDatabaseCompatibility, databaseCompatibilityUrl } from './lib/database-compatibility.mjs'
 
 try {
-  const readiness = await assertDatabaseCompatibility({ allowPending: true })
+  let readiness = await assertDatabaseCompatibility({ allowPending: true })
   if (readiness.status === 'NEW_DATABASE') {
     const { databasePath } = databaseCompatibilityUrl(process.cwd())
     // Prisma deploy can refuse a missing SQLite file. Create only an empty file;
@@ -15,7 +16,7 @@ try {
     }
     // Another installer may have created storage after inspection. Recheck it
     // before deploy rather than adopting or overwriting that storage.
-    await assertDatabaseCompatibility({ allowPending: true })
+    readiness = await assertDatabaseCompatibility({ allowPending: true })
   }
   const result = spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['prisma', 'migrate', 'deploy'], {
     stdio: 'inherit',
@@ -24,6 +25,23 @@ try {
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error(`Database upgrade failed with code ${result.status ?? 1}.`)
   await assertDatabaseCompatibility()
+  // Preserve the shipped ownership migration and its checksum. Only a new install
+  // has no historical rows that could need its synthetic backfill owner.
+  if (readiness.status === 'NEW_DATABASE') {
+    const { url } = databaseCompatibilityUrl(process.cwd())
+    const prisma = new PrismaClient({ datasources: { db: { url } } })
+    try {
+      await prisma.targetProject.deleteMany({
+        where: {
+          id: '00000000-0000-4000-8000-000000000001',
+          displayName: 'Legacy AppraiseJS',
+          fingerprint: 'sha256:0000000000000000000000000000000000000000000000000000000000000001',
+        },
+      })
+    } finally {
+      await prisma.$disconnect()
+    }
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

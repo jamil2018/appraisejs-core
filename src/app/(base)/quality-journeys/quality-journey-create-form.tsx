@@ -1,6 +1,7 @@
 'use client'
 
-import { ArrowLeft, Check, Paperclip, Plus } from 'lucide-react'
+import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
+import { History, Check, Paperclip } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -8,6 +9,7 @@ import { useRef, useState, type ReactNode } from 'react'
 
 import { useHydrated } from '@/hooks/use-hydrated'
 import { Button } from '@/components/ui/button'
+import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { Label } from '@/components/ui/label'
 import { ComposerSendButton } from '@/components/ui/composer-send-button'
 import { useAutoResizeTextarea } from '@/components/ui/use-auto-resize-textarea'
@@ -25,6 +27,7 @@ import {
   withoutBriefFileContext,
   type JourneyRecordContext,
 } from '@/lib/quality-journey/record-context'
+import { JourneyTemplatePicker, type JourneyTemplateOption } from './journey-template-picker'
 import { JourneyComposerSettings } from './journey-composer-settings'
 import type { DraftSnapshot } from './quality-journey-create-form-shared'
 import { useJourneyProviderChoices } from './use-journey-provider-choices'
@@ -117,24 +120,30 @@ function BriefContext({ draft, recordContext }: { draft?: DraftSnapshot; recordC
 
 export function QualityJourneyCreateForm({
   projectId,
+  projectName,
   predecessorJourneyId,
   preferredProvider,
+  defaultSelection,
   draft,
   recordContext,
   initialProviderChoices = emptyProviderChoices,
   providerScope,
   headerAction,
   conversationHref,
+  templateOptions,
 }: {
   projectId: string
+  projectName?: string
   predecessorJourneyId?: string
   preferredProvider?: ManagedWorkerProvider
+  defaultSelection?: ChatReplySelection
   draft?: DraftSnapshot
   recordContext?: JourneyRecordContext
   initialProviderChoices?: JourneyProviderChoices
   providerScope?: JourneyProviderChoiceScope
   headerAction?: ReactNode
   conversationHref?: string
+  templateOptions?: JourneyTemplateOption[]
 }) {
   const { push, refresh } = useRouter()
   const hydrated = useHydrated()
@@ -143,6 +152,7 @@ export function QualityJourneyCreateForm({
       keepFresh: true,
     }) ?? initialProviderChoices
   const fileInput = useRef<HTMLInputElement>(null)
+  const [templateVersionId, setTemplateVersionId] = useState<string>()
   const [readingFile, setReadingFile] = useState(false)
   const { actions, isPending, requirement, saveConflict, saveStatus, state, update, updateView } =
     useQualityJourneyCreateIntake({
@@ -150,6 +160,7 @@ export function QualityJourneyCreateForm({
       predecessorJourneyId,
       conversationHref,
       preferredProvider,
+      defaultSelection,
       projectId,
       push,
       refresh,
@@ -204,11 +215,24 @@ export function QualityJourneyCreateForm({
           saveStatus={saveStatus}
         />
       </div>
+      {projectName && (
+        <p className="mb-1 break-words px-2 text-sm font-medium text-foreground">
+          {projectName} · Quality Journey brief
+        </p>
+      )}
+      <p className="mb-2 px-2 text-xs leading-5 text-muted-foreground" id="quality-journey-brief-help">
+        Describe what should happen and any risks to check.
+      </p>
+      {state.managedWorkerProvider === 'CODEX' && (
+        <p className="px-2 text-xs text-muted-foreground">
+          Codex is available for Journeys. Conversational replies use ChatGPT, Claude Code, or Cursor.
+        </p>
+      )}
       <form
         className="journey-chat-surface journey-composer grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
         onSubmit={event => {
           event.preventDefault()
-          actions.submit()
+          actions.submit(templateVersionId)
         }}
       >
         <div className="space-y-2">
@@ -220,17 +244,15 @@ export function QualityJourneyCreateForm({
             className="journey-composer-field"
             disabled={isPending}
             readOnly={!hydrated}
+            autoFocus={!conversationHref && !draft}
             id="quality-journey-objective"
             maxLength={8000}
             onChange={event => update({ objective: event.target.value, error: null })}
-            placeholder="Evaluate anything"
+            placeholder="Describe the behavior you want to check"
             ref={objectiveRef}
             rows={1}
             value={state.objective}
           />
-          <p className="sr-only" id="quality-journey-brief-help">
-            Include the expected behavior and any risks or constraints that matter.
-          </p>
           <BriefContext draft={draft} recordContext={recordContext} />
           {state.attachedFile ? (
             <div className="mx-1 flex max-w-full items-center gap-2 text-sm">
@@ -309,7 +331,7 @@ export function QualityJourneyCreateForm({
             {state.error}
           </p>
         ) : null}
-        <div className="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2">
+        <div className="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2 [&_.journey-composer-send:disabled]:border-border [&_.journey-composer-send:disabled]:bg-muted [&_.journey-composer-send:disabled]:text-muted-foreground [&_.journey-composer-send:disabled]:opacity-100">
           <Button
             aria-label="Attach a text file"
             disabled={isPending}
@@ -318,41 +340,51 @@ export function QualityJourneyCreateForm({
             title="Attach a text file (.txt, .md, or .json, up to 6 KB)"
             type="button"
             variant="ghost"
-            className="-ml-1 mr-auto size-7 shrink-0 rounded-full border border-border bg-card p-0"
+            className="-ml-1 mr-auto size-9 shrink-0 rounded-full border border-border bg-card p-0"
           >
-            <Plus aria-hidden="true" className="size-4" />
+            <Paperclip aria-hidden="true" className="size-4" />
           </Button>
-          <JourneyComposerSettings
-            provider={state.managedWorkerProvider}
-            model={state.managedWorkerModel ?? null}
-            models={modelOptions}
-            effort={state.managedWorkerEffort ?? null}
-            disabled={isPending}
-            onProviderChange={provider =>
-              update({
-                managedWorkerProvider: provider,
-                managedWorkerModel: null,
-                managedWorkerEffort: null,
-                error: null,
-              })
-            }
-            onModelChange={model => update({ managedWorkerModel: model, error: null })}
-            onEffortChange={effort => update({ managedWorkerEffort: effort, error: null })}
-          />
-          <ComposerSendButton
-            accessibleLabel="Start journey"
-            label={isPending ? 'Starting…' : 'Start journey'}
-            hasDraft={Boolean(requirement.objective)}
-            disabled={
-              !hydrated ||
-              isPending ||
-              readingFile ||
-              saveConflict ||
-              modelUnavailable ||
-              !requirement.objective ||
-              Boolean(selectedReadiness && !selectedReadiness.ready)
-            }
-          />
+          {templateOptions && (
+            <JourneyTemplatePicker
+              options={templateOptions}
+              value={templateVersionId}
+              onChange={setTemplateVersionId}
+              disabled={isPending}
+            />
+          )}
+          <div className="flex min-w-0 max-w-full items-center justify-end gap-1 sm:gap-2">
+            <JourneyComposerSettings
+              provider={state.managedWorkerProvider}
+              model={state.managedWorkerModel ?? null}
+              models={modelOptions}
+              effort={state.managedWorkerEffort ?? null}
+              disabled={isPending}
+              onProviderChange={provider =>
+                update({
+                  managedWorkerProvider: provider,
+                  managedWorkerModel: null,
+                  managedWorkerEffort: null,
+                  error: null,
+                })
+              }
+              onModelChange={model => update({ managedWorkerModel: model, error: null })}
+              onEffortChange={effort => update({ managedWorkerEffort: effort, error: null })}
+            />
+            <ComposerSendButton
+              accessibleLabel="Start journey"
+              label={isPending ? 'Starting…' : 'Start journey'}
+              hasDraft={Boolean(requirement.objective)}
+              disabled={
+                !hydrated ||
+                isPending ||
+                readingFile ||
+                saveConflict ||
+                modelUnavailable ||
+                !requirement.objective ||
+                Boolean(selectedReadiness && !selectedReadiness.ready)
+              }
+            />
+          </div>
         </div>
       </form>
     </>
@@ -364,14 +396,16 @@ export function QualityJourneyCreateForm({
       </section>
     )
   return (
-    <div className="mx-auto flex min-h-[calc(100dvh-5.5rem)] w-full max-w-[46.25rem] flex-col pb-3 lg:min-h-[calc(100dvh-2.5rem)]">
+    <div className="flex min-h-[calc(100dvh-5.5rem)] w-full max-w-4xl flex-col pb-3 lg:min-h-[calc(100dvh-2.5rem)]">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <Link
+        <WorkspaceHistorySearch
           className="app-focus inline-flex min-h-8 w-fit items-center gap-2 rounded-md text-sm text-muted-foreground hover:text-foreground"
-          href={`/quality-journeys?project=${encodeURIComponent(projectId)}`}
+          projectId={projectId}
+          defaultFilter={draft ? 'drafts' : 'journeys'}
+          label="Journey history and drafts"
         >
-          <ArrowLeft aria-hidden="true" className="size-4" /> Quality Journeys
-        </Link>
+          <History aria-hidden="true" className="size-4" /> History and drafts
+        </WorkspaceHistorySearch>
         {headerAction}
       </div>
       <header className="flex min-h-40 flex-1 flex-col items-center justify-center gap-5 px-2 pb-10 pt-6 text-center">

@@ -36,7 +36,7 @@ export async function answerProjectWorkspaceRequest(input: {
   ) {
     return {
       content:
-        'Open Settings to complete provider setup in its protected controls. A diagnostic receipt records the last observation, not a current connection.',
+        'Open AI providers in Integrations to complete provider setup. Check the account status there before continuing.',
       records: [{ kind: 'SETTINGS', id: input.targetProjectId, title: 'Provider settings' }],
     }
   }

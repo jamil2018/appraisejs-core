@@ -2,6 +2,8 @@
 
 import { ArrowUp } from 'lucide-react'
 
+import { cn } from '@/lib/utils'
+
 import { Button } from './button'
 
 export function ComposerSendButton({
@@ -9,16 +11,18 @@ export function ComposerSendButton({
   accessibleLabel,
   hasDraft,
   disabled,
+  className,
 }: {
   label: string
   accessibleLabel?: string
   hasDraft: boolean
   disabled: boolean
+  className?: string
 }) {
   return (
     <Button
       aria-label={accessibleLabel ?? label}
-      className="journey-composer-send h-9 shrink-0 rounded-xl text-xs"
+      className={cn('journey-composer-send h-9 shrink-0 rounded-xl text-xs', className)}
       data-has-draft={hasDraft}
       disabled={disabled}
       size="sm"

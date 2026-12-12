@@ -1,97 +1,23 @@
 'use client'
 
 import { Check, CircleAlert, LoaderCircle } from 'lucide-react'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
+import { journeyStageName } from '@/lib/quality-journey/journey-stages'
 import { cn } from '@/lib/utils'
 import { useJourneyStatusFreshness, useJourneyStatusObservationContext } from './journey-status-observation'
 
-const journeyMilestones = [
-  { label: 'Brief', stages: ['INTAKE'] },
-  { label: 'Requirements', stages: ['ANALYSIS', 'ANALYSIS_REVIEW'] },
-  { label: 'Inspection', stages: ['DISCOVERY'] },
-  { label: 'Scenarios', stages: ['SCENARIO_DESIGN', 'SCENARIO_REVIEW'] },
-  { label: 'Preparation', stages: ['AUTOMATION'] },
-  { label: 'Execution', stages: ['EXECUTION'] },
-  { label: 'Results', stages: ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'] },
-]
-
-function milestoneIndex(stage: string) {
-  return Math.max(
-    0,
-    journeyMilestones.findIndex(milestone => milestone.stages.includes(stage)),
-  )
-}
-
 export function JourneyStageLabel({ stage, question }: { stage: string; question: boolean }) {
   const { snapshot } = useJourneyStatusObservationContext()
-  const current = milestoneIndex(snapshot?.lifecycle.stage ?? stage)
+  const current = snapshot?.lifecycle.stage ?? stage
+  const display = snapshot?.presentation
+  const status = display?.statusLabel
   const needsAnswer = snapshot ? snapshot.attention.unresolvedQuestionCount > 0 : question
   return (
     <p className="text-xs font-medium text-muted-foreground">
-      {needsAnswer && current === 1 ? 'Question' : journeyMilestones[current].label}
+      {needsAnswer && current === 'ANALYSIS' ? 'Question' : (display?.stageLabel ?? journeyStageName(current))}
+      {status && status !== 'Active' ? ` · ${status}` : null}
     </p>
-  )
-}
-
-const milestoneCircle = {
-  complete: 'border-primary bg-primary text-primary-foreground',
-  current: 'border-primary ring-2 ring-primary/25',
-  upcoming: 'border-input',
-}
-
-function JourneyMilestone({
-  label,
-  state,
-  hasConnector,
-}: {
-  label: string
-  state: keyof typeof milestoneCircle
-  hasConnector: boolean
-}) {
-  const complete = state === 'complete'
-  const active = state === 'current'
-  return (
-    <li
-      aria-current={active ? 'step' : undefined}
-      aria-label={complete ? `${label}, complete` : undefined}
-      className={cn(
-        'relative flex min-w-0 flex-col items-center gap-1.5 text-center text-[0.625rem] leading-tight sm:text-xs',
-        active ? 'font-semibold text-selection' : 'text-muted-foreground',
-      )}
-    >
-      {hasConnector && (
-        <span
-          aria-hidden="true"
-          className={cn('absolute right-1/2 top-2.5 h-px w-full', state === 'upcoming' ? 'bg-border' : 'bg-primary')}
-        />
-      )}
-      <span
-        aria-hidden="true"
-        className={cn('z-[1] grid size-5 place-items-center rounded-full border bg-background', milestoneCircle[state])}
-      >
-        {complete && <Check className="size-3.5 text-white" />}
-        {active && <span className="size-1.5 rounded-full bg-primary" />}
-      </span>
-      <span className="max-w-full break-words">{label}</span>
-    </li>
-  )
-}
-
-export function JourneyStages({ stage }: { stage: string }) {
-  const { snapshot } = useJourneyStatusObservationContext()
-  const observed = snapshot?.lifecycle.stage ?? stage
-  const current = observed === 'CLOSED' ? journeyMilestones.length : milestoneIndex(observed)
-  return (
-    <ol aria-label="Journey stages" className="grid w-full grid-cols-7">
-      {journeyMilestones.map(({ label }, index) => (
-        <JourneyMilestone
-          key={label}
-          label={label}
-          state={index < current ? 'complete' : index === current ? 'current' : 'upcoming'}
-          hasConnector={index > 0}
-        />
-      ))}
-    </ol>
   )
 }
 
@@ -107,6 +33,7 @@ type Activity = {
   discoveryCaptureStatus?: string | null
   awaitingTestPlan?: boolean
   awaitingReportReview?: boolean
+  runReport?: { cycleId: string; href: string | null }
   executionActivity?: string
   blocked: boolean
   consent: boolean
@@ -115,6 +42,7 @@ type Activity = {
 }
 
 const agentSetupLabel = 'The selected assistant needs setup'
+const availableRunReport = 'The run report is available. The agent’s analysis is unavailable.'
 
 function activityLabel(state: Activity, runtime?: string | null, role?: string, inspecting?: string) {
   if (state.status === 'CLOSED' || state.stage === 'CLOSED') return 'Journey complete'
@@ -124,7 +52,11 @@ function activityLabel(state: Activity, runtime?: string | null, role?: string, 
   if (state.stage === 'TRIAGE' && state.awaitingReportReview) return 'Test run complete. Review the results.'
   if (runtime === 'RECOVERY') {
     if (state.stage === 'AUTOMATION') return 'Test preparation stopped before the checks were ready.'
-    if (state.stage === 'TRIAGE') return 'The tests finished. The results report couldn’t be saved.'
+    if (state.stage === 'TRIAGE') {
+      if (state.runReport?.href) return availableRunReport
+      if (state.runReport) return 'The agent’s analysis is unavailable. Appraise couldn’t verify a saved run report.'
+      return 'The agent’s analysis is unavailable. Check Test results for recorded evidence.'
+    }
     return 'Agent stalled. Recovery is needed to continue.'
   }
   if (state.blocked) return 'Action needed to continue'
@@ -175,23 +107,31 @@ export function JourneyActivity(props: Activity) {
   const { newerVersionAvailable, loadingNewerVersion, loadNewerVersion } = useJourneyStatusFreshness()
   const activity = snapshot?.activity
   const effectiveStatus = snapshot?.lifecycle.status ?? props.status
+  const runReport =
+    !snapshot || snapshot.lifecycle.activeCycleId === props.runReport?.cycleId ? props.runReport : undefined
   const currentState =
     snapshot && newerVersionAvailable
       ? {
           ...props,
+          runReport,
           stage: snapshot.lifecycle.stage,
           status: effectiveStatus,
           legacy: snapshot.runtimeStatus === null && !snapshot.closed,
           blocked: Boolean(snapshot.attention.activeBlockers.length),
           question: snapshot.attention.unresolvedQuestionCount > 0,
           consent: Boolean(snapshot.attention.awaitingExecutionConsent),
-          readyToRun: false,
+          readyToRun: snapshot.presentation?.preparationReady ?? false,
           executionActivity: undefined,
           reviewing: Boolean(snapshot.lifecycle.analysisReviewHash),
           revision: Boolean(snapshot.lifecycle.activeRevisionIds.analysis),
           analyzingEnabled: props.stage === snapshot.lifecycle.stage ? props.analyzingEnabled : true,
         }
-      : { ...props, status: effectiveStatus }
+      : {
+          ...props,
+          runReport,
+          status: effectiveStatus,
+          readyToRun: snapshot?.presentation?.preparationReady ?? props.readyToRun,
+        }
   const interrupted = isOutdated || (props.status !== 'PAUSED' && snapshot?.runtimeStatus === 'RECOVERY')
   const needsProviderReconciliation = Boolean(snapshot?.attention.providerReconciliationRequired)
   const waitingForWorker = Boolean(snapshot?.attention.managedWorkerCapacityReached)
@@ -270,6 +210,11 @@ export function JourneyActivity(props: Activity) {
         )}
         {message}
       </div>
+      {message === availableRunReport && runReport?.href ? (
+        <Link className="app-focus rounded-sm text-sm underline underline-offset-4" href={runReport.href}>
+          View run report
+        </Link>
+      ) : null}
       {stalled && activity?.criteriaSubmissionInterrupted ? (
         <p className="text-sm">
           Appraise couldn’t confirm the revised criteria were saved. Approval is unavailable until the submission is

@@ -47,8 +47,16 @@ it.runIf(process.env.APPRAISE_PREPARED_EXPORT_FIXTURE)(
         code: 'CONFLICT',
         details: {
           issues: expect.arrayContaining([
-            { scenarioId: uncovered.id, reason: expect.stringContaining('no verified active Journey approval') },
-            { scenarioId: other.id, reason: expect.stringContaining('no verified active Journey approval') },
+            {
+              scenarioId: uncovered.id,
+              title: 'Existing independent case',
+              reason: expect.stringContaining('verified Test preparation'),
+            },
+            {
+              scenarioId: other.id,
+              title: 'Second independent case',
+              reason: expect.stringContaining('verified Test preparation'),
+            },
           ]),
         },
       })

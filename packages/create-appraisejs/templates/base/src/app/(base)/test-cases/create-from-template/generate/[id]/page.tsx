@@ -2,7 +2,7 @@ import { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Test Case From Template',
+  title: 'Create Test Case From Template',
   description: 'Create a new test from a template to execute against your application',
 }
 

@@ -1,3 +1,4 @@
+import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { nativePilotTarget } from '@/lib/runtime-capsule/journey-native-plan'
 import { verifyCurrentPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
 import { assertQualityJourneyMutable, assertQualityJourneyRecoverable } from './quality-journey-terminal'
@@ -250,6 +251,7 @@ function consentScope(input: {
   environmentId: string
   environmentSnapshotHash: string
   browserEngine: 'CHROMIUM' | 'FIREFOX' | 'WEBKIT'
+  automationFramework?: 'PLAYWRIGHT'
   frozen: FrozenPreparedCapsules
   proposalId?: string
   predecessorExecutionCycleId?: string
@@ -259,6 +261,7 @@ function consentScope(input: {
   return qualityJourneyExecutionConsentScopeSchema.parse({
     schemaVersion: 'appraise.quality-journey/v1',
     checkpoint: `START_EXECUTION:${input.environmentId}:${input.browserEngine}`,
+    ...(input.automationFramework ? { automationFramework: input.automationFramework } : {}),
     ...(input.frozen[0]?.nativeTarget ? { nativeTarget: input.frozen[0].nativeTarget } : {}),
     ...(input.frozen[0]?.nativePreflight ? { nativePreflight: input.frozen[0].nativePreflight } : {}),
     targetProjectId: input.targetProjectId,
@@ -273,6 +276,7 @@ function consentScope(input: {
       environmentId: input.environmentId,
       environmentSnapshotHash: input.environmentSnapshotHash,
       browserEngine: input.browserEngine,
+      ...(input.automationFramework ? { automationFramework: input.automationFramework } : {}),
       frozen: input.frozen,
       proposalId: input.proposalId ?? null,
       predecessorExecutionCycleId: input.predecessorExecutionCycleId ?? null,
@@ -463,7 +467,10 @@ async function reserveExecution(
   if (!extra.allowSubset) await assertInitialPreparedSelection(input, journey, frozen, tx)
   const [environment, target] = await Promise.all([
     tx.environment.findFirst({ where: { id: input.environmentId, targetProjectId: input.targetProjectId } }),
-    tx.targetProject.findUnique({ where: { id: input.targetProjectId }, select: { kind: true, fingerprint: true } }),
+    tx.targetProject.findUnique({
+      where: { id: input.targetProjectId },
+      select: { kind: true, fingerprint: true, automationFramework: true },
+    }),
   ])
   if (!environment || !target) throw conflict('Execution environment or target is unavailable.')
   const environmentSnapshot = freezeJourneyExecutionEnvironment(environment, target.kind)
@@ -477,6 +484,9 @@ async function reserveExecution(
       source.browserEngine !== input.browserEngine)
   )
     throw conflict('The original run target changed. Review the current target in the Journey before rerunning.')
+  requireCompatibleProjectAutomation(input.targetProjectId, target.automationFramework)
+  const nativeFrameworkRequested =
+    target.automationFramework === 'PLAYWRIGHT' && process.env.APPRAISE_NATIVE_JOURNEY_PROJECT === input.targetProjectId
   if (!source && !executionScope && target.kind === 'LOCAL_WORKSPACE') {
     const nativePreflight =
       process.env.APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT === input.targetProjectId ? ('typed-v1' as const) : undefined
@@ -493,6 +503,13 @@ async function reserveExecution(
     })
     if (candidates.every(capsule => capsule.nativeTarget)) frozen = candidates
   }
+  if (nativeFrameworkRequested && frozen.some(capsule => !capsule.nativeTarget)) {
+    throw conflict(
+      'The selected checks and environment are incompatible with this project’s configured native Playwright runner.',
+    )
+  }
+  for (const capsule of frozen)
+    requireCompatibleProjectAutomation(input.targetProjectId, target.automationFramework, capsule.nativeTarget)
   const executionCycleId = stableId('qjex', input.journeyId, input.idempotencyKey)
   const consentRequired =
     Boolean(chatOptions || input.executionConsentId) ||
@@ -518,6 +535,7 @@ async function reserveExecution(
             environmentId: input.environmentId,
             environmentSnapshotHash: environmentSnapshot.hash,
             browserEngine: input.browserEngine,
+            automationFramework: target.automationFramework ?? undefined,
             frozen,
             proposalId: extra.proposalId,
             predecessorExecutionCycleId: extra.predecessorExecutionCycleId,
@@ -907,7 +925,16 @@ export async function getQualityJourneyExecution(value: unknown, client: PrismaC
   await scopedJourney(input, client)
   const cycles = await client.qualityJourneyExecutionCycle.findMany({
     where: { journeyId: input.journeyId, ...(input.cycleId ? { id: input.cycleId } : {}) },
-    include: { testRuns: { include: { testRun: { select: { status: true, result: true } } } }, evidenceReceipts: true },
+    include: {
+      testRuns: {
+        include: {
+          testRun: {
+            select: { status: true, result: true, runtimeCapsuleExecutionAttempt: { select: { failure: true } } },
+          },
+        },
+      },
+      evidenceReceipts: true,
+    },
     orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
   })
   const [consents, proposals] = await Promise.all([
@@ -998,9 +1025,10 @@ async function grantExecutionConsentInTransaction(
   const journey = await scopedJourney(input, tx)
   if (scope.journeyStateHash && scope.journeyStateHash !== journey.stateHash)
     throw conflict('Execution consent belongs to an earlier Journey state.')
-  if (consent.status === 'GRANTED' && consent.expiresAt && consent.expiresAt > new Date()) return consent
-  if (consent.status !== 'REQUESTED') throw conflict('Execution consent cannot be granted for this scope.')
+  const granted = consent.status === 'GRANTED' && consent.expiresAt && consent.expiresAt > new Date()
+  if (!granted && consent.status !== 'REQUESTED') throw conflict('Execution consent cannot be granted for this scope.')
   await assertExecutionStageReady(input, { ids: scope.preparedRuntimeCapsuleIds }, tx)
+  if (granted) return consent
   await beforeWrite(tx, input)
   const changed = await tx.qualityJourneyExecutionConsent.updateMany({
     where: { id: consent.id, status: 'REQUESTED', revokedAt: null },
@@ -1091,7 +1119,13 @@ export async function cancelQualityJourneyExecution(
         throw conflict('Quality Journey state changed before cancellation.')
       const latest = await tx.qualityJourneyExecutionCycle.findFirst({
         where: { journeyId: input.journeyId, targetProjectId: input.targetProjectId },
-        include: { testRuns: { include: { testRun: { select: { status: true } } } } },
+        include: {
+          testRuns: {
+            include: {
+              testRun: { select: { status: true, runtimeCapsuleExecutionAttempt: { select: { failure: true } } } },
+            },
+          },
+        },
         orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
       })
       if (!latest || latest.id !== input.cycleId)

@@ -26,11 +26,15 @@ const CommandDialog = ({
   children,
   shouldFilter,
   finalFocus,
+  title = 'Search',
+  description = 'Search for pages and records, then choose a result to navigate.',
   ...props
 }: Omit<React.ComponentProps<typeof DialogPrimitive.Root>, 'children'> & {
   children?: React.ReactNode
   shouldFilter?: boolean
   finalFocus?: React.ComponentProps<typeof DialogContent>['finalFocus']
+  title?: string
+  description?: string
 }) => {
   return (
     <Dialog {...props}>
@@ -38,12 +42,11 @@ const CommandDialog = ({
         finalFocus={finalFocus}
         className="w-[calc(100vw-2rem)] max-w-xl overflow-hidden border p-0 sm:w-full"
       >
-        <DialogTitle className="sr-only">Search</DialogTitle>
-        <DialogDescription className="sr-only">
-          Search for pages and records, then choose a result to navigate.
-        </DialogDescription>
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        <DialogDescription className="sr-only">{description}</DialogDescription>
         <Command
           className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:border-t [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:border-border [&_[cmdk-group]]:px-2 [&_[cmdk-input]]:h-11 [&_[cmdk-item]]:px-2.5 [&_[cmdk-item]]:py-2 [&_[cmdk-item]_svg]:h-4 [&_[cmdk-item]_svg]:w-4 [&_[data-cmdk-input-wrapper]_svg]:h-4 [&_[data-cmdk-input-wrapper]_svg]:w-4"
+          label="Search"
           shouldFilter={shouldFilter}
         >
           {children}

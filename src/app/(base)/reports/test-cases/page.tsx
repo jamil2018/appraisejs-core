@@ -8,11 +8,15 @@ import TestCasesMetricTable from './test-cases-metric-table'
 import { requireActiveProject } from '@/lib/active-project'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Failing Test Cases Report',
+  title: 'Failing Test Cases Report',
   description: 'Manage failing test cases report for identifying elements on pages',
 }
 
-const TestCasesMetricsReport = async ({ searchParams }: { searchParams: Promise<{ filter?: string; project?: string }> }) => {
+const TestCasesMetricsReport = async ({
+  searchParams,
+}: {
+  searchParams: Promise<{ filter?: string; project?: string }>
+}) => {
   const resolvedSearchParams = await searchParams
   const filter = resolvedSearchParams?.filter as 'repeatedlyFailing' | 'flaky' | undefined
   const project = await requireActiveProject(resolvedSearchParams.project)

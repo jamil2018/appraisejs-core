@@ -10,10 +10,44 @@ const INITIAL_POLL_DELAY_MS = 10_000
 const MAX_POLL_DELAY_MS = 60_000
 const inlineReviewStages = new Set(['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW'])
 
+function preparationJustCompleted(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
+  const previous = scope.renderedPreparationReady ?? scope.initialSnapshot?.presentation?.preparationReady
+  return snapshot.lifecycle.stage === 'AUTOMATION' && snapshot.presentation?.preparationReady && !previous
+}
+
+function preparationJustStopped(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
+  return (
+    snapshot.lifecycle.stage === 'AUTOMATION' &&
+    snapshot.activity?.preparationFailure &&
+    !scope.initialSnapshot?.activity?.preparationFailure
+  )
+}
+
+function preparationFailureAttempt(snapshot: QualityJourneyStatusSnapshot) {
+  return snapshot.activity?.preparationFailure ? snapshot.activity.id : null
+}
+
+function versionAvailable(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot, stateHash: string) {
+  return (
+    snapshot.lifecycle.version > scope.version ||
+    snapshot.lifecycle.stateHash !== stateHash ||
+    preparationJustCompleted(scope, snapshot) ||
+    preparationJustStopped(scope, snapshot)
+  )
+}
+
+function reviewInProgress(stage: string) {
+  return (
+    ['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW', 'DISCOVERY', 'EXECUTION'].includes(stage) ||
+    document.querySelector('main textarea, main input:not([type="hidden"]), main [contenteditable="true"]')
+  )
+}
+
 function hasNewInlineWork(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
   const stage = snapshot.lifecycle.stage
   if (scope.stage === 'EXECUTION' && stage === 'TRIAGE') return true
   if (stage !== scope.stage && inlineReviewStages.has(stage)) return true
+  if (preparationJustCompleted(scope, snapshot) || preparationJustStopped(scope, snapshot)) return true
   return hasNewJourneyAttention(scope.initialSnapshot?.attention, snapshot.attention)
 }
 
@@ -113,6 +147,7 @@ type ObservationScope = {
   stage: string
   version: number
   initialSnapshot?: QualityJourneyStatusSnapshot | null
+  renderedPreparationReady?: boolean
   liveProgress?: boolean
 }
 
@@ -256,8 +291,7 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
   const { refresh } = useRouter()
   const [loadingNewerVersion, startTransition] = useTransition()
   const newerVersionAvailable = Boolean(
-    observation.snapshot &&
-    (observation.snapshot.lifecycle.version > scope.version || observation.snapshot.lifecycle.stateHash !== stateHash),
+    observation.snapshot && versionAvailable(scope, observation.snapshot, stateHash),
   )
   const loadNewerVersion = useCallback(() => startTransition(refresh), [refresh, startTransition])
   const newInlineWork = Boolean(observation.snapshot && hasNewInlineWork(scope, observation.snapshot))
@@ -265,7 +299,12 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
   const loaded = useRef<string | null>(null)
   useEffect(() => {
     const revision = observation.snapshot
-      ? JSON.stringify([observation.snapshot.lifecycle.version, observation.snapshot.lifecycle.stateHash])
+      ? JSON.stringify([
+          observation.snapshot.lifecycle.version,
+          observation.snapshot.lifecycle.stateHash,
+          observation.snapshot.presentation?.preparationReady,
+          preparationFailureAttempt(observation.snapshot),
+        ])
       : null
     // A reviewer can still be comparing an exact revision or editing a response.
     // Leave those screens in place until the user loads the change.
@@ -273,10 +312,7 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
       !revision ||
       !newerVersionAvailable ||
       loaded.current === revision ||
-      (!refreshChatSnapshot &&
-        !newInlineWork &&
-        (['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW', 'DISCOVERY', 'EXECUTION'].includes(scope.stage) ||
-          document.querySelector('main textarea, main input:not([type="hidden"]), main [contenteditable="true"]')))
+      (!refreshChatSnapshot && !newInlineWork && reviewInProgress(scope.stage))
     )
       return
     loaded.current = revision

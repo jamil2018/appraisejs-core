@@ -92,8 +92,8 @@ export function AnalysisCriteriaReview({
         {editable ? (
           <Button
             type="button"
-            variant="link"
-            className="h-auto p-0 text-sm"
+            variant="outline"
+            size="sm"
             aria-label={`Request change: ${statement}`}
             disabled={isPending}
             onClick={() => setEditing(key)}
@@ -159,6 +159,14 @@ export function AnalysisCriteriaReview({
             </ul>
           </section>
         ) : null}
+        {analysis.requirements.length ? (
+          <section aria-label="Requirements review">
+            <h3 className="mb-3 text-sm font-semibold">Requirements</h3>
+            <ul className="space-y-3">
+              {analysis.requirements.map(row => criterion('requirement', row.requirementId, row.statement))}
+            </ul>
+          </section>
+        ) : null}
         {removedRequirements.length || removedObligations.length ? (
           <DocumentList
             title="Removed from this version"
@@ -173,14 +181,6 @@ export function AnalysisCriteriaReview({
               <DocumentList title="In scope" items={analysis.scope.included} />
               <DocumentList title="Excluded" items={analysis.scope.excluded} />
             </div>
-            {analysis.requirements.length ? (
-              <section aria-label="Requirements review">
-                <h3 className="mb-3 text-sm font-semibold">Requirements</h3>
-                <ul className="space-y-3">
-                  {analysis.requirements.map(row => criterion('requirement', row.requirementId, row.statement))}
-                </ul>
-              </section>
-            ) : null}
             <DocumentList title="Constraints" items={analysis.constraints} />
             <DocumentList title="Assumptions" items={analysis.assumptions} />
             <DocumentList title="Risks" items={analysis.risks} />

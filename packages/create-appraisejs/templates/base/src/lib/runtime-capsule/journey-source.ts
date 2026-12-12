@@ -1,3 +1,4 @@
+import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { readPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
@@ -223,6 +224,11 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
     owner.testRun.browserEngine !== cycle.browserEngine
   )
     throw new Error('Journey execution run ownership does not match its frozen cycle.')
+  const project = await client.targetProject.findUnique({
+    where: { id: cycle.targetProjectId },
+    select: { automationFramework: true },
+  })
+  requireCompatibleProjectAutomation(cycle.targetProjectId, project?.automationFramework, source.nativeTarget)
   await verifyPreparedSource(client, source, cycle)
   if (source.nativePreflight) await verifyTypedExecutionConsent(client, source, cycle, sources)
   const bindingRow = await client.qualityJourneyAutomationTargetBinding.findUniqueOrThrow({

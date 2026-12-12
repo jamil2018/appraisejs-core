@@ -1,6 +1,4 @@
 import { createHash } from 'node:crypto'
-import { realpath, stat } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 
 import {
@@ -10,8 +8,8 @@ import {
 } from '@/lib/project-export/playwright-project'
 import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
 
-import { cliReply } from './gh-draft'
-import { localCheckout, validBranch } from './github-setup'
+import { cliReply, GithubCliOfflineError } from './gh-draft'
+import { githubCliExecutable, localCheckout, validBranch, type GithubSetupPreference } from './github-setup'
 import { readGithubSetupPreference } from './preferences'
 
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
@@ -65,6 +63,7 @@ const selection = z
 type Problem =
   | 'unconnected'
   | 'unavailable'
+  | 'offline'
   | 'reconnect'
   | 'account-changed'
   | 'repository-changed'
@@ -91,21 +90,6 @@ class ReadError extends Error {
   }
 }
 
-async function executablePath() {
-  const paths =
-    process.env.APPRAISE_GITHUB_CLI_PATH === undefined
-      ? ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/usr/bin/gh']
-      : [process.env.APPRAISE_GITHUB_CLI_PATH]
-  for (const path of paths) {
-    if (!isAbsolute(path)) break
-    const executable = await realpath(path).catch(() => null)
-    if (!executable) continue
-    const metadata = await stat(executable)
-    if (metadata.isFile() && (metadata.mode & 0o111) !== 0) return executable
-  }
-  throw new ReadError('unavailable')
-}
-
 function runReading(value: z.infer<typeof run>): RunReading {
   const { status, conclusion } = value
   let label = 'Status unavailable'
@@ -117,7 +101,8 @@ function runReading(value: z.infer<typeof run>): RunReading {
     else if (conclusion === 'skipped') label = 'Skipped'
     else label = 'Completed · no pass/fail conclusion verified'
   } else if (conclusion === null) {
-    if (['queued', 'requested', 'pending', 'waiting'].includes(status)) label = 'Queued'
+    if (status === 'queued') label = 'Queued'
+    else if (['requested', 'pending', 'waiting'].includes(status)) label = 'Pending'
     else if (status === 'in_progress') label = 'In progress'
   }
   return { id: value.id, attempt: value.run_attempt, status: label }
@@ -137,9 +122,11 @@ export async function readActionsStatus(
     const preference = saved
     if (process.env.APPRAISE_GITHUB_CLI_ENABLED !== '1') return { state: 'unavailable' }
     const repository = preference.repository.toLowerCase()
-    const checkout = await localCheckout(path, repository)
+    const checkout = await localCheckout(path, repository, preference.checkout)
     if (!checkout.ok) return { state: 'repository-changed' }
-    const executable = await executablePath()
+    const binary = await githubCliExecutable()
+    if (!binary) return { state: 'unavailable' }
+    const executable = binary
     const api = '/repos/' + repository
     const branch = preference.branch
     async function read<T>(endpoint: string, schema: z.ZodType<T>, missing: Problem = 'unavailable') {
@@ -202,20 +189,25 @@ export async function readActionsStatus(
     ])
     if (!registered) return { state: 'not-registered' }
     if (registered.state !== 'active') return { state: 'stale-workflow' }
-    const scope = createHash('sha256')
-      .update(
-        JSON.stringify([
-          project.id,
-          project.canonicalIdentity,
-          preference,
-          revision,
-          remote.default_branch,
-          defaultRevision,
-          registered.id,
-        ]),
-      )
-      .digest('hex')
-    if (pinned && pinned.data.scope !== scope) return { state: 'stale-revision' }
+    const scopeFor = (connection: GithubSetupPreference) =>
+      createHash('sha256')
+        .update(
+          JSON.stringify([
+            project.id,
+            project.canonicalIdentity,
+            connection,
+            revision,
+            remote.default_branch,
+            defaultRevision,
+            registered.id,
+          ]),
+        )
+        .digest('hex')
+    const scope = scopeFor(preference)
+    if (pinned && pinned.data.scope !== scope) {
+      const { checkout: stamp, ...legacy } = preference
+      if (!stamp || pinned.data.scope !== scopeFor(legacy)) return { state: 'stale-revision' }
+    }
     await Promise.all([checkWorkflowFile(revision), defaultRevision ? checkWorkflowFile(defaultRevision) : null])
 
     const checkRun = (item: z.infer<typeof run>) => {
@@ -264,11 +256,17 @@ export async function readActionsStatus(
         defaultRevision ? readRevision(remote.default_branch) : null,
         findWorkflow(),
         readGithubSetupPreference(project),
-        localCheckout(path, repository),
+        localCheckout(path, repository, preference.checkout),
         checkActor(),
       ],
     )
-    if (JSON.stringify(preference) !== JSON.stringify(finalPreference) || !finalCheckout.ok)
+    if (
+      JSON.stringify(preference) !== JSON.stringify(finalPreference) ||
+      !finalCheckout.ok ||
+      finalCheckout.stamp !== checkout.stamp ||
+      finalCheckout.head !== checkout.head ||
+      finalCheckout.branch !== checkout.branch
+    )
       return { state: 'repository-changed' }
     if (
       finalRevision !== revision ||
@@ -279,6 +277,7 @@ export async function readActionsStatus(
     if (finalWorkflow?.id !== registered.id || finalWorkflow.state !== 'active') return { state: 'stale-workflow' }
     return { state: 'observed', repository, branch, revision, scope, runs, exact }
   } catch (error) {
+    if (error instanceof GithubCliOfflineError) return { state: 'offline' }
     return { state: error instanceof ReadError ? error.state : 'unavailable' }
   }
 }

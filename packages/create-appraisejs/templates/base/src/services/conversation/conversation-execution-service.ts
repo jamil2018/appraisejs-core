@@ -1,3 +1,4 @@
+import { hasVerifiedPreparedIntent, preparedIntentRelations } from '@/services/coordinator/prepared-approved-intent'
 import { createHash } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@prisma/client'
 
@@ -333,10 +334,13 @@ export async function readConversationExecution(input: ChatExecutionScope, clien
         client.qualityJourneyPreparedRuntimeCapsule.findMany({
           where: {
             id: { in: permission.scope.preparedRuntimeCapsuleIds },
+            materialization: {
+              artifact: { is: { journeyId: input.journeyId, targetProjectId: input.targetProjectId } },
+            },
             journeyId: input.journeyId,
             targetProjectId: input.targetProjectId,
           },
-          include: { materialization: { include: { scenarioRevision: true } } },
+          include: { materialization: { include: preparedIntentRelations } },
         }),
         client.targetProject.findUnique({
           where: { id: input.targetProjectId },
@@ -375,6 +379,7 @@ export async function readConversationExecution(input: ChatExecutionScope, clien
           stale:
             permission.scope.journeyStateHash !== journey.stateHash ||
             prepared.length !== permission.scope.preparedRuntimeCapsuleIds.length ||
+            prepared.some(capsule => !hasVerifiedPreparedIntent(capsule.materialization)) ||
             target?.fingerprint !== permission.scope.targetFingerprint ||
             !environmentMatches,
           expired: permission.expiresAt !== null && permission.expiresAt <= Date.now(),

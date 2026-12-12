@@ -8,9 +8,18 @@ import { cn } from '@/lib/utils'
 const Dialog = DialogPrimitive.Root
 const DialogTrigger = DialogPrimitive.Trigger
 
-type DialogContentProps = Omit<React.ComponentProps<typeof DialogPrimitive.Popup>, 'className'> & { className?: string }
+type DialogContentProps = Omit<React.ComponentProps<typeof DialogPrimitive.Popup>, 'className'> & {
+  className?: string
+  closeDisabled?: boolean
+}
 
-function DialogContent({ className, children, initialFocus = true, ...props }: DialogContentProps) {
+function DialogContent({
+  className,
+  children,
+  initialFocus = true,
+  closeDisabled = false,
+  ...props
+}: DialogContentProps) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/60 transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
@@ -23,7 +32,10 @@ function DialogContent({ className, children, initialFocus = true, ...props }: D
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="app-focus absolute right-4 top-4 flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none">
+        <DialogPrimitive.Close
+          disabled={closeDisabled}
+          className="app-focus absolute right-4 top-4 flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none"
+        >
           <X className="size-4" aria-hidden />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>

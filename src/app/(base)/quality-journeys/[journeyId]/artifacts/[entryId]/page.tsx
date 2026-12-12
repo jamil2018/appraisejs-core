@@ -41,8 +41,10 @@ export default async function QualityJourneyArtifactDetailPage({ params, searchP
     },
   )
 
+  const embedded = query?.view === journeyArtifactView
+
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4 overflow-x-clip [overflow-wrap:anywhere]">
       {query?.view !== journeyArtifactView && (
         <Button
           size="sm"
@@ -57,17 +59,15 @@ export default async function QualityJourneyArtifactDetailPage({ params, searchP
           Back to artifact library
         </Button>
       )}
-      <header className="space-y-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <PageHeader className="min-w-0 break-words">{artifactDisplayTitle(artifact.entry)}</PageHeader>
-          <Badge variant="outline">{label(artifact.entry.kind)}</Badge>
-        </div>
-      </header>
-      <ArtifactDetailContent
-        entry={artifact.entry}
-        projectId={project.id}
-        embedded={query?.view === journeyArtifactView}
-      />
+      {(!embedded || artifact.entry.kind !== 'REQUIREMENT_REVISION') && (
+        <header className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <PageHeader className="min-w-0 break-words">{artifactDisplayTitle(artifact.entry)}</PageHeader>
+            <Badge variant="outline">{label(artifact.entry.kind)}</Badge>
+          </div>
+        </header>
+      )}
+      <ArtifactDetailContent entry={artifact.entry} projectId={project.id} embedded={embedded} />
     </div>
   )
 }

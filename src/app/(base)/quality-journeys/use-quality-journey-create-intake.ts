@@ -4,6 +4,7 @@ import { createElement, useCallback, useEffect, useReducer, useRef, useState, us
 
 import { Button } from '@/components/ui/button'
 import { toast } from '@/hooks/use-toast'
+import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { getBriefFileContext, type JourneyRecordContext } from '@/lib/quality-journey/record-context'
 import { hashQualityJourneyRequirementForBrowser } from '@/lib/quality-journey/requirement-browser'
 import type { ActionResponse } from '@/types/form/actionHandler'
@@ -82,6 +83,7 @@ export function useQualityJourneyCreateIntake({
   predecessorJourneyId,
   conversationHref,
   preferredProvider,
+  defaultSelection,
   projectId,
   push,
   refresh,
@@ -91,6 +93,7 @@ export function useQualityJourneyCreateIntake({
   predecessorJourneyId?: string
   conversationHref?: string
   preferredProvider?: IntakeState['managedWorkerProvider']
+  defaultSelection?: ChatReplySelection
   projectId: string
   push: (href: string) => void
   refresh?: () => void
@@ -101,6 +104,13 @@ export function useQualityJourneyCreateIntake({
     draft,
     initialDraft => {
       const initial = initialIntakeState(initialDraft)
+      if (!initialDraft && !preferredProvider && defaultSelection) {
+        return {
+          ...initial,
+          managedWorkerProvider: defaultSelection.provider,
+          managedWorkerModel: defaultSelection.model,
+        }
+      }
       return preferredProvider && preferredProvider !== initial.managedWorkerProvider
         ? { ...initial, managedWorkerProvider: preferredProvider, managedWorkerModel: null, managedWorkerEffort: null }
         : initial
@@ -128,7 +138,13 @@ export function useQualityJourneyCreateIntake({
   const confirmationRef = useRef<
     | {
         revision: number
-        input: { draftId: string; expectedVersion: number; expectedDraftHash: string; requirementHash: string }
+        input: {
+          draftId: string
+          expectedVersion: number
+          expectedDraftHash: string
+          requirementHash: string
+          templateVersionId?: string
+        }
       }
     | undefined
   >(undefined)
@@ -364,7 +380,7 @@ export function useQualityJourneyCreateIntake({
     }
   }
 
-  function submit() {
+  function submit(templateVersionId?: string) {
     if (!requirement.objective) {
       updateView({ error: 'Describe what you want to validate before starting.' })
       focusIntakeField('quality-journey-objective')
@@ -373,7 +389,11 @@ export function useQualityJourneyCreateIntake({
     startTransition(async () => {
       try {
         let confirmation = confirmationRef.current
-        if (!confirmation || confirmation.revision !== editRevision.current) {
+        if (
+          !confirmation ||
+          confirmation.revision !== editRevision.current ||
+          confirmation.input.templateVersionId !== templateVersionId
+        ) {
           const verified = await verifyCurrentRequirement()
           if (!verified) return
           const savedLatest = await enqueueSave({ snapshot: verified.snapshot })
@@ -389,6 +409,7 @@ export function useQualityJourneyCreateIntake({
               expectedVersion: activeDraft.version,
               expectedDraftHash: activeDraft.draftHash,
               requirementHash: verified.hash,
+              ...(templateVersionId ? { templateVersionId } : {}),
             },
           }
           // Retain the exact request if the response is lost after confirmation commits.

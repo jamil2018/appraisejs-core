@@ -17,6 +17,7 @@ import {
 } from '@/lib/test-run/matching'
 import { getStepKeywordEnum, parseCucumberReportText } from '@/lib/test-run/report-parser'
 import { journeyReportSealInclude, matches, readReportSeal } from '@/services/test-run/journey-report-seal'
+import { ServiceError } from '@/services/shared/errors'
 import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
 
 const hash = hashRuntimeCapsuleValue
@@ -116,6 +117,7 @@ async function readSealedReport(
     kind: 'report',
     storedPath: run.reportPath,
     expectedTargetProjectId: run.targetProjectId,
+    expectedTestRunId: run.id,
   })
   if (bytes.length !== sealedReport.size || hashRuntimeCapsuleBytes(bytes) !== sealedReport.contentHash) return null
   const text = bytes.toString('utf8')
@@ -127,19 +129,19 @@ async function readSealedReport(
 
 type ParsedReport = NonNullable<Awaited<ReturnType<typeof readSealedReport>>>
 
-function readSelectedFailure(report: HistoricalReport) {
+function readSelectedStep(report: HistoricalReport) {
   if (report.testCases.length !== 1) return null
   const { reportScenario, testRunTestCaseId, testCaseId } = report.testCases[0]
   if (reportScenario?.reportFeature.reportId !== report.id) return null
   const step = reportScenario.steps[0]
-  if (step?.status !== 'FAILED') return null
+  if (!step || step.hidden) return null
   return { reportScenario, step, testRunTestCaseId, testCaseId }
 }
 
 function readExecutedScenario(
   parsed: ParsedReport,
   selection: FrozenJourneySelection,
-  selected: NonNullable<ReturnType<typeof readSelectedFailure>>,
+  selected: NonNullable<ReturnType<typeof readSelectedStep>>,
 ) {
   const actualScenarios = parsed.features.flatMap(feature =>
     feature.scenarios.map(scenario => ({
@@ -160,11 +162,11 @@ function readExecutedScenario(
 
 function readObservedStepIndex(
   executed: ParsedReport['features'][number]['scenarios'][number]['steps'],
-  selectedStep: NonNullable<ReturnType<typeof readSelectedFailure>>['step'],
+  selectedStep: NonNullable<ReturnType<typeof readSelectedStep>>['step'],
 ) {
   const index = executed.findIndex(step => step.order === selectedStep.order)
   const observed = executed[index]
-  if (observed?.status.toLowerCase() !== 'failed') return null
+  if (!observed || observed.status.toUpperCase() !== selectedStep.status) return null
   return matches(selectedStep, {
     line: observed.line,
     keyword: getStepKeywordEnum(observed.keyword),
@@ -271,7 +273,7 @@ function readFrozenExecution(run: HistoricalRun, seal: Seal) {
 function verifyExecutedStep(
   parsed: ParsedReport,
   snapshot: NonNullable<ReturnType<typeof readFrozenExecution>>,
-  selected: NonNullable<ReturnType<typeof readSelectedFailure>>,
+  selected: NonNullable<ReturnType<typeof readSelectedStep>>,
 ) {
   const executed = readExecutedScenario(parsed, snapshot.selection, selected)
   if (!executed || !matchesExecutedSteps(executed.steps, snapshot.frozen)) return null
@@ -279,27 +281,38 @@ function verifyExecutedStep(
   return stepIndex === null ? null : { stepIndex, observed: executed.steps[stepIndex]! }
 }
 
-async function readExecutedFailure(report: HistoricalReport, access: ReadArtifacts) {
+async function readExecutedStep(
+  report: HistoricalReport,
+  selected: NonNullable<ReturnType<typeof readSelectedStep>>,
+  access: ReadArtifacts,
+) {
   const run = report.testRun
-  const seal = readReportSeal(run)
-  if (!seal) return null
-  const snapshot = readFrozenExecution(run, seal)
-  if (!snapshot) return null
-  const selected = readSelectedFailure(report)
-  if (!selected) return null
-  const parsed = await readSealedReport(access, run, seal.report)
-  if (!parsed) return null
-  const verified = verifyExecutedStep(parsed, snapshot, selected)
-  return (
-    verified && {
+  if (run.status !== 'COMPLETED') return { status: 'incomplete' } as const
+  if (!run.reportPath) return { status: 'missing' } as const
+  if (!run.qualityJourneyExecutionEvidence || !run.runtimeCapsule || !run.runtimeCapsuleExecutionAttempt)
+    return { status: 'incomplete' } as const
+  try {
+    const seal = readReportSeal(run)
+    if (!seal) return { status: 'stale' } as const
+    const snapshot = readFrozenExecution(run, seal)
+    if (!snapshot) return { status: 'stale' } as const
+    const parsed = await readSealedReport(access, run, seal.report)
+    if (!parsed) return { status: 'stale' } as const
+    const verified = verifyExecutedStep(parsed, snapshot, selected)
+    if (!verified) return { status: 'stale' } as const
+    return {
+      status: 'verified',
       seal,
       frozen: snapshot.frozen,
       ...verified,
       nativeEvidence: parsed.nativeEvidence,
       nativeScriptHash: snapshot.nativeScriptHash,
       commandReceiptHash: snapshot.commandReceiptHash,
-    }
-  )
+    } as const
+  } catch (error) {
+    if (error instanceof ServiceError && error.code === 'NOT_FOUND') return { status: 'missing' } as const
+    return { status: 'stale' } as const
+  }
 }
 
 function readMappedApproval(prepared: Prepared, frozen: FrozenSnapshot, stepIndex: number) {
@@ -314,8 +327,10 @@ function readMappedApproval(prepared: Prepared, frozen: FrozenSnapshot, stepInde
 }
 
 async function readVerifiedLineage(report: HistoricalReport, client: PrismaClient, access: ReadArtifacts) {
-  const failure = await readExecutedFailure(report, access)
-  if (!failure) return null
+  const selected = readSelectedStep(report)
+  if (selected?.step.status !== 'FAILED') return null
+  const failure = await readExecutedStep(report, selected, access)
+  if (failure.status !== 'verified') return null
   const { seal, frozen, stepIndex } = failure
 
   const prepared = await loadPreparedScenario(client, frozen.journey.preparedCapsuleId, seal.cycle.targetProjectId)
@@ -358,6 +373,29 @@ async function readVerifiedLineage(report: HistoricalReport, client: PrismaClien
     ...(nativeObservation ? { nativeObservation } : {}),
     step: approval.step,
   }
+}
+
+/** The exact linked step and its receipt remain the authority as retained files age or are removed. */
+export async function readReportAssertionObservation(
+  scope: Scope,
+  client: PrismaClient = prisma,
+  access: ReadArtifacts = new TestRunArtifactAccessService(client),
+) {
+  const report = await loadReportStep(client, scope)
+  const selected = report && readSelectedStep(report)
+  if (!report || !selected) return null
+  const evidence = await readExecutedStep(report, selected, access)
+  if (evidence.status !== 'verified') return { state: evidence.status } as const
+  const prepared = await loadPreparedScenario(client, evidence.frozen.journey.preparedCapsuleId, scope.targetProjectId)
+  if (
+    !prepared ||
+    !verifyPreparedIdentity(prepared, evidence.frozen, evidence.seal) ||
+    !readMappedApproval(prepared, evidence.frozen, evidence.stepIndex)
+  )
+    return { state: 'stale' } as const
+  if (selected.step.status === 'FAILED') return { state: 'observed_failed' } as const
+  if (selected.step.status === 'PASSED') return { state: 'observed_passed' } as const
+  return { state: 'incomplete' } as const
 }
 
 /** Resolve the failed step against its own attempt. This path never reads the active Journey revision or writes state. */
@@ -431,6 +469,8 @@ export async function readHistoricalRunApproval(
       cycleId: seal.cycle.cycleId,
       sourceCycleId: seal.cycle.id,
       scenarioRevisionId: frozenJourney.scenarioRevisionId,
+      scenarioContentHash: frozenJourney.scenarioContentHash,
+      nativeTarget: frozenJourney.nativeTarget,
       preparedCapsuleId: prepared.id,
       attemptId: seal.attemptId,
       scenarioTitle: approval.exact.behavioralIntent.title,

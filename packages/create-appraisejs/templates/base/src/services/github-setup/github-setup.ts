@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { realpath } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
@@ -31,7 +32,7 @@ const githubSetupInput = z
       .string()
       .trim()
       .regex(/^https:\/\/github\.com\/[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_-][a-z0-9_.-]{0,99}\/?$/i),
-    account: login,
+    account: z.union([login, z.literal('')]),
     branch: z.union([branchName, z.literal('')]),
   })
   .strict()
@@ -43,6 +44,10 @@ export const githubSetupPreference = z
     account: login,
     accountId: id,
     branch: branchName,
+    checkout: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
   })
   .strict()
 
@@ -68,7 +73,7 @@ async function run(
       killSignal: 'SIGKILL',
       maxBuffer: 24_576,
     })
-    return { status: 'ok', stdout: stdout.trim() }
+    return { status: 'ok', stdout: stdout.replace(/\r?\n$/, '') }
   } catch (error) {
     const { code, stderr } = error as { code?: string | number; stderr?: string }
     if (code === 'ENOENT') return { status: 'missing' }
@@ -123,40 +128,117 @@ function githubLocation(url: string) {
     .toLowerCase()
 }
 
-function originPattern(repository: string) {
-  const name = [...repository]
-    .map(ch => (/[a-z]/.test(ch) ? `[${ch}${ch.toUpperCase()}]` : ch === '.' ? '\\.' : ch))
-    .join('')
-  return `^(https://github\\.com/|git@github\\.com:|ssh://git@github\\.com/)${name}(\\.git)?/?$`
-}
-
 const checkoutEnvironment = {
   PATH: systemPath,
   LC_ALL: 'C',
   GIT_TERMINAL_PROMPT: '0',
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_NO_LAZY_FETCH: '1',
+  GIT_NO_REPLACE_OBJECTS: '1',
+  GIT_ALLOW_PROTOCOL: '',
 }
 
-export async function localCheckout(path: string, repository: string) {
+function checkoutGit(path: string) {
+  return (...args: string[]) => run('/usr/bin/git', ['--no-optional-locks', ...args], path, checkoutEnvironment)
+}
+
+type CheckoutGit = ReturnType<typeof checkoutGit>
+const gitText = (result: CommandResult) => (result.status === 'ok' ? result.stdout : '')
+
+async function checkCheckoutRoot(path: string, git: CheckoutGit) {
   if ((await realpath(path).catch(() => '')) !== path)
     return fail('Open AppraiseJS on the host that has the registered checkout.')
-  const git = (...args: string[]) => run('/usr/bin/git', ['--no-optional-locks', ...args], path, checkoutEnvironment)
   const root = await git('rev-parse', '--show-toplevel')
   if (root.status === 'missing') return fail('Install Git on the AppraiseJS host, then recheck.')
-  if (root.status !== 'ok' || root.stdout !== path)
-    return fail('Register the local Git repository root before checking GitHub.')
-  const config = ['config', '--local', '--no-includes', '--name-only', '--get-regexp', '^remote\\.origin\\.url$']
-  const origins = await git(...config)
-  if (origins.status !== 'ok' || origins.stdout !== 'remote.origin.url')
-    return fail('Set a single origin URL in this checkout before rechecking.')
-  const match = await git(...config, originPattern(repository))
-  if (match.status !== 'ok' || match.stdout !== 'remote.origin.url')
+  if (gitText(root) !== path) return fail('Register the local Git repository root before checking GitHub.')
+  return null
+}
+
+function originRepository(origin: string) {
+  // Only recognize a single, credential-free GitHub URL. Never render arbitrary config values.
+  const value = /^([^\0\r\n]+)\0$/.exec(origin)?.[1]
+  const repository = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([^/]+\/[^/]+)\/?$/i.exec(
+    value ?? '',
+  )?.[1]
+  const candidate = repository?.replace(/\.git$/i, '').toLowerCase() ?? ''
+  return { originPresent: Boolean(value), repository: slugPattern.test(candidate) ? candidate : null }
+}
+
+function localBranch(value: string) {
+  const branch = /^refs\/heads\/(.+)$/.exec(value)?.[1] ?? ''
+  return validBranch(branch) ? branch : null
+}
+
+async function originUpstream(git: CheckoutGit, branch: string | null) {
+  if (!branch) return null
+  const [remote, merge] = await Promise.all([
+    git('config', '--local', '--no-includes', '--get-all', 'branch.' + branch + '.remote'),
+    git('config', '--local', '--no-includes', '--get-all', 'branch.' + branch + '.merge'),
+  ])
+  return gitText(remote) === 'origin' ? /^refs\/heads\/(.+)$/.exec(gitText(merge))?.[1] : null
+}
+
+async function checkoutStamp(path: string, gitDir: string) {
+  if (!gitDir) return null
+  const dirs = await Promise.all([stat(path), stat(gitDir)]).catch(() => null)
+  if (!dirs) return null
+  return createHash('sha256')
+    .update(JSON.stringify([path, gitDir, dirs.map(dir => [dir.dev, dir.ino])]))
+    .digest('hex')
+}
+
+async function checkoutRefs(git: CheckoutGit) {
+  const [origin, head, current, directory, remoteHead] = await Promise.all([
+    git('config', '--local', '--no-includes', '--null', '--get-all', 'remote.origin.url'),
+    git('rev-parse', '--verify', 'HEAD^{commit}'),
+    git('symbolic-ref', '--quiet', 'HEAD'),
+    git('rev-parse', '--absolute-git-dir'),
+    git('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'),
+  ])
+  return {
+    ...originRepository(gitText(origin)),
+    head: sha.safeParse(gitText(head)).data ?? null,
+    branch: localBranch(gitText(current)),
+    gitDir: gitText(directory),
+    originHead: /^refs\/remotes\/origin\/(.+)$/.exec(gitText(remoteHead))?.[1],
+  }
+}
+
+export async function inspectLocalCheckout(path: string) {
+  const git = checkoutGit(path)
+  const problem = await checkCheckoutRoot(path, git)
+  if (problem) return problem
+  const { originHead, ...refs } = await checkoutRefs(git)
+  const stamp = await checkoutStamp(path, refs.gitDir)
+  if (!stamp) return fail('The registered Git checkout is unavailable.')
+  const tracked = (await originUpstream(git, refs.branch)) ?? originHead ?? ''
+  return { ok: true as const, ...refs, stamp, tracked: validBranch(tracked) ? tracked : null }
+}
+
+export async function localCheckout(path: string, repository: string, expectedStamp?: string) {
+  const found = await inspectLocalCheckout(path)
+  if (!found.ok) return found
+  if (expectedStamp && expectedStamp !== found.stamp)
+    return fail('The registered checkout changed. Open Repository and recheck the GitHub connection.')
+  if (!found.originPresent) return fail('Set a single origin URL in this checkout before rechecking.')
+  if (found.repository !== repository)
     return fail('The GitHub URL does not match this checkout’s origin. Enter the URL for this project.')
-  const head = await git('rev-parse', '--verify', 'HEAD')
-  if (head.status !== 'ok' || !sha.safeParse(head.stdout).success)
+  if (!found.head)
     return fail('This checkout has no committed base. Open a checkout with an existing commit and recheck.')
-  return { ok: true as const, head: head.stdout }
+  return { ok: true as const, head: found.head, stamp: found.stamp, branch: found.branch }
+}
+
+export async function githubCliExecutable(configured = process.env.APPRAISE_GITHUB_CLI_PATH) {
+  const paths = configured === undefined ? systemPath.split(':').map(path => path + '/gh') : [configured]
+  for (const path of paths) {
+    if (!isAbsolute(path)) return null
+    const executable = await realpath(path).catch(() => null)
+    if (!executable) continue
+    const metadata = await stat(executable).catch(() => null)
+    if (metadata?.isFile() && (metadata.mode & 0o111) !== 0) return executable
+  }
+  return null
 }
 
 function cliProblem(
@@ -168,7 +250,7 @@ function cliProblem(
       return fail('Install GitHub CLI on the computer running AppraiseJS, then recheck.')
     case 'signin':
       return fail(
-        'The GitHub CLI session is signed out, expired, or revoked. Restore it on the AppraiseJS host, then recheck.',
+        'The GitHub CLI session is signed out, expired, or revoked. On the AppraiseJS host, run gh auth login --hostname github.com, then recheck.',
       )
     case 'not-found':
       if (resource === 'account') return fail('GitHub could not verify the active CLI account on this host.')
@@ -228,14 +310,18 @@ export async function checkGithubSetup(
     )
   const parsed = githubSetupInput.safeParse(input)
   if (!parsed.success)
-    return fail('Enter a clean https://github.com/owner/repository URL, a GitHub username and, optionally, a branch.')
+    return fail(
+      'Enter a clean https://github.com/owner/repository URL and a valid username or branch if you specify one.',
+    )
   if (project.kind !== 'LOCAL_WORKSPACE' || !project.canonicalPath)
     return fail('This project has no registered local checkout on the AppraiseJS host.')
   const repository = githubLocation(parsed.data.repositoryUrl)
   const checkout = await localCheckout(project.canonicalPath, repository)
   if (!checkout.ok) return checkout
-  const bin = host.APPRAISE_GITHUB_CLI_PATH || 'gh'
-  if (bin !== 'gh' && !isAbsolute(bin)) return fail('APPRAISE_GITHUB_CLI_PATH must be an absolute executable path.')
+  if (host.APPRAISE_GITHUB_CLI_PATH && !isAbsolute(host.APPRAISE_GITHUB_CLI_PATH))
+    return fail('APPRAISE_GITHUB_CLI_PATH must be an absolute executable path.')
+  const bin = await githubCliExecutable(host.APPRAISE_GITHUB_CLI_PATH)
+  if (!bin) return cliProblem('missing', 'account')
   const env = githubCliEnvironment(host)
   // Do not run gh in a repository; its only permitted requests are fixed GET endpoints.
   const get = (endpoint: string, jq: string) =>
@@ -245,7 +331,8 @@ export async function checkGithubSetup(
   if (actor.status !== 'ok') return cliProblem(actor.status, 'account')
   const account = readJson(actor.stdout, accountSchema)
   if (!account) return cliProblem('failed', 'account')
-  if (account.login.toLowerCase() !== parsed.data.account.toLowerCase())
+  const expectedAccount = parsed.data.account || saved?.account
+  if (expectedAccount && account.login.toLowerCase() !== expectedAccount.toLowerCase())
     return fail(
       `GitHub CLI is using ${account.login} on this host. Select the expected account in the CLI, then recheck.`,
     )
@@ -281,7 +368,12 @@ export async function checkGithubSetup(
   if (lastAccount?.id !== account.id || lastAccount.login !== account.login)
     return fail('The active GitHub CLI session changed during the check. Recheck before saving this setup.')
   const finalCheckout = await localCheckout(project.canonicalPath, repository)
-  if (!finalCheckout.ok || finalCheckout.head !== checkout.head)
+  if (
+    !finalCheckout.ok ||
+    finalCheckout.head !== checkout.head ||
+    finalCheckout.stamp !== checkout.stamp ||
+    finalCheckout.branch !== checkout.branch
+  )
     return fail('The checkout changed during the check. Recheck before saving this setup.')
   return {
     ok: true,
@@ -291,6 +383,7 @@ export async function checkGithubSetup(
       account: account.login,
       accountId: account.id,
       branch,
+      checkout: checkout.stamp,
     },
     defaultBranch: repo.default_branch,
     visibility: repo.private ? 'Private' : 'Public',

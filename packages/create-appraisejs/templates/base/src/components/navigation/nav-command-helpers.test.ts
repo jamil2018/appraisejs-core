@@ -7,11 +7,11 @@ describe('getSidebarNavigationSections', () => {
     const sections = getSidebarNavigationSections()
     const control = sections.find(section => section.label === 'Control')
 
-    expect(control?.items.map(item => item.label)).toEqual(['Dashboard', 'Chats', 'Quality Journeys', 'Collaboration'])
+    expect(control?.items.map(item => item.label)).toEqual(['Dashboard', 'New chat', 'New journey', 'Integrations'])
     expect(control?.items.map(item => item.href)).toEqual([
       '/dashboard',
-      '/conversations',
-      '/quality-journeys',
+      '/conversations/new',
+      '/quality-journeys/new',
       '/collaboration',
     ])
   })
@@ -23,6 +23,16 @@ describe('getSidebarNavigationSections', () => {
 
     expect(library?.items.map(item => item.label)).toEqual(['Project knowledge', 'Locators', 'Modules'])
     expect(items.find(item => item.href === '/help')?.keywords).toEqual(expect.arrayContaining(['setup', 'glossary']))
+    expect(sections.find(section => section.label === 'System')?.items.map(item => item.href)).not.toContain(
+      '/collaboration/ai-providers',
+    )
+    expect(
+      getNavigationCommandGroups()
+        .find(group => group.heading === 'Integrations')
+        ?.items.map(item => item.href),
+    ).toContain('/collaboration/ai-providers')
+    expect(items.filter(item => item.href === '/collaboration/ai-providers')).toHaveLength(1)
+    expect(items.map(item => item.href)).not.toContain('/collaboration/github')
     expect(items.map(item => item.href)).not.toContain('/tags')
     expect(items.map(item => item.href)).not.toContain('/locator-groups')
     expect(items.map(item => item.href)).not.toContain('/environments')

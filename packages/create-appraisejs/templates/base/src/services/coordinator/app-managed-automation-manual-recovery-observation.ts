@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import prisma from '@/config/db-config'
+import { approvedAssertionNeedsReview } from '@/lib/quality-journey/approved-browser-assertions'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { ServiceError } from '@/services/shared/errors'
 import { readScopedQualityJourney } from './quality-journey-coordinator-session'
@@ -34,10 +35,41 @@ const manualRecoveryFailure = z
       : failure.senderCleanupVerified && failure.reason === 'OUTPUT_VALIDATION_DID_NOT_COMPLETE',
   )
 
+const rejectedSemanticMapping = manualRecoveryFailure
+  .innerType()
+  .extend({
+    stage: z.literal('SEMANTIC_VALIDATION'),
+    reason: z.literal('SEMANTIC_VALIDATION_DID_NOT_COMPLETE'),
+    senderCleanupVerified: z.literal(true),
+    recoveryEligible: z.literal(true),
+    candidate: z.object({ toolName: z.literal('quality_journey_automation_materialize') }).passthrough(),
+    candidateHash: z.string(),
+    normalizedOutput: z.object({ toolName: z.literal('quality_journey_automation_materialize') }).passthrough(),
+    normalizedOutputHash: z.string(),
+    rejection: z.union([
+      z.object({ kind: z.literal('CANONICAL'), code: z.literal('CONFLICT') }),
+      z.object({ kind: z.literal('SCHEMA') }),
+      z.object({ kind: z.literal('OUTPUT_CONTRACT') }),
+    ]),
+  })
+  .refine(
+    failure =>
+      hashCanonical(failure.candidate) === failure.candidateHash &&
+      hashCanonical(failure.normalizedOutput) === failure.normalizedOutputHash,
+  )
+
+export function readRejectedAutomatorSemanticMapping(value: unknown) {
+  return rejectedSemanticMapping.safeParse(value).data
+}
+
 export function readManualAutomationFailure(value: string | null) {
   if (value === null) return undefined
   try {
-    return manualRecoveryFailure.safeParse(JSON.parse(value)).data
+    const failure = JSON.parse(value)
+    const rejectedMapping = readRejectedAutomatorSemanticMapping(failure)
+    // This fixed local diagnosis means the approved intent itself needs review.
+    if (rejectedMapping && failure.rejection.message === approvedAssertionNeedsReview) return undefined
+    return manualRecoveryFailure.safeParse(failure).data ?? rejectedMapping
   } catch {
     return undefined
   }
@@ -90,7 +122,7 @@ export async function readFailedManualAutomationAttempt(
   )
     conflict('Only the exact expired local Automator assignment can be fenced for manual preparation.')
   const failure = readManualAutomationFailure(attempt.failureJson)
-  if (!failure) conflict('Manual preparation requires an unresolved attempt with no retained proposal.')
+  if (!failure) conflict('Manual preparation requires a failed attempt without a deliverable submission.')
   const [acceptances, materializations, providerRuns] = await Promise.all([
     tx.qualityJourneyExternalSubmissionAcceptance.count({ where: { attemptId: attempt.id } }),
     tx.qualityJourneyAutomationMaterialization.count({ where: { attemptId: attempt.id } }),
@@ -125,7 +157,7 @@ export async function getAppManagedAutomatorManualRecovery(
       input.includeWaiting,
     )
     const waiting = attempt.leaseExpiresAt > new Date()
-    if (waiting && failure.stage !== 'OUTPUT_VALIDATION') return null
+    if (waiting && failure.stage === 'NATIVE_SEND') return null
     return {
       attemptId: attempt.id,
       failureHash,
@@ -176,7 +208,7 @@ export async function observePendingManualAutomationRecovery(
       prior.authorizationId !== payload.authorizationId ||
       payload.schemaVersion !== 'appraise.automator-manual-recovery/v1' ||
       payload.successorAttempt !== prior.attempt + 1 ||
-      payload.failureHash !== hashCanonical(JSON.parse(prior.failureJson!)) ||
+      payload.failureHash !== hashCanonical(failure) ||
       payload.dispatchReservedAt !== prior.dispatchReservedAt?.toISOString() ||
       payload.dispatchStartedAt !== prior.dispatchStartedAt?.toISOString() ||
       payload.nativeSend !== false ||

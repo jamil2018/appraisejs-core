@@ -9,7 +9,7 @@ import { getModuleFormParentId, getModuleParentOptions, getModuleTableRows } fro
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Modify Module',
+  title: 'Modify Module',
   description: 'Update module configuration',
 }
 

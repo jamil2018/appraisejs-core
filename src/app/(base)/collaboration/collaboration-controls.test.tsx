@@ -26,7 +26,7 @@ vi.mock('@/actions/repository-collaboration/collaboration-actions', () => ({
   updateCollaborationPolicyAction: vi.fn(),
 }))
 
-import { CollaborationControls } from './collaboration-controls'
+import { ChangesControls, RepositoryControls } from './collaboration-controls'
 
 const status = {
   id: 'binding-1',
@@ -78,7 +78,7 @@ describe('CollaborationControls', () => {
   it('shows the durable authentication repair state and offers an explicit retry', async () => {
     mocks.retryRemote.mockResolvedValue({ success: true, data: { id: 'binding-1' } })
     const user = userEvent.setup()
-    render(<CollaborationControls projectId="project-1" status={status as never} />)
+    render(<RepositoryControls projectId="project-1" status={status as never} />)
     expect(screen.getByText(/authentication needs repair/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Retry remote check after repairing credentials/i }))
     expect(mocks.retryRemote).toHaveBeenCalledWith({ targetProjectId: 'project-1' })
@@ -94,12 +94,11 @@ describe('CollaborationControls', () => {
       },
     })
     const user = userEvent.setup()
-    render(<CollaborationControls projectId="project-1" status={status as never} />)
-
-    expect(screen.getByText(/No worker is currently available/i)).toBeInTheDocument()
-    expect(screen.getByText('Repair credentials.')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Incoming collaboration records')).not.toBeInTheDocument()
-    expect(screen.getByText(/fetches and pins the configured tracked branch/i)).toBeInTheDocument()
+    const operation = { ...status.operations[0], state: 'QUEUED', intent: 'RECONCILE', proposal: null } as const
+    render(<ChangesControls projectId="project-1" operation={operation as never} exact />)
+    expect(screen.getByRole('heading', { name: 'Selected operation' })).toBeVisible()
+    expect(screen.queryByText(/Prepare synchronization/i)).not.toBeInTheDocument()
+    await user.click(screen.getByText('Operation recovery and agent handoff'))
     await user.click(screen.getByRole('button', { name: 'Continue with agent' }))
     expect(await screen.findByText('one-time-token')).toBeInTheDocument()
     expect(screen.getByText(/does not wake or launch an agent/i)).toBeInTheDocument()
@@ -126,8 +125,8 @@ describe('CollaborationControls', () => {
           reviewItems: [{ recordKey: 'module:module-1', disposition: 'CONFLICT' }],
         },
       ],
-    } as never
-    render(<CollaborationControls projectId="project-1" status={decisionStatus} />)
+    }
+    render(<ChangesControls projectId="project-1" operation={decisionStatus.operations[0] as never} exact />)
     await user.click(screen.getByRole('button', { name: /Create CLI receipt: keep local/i }))
     expect(await screen.findByTestId('authority-receipt-token')).toHaveTextContent('a'.repeat(43))
     expect(screen.getByRole('button', { name: 'Copy receipt' })).toBeInTheDocument()

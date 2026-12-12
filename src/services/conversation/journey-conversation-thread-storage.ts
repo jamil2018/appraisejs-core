@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
+import { agentStageForRole, type JourneyAgentMessage } from '@/lib/quality-journey/agent-stages'
 import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
 import { ServiceError } from '@/services/shared/errors'
 
@@ -24,6 +25,47 @@ export function journeyConversationWhere(scope: JourneyConversationScope) {
   }
 }
 
+type StoredAgentMessage = Omit<JourneyAgentMessage, 'stage'> & { turnId: string }
+
+async function stageAgentMessages(
+  scope: JourneyConversationScope,
+  messages: StoredAgentMessage[],
+  client: Prisma.TransactionClient,
+): Promise<JourneyAgentMessage[]> {
+  if (!messages.length) return []
+  const attempts = await client.qualityJourneyWorkAttempt.findMany({
+    where: {
+      id: { in: [...new Set(messages.map(message => message.turnId))] },
+      managedWorkerPoolDispatch: true,
+      workItem: { journeyId: scope.journeyId, targetProjectId: scope.targetProjectId },
+    },
+    select: { id: true, workItem: { select: { role: true } } },
+  })
+  const stages = new Map(attempts.map(attempt => [attempt.id, agentStageForRole(attempt.workItem.role)]))
+  return messages.map(({ turnId, ...message }) => ({ ...message, stage: stages.get(turnId) }))
+}
+
+export async function readJourneyAgentMessagesForPage(
+  scope: JourneyConversationScope,
+  conversationId: string,
+  messageIds: string[],
+  client: Prisma.TransactionClient,
+) {
+  const agentIds = messageIds.filter(id => id.startsWith(agentMessagePrefix))
+  if (!agentIds.length) return []
+  const messages = await client.projectConversationMessage.findMany({
+    where: {
+      id: { in: agentIds },
+      role: 'APPRAISE',
+      conversationId,
+      conversation: journeyConversationWhere(scope),
+    },
+    orderBy: { ordinal: 'asc' },
+    select: { id: true, ordinal: true, content: true, turnId: true },
+  })
+  return (await stageAgentMessages(scope, messages, client)).filter(message => message.stage)
+}
+
 export async function readRecentJourneyAgentMessages(
   scope: JourneyConversationScope,
   client: Prisma.TransactionClient,
@@ -35,11 +77,11 @@ export async function readRecentJourneyAgentMessages(
         where: { role: 'APPRAISE', id: { startsWith: agentMessagePrefix } },
         orderBy: { ordinal: 'desc' },
         take: 24,
-        select: { id: true, ordinal: true, content: true },
+        select: { id: true, ordinal: true, content: true, turnId: true },
       },
     },
   })
-  return thread?.messages.reverse() ?? []
+  return stageAgentMessages(scope, thread?.messages.reverse() ?? [], client)
 }
 
 /** Saves only the commentary already admitted by the managed provider stream. */

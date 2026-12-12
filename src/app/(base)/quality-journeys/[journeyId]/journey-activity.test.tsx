@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { JourneyActivity, JourneyStages } from './journey-activity'
+import { JourneyActivity, JourneyStageLabel } from './journey-activity'
 
 const state = vi.hoisted(() => ({
   snapshot: {
@@ -35,7 +35,7 @@ vi.mock('./journey-status-observation', () => ({
 it('shows current work while another tab advances a previously open criteria review', () => {
   render(
     <>
-      <JourneyStages stage="ANALYSIS_REVIEW" />
+      <JourneyStageLabel stage="ANALYSIS_REVIEW" question />
       <JourneyActivity
         stage="ANALYSIS_REVIEW"
         status="ACTIVE"
@@ -50,7 +50,7 @@ it('shows current work while another tab advances a previously open criteria rev
       />
     </>,
   )
-  expect(screen.getByText('Scenarios').closest('li')).toHaveAttribute('aria-current', 'step')
+  expect(screen.getByText('Scenarios')).toBeVisible()
   expect(screen.getByRole('status')).toHaveTextContent('Designing test scenarios')
   expect(screen.getByRole('button', { name: 'View update' })).toBeEnabled()
 })

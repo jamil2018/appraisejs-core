@@ -13,6 +13,8 @@ import {
   prepareSharedResourceMutationInTransaction,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { isSharedResourceId } from '@/lib/quality-journey/shared-resource-contract'
+import { normalizedLoopbackOrigin } from '@/services/environment/environment-origin-reservation'
+import { createEnvironmentInTransaction } from '@/services/environment/environment-service'
 import { collectTargetProjectDeletionEffects } from './target-project-deletion-effects'
 
 type PackageMetadata = {
@@ -22,16 +24,20 @@ type PackageMetadata = {
   packageManager?: string
 }
 
+type InitialLocalEnvironment = { name: string; baseUrl: string }
+
 export type RegisterTargetProjectInput =
-  | {
-      path: string
+  | ({
       displayName?: string
       description?: string
-    }
+      automationFramework?: TargetProject['automationFramework']
+      environment?: InitialLocalEnvironment
+    } & ({ path: string } | { managedWorkspaceId: string }))
   | {
       url: string
       displayName?: string
       description?: string
+      automationFramework?: TargetProject['automationFramework']
     }
 
 const execFileAsync = promisify(execFile)
@@ -49,6 +55,7 @@ export type ActiveProjectContext = Pick<
   'id' | 'kind' | 'displayName' | 'canonicalIdentity' | 'canonicalPath' | 'normalizedRemoteOrigin'
 > & {
   source: ActiveProjectSelectionSource
+  automationFramework?: TargetProject['automationFramework']
 }
 
 type PackageJsonShape = Record<string, unknown>
@@ -151,6 +158,34 @@ function remoteCanonicalIdentity(normalizedRemoteOrigin: string) {
   return `url:${normalizedRemoteOrigin}`
 }
 
+function localEnvironment(value?: InitialLocalEnvironment): InitialLocalEnvironment | undefined {
+  if (!value) return undefined
+  const url = URL.parse(value.baseUrl.trim())
+  if (!url || !normalizedLoopbackOrigin(url.href) || url.username || url.password || url.search || url.hash) {
+    throw new ServiceError('Use a loopback HTTP(S) URL without credentials, query, or fragment.', 'VALIDATION', 400)
+  }
+  return { name: value.name.trim(), baseUrl: url.href }
+}
+
+async function resolveManagedWorkspace(workspaceId: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(workspaceId)) {
+    throw new ServiceError('The managed workspace ID is invalid.', 'VALIDATION', 400)
+  }
+  let workspace = await fs.realpath(process.cwd())
+  for (const segment of ['.appraisejs', 'managed-workspaces', workspaceId]) {
+    workspace = path.join(workspace, segment)
+    try {
+      await fs.mkdir(workspace, { mode: 0o700 })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    if (!(await fs.lstat(workspace)).isDirectory() || (await fs.realpath(workspace)) !== workspace) {
+      throw new ServiceError('AppraiseJS could not use its managed workspace directory safely.', 'CONFLICT', 409)
+    }
+  }
+  return workspace
+}
+
 export async function initializeTargetGitRepository(
   projectPath: string,
   requested: boolean,
@@ -186,16 +221,36 @@ export async function initializeTargetGitRepository(
   }
 }
 
+function assertRegistrationFramework(
+  existing: TargetProject | null,
+  requested: TargetProject['automationFramework'] | undefined,
+) {
+  if (existing && requested && existing.automationFramework !== requested) {
+    throw new ServiceError(
+      'This project already exists. Open it in Projects to keep its current automation framework.',
+      'CONFLICT',
+    )
+  }
+}
+
 export async function registerTargetProject(
   input: RegisterTargetProjectInput,
   client: PrismaClient = prisma,
 ): Promise<TargetProject> {
-  if ('path' in input) {
+  if ('path' in input || 'managedWorkspaceId' in input) {
+    const environment = localEnvironment(input.environment)
     let canonicalPath: string
-    try {
-      canonicalPath = await fs.realpath(path.resolve(input.path))
-    } catch {
-      throw new ServiceError(`Target project path could not be resolved: ${input.path}`, 'VALIDATION', 400)
+    if ('managedWorkspaceId' in input) {
+      canonicalPath = await resolveManagedWorkspace(input.managedWorkspaceId)
+      // A managed workspace is nested under the hub. Give it its own Git
+      // boundary so workspace operations cannot resolve the hub repository.
+      await initializeTargetGitRepository(canonicalPath, true)
+    } else {
+      try {
+        canonicalPath = await fs.realpath(path.resolve(input.path))
+      } catch {
+        throw new ServiceError(`Target project path could not be resolved: ${input.path}`, 'VALIDATION', 400)
+      }
     }
 
     const metadata = await readPackageMetadata(canonicalPath)
@@ -211,6 +266,7 @@ export async function registerTargetProject(
 
     return client.$transaction(async tx => {
       const existing = await tx.targetProject.findUnique({ where: { canonicalIdentity } })
+      assertRegistrationFramework(existing, input.automationFramework)
       const metadataUpdate = {
         displayName,
         description: input.description?.trim() || null,
@@ -220,23 +276,30 @@ export async function registerTargetProject(
         fingerprint: fingerprintTargetProject(canonicalIdentity, metadata.name),
         lastDetectedAt: new Date(),
       }
-      if (existing) return tx.targetProject.update({ where: { id: existing.id }, data: metadataUpdate })
-      const id = randomUUID()
-      await initializeNewTargetSharedResourceCoverage(tx, id)
-      return tx.targetProject.create({
-        data: {
-          id,
-          kind: 'LOCAL_WORKSPACE',
-          canonicalIdentity,
-          canonicalPath,
-          displayName,
-          description: input.description?.trim() || null,
-          packageName: metadata.name,
-          packageManager,
-          packageJson,
-          fingerprint: fingerprintTargetProject(canonicalIdentity, metadata.name),
-        },
-      })
+      const id = existing?.id ?? randomUUID()
+      if (!existing) await initializeNewTargetSharedResourceCoverage(tx, id)
+      const targetProject = existing
+        ? await tx.targetProject.update({ where: { id }, data: metadataUpdate })
+        : await tx.targetProject.create({
+            data: {
+              id,
+              kind: 'LOCAL_WORKSPACE',
+              canonicalIdentity,
+              canonicalPath,
+              automationFramework: input.automationFramework,
+              ...metadataUpdate,
+            },
+          })
+
+      if (environment) {
+        const saved = await tx.environment.findFirst({ where: { targetProjectId: id, name: environment.name } })
+        if (!saved) {
+          await createEnvironmentInTransaction(tx, environment, id)
+        } else if (saved.baseUrl !== environment.baseUrl || saved.archivedAt) {
+          throw new ServiceError('Choose a different name for the new local environment.', 'CONFLICT', 409)
+        }
+      }
+      return targetProject
     })
   }
 
@@ -245,6 +308,7 @@ export async function registerTargetProject(
   const displayName = input.displayName?.trim() || new URL(normalizedRemoteOrigin).hostname
   return client.$transaction(async tx => {
     const existing = await tx.targetProject.findUnique({ where: { canonicalIdentity } })
+    assertRegistrationFramework(existing, input.automationFramework)
     const id = existing?.id ?? randomUUID()
     if (!existing) await initializeNewTargetSharedResourceCoverage(tx, id)
     const targetProject = existing
@@ -256,6 +320,7 @@ export async function registerTargetProject(
           data: {
             id,
             kind: 'REMOTE_BLACK_BOX',
+            automationFramework: input.automationFramework,
             canonicalIdentity,
             normalizedRemoteOrigin,
             displayName,
@@ -294,6 +359,7 @@ export async function writeTargetProjectMarker(
           targetProjectId: targetProject.id,
           targetProjectFingerprint: targetProject.fingerprint,
           displayName: targetProject.displayName,
+          ...(targetProject.automationFramework ? { automationFramework: targetProject.automationFramework } : {}),
           registeredAt: new Date().toISOString(),
           guidance:
             'Future AppraiseJS plans for this workspace should go through the registered Appraise hub. This marker only records routing metadata; it does not make the target workspace an Appraise hub.',
@@ -356,6 +422,7 @@ export async function resolveActiveProject(
       id: true,
       kind: true,
       displayName: true,
+      automationFramework: true,
       canonicalIdentity: true,
       canonicalPath: true,
       normalizedRemoteOrigin: true,

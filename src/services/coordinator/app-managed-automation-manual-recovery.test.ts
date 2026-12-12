@@ -304,6 +304,63 @@ describe('manual Automator recovery retains uncertain native effects', () => {
     expect(event).toMatchObject({ failureJson: f.attempt.failureJson, senderCleanupVerified: true, nativeSend: false })
   })
 
+  it('offers an exact manual successor for a rejected mapping only after expiry and without any provider send', async () => {
+    const f = fixture()
+    const proposal = { toolName: 'quality_journey_automation_materialize', arguments: { scenarios: [] } }
+    const failure = {
+      ...f.failure,
+      stage: 'SEMANTIC_VALIDATION',
+      reason: 'SEMANTIC_VALIDATION_DID_NOT_COMPLETE',
+      senderCleanupVerified: true,
+      recoveryEligible: true,
+      candidate: proposal,
+      candidateHash: hashCanonical(proposal),
+      normalizedOutput: proposal,
+      normalizedOutputHash: hashCanonical(proposal),
+      rejection: { kind: 'CANONICAL', code: 'CONFLICT' },
+    }
+    f.attempt.failureJson = canonicalContractJson(failure)
+    f.input.expectedFailureHash = hashCanonical(failure)
+    f.attempt.leaseExpiresAt = new Date(Date.now() + 60_000)
+    const observation = { ...f.scope, includeWaiting: true }
+    expect(await getAppManagedAutomatorManualRecovery(observation, f.db)).toMatchObject({
+      availableAt: f.attempt.leaseExpiresAt.toISOString(),
+    })
+    await expect(requestAppManagedAutomatorManualRecovery(f.input, f.db)).rejects.toThrow('expired')
+    f.attempt.leaseExpiresAt = new Date(1)
+    for (const unsafe of [
+      { compiledCall: {} },
+      { canonicalSubmissionStarted: true },
+      { senderCleanupVerified: false },
+      { candidateHash: 'mismatched' },
+      { rejection: { kind: 'UNCLASSIFIED' } },
+    ]) {
+      f.attempt.failureJson = canonicalContractJson({ ...failure, ...unsafe })
+      expect(await getAppManagedAutomatorManualRecovery(observation, f.db)).toBeNull()
+    }
+    const rawFailure = {
+      ...failure,
+      rejection: { ...failure.rejection, message: 'Supplemental selectors are limited to noninteractive operations.' },
+    }
+    f.attempt.failureJson = canonicalContractJson(rawFailure)
+    await expect(requestAppManagedAutomatorManualRecovery(f.input, f.db)).resolves.toMatchObject({
+      predecessorAttemptId: 'original',
+      successorAttempt: 2,
+      nativeSend: false,
+    })
+    const issued = f.client.qualityJourneyEvent.create.mock.calls[0][0].data
+    f.attempt.status = 'CANCELLED'
+    f.attempt.workItem.status = 'REPLACEMENT_REQUESTED'
+    f.client.qualityJourneyEvent.findMany.mockResolvedValue([issued])
+    expect(await observePendingManualAutomationRecovery(f.scope, f.db)).toMatchObject({ eventId: issued.id })
+    f.attempt.failureJson = canonicalContractJson({
+      ...rawFailure,
+      rejection: { ...rawFailure.rejection, message: 'Changed raw evidence.' },
+    })
+    expect(await observePendingManualAutomationRecovery(f.scope, f.db)).toBeNull()
+    expect(mocks.claim).not.toHaveBeenCalled()
+  })
+
   it('does not offer recovery before expiry or after canonical acceptance', async () => {
     const f = fixture()
     expect(await getAppManagedAutomatorManualRecovery(f.scope, f.db)).toMatchObject({

@@ -108,7 +108,7 @@ export async function runConversationClaudeCodeLookup(input: unknown) {
   return scopedReadAction(verifyClaude, input, async value => {
     const connection = await getClaudeCodeConnection()
     if (connection.state !== 'connected') {
-      throw new ServiceError('Connect Claude Code in Settings, then review this lookup again.', 'CONFLICT')
+      throw new ServiceError('Connect Claude Code in AI providers, then review this lookup again.', 'CONFLICT')
     }
     const provider = await createClaudeCodeReadProvider()
     await verifyConversationLookup({ ...value, expectedEngine: 'CLAUDE_CODE' }, provider)
@@ -119,7 +119,7 @@ export async function runConversationCursorLookup(input: unknown) {
   return scopedReadAction(verifyCursor, input, async value => {
     const connection = await getCursorConnection()
     if (connection.state !== 'connected') {
-      throw new ServiceError('Connect Cursor in Settings, then review this lookup again.', 'CONFLICT')
+      throw new ServiceError('Connect Cursor in AI providers, then review this lookup again.', 'CONFLICT')
     }
     const provider = await createCursorReadProvider()
     await verifyConversationLookup({ ...value, expectedEngine: 'CURSOR_CLI' }, provider)

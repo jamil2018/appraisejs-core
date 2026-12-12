@@ -1,7 +1,9 @@
 import {
   CircleHelp,
   Download,
-  Github,
+  GitBranch,
+  Cpu,
+  Plug,
   Code,
   FileCheck,
   LayoutDashboard,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react'
 
 import { workspaceHistoryHref, workspaceHistoryLabel } from '@/lib/conversation/workspace-history'
+import { AI_PROVIDERS_PATH } from '@/lib/project-scope'
 import { playwrightExportPath } from '@/lib/project-export/playwright-export-links'
 
 export type SearchCommandMode = 'search-test-suite' | 'search-test-case' | 'search-test-run'
@@ -32,15 +35,35 @@ export type NavigationCommandItem = {
   keywords?: string[]
 }
 
-export const integrationNavigationItems: NavigationCommandItem[] = [
+export const gitCiNavigationItems: NavigationCommandItem[] = [
+  {
+    href: '/collaboration/repository',
+    label: 'Repository',
+    icon: GitBranch,
+    keywords: ['github', 'setup', 'connection'],
+  },
+  {
+    href: '/collaboration/changes',
+    label: 'Changes',
+    icon: GitPullRequestArrow,
+    keywords: ['review', 'operations', 'history'],
+  },
   {
     href: playwrightExportPath,
     label: 'Export & CI',
     icon: Download,
     keywords: ['playwright', 'zip', 'changes', 'continuous integration'],
   },
-  { href: '/collaboration/github', label: 'GitHub setup', icon: Github, keywords: ['repository', 'connection'] },
 ]
+
+export const aiProvidersNavigationItem: NavigationCommandItem = {
+  href: AI_PROVIDERS_PATH,
+  label: 'AI providers',
+  icon: Cpu,
+  keywords: ['chatgpt', 'claude', 'cursor', 'accounts'],
+}
+
+export const integrationNavigationItems = [...gitCiNavigationItems, aiProvidersNavigationItem]
 
 export type NavigationCommandGroup = {
   heading: string
@@ -57,13 +80,13 @@ export const defaultCommandPlaceholder = 'Type a command or search...'
 
 export const commandModePlaceholders: Record<SearchCommandMode, string> = {
   'search-test-suite': 'Search Test Suite by Name...',
-  'search-test-case': 'Search Test Case by Title...',
+  'search-test-case': 'Search scenario titles…',
   'search-test-run': 'Search Test Run by Name...',
 }
 
 const commandModeLabels: Record<SearchCommandMode, string> = {
   'search-test-suite': 'Search Test Suite',
-  'search-test-case': 'Search Test Case',
+  'search-test-case': 'Search test scenarios',
   'search-test-run': 'Search Test Run',
 }
 
@@ -82,13 +105,13 @@ function getControlSection(): NavigationSection {
     label: 'Control',
     items: [
       { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { href: '/conversations', label: 'Chats', icon: MessagesSquare },
-      { href: '/quality-journeys', label: 'Quality Journeys', icon: Route },
+      { href: '/conversations/new', label: 'New chat', icon: MessagesSquare },
+      { href: '/quality-journeys/new', label: 'New journey', icon: Route },
       {
         href: '/collaboration',
-        label: 'Collaboration',
-        icon: GitPullRequestArrow,
-        keywords: ['repository', 'git', 'sync', 'agent'],
+        label: 'Integrations',
+        icon: Plug,
+        keywords: ['repository', 'git', 'sync', 'agent', 'collaboration'],
       },
     ],
   }
@@ -101,7 +124,7 @@ function getExecutionSection(): NavigationSection {
       { href: '/test-runs', label: 'Test Runs', icon: ListChecks },
       { href: '/reports', label: 'Reports', icon: FileCheck },
       { href: '/test-suites', label: 'Test Suites', icon: TestTubes },
-      { href: '/test-cases', label: 'Test Cases', icon: TestTubeDiagonal },
+      { href: '/test-cases', label: 'Test scenarios', icon: TestTubeDiagonal },
     ],
   }
 }
@@ -128,6 +151,7 @@ function getSystemSection(): NavigationSection {
     items: [
       { href: '/projects', label: 'Projects', icon: FolderKanban },
       { href: '/settings', label: 'Settings', icon: Settings2 },
+      { href: '/settings/environments', label: 'Environments', icon: Settings2 },
       { href: '/help', label: 'Help', icon: CircleHelp, keywords: ['setup', 'glossary', 'approvals', 'recovery'] },
     ],
   }
@@ -152,9 +176,9 @@ export function getNavigationCommandGroups(_options: NavigationCommandGroupOptio
       heading: execution.label,
       items: [
         ...execution.items,
-        { href: '/test-runs/create', label: 'Create Test Run', icon: ListChecks },
+        { href: '/test-runs/create', label: 'Create run', icon: ListChecks },
         { href: '/test-suites/create', label: 'Create Test Suite', icon: TestTubes },
-        { href: '/test-cases/create', label: 'Create Test Case', icon: TestTubeDiagonal },
+        { href: '/test-cases/create', label: 'Create scenario', icon: TestTubeDiagonal },
       ],
     },
     {
@@ -166,7 +190,7 @@ export function getNavigationCommandGroups(_options: NavigationCommandGroupOptio
 }
 
 export const searchCommandItems: SearchCommandItem[] = [
-  { mode: 'search-test-case', label: 'Search Test Cases', icon: TestTubeDiagonal },
+  { mode: 'search-test-case', label: 'Search test scenarios', icon: TestTubeDiagonal },
   { mode: 'search-test-suite', label: 'Search Test Suites', icon: TestTubes },
   { mode: 'search-test-run', label: 'Search Test Runs', icon: ListChecks },
 ]

@@ -452,6 +452,30 @@
     {
       "name": "20261202020000_add_first_publication_v2_storage",
       "checksum": "59e6cd9c841fa50a1c8f9b88b2f4b5a874891e4091a0fa5d61248fad03304d48"
+    },
+    {
+      "name": "20261206010000_add_saved_scenario_proposals",
+      "checksum": "eeab0ac4353f91cff92ebbb438f55290af41076ac8a2f4fb574a76e831ab92b7"
+    },
+    {
+      "name": "20261206020000_add_scenario_helper_review_decisions",
+      "checksum": "a355ba44b732d4b3da5b47645fb76ef307b9d85c4e3c4acb2b7291660681544d"
+    },
+    {
+      "name": "20261208010000_add_conversation_reply_selection",
+      "checksum": "d6e5a01c15a8f2c45bbc2c8775b3276b91ceffcdf7e6e238c42f18bc296913c7"
+    },
+    {
+      "name": "20261209010000_bind_chatgpt_journey_account",
+      "checksum": "0a5a558a00f47b8aadff4b9db11fab9bce4497f62e31eefe9dffaf5e3bd5101f"
+    },
+    {
+      "name": "20261210010000_record_project_automation_framework",
+      "checksum": "a6b61e402962fd8162efc5adf04b0ad84078f8c561864a470387532d46aa4796"
+    },
+    {
+      "name": "20261211010000_add_journey_templates",
+      "checksum": "71e273f20b2e177fad3aabf1c35ea5b63c8a71cc8f0324ff83d39a6b94fe203d"
     }
   ]
 }

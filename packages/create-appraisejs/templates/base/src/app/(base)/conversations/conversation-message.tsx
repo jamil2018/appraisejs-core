@@ -10,7 +10,9 @@ import {
 import { withProjectScope } from '@/lib/project-scope'
 import type { ConversationMessage } from '@/services/conversation/conversation-service'
 
+import { ChatReplyMarkdown } from './chat-reply-markdown'
 import { ChatHistoricalRerunCard } from './chat-historical-rerun-card'
+import { ChatSuiteOffer } from './chat-suite-offer'
 import { JourneyBriefOffer } from './journey-brief-offer'
 import { CaseDeletionReviewCard } from './case-deletion-review-card'
 
@@ -29,6 +31,9 @@ function MessageRecord({
   messageId: string
   record: ConversationRecord
 }) {
+  if (record.kind === 'TEST_SUITE' && record.destination === 'create' && record.suitePrefill) {
+    return <ChatSuiteOffer scope={{ targetProjectId: projectId, conversationId, messageId }} />
+  }
   if (record.kind === 'QUALITY_JOURNEY' && record.destination === 'create' && record.journeyDraftId) {
     return <JourneyBriefOffer projectId={projectId} conversationId={conversationId} draftId={record.journeyDraftId} />
   }
@@ -85,11 +90,19 @@ export function ConversationMessageItem({
   providerRead?: React.ReactNode
 }) {
   const fromUser = message.role === 'USER'
+  const reply = !fromUser && /^(ChatGPT|Claude Code|Cursor) reply\n\n([\s\S]+)$/.exec(message.content)
   return (
     <li data-role={message.role} className="flex min-w-0 flex-col gap-2 data-[role=USER]:items-end">
       <span className="sr-only">{fromUser ? 'You' : 'Appraise'}</span>
       <div className="min-w-0 max-w-full space-y-2">
-        <p className={fromUser ? userMessageClass : assistantMessageClass}>{message.content}</p>
+        {reply ? (
+          <>
+            <p className="text-xs text-muted-foreground">{reply[1]} reply</p>
+            <ChatReplyMarkdown text={reply[2]} />
+          </>
+        ) : (
+          <p className={fromUser ? userMessageClass : assistantMessageClass}>{message.content}</p>
+        )}
         {message.file && (
           <details className="rounded-xl border border-border bg-card text-sm">
             <summary className="app-focus flex cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">

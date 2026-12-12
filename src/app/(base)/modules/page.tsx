@@ -11,7 +11,7 @@ import { getModuleTableRows } from './module-helpers'
 import ModuleTable from './module-table'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Modules',
+  title: 'Modules',
   description: 'Manage application modules and their configurations',
 }
 

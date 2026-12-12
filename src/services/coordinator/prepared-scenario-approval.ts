@@ -17,11 +17,7 @@ const scenarioRevisionSchema = scenarioPortfolioSchema.innerType().shape.scenari
 type Prepared = Prisma.QualityJourneyPreparedRuntimeCapsuleGetPayload<{
   include: { materialization: { include: { scenarioRevision: true; portfolioRevision: true; decision: true } } }
 }>
-function matches<T extends object>(actual: T, expected: Partial<T>) {
-  return (Object.keys(expected) as Array<keyof T>).every(key => actual[key] === expected[key])
-}
-
-function exactRevision(scenario: Prepared['materialization']['scenarioRevision']) {
+export function exactReviewedScenarioRevision(scenario: Prepared['materialization']['scenarioRevision']) {
   try {
     const exact = scenarioRevisionSchema.parse({
       stableScenarioId: scenario.stableScenarioId,
@@ -44,7 +40,7 @@ function exactRevision(scenario: Prepared['materialization']['scenarioRevision']
 export function readApprovedScenario(prepared: Prepared) {
   const { materialization: material } = prepared
   const { scenarioRevision: scenario, portfolioRevision: portfolio, decision } = material
-  const exact = exactRevision(scenario)
+  const exact = exactReviewedScenarioRevision(scenario)
   if (!exact) return null
   if (hash(exact) !== material.scenarioContentHash || scenario.contentHash !== material.scenarioContentHash) return null
   if (
@@ -77,6 +73,10 @@ export function readApprovedScenario(prepared: Prepared) {
   return { exact, portfolio, decision }
 }
 
+function matches<T extends object>(actual: T, expected: Partial<T>) {
+  return (Object.keys(expected) as Array<keyof T>).every(key => actual[key] === expected[key])
+}
+
 const includeDecision = { portfolioRevision: true, scenarioRevision: true } as const
 type Approval = Prisma.QualityJourneyScenarioDecisionGetPayload<{ include: typeof includeDecision }>
 
@@ -103,7 +103,7 @@ export async function verifiedApprovalChain(
       scenario.portfolioRevisionId !== portfolio.id ||
       current.scenarioRevisionId !== scenario.scenarioRevisionId ||
       current.contentHash !== current.requestHash ||
-      !exactRevision(scenario)
+      !exactReviewedScenarioRevision(scenario)
     )
       return false
     if (

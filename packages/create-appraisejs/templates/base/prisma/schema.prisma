@@ -527,10 +527,44 @@ model TestRun {
   @@index([targetProjectId, startedAt, id])
 }
 
+model SavedScenarioProposal {
+  id              String        @id @default(uuid())
+  targetProjectId String
+  scenarioId      String
+  title           String
+  digest          String
+  payloadJson     String
+  createdAt       DateTime      @default(now())
+  targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([targetProjectId, digest])
+  @@index([targetProjectId, createdAt, id])
+}
+
+model ScenarioHelperReviewDecision {
+  targetProjectId String
+  revision        String
+  previewHash     String
+  createdAt       DateTime      @default(now())
+  targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([targetProjectId, revision])
+}
+
+enum ProjectAutomationFramework {
+  PLAYWRIGHT
+}
+
 model TargetProject {
+  scenarioHelperReviewDecisions ScenarioHelperReviewDecision[]
+
+  savedScenarioProposals                SavedScenarioProposal[]
+
   authoringScenarioDrafts                AuthoringScenarioDraft[]
   journeyStageVersions                   JourneyStageVersion[]
+  journeyTemplateVersions                JourneyTemplateVersion[]
   id                                     String                                  @id @default(uuid())
+  automationFramework                    ProjectAutomationFramework?
   kind                                   TargetProjectKind
   canonicalIdentity                      String                                  @unique
   canonicalPath                          String?
@@ -622,6 +656,7 @@ model ProjectConversation {
   messages        ProjectConversationMessage[]
   readProvider    ProjectConversationReadProvider @default(LOCAL)
   chatGptEngine   ProjectConversationChatGptEngine @default(RESPONSES)
+  replySelectionJson String?
 
   @@index([targetProjectId, updatedAt, id])
   @@unique([targetProjectId, initialIdempotencyKey])
@@ -669,6 +704,7 @@ model ProjectConversationRead {
 
 model QualityJourney {
   extensionPins                     JourneyStagePin[]
+  templateSelection                 JourneyTemplateSelection?
   managedWorkerSlot                 QualityJourneyManagedWorkerSlot?
   managedWorkerWait                 QualityJourneyManagedWorkerWait?
   closure                           QualityJourneyClosure?
@@ -683,6 +719,7 @@ model QualityJourney {
   rootRequestHash                   String
   managedWorkerProvider             QualityJourneyManagedWorkerProvider          @default(CODEX)
   managedWorkerModel                String?
+  managedChatGptAccountKey          String?
   managedWorkerEffort               String?
   hostingMode                       String                                       @default("LEGACY_UNRESOLVED")
   hostingContractVersion            Int                                          @default(1)
@@ -784,6 +821,7 @@ enum QualityJourneyDraftStatus {
 }
 
 enum QualityJourneyManagedWorkerProvider {
+  CHATGPT
   CODEX
   CLAUDE_CODE
   CURSOR
@@ -3598,4 +3636,31 @@ model JourneyStagePin {
   stageVersion    JourneyStageVersion @relation(fields: [stageVersionId, targetProjectId, insertionPoint], references: [id, targetProjectId, insertionPoint], onDelete: Restrict)
 
   @@unique([journeyId, insertionPoint])
+}
+
+model JourneyTemplateVersion {
+  id String @id @default(uuid())
+  targetProjectId String
+  templateKey String
+  version Int
+  name String
+  description String
+  beforeStageVersionId String?
+  afterStageVersionId String?
+  archived Boolean @default(false)
+  project TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  selections JourneyTemplateSelection[]
+
+  @@unique([id, targetProjectId])
+  @@unique([targetProjectId, templateKey, version])
+}
+
+model JourneyTemplateSelection {
+  journeyId String @id
+  targetProjectId String
+  templateVersionId String
+  journey QualityJourney @relation(fields: [journeyId, targetProjectId], references: [id, targetProjectId], onDelete: Cascade)
+  templateVersion JourneyTemplateVersion @relation(fields: [templateVersionId, targetProjectId], references: [id, targetProjectId], onDelete: Restrict)
+
+  @@unique([journeyId, targetProjectId])
 }

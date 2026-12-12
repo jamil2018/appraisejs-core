@@ -1,9 +1,10 @@
+import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { requireActiveProject } from '@/lib/active-project'
 import { managedWorkerProviderSchema } from '@/lib/quality-journey/managed-worker-preferences'
 import { getQualityJourneyDraft } from '@/services/coordinator/quality-journey-draft-service'
-import { readManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
+import { readCurrentManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { QualityJourneyCreateForm } from '../../quality-journey-create-form'
 
 export const metadata: Metadata = { title: 'Quality Journey draft' }
@@ -42,15 +43,21 @@ export default async function QualityJourneyDraftPage({
     targetProjectId: project.id,
     returnTo: `/quality-journeys/drafts/${encodeURIComponent(draftId)}?project=${encodeURIComponent(project.id)}`,
   }
-  const initialProviderChoices = readManagedJourneyProviderChoices(providerScope)
+  const initialProviderChoices = await readCurrentManagedJourneyProviderChoices(providerScope)
   const requestedProvider = managedWorkerProviderSchema.safeParse(query.assistant)
   const preferredProvider = requestedProvider.success ? requestedProvider.data : undefined
   return (
     <QualityJourneyCreateForm
+      templateOptions={(await listJourneyTemplates(project.id)).map(({ id, name, description }) => ({
+        id,
+        name,
+        description,
+      }))}
       key={`${draft.id}:${preferredProvider ?? ''}`}
       draft={draft}
       preferredProvider={preferredProvider}
       projectId={project.id}
+      projectName={project.displayName}
       initialProviderChoices={initialProviderChoices}
       providerScope={providerScope}
     />

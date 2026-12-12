@@ -13,7 +13,7 @@ import prisma from '@/config/db-config'
 import { hasTestCaseEditCoverage } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
 
-export const metadata = { title: 'Test Case | AppraiseJS' }
+export const metadata = { title: 'Test Case' }
 
 type TestCase = Awaited<ReturnType<typeof getTestCaseByIdOrThrow>>
 

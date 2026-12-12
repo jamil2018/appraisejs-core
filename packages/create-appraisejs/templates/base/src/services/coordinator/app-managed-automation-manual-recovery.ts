@@ -212,7 +212,7 @@ export async function prepareAppManagedManualAutomationTask(
     payload.predecessorAssignmentId !== prior.assignmentId ||
     payload.successorAttempt !== prior.attempt + 1 ||
     payload.failureJson !== prior.failureJson ||
-    payload.failureHash !== hashCanonical(JSON.parse(prior.failureJson!)) ||
+    payload.failureHash !== hashCanonical(failure) ||
     payload.dispatchReservedAt !== prior.dispatchReservedAt?.toISOString() ||
     payload.dispatchStartedAt !== prior.dispatchStartedAt?.toISOString() ||
     payload.nativeOutcome !== 'UNKNOWN' ||

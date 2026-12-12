@@ -12,7 +12,7 @@ import { withProjectScope } from '@/lib/project-scope'
 import { getEditableTestSuite, getModuleRows, getTagRows, getTestCasePickerRows } from '../../test-suite-helpers'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Modify Test Suite',
+  title: 'Modify Test Suite',
   description: 'Update test suite configuration',
 }
 

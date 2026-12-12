@@ -9,6 +9,7 @@ import { qualityJourneyRecoveryAction } from '../quality-journey-recovery-action
 type Props = {
   journeyId: string
   status: string
+  preparationStopped?: boolean
   stateHash: string
   version: number
 }
@@ -67,7 +68,7 @@ export function JourneyRecoveryPanel(props: Props) {
   const reason = 'Paused by the user'
   const operation = props.status === 'PAUSED' ? 'resume' : 'pause'
   const { error, observation, pending, submit } = useRecoverySubmission(props, operation, reason)
-  if (props.status === 'CLOSED') return null
+  if (props.status === 'CLOSED' || (operation === 'pause' && props.preparationStopped)) return null
 
   return (
     <div className="shrink-0 space-y-2">

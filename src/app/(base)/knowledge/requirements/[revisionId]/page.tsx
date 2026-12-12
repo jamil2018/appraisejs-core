@@ -11,7 +11,7 @@ import { withProjectScope } from '@/lib/project-scope'
 import { getProjectKnowledgeRequirements } from '@/services/coordinator/project-knowledge-service'
 import { ServiceError } from '@/services/shared/errors'
 
-export const metadata = { title: 'Requirements | AppraiseJS' }
+export const metadata = { title: 'Requirements' }
 
 type KnowledgeRevision = Awaited<ReturnType<typeof getProjectKnowledgeRequirements>>
 type Charter = NonNullable<KnowledgeRevision['charter']>

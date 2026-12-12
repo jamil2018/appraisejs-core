@@ -1,55 +1,13 @@
 import type { CompanionPickedLocatorPayload } from './types.js'
 
-export function installLocatorPickerOverlay(): void {
-  type PickerState = {
-    picking: boolean
-    submitting: boolean
-    hoveredElement: Element | null
-    preview: CompanionPickedLocatorPayload | null
-    error: string
-    elements: {
-      root?: HTMLDivElement
-      startButton?: HTMLButtonElement
-      useButton?: HTMLButtonElement
-      pickAgainButton?: HTMLButtonElement
-      cancelButton?: HTMLButtonElement
-      helperText?: HTMLParagraphElement
-      statusText?: HTMLParagraphElement
-      selectorValue?: HTMLPreElement
-      metadataValue?: HTMLParagraphElement
-      errorValue?: HTMLParagraphElement
-    }
-  }
+export type LocatorElementPreview = Pick<
+  CompanionPickedLocatorPayload,
+  'selector' | 'strategy' | 'tagName' | 'text' | 'accessibleName'
+>
 
-  const globalState = window as Window & {
-    __appraiseLocatorPickerInstalled?: boolean
-    __appraiseLocatorPickerDomListenersBound?: boolean
-    __appraiseLocatorPickerState?: PickerState
-    __appraiseLocatorPickerConfirm?: (payload: CompanionPickedLocatorPayload) => Promise<void>
-    __appraiseLocatorPickerCancel?: () => Promise<void>
-  }
-
-  const ROOT_ID = 'appraise-locator-picker-root'
-  const STYLE_ID = 'appraise-locator-picker-style'
-  const HOVER_CLASS = 'appraise-locator-picker-hover'
-  const ACTIVE_CLASS = 'appraise-locator-picker-active'
-
-  const state: PickerState =
-    globalState.__appraiseLocatorPickerState ??
-    (globalState.__appraiseLocatorPickerState = {
-      picking: false,
-      submitting: false,
-      hoveredElement: null,
-      preview: null,
-      error: '',
-      elements: {},
-    })
-
-  function stopOverlayEvent(event: Event): void {
-    event.preventDefault()
-    event.stopPropagation()
-  }
-
+export function installLocatorPickerOverlay(node: Node, mode: 'host-preview'): LocatorElementPreview
+export function installLocatorPickerOverlay(): void
+export function installLocatorPickerOverlay(node?: Node, mode?: 'host-preview'): LocatorElementPreview | void {
   function normalizeText(value: string | null | undefined): string {
     return (value ?? '').replace(/\s+/g, ' ').trim()
   }
@@ -60,18 +18,6 @@ export function installLocatorPickerOverlay(): void {
 
   function escapeForSelectorText(value: string): string {
     return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-  }
-
-  function normalizeRoute(value: string): string {
-    if (!value) {
-      return '/'
-    }
-
-    try {
-      return new URL(value).pathname || '/'
-    } catch {
-      return value.startsWith('/') ? value : `/${value}`
-    }
   }
 
   function isLikelyStableIdentifier(value: string | null | undefined): value is string {
@@ -217,11 +163,16 @@ export function installLocatorPickerOverlay(): void {
     return count
   }
 
-  function buildCssSelector(element: Element): string {
+  function selectorAttribute(element: Element, name: string, hostPreview: boolean): string | null {
+    const value = element.getAttribute(name)
+    return hostPreview ? normalizeText(value) : value
+  }
+
+  function buildCssSelector(element: Element, hostPreview: boolean): string {
     const tagName = element.tagName.toLowerCase()
-    const name = element.getAttribute('name')
-    const type = element.getAttribute('type')
-    const ariaLabel = element.getAttribute('aria-label')
+    const name = selectorAttribute(element, 'name', hostPreview)
+    const type = selectorAttribute(element, 'type', hostPreview)
+    const ariaLabel = selectorAttribute(element, 'aria-label', hostPreview)
     const parts = [tagName]
 
     if (isLikelyStableIdentifier(name)) {
@@ -248,9 +199,9 @@ export function installLocatorPickerOverlay(): void {
     return parts.length > 1 ? `css=${parts.join('')}` : ''
   }
 
-  function buildXPathSelector(element: Element, text: string): string {
+  function buildXPathSelector(element: Element, text: string, hostPreview: boolean): string {
     const tagName = element.tagName.toLowerCase()
-    const id = element.getAttribute('id')
+    const id = selectorAttribute(element, 'id', hostPreview)
 
     if (id) {
       return `xpath=//*[@id="${id.replace(/"/g, '\\"')}"]`
@@ -263,7 +214,10 @@ export function installLocatorPickerOverlay(): void {
     return `xpath=//${tagName}`
   }
 
-  function buildPrimarySelector(element: Element): {
+  function buildPrimarySelector(
+    element: Element,
+    hostPreview: boolean,
+  ): {
     selector: string
     strategy: CompanionPickedLocatorPayload['strategy']
   } {
@@ -302,7 +256,7 @@ export function installLocatorPickerOverlay(): void {
       }
     }
 
-    const id = element.getAttribute('id')
+    const id = selectorAttribute(element, 'id', hostPreview)
     if (isLikelyStableIdentifier(id)) {
       return {
         selector: `css=#${escapeForCss(id)}`,
@@ -310,7 +264,7 @@ export function installLocatorPickerOverlay(): void {
       }
     }
 
-    const cssSelector = buildCssSelector(element)
+    const cssSelector = buildCssSelector(element, hostPreview)
     if (cssSelector) {
       return {
         selector: cssSelector,
@@ -318,23 +272,99 @@ export function installLocatorPickerOverlay(): void {
       }
     }
 
+    const text = normalizeText(element.textContent).slice(0, hostPreview ? 240 : 120)
     return {
-      selector: buildXPathSelector(element, normalizeText(element.textContent).slice(0, 120)),
+      selector: buildXPathSelector(element, text, hostPreview),
       strategy: 'xpath',
     }
   }
 
-  function buildPreviewPayload(element: Element): CompanionPickedLocatorPayload {
-    const selection = buildPrimarySelector(element)
+  function buildElementPreview(element: Element, hostPreview: boolean): LocatorElementPreview {
+    const { selector, strategy } = buildPrimarySelector(element, hostPreview)
     return {
-      selector: selection.selector,
-      strategy: selection.strategy,
-      currentUrl: window.location.href,
-      pathname: normalizeRoute(window.location.href),
-      pageTitle: document.title || '',
+      selector,
+      strategy,
       tagName: element.tagName.toLowerCase(),
       text: normalizeText(element.textContent).slice(0, 240) || undefined,
       accessibleName: getAccessibleName(element) || undefined,
+    }
+  }
+
+  // Playwright serializes this function for both browser entry points.
+  if (mode === 'host-preview') return buildElementPreview(node as Element, true)
+
+  type PickerState = {
+    picking: boolean
+    submitting: boolean
+    hoveredElement: Element | null
+    preview: CompanionPickedLocatorPayload | null
+    error: string
+    elements: {
+      root?: HTMLDivElement
+      startButton?: HTMLButtonElement
+      useButton?: HTMLButtonElement
+      pickAgainButton?: HTMLButtonElement
+      cancelButton?: HTMLButtonElement
+      helperText?: HTMLParagraphElement
+      statusText?: HTMLParagraphElement
+      selectorValue?: HTMLPreElement
+      metadataValue?: HTMLParagraphElement
+      errorValue?: HTMLParagraphElement
+    }
+  }
+
+  const globalState = window as Window & {
+    __appraiseLocatorPickerInstalled?: boolean
+    __appraiseLocatorPickerDomListenersBound?: boolean
+    __appraiseLocatorPickerState?: PickerState
+    __appraiseLocatorPickerConfirm?: (payload: CompanionPickedLocatorPayload) => Promise<void>
+    __appraiseLocatorPickerCancel?: () => Promise<void>
+  }
+
+  const ROOT_ID = 'appraise-locator-picker-root'
+  const STYLE_ID = 'appraise-locator-picker-style'
+  const HOVER_CLASS = 'appraise-locator-picker-hover'
+  const ACTIVE_CLASS = 'appraise-locator-picker-active'
+
+  const state: PickerState =
+    globalState.__appraiseLocatorPickerState ??
+    (globalState.__appraiseLocatorPickerState = {
+      picking: false,
+      submitting: false,
+      hoveredElement: null,
+      preview: null,
+      error: '',
+      elements: {},
+    })
+
+  function stopOverlayEvent(event: Event): void {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  function normalizeRoute(value: string): string {
+    if (!value) {
+      return '/'
+    }
+
+    try {
+      return new URL(value).pathname || '/'
+    } catch {
+      return value.startsWith('/') ? value : `/${value}`
+    }
+  }
+
+  function buildPreviewPayload(element: Element): CompanionPickedLocatorPayload {
+    const { selector, strategy, tagName, text, accessibleName } = buildElementPreview(element, false)
+    return {
+      selector,
+      strategy,
+      currentUrl: window.location.href,
+      pathname: normalizeRoute(window.location.href),
+      pageTitle: document.title || '',
+      tagName,
+      text,
+      accessibleName,
     }
   }
 

@@ -244,6 +244,8 @@ type Session = {
   /** A validated main-frame response which the browser has not committed yet. */
   pendingMainFrameCommit?: MainFrameTransition
   mainFrameDocumentOrigin: string
+  /** Status of the admitted, committed main document. Never used as authentication evidence. */
+  mainFrameDocumentStatus?: number
   /** Full committed URL hash; transient duplicate-event guard only. */
   lastAuthorizedMainFrameCommitHash?: string
   state: DiscoveryBrowserSessionState
@@ -286,6 +288,7 @@ type MainFrameTransition = {
   sourceOrigin: string
   authorityEpoch: number
   humanReturnGrantId?: string
+  responseStatus?: number
 }
 
 type MainFrameNavigation = {
@@ -401,6 +404,7 @@ function invalidateSessionAuthority(session: Session) {
   session.operation = undefined
   session.pendingMainFrameRequest = undefined
   session.pendingMainFrameCommit = undefined
+  session.mainFrameDocumentStatus = undefined
 }
 function isLiveSessionState(state: DiscoveryBrowserSessionState) {
   return state === 'ACTIVE' || state === 'ACCESS_CONFIRMED'
@@ -1277,7 +1281,7 @@ async function fulfillAllowedBrowserRoute(
     return denyRedirectInterceptionUnavailable(session, requestRoute)
   const redirect = authorizedRedirect(response, request, session, kind)
   if (redirect === null) return denyRedirect(session, requestRoute)
-  recordPendingMainFrameNavigation(session, request, location, authorityEpoch, redirect)
+  recordPendingMainFrameNavigation(session, request, location, authorityEpoch, redirect, response.status())
   await requestRoute.fulfill({ response })
 }
 
@@ -1299,16 +1303,15 @@ function recordPendingMainFrameNavigation(
   location: Exclude<ReturnType<typeof mainFrameRequestOrigin>, null>,
   authorityEpoch: number,
   redirect: MainFrameTransition | undefined,
+  responseStatus: number,
 ) {
   if (!location.mainFrameDocument) return
   if (redirect) session.pendingMainFrameRequest = redirect
   else
-    session.pendingMainFrameCommit = mainFrameTransition(
-      request.url(),
-      request.method(),
-      location.documentOrigin,
-      authorityEpoch,
-    )
+    session.pendingMainFrameCommit = {
+      ...mainFrameTransition(request.url(), request.method(), location.documentOrigin, authorityEpoch),
+      responseStatus,
+    }
 }
 
 function wirePageContainment(session: Session) {
@@ -1409,6 +1412,7 @@ function matchesCachedDuplicateRequest(
 }
 function setNeutralMainFrameOrigin(session: Session) {
   session.mainFrameDocumentOrigin = 'about:blank'
+  session.mainFrameDocumentStatus = undefined
 }
 function hasUntaggedHumanReturnCommit(session: Session, pending: MainFrameTransition | undefined) {
   return Boolean(session.humanReturnGrant && (!pending || !pending.humanReturnGrantId))
@@ -1433,6 +1437,7 @@ async function applyPendingMainFrameCommit(
 ) {
   session.pendingMainFrameCommit = undefined
   session.mainFrameDocumentOrigin = pending.destinationOrigin
+  session.mainFrameDocumentStatus = pending.responseStatus
   session.lastAuthorizedMainFrameCommitHash = committedUrlHash(url)
   if (pending.humanReturnGrantId) {
     if (!completeHumanReturn(session, pending, url)) {
@@ -2150,7 +2155,11 @@ export async function captureQualityJourneyDiscoveryBrowserReceipt(
     }
     if (
       internal?.automaticAnonymous &&
-      (session.accessMode !== 'ANONYMOUS' || !controlSnapshot || controlSnapshot.presence.passwordInput)
+      (session.accessMode !== 'ANONYMOUS' ||
+        !controlSnapshot ||
+        session.mainFrameDocumentStatus === undefined ||
+        session.mainFrameDocumentStatus < 200 ||
+        session.mainFrameDocumentStatus >= 300)
     )
       throw new ServiceError(
         'This page needs human inspection or sign-in before Discovery can continue.',

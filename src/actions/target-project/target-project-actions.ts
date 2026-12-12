@@ -8,7 +8,6 @@ import { ACTIVE_PROJECT_COOKIE, requireActiveProjectForMutation } from '@/lib/ac
 import { deriveCoordinatorProjectIdentity } from '@/lib/coordinator-api/project-identity'
 import { ServiceError } from '@/services/shared/errors'
 import {
-  initializeTargetGitRepository,
   registerTargetProject,
   deleteTargetProject,
   renameTargetProject,
@@ -17,13 +16,19 @@ import {
 } from '@/services/target-project/target-project-service'
 import type { ActionResponse } from '@/types/form/actionHandler'
 
+const localEnvironmentSchema = z
+  .object({ name: z.string().trim().min(1).max(60), baseUrl: z.string().trim().max(2048) })
+  .strict()
+  .optional()
+
 const registrationSchema = z.union([
   z
     .object({
-      path: z.string().trim().min(1),
-      displayName: z.string().trim().min(1).optional(),
+      managedWorkspaceId: z.string().uuid(),
+      displayName: z.string().trim().min(1),
       description: z.string().trim().max(1000).optional(),
-      initializeGit: z.boolean().optional(),
+      automationFramework: z.literal('PLAYWRIGHT').optional(),
+      environment: localEnvironmentSchema,
     })
     .strict(),
   z
@@ -31,6 +36,7 @@ const registrationSchema = z.union([
       url: z.string().trim().url(),
       displayName: z.string().trim().min(1).optional(),
       description: z.string().trim().max(1000).optional(),
+      automationFramework: z.literal('PLAYWRIGHT').optional(),
     })
     .strict(),
 ])
@@ -42,17 +48,17 @@ const renameSchema = z.object({
 const selectionSchema = z.object({ targetProjectId: z.string().uuid() })
 const deletionSchema = z.object({ targetProjectId: z.string().uuid() })
 
-function errorResponse(error: unknown, prefix: string): ActionResponse {
+function errorResponse(error: unknown, prefix: string): Pick<ActionResponse, 'status' | 'success' | 'message'> {
   const message = error instanceof Error ? error.message : String(error)
   const status = error instanceof ServiceError ? error.statusCode : 500
   return { status, success: false, message: `${prefix}: ${message}` }
 }
 
-export async function registerTargetProjectAction(input: unknown): Promise<ActionResponse> {
+export async function registerTargetProjectAction(
+  input: unknown,
+): Promise<ActionResponse & { data?: { targetProjectId: string } & Record<string, unknown> }> {
   try {
     const value = registrationSchema.parse(input)
-    const git =
-      'path' in value ? await initializeTargetGitRepository(value.path, value.initializeGit ?? false) : undefined
     const targetProject = await registerTargetProject(value)
     const marker =
       targetProject.kind === 'LOCAL_WORKSPACE'
@@ -71,8 +77,23 @@ export async function registerTargetProjectAction(input: unknown): Promise<Actio
       maxAge: 60 * 60 * 24 * 365,
     })
     revalidatePath('/', 'layout')
-    return { status: 200, success: true, data: { targetProject, marker, git } }
+    return { status: 200, success: true, data: { targetProjectId: targetProject.id, targetProject, marker } }
   } catch (error) {
+    if (error instanceof z.ZodError) {
+      const unsupported =
+        typeof input === 'object' &&
+        input !== null &&
+        'automationFramework' in input &&
+        input.automationFramework !== undefined &&
+        input.automationFramework !== 'PLAYWRIGHT'
+      return {
+        status: 400,
+        success: false,
+        message: unsupported
+          ? 'Playwright is the supported project automation framework.'
+          : 'Enter a project name for a local app or a valid remote app URL.',
+      }
+    }
     return errorResponse(error, 'Project registration failed')
   }
 }

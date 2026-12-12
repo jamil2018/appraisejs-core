@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowRight, CircleCheck, CircleHelp, CircleX, FolderGit2, Search, Trash2 } from 'lucide-react'
+import { ArrowRight, CircleCheck, CircleHelp, CircleX, FolderGit2, Pencil, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
@@ -18,18 +18,21 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { toast } from '@/hooks/use-toast'
 import type { AgentPreflightReceiptSummary } from '@/lib/agent-preflight/contracts'
+import { withProjectScope } from '@/lib/project-scope'
 
 type Project = {
   id: string
   kind: 'LOCAL_WORKSPACE' | 'REMOTE_BLACK_BOX'
   displayName: string
   description: string | null
+  automationFramework?: 'PLAYWRIGHT' | null
   canonicalIdentity: string
   canonicalPath: string | null
   normalizedRemoteOrigin: string | null
@@ -49,11 +52,18 @@ export default function ProjectManagement({
   settingsProjectId,
   projects,
   highlightedPreflightId,
+  returnTo,
+  registrationReturnTo,
+  activeProjectId,
 }: {
+  registrationReturnTo?: string
+  activeProjectId?: string
   settingsProjectId?: string
   projects: Project[]
   highlightedPreflightId?: string
+  returnTo?: string
 }) {
+  const { replace } = useRouter()
   const [query, setQuery] = useState('')
   const filteredProjects = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase()
@@ -65,6 +75,27 @@ export default function ProjectManagement({
     )
   }, [projects, query])
 
+  const registration = (
+    <RegisterProjectDialog
+      onRegistered={
+        registrationReturnTo === undefined
+          ? undefined
+          : projectId => replace(withProjectScope(registrationReturnTo, projectId))
+      }
+    />
+  )
+  if (!projects.length) {
+    return (
+      <CollectionEmpty
+        title="Register your first project"
+        description="Choose a local or remote app. Its chats, Journeys and test results stay together in this project."
+        icon={<FolderGit2 />}
+      >
+        {registration}
+      </CollectionEmpty>
+    )
+  }
+
   return (
     <Card className="min-w-0">
       <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 p-4 pb-3">
@@ -74,7 +105,7 @@ export default function ProjectManagement({
             Search, select, rename, or permanently remove registered local and remote targets.
           </CardDescription>
         </div>
-        <RegisterProjectDialog />
+        {registration}
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3 p-4 pt-0">
         <div className="relative max-w-md">
@@ -92,34 +123,42 @@ export default function ProjectManagement({
           />
         </div>
 
-        {projects.length === 0 ? (
-          <CollectionEmpty
-            title="No projects registered"
-            description="Register a local workspace or remote target to begin."
-            icon={<FolderGit2 />}
-          />
-        ) : filteredProjects.length === 0 ? (
+        {filteredProjects.length === 0 ? (
           <CollectionEmpty title={`No projects match “${query}”.`} icon={<Search />} role="status">
             <Button type="button" variant="outline" onClick={() => setQuery('')}>
               Clear filters
             </Button>
           </CollectionEmpty>
         ) : (
-          <Table scrollLabel="Projects">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Project</TableHead>
-                <TableHead>Target identity</TableHead>
-                <TableHead>Last detected</TableHead>
-                {highlightedPreflightId ? <TableHead>Agent readiness</TableHead> : null}
-                <TableHead className="text-right">Actions</TableHead>
+          <Table scrollLabel="Projects" role="table" className="block min-w-0 lg:table">
+            <TableHeader role="rowgroup" className="sr-only lg:not-sr-only">
+              <TableRow role="row">
+                <TableHead role="columnheader" scope="col">
+                  Project
+                </TableHead>
+                <TableHead role="columnheader" scope="col">
+                  Target identity
+                </TableHead>
+                <TableHead role="columnheader" scope="col">
+                  Last detected
+                </TableHead>
+                {highlightedPreflightId ? (
+                  <TableHead role="columnheader" scope="col">
+                    Agent readiness
+                  </TableHead>
+                ) : null}
+                <TableHead role="columnheader" scope="col" className="text-right">
+                  Actions
+                </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody role="rowgroup" className="block lg:table-row-group">
               {filteredProjects.map(project => (
                 <ProjectRow
                   key={project.id + (settingsProjectId === project.id ? '-settings' : '')}
                   project={project}
+                  active={project.id === activeProjectId}
+                  returnTo={returnTo}
                   openSettings={settingsProjectId === project.id}
                   showPreflight={Boolean(highlightedPreflightId)}
                   highlightPreflight={project.preflight?.id === highlightedPreflightId}
@@ -135,11 +174,15 @@ export default function ProjectManagement({
 
 function ProjectRow({
   project,
+  active,
   showPreflight,
   highlightPreflight,
   openSettings,
+  returnTo,
 }: {
   project: Project
+  active: boolean
+  returnTo?: string
   showPreflight: boolean
   highlightPreflight: boolean
   openSettings: boolean
@@ -148,41 +191,68 @@ function ProjectRow({
   const [isPending, startTransition] = useTransition()
 
   return (
-    <TableRow>
-      <TableCell className="min-w-64">
-        <p className="font-medium">{project.displayName}</p>
+    <TableRow role="row" className="grid gap-2 px-1 py-3 hover:bg-transparent lg:table-row lg:hover:bg-accent/40">
+      <TableCell role="cell" className="min-w-0 p-0 lg:min-w-48 lg:px-3 lg:py-2">
+        <p className="break-words font-medium">
+          {project.displayName}
+          {active && <span className="ml-2 text-xs text-muted-foreground">Active</span>}
+        </p>
         {project.description ? (
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{project.description}</p>
         ) : null}
       </TableCell>
-      <TableCell className="max-w-md truncate font-mono text-xs" title={projectIdentityLabel(project)}>
-        {projectIdentityLabel(project)}
+      <TableCell role="cell" className="min-w-0 max-w-md p-0 lg:px-3 lg:py-2">
+        <span aria-hidden="true" className="mb-0.5 block text-xs text-muted-foreground lg:hidden">
+          Target identity
+        </span>
+        <span className="font-mono text-xs [overflow-wrap:anywhere]">{projectIdentityLabel(project)}</span>
       </TableCell>
-      <TableCell className="whitespace-nowrap text-muted-foreground">
+      <TableCell
+        role="cell"
+        className="p-0 text-xs text-muted-foreground lg:whitespace-nowrap lg:px-3 lg:py-2 lg:text-sm"
+      >
+        <span aria-hidden="true" className="mr-1 lg:hidden">
+          Last detected
+        </span>
         {projectDateFormatter.format(new Date(project.lastDetectedAt))}
       </TableCell>
       {showPreflight ? (
-        <TableCell>
+        <TableCell role="cell" className="p-0 lg:px-3 lg:py-2">
           <AgentPreflightDialog receipt={project.preflight} initiallyOpen={highlightPreflight} />
         </TableCell>
       ) : null}
-      <TableCell>
-        <div className="flex justify-end gap-2">
-          <EditProjectDialog project={project} initiallyOpen={openSettings} />
+      <TableCell role="cell" className="p-0 lg:px-3 lg:py-2">
+        <div className="flex flex-wrap gap-2 lg:flex-nowrap lg:justify-end">
+          <EditProjectDialog
+            project={project}
+            initiallyOpen={openSettings}
+            trigger={
+              <Button
+                aria-label={`Rename ${project.displayName}`}
+                variant="outline"
+                size="sm"
+                title="Rename project"
+                className="min-h-9 px-2.5"
+              >
+                <Pencil aria-hidden="true" /> <span className="whitespace-nowrap">Rename</span>
+              </Button>
+            }
+          />
           <Button
             aria-label={`Select ${project.displayName}`}
             disabled={isPending}
             onClick={() =>
               startTransition(async () => {
                 const response = await selectTargetProjectAction({ targetProjectId: project.id })
-                if (response.success) push(`/?project=${encodeURIComponent(project.id)}`)
+                if (response.success) push(withProjectScope(returnTo ?? '/', project.id))
                 else toast({ title: 'Project selection failed', description: response.message, variant: 'destructive' })
               })
             }
-            size="icon"
+            size="sm"
+            className="min-h-9 px-2.5"
             title="Select project"
           >
-            <ArrowRight aria-hidden="true" />
+            <ArrowRight aria-hidden="true" /> <span className="whitespace-nowrap">Select</span>
           </Button>
           <DeleteProjectDialog project={project} />
         </div>
@@ -325,15 +395,19 @@ function DeleteProjectDialog({ project }: { project: Project }) {
         if (!nextOpen) setConfirmation('')
       }}
     >
-      <Button
-        aria-label={`Remove ${project.displayName}`}
-        onClick={() => setOpen(true)}
-        size="icon"
-        title="Remove project"
-        variant="destructive"
+      <DialogTrigger
+        render={
+          <Button
+            aria-label={`Remove ${project.displayName}`}
+            size="sm"
+            className="min-h-9 px-2.5"
+            title="Remove project"
+            variant="destructive"
+          />
+        }
       >
-        <Trash2 aria-hidden="true" />
-      </Button>
+        <Trash2 aria-hidden="true" /> <span className="whitespace-nowrap">Remove</span>
+      </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Remove {project.displayName}?</DialogTitle>

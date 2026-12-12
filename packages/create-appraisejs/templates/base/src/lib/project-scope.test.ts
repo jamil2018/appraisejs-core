@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   isProjectScopedPath,
+  projectSelectionReturnTo,
   shouldRequireProjectSelection,
   staleProjectScopeReturnTo,
   withProjectScope,
@@ -15,10 +16,18 @@ describe('project scope route gate', () => {
     expect(isProjectScopedPath('/test-suites/create')).toBe(true)
     expect(isProjectScopedPath('/projects')).toBe(false)
     expect(isProjectScopedPath('/settings')).toBe(false)
+    expect(isProjectScopedPath('/collaboration/ai-providers')).toBe(false)
+    expect(isProjectScopedPath('/settings/agent-setup')).toBe(true)
+    expect(isProjectScopedPath('/collaboration/repository')).toBe(true)
+    expect(isProjectScopedPath('/collaboration/changes')).toBe(true)
+    expect(isProjectScopedPath('/collaboration/github')).toBe(true)
   })
 
   it('requires selection only when both URL and cookie scope are absent', () => {
     expect(shouldRequireProjectSelection({ pathname: '/quality-journeys' })).toBe(true)
+    expect(shouldRequireProjectSelection({ pathname: '/collaboration' })).toBe(false)
+    expect(shouldRequireProjectSelection({ pathname: '/collaboration/ai-providers' })).toBe(false)
+    expect(shouldRequireProjectSelection({ pathname: '/collaboration/changes' })).toBe(true)
     expect(shouldRequireProjectSelection({ pathname: '/quality-journeys', urlProjectId: 'project-1' })).toBe(false)
     expect(shouldRequireProjectSelection({ pathname: '/quality-journeys', cookieProjectId: 'project-1' })).toBe(false)
   })
@@ -28,6 +37,11 @@ describe('project scope route gate', () => {
       '/quality-journeys/journey-1?review=triage&project=project+1',
     )
     expect(withProjectScope('https://example.com', 'project-1')).toBe('/?project=project-1')
+    expect(projectSelectionReturnTo('/reports?view=failed')).toBe('/reports?view=failed')
+    expect(projectSelectionReturnTo('/collaboration')).toBe('/collaboration')
+    expect(projectSelectionReturnTo('https://example.test/reports')).toBe('/')
+    expect(projectSelectionReturnTo('/api/internal/project-scope/clear')).toBe('/')
+    expect(projectSelectionReturnTo(['/reports', '/test-cases'])).toBe('/')
   })
 })
 

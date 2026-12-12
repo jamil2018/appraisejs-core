@@ -60,7 +60,7 @@ export async function assertOperatorAutomationLocatorAuthority(
       value.authorizationId === prior.authorizationId &&
       value.successorAttempt === attempt.attempt &&
       value.failureJson === prior.failureJson &&
-      value.failureHash === hashCanonical(JSON.parse(prior.failureJson!)) &&
+      value.failureHash === hashCanonical(failure) &&
       value.dispatchReservedAt === prior.dispatchReservedAt!.toISOString() &&
       value.dispatchStartedAt === prior.dispatchStartedAt!.toISOString() &&
       value.nativeOutcome === 'UNKNOWN' &&

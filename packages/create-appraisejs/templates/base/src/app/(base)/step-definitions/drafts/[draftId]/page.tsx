@@ -8,7 +8,7 @@ import {
 import { StepDefinitionDraftEditor, type StepDefinitionEditorDraft } from '../../step-definition-draft-editor'
 
 export const metadata = {
-  title: 'Appraise | Resume Reusable Step',
+  title: 'Resume Reusable Step',
   description: 'Resume a shared Step Definition draft',
 }
 

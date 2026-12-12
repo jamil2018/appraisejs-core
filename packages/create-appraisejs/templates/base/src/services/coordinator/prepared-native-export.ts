@@ -79,15 +79,21 @@ export async function preparedExportEnvironments(targetProjectId: string, client
   return rows.filter(row => eligibleEnvironment(row.baseUrl)).map(environmentChoice)
 }
 
+// Export reads the current approved package. A completed run does not invalidate its preparation.
+export const preparedExportJourneyStates = [
+  { status: 'ACTIVE', stage: { in: ['AUTOMATION', 'TRIAGE', 'REPORT_REVIEW'] } },
+  { status: 'CLOSED', stage: 'CLOSED' },
+] satisfies Prisma.QualityJourneyWhereInput[]
+
 export async function readApprovedPreparedNativeSource(
   tx: Prisma.TransactionClient,
   input: Pick<z.infer<typeof request>, 'targetProjectId' | 'journeyId' | 'capsuleId' | 'capsuleHash'>,
 ) {
   const journey = await tx.qualityJourney.findFirst({
-    where: { id: input.journeyId, targetProjectId: input.targetProjectId, status: 'ACTIVE', stage: 'AUTOMATION' },
+    where: { id: input.journeyId, targetProjectId: input.targetProjectId, OR: preparedExportJourneyStates },
     select: { activeCycleId: true, activeScenarioPortfolioRevisionId: true },
   })
-  if (!journey) throw conflict('Reopen the active Preparation view to export the reviewed check.')
+  if (!journey) throw conflict('Open the Journey’s Test preparation or Results to export its current approved check.')
   const row = await tx.qualityJourneyPreparedRuntimeCapsule.findFirst({
     where: {
       id: input.capsuleId,

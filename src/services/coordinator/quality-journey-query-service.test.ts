@@ -13,6 +13,11 @@ vi.mock('@/config/db-config', () => {
   }
 })
 
+vi.mock('./prepared-approved-intent', async importOriginal => ({
+  ...(await importOriginal<typeof import('./prepared-approved-intent')>()),
+  hasVerifiedPreparedIntent: (row: { verifiedPreparedIntent?: boolean }) => row.verifiedPreparedIntent === true,
+}))
+
 vi.mock('./app-managed-worker-pool', () => ({
   readAppManagedWorkerAvailability: mocks.workerAvailability,
 }))
@@ -445,6 +450,54 @@ describe('getQualityJourneyStatusSnapshot', () => {
     })
   })
 
+  it('projects readiness only when the completed Automator has a capsule for every exact approved revision', async () => {
+    const ref = { kind: 'SCENARIO_REVISION', revisionId: 'approved', contentHash: 'approved-hash' }
+    const automation = {
+      id: 'journey-1',
+      targetProjectId: 'project-1',
+      stage: 'AUTOMATION',
+      status: 'ACTIVE',
+      hostingMode: 'APP_SERVER_LOCAL_V1',
+      activeCycleId: 'cycle-1',
+      activeWorkItemIdsJson: '[]',
+      activeRevisionIdsJson: '{}',
+      unresolvedQuestionIdsJson: '[]',
+      blockers: [],
+      executionConsents: [],
+      providerRuns: [],
+      workItems: [
+        {
+          ...item,
+          role: 'AUTOMATOR',
+          status: 'COMPLETED',
+          inputHash: 'frozen',
+          inputArtifactRefsJson: JSON.stringify([ref]),
+        },
+      ],
+    }
+    const receipt = {
+      cycleId: 'cycle-1',
+      workItemId: item.id,
+      inputHash: 'frozen',
+      scenarioRevisionId: ref.revisionId,
+      scenarioContentHash: ref.contentHash,
+      verifiedPreparedIntent: true,
+    }
+    const scope = { journeyId: automation.id, targetProjectId: automation.targetProjectId }
+    mocks.findFirst.mockResolvedValueOnce({
+      ...automation,
+      automationMaterializations: [{ ...receipt, inputHash: 'old' }],
+    })
+    expect((await getQualityJourneyStatusSnapshot(scope)).presentation?.preparationReady).toBe(false)
+    mocks.findFirst.mockResolvedValueOnce({ ...automation, automationMaterializations: [receipt] })
+    expect((await getQualityJourneyStatusSnapshot(scope)).presentation).toEqual({
+      stageLabel: 'Test preparation',
+      statusLabel: 'Ready to run',
+      compactLabel: 'Test preparation · Ready to run',
+      preparationReady: true,
+    })
+  })
+
   it('exposes only current-generation active-cycle local activity, using the dispatch timestamp', async () => {
     const attempt = {
       id: 'local-attempt',
@@ -499,6 +552,7 @@ describe('getQualityJourneyStatusSnapshot', () => {
     expect(snapshot.agentProgress).toEqual({
       attemptId: attempt.id,
       active: false,
+      stage: 'ANALYSIS',
       events: ['ASSIGNMENT_PREPARED', 'TURN_STARTED', 'RESULT_RECORDED'],
       messages: [commentary.text],
     })

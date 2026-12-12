@@ -15,6 +15,7 @@ export const listProjectNavigationOptions = cache(async () =>
     id: project.id,
     displayName: project.displayName,
     description: project.description,
+    automationFramework: project.automationFramework,
     canonicalPath: project.canonicalPath ?? project.normalizedRemoteOrigin ?? project.canonicalIdentity,
   })),
 )
@@ -43,7 +44,8 @@ export async function requireActiveProjectForMutation(
   const linkProjectId =
     requestUrl &&
     ((requestUrl.pathname !== '/' && isProjectScopedPath(requestUrl.pathname)) ||
-      requestUrl.pathname === '/api/quality-journeys/drafts')
+      requestUrl.pathname === '/api/quality-journeys/drafts' ||
+      requestUrl.pathname === '/api/conversations/send')
       ? requestUrl.searchParams.get('project')
       : null
   const project = await requireActiveProject(linkProjectId || callerTargetProjectId)

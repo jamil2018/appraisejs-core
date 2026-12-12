@@ -12,12 +12,35 @@ a background save. Choose **Save draft** to confirm the write before closing the
 needs setup, the link opens a guide for that provider and returns to the saved brief. On the Journey page, answer the current question or review the suggested
 tests. **History** holds the original brief and prior work.
 
+## Reopen a chat, Journey or draft
+
+In **Chats**, check the selected project and choose a recent item in the sidebar. To find older work,
+choose **Search chats and Journeys** and use **Search titles**. Select **Drafts** for saved briefs or
+**Archived** for archived drafts. Use **Older** to page through the results. Escape returns you to the
+current screen with unsent text intact. To start from an existing brief, open its Journey and choose
+**Copy brief** under **History**.
+
+## Configure templates and stages in Studio
+
+Choose **Studio** in the project sidebar, then start a template from Standard or duplicate a saved template.
+Drafts are kept for that project in this browser. The template editor shows which stage versions would change.
+Use **Add stage** before execution or after results to preview a published stage with a representative fixture.
+The decision shown by preview uses the same rules as the Journey. New Journeys use Standard unless you
+choose a template. A Journey and its saved reports show their original template and configured stage versions.
+
+The Stage library can ask connected ChatGPT to suggest a Summary and a Checklist draft from a purpose you
+enter. Selecting a suggestion fills the editor. Review and preview it, then explicitly publish if you want
+it available to templates. In Results, a ChatGPT-bound Journey can request an advisory about the exact
+cycle's verified aggregate result and run counts. The advisory is shown in the current tab and has no
+effect on the recorded result, deterministic stage decision, or closure approvals.
+
 ## Start a local server with managed workers
 
-On a supported Mac, select **Codex**, **Claude Code**, or **Cursor** in the Journey brief. The **Model** field shows
-options reported by the selected provider's CLI. The saved Journey retains its provider and model across pause and
-reconnect. Reasoning effort can be selected separately for Codex and Claude Code. Cursor includes it in its model
-variants. The project chat's lookup provider is selected separately.
+Select **ChatGPT**, **Claude Code**, or **Cursor** in the Journey brief. ChatGPT uses the same connection as
+ordinary Chat. Connect it through **Integrations → AI providers**. Appraise binds a new ChatGPT Journey to the
+account used at Start. If that connection expires or changes, reconnect the original account to continue. ChatGPT
+uses the selected model’s default effort. Claude Code offers its own effort option, and Cursor includes effort in
+its model variants. The project chat’s workspace lookup provider is selected separately.
 
 The local Appraise server starts checking provider connections and loading model choices in the background at startup.
 It checks connections about every two minutes and refreshes connected model lists about every five minutes. Changes
@@ -26,10 +49,8 @@ while the first check is still running. An open composer checks for cached updat
 and when you return to its tab. Connection and model updates preserve your brief and selections. Starting a Journey
 or dispatching work still checks the provider directly.
 
-Codex is enabled for all managed Journey stages by default. It uses the existing Codex CLI login on the machine hosting
-AppraiseJS. Start from the migrated AppraiseJS project directory with the project's configured database.
-Compatible ChatGPT desktop updates are recognized through the bundled CLI's OpenAI signature and supported `exec`
-options. Appraise checks the staged bundle before passing it the Journey input or local login.
+Previously saved Codex Journeys retain their original local runtime and readiness checks. Start from the migrated
+AppraiseJS project directory with the project's configured database.
 
 ```sh
 node scripts/start-local.mjs dev --hostname 127.0.0.1 --port 35968
@@ -50,8 +71,8 @@ review, browser access, or permission when the stage requires it.
 
 ## Run a journey
 
-1. Open **Quality Journeys → New journey**. Write the requirement in your own words and choose **Start journey**. Appraise saves your edits when you leave the brief. A short brief such as “Check guest checkout” is sufficient.
-2. Watch the stage bar and the activity underneath. The agent can inspect static document labels at an unambiguous registered environment. Authentication, redirects and client-rendered content can limit what it observes. If Appraise needs a product decision, choose a suggested answer or write your own.
+1. Choose **New journey** in the Chats sidebar. Write the requirement in your own words and choose **Start journey**. Appraise saves your edits when you leave the brief. A short brief such as “Check guest checkout” is sufficient.
+2. Watch the current stage, recorded agent messages, and activity. The agent can inspect static document labels at an unambiguous registered environment. Authentication, redirects and client-rendered content can limit what it observes. If Appraise needs a product decision, choose a suggested answer or write your own.
 3. Read the acceptance criteria and exclusions. Choose **Request change** beside an item, write the correction and choose **Send change**. Appraise starts revising that item immediately. Read the revised wording before choosing **Approve criteria**. Complete any project setup shown for the intended environment and destination.
 4. When discovery needs browser evidence, open the offered target, sign in there if required, and choose **Save page inspection**. If the scope offers multiple pages, inspect the pages relevant to the brief and choose **Continue with inspected pages**. Appraise uses the captured pages you reviewed. Approve the scenarios you want to run.
 5. Review the prepared tests, target and effects. In the saved Journey chat, open **Review run permission**, then choose or type **Allow and run these tests** for the displayed scope. The chat saves typed consent with the original run reservation. Results summarize requirement outcomes. Open a finding to inspect the corresponding test run.
@@ -75,6 +96,16 @@ The Journey detail keeps your brief, stage controls, and follow-up conversation 
 
 During scenario review, **Steps** and **Flow** show the reviewed behavior and expected outcomes. Once Appraise prepares the executable tests, **Inspect prepared actions** shows operation IDs, available parameter values, and locator references. Sensitive values are hidden. The execution view uses the prepared capsules bound to the recorded run. The scenario decision and the run permission remain separate.
 
+For a standalone route, URL, or page title assertion, review the operator and its exact expected value together.
+Use **Assert URL route equals**, **Assert URL contains**, **Assert full URL**, or **Assert page title** as the action,
+with the literal operand as its expected outcome. For setup actions, use **Navigate to environment base URL**
+with **Environment is open**, or **Reload the page** with **Page reloaded**. For reviewed locator IDs, use
+**Assert element equals text for locator ID** with the literal text, **Assert visible locator ID** with
+**Element is visible**, or **Click locator ID** with **Click performed**. Appraise asks for clarification
+when an approved step cannot be matched to a supported operation and its inputs. Return to the approved scenarios
+to check the wording. Start a new Journey to review different intent or prepare again if an older capsule cannot
+be verified. Existing approval and preparation records remain available for inspection.
+
 Appraise distinguishes queued work, observed dispatch, human review, and interrupted activity. The stage bar shows the last recorded activity when the page opens and refreshes it while visible. A stalled criteria submission explains why approval is unavailable. A lost connection shows that current activity is unknown. If a reviewed revision changes, load the update before making a decision. Opening a legacy Journey offers in-place transfer after reconciliation.
 
 If criteria submission stalls, Appraise checks the original assignment before offering a recovery action. **Finish saving criteria** uses the saved proposal once, under the original assignment. If the assignment has expired, Appraise can still finish publication when it has a matching acceptance record. **Resume criteria revision** requests a fresh revision using the original brief and recorded answers when Appraise has verified that the previous worker finished without an accepted revision. Appraise preserves the failed attempt. Approval is available after Appraise publishes the revised criteria.
@@ -94,7 +125,7 @@ still needs reviewed mappings and separate permission before the prepared tests 
 
 After criteria approval, Appraise automatically inspects the public page when the approved scope names one environment
 and one route without a configured sign-in policy. It reads the page in a disposable, scoped browser, captures bounded
-control-presence facts, and closes that browser before Scout continues. You can return later while this runs.
+control-presence facts, and closes that browser before Scout continues. You can return later while this runs. The browser preview can omit stylesheets outside the approved page URL.
 
 If a page needs sign-in, contains a visible password field, or the scope has multiple environments or routes, the
 activity line asks you to choose a page or complete sign-in. Use **Open target app** in the inspection panel. Enter
@@ -105,6 +136,12 @@ Automatic browser attempts are not repeated after failure or uncertain cleanup. 
 required; preserve the original browser records and use Journey recovery rather than opening another uncertain effect.
 
 ## Pause, cancellation, and manual recovery
+
+A preparation failure before canonical submission leaves the approved scenarios saved. The Preparation section shows
+the recorded failure and the current number of prepared scenarios. When a mapping is definitively rejected before
+submission and its sender has cleaned up, a separate manual preparation assignment may become available after the
+original lease expires. It uses the same approved scenarios, consumes the original attempt budget, and does not
+send another provider request. Execution still requires consent.
 
 During managed requirements analysis, the server owns the child process and enforces a three-minute deadline. **Pause** stops Appraise from starting new work. It cannot interrupt this particular child directly. A lost server process or unverified cleanup leaves the consumed dispatch unresolved. Inspect the original attempt before starting any further work.
 

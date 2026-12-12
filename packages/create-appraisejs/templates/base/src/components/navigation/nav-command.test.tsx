@@ -52,6 +52,9 @@ describe('NavCommand', () => {
     render(<NavCommand />)
 
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+    expect(await screen.findByRole('dialog', { name: 'Command Palette' })).toBeVisible()
+    expect(screen.getAllByRole('heading', { name: 'Command Palette' })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Open Command Palette' })).not.toBeInTheDocument()
     await user.click(await screen.findByText('Settings'))
 
     expect(push).toHaveBeenCalledWith('/settings')
@@ -74,10 +77,10 @@ describe('NavCommand', () => {
     render(<NavCommand />)
 
     await user.click(screen.getByRole('button', { name: 'Open Command Palette' }))
-    await user.click(screen.getByText('Search Test Cases'))
+    await user.click(screen.getByText('Search test scenarios'))
 
-    const searchInput = screen.getByPlaceholderText('Search Test Case by Title...')
-    expect(screen.getByRole('button', { name: 'Clear Search Test Case' })).toBeInTheDocument()
+    const searchInput = screen.getByPlaceholderText('Search scenario titles…')
+    expect(screen.getByRole('button', { name: 'Clear Search test scenarios' })).toBeInTheDocument()
 
     fireEvent.keyDown(searchInput, { key: 'Backspace' })
 
@@ -97,7 +100,7 @@ describe('NavCommand', () => {
     render(<NavCommand />)
 
     await user.click(screen.getByRole('button', { name: 'Open Command Palette' }))
-    await user.click(screen.getByText('Search Test Cases'))
+    await user.click(screen.getByText('Search test scenarios'))
     await user.click(await screen.findByText('Login case'))
 
     expect(push).toHaveBeenCalledWith('/test-cases/modify/case-1')

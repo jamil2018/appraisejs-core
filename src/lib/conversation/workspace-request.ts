@@ -57,15 +57,28 @@ function existingCheckRequest(
   return parseWorkspaceRequest('Find ' + recordType + ' named ' + name) ?? 'rerun'
 }
 
+export function isExplicitJourneyRequest(body: string): boolean {
+  const request = body.trim().replace(/[.!?]+$/, '')
+  return (
+    /^(?:(?:please|(?:can|could|would) you(?: please)?)\s+)?(?:start|create|begin)\s+(?:(?:a|an|the|new)\s+)*(?:quality\s+)?journey(?:\s+in\s+appraise(?:js)?)?$/i.test(
+      request,
+    ) || /^(?:no[, ]+)?(?:(?:a|an|the)\s+)?(?:quality\s+)?journey\s+in\s+appraise(?:js)?$/i.test(request)
+  )
+}
+
 /** Recognize test authoring after record edits, status reads, and other exact workspace commands. */
 export function parseJourneyTestRequest(
   body: string,
+  { preferProjectTools = false }: { preferProjectTools?: boolean } = {},
 ): WorkspaceRequest | 'advice' | 'rerun' | 'rerun-target' | 'project' | 'target' | 'brief' | undefined {
   const text = body
     .trim()
     .replace(/^please\s+/i, '')
     .replace(/[.!?]+$/, '')
-  const request = text.replace(/^(?:(?:can|could|would) you (?:please )?|i(?: want|'d like) to )/i, '')
+  const request = text
+    .replace(/^(?:(?:can|could|would) you (?:please )?|i(?: want| would like|'d like) (?:to )?)/i, '')
+    .replace(/^(?:start|begin) testing\s+/i, 'test ')
+    .replace(/[.!?]\s+(?:can|could|would) you help(?: me)?(?: with (?:it|that))?$/i, '')
   if (
     /^(?:how (?:should|can|could|do|would) (?:i|we|you)\b|what (?:should|can|could|would) (?:i|we)\b|(?:explain|tell me|show me) how\b|(?:advise me|give me advice) on\b)/i.test(
       request,
@@ -89,6 +102,10 @@ export function parseJourneyTestRequest(
   if (author && /^(?:test|check|verify)$/i.test(author[1])) {
     const existing = existingCheckRequest(target, false)
     if (existing) return existing
+    // An unresolved conditional can ask about existing evidence or propose a new check.
+    // Give the connected agent its typed project tools before offering a new Journey.
+    if (preferProjectTools && /^(?:check|verify)$/i.test(author[1]) && /^(?:whether|if)\b/i.test(target))
+      return undefined
     if (/^how to (?:test|verify|check)\b/i.test(target)) return 'advice'
     if (/^(?:how many\b|how much\b|out\b|(?:the )?(?:status|results?|statistics|stats|coverage)\b)/i.test(target))
       return undefined

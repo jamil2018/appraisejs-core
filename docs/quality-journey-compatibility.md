@@ -13,6 +13,10 @@ The [host-neutral session migration](quality-journey-host-sessions.md) preserves
 
 ## Storage upgrades and refusal
 
+Use `npm run migrate-db` to initialize storage. The installer removes the temporary ownership placeholder
+only for a new database. Upgrades keep existing projects, including legacy ownership records. The original
+ownership migration and its checksum remain unchanged so existing installations can apply the December migrations.
+
 `npm run migrate-db` inspects the configured SQLite database and committed migration history before Prisma deploy.
 `npm run dev` performs that guarded upgrade before runtime readiness writes. `npm run start`, `npm run dev:web`
 and `npm run init` require current storage before serving or readiness writes. A missing database is created only by

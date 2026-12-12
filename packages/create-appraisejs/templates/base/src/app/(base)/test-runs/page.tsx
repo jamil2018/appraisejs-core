@@ -16,7 +16,7 @@ import Link from 'next/link'
 import TestRunTable from './test-run-table'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Test Runs',
+  title: 'Test Runs',
   description: 'Manage test runs and their execution results',
 }
 
@@ -101,7 +101,7 @@ export default async function TestRuns({
           </Button>
         )}
         <Button render={<Link href={createHref} />} nativeButton={false}>
-          <Plus aria-hidden="true" data-icon="inline-start" /> Create Test Run
+          <Plus aria-hidden="true" data-icon="inline-start" /> Create run
         </Button>
       </EntityHeader>
       {filtered && (

@@ -1,6 +1,8 @@
+import { CopyBriefButton } from '../copy-brief-button'
+import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { getAppManagedAnonymousDiscoveryCaptureStatus } from '@/services/coordinator/app-managed-discovery-capture'
 import { getManagedScoutEvidenceReview } from '@/services/coordinator/app-managed-discovery-evidence'
-import { readManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
+import { readCurrentManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 import {
   managedJourneyProvider,
   managedJourneyProviderEnabled,
@@ -48,15 +50,19 @@ import { getQualityJourneyExecution } from '@/services/coordinator/quality-journ
 import { getQualityJourneyTriage } from '@/services/coordinator/quality-journey-triage-service'
 import prisma from '@/config/db-config'
 import { JourneyRunCockpit } from './journey-run-cockpit'
-import { JourneyActivity, JourneyStageLabel, JourneyStages } from './journey-activity'
+import { JourneyActivity, JourneyStageLabel } from './journey-activity'
 import { JourneyAgentMessages } from './journey-agent-messages'
+import { JourneyStageTimeline } from './journey-stage-timeline'
+import { projectJourneyStageActivity } from '@/services/coordinator/journey-stage-activity'
 import { JourneyExecutionStatus } from './journey-execution-status'
 import { JourneyRecoveryPanel } from './journey-recovery-panel'
 import { ServiceError } from '@/services/shared/errors'
+import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 
 import { AnalysisReviewControls } from './analysis-review-controls'
 import { AnalysisApprovalReceipt } from './analysis-approval-receipt'
 import { AutomationMaterializationStatus } from './automation-materialization-status'
+import { readPreparationFailure } from '@/lib/quality-journey/preparation-failure'
 import { AnalysisRecoveryControl } from './analysis-recovery-control'
 import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
 import { JourneyStatusObservationProvider } from './journey-status-observation'
@@ -68,7 +74,7 @@ import { DiscoverySetupPanel } from './discovery-setup-panel'
 import { ManagedDiscoveryControl } from './managed-discovery-control'
 import { ManagedScenarioAutomationControl } from './managed-scenario-automation-control'
 import { TriageReportPanel } from './triage-report-panel'
-import { qualityJourneyLabel, toAnalysisRevisionView } from './quality-journey-view-model'
+import { toAnalysisRevisionView } from './quality-journey-view-model'
 import { JourneyFocusCard } from './journey-focus-card'
 import { currentJourneyAnalysis, currentJourneyFocus } from './journey-focus-data'
 
@@ -175,9 +181,10 @@ async function loadRunStageContext(journeyId: string, projectId: string, stage: 
   // These observations use separate interactive SQLite transactions. Start the
   // second only after the first has released its connection.
   const discoveryCaptureStatus =
-    stage === 'DISCOVERY' ? await getAppManagedAnonymousDiscoveryCaptureStatus({ ...scope, expectedStateHash: stateHash }) : null
-  const managedScoutEvidenceReview =
-    stage === 'DISCOVERY' ? await getManagedScoutEvidenceReview(scope) : null
+    stage === 'DISCOVERY'
+      ? await getAppManagedAnonymousDiscoveryCaptureStatus({ ...scope, expectedStateHash: stateHash })
+      : null
+  const managedScoutEvidenceReview = stage === 'DISCOVERY' ? await getManagedScoutEvidenceReview(scope) : null
   const [triageRecovery, manualPreparation, operatorTriageAvailable] = await Promise.all([
     ['TRIAGE', 'REPORT_REVIEW'].includes(stage) ? getAppManagedTriageRecovery(scope) : null,
     stage === 'AUTOMATION' ? loadManualPreparation(journeyId, projectId) : null,
@@ -232,6 +239,8 @@ async function loadJourneyDetail(journeyId: string, projectId: string) {
         completedAt: true,
         dispatchAdapterId: true,
         failureJson: true,
+        managedWorkerPoolDispatch: true,
+        dispatchStartedAt: true,
       },
       orderBy: [{ workItemId: 'asc' }, { attempt: 'asc' }],
     }),
@@ -324,9 +333,15 @@ function discoveryBrowserView(
   }
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { journeyId } = await params
-  return { title: `Quality Journey ${journeyId}` }
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
+  const [{ journeyId }, query] = await Promise.all([params, searchParams])
+  const { id: targetProjectId } = await requireActiveProject(query?.project)
+  const journey = await prisma.qualityJourney.findFirst({
+    where: { id: journeyId, targetProjectId },
+    select: { revisions: { orderBy: { revision: 'asc' }, take: 1, select: { contentJson: true } } },
+  })
+  const requirement = journey?.revisions[0]?.contentJson
+  return { title: requirement ? qualityJourneyRequirementSummary(requirement) : 'Quality Journey' }
 }
 
 function detailPresentation(
@@ -339,10 +354,9 @@ function detailPresentation(
     revision => revision.id === detail.discovery?.activeDiscoveryRevisionId,
   )
   const readyScenarios = new Set(
-    materializations
-      .filter(item => item.status === 'MATERIALIZED' && item.preparedCapsule?.status === 'PREPARED')
-      .map(item => item.scenarioRevisionId),
+    materializations.filter(item => item.preparationVerified).map(item => item.scenarioRevisionId),
   )
+  const needsRepreparation = materializations.some(item => item.preparedCapsule && !item.preparationVerified)
   const allPrepared = Boolean(
     detail.automation?.scenarioRevisionIds.length &&
     detail.automation.scenarioRevisionIds.every(id => readyScenarios.has(id)),
@@ -365,9 +379,9 @@ function detailPresentation(
   return {
     portfolio,
     allPrepared,
+    needsRepreparation,
     scoutFailed: discoveryFailure('SCOUT'),
     explorerFailed: discoveryFailure('RESOURCE_EXPLORER'),
-    triageFailed: discoveryFailure('TRIAGER'),
     requestedExecutionConsentCount: detail.execution.consents.filter(consent => consent.status === 'REQUESTED').length,
     hasClosureReceipt: Boolean(closure.receipt),
     discoveryCorrectionReady: activeDiscovery?.status === 'INVALIDATED',
@@ -421,6 +435,9 @@ function JourneyHistory({ detail, projectId, closed }: { detail: Detail; project
         >
           Browse files and evidence
         </Link>
+        <div>
+          <CopyBriefButton journeyId={journeyId} projectId={projectId} />
+        </div>
         <LinkedFollowUpAction journeyId={journeyId} projectId={projectId} visible={closed} />
       </div>
     </details>
@@ -444,6 +461,18 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
   const { stage, journeyId, stateHash } = journey.journey
   const workerProvider = managedJourneyProvider(journey.journey)
   const workerEnabled = managedJourneyProviderEnabled(workerProvider)
+  const preparationWork =
+    stage === 'AUTOMATION'
+      ? journey.workItems.find(item => item.role === 'AUTOMATOR' && journey.journey.activeWorkItemIds.includes(item.id))
+      : null
+  const preparationAttempt =
+    preparationWork &&
+    detail.attempts.find(
+      attempt =>
+        attempt.workItemId === preparationWork.id &&
+        attempt.attempt === preparationWork.currentAttempt &&
+        attempt.dispatchAdapterId === 'APP_SERVER_LOCAL_V1_PREPARATION_AUTOMATOR',
+    )
   const triageWork =
     stage === 'TRIAGE' && !triage.activeReportRevisionId
       ? journey.workItems.find(item => item.role === 'TRIAGER' && journey.journey.activeWorkItemIds.includes(item.id))
@@ -570,7 +599,14 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
       return (
         <>
           {
-            <section id="automation" tabIndex={-1}>
+            <section id="automation" tabIndex={-1} className="space-y-3">
+              <AutomationMaterializationStatus
+                context={automation}
+                failure={readPreparationFailure(preparationAttempt?.failureJson ?? null)}
+                liveFailure
+                projectId={projectId}
+                journeyId={journeyId}
+              />
               {detail.manualPreparation?.recovery || detail.manualPreparation?.issued ? (
                 <ManualAutomationControl
                   journeyId={journeyId}
@@ -591,10 +627,12 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
                   role="AUTOMATOR"
                 />
               ) : null}
-              <AutomationMaterializationStatus context={automation} />
             </section>
           }
-          {presentation.allPrepared || presentation.requestedExecutionConsentCount > 0 ? run : null}
+          {presentation.allPrepared ||
+          (!presentation.needsRepreparation && presentation.requestedExecutionConsentCount > 0)
+            ? run
+            : null}
         </>
       )
     case 'EXECUTION':
@@ -631,10 +669,6 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
                   provider={workerProvider}
                   recovery={detail.triageRecovery}
                 />
-              ) : stage === 'TRIAGE' && presentation.triageFailed ? (
-                <p className="text-sm text-muted-foreground">
-                  The recorded outcomes and evidence are available under Test results.
-                </p>
               ) : null}
             </section>
           }
@@ -726,6 +760,23 @@ function journeyReviewBindings(detail: Detail, questionAvailable: boolean) {
   }
 }
 
+async function verifiedRunReport(cycle: Detail['execution']['cycles'][number], projectId: string) {
+  if (!cycle.evidence.length) return null
+  for (const run of cycle.testRuns) {
+    if (run.status !== 'COMPLETED' || run.diagnostic) continue
+    const summary = await summarizeRunEvidence(run.runId, undefined, undefined, {
+      id: run.testRunId,
+      targetProjectId: projectId,
+    }).catch(error => {
+      if (error instanceof ServiceError && error.code === 'NOT_FOUND') return null
+      throw error
+    })
+    if (summary?.reportByteVerification === 'verified' && summary.evidenceHealth === 'valid')
+      return withProjectScope(`/test-runs/${encodeURIComponent(run.testRunId)}`, projectId)
+  }
+  return null
+}
+
 export default async function QualityJourneyDetailPage({ params, searchParams }: PageProps) {
   const [{ journeyId }, parameters] = await Promise.all([params, searchParams])
   const project = await requireActiveProject(parameters ? parameters.project : undefined)
@@ -753,13 +804,16 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const assistantStage = ['ANALYSIS', 'DISCOVERY', 'SCENARIO_DESIGN', 'AUTOMATION', 'TRIAGE'].includes(stage)
   const selectedProvider = managedJourneyProvider(journey.journey)
   const providerScope = { targetProjectId: project.id, returnTo: journeyReturnTo }
-  const providerChoices = managedActive && assistantStage ? readManagedJourneyProviderChoices(providerScope) : null
+  const providerChoices =
+    managedActive && assistantStage ? await readCurrentManagedJourneyProviderChoices(providerScope) : null
   const selectedReadiness = providerChoices?.readiness[selectedProvider]
   const agentEnabled = selectedReadiness?.ready
   const activeRunStates = new Set(execution.cycles.map(cycle => cycle.status))
   let executionActivity: string | undefined
   if (stage === 'EXECUTION') {
-    if (activeRunStates.has('CANCELLING')) executionActivity = 'Stopping the test run'
+    if (execution.cycles.some(cycle => cycle.testRuns.some(run => run.diagnostic?.duplicateLaunchPrevented)))
+      executionActivity = 'Test run needs attention'
+    else if (activeRunStates.has('CANCELLING')) executionActivity = 'Stopping the test run'
     else if (activeRunStates.has('RUNNING')) executionActivity = 'Running approved tests'
     else if (activeRunStates.has('RESERVED')) executionActivity = 'Waiting for the test run to start'
   }
@@ -810,9 +864,19 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       ? await readJourneyChatFocus({ projectId: project.id, journeyId, savedConversationId: thread.conversation.id })
       : null
   const showChatRun =
-    chatExecution && (stage === 'EXECUTION' || presentation.allPrepared || 'runPermissionReview' in chatExecution)
+    chatExecution &&
+    (stage === 'EXECUTION' ||
+      presentation.allPrepared ||
+      (!presentation.needsRepreparation && 'runPermissionReview' in chatExecution))
   const bindings = canReply ? journeyReviewBindings(detail, hasQuestion) : undefined
   const latestCycle = execution.cycles.at(-1)
+  const runReport =
+    stage === 'TRIAGE' && latestCycle && ['COMPLETED', 'FAILED', 'CANCELLED'].includes(latestCycle.status)
+      ? {
+          cycleId: journey.journey.activeCycleId,
+          href: await verifiedRunReport(latestCycle, project.id),
+        }
+      : undefined
   const evidence =
     thread &&
     ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) &&
@@ -839,14 +903,137 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     { journeyId, projectId: project.id },
     detail.automation?.materializations.filter(item => capsuleIds.has(item.preparedCapsule?.id ?? '')) ?? [],
   )
-  const exportScope = detail.journey.journey.stage === 'AUTOMATION' && detail.journey.journey.status === 'ACTIVE' && prepared.some(item => item.compatibility?.eligible && item.capsuleHash)
-    ? {journeyId,projectId:project.id,environments:await preparedExportEnvironments(project.id)}
-    : undefined
+  const exportScope =
+    detail.journey.journey.stage === 'AUTOMATION' &&
+    detail.journey.journey.status === 'ACTIVE' &&
+    prepared.some(item => item.compatibility?.eligible && item.capsuleHash)
+      ? { journeyId, projectId: project.id, environments: await preparedExportEnvironments(project.id) }
+      : undefined
+  const stageMessages = thread?.stageMessages ?? []
+  const groupedMessageIds = new Set(stageMessages.map(message => message.id))
+  const stageActivity = projectJourneyStageActivity(journey.events, detail.attempts, journey.workItems)
   const conversationPath = thread ? `/conversations/${thread.conversation.id}` : threadPath
+
+  const currentWork = (
+    <section id="current-work" className="space-y-3" aria-label="Current journey focus">
+      {!paused &&
+      !legacy &&
+      !journey.blockers.length &&
+      focus.kind !== 'activity' &&
+      !(focus.kind === 'result-evidence' && recordedResults.length) ? (
+        <JourneyFocusCard focus={focus} onlyWhenStale={focusHasDecisionCard} />
+      ) : null}
+      <div
+        className={
+          showAgentSetup ? 'space-y-2 rounded-xl border border-warning-border bg-warning-surface p-4' : undefined
+        }
+      >
+        {providerChoices?.refreshing && (
+          <JourneyProviderReadinessRefresh
+            initial={providerChoices}
+            scope={providerScope}
+            provider={selectedProvider}
+            checkAlternatives={checkAlternatives}
+          />
+        )}
+        <JourneyActivity
+          stage={stage}
+          status={journey.journey.status}
+          legacy={legacy}
+          revision={stage === 'ANALYSIS' && Boolean(activeAnalysis?.decision || detail.previousAnalyses.length)}
+          readyToRun={stage === 'AUTOMATION' && presentation.allPrepared}
+          analyzingEnabled={agentEnabled}
+          reviewing={Boolean(activeAnalysis)}
+          discoveryCaptureStatus={detail.discoveryCaptureStatus ?? undefined}
+          awaitingReportReview={detail.operatorTriageAvailable}
+          runReport={runReport}
+          awaitingTestPlan={Boolean(detail.manualPreparation?.issued)}
+          executionActivity={executionActivity}
+          question={hasQuestion}
+          blocked={journey.blockers.length > 0}
+          consent={presentation.requestedExecutionConsentCount > 0}
+          lastEvent={journey.events.at(-1)?.eventType}
+          lastEventAt={journey.events.at(-1)?.createdAt.toISOString()}
+        />
+        {showAgentSetup ? (
+          <div className="space-y-2 text-sm">
+            <p className="max-w-prose text-muted-foreground">
+              {selectedReadiness?.reason} Your Journey and brief are saved. The setup page will check what you can do
+              next.
+            </p>
+            {selectedReadiness ? (
+              <Button nativeButton={false} size="sm" render={<Link href={selectedReadiness.settingsHref} />}>
+                {selectedReadiness.actionLabel ?? 'Check assistant setup'}
+              </Button>
+            ) : null}
+            {availableAlternatives.map(alternative => (
+              <CopyBriefWithAssistant
+                key={alternative}
+                journeyId={journeyId}
+                projectId={project.id}
+                provider={alternative}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {managedActive && ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) ? (
+        <AnalysisRecoveryControl journeyId={journeyId} />
+      ) : null}
+      {paused && execution.cycles.some(c => ['RUNNING', 'RESERVED', 'CANCELLING'].includes(c.status)) ? (
+        <p className="rounded-lg border border-warning-border bg-warning-surface p-3 text-sm text-warning">
+          A test run is still stopping.
+        </p>
+      ) : null}
+      {legacy && !presentation.hasClosureReceipt ? (
+        <section id="hosting" aria-label="Managed hosting ownership">
+          <ManagedJourneyOwnershipControl journeyId={journeyId} projectId={project.id} />
+        </section>
+      ) : null}
+      {!paused && !legacy && journey.blockers.length > 0 ? <BlockerCard blockers={journey.blockers} /> : null}
+      {recordedResults.length > 0 && (
+        <ChatJourneyResultCard id="run-results" runs={recordedResults} scope={{ projectId: project.id, journeyId }} />
+      )}
+      {stage === 'AUTOMATION' && (
+        <PinnedStage scope={{ targetProjectId: project.id, journeyId }} point="BEFORE_EXECUTION" />
+      )}
+      {latestCycle && ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+        <PinnedStage
+          scope={{ targetProjectId: project.id, journeyId, executionCycleId: latestCycle.id }}
+          point="AFTER_RESULTS"
+        />
+      )}
+      {!paused && !legacy ? (
+        <JourneyCurrentWork
+          detail={detail}
+          presentation={presentation}
+          projectId={project.id}
+          closure={closure}
+          runCard={showChatRun ? chatExecution.card : undefined}
+        />
+      ) : null}
+      {latestCycle && !showChatRun && ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+        <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
+      )}
+      {prepared.length > 0 && (
+        <details className="space-y-3">
+          <summary className="app-focus w-fit cursor-pointer rounded-md text-sm font-medium text-selection">
+            Inspect prepared actions
+          </summary>
+          <PreparedScenarioFlow
+            key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
+            scenarios={prepared}
+            exportScope={exportScope}
+          />
+        </details>
+      )}
+    </section>
+  )
 
   return (
     <JourneyStatusObservationProvider
       initialSnapshot={initialSnapshot}
+      renderedPreparationReady={presentation.allPrepared}
       liveProgress={managedActive}
       journeyId={journeyId}
       projectId={project.id}
@@ -864,6 +1051,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               <div className="min-w-0 flex-[1_1_12rem] space-y-1">
                 <JourneyStageLabel stage={stage} question={hasQuestion} />
                 <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{displayTitle}</h1>
+                <TemplateProvenance projectId={project.id} journeyId={journeyId} />
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {recordedResults.length > 0 && (
@@ -880,13 +1068,13 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                 </Link>
                 <JourneyRecoveryPanel
                   journeyId={journeyId}
+                  preparationStopped={initialSnapshot?.activity?.preparationFailure?.stepIssue}
                   status={journey.journey.status}
                   stateHash={journey.journey.stateHash}
                   version={journey.journey.version}
                 />
               </div>
             </div>
-            <JourneyStages stage={stage} />
           </header>
         }
         composer={
@@ -929,18 +1117,20 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
         )}
         <ol aria-label="Conversation messages" className="space-y-5">
           {thread ? (
-            thread.messages.map(message => (
-              <ConversationMessageItem
-                key={message.id}
-                message={
-                  message.context?.kind === 'QUALITY_JOURNEY' && message.context.id === journeyId
-                    ? { ...message, context: null }
-                    : message
-                }
-                projectId={project.id}
-                conversationPath={conversationPath}
-              />
-            ))
+            thread.messages
+              .filter(message => legacy || !groupedMessageIds.has(message.id))
+              .map(message => (
+                <ConversationMessageItem
+                  key={message.id}
+                  message={
+                    message.context?.kind === 'QUALITY_JOURNEY' && message.context.id === journeyId
+                      ? { ...message, context: null }
+                      : message
+                  }
+                  projectId={project.id}
+                  conversationPath={conversationPath}
+                />
+              ))
           ) : (
             <li aria-label="Your original brief">
               <p className={userMessageClass}>{requirementSummary}</p>
@@ -948,6 +1138,18 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           )}
           {!beforeOrdinal && !legacy && <JourneyAgentMessages lastSavedOrdinal={thread?.messages.at(-1)?.ordinal} />}
         </ol>
+        {!legacy && (
+          <JourneyStageTimeline
+            currentWork={beforeOrdinal ? undefined : currentWork}
+            activity={stageActivity}
+            followLive={!beforeOrdinal}
+            isPartialHistory={Boolean(beforeOrdinal || firstOrdinal > 1)}
+            lastSavedOrdinal={thread?.messages.at(-1)?.ordinal ?? 0}
+            messages={stageMessages}
+            stage={stage}
+            status={journey.journey.status}
+          />
+        )}
         {activeAnalysis?.decision?.decision === 'APPROVED' &&
           !receiptInTranscript &&
           activeAnalysis.analysisRevisionId === journey.journey.activeRevisionIds.analysis && (
@@ -960,122 +1162,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             discoveryCaptureStatus={detail.discoveryCaptureStatus}
           />
         ) : null}
-        <section id="current-work" className="space-y-3" aria-label="Current journey focus">
-          {!paused &&
-          !legacy &&
-          !journey.blockers.length &&
-          focus.kind !== 'activity' &&
-          !(focus.kind === 'result-evidence' && recordedResults.length) ? (
-            <JourneyFocusCard focus={focus} onlyWhenStale={focusHasDecisionCard} />
-          ) : null}
-          <div
-            className={
-              showAgentSetup ? 'space-y-2 rounded-xl border border-warning-border bg-warning-surface p-4' : undefined
-            }
-          >
-            {providerChoices?.refreshing && (
-              <JourneyProviderReadinessRefresh
-                initial={providerChoices}
-                scope={providerScope}
-                provider={selectedProvider}
-                checkAlternatives={checkAlternatives}
-              />
-            )}
-            <JourneyActivity
-              stage={stage}
-              status={journey.journey.status}
-              legacy={legacy}
-              revision={stage === 'ANALYSIS' && Boolean(activeAnalysis?.decision || detail.previousAnalyses.length)}
-              readyToRun={stage === 'AUTOMATION' && presentation.allPrepared}
-              analyzingEnabled={agentEnabled}
-              reviewing={Boolean(activeAnalysis)}
-              discoveryCaptureStatus={detail.discoveryCaptureStatus ?? undefined}
-              awaitingReportReview={detail.operatorTriageAvailable}
-              awaitingTestPlan={Boolean(detail.manualPreparation?.issued)}
-              executionActivity={executionActivity}
-              question={hasQuestion}
-              blocked={journey.blockers.length > 0}
-              consent={presentation.requestedExecutionConsentCount > 0}
-              lastEvent={journey.events.at(-1)?.eventType}
-              lastEventAt={journey.events.at(-1)?.createdAt.toISOString()}
-            />
-            {showAgentSetup ? (
-              <div className="space-y-2 text-sm">
-                <p className="max-w-prose text-muted-foreground">
-                  {selectedReadiness?.reason} Your Journey and brief are saved. The setup page will check what you can
-                  do next.
-                </p>
-                {selectedReadiness ? (
-                  <Button nativeButton={false} size="sm" render={<Link href={selectedReadiness.settingsHref} />}>
-                    {selectedReadiness.actionLabel ?? 'Check assistant setup'}
-                  </Button>
-                ) : null}
-                {availableAlternatives.map(alternative => (
-                  <CopyBriefWithAssistant
-                    key={alternative}
-                    journeyId={journeyId}
-                    projectId={project.id}
-                    provider={alternative}
-                  />
-                ))}
-              </div>
-            ) : null}
-          </div>
-          {managedActive && ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) ? (
-            <AnalysisRecoveryControl journeyId={journeyId} />
-          ) : null}
-          {paused && execution.cycles.some(c => ['RUNNING', 'RESERVED', 'CANCELLING'].includes(c.status)) ? (
-            <p className="rounded-lg border border-warning-border bg-warning-surface p-3 text-sm text-warning">
-              A test run is still stopping.
-            </p>
-          ) : null}
-          {legacy && !presentation.hasClosureReceipt ? (
-            <section id="hosting" aria-label="Managed hosting ownership">
-              <ManagedJourneyOwnershipControl journeyId={journeyId} projectId={project.id} />
-            </section>
-          ) : null}
-          {!paused && !legacy && journey.blockers.length > 0 ? <BlockerCard blockers={journey.blockers} /> : null}
-          {recordedResults.length > 0 && (
-            <ChatJourneyResultCard
-              id="run-results"
-              runs={recordedResults}
-              scope={{ projectId: project.id, journeyId }}
-            />
-          )}
-          {stage === 'AUTOMATION' && (
-            <PinnedStage scope={{ targetProjectId: project.id, journeyId }} point="BEFORE_EXECUTION" />
-          )}
-          {latestCycle && ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
-            <PinnedStage
-              scope={{ targetProjectId: project.id, journeyId, executionCycleId: latestCycle.id }}
-              point="AFTER_RESULTS"
-            />
-          )}
-          {!paused && !legacy ? (
-            <JourneyCurrentWork
-              detail={detail}
-              presentation={presentation}
-              projectId={project.id}
-              closure={closure}
-              runCard={showChatRun ? chatExecution.card : undefined}
-            />
-          ) : null}
-          {latestCycle && !showChatRun && ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
-            <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
-          )}
-          {prepared.length > 0 && (
-            <details className="space-y-3">
-              <summary className="app-focus w-fit cursor-pointer rounded-md text-sm font-medium text-selection">
-                Inspect prepared actions
-              </summary>
-              <PreparedScenarioFlow
-                key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
-                scenarios={prepared}
-                exportScope={exportScope}
-              />
-            </details>
-          )}
-        </section>
+        {legacy || beforeOrdinal ? currentWork : null}
         <JourneyHistory detail={detail} projectId={project.id} closed={presentation.hasClosureReceipt} />
       </ConversationViewport>
     </JourneyStatusObservationProvider>
@@ -1128,6 +1215,18 @@ function BlockerCard({
   )
 }
 
+const historyEventLabels = new Map<string, string>([
+  ['JOURNEY_CREATED', 'Journey created'],
+  ['ANALYSIS_SUBMITTED', 'Test approach saved'],
+  ['ANALYSIS_ANSWERED', 'Brief question answered'],
+  ['DISCOVERY_COMPLETED', 'Inspection finished'],
+  ['WORK_COMPLETED', 'Assigned work finished'],
+  ['OPERATIONAL_PAUSE', 'Journey paused'],
+  ['OPERATIONAL_RESUME', 'Journey resumed'],
+  ['OPERATIONAL_PAUSE_CLEANUP', 'Paused work closed out'],
+  ['COMMAND_PUBLISH_RUN_RESULT', 'Run result recorded'],
+])
+
 function Timeline({ events }: { events: Array<{ id: string; sequence: number; eventType: string; createdAt: Date }> }) {
   return (
     <Card>
@@ -1145,12 +1244,14 @@ function Timeline({ events }: { events: Array<{ id: string; sequence: number; ev
           <ol className="space-y-3">
             {events.map(event => (
               <li className="border-l border-border pl-3" key={event.id}>
-                <p className="text-sm font-medium">{qualityJourneyLabel(event.eventType)}</p>
+                <p className="text-sm font-medium">
+                  {historyEventLabels.get(event.eventType) ?? 'Journey activity recorded'}
+                </p>
                 <p className="mt-1 text-xs text-muted-foreground">{event.createdAt.toLocaleString()}</p>
                 <details className="mt-1 text-muted-foreground">
                   <summary className="cursor-pointer text-[11px]">Technical details</summary>
                   <p className="mt-1 break-all font-mono text-[11px]">
-                    Event {event.sequence} · {event.id}
+                    Event {event.sequence} · {event.eventType} · {event.id}
                   </p>
                 </details>
               </li>

@@ -2,11 +2,15 @@ import { z } from 'zod'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
-import { evaluateJourneyStage, type JourneyStageDefinition } from '@/lib/quality-journey/stage-definition'
+import {
+  evaluateJourneyStage,
+  journeyStageDecision,
+  type JourneyStageDefinition,
+} from '@/lib/quality-journey/stage-definition'
 import { hashRuntimeCapsuleBytes } from '@/lib/runtime-capsule'
 import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
 import { ServiceError } from '@/services/shared/errors'
-import { verifiedApprovalChain } from './prepared-scenario-approval'
+import { assertVerifiedPreparedIntent } from './prepared-approved-intent'
 import { matchesInitialPreparedScenarios } from './quality-journey-prepared-selection'
 import { readJourneyStageVersion } from './journey-stage-registry'
 import { compileQualityJourneyTriageInput, type TriageInput } from './quality-journey-triage-input'
@@ -34,7 +38,7 @@ function evaluation(version: Version, input: Input) {
     version,
     input,
     finding,
-    blocked: version.definition.behavior.mode === 'REQUIRE_READY' && finding.status !== 'READY',
+    blocked: journeyStageDecision(version.definition, finding) === 'HOLD',
   }
 }
 
@@ -149,6 +153,16 @@ function sealedSelection(source: SealedSelection): Preparation {
   }
   return { ids: [] }
 }
+async function verifiedSelection(scope: Scope, ids: string[], tx: Db) {
+  try {
+    await assertVerifiedPreparedIntent(scope, { ids }, tx)
+    return true
+  } catch (error) {
+    if (!(error instanceof ServiceError && error.code === 'CONFLICT')) throw error
+    return false
+  }
+}
+
 async function readiness(scope: Scope, selection: Preparation, tx: Db): Promise<Input> {
   const rows = await tx.qualityJourneyPreparedRuntimeCapsule.findMany({
     where: {
@@ -225,9 +239,11 @@ async function readiness(scope: Scope, selection: Preparation, tx: Db): Promise<
     })
   const authentic =
     prepared &&
-    (await Promise.all(rows.map(row => verifiedApprovalChain(tx, scope, row.materialization.decision.id)))).every(
-      Boolean,
-    )
+    (await verifiedSelection(
+      scope,
+      rows.map(row => row.id),
+      tx,
+    ))
   const complete =
     authentic &&
     (!('journey' in selection) ||
@@ -244,6 +260,7 @@ export async function assertExecutionStageReady(
   source: { ids: readonly string[]; frozen?: readonly Frozen[] } | SealedSelection,
   tx: Db,
 ) {
+  await assertVerifiedPreparedIntent(scope, source, tx)
   const version = await pin(scope, 'BEFORE_EXECUTION', tx)
   if (version?.definition.behavior.mode !== 'REQUIRE_READY') return
   const result = evaluation(version, await readiness(scope, 'ids' in source ? source : sealedSelection(source), tx))
@@ -321,4 +338,50 @@ export function readJourneyStageGate(
   client: PrismaClient = prisma,
 ) {
   return client.$transaction(tx => readJourneyStageGateInTransaction(scope, point, tx))
+}
+
+/** Advisory input carries verified aggregate results and a digest of their provenance. */
+export function readJourneyStageAdvisoryContext(
+  scope: Scope & { executionCycleId: string },
+  client: PrismaClient = prisma,
+) {
+  return client.$transaction(async tx => {
+    const journey = await tx.qualityJourney.findFirst({
+      where: { id: scope.journeyId, targetProjectId: scope.targetProjectId },
+      select: {
+        activeCycleId: true,
+        stage: true,
+        managedWorkerProvider: true,
+        managedWorkerModel: true,
+        managedChatGptAccountKey: true,
+      },
+    })
+    if (!journey || !['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(journey.stage))
+      throw new ServiceError('Open Results for this Journey to request an advisory review.', 'CONFLICT')
+    const latest = await tx.qualityJourneyExecutionCycle.findFirst({
+      where: { journeyId: scope.journeyId, targetProjectId: scope.targetProjectId, cycleId: journey.activeCycleId },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    })
+    if (latest?.id !== scope.executionCycleId)
+      throw new ServiceError('Results changed. Reopen the current run cycle before reviewing.', 'CONFLICT')
+    const version = await pin(scope, 'AFTER_RESULTS', tx)
+    if (!version) throw new ServiceError('No post-results stage is bound to this Journey.', 'CONFLICT')
+    const evidence = await compileQualityJourneyTriageInput(scope, tx)
+    const input = await results(evidence, tx, true)
+    if (input.kind !== 'RUN_EVIDENCE' || input.result === 'UNAVAILABLE')
+      throw new ServiceError('Review requires the exact sealed reports for this run cycle.', 'CONFLICT')
+    const aggregate = {
+      result: input.result,
+      passed: evidence.runs.filter(run => run.evidence.result === 'PASSED').length,
+      failed: evidence.runs.filter(run => run.evidence.result === 'FAILED').length,
+    }
+    const context = hashCanonical({
+      scope,
+      stageVersionId: version.id,
+      definitionHash: version.definitionHash,
+      evidence: evidence.runs.map(run => run.evidence),
+    })
+    return { context, aggregate, stageVersionId: version.id, ...journey }
+  })
 }

@@ -30,15 +30,15 @@ afterEach(async () => {
   await Promise.all(workspaces.splice(0).map(workspace => fs.rm(workspace, { recursive: true, force: true })))
 })
 
-async function fixture() {
+async function fixture(consentArtifactFault?: 'missing' | 'malformed') {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-chat-execution-'))
   workspaces.push(workspace)
   const databasePath = path.join(workspace, 'appraise.db')
   await copyMigratedTestDatabase(databasePath)
   const client = new PrismaClient({ datasources: { db: { url: `file:${databasePath}?connection_limit=1` } } })
   const seeded = await seedPreparedJourneyExecution(client, workspace, {
-    actualOperationId: 'browser.assertions.visible',
-    manifestOperationId: 'browser.assertions.visible',
+    consentFixture: true,
+    consentArtifactFault,
     managed: true,
     label: 'Guest checkout',
   })
@@ -68,6 +68,25 @@ async function fixture() {
 }
 
 describe('saved chat execution permission (SQLite)', () => {
+  it.each(['missing', 'malformed'] as const)('blocks %s frozen evidence before issuing permission', async fault => {
+    const value = await fixture(fault)
+    try {
+      const anomalies = await value.client.$queryRaw<Array<{ missing: number | bigint }>>`
+        SELECT COUNT(*) AS missing FROM QualityJourneyAutomationMaterialization m
+        LEFT JOIN QualityJourneyArtifact a ON a.id = m.artifactRecordId WHERE a.id IS NULL
+      `
+      expect(Number(anomalies[0]?.missing)).toBe(fault === 'missing' ? 1 : 0)
+      await expect(requestConversationExecution(value.request, value.client)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      })
+      expect(await value.client.qualityJourneyExecutionConsent.count()).toBe(0)
+      expect(await value.client.qualityJourneyExecutionCycle.count()).toBe(0)
+      expect(await value.client.testRun.count()).toBe(0)
+    } finally {
+      await value.client.$disconnect()
+    }
+  })
+
   it.each(['same', 'different-key', 'changed-digest'] as const)(
     'recovers only an overlapping identical typed permission submission (%s)',
     async variant => {
@@ -84,6 +103,9 @@ describe('saved chat execution permission (SQLite)', () => {
       try {
         const requested = await requestConversationExecution(value.request, value.client)
         if (!('consentRequired' in requested)) throw new Error('Run permission was skipped')
+        expect(await value.client.qualityJourneyExecutionCycle.count()).toBe(0)
+        expect(await value.client.testRun.count()).toBe(0)
+        expect(starts).toHaveLength(0)
         const winnerInput = {
           targetProjectId: value.targetProjectId,
           conversationId,

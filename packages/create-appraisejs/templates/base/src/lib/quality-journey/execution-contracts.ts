@@ -65,6 +65,7 @@ export const qualityJourneyExecutionConsentScopeSchema = z
     schemaVersion: z.literal(qualityJourneyContractVersion),
     checkpoint: z.string().min(1).max(200),
     nativeTarget: z.enum(['playwright', 'selenium']).optional(),
+    automationFramework: z.literal('PLAYWRIGHT').optional(),
     nativePreflight: z.literal('typed-v1').optional(),
     targetProjectId: id,
     targetFingerprint: z.string().min(1).max(512),
@@ -78,6 +79,10 @@ export const qualityJourneyExecutionConsentScopeSchema = z
   })
   .strict()
   .refine(scope => !scope.nativePreflight || Boolean(scope.nativeTarget), 'Typed preflight requires a native runner.')
+  .refine(
+    scope => !scope.automationFramework || scope.nativeTarget !== 'selenium',
+    'Playwright projects require a Playwright runner.',
+  )
 
 /** Runtime remains out of the coordinator transaction. The durable cycle and
  * TestRun reservations are the only launch authority; adapter calls are safe

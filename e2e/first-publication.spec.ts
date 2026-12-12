@@ -23,7 +23,7 @@ test('fresh project saves a suite draft and refuses publication without qualifie
     )
     await page.goto('/projects')
     await page.getByRole('button', { name: 'Register project', exact: true }).click()
-    const register = page.getByRole('dialog', { name: 'Register target' })
+    const register = page.getByRole('dialog', { name: 'Register project' })
     await register.getByLabel('Absolute workspace path', { exact: true }).fill(workspace)
     await register.getByLabel('Display name', { exact: true }).fill(name)
     await register.getByRole('button', { name: 'Register project', exact: true }).press('Enter')

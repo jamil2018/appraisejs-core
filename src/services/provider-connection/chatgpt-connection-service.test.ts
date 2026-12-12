@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
-import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -47,9 +47,9 @@ function signedIdToken(nonce: string) {
   return `${body}.${sign('sha256', Buffer.from(body), privateKey).toString('base64url')}`
 }
 
-async function setup() {
+async function setup(vault: ProviderSecretVault = fixtureVault) {
   const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-oauth-test-'))
-  const store = createFixtureStore(directory)
+  const store = createFixtureStore(directory, vault)
   const fetchProvider = vi.fn<typeof fetch>()
   const connection = createChatGptConnection(store, fetchProvider)
   const dispose = async () => {
@@ -57,6 +57,21 @@ async function setup() {
     await rm(directory, { recursive: true, force: true })
   }
   return { directory, store, connection, fetchProvider, dispose }
+}
+
+function completeSyntheticAuthorization(fetchProvider: ReturnType<typeof vi.fn<typeof fetch>>, nonce: string) {
+  fetchProvider
+    .mockResolvedValueOnce(
+      Response.json({
+        id_token: signedIdToken(nonce),
+        access_token: 'synthetic-access',
+        refresh_token: 'synthetic-refresh',
+        token_type: 'Bearer',
+        expires_in: 3600,
+        scope: 'openid offline_access resource.invoke chatgpt.tokens.use.direct',
+      }),
+    )
+    .mockResolvedValueOnce(Response.json(jwks))
 }
 
 function callbackFrom(authorization: { state: string } | { state: 'awaiting-consent'; authorizationUrl: string }) {
@@ -74,6 +89,53 @@ function authorize(callback: URL) {
 }
 
 describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => {
+  it('reports an inaccessible local profile before creating a vault key', async () => {
+    const create = vi.fn(fixtureVault.create)
+    const { connection, store, fetchProvider, dispose } = await setup({ ...fixtureVault, create })
+    try {
+      vi.spyOn(store, 'getOrCreateHostId').mockRejectedValueOnce(new Error('private profile error'))
+      expect(await connection.start()).toEqual({ state: 'storage-unavailable' })
+      expect(create).not.toHaveBeenCalled()
+      expect(fetchProvider).not.toHaveBeenCalled()
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('never attempts an item operation when the default Keychain cannot be opened', async () => {
+    const create = vi.fn(fixtureVault.create)
+    const read = vi.fn(fixtureVault.read)
+    const checkDefaultKeychain = vi.fn().mockRejectedValue(new Error('private Keychain error'))
+    const { connection, fetchProvider, dispose } = await setup({ ...fixtureVault, checkDefaultKeychain, create, read })
+    try {
+      expect(await connection.start()).toEqual({ state: 'storage-unavailable' })
+      expect(checkDefaultKeychain).toHaveBeenCalledOnce()
+      expect(create).not.toHaveBeenCalled()
+      expect(read).not.toHaveBeenCalled()
+      expect(fetchProvider).not.toHaveBeenCalled()
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('stops before browser consent on a denied key write, then reuses the key after recovery', async () => {
+    const create = vi.fn(fixtureVault.create).mockRejectedValueOnce(new Error('private vault error'))
+    const { connection, fetchProvider, store, dispose } = await setup({ ...fixtureVault, create })
+    try {
+      expect(await connection.start()).toEqual({ state: 'storage-unavailable' })
+      expect(await connection.status()).toEqual({ state: 'storage-unavailable' })
+      expect(await store.readSelected()).toBeUndefined()
+      expect(await store.listRegistrations()).toEqual([])
+      expect(fetchProvider).not.toHaveBeenCalled()
+      expect((await connection.start()).state).toBe('awaiting-consent')
+      await connection.cancel()
+      expect((await connection.start()).state).toBe('awaiting-consent')
+      expect(create).toHaveBeenCalledTimes(2)
+    } finally {
+      await dispose()
+    }
+  })
+
   it('rejects unrelated callbacks and saves the verified account once, across service restarts', async () => {
     const { connection, fetchProvider, directory, dispose } = await setup()
     try {
@@ -87,19 +149,10 @@ describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => 
       expect((await fetch(invalid)).status).toBe(400)
       expect(fetchProvider).not.toHaveBeenCalled()
 
-      fetchProvider
-        .mockResolvedValueOnce(
-          Response.json({
-            id_token: signedIdToken(parameters.get('nonce')!),
-            access_token: 'synthetic-access',
-            refresh_token: 'synthetic-refresh',
-            token_type: 'Bearer',
-            expires_in: 3600,
-            scope: 'openid offline_access resource.invoke chatgpt.tokens.use.direct',
-          }),
-        )
-        .mockResolvedValueOnce(Response.json(jwks))
-      expect((await authorize(callback)).status).toBe(200)
+      completeSyntheticAuthorization(fetchProvider, parameters.get('nonce')!)
+      const response = await authorize(callback)
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain('AppraiseJS is still finishing ChatGPT sign-in')
       await vi.waitFor(async () => expect(await connection.status()).toEqual({ state: 'connected' }))
       expect(fetchProvider).toHaveBeenCalledTimes(2)
       expect(fetchProvider.mock.calls[0][0]).toBe('https://auth.openai.com/api/accounts/oauth/token')
@@ -120,6 +173,59 @@ describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => 
       await dispose()
     }
   })
+
+  it.each(['key access', 'authenticated readback'] as const)(
+    'reports sign-in is finishing and publishes no account if %s fails',
+    async failingStage => {
+      let releaseFailure!: () => void
+      const blocked = new Promise<void>(resolve => {
+        releaseFailure = resolve
+      })
+      let reachedFailure!: () => void
+      const reached = new Promise<void>(resolve => {
+        reachedFailure = resolve
+      })
+      async function fail() {
+        reachedFailure()
+        await blocked
+        throw new Error('private helper detail, synthetic only')
+      }
+      let reads = 0
+      const vault: ProviderSecretVault = {
+        ...fixtureVault,
+        async read(id) {
+          reads += 1
+          if (reads === (failingStage === 'key access' ? 2 : 3)) await fail()
+          return fixtureVault.read(id)
+        },
+      }
+      const { connection, store, directory, fetchProvider, dispose } = await setup(vault)
+      try {
+        const { parameters, callback } = callbackFrom(await connection.start())
+        completeSyntheticAuthorization(fetchProvider, parameters.get('nonce')!)
+        const response = await authorize(callback)
+        expect(response.status).toBe(200)
+        const message = await response.text()
+        expect(message).toContain('AppraiseJS is still finishing ChatGPT sign-in')
+        expect(message).toContain('Integrations → AI providers')
+        expect(message).not.toMatch(/connected|synthetic-access|private helper detail/i)
+        await reached
+        expect(await connection.status()).toEqual({ state: 'verifying' })
+        expect(await store.readSelected()).toBeUndefined()
+        releaseFailure()
+        await vi.waitFor(async () => expect(await connection.status()).toEqual({ state: 'storage-unavailable' }))
+        expect(await store.listRegistrations()).toEqual([])
+        expect(
+          (await readdir(directory)).filter(file => /^(account-|registration-|selected-account)/.test(file)),
+        ).toEqual([])
+        const restarted = createChatGptConnection(createFixtureStore(directory, vault), fetchProvider)
+        expect(await restarted.status()).toEqual({ state: 'disconnected' })
+      } finally {
+        releaseFailure()
+        await dispose()
+      }
+    },
+  )
 
   it('allows cancellation and reports provider denial without exchanging a code', async () => {
     const { connection, fetchProvider, dispose } = await setup()

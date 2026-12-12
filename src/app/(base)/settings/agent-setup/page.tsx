@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import prisma from '@/config/db-config'
 import { requireActiveProject } from '@/lib/active-project'
+import { chatReplyProviderRoutes } from '@/lib/conversation/reply-selection'
+import { AI_PROVIDERS_PATH } from '@/lib/project-scope'
 import {
   managedWorkerProviderLabels,
   managedWorkerProviderSchema,
@@ -14,30 +16,14 @@ import {
 import { observeManagedJourneyProviderChoice } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { getManagedJourneyReadinessForProvider } from '@/services/coordinator/app-managed-journey-readiness'
 import { managedJourneyProvider, type ManagedJourneyProvider } from '@/services/coordinator/app-managed-provider-sender'
-import { getCursorConnection } from '@/services/provider-connection/cursor-connection-service'
 
 import { CopyBriefWithAssistant } from '../../quality-journeys/[journeyId]/copy-brief-with-assistant'
-import { ClaudeCodeSettings } from '../claude-code-settings'
-import { CursorSettings } from '../cursor-settings'
+import { resolveSavedWorkReturn } from '../saved-work-return'
 import { AgentSetupRefresh } from './refresh'
 
 export const metadata: Metadata = { title: 'Set up a Journey assistant' }
 
-type Search = { project?: string; provider?: string; returnTo?: string }
-
-function safeReturnTo(value: string | undefined, projectId: string) {
-  if (!value?.startsWith('/') || value.startsWith('//') || value.includes('\\')) return null
-  try {
-    const url = new URL(value, 'http://appraise.local')
-    if (url.origin !== 'http://appraise.local' || url.searchParams.get('project') !== projectId) return null
-    const journeyPath = /^\/quality-journeys\/(?:new|[A-Za-z0-9._:-]+|drafts\/[A-Za-z0-9._:-]+)$/
-    const chatPath = /^\/conversations\/[0-9a-f-]{36}$/i
-    if (!journeyPath.test(url.pathname) && !chatPath.test(url.pathname)) return null
-    return `${url.pathname}${url.search}${url.hash}`
-  } catch {
-    return null
-  }
-}
+type Search = Record<string, string | string[] | undefined>
 
 function alternateDraftHref(returnTo: string | null, provider: ManagedJourneyProvider) {
   if (!returnTo) return null
@@ -47,28 +33,19 @@ function alternateDraftHref(returnTo: string | null, provider: ManagedJourneyPro
   return `${url.pathname}${url.search}${url.hash}`
 }
 
-async function journeyForReturn(returnTo: string | null, projectId: string) {
-  if (!returnTo) return undefined
-  const journeyId = new URL(returnTo, 'http://appraise.local').pathname.match(
-    /^\/quality-journeys\/([A-Za-z0-9._:-]+)$/,
-  )?.[1]
-  if (!journeyId || journeyId === 'new') return undefined
-  const journey = await prisma.qualityJourney.findFirst({
-    where: { id: journeyId, targetProjectId: projectId },
-    select: { managedWorkerProvider: true },
-  })
-  return journey ? { journeyId, provider: managedJourneyProvider(journey) } : undefined
-}
-
 export default async function AgentSetupPage({ searchParams }: { searchParams?: Promise<Search> }) {
   const params = (await searchParams) ?? {}
   const requested = managedWorkerProviderSchema.safeParse(params.provider)
   if (!requested.success) notFound()
-  const project = await requireActiveProject(params.project)
-  const returnTo = safeReturnTo(params.returnTo, project.id)
+  const project = await requireActiveProject(typeof params.project === 'string' ? params.project : undefined)
+  const savedWork = await resolveSavedWorkReturn(
+    params.returnTo,
+    Array.isArray(params.project) ? undefined : project.id,
+  )
+  const returnTo = savedWork?.href ?? null
   const backHref = returnTo ?? `/quality-journeys/new?project=${encodeURIComponent(project.id)}`
-  const savedJourney = await journeyForReturn(returnTo, project.id)
-  const provider: ManagedJourneyProvider = savedJourney?.provider ?? requested.data
+  const savedJourney = savedWork?.kind === 'journey' ? savedWork.journey : null
+  const provider: ManagedJourneyProvider = savedJourney ? managedJourneyProvider(savedJourney) : requested.data
   const scope = { targetProjectId: project.id, returnTo: backHref }
   const selected = await getManagedJourneyReadinessForProvider(scope, provider)
   const { ready, state, reason, actionLabel } = selected
@@ -88,16 +65,19 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
     !selected.ready &&
     savedJourney &&
     (await prisma.qualityJourneyWorkAttempt.count({
-      where: { workItem: { journeyId: savedJourney.journeyId, targetProjectId: project.id } },
+      where: { workItem: { journeyId: savedJourney.id, targetProjectId: project.id } },
     })) === 0
   const name = managedWorkerProviderLabels[provider]
-  const showClaudeControls =
-    provider === 'CLAUDE_CODE' && ['sign_in', 'install', 'check_connection'].includes(selected.state)
-  const claudeStatus =
-    showClaudeControls && selected.connectionStatus ? { ...selected.connectionStatus, message: undefined } : null
-  const showCursorControls =
-    provider === 'CURSOR' && ['sign_in', 'install', 'check_connection'].includes(selected.state)
-  const cursorStatus = showCursorControls ? await getCursorConnection() : null
+  const providerSetupHref =
+    provider !== 'CODEX' && ['sign_in', 'install', 'check_connection'].includes(selected.state)
+      ? AI_PROVIDERS_PATH +
+        '?' +
+        new URLSearchParams({
+          provider: chatReplyProviderRoutes[provider],
+          project: project.id,
+          returnTo: backHref,
+        })
+      : null
 
   return (
     <div className="mx-auto flex min-w-0 max-w-2xl flex-col gap-4">
@@ -144,21 +124,11 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
               <AgentSetupRefresh />
             </div>
           ) : null}
-          {showClaudeControls && claudeStatus ? (
-            <div className="space-y-3">
-              <p className="text-sm">Use the connection control below, then check again.</p>
-              <div className="app-surface min-w-0 rounded-lg">
-                <ClaudeCodeSettings initialStatus={claudeStatus} />
-              </div>
-              <AgentSetupRefresh />
-            </div>
-          ) : null}
-          {cursorStatus ? (
-            <div className="space-y-3">
-              <p className="text-sm">Use the connection control below, then check again.</p>
-              <div className="app-surface min-w-0 rounded-lg">
-                <CursorSettings initialStatus={cursorStatus} />
-              </div>
+          {providerSetupHref ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button nativeButton={false} render={<Link href={providerSetupHref} />}>
+                Manage {name} in Integrations
+              </Button>
               <AgentSetupRefresh />
             </div>
           ) : null}
@@ -184,7 +154,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
             ? readyAlternatives.map(alternative => (
                 <CopyBriefWithAssistant
                   key={alternative.provider}
-                  journeyId={savedJourney.journeyId}
+                  journeyId={savedJourney.id}
                   projectId={project.id}
                   provider={alternative.provider}
                 />

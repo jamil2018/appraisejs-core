@@ -10,8 +10,8 @@ import { getTestCaseRows } from './test-case-row-helpers'
 import TestCaseTable from './test-case-table'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Test Cases',
-  description: 'Manage test cases and their configurations',
+  title: 'Test scenarios',
+  description: 'Manage test scenarios and their configurations',
 }
 
 export default async function TestCases() {
@@ -21,7 +21,7 @@ export default async function TestCases() {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <CollectionHeader title="Test Cases">
+      <CollectionHeader title="Test scenarios">
         <NewTestCaseMenu projectId={project.id} />
       </CollectionHeader>
       <TestCaseResults rows={rows} error={success ? undefined : error || message || 'Try refreshing this page.'} />
@@ -34,13 +34,13 @@ function TestCaseResults({ rows, error }: { rows: ReturnType<typeof getTestCaseR
     return (
       <Alert variant="destructive">
         <CircleAlert aria-hidden="true" />
-        <AlertTitle>Couldn’t load test cases</AlertTitle>
+        <AlertTitle>Couldn’t load test scenarios</AlertTitle>
         <AlertDescription>{error}</AlertDescription>
       </Alert>
     )
   }
 
-  if (rows.length === 0) return <CollectionEmpty title="No test cases yet" />
+  if (rows.length === 0) return <CollectionEmpty title="No test scenarios yet" />
 
   return <TestCaseTable rows={rows} />
 }

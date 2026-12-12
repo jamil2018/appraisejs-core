@@ -8,20 +8,24 @@ import {
   Position,
   ReactFlow,
   useReactFlow,
+  useStore,
   type Edge,
   type Node,
   type NodeProps,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useRef, useState, type FocusEvent } from 'react'
+import { useEffect, useRef, useState, type FocusEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 
 import { scenarioFlowIcons, type ScenarioFlowIcon } from './scenario-flow-icons'
 
-const nodeWidth = 152
-const nodeSpacing = 196
+const nodeWidth = 184
+const nodeSpacing = 228
 const initialZoom = 0.9
+const nodeMinHeight = 104
+const canvasInset = 24
+const controlsSpace = 40
 
 export type ScenarioFlowNode = {
   title: string
@@ -63,7 +67,7 @@ function ScenarioNode({ id, data, positionAbsoluteX, positionAbsoluteY }: NodePr
         aria-label={`${data.index + 1}. ${data.title}`}
         aria-pressed={data.active}
         className={cn(
-          'app-focus nodrag nopan pointer-events-auto relative flex h-[104px] w-full flex-col gap-1 rounded-xl border bg-card p-3 text-left shadow-sm transition-[background-color,border-color,box-shadow,transform] duration-200 motion-reduce:transition-none',
+          'app-focus nodrag nopan pointer-events-auto relative flex min-h-[104px] w-full flex-col gap-1 rounded-xl border bg-card p-3 text-left shadow-sm transition-[background-color,border-color,box-shadow,transform] duration-200 motion-reduce:transition-none',
           data.active
             ? 'border-selection-border/70 bg-selection-surface shadow-[0_0_0_1px_rgb(var(--selection-border-rgb)/0.35)]'
             : 'border-border/45 hover:-translate-y-0.5 hover:border-border/80 hover:shadow-md',
@@ -77,7 +81,7 @@ function ScenarioNode({ id, data, positionAbsoluteX, positionAbsoluteY }: NodePr
           <Icon aria-hidden="true" className={cn('size-5', data.active ? 'text-selection' : 'text-muted-foreground')} />
           <span className="font-mono text-[11px] text-muted-foreground">{data.index + 1}</span>
         </span>
-        <span className="line-clamp-2 w-full break-words text-xs font-semibold leading-snug">{data.title}</span>
+        <span className="w-full text-xs font-semibold leading-snug [overflow-wrap:anywhere]">{data.title}</span>
         {data.subtitle && (
           <span className="w-full truncate text-[11px] text-muted-foreground" title={data.subtitle}>
             {data.subtitle}
@@ -99,6 +103,16 @@ function ScenarioNode({ id, data, positionAbsoluteX, positionAbsoluteY }: NodePr
 const nodeTypes = { scenario: ScenarioNode }
 const edgeColor = 'rgb(var(--muted-foreground-rgb) / 0.6)'
 
+function MeasureScenarioNodes({ onMeasure }: { onMeasure: (height: number) => void }) {
+  const height = useStore(state => {
+    let tallest = nodeMinHeight
+    for (const node of state.nodeLookup.values()) tallest = Math.max(tallest, node.measured.height ?? 0)
+    return tallest
+  })
+  useEffect(() => onMeasure(height), [height, onMeasure])
+  return null
+}
+
 type CanvasProps = {
   items: ScenarioFlowNode[]
   label: string
@@ -109,6 +123,7 @@ type CanvasProps = {
 export function ScenarioFlowCanvas({ items, label, selectedIndex, onSelect }: CanvasProps) {
   const canvas = useRef<HTMLDivElement>(null)
   const [initialIndex] = useState(selectedIndex)
+  const [nodeHeight, setNodeHeight] = useState(nodeMinHeight)
   const nodes: FlowNode[] = items.map((item, index) => ({
     id: `node-${index}`,
     type: 'scenario',
@@ -133,11 +148,14 @@ export function ScenarioFlowCanvas({ items, label, selectedIndex, onSelect }: Ca
       ref={canvas}
       role="region"
     >
-      <div className="h-48 sm:h-56">
+      <div
+        className="h-48 sm:h-56"
+        style={{ minHeight: Math.ceil(nodeHeight * initialZoom) + canvasInset + controlsSpace }}
+      >
         <ReactFlow
           aria-label={label}
           className="[--xy-controls-box-shadow:none] [--xy-controls-button-background-color-hover:rgb(var(--muted-rgb))] [--xy-controls-button-background-color:rgb(var(--card-rgb))] [--xy-controls-button-border-color:rgb(var(--border-rgb))] [--xy-controls-button-color:rgb(var(--foreground-rgb))] [&_.react-flow__controls]:overflow-hidden [&_.react-flow__controls]:rounded-md [&_.react-flow__controls]:border [&_.react-flow__controls_button:focus-visible]:outline-2 [&_.react-flow__controls_button:focus-visible]:-outline-offset-2 [&_.react-flow__controls_button:focus-visible]:outline-ring"
-          defaultViewport={{ x: 24, y: 46, zoom: initialZoom }}
+          defaultViewport={{ x: canvasInset, y: canvasInset, zoom: initialZoom }}
           edges={edges}
           edgesFocusable={false}
           elementsSelectable={false}
@@ -149,16 +167,19 @@ export function ScenarioFlowCanvas({ items, label, selectedIndex, onSelect }: Ca
           nodesFocusable={false}
           nodeTypes={nodeTypes}
           onInit={({ setViewport }) => {
-            const graphWidth = ((items.length - 1) * nodeSpacing + nodeWidth) * initialZoom
-            const overflow = Math.max(0, graphWidth + 48 - (canvas.current?.clientWidth ?? graphWidth))
-            const offset = Math.min(initialIndex * nodeSpacing * initialZoom, overflow)
-            if (offset > 0) void setViewport({ x: 24 - offset, y: 46, zoom: initialZoom })
+            const width = canvas.current?.clientWidth ?? nodeWidth + 2 * canvasInset
+            const zoom = Math.max(0.2, Math.min(initialZoom, (width - 2 * canvasInset) / nodeWidth))
+            const graphWidth = ((items.length - 1) * nodeSpacing + nodeWidth) * zoom
+            const overflow = Math.max(0, graphWidth + 2 * canvasInset - width)
+            const offset = Math.min(initialIndex * nodeSpacing * zoom, overflow)
+            void setViewport({ x: canvasInset - offset, y: canvasInset, zoom })
           }}
           preventScrolling={false}
           proOptions={{ hideAttribution: true }}
           zoomOnDoubleClick={false}
           zoomOnScroll={false}
         >
+          <MeasureScenarioNodes onMeasure={setNodeHeight} />
           <Background color="rgb(var(--muted-foreground-rgb) / 0.35)" gap={20} size={1.25} />
           <Controls orientation="horizontal" position="bottom-right" showInteractive={false} />
         </ReactFlow>

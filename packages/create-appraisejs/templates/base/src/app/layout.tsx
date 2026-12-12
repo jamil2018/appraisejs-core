@@ -11,7 +11,14 @@ import { listProjectNavigationOptions, readActiveProjectCookie } from '@/lib/act
 import { listRecentProjectConversations } from '@/services/conversation/conversation-service'
 import { listRecentJourneyNavigation } from '@/services/coordinator/quality-journey-query-service'
 import ProjectRequiredEmptyState from '@/components/data-state/project-required-empty-state'
-import { APPRAISE_REQUEST_TARGET_HEADER, isProjectScopedPath, staleProjectScopeReturnTo } from '@/lib/project-scope'
+import {
+  APPRAISE_PATHNAME_HEADER,
+  APPRAISE_REQUEST_TARGET_HEADER,
+  shouldRequireProjectSelection,
+  staleProjectScopeReturnTo,
+} from '@/lib/project-scope'
+import { currentNavigationArea } from '@/lib/navigation-area'
+import { listAuthoringModules } from '@/services/authoring/authoring-browser'
 import { isJourneyArtifactViewerRequest } from '@/lib/quality-journey/artifact-viewer'
 
 const appTitle = 'AppraiseJS'
@@ -105,7 +112,8 @@ export default async function RootLayout({
     listProjectNavigationOptions(),
     readActiveProjectCookie(),
   ])
-  const requiresProject = isProjectScopedPath(requestHeaders.get('x-appraise-pathname') ?? '/')
+  const pathname = requestHeaders.get(APPRAISE_PATHNAME_HEADER) ?? '/'
+  const requiresProject = shouldRequireProjectSelection({ pathname })
   const registeredProjectIds = new Set(projectOptions.map(project => project.id))
   redirectInvalidProjectScope({
     requestTarget,
@@ -113,9 +121,16 @@ export default async function RootLayout({
     cookieProjectId,
   })
   const projectIds = projectOptions.map(project => project.id)
-  const [recentJourneys, chats] = await Promise.all([
+  const linkProjectId = new URL(requestTarget, 'http://appraise.local').searchParams.get('project')
+  const currentProjectId = linkProjectId || cookieProjectId
+  const [recentJourneys, chats, authoringNavigation] = await Promise.all([
     listRecentJourneyNavigation(projectIds),
     listRecentProjectConversations(projectIds),
+    currentProjectId && registeredProjectIds.has(currentProjectId) && currentNavigationArea(pathname) === 'workspace'
+      ? listAuthoringModules(currentProjectId)
+          .then(modules => ({ projectId: currentProjectId, pathname, modules }))
+          .catch(() => undefined)
+      : undefined,
   ])
   const recentItems = Object.fromEntries(
     projectIds.map(id => {
@@ -137,6 +152,7 @@ export default async function RootLayout({
               Skip to main content
             </a>
             <AppSidebar
+              authoringNavigation={authoringNavigation}
               providerRunsEnabled={providerRunsEnabled}
               projects={projectOptions}
               cookieProjectId={cookieProjectId}
@@ -144,6 +160,8 @@ export default async function RootLayout({
             />
             <div className="fixed inset-x-0 top-0 z-40 lg:hidden">
               <MobileNavigation
+                recentItems={recentItems}
+                authoringNavigation={authoringNavigation}
                 providerRunsEnabled={providerRunsEnabled}
                 projects={projectOptions}
                 cookieProjectId={cookieProjectId}

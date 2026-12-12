@@ -18,6 +18,17 @@ import {
 } from './workspace-request'
 
 describe('workspace requests', () => {
+  it('lets connected tools resolve an ambiguous conditional without replacing an explicit Journey or recent-run lookup', () => {
+    const preferProjectTools = { preferProjectTools: true }
+    const question = 'Can you check whether the checkout fixture run still has report evidence I can review?'
+    expect(parseJourneyTestRequest(question, preferProjectTools)).toBeUndefined()
+    expect(parseJourneyTestRequest('I would like to start testing the login flow.', preferProjectTools)).toBe('brief')
+    expect(parseJourneyTestRequest('Check if my latest run passed', preferProjectTools)).toEqual({
+      kind: 'TEST_RUN',
+      query: '',
+    })
+  })
+
   it.each([
     ['Find the case named “Guest checkout”', { kind: 'TEST_CASE', query: 'Guest checkout' }],
     ['List recent test runs', { kind: 'TEST_RUN', query: '' }],

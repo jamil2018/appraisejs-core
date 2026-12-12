@@ -38,7 +38,11 @@ it('serves only the native bytes and step mapping attested by this project, rece
       caseTitle: 'Checkout',
       steps: [{ id: 'step-1', approvedStepId: 'approved-step-1', gherkinStep: 'Then inspect checkout' }],
     }
-    const receipt = { nativeExecution: native, ownership: { targetProjectId: project, testRunId, runId } }
+    const receipt = {
+      nativeExecution: native,
+      ownership: { targetProjectId: project, testRunId, runId },
+      outputs: { report: { path: 'reports/cucumber.json' } },
+    }
     const receiptHash = hashRuntimeCapsuleValue(receipt)
     const manifest = {
       projectId: project,

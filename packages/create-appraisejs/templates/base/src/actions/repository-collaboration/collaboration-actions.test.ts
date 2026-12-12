@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getCollaborationStatus: vi.fn(),
   getSanitizedCollaborationAssignment: vi.fn(),
   prepareCollaborationOperation: vi.fn(),
+  executeCollaborationOperation: vi.fn(),
   recoverCollaborationOperationFilesystem: vi.fn(),
   retryCollaborationRemoteCheck: vi.fn(),
   requireCollaborationOperationForProject: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock('@/services/repository-collaboration', () => ({
   decideCollaborationOperation: mocks.decideCollaborationOperation,
   decideDivergentCollaborationProposal: mocks.decideDivergentCollaborationProposal,
   continueAcceptedCollaborationOperation: mocks.continueAcceptedCollaborationOperation,
-  executeCollaborationOperation: vi.fn(),
+  executeCollaborationOperation: mocks.executeCollaborationOperation,
   getCollaborationStatus: mocks.getCollaborationStatus,
   getSanitizedCollaborationAssignment: mocks.getSanitizedCollaborationAssignment,
   prepareCollaborationOperation: mocks.prepareCollaborationOperation,
@@ -50,6 +51,7 @@ import {
   recoverCollaborationFilesystemAction,
   decideCollaborationAction,
   decideDivergentCollaborationProposalAction,
+  executeCollaborationAction,
   retryCollaborationRemoteCheckAction,
 } from './collaboration-actions'
 
@@ -216,4 +218,23 @@ describe('collaboration actions', () => {
       reason: 'Cancelled from Collaboration.',
     })
   })
+})
+
+it('derives the omitted execution key from the exact owned operation', async () => {
+  const payload = {
+    targetProjectId: projectId,
+    operationId: 'operation-1',
+    expectedVersion: 2,
+    preparedDigest: `sha256:${'a'.repeat(64)}`,
+  }
+  mocks.requireCollaborationOperationForProject.mockResolvedValueOnce({ idempotencyKey: 'private-key' })
+  mocks.executeCollaborationOperation.mockResolvedValueOnce({ id: payload.operationId, state: 'COMPLETED' })
+  await expect(executeCollaborationAction(payload)).resolves.toMatchObject({ success: true })
+  expect(mocks.requireCollaborationOperationForProject).toHaveBeenCalledWith(payload.operationId, projectId)
+  expect(mocks.executeCollaborationOperation).toHaveBeenCalledWith({ ...payload, idempotencyKey: 'private-key' })
+
+  mocks.executeCollaborationOperation.mockClear()
+  mocks.requireCollaborationOperationForProject.mockRejectedValueOnce(new Error('No owned operation'))
+  await expect(executeCollaborationAction(payload)).resolves.toMatchObject({ success: false })
+  expect(mocks.executeCollaborationOperation).not.toHaveBeenCalled()
 })

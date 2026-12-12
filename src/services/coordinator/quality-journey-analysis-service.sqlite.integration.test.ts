@@ -760,6 +760,53 @@ async function seedDiscoveryBuiltIns(client: PrismaClient) {
   return { discoveryDefinition, discoveryDefinitionHashes }
 }
 
+async function seedRemediationAssertionDefinitions(
+  client: PrismaClient,
+  discoveryDefinition: ReturnType<typeof frozenRouteAssertionDefinition>,
+) {
+  const rebindAssertion = (suffix: string) => ({
+    ...discoveryDefinition,
+    identity: { ...discoveryDefinition.identity, id: `${discoveryDefinition.identity.id}-${suffix}` },
+  })
+  const correctedDefinition = rebindAssertion('correction')
+  const mixedCorrectionDefinition = rebindAssertion('mixed-correction')
+  for (const definition of [correctedDefinition, mixedCorrectionDefinition]) {
+    const definitionHashes = computeStepDefinitionHashes(definition)
+    await client.stepDefinition.create({
+      data: {
+        id: definition.identity.id,
+        version: definition.identity.version,
+        status: 'ready',
+        title: definition.intent.title,
+        description: definition.intent.description,
+        definitionJson: canonicalContractJson(definition),
+        definitionHash: definitionHashes.definitionHash,
+        humanProjectionHash: definitionHashes.humanProjectionHash,
+        executionHash: definitionHashes.executionHash,
+        provenanceJson: canonicalContractJson(definition.provenance),
+        executionBinding: {
+          create: {
+            kind: 'operation',
+            bindingJson: canonicalContractJson(definition.execution),
+            bindingHash: definitionHashes.executionHash,
+          },
+        },
+      },
+    })
+    await client.projectResourceOwnership.create({
+      data: {
+        entityType: 'step-definition',
+        entityId: definition.identity.id,
+        targetProjectId: 'target-analysis-1',
+        scope: 'project',
+        origin: 'SYNTHETIC_FIXTURE_ONLY',
+        contentHash: definitionHashes.definitionHash,
+      },
+    })
+  }
+  return [correctedDefinition, mixedCorrectionDefinition] as const
+}
+
 describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
   it('covers replay, revocation, stale sessions and changed payloads for Analyzer, Scout, Explorer, Designer and Automator', async () => {
     const client = await fixture()
@@ -796,7 +843,10 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
         .update(`${created.journey.journeyId}:${created.journey.activeCycleId}`)
         .digest('hex')
         .slice(0, 24)}`
-      const portfolioRevisionId = internalScenarioPortfolioRevisionId(created.journey.journeyId, designerClaim.attempt.id)
+      const portfolioRevisionId = internalScenarioPortfolioRevisionId(
+        created.journey.journeyId,
+        designerClaim.attempt.id,
+      )
       const scenarioPortfolio = {
         schemaVersion: 'appraise.quality-journey/v1' as const,
         portfolioId,
@@ -836,8 +886,8 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
             title: index < 2 ? 'Checkout' : 'Checkout 3',
             narrative: 'A shopper completes checkout.',
             requirementIds: ['REQ-CHECKOUT-1'],
-            expectedSignals: ['Confirmation'],
-            steps: [{ stepId: `${stableScenarioId}-step`, action: 'Submit checkout', expected: 'Confirmation' }],
+            expectedSignals: ['Checkout route'],
+            steps: [{ stepId: `${stableScenarioId}-step`, action: 'Assert URL route equals', expected: '/checkout' }],
           },
           enrichment: {
             observationIds: ['managed-boundaries-observation'],
@@ -1154,7 +1204,10 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
           client,
           authority.credentials,
         ),
-      ).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringContaining('Discovery registry authority is stale') })
+      ).rejects.toMatchObject({
+        code: 'CONFLICT',
+        message: expect.stringContaining('Discovery registry authority is stale'),
+      })
       expect(await client.qualityJourneyAutomationMaterialization.count()).toBe(0)
       await client.environment.update({ where: { id: environment.id }, data: { baseUrl: environment.baseUrl } })
       await authority.write(
@@ -1917,8 +1970,12 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
       // Discovery freezes source-owned built-ins even when no project ownership
       // rows have been materialized. The later Automator assignment may select
       // only definitions that pass the exact source identity, hash, and provenance check.
-      const { discoveryDefinition, discoveryDefinitionHashes } = await seedDiscoveryBuiltIns(client)
+      const { discoveryDefinition } = await seedDiscoveryBuiltIns(client)
       expect(await client.projectResourceOwnership.count({ where: { entityType: 'step-definition' } })).toBe(0)
+      const [correctedDefinition, mixedCorrectionDefinition] = await seedRemediationAssertionDefinitions(
+        client,
+        discoveryDefinition,
+      )
       await expect(decideQualityJourneyAnalysis(decide, client)).resolves.toMatchObject({
         outcome: 'COMMITTED',
         successorStage: 'DISCOVERY',
@@ -1943,14 +2000,16 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
           resources: Array<{ id: string; kind: string; contentHash: string; sourceTargetProjectId: string | null }>
         }
       ).resources.filter(resource => resource.kind === 'STEP_DEFINITION')
-      expect(frozenSteps).toEqual([
-        {
-          id: `step:${discoveryDefinition.identity.id}:${discoveryDefinition.identity.version}`,
-          kind: 'STEP_DEFINITION',
-          contentHash: discoveryDefinitionHashes.definitionHash,
-          sourceTargetProjectId: null,
-        },
-      ])
+      expect(frozenSteps).toEqual(
+        [discoveryDefinition, correctedDefinition, mixedCorrectionDefinition]
+          .map(definition => ({
+            id: `step:${definition.identity.id}:${definition.identity.version}`,
+            kind: 'STEP_DEFINITION',
+            contentHash: computeStepDefinitionHashes(definition).definitionHash,
+            sourceTargetProjectId: definition === discoveryDefinition ? null : 'target-analysis-1',
+          }))
+          .sort((left, right) => left.id.localeCompare(right.id)),
+      )
       expect([discoveryRevision.scoutWorkItem.role, discoveryRevision.resourceWorkItem.role]).toEqual([
         'SCOUT',
         'RESOURCE_EXPLORER',
@@ -2309,8 +2368,8 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
             title: index < 2 ? 'Checkout' : 'Checkout 3',
             narrative: 'A shopper completes checkout.',
             requirementIds: ['REQ-CHECKOUT-1'],
-            expectedSignals: ['Confirmation'],
-            steps: [{ stepId: `${stableScenarioId}-step`, action: 'Submit checkout', expected: 'Confirmation' }],
+            expectedSignals: ['Checkout route'],
+            steps: [{ stepId: `${stableScenarioId}-step`, action: 'Assert URL route equals', expected: '/checkout' }],
           },
           enrichment: {
             observationIds: ['observation-1'],
@@ -2613,39 +2672,8 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
           `UPDATE "QualityJourneyScenarioDecisionReceipt" SET "resultJson" = '{}' WHERE "journeyId" = '${created.journey.journeyId}' AND "idempotencyKey" = 'decide-scenario-2'`,
         ),
       ).rejects.toThrow('Scenario decision receipts are immutable')
-      const operation = defaultOperationDefinitions.find(
-        candidate => candidate.id === 'browser.navigation.assertion.assert.url.route.equals',
-      )!
-      const readyDefinition = builtInStepDefinitions.find(
-        candidate =>
-          candidate.execution.kind === 'operation' &&
-          candidate.execution.handlerId === operation.handler.id &&
-          candidate.execution.handlerVersion === operation.handler.version,
-      )!
-      const definitionHashes = computeStepDefinitionHashes(readyDefinition)
-      await client.stepDefinition.upsert({
-        where: { id_version: { id: readyDefinition.identity.id, version: readyDefinition.identity.version } },
-        create: {
-          id: readyDefinition.identity.id,
-          version: readyDefinition.identity.version,
-          status: 'ready',
-          title: readyDefinition.intent.title,
-          description: readyDefinition.intent.description,
-          definitionJson: canonicalContractJson(readyDefinition),
-          definitionHash: definitionHashes.definitionHash,
-          humanProjectionHash: definitionHashes.humanProjectionHash,
-          executionHash: definitionHashes.executionHash,
-          provenanceJson: canonicalContractJson(readyDefinition.provenance),
-          executionBinding: {
-            create: {
-              kind: 'operation',
-              bindingJson: canonicalContractJson(readyDefinition.execution),
-              bindingHash: definitionHashes.executionHash,
-            },
-          },
-        },
-        update: {},
-      })
+      const operation = compatibleOperation
+      const readyDefinition = discoveryDefinition
       const automatorClaim = await claimQualityJourneyWork(
         { journeyId: created.journey.journeyId, targetProjectId: 'target-analysis-1', role: 'AUTOMATOR' },
         client,
@@ -3416,16 +3444,19 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
         client,
       )
       const correctedScenario = proposals.find(proposal => proposal.scenarioRevisionId === 'scenario-1-r1')!
-      const correctedProposal = {
+      // Remediation can bind another definition for the same operation and preserve the approved literal.
+      const bindCorrection = (definition: typeof readyDefinition) => ({
         ...correctedScenario,
         steps: correctedScenario.steps.map(step => ({
           ...step,
-          parameters: step.parameters.map(parameter => ({
-            ...parameter,
-            value: parameter.name === 'route' ? '/corrected-checkout' : parameter.value,
-          })),
+          stepDefinition: {
+            id: definition.identity.id,
+            version: definition.identity.version,
+            definitionHash: computeStepReferenceHash(definition),
+          },
         })),
-      }
+      })
+      const correctedProposal = bindCorrection(correctedDefinition)
       const correctionMaterializationId = phaseSixId(
         'materialization',
         created.journey.journeyId,
@@ -3863,16 +3894,7 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
             expectedInputHash: mixedContext.inputHash,
             expectedScopeHash: mixedContext.scopeHash,
             scenarios: [
-              {
-                ...correctedProposal,
-                steps: correctedProposal.steps.map(step => ({
-                  ...step,
-                  parameters: step.parameters.map(parameter => ({
-                    ...parameter,
-                    value: parameter.name === 'route' ? '/mixed-corrected-checkout' : parameter.value,
-                  })),
-                })),
-              },
+              bindCorrection(mixedCorrectionDefinition),
               proposals.find(proposal => proposal.scenarioRevisionId === 'scenario-2-r1')!,
             ],
             result: {

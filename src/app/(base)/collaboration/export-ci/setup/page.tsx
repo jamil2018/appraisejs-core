@@ -20,6 +20,8 @@ import { ConfirmDraft } from './confirm-draft'
 
 const fingerprint = /^[a-f0-9]{64}$/
 
+export const metadata = { title: 'Set up Export & CI' }
+
 export default async function SetupCiPage({
   searchParams,
 }: {

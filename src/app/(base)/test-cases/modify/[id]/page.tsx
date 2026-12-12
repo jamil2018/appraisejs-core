@@ -29,7 +29,7 @@ import {
 } from '../../test-case-route-resource-helpers'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Modify Test Case',
+  title: 'Modify Test Case',
   description: 'Modify a test case',
 }
 

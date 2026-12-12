@@ -4,7 +4,10 @@ import {
   bindClaudeManagedAutomatorScenarioChoices,
   bindManagedScenarioObservationChoices,
 } from './app-managed-scenario-automation-native-schema'
-import { appManagedScenarioAutomationOutputSchema } from './app-managed-scenario-automation-contract'
+import {
+  appManagedScenarioAutomationNativeOutputSchema,
+  appManagedScenarioAutomationOutputSchema,
+} from './app-managed-scenario-automation-contract'
 
 describe('managed preparation native schema', () => {
   it.each(['TEST_SCENARIO_DESIGNER', 'AUTOMATOR'] as const)(
@@ -25,7 +28,7 @@ describe('managed preparation native schema', () => {
       visit(schema)
     },
   )
-  it('normalizes optional native null fields while preserving actual nullable parameter values', () => {
+  it('requires an explicit source index while preserving actual nullable parameter values', () => {
     const native = appManagedPreparationNativeSchema('AUTOMATOR')
     const output = native.normalize({
       toolName: 'quality_journey_automation_materialize',
@@ -37,6 +40,7 @@ describe('managed preparation native schema', () => {
             steps: [
               {
                 bindingId: 'binding-1',
+                sourceStepIndex: 0,
                 parameters: [{ name: 'body', type: 'json', value: null }],
                 testData: [],
                 locatorRequirements: [
@@ -48,11 +52,21 @@ describe('managed preparation native schema', () => {
         ],
       },
     })
-    const parsed = appManagedScenarioAutomationOutputSchema.parse(output)
+    const parsed = appManagedScenarioAutomationNativeOutputSchema.parse(output)
     expect(parsed.arguments).toMatchObject({
       scenarios: [{ steps: [{ parameters: [{ value: null }], locatorRequirements: [{ runtimeParameter: true }] }] }],
     })
     expect(JSON.stringify(parsed)).not.toContain('locatorId')
+    if (parsed.toolName !== 'quality_journey_automation_materialize') throw new Error('Invalid Automator fixture')
+    const [scenario] = parsed.arguments.scenarios
+    const mixed = {
+      ...parsed,
+      arguments: {
+        ...parsed.arguments,
+        scenarios: [{ ...scenario, steps: [...scenario!.steps, { ...scenario!.steps[0], sourceStepIndex: null }] }],
+      },
+    }
+    expect(appManagedScenarioAutomationNativeOutputSchema.safeParse(native.normalize(mixed)).success).toBe(false)
     expect(() =>
       appManagedScenarioAutomationOutputSchema.parse({
         toolName: 'quality_journey_automation_materialize',

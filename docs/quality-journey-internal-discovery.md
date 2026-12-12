@@ -29,8 +29,10 @@ nor authorize another candidate. Stale, archived, foreign and unverifiable candi
 For one exact frozen environment and route with no sign-in policy, managed continuation opens an anonymous,
 nonpersistent Appraise browser, captures read-only control-presence evidence, and closes it before Scout starts.
 A deterministic internal browser ownership identity reserves this operation before native launch; concurrent wakes,
-restart, failures, or UNKNOWN cleanup cannot replay it automatically. Capture declines pages with a visible password
-input, and runtimes without the bounded control-presence observation, before persisting any receipt. Configured auth
+restart, failures, or UNKNOWN cleanup cannot replay it automatically. Publishing anonymous evidence requires
+a successful response bound to the exact committed main document and the bounded control-presence observation.
+A visible password field on that public document is only a control-presence fact. It does not grant access
+to any protected route or interaction. Configured auth
 policies, ambiguous environment/route selections, and declined anonymous attempts remain in the Discovery panel.
 Its sign-in and exact-return confirmation are human decisions. Scout waits before claim while no admissible receipt exists. When the human marks missing access, the active Discovery blocker parks both
 roles. That wait consumes no new attempt and creates no qualifying evidence. Protected capture still requires the

@@ -8,11 +8,15 @@ import TestSuitesMetricTable from './test-suites-metric-table'
 import { requireActiveProject } from '@/lib/active-project'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Test Suites Metrics Report',
+  title: 'Test Suites Metrics Report',
   description: 'Manage test suites report for identifying test suites that are not executed recently',
 }
 
-const TestSuitesMetricsReport = async ({ searchParams }: { searchParams: Promise<{ filter?: string; project?: string }> }) => {
+const TestSuitesMetricsReport = async ({
+  searchParams,
+}: {
+  searchParams: Promise<{ filter?: string; project?: string }>
+}) => {
   const resolvedSearchParams = await searchParams
   const filter = resolvedSearchParams?.filter as 'notExecutedRecently' | undefined
   const project = await requireActiveProject(resolvedSearchParams.project)

@@ -88,13 +88,32 @@ it('searches older chats and Journey titles within one project, with stable page
     expect(new Set([...first.items, ...next.items].map(item => item.id)).size).toBe(38)
     const match = await listWorkspaceHistory(projectA, 'ChEcKoUt', 1, client)
     expect(match.items).toEqual([
+      { id: 'draft-a', kind: 'archived', title: 'Archived checkout draft' },
       { id: 'older-a', kind: 'chat', title: 'Older checkout %_' },
-      { id: 'draft-a', kind: 'draft', title: 'Archived checkout draft' },
       { id: 'journey-a', kind: 'journey', title: 'Checkout Journey' },
     ])
     expect((await listWorkspaceHistory(projectB, 'checkout', 1, client)).items.map(item => item.id)).toEqual([
       'older-b',
     ])
+    for (const [filter, id] of [
+      ['chats', 'older-a'],
+      ['journeys', 'journey-a'],
+      ['archived', 'draft-a'],
+    ] as const) {
+      expect((await listWorkspaceHistory(projectA, 'checkout', 1, client, filter)).items.map(row => row.id)).toEqual([
+        id,
+      ])
+    }
+    expect((await listWorkspaceHistory(projectA, '', 1, client, 'drafts')).items).toEqual([])
+    await client.qualityJourneyDraft.update({ where: { id: 'draft-a' }, data: { status: 'ACTIVE' } })
+    await client.projectConversation.update({ where: { id: 'older-a' }, data: { journeyDraftId: 'draft-a' } })
+    expect((await listWorkspaceHistory(projectA, '', 1, client, 'drafts')).items.map(row => row.id)).toEqual([
+      'draft-a',
+    ])
+    expect((await listWorkspaceHistory(projectA, 'checkout', 1, client)).items.map(row => row.id)).not.toContain(
+      'draft-a',
+    )
+    expect((await listWorkspaceHistory(projectB, '', 1, client, 'drafts')).items).toEqual([])
     expect((await listWorkspaceHistory(projectA, '%_', 1, client)).items.map(item => item.id)).toEqual(['older-a'])
     expect(await listWorkspaceHistory(projectA, 'missing', 1, client)).toEqual({ items: [], hasMore: false })
   } finally {

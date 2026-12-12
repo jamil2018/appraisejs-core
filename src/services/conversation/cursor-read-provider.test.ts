@@ -159,7 +159,9 @@ describe('Cursor subscription lookup', () => {
     expect(fixture.packets).toHaveLength(0)
     expect(lookup).not.toHaveBeenCalled()
     expect(await fixture.connection.signOut()).toEqual({ state: 'disconnected' })
-    await expect(createCursorReadProvider(fixture.connection.bindLookup)).rejects.toThrow('Connect Cursor in Settings')
+    await expect(createCursorReadProvider(fixture.connection.bindLookup)).rejects.toThrow(
+      'Connect Cursor in AI providers',
+    )
     expect(await fixture.connection.signIn()).toEqual({ state: 'authorizing' })
     await vi.waitFor(async () => expect(await fixture.connection.status()).toEqual({ state: 'connected' }))
   })

@@ -3,7 +3,7 @@
 import type { ManagedWorkerProgressKind } from '@/lib/quality-journey/managed-progress'
 import { useJourneyStatusObservationContext } from './journey-status-observation'
 
-const messages: Record<ManagedWorkerProgressKind, string> = {
+export const journeyAgentProgressText: Record<ManagedWorkerProgressKind, string> = {
   ASSIGNMENT_PREPARED: 'Appraise prepared the agent’s assignment.',
   INSPECTING: 'Appraise is inspecting the connected app.',
   DISPATCHING: 'Appraise is handing the assignment to the agent.',
@@ -13,20 +13,31 @@ const messages: Record<ManagedWorkerProgressKind, string> = {
   RESULT_RECORDED: 'Appraise saved the result.',
 }
 
+const roleStage: Record<string, string> = {
+  REQUIREMENT_ANALYZER: 'Requirements',
+  SCOUT: 'Inspection',
+  RESOURCE_EXPLORER: 'Inspection',
+  TEST_SCENARIO_DESIGNER: 'Scenarios',
+  AUTOMATOR: 'Preparation',
+  TRIAGER: 'Results',
+}
+
 export function JourneyAgentMessages({ lastSavedOrdinal = 0 }: { lastSavedOrdinal?: number }) {
   const { snapshot, isOutdated } = useJourneyStatusObservationContext()
-  const progress = snapshot?.agentProgress
-  const live = snapshot?.agentMessages?.filter(message => message.ordinal > lastSavedOrdinal)
+  const progress = snapshot?.agentProgress?.stage ? undefined : snapshot?.agentProgress
+  const live = snapshot?.agentMessages?.filter(message => !message.stage && message.ordinal > lastSavedOrdinal)
   const commentary = live ?? progress?.messages?.map(text => ({ id: `${progress.attemptId}:${text}`, content: text }))
   if (!progress?.events.length && !commentary?.length) return null
+  const currentActivity = snapshot?.activity
+  const stage = currentActivity && progress?.attemptId === currentActivity.id ? roleStage[currentActivity.role] : null
 
   return (
-    <li data-role="APPRAISE" className="min-w-0 space-y-1.5">
+    <li data-role="APPRAISE" className="min-w-0 space-y-1.5 border-l border-border pl-3">
       <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
         {progress?.active && !isOutdated && (
           <span aria-hidden="true" className="size-1.5 rounded-full bg-info motion-safe:animate-pulse" />
         )}
-        {commentary?.length ? 'Agent' : 'Agent progress'}
+        {stage ?? (commentary?.length ? 'Agent messages' : 'Agent progress')}
       </p>
       <div role="log" aria-label="Agent messages" aria-relevant="additions">
         {commentary?.map(message => (
@@ -45,7 +56,7 @@ export function JourneyAgentMessages({ lastSavedOrdinal = 0 }: { lastSavedOrdina
               key={`${progress.attemptId}:${event}`}
               className="motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in"
             >
-              {messages[event]}
+              {journeyAgentProgressText[event]}
             </li>
           ))}
         </ol>

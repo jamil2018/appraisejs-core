@@ -255,14 +255,28 @@ async function fixture(
 }
 
 it(
-  'captures a small project-scoped preview of a real headless anonymous page',
+  'captures the exact public form and scoped preview while blocking its unapproved stylesheet',
   async () => {
-    const f = await fixture(true, undefined, false, true)
+    const f = await fixture(
+      true,
+      servers =>
+        servers.setHtml('<link rel="stylesheet" href="/cache.css"><h1>Public form</h1><input type="password">'),
+      false,
+      true,
+    )
     expect(f.trace).toContain('Page.captureScreenshot')
     const image = readAnonymousDiscoveryBrowserPreview(productionScope)
     expect(image?.length).toBeGreaterThan(100)
     expect(image?.length).toBeLessThanOrEqual(256_000)
     expect(Buffer.from(image ?? '', 'base64').subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
+    const captured = await captureQualityJourneyDiscoveryBrowserReceipt(
+      { ...f.identity, snapshotId: 'anonymous-public-form' },
+      f.client as never,
+      { automaticAnonymous: true },
+    )
+    expect(captured.receipt.accessOutcome).toBe('ACTIVE')
+    expect(captured.receipt.observationFacts).toEqual(expect.arrayContaining([expect.stringMatching(/password/i)]))
+    expect(f.servers.hits.map(hit => hit.path)).not.toContain('/cache.css')
     expect(readAnonymousDiscoveryBrowserPreview({ ...productionScope, targetProjectId: 'another-project' })).toBeNull()
     expect(
       readAnonymousDiscoveryBrowserPreview({ ...productionScope, discoveryRevisionId: 'another-revision' }),

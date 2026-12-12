@@ -30,6 +30,7 @@ import {
   listProjectConversations,
   listRecentProjectConversations,
   replayConversationTurn,
+  saveLocalReviewConversation,
 } from './conversation-service'
 import { deleteTargetProject } from '@/services/target-project/target-project-service'
 import { copyMigratedTestDatabase, prepareMigratedTestDatabase } from '@/test/migrated-test-database'
@@ -68,6 +69,10 @@ const caseDeletionMigration = path.join(
 const journeyDraftMigration = path.join(
   process.cwd(),
   'prisma/migrations/20261201010000_link_conversation_journey_draft/migration.sql',
+)
+const replySelectionMigration = path.join(
+  process.cwd(),
+  'prisma/migrations/20261208010000_add_conversation_reply_selection/migration.sql',
 )
 const draftReferenceTable =
   'CREATE TABLE "QualityJourneyDraft" ("id" TEXT PRIMARY KEY, "targetProjectId" TEXT NOT NULL, "confirmedJourneyId" TEXT);'
@@ -115,6 +120,7 @@ beforeEach(() => {
   execFileSync('sqlite3', [file, readFileSync(cursorMigration, 'utf8')])
   execFileSync('sqlite3', [file, readFileSync(caseDeletionMigration, 'utf8')])
   execFileSync('sqlite3', [file, readFileSync(journeyDraftMigration, 'utf8')])
+  execFileSync('sqlite3', [file, readFileSync(replySelectionMigration, 'utf8')])
   execFileSync('sqlite3', [file, `INSERT INTO "TargetProject" ("id") VALUES ('${projectA}'), ('${projectB}');`])
   client = new PrismaClient({ datasources: { db: { url: `file:${file}` } } })
 })
@@ -124,6 +130,32 @@ afterEach(async () => {
 })
 
 describe('durable project conversations', () => {
+  it('saves literal hunk feedback and replays only the exact selected revision in the same project', async () => {
+    const note = {
+      targetProjectId: projectA,
+      idempotencyKey: '00000000-0000-4000-8000-000000000099',
+      content: 'Create an environment named Fixture with base URL https://fixture.invalid',
+      receipt: 'Saved review notes for review.txt.',
+      selection: { mode: 'working' as const, revision: 'a'.repeat(64), file: 0, hunk: 1 },
+    }
+    const saved = await saveLocalReviewConversation(note, client)
+    expect(saved.messages.map(({ ordinal, content }) => [ordinal, content])).toEqual([
+      [1, note.content],
+      [2, note.receipt],
+    ])
+    expect(await saveLocalReviewConversation(note, client)).toMatchObject({
+      conversation: saved.conversation,
+      messages: saved.messages,
+      replayed: true,
+    })
+    await expect(
+      saveLocalReviewConversation({ ...note, selection: { ...note.selection, revision: 'b'.repeat(64) } }, client),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(await listProjectConversations({ targetProjectId: projectB }, client)).toEqual([])
+    expect(await client.projectConversationMessage.count()).toBe(2)
+    expect(guard.prepare).not.toHaveBeenCalled()
+  })
+
   it('retains the exact failed-step selection and frozen rerun scope through replay', async () => {
     const context = { kind: 'REPORT' as const, id: 'report-a', reportStepId: 'step-a', title: 'Checkout step' }
     const record = {
@@ -1316,6 +1348,7 @@ describe('durable provider reads', () => {
     expect(execFileSync('sqlite3', [file, 'PRAGMA foreign_key_check;'], { encoding: 'utf8' })).toBe('')
     execFileSync('sqlite3', [file, readFileSync(caseDeletionMigration, 'utf8')])
     execFileSync('sqlite3', [file, readFileSync(journeyDraftMigration, 'utf8')])
+    execFileSync('sqlite3', [file, readFileSync(replySelectionMigration, 'utf8')])
     const upgraded = new PrismaClient({ datasources: { db: { url: `file:${file}` } } })
     try {
       const scope = { targetProjectId: projectA, conversationId: 'legacy' }

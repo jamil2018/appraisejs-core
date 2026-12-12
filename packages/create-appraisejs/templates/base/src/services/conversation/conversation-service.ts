@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { editorPrefill, editorRecordKinds } from './editor-handoff'
 import { suitePrefillSchema } from './suite-prefill'
 import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
 import { createHash, randomUUID } from 'node:crypto'
@@ -54,6 +55,7 @@ import {
   parseExactTagRename,
   parseRootModuleCreate,
   parseJourneyTestRequest,
+  isExplicitJourneyRequest,
   isJourneyTargetChoice,
   journeyTargetPrompt,
   journeyOfferPrompt,
@@ -77,6 +79,8 @@ import {
   createTestSuiteInTransaction,
   renameExactTestSuiteInTransaction,
 } from '@/services/test-suite/test-suite-service'
+import { readChatReplySelection, type ChatReplySelection } from '@/lib/conversation/reply-selection'
+
 import { ServiceError } from '@/services/shared/errors'
 import {
   renameTestCaseTitleInTransaction,
@@ -94,6 +98,8 @@ import { approveConversationScenarios } from './conversation-scenario-review'
 import { decideConversationCollaborationInTransaction } from './conversation-collaboration-review'
 import { buildCaseDeletionReview, readCaseDeletionReview } from './conversation-case-deletion-service'
 
+import type { LocalReviewSelection } from '@/lib/repository-collaboration/review-text'
+
 export type { ConversationRecord } from '@/lib/conversation/workspace-records'
 export type ConversationContext = ChatContext
 export type AppendConversationTurnInput = {
@@ -105,6 +111,9 @@ export type AppendConversationTurnInput = {
   file?: BriefFile
   /** Only a trusted app boundary may supply a locally verified, read-only reply. */
   reply?: { content: string; records?: readonly ConversationRecord[]; offerJourneyBrief?: true }
+  replyProvider?: 'CHATGPT'
+  replySelection?: ChatReplySelection
+  plainProviderReply?: true
   previewCaseDeletion?: boolean
   /** Exact attached TEST_CASE rename; mutually exclusive with a precomputed reply. */
   renameAttachedCaseTo?: string
@@ -149,6 +158,7 @@ export type ConversationSummary = {
   id: string
   targetProjectId: string
   title: string
+  replySelection?: ChatReplySelection
   createdAt: number
   updatedAt: number
 }
@@ -241,7 +251,7 @@ const replyRecords = (
     if (record.stepReference !== undefined) {
       const reference = record.stepReference
       if (
-        record.kind !== 'STEP_DEFINITION' ||
+        (record.kind !== 'STEP_DEFINITION' && record.kind !== 'STEP_DEFINITION_REVIEW') ||
         record.destination !== undefined ||
         !reference ||
         typeof reference !== 'object' ||
@@ -267,6 +277,22 @@ const replyRecords = (
         !suitePrefillSchema.safeParse(record.suitePrefill).success)
     )
       return bad('Suite prefill is invalid.')
+    if (record.editorPrefill !== undefined) {
+      const validated = editorPrefill.safeParse(record.editorPrefill)
+      if (
+        record.destination !== 'create' ||
+        !validated.success ||
+        record.kind !== editorRecordKinds[validated.data.kind]
+      )
+        return bad('Editor prefill is invalid.')
+    }
+    if (
+      record.stageDefinitionHash !== undefined &&
+      (record.kind !== 'STUDIO_STAGE' ||
+        record.destination ||
+        !/^sha256:[0-9a-f]{64}$/.test(record.stageDefinitionHash))
+    )
+      return bad('Exact Studio stage reference is invalid.')
     if (
       record.historicalRerun !== undefined &&
       (record.kind !== 'TEST_RUN' ||
@@ -287,6 +313,8 @@ const replyRecords = (
       title: sourceTitle(record.title, 'Reply record title'),
       ...(record.reportStepId === undefined ? {} : { reportStepId: sourceId(record.reportStepId, 'Report step id') }),
       ...(record.suitePrefill === undefined ? {} : { suitePrefill: { name: record.suitePrefill.name } }),
+      ...(record.editorPrefill === undefined ? {} : { editorPrefill: editorPrefill.parse(record.editorPrefill) }),
+      ...(record.stageDefinitionHash === undefined ? {} : { stageDefinitionHash: record.stageDefinitionHash }),
       ...(record.stepReference === undefined ? {} : { stepReference: { ...record.stepReference } }),
       ...(record.destination ? { destination: record.destination } : {}),
     }
@@ -300,6 +328,7 @@ const summary = (row: ProjectConversation): ConversationSummary => ({
   id: row.id,
   targetProjectId: row.targetProjectId,
   title: row.title,
+  replySelection: readChatReplySelection(row.replySelectionJson),
   createdAt: row.createdAt.getTime(),
   updatedAt: row.updatedAt.getTime(),
 })
@@ -329,6 +358,8 @@ const requestDigest = (
   runPermissionReview?: RunPermissionReview,
   runStopReview?: RunStopReview,
   file?: BriefFile,
+  replyProvider?: 'CHATGPT',
+  replySelection?: ChatReplySelection,
 ) =>
   createHash('sha256')
     .update(
@@ -342,6 +373,8 @@ const requestDigest = (
         runPermissionReview,
         runStopReview,
         file: file ? { name: file.name, content: file.content } : undefined,
+        replyProvider,
+        replySelection,
       }),
     )
     .digest('hex')
@@ -376,6 +409,61 @@ async function lookupReplay(
   return { conversation: summary(conversation), messages: rows.map(message), replayed: true }
 }
 
+type LocalReviewNote = {
+  targetProjectId: string
+  idempotencyKey: string
+  content: string
+  selection: LocalReviewSelection
+  receipt: string
+}
+
+function localReviewNote(input: LocalReviewNote) {
+  const targetProjectId = validateProject(input.targetProjectId)
+  const idempotencyKey = validateUuid(input.idempotencyKey)
+  const content = chatContent(input.content, 'Message')
+  const receipt = chatContent(input.receipt, 'Reply')
+  const digest = createHash('sha256')
+    .update(JSON.stringify(['LOCAL_CODE_REVIEW_NOTE', input.selection, content, receipt]))
+    .digest('hex')
+  return { targetProjectId, idempotencyKey, content, receipt, digest }
+}
+
+async function createLocalReviewConversation(client: PrismaClient, note: ReturnType<typeof localReviewNote>) {
+  const { targetProjectId, idempotencyKey, content, receipt, digest } = note
+  const turnId = randomUUID()
+  const row = await client.projectConversation.create({
+    data: {
+      targetProjectId,
+      initialIdempotencyKey: idempotencyKey,
+      title: content.replace(/\s+/g, ' ').slice(0, 100),
+      nextOrdinal: 3,
+      messages: {
+        create: [
+          { role: 'USER', content, turnId, ordinal: 1, idempotencyKey, requestHash: digest },
+          { role: 'APPRAISE', content: receipt, turnId, ordinal: 2 },
+        ],
+      },
+    },
+    include: { messages: { orderBy: { ordinal: 'asc' } } },
+  })
+  return { conversation: summary(row), messages: row.messages.map(message), replayed: false }
+}
+
+/** Save a verified review note verbatim, without running Chat command or provider dispatch. */
+export async function saveLocalReviewConversation(
+  input: LocalReviewNote,
+  client: PrismaClient = prisma,
+): Promise<ConversationTurn> {
+  const note = localReviewNote(input)
+  const replay = () => lookupReplay(client, note.targetProjectId, undefined, note.idempotencyKey, note.digest)
+  const prior = await replay()
+  if (prior) return prior
+  return createLocalReviewConversation(client, note).catch(async error => {
+    if (!isUniqueConflict(error)) throw error
+    return (await replay()) ?? conflict('Conversation write conflicted; retry with the same key.')
+  })
+}
+
 /** Recover a committed answer before any mutable source record is resolved again. */
 export async function replayConversationTurn(
   input: {
@@ -391,6 +479,8 @@ export async function replayConversationTurn(
     collaborationReview?: ConversationCollaborationReview
     runPermissionReview?: RunPermissionReview
     runStopReview?: RunStopReview
+    replyProvider?: 'CHATGPT'
+    replySelection?: ChatReplySelection
   },
   client: PrismaClient = prisma,
 ): Promise<ConversationTurn | undefined> {
@@ -423,6 +513,8 @@ export async function replayConversationTurn(
         input.runPermissionReview,
         runStopReview,
         input.file,
+        input.replyProvider,
+        input.replySelection,
       ),
     )) ?? undefined
   )
@@ -955,6 +1047,8 @@ export async function appendConversationTurn(
     undefined,
     undefined,
     file,
+    input.replyProvider,
+    input.replySelection,
   )
   const prior = await lookupReplay(client, targetProjectId, conversationId, idempotencyKey, digest)
   if (prior) return prior
@@ -995,6 +1089,17 @@ export async function appendConversationTurn(
         return { conversation: summary(conversation), messages: rows.map(message), replayed: true }
       }
       const scope = { targetProjectId, conversationId: conversation.id, key: idempotencyKey }
+      if (input.plainProviderReply) {
+        const linkedRecord = await tx.projectConversationMessage.findFirst({
+          where: {
+            conversationId: conversation.id,
+            OR: [{ contextJson: { not: null } }, { recordsJson: { contains: '"kind":"COLLABORATION"' } }],
+          },
+          select: { id: true },
+        })
+        if (context || file || conversation.journeyDraftId || linkedRecord)
+          return conflict('Start a new Chat to send a plain message to your provider.')
+      }
       if (file && (await getLatestConversationJourney(scope, tx)) !== context?.id)
         return conflict('This Journey is no longer linked to the saved chat.')
       const casesToReview = caseDeletionTitles
@@ -1040,6 +1145,16 @@ export async function appendConversationTurn(
           ? 2
           : 1
       let briefObjective = input.reply?.offerJourneyBrief ? content : undefined
+      const explicitJourney = !context && response?.content === journeyTargetPrompt && isExplicitJourneyRequest(content)
+      if (explicitJourney && !conversation.journeyDraftId) {
+        const previousRequests = await tx.projectConversationMessage.findMany({
+          where: { conversationId: conversation.id, role: 'USER' },
+          orderBy: { ordinal: 'desc' },
+          take: 4,
+          select: { content: true },
+        })
+        briefObjective = previousRequests.find(message => parseJourneyTestRequest(message.content) === 'brief')?.content
+      }
       if (count === 1 && conversationId && !context && /^[\p{L}\p{N}][\p{L}\p{N} '-]{0,159}$/u.test(content)) {
         const [question, request] = await tx.projectConversationMessage.findMany({
           where: { conversationId },
@@ -1060,15 +1175,31 @@ export async function appendConversationTurn(
       }
       const allocated = await tx.projectConversation.update({
         where: { id: conversation.id },
-        data: { nextOrdinal: { increment: count } },
+        data: {
+          nextOrdinal: { increment: count },
+          ...(input.replySelection ? { replySelectionJson: JSON.stringify(input.replySelection) } : {}),
+        },
       })
       const first = allocated.nextOrdinal - count
       let finalResponse = effect ? { content: effect.message, records: [] } : response
-      const linkedJourney = briefObjective && (await getLatestConversationJourney(scope, tx))
+      const linkedJourney = (briefObjective || explicitJourney) && (await getLatestConversationJourney(scope, tx))
       if (linkedJourney) {
         finalResponse = {
           content: 'Continue with the checks in this saved Journey.',
           records: [{ kind: 'QUALITY_JOURNEY', id: linkedJourney, title: 'Open saved Journey' }],
+        }
+      } else if (explicitJourney && conversation.journeyDraftId) {
+        finalResponse = {
+          content: journeyOfferPrompt,
+          records: [
+            {
+              kind: 'QUALITY_JOURNEY',
+              id: targetProjectId,
+              title: 'Start Journey',
+              destination: 'create',
+              journeyDraftId: conversation.journeyDraftId,
+            },
+          ],
         }
       } else if (briefObjective) {
         const { draft, replayed } = await prepareConversationJourneyDraft(
@@ -1424,7 +1555,6 @@ export async function listRecentProjectConversations(
         id: true,
         conversations: {
           where: {
-            NOT: { journeyDraft: { confirmedJourneyId: { not: null } } },
             OR: [
               { initialIdempotencyKey: null },
               { initialIdempotencyKey: { not: { startsWith: journeyConversationPrefix } } },

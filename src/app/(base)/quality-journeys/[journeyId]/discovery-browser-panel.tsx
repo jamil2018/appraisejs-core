@@ -186,7 +186,9 @@ export function DiscoveryBrowserPanel({
                   value={environmentId}
                   onValueChange={value => {
                     setEnvironmentId(value)
-                    setAuthFlowId(discovery.authFlows?.find(flow => flow.environmentId === value)?.flowId ?? '')
+                    const nextFlowId = discovery.authFlows?.find(flow => flow.environmentId === value)?.flowId ?? ''
+                    setAuthFlowId(nextFlowId)
+                    if (!nextFlowId) setAccessMode('ANONYMOUS')
                   }}
                 >
                   <SelectTrigger id="discovery-environment">
@@ -252,27 +254,29 @@ export function DiscoveryBrowserPanel({
                 </Select>
               </div>
             )}
-            <div className="space-y-1">
-              <Label htmlFor="discovery-access">Access</Label>
-              <Select
-                items={[
-                  { value: 'ANONYMOUS', label: 'Anonymous' },
-                  { value: 'AUTHENTICATED_INTENT', label: 'Human sign-in required' },
-                ]}
-                value={accessMode}
-                onValueChange={value => setAccessMode(value as typeof accessMode)}
-              >
-                <SelectTrigger id="discovery-access">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="ANONYMOUS">Anonymous</SelectItem>
-                    <SelectItem value="AUTHENTICATED_INTENT">Human sign-in required</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
+            {availableAuthFlows.length > 0 && (
+              <div className="space-y-1">
+                <Label htmlFor="discovery-access">Access</Label>
+                <Select
+                  items={[
+                    { value: 'ANONYMOUS', label: 'Anonymous' },
+                    { value: 'AUTHENTICATED_INTENT', label: 'Human sign-in required' },
+                  ]}
+                  value={accessMode}
+                  onValueChange={value => setAccessMode(value as typeof accessMode)}
+                >
+                  <SelectTrigger id="discovery-access">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="ANONYMOUS">Anonymous</SelectItem>
+                      <SelectItem value="AUTHENTICATED_INTENT">Human sign-in required</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <Button
               className="md:col-span-3"
               disabled={pending || !environmentId || !routeId || (accessMode === 'AUTHENTICATED_INTENT' && !authFlowId)}

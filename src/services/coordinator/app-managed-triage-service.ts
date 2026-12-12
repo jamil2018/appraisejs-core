@@ -165,7 +165,8 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
     )
   )
     return { accepted: false, awaitingOperator: true }
-  const sender = await bindManagedJourneySender(provider, preferences)
+  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
+  await sender.assertReady?.()
   const task = await triageTask(owner, client, 'native', worker)
   const marker = 'APP_SERVER_LOCAL_V1_TRIAGE'
   try {
@@ -173,7 +174,8 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
     await client.$transaction(async tx => {
       await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
-      await assertManagedProviderAtReservation(tx, input, provider, preferences)
+      await assertManagedProviderAtReservation(tx, input, provider, preferences, journey.managedChatGptAccountKey)
+      await sender.assertReady?.()
       const reserved = await tx.qualityJourneyWorkAttempt.updateMany({
         where: {
           id: task.binding.attemptId,

@@ -16,6 +16,9 @@ const databaseUrl = process.env.DATABASE_URL ?? 'file:./e2e.db'
 const databasePath = sqlitePathFromDatabaseUrl(databaseUrl)
 const migrationsDir = resolve(process.cwd(), 'prisma', 'migrations')
 const db = new DatabaseSync(databasePath)
+const fresh =
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get() ===
+  undefined
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
@@ -61,8 +64,11 @@ for (const migrationName of migrationNames) {
 
   const sql = readFileSync(migrationPath, 'utf8')
   const checksum = createHash('sha256').update(sql).digest('hex')
-  // This SQLite table rebuild must lower foreign-key enforcement before its own transaction.
-  const migrationOwnsTransaction = migrationName === '20261129010000_add_cursor_journey_provider'
+  // These SQLite table rebuilds lower foreign-key enforcement before their own transactions.
+  const migrationOwnsTransaction = [
+    '20261129010000_add_cursor_journey_provider',
+    '20261209010000_bind_chatgpt_journey_account',
+  ].includes(migrationName)
 
   if (!migrationOwnsTransaction) db.exec('BEGIN')
   try {
@@ -75,4 +81,10 @@ for (const migrationName of migrationNames) {
   }
 }
 
+// Match the guarded application installer on an empty test database.
+if (fresh) {
+  db.prepare("DELETE FROM TargetProject WHERE id = ? AND displayName = 'Legacy AppraiseJS'").run(
+    '00000000-0000-4000-8000-000000000001',
+  )
+}
 db.close()

@@ -22,23 +22,24 @@ it('shares startup warming across scopes and publishes each provider as it finis
 
   await flush()
   const first = cache.read(scope)
-  expect(first.availableModels).toEqual({ CODEX: models })
+  expect(first.availableModels).toEqual({ CHATGPT: models, CODEX: models })
+  expect(first.readiness.CHATGPT?.settingsHref).toContain('/collaboration/ai-providers?provider=chatgpt')
   expect(first.readiness.CURSOR?.ready).toBe(true)
   expect(first.refreshing).toBe(true)
-  expect(fetchModels).toHaveBeenCalledTimes(2)
-  expect(probe).toHaveBeenCalledTimes(3)
+  expect(fetchModels).toHaveBeenCalledTimes(3)
+  expect(probe).toHaveBeenCalledTimes(4)
 
   cursor.resolve(models)
   await flush()
   const second = cache.read({ targetProjectId: 'project-b' })
-  expect(second.availableModels).toEqual({ CODEX: models, CURSOR: models })
+  expect(second.availableModels).toEqual({ CHATGPT: models, CODEX: models, CURSOR: models })
   expect(second.readiness.CLAUDE_CODE?.settingsHref).toBe(
     '/settings/agent-setup?provider=CLAUDE_CODE&project=project-b',
   )
   expect(first.readiness.CLAUDE_CODE?.settingsHref).toContain('returnTo=')
   expect(second.refreshing).toBe(false)
-  expect(probe).toHaveBeenCalledTimes(3)
-  expect(fetchModels).toHaveBeenCalledTimes(2)
+  expect(probe).toHaveBeenCalledTimes(4)
+  expect(fetchModels).toHaveBeenCalledTimes(3)
 })
 
 it('refreshes connections more often than catalogs, keeping warm values visible', async () => {
@@ -51,19 +52,19 @@ it('refreshes connections more often than catalogs, keeping warm values visible'
   now += 119_999
   cache.warm()
   expect(cache.read(scope).refreshing).toBe(false)
-  expect(probe).toHaveBeenCalledTimes(3)
+  expect(probe).toHaveBeenCalledTimes(4)
 
   now += 1
   cache.warm()
   expect(cache.read(scope)).toMatchObject({ availableModels: { CURSOR: models }, refreshing: true })
   await flush()
-  expect(probe).toHaveBeenCalledTimes(6)
-  expect(fetchModels).toHaveBeenCalledTimes(3)
+  expect(probe).toHaveBeenCalledTimes(8)
+  expect(fetchModels).toHaveBeenCalledTimes(4)
 
   now += 180_000
   cache.warm()
   await flush()
-  expect(fetchModels).toHaveBeenCalledTimes(6)
+  expect(fetchModels).toHaveBeenCalledTimes(8)
 })
 
 it('discards a catalog from before a sign-out and warms new account options on sign-in', async () => {

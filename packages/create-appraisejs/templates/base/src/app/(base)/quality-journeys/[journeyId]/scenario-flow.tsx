@@ -317,8 +317,7 @@ export function ScenarioFlow({ steps, operations = [] }: ScenarioFlowProps) {
         </div>
         {items.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            {items.length} {graph.noun}
-            {items.length === 1 ? '' : 's'}
+            {`${items.length} ${graph.noun}${items.length === 1 ? '' : 's'}`}
           </p>
         )}
       </div>

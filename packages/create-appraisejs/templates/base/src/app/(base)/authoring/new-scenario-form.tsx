@@ -40,6 +40,7 @@ export function NewScenarioForm({
   const requestId = useRef<string | undefined>(undefined)
   const [choice, setChoice] = useState(suiteId ?? '')
   const [newSuiteModule, setNewSuiteModule] = useState('')
+  const [suiteError, setSuiteError] = useState(false)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   const canChoose = !suiteId
@@ -54,7 +55,8 @@ export function NewScenarioForm({
       choice === newSuiteOption ? { kind: 'new', name: form.get('suiteName') } : { kind: 'existing', id: choice }
     const selectedModule = moduleId ?? (choice === newSuiteOption ? newSuiteModule : undefined)
     if (!choice || (choice === newSuiteOption && !selectedModule)) {
-      setError(choice ? 'Choose a module for the new suite.' : 'Choose a suite.')
+      setSuiteError(!choice)
+      setError(choice ? 'Choose a module for the new suite.' : '')
       return
     }
     startTransition(async () => {
@@ -79,8 +81,20 @@ export function NewScenarioForm({
         {canChoose ? (
           <div className="grid gap-1.5">
             <Label htmlFor="scenario-suite">Suite</Label>
-            <Select items={suiteOptions} value={choice} onValueChange={setChoice} required disabled={!modules.length}>
-              <SelectTrigger id="scenario-suite">
+            <Select
+              items={suiteOptions}
+              value={choice}
+              onValueChange={value => {
+                setChoice(value)
+                setSuiteError(false)
+              }}
+              disabled={!modules.length}
+            >
+              <SelectTrigger
+                id="scenario-suite"
+                aria-invalid={suiteError || undefined}
+                aria-describedby={suiteError || !modules.length ? 'scenario-suite-hint' : undefined}
+              >
                 <SelectValue placeholder="Select a suite" />
               </SelectTrigger>
               <SelectContent className="max-w-[calc(100vw-2rem)]">
@@ -102,6 +116,15 @@ export function NewScenarioForm({
                 {modules.length > 0 && <SelectItem value={newSuiteOption}>Create a suite</SelectItem>}
               </SelectContent>
             </Select>
+            {(suiteError || !modules.length) && (
+              <p
+                id="scenario-suite-hint"
+                role={suiteError ? 'alert' : undefined}
+                className={suiteError ? 'text-sm text-danger' : 'text-sm text-muted-foreground'}
+              >
+                {modules.length ? 'Choose a suite.' : 'Create a module before adding a scenario.'}
+              </p>
+            )}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -115,7 +138,7 @@ export function NewScenarioForm({
             {!moduleId && (
               <>
                 <Label htmlFor="scenario-new-suite-module">Module for the new suite</Label>
-                <Select items={moduleOptions} value={newSuiteModule} onValueChange={setNewSuiteModule} required>
+                <Select items={moduleOptions} value={newSuiteModule} onValueChange={setNewSuiteModule}>
                   <SelectTrigger id="scenario-new-suite-module">
                     <SelectValue placeholder="Select a module" />
                   </SelectTrigger>
@@ -142,7 +165,7 @@ export function NewScenarioForm({
           <Textarea id="scenario-description" name="description" rows={2} maxLength={4000} />
         </div>
         <p className="text-sm text-muted-foreground">
-          Draft / Not runnable. Suite attachment requires verified shared-resource coverage.
+          This draft won’t appear in test runs until it’s published to a suite.
         </p>
         {error && (
           <p role="alert" className="text-sm text-danger">

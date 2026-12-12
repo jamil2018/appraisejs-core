@@ -9,7 +9,6 @@ import { cn } from '@/lib/utils'
 
 import { Button } from '../ui/button'
 import { CommandDialog, CommandEmpty, CommandGroup, CommandItem, CommandList } from '../ui/command'
-import { DialogDescription, DialogTitle } from '../ui/dialog'
 import { CommandChainInput } from './command-chain-input'
 import {
   commandModePlaceholders,
@@ -123,9 +122,9 @@ export default function NavCommand({
         onOpenChange={setOpen}
         shouldFilter={!commandMode}
         finalFocus={() => returnFocusRef.current ?? triggerRef.current}
+        title="Command Palette"
+        description="Search for a command or navigate to a page."
       >
-        <DialogTitle className="sr-only">Command Palette</DialogTitle>
-        <DialogDescription className="sr-only">Search for a command or navigate to a page</DialogDescription>
         <CommandChainInput
           placeholder={commandMode ? commandModePlaceholders[commandMode] : defaultCommandPlaceholder}
           badge={getCommandBadge(commandMode, clearSearchMode)}

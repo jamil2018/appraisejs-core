@@ -10,24 +10,9 @@ export function getBrowserEngineOptions() {
 }
 
 export const testRunQuickTips = [
-  {
-    title: 'Choose a descriptive name',
-    description: 'Use clear, specific names that indicate the purpose for your test run',
-  },
-  {
-    title: 'Select the environment for your test run',
-    description: 'Choose the environment that best suits your selected tests',
-  },
-  {
-    title: 'Select the browser engine for your test run',
-    description: 'Select the browser engine that is compatible with your selected test cases',
-  },
-  {
-    title: 'Select the test suites or tags for your test run',
-    description: 'You can filter by tags or browse suites and choose full suites or child subsets',
-  },
-  {
-    title: 'Select the test workers count for your test run',
-    description: 'Parallel workers can be used to run your test cases in parallel to speed up the test execution',
-  },
+  { title: 'Choose tests', description: 'Choose a suite or filter by tags to select scenarios.' },
+  { title: 'Name the run', description: 'Use a name that describes what this run checks.' },
+  { title: 'Choose an environment', description: 'Confirm where the selected tests will run.' },
+  { title: 'Set the worker count', description: 'Use one worker for serial execution.' },
+  { title: 'Choose a browser engine', description: 'Select an engine supported by the chosen tests.' },
 ] as const

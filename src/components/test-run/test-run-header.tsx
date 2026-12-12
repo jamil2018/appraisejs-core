@@ -34,15 +34,17 @@ export function TestRunHeader({
   const passedCount = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.PASSED).length
   const untestedCount = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.UNTESTED).length
   const summary = testRun.runSummary
-  const outcomeTitle = summary?.neverStarted
-    ? 'Checks didn’t run'
-    : {
-        [TestRunResult.PASSED]: 'Run passed',
-        [TestRunResult.FAILED]: 'Run failed',
-        [TestRunResult.BLOCKED]: 'Run blocked pending human verification',
-        [TestRunResult.CANCELLED]: 'Run cancelled',
-        [TestRunResult.PENDING]: 'Run result pending',
-      }[testRun.result]
+  const outcomeTitle = summary?.ownershipUnconfirmed
+    ? 'Termination unverified'
+    : summary?.neverStarted
+      ? 'Checks didn’t run'
+      : {
+          [TestRunResult.PASSED]: 'Run passed',
+          [TestRunResult.FAILED]: 'Run failed',
+          [TestRunResult.BLOCKED]: 'Run blocked pending human verification',
+          [TestRunResult.CANCELLED]: 'Run cancelled',
+          [TestRunResult.PENDING]: 'Run result pending',
+        }[testRun.result]
   const untestedLabel =
     testRun.status === TestRunStatus.COMPLETED || testRun.status === TestRunStatus.CANCELLED
       ? 'without a recorded result'
@@ -77,7 +79,11 @@ export function TestRunHeader({
       </EntityHeader>
       <section aria-labelledby="test-run-outcome-heading" className="rounded-xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <TestRunResultBadge result={testRun.result} />
+          {summary?.ownershipUnconfirmed ? (
+            <span className="text-sm font-medium text-warning">Needs attention</span>
+          ) : (
+            <TestRunResultBadge result={testRun.result} />
+          )}
           <h2 id="test-run-outcome-heading" className="text-lg font-semibold">
             {outcomeTitle}
           </h2>

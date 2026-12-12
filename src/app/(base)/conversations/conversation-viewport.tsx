@@ -4,7 +4,9 @@ import { ArrowDown } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
+import { ChatLiveTurn, useChatLiveTurn } from './chat-live-turn'
 import { JourneyArtifactsControl, JourneyArtifactsLayout } from './journey-artifacts'
 
 function nearBottom(element: HTMLElement) {
@@ -31,14 +33,20 @@ export function ConversationViewport({
   label,
   followLatest = true,
   journeyArtifacts,
+  savedPromptIds,
+  emptyContent,
 }: {
   header: ReactNode
-  children: ReactNode
+  children?: ReactNode
   composer: ReactNode
   label: string
   followLatest?: boolean
+  savedPromptIds?: string[]
+  emptyContent?: ReactNode
   journeyArtifacts?: { journeyId: string; projectId: string }
 }) {
+  const live = useChatLiveTurn()
+  const empty = emptyContent != null && !live?.turn
   const viewport = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const following = useRef(followLatest)
@@ -60,11 +68,15 @@ export function ConversationViewport({
     observer.observe(thread)
     observer.observe(scroller)
     return () => observer.disconnect()
-  }, [followLatest, journeyArtifacts?.journeyId, journeyArtifacts?.projectId])
+  }, [empty, followLatest, journeyArtifacts?.journeyId, journeyArtifacts?.projectId])
 
   const conversation = (
-    <div className="@container flex min-w-0 flex-1 flex-col" data-conversation-column="">
-      <div className="lg:@min-[34rem]:px-10 shrink-0 px-4 pt-4 sm:px-6">
+    <div
+      className="@container group/chat flex min-w-0 flex-1 flex-col"
+      data-conversation-column=""
+      data-chat-empty={empty}
+    >
+      <div className="shrink-0 px-4 pt-4 sm:px-6">
         {header}
         {journeyArtifacts && (
           <div className="pb-2 xl:hidden">
@@ -72,10 +84,26 @@ export function ConversationViewport({
           </div>
         )}
       </div>
-      <div className="relative min-h-0 flex-1">
+      <div className={cn('relative min-h-0 flex-1', showLatest && 'has-[details[open]]:pb-12')} hidden={empty}>
         <div
           aria-label={label}
-          className="app-focus lg:@min-[34rem]:px-10 h-full overflow-y-auto overscroll-contain px-4 [scrollbar-color:rgb(var(--input-rgb)/0.38)_transparent] [scrollbar-width:thin] focus-visible:outline-offset-[-2px] sm:px-6"
+          className="app-focus h-full overflow-y-auto overscroll-contain px-4 [scrollbar-color:rgb(var(--input-rgb)/0.38)_transparent] [scrollbar-width:thin] focus-visible:outline-offset-[-2px] sm:px-6"
+          onClickCapture={event => {
+            const summary = event.target instanceof Element ? event.target.closest('summary') : null
+            const details = summary?.parentElement
+            if (!(details instanceof HTMLDetailsElement) || details.open) return
+            // Keyboard activation has no pointerdown. Keep the top of a tall review in view
+            // instead of letting the transcript observer follow its newly expanded bottom.
+            following.current = false
+            const scroller = event.currentTarget
+            requestAnimationFrame(() => {
+              if (!details.open || !scroller.contains(details)) return
+              const bounds = scroller.getBoundingClientRect()
+              const panel = details.getBoundingClientRect()
+              const offset = Math.min(panel.bottom - bounds.bottom + 16, panel.top - bounds.top - 12)
+              if (offset > 0) scroller.scrollTop += offset
+            })
+          }}
           onPointerDownCapture={() => {
             following.current = false
           }}
@@ -87,8 +115,9 @@ export function ConversationViewport({
           role="region"
           tabIndex={0}
         >
-          <div className="mx-auto w-full max-w-[50rem] space-y-5 pb-10 pt-6" ref={content}>
+          <div className="w-full max-w-[50rem] space-y-5 pb-10 pt-6" ref={content}>
             {children}
+            <ChatLiveTurn savedPromptIds={savedPromptIds} />
           </div>
         </div>
         <Button
@@ -111,9 +140,20 @@ export function ConversationViewport({
           <ArrowDown aria-hidden="true" />
         </Button>
       </div>
+      {empty && (
+        <div className="mx-auto flex w-full max-w-[50rem] flex-1 flex-col justify-end px-4 pb-4 sm:px-6">
+          {emptyContent}
+        </div>
+      )}
       {composer != null && (
-        <div className="lg:@min-[34rem]:px-10 shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
-          <div className="mx-auto w-full min-w-0 max-w-[50rem]">{composer}</div>
+        <div
+          className={
+            empty
+              ? 'mx-auto w-full max-w-[50rem] flex-1 px-4 pt-2 sm:px-6'
+              : 'shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:px-6'
+          }
+        >
+          <div className="w-full min-w-0 max-w-[50rem]">{composer}</div>
         </div>
       )}
     </div>

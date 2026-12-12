@@ -13,18 +13,39 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button'
 import type { ChatGptProfile, ChatGptSettingsStatus } from '@/services/provider-connection/chatgpt-connection-service'
 
+import { ClearProviderConnection, ProviderConnectionCard } from './provider-connection-card'
+
+const stateLabel: Record<ChatGptSettingsStatus['state'], string> = {
+  disconnected: 'Disconnected',
+  'awaiting-consent': 'Awaiting consent',
+  starting: 'Connecting',
+  verifying: 'Finishing sign-in',
+  connected: 'Connected',
+  expired: 'Renewal needed',
+  'plan-permission-required': 'Permission needed',
+  denied: 'Cancelled',
+  'timed-out': 'Timed out',
+  failed: 'Connection failed',
+  unavailable: 'Unavailable',
+  'storage-unavailable': 'Secure storage unavailable',
+  'review-mode': 'Review mode',
+}
+
 const description: Record<ChatGptSettingsStatus['state'], string> = {
   disconnected: 'Connect an eligible ChatGPT account for this local installation.',
   'awaiting-consent': 'Continue in your browser to review access in ChatGPT.',
-  starting: 'Preparing a local sign-in.',
-  verifying: 'Checking the connection.',
-  connected: 'Authorized. Open a saved project chat to review and send a ChatGPT lookup.',
+  starting: 'Checking secure storage before sign-in.',
+  verifying: 'Finishing sign-in and checking secure storage.',
+  connected: 'Account authorized. Return to Chat to ask for a reply or review a separate lookup.',
   expired: 'ChatGPT access needs renewal. Sign in again to reconnect.',
   'plan-permission-required': 'ChatGPT plan access was not granted. Review permissions when you reconnect.',
   denied: 'Sign-in was cancelled in ChatGPT.',
   'timed-out': 'The sign-in window expired. Start again from Appraise.',
-  failed: 'Appraise could not complete the connection. Try again.',
+  failed: 'ChatGPT sign-in could not be confirmed. Choose Connect ChatGPT to try again.',
   unavailable: 'Private credential storage is unavailable on this installation.',
+  'storage-unavailable':
+    'AppraiseJS couldn’t save or verify this connection in secure storage. Open AppraiseJS from your usual desktop session and check that your credential vault is available.',
+  'review-mode': 'ChatGPT is unavailable in this review. To connect, open AI providers in your regular installation.',
 }
 
 function awaitingProvider(state: ChatGptSettingsStatus['state']) {
@@ -82,22 +103,24 @@ export function ChatGptSettings({
   }
 
   return (
-    <div className="min-w-0 space-y-3 px-4 py-3 text-sm">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 space-y-0.5">
-          <p className="font-medium">ChatGPT</p>
-          <p className="text-xs leading-5 text-muted-foreground" role="status">
-            {actionError ? 'Couldn’t check the connection. Refresh Settings and try again.' : description[status.state]}
-            {'account' in status && status.account && <span className="block">{status.account}</span>}
-          </p>
-        </div>
-        <ChatGptControls status={status} busy={busy} act={act} />
-      </div>
-      {!waiting && profiles.length > 0 && (
+    <ProviderConnectionCard
+      provider="chatgpt"
+      name="ChatGPT"
+      label={stateLabel[status.state]}
+      attention={
+        status.state === 'expired' ||
+        status.state === 'plan-permission-required' ||
+        status.state === 'storage-unavailable'
+      }
+      description={
+        actionError ? 'Couldn’t check the connection. Refresh AI providers and try again.' : description[status.state]
+      }
+      account={'account' in status ? status.account : undefined}
+      actions={<ChatGptControls status={status} busy={busy} act={act} />}
+    >
+      {!waiting && status.state !== 'review-mode' && profiles.length > 0 && (
         <details className="text-xs">
-          <summary className="app-focus w-fit cursor-pointer rounded-md text-muted-foreground">
-            ChatGPT accounts
-          </summary>
+          <summary className="app-focus w-fit cursor-pointer rounded-md text-muted-foreground">Accounts</summary>
           <div className="mt-2 flex flex-wrap gap-2">
             {profiles.map(profile => (
               <Button
@@ -117,7 +140,7 @@ export function ChatGptSettings({
           </div>
         </details>
       )}
-    </div>
+    </ProviderConnectionCard>
   )
 }
 
@@ -149,25 +172,24 @@ function ChatGptControls({
         </div>
       )
     case 'connected':
-      return (
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => act(disconnectChatGptConnection)}>
-          Disconnect locally
-        </Button>
-      )
+      return <ClearProviderConnection name="ChatGPT" disabled={busy} onClear={() => act(disconnectChatGptConnection)} />
     case 'starting':
     case 'verifying':
     case 'unavailable':
+    case 'review-mode':
       return null
     default:
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => act(beginChatGptConnection)}>
-            {status.state === 'plan-permission-required' ? 'Review ChatGPT permissions' : 'Connect ChatGPT'}
+          <Button size="sm" disabled={busy} onClick={() => act(beginChatGptConnection)}>
+            {status.state === 'plan-permission-required'
+              ? 'Review ChatGPT permissions'
+              : status.state === 'expired'
+                ? 'Reconnect ChatGPT'
+                : 'Connect ChatGPT'}
           </Button>
-          {status.state !== 'disconnected' && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(disconnectChatGptConnection)}>
-              Clear local connection
-            </Button>
+          {status.state !== 'disconnected' && status.state !== 'storage-unavailable' && (
+            <ClearProviderConnection name="ChatGPT" disabled={busy} onClear={() => act(disconnectChatGptConnection)} />
           )}
         </div>
       )

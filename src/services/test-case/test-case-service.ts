@@ -8,10 +8,20 @@ import storageV2 from '../../../scripts/first-scenario-review/storage-v2-pins.js
 import { createHash, randomUUID } from 'node:crypto'
 import { testCaseSchema } from '@/constants/form-opts/test-case-form-opts'
 import { generateUniqueTestCaseIdentifier } from '@/lib/test-case-utils'
-import { templateTestCaseToTestCaseConverter, validateConvertedTestCaseData } from '@/lib/transformers/template-test-case-converter'
-import { canonicalSharedResourceJson, isSharedResourceDigest, isSharedResourceId, sharedResourceBounds, sharedResourceKinds } from '@/lib/quality-journey/shared-resource-contract'
+import {
+  templateTestCaseToTestCaseConverter,
+  validateConvertedTestCaseData,
+} from '@/lib/transformers/template-test-case-converter'
+import {
+  canonicalSharedResourceJson,
+  isSharedResourceDigest,
+  isSharedResourceId,
+  sharedResourceBounds,
+  sharedResourceKinds,
+} from '@/lib/quality-journey/shared-resource-contract'
 import { TagType, type Prisma } from '@prisma/client'
 import type { z } from 'zod'
+import type { TestCasePickerRow } from '@/types/test-case-picker'
 import { ServiceError } from '@/services/shared/errors'
 import { createTestSuiteInTransaction } from '@/services/test-suite/test-suite-service'
 import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/shared/authoring-edit-version'
@@ -27,31 +37,50 @@ type Tx = Prisma.TransactionClient
 type TestCaseInput = z.input<typeof testCaseSchema>
 type Examined = { count: number }
 const rowLimit = 65_536
-const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
-const caseSelect = { id: true, targetProjectId: true, archivedAt: true, collaborationManaged: true, updatedAt: true } as const
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+const caseSelect = {
+  id: true,
+  targetProjectId: true,
+  archivedAt: true,
+  collaborationManaged: true,
+  updatedAt: true,
+} as const
 const reviewedCaseSelect = { ...caseSelect, title: true } as const
 const reviewedCaseDeletionLimit = 32
 type ReviewedTestCaseDeletionRecord = Readonly<{ id: string; title: string; updatedAt: string; guardEpoch: number }>
-const tagSelect = { id: true, targetProjectId: true, name: true, tagExpression: true, type: true, archivedAt: true } as const
+const tagSelect = {
+  id: true,
+  targetProjectId: true,
+  name: true,
+  tagExpression: true,
+  type: true,
+  archivedAt: true,
+} as const
 const refuse: (reason: string) => never = reason => {
   throw new ServiceError('Test case mutation requires exact bounded shared-resource effects.', 'CONFLICT', 409, {
-    protocol: 'M06_SHARED_TEST_CASE_MUTATION_EFFECTS_V1', reason,
+    protocol: 'M06_SHARED_TEST_CASE_MUTATION_EFFECTS_V1',
+    reason,
   })
 }
 const relationships: () => never = () => {
   throw new ServiceError(
     'Test case project relationships are invalid or a referenced Step Definition is not ready and exact',
-    'VALIDATION', 400,
+    'VALIDATION',
+    400,
   )
 }
-const missing: () => never = () => { throw new ServiceError('Test case not found', 'NOT_FOUND', 404) }
+const missing: () => never = () => {
+  throw new ServiceError('Test case not found', 'NOT_FOUND', 404)
+}
 
 /** Rename only the live, scoped case whose title still matches the attached snapshot. The caller owns this transaction. */
 export async function renameTestCaseTitleInTransaction(
-  tx: Tx, input: { targetProjectId: string; testCaseId: string; expectedTitle: string; nextTitle: string },
+  tx: Tx,
+  input: { targetProjectId: string; testCaseId: string; expectedTitle: string; nextTitle: string },
 ): Promise<{ id: string; title: string }> {
   const { targetProjectId, testCaseId, expectedTitle } = input
-  if (!isSharedResourceId(targetProjectId) || !isSharedResourceId(testCaseId) || typeof expectedTitle !== 'string') relationships()
+  if (!isSharedResourceId(targetProjectId) || !isSharedResourceId(testCaseId) || typeof expectedTitle !== 'string')
+    relationships()
   if (typeof input.nextTitle !== 'string') relationships()
   const title = input.nextTitle.trim()
   if (title.length < 3 || title.length > 512 || Buffer.byteLength(title, 'utf8') > 2_048) relationships()
@@ -59,15 +88,24 @@ export async function renameTestCaseTitleInTransaction(
     where: { id: testCaseId, targetProjectId, archivedAt: null },
     select: { id: true, targetProjectId: true, title: true, archivedAt: true },
   })
-  if (!current || current.id !== testCaseId || current.targetProjectId !== targetProjectId || current.archivedAt !== null) missing()
+  if (
+    !current ||
+    current.id !== testCaseId ||
+    current.targetProjectId !== targetProjectId ||
+    current.archivedAt !== null
+  )
+    missing()
   if (current.title !== expectedTitle) {
     throw new ServiceError('The attached test case title changed. Refresh it before renaming.', 'CONFLICT', 409)
   }
   await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-    existing: keys([testCaseId], []), newRoots: [], deleted: [],
+    existing: keys([testCaseId], []),
+    newRoots: [],
+    deleted: [],
   })
   const result = await tx.testCase.updateMany({
-    where: { id: testCaseId, targetProjectId, archivedAt: null, title: expectedTitle }, data: { title },
+    where: { id: testCaseId, targetProjectId, archivedAt: null, title: expectedTitle },
+    data: { title },
   })
   if (result.count !== 1) {
     throw new ServiceError('The attached test case changed during renaming.', 'CONFLICT', 409)
@@ -84,14 +122,23 @@ function examined<T extends { id: string }>(rows: T[], budget: Examined) {
   }
   return rows
 }
-function scoped<T extends { id: string; targetProjectId: string }>(rows: T[], targetProjectId: string, budget: Examined) {
+function scoped<T extends { id: string; targetProjectId: string }>(
+  rows: T[],
+  targetProjectId: string,
+  budget: Examined,
+) {
   examined(rows, budget)
   if (rows.some(row => row.targetProjectId !== targetProjectId)) refuse('RELATED_SCOPE')
   return rows
 }
 function inputIds(ids: string[]) {
-  if (!Array.isArray(ids) || ids.length > sharedResourceBounds.keys ||
-    ids.some(id => !isSharedResourceId(id)) || new Set(ids).size !== ids.length) relationships()
+  if (
+    !Array.isArray(ids) ||
+    ids.length > sharedResourceBounds.keys ||
+    ids.some(id => !isSharedResourceId(id)) ||
+    new Set(ids).size !== ids.length
+  )
+    relationships()
   return [...ids]
 }
 function snapshot(value: TestCaseInput, targetProjectId: string) {
@@ -124,111 +171,253 @@ async function suiteModules(tx: Tx, moduleIds: string[], targetProjectId: string
   const ids = [...new Set(moduleIds)]
   if (!ids.length) return
   if (ids.some(id => !isSharedResourceId(id))) refuse('MODULE_ENDPOINT')
-  const modules = scoped(await tx.module.findMany({ where: { id: { in: ids } },
-    select: { id: true, targetProjectId: true }, take: rowLimit - budget.count + 1 }), targetProjectId, budget)
+  const modules = scoped(
+    await tx.module.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, targetProjectId: true },
+      take: rowLimit - budget.count + 1,
+    }),
+    targetProjectId,
+    budget,
+  )
   if (modules.length !== ids.length || modules.some(row => !ids.includes(row.id))) refuse('MODULE_ENDPOINT')
 }
 async function validateTestCaseRelationships(tx: Tx, value: TestCaseInput, targetProjectId: string, budget: Examined) {
-  const suites = examined(await tx.testSuite.findMany({ where: { id: { in: value.testSuiteIds } },
-    select: { id: true, targetProjectId: true, moduleId: true, archivedAt: true },
-    take: rowLimit - budget.count + 1 }), budget)
-  if (suites.length !== value.testSuiteIds.length ||
-    suites.some(row => !value.testSuiteIds.includes(row.id) || row.targetProjectId !== targetProjectId || row.archivedAt !== null)) relationships()
-  await suiteModules(tx, suites.map(row => row.moduleId), targetProjectId, budget)
-  const tags = examined(await tx.tag.findMany({ where: { id: { in: value.tagIds ?? [] } },
-    select: tagSelect, take: rowLimit - budget.count + 1 }), budget)
-  if (tags.length !== (value.tagIds ?? []).length || tags.some(row =>
-    !(value.tagIds ?? []).includes(row.id) || row.targetProjectId !== targetProjectId || row.archivedAt !== null ||
-    (row.type !== TagType.IDENTIFIER && row.type !== TagType.FILTER))) relationships()
+  const suites = examined(
+    await tx.testSuite.findMany({
+      where: { id: { in: value.testSuiteIds } },
+      select: { id: true, targetProjectId: true, moduleId: true, archivedAt: true },
+      take: rowLimit - budget.count + 1,
+    }),
+    budget,
+  )
+  if (
+    suites.length !== value.testSuiteIds.length ||
+    suites.some(
+      row => !value.testSuiteIds.includes(row.id) || row.targetProjectId !== targetProjectId || row.archivedAt !== null,
+    )
+  )
+    relationships()
+  await suiteModules(
+    tx,
+    suites.map(row => row.moduleId),
+    targetProjectId,
+    budget,
+  )
+  const tags = examined(
+    await tx.tag.findMany({
+      where: { id: { in: value.tagIds ?? [] } },
+      select: tagSelect,
+      take: rowLimit - budget.count + 1,
+    }),
+    budget,
+  )
+  if (
+    tags.length !== (value.tagIds ?? []).length ||
+    tags.some(
+      row =>
+        !(value.tagIds ?? []).includes(row.id) ||
+        row.targetProjectId !== targetProjectId ||
+        row.archivedAt !== null ||
+        (row.type !== TagType.IDENTIFIER && row.type !== TagType.FILTER),
+    )
+  )
+    relationships()
   const definitions = await resolveReadyExactStepDefinitions(value.steps, tx)
   if (!definitions) relationships()
   return definitions
 }
-function prepareTestCaseWrites(value: TestCaseInput, definitions: Awaited<ReturnType<typeof validateTestCaseRelationships>>) {
+function prepareTestCaseWrites(
+  value: TestCaseInput,
+  definitions: Awaited<ReturnType<typeof validateTestCaseRelationships>>,
+) {
   return { steps: testCaseStepCreates(value.steps, definitions), flowBlocks: flowBlockCreates(value.flowBlocks) }
 }
 async function oldRelationships(tx: Tx, ids: string[], targetProjectId: string, budget: Examined) {
-  const suites = scoped(await tx.testSuite.findMany({ where: { testCases: { some: { id: { in: ids } } } },
-    select: { id: true, targetProjectId: true, moduleId: true, archivedAt: true },
-    orderBy: { id: 'asc' }, take: rowLimit - budget.count + 1 }), targetProjectId, budget)
-  await suiteModules(tx, suites.map(row => row.moduleId), targetProjectId, budget)
-  const tags = scoped(await tx.tag.findMany({ where: { testCases: { some: { id: { in: ids } } } },
-    select: tagSelect, orderBy: { id: 'asc' }, take: rowLimit - budget.count + 1 }), targetProjectId, budget)
-  if (tags.some(tag => typeof tag.name !== 'string' || typeof tag.tagExpression !== 'string' ||
-    (tag.type !== TagType.IDENTIFIER && tag.type !== TagType.FILTER))) refuse('TAG_TYPE')
+  const suites = scoped(
+    await tx.testSuite.findMany({
+      where: { testCases: { some: { id: { in: ids } } } },
+      select: { id: true, targetProjectId: true, moduleId: true, archivedAt: true },
+      orderBy: { id: 'asc' },
+      take: rowLimit - budget.count + 1,
+    }),
+    targetProjectId,
+    budget,
+  )
+  await suiteModules(
+    tx,
+    suites.map(row => row.moduleId),
+    targetProjectId,
+    budget,
+  )
+  const tags = scoped(
+    await tx.tag.findMany({
+      where: { testCases: { some: { id: { in: ids } } } },
+      select: tagSelect,
+      orderBy: { id: 'asc' },
+      take: rowLimit - budget.count + 1,
+    }),
+    targetProjectId,
+    budget,
+  )
+  if (
+    tags.some(
+      tag =>
+        typeof tag.name !== 'string' ||
+        typeof tag.tagExpression !== 'string' ||
+        (tag.type !== TagType.IDENTIFIER && tag.type !== TagType.FILTER),
+    )
+  )
+    refuse('TAG_TYPE')
   return { suites, tags }
 }
 async function children(tx: Tx, ids: string[], targetProjectId: string, budget: Examined) {
-  const steps = examined(await tx.testCaseStep.findMany({ where: { testCaseId: { in: ids } },
-    select: { id: true, testCaseId: true }, take: rowLimit - budget.count + 1 }), budget)
+  const steps = examined(
+    await tx.testCaseStep.findMany({
+      where: { testCaseId: { in: ids } },
+      select: { id: true, testCaseId: true },
+      take: rowLimit - budget.count + 1,
+    }),
+    budget,
+  )
   if (steps.some(row => !ids.includes(row.testCaseId))) refuse('STEP_ENDPOINT')
   const stepIds = steps.map(row => row.id)
-  const parameters = examined(await tx.testCaseStepParameter.findMany({ where: { testCaseStepId: { in: stepIds } },
-    select: { id: true, testCaseStepId: true, locatorId: true }, take: rowLimit - budget.count + 1 }), budget)
-  if (parameters.some(row => !stepIds.includes(row.testCaseStepId) ||
-    (row.locatorId !== null && !isSharedResourceId(row.locatorId)))) refuse('PARAMETER_ENDPOINT')
-  const locatorIds = [...new Set(parameters.flatMap(row => row.locatorId === null ? [] : [row.locatorId]))]
+  const parameters = examined(
+    await tx.testCaseStepParameter.findMany({
+      where: { testCaseStepId: { in: stepIds } },
+      select: { id: true, testCaseStepId: true, locatorId: true },
+      take: rowLimit - budget.count + 1,
+    }),
+    budget,
+  )
+  if (
+    parameters.some(
+      row => !stepIds.includes(row.testCaseStepId) || (row.locatorId !== null && !isSharedResourceId(row.locatorId)),
+    )
+  )
+    refuse('PARAMETER_ENDPOINT')
+  const locatorIds = [...new Set(parameters.flatMap(row => (row.locatorId === null ? [] : [row.locatorId])))]
   if (locatorIds.length) {
-    const locators = scoped(await tx.locator.findMany({ where: { id: { in: locatorIds } },
-      select: { id: true, targetProjectId: true }, take: rowLimit - budget.count + 1 }), targetProjectId, budget)
-    if (locators.length !== locatorIds.length || locators.some(row => !locatorIds.includes(row.id))) refuse('LOCATOR_ENDPOINT')
+    const locators = scoped(
+      await tx.locator.findMany({
+        where: { id: { in: locatorIds } },
+        select: { id: true, targetProjectId: true },
+        take: rowLimit - budget.count + 1,
+      }),
+      targetProjectId,
+      budget,
+    )
+    if (locators.length !== locatorIds.length || locators.some(row => !locatorIds.includes(row.id)))
+      refuse('LOCATOR_ENDPOINT')
   }
-  const blocks = examined(await tx.testCaseFlowBlock.findMany({ where: { testCaseId: { in: ids } },
-    select: { id: true, testCaseId: true }, take: rowLimit - budget.count + 1 }), budget)
+  const blocks = examined(
+    await tx.testCaseFlowBlock.findMany({
+      where: { testCaseId: { in: ids } },
+      select: { id: true, testCaseId: true },
+      take: rowLimit - budget.count + 1,
+    }),
+    budget,
+  )
   if (blocks.some(row => !ids.includes(row.testCaseId))) refuse('FLOW_BLOCK_ENDPOINT')
   const blockIds = blocks.map(row => row.id)
-  const nodes = examined(await tx.testCaseFlowBlockNode.findMany({ where: { flowBlockId: { in: blockIds } },
-    select: { id: true, flowBlockId: true }, take: rowLimit - budget.count + 1 }), budget)
+  const nodes = examined(
+    await tx.testCaseFlowBlockNode.findMany({
+      where: { flowBlockId: { in: blockIds } },
+      select: { id: true, flowBlockId: true },
+      take: rowLimit - budget.count + 1,
+    }),
+    budget,
+  )
   if (nodes.some(row => !blockIds.includes(row.flowBlockId))) refuse('FLOW_NODE_ENDPOINT')
   return { stepIds, parameterIds: parameters.map(row => row.id), blockIds }
 }
 async function removeChildren(tx: Tx, ids: string[], owned: Awaited<ReturnType<typeof children>>) {
-  if (owned.parameterIds.length) await tx.testCaseStepParameter.deleteMany({
-    where: { id: { in: owned.parameterIds }, testCaseStepId: { in: owned.stepIds } },
-  })
-  if (owned.stepIds.length) await tx.testCaseStep.deleteMany({ where: { id: { in: owned.stepIds }, testCaseId: { in: ids } } })
-  if (owned.blockIds.length) await tx.testCaseFlowBlock.deleteMany({ where: { id: { in: owned.blockIds }, testCaseId: { in: ids } } })
+  if (owned.parameterIds.length)
+    await tx.testCaseStepParameter.deleteMany({
+      where: { id: { in: owned.parameterIds }, testCaseStepId: { in: owned.stepIds } },
+    })
+  if (owned.stepIds.length)
+    await tx.testCaseStep.deleteMany({ where: { id: { in: owned.stepIds }, testCaseId: { in: ids } } })
+  if (owned.blockIds.length)
+    await tx.testCaseFlowBlock.deleteMany({ where: { id: { in: owned.blockIds }, testCaseId: { in: ids } } })
 }
 async function deletionReferences(tx: Tx, ids: string[], targetProjectId: string, budget: Examined) {
   // No historical source proof exists for erasure or a dangling bare Case identity.
-  const where = { testCaseId: { in: ids } }, select = { id: true }
-  if (await tx.testRunTestCase.findFirst({ where, select }) || await tx.review.findFirst({ where, select }) ||
-    await tx.linkedJiraTicket.findFirst({ where, select }) || await tx.reportTestCase.findFirst({ where, select }) ||
-    await tx.qualityJourneyAutomationMaterialization.findFirst({ where, select }) ||
-    await tx.qualityJourneyAutomationTargetBinding.findFirst({ where, select })) refuse('HISTORICAL_CASE_REFERENCE')
+  const where = { testCaseId: { in: ids } },
+    select = { id: true }
+  if (
+    (await tx.testRunTestCase.findFirst({ where, select })) ||
+    (await tx.review.findFirst({ where, select })) ||
+    (await tx.linkedJiraTicket.findFirst({ where, select })) ||
+    (await tx.reportTestCase.findFirst({ where, select })) ||
+    (await tx.qualityJourneyAutomationMaterialization.findFirst({ where, select })) ||
+    (await tx.qualityJourneyAutomationTargetBinding.findFirst({ where, select }))
+  )
+    refuse('HISTORICAL_CASE_REFERENCE')
   // Metrics are an excluded derived projection; validate its exact cascade scope.
-  const metrics = scoped(await tx.testCaseMetrics.findMany({ where,
-    select: { id: true, targetProjectId: true, testCaseId: true },
-    take: rowLimit - budget.count + 1 }), targetProjectId, budget)
+  const metrics = scoped(
+    await tx.testCaseMetrics.findMany({
+      where,
+      select: { id: true, targetProjectId: true, testCaseId: true },
+      take: rowLimit - budget.count + 1,
+    }),
+    targetProjectId,
+    budget,
+  )
   if (metrics.some(row => !ids.includes(row.testCaseId))) refuse('METRICS_ENDPOINT')
 }
-async function orphanIdentifiers(tx: Tx, tags: Awaited<ReturnType<typeof oldRelationships>>['tags'],
-  ids: string[], targetProjectId: string, budget: Examined) {
+async function orphanIdentifiers(
+  tx: Tx,
+  tags: Awaited<ReturnType<typeof oldRelationships>>['tags'],
+  ids: string[],
+  targetProjectId: string,
+  budget: Examined,
+) {
   const candidates = tags.filter(tag => tag.type === TagType.IDENTIFIER && tag.name.startsWith('tc_'))
   if (candidates.length > sharedResourceBounds.keys) refuse('IDENTIFIER_TAG_BOUND')
   const orphanIds: string[] = []
   for (const candidate of candidates) {
-    const tag = await tx.tag.findFirst({ where: { id: candidate.id }, select: { ...tagSelect,
-      testCases: { select: { id: true, targetProjectId: true }, take: rowLimit - budget.count + 1 },
-      testSuites: { select: { id: true, targetProjectId: true }, take: rowLimit - budget.count + 1 },
-      testRuns: { select: { id: true, targetProjectId: true }, take: rowLimit - budget.count + 1 },
-    } })
-    if (!tag || tag.id !== candidate.id || tag.targetProjectId !== targetProjectId ||
-      tag.type !== TagType.IDENTIFIER || !tag.name.startsWith('tc_')) refuse('IDENTIFIER_TAG_SCOPE')
+    const tag = await tx.tag.findFirst({
+      where: { id: candidate.id },
+      select: {
+        ...tagSelect,
+        testCases: { select: { id: true, targetProjectId: true }, take: rowLimit - budget.count + 1 },
+        testSuites: { select: { id: true, targetProjectId: true }, take: rowLimit - budget.count + 1 },
+        testRuns: { select: { id: true, targetProjectId: true }, take: rowLimit - budget.count + 1 },
+      },
+    })
+    if (
+      !tag ||
+      tag.id !== candidate.id ||
+      tag.targetProjectId !== targetProjectId ||
+      tag.type !== TagType.IDENTIFIER ||
+      !tag.name.startsWith('tc_')
+    )
+      refuse('IDENTIFIER_TAG_SCOPE')
     examined([tag], budget)
-    scoped(tag.testCases, targetProjectId, budget); scoped(tag.testSuites, targetProjectId, budget)
+    scoped(tag.testCases, targetProjectId, budget)
+    scoped(tag.testSuites, targetProjectId, budget)
     scoped(tag.testRuns, targetProjectId, budget)
-    if (!tag.testSuites.length && !tag.testRuns.length && tag.testCases.every(row => ids.includes(row.id))) orphanIds.push(tag.id)
+    if (!tag.testSuites.length && !tag.testRuns.length && tag.testCases.every(row => ids.includes(row.id)))
+      orphanIds.push(tag.id)
   }
   return orphanIds
 }
 
-async function createTestCaseFromSnapshotInTransaction(tx: Tx, input: TestCaseInput, targetProjectId: string, id: string) {
+async function createTestCaseFromSnapshotInTransaction(
+  tx: Tx,
+  input: TestCaseInput,
+  targetProjectId: string,
+  id: string,
+) {
   const definitions = await validateTestCaseRelationships(tx, input, targetProjectId, { count: 0 })
-  const prepared = prepareTestCaseWrites(input, definitions), existing = keys([], input.testSuiteIds)
+  const prepared = prepareTestCaseWrites(input, definitions),
+    existing = keys([], input.testSuiteIds)
   if (existing.length + 1 > sharedResourceBounds.keys) refuse('RESOURCE_BOUND')
   await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-    existing, newRoots: [{ kind: 'TEST_CASE', resourceId: id }], deleted: [],
+    existing,
+    newRoots: [{ kind: 'TEST_CASE', resourceId: id }],
+    deleted: [],
   })
   return storePreparedCase(tx, input, targetProjectId, id, prepared)
 }
@@ -308,7 +497,8 @@ async function readFirstPublicationSelection(tx: Tx, selection: FirstPublication
     select: { kind: true, epoch: true },
     take: sharedResourceKinds.length + 1,
   })
-  if (observedEpochs.length !== sharedResourceKinds.length) return publicationRefusal('PUBLICATION_DOMAIN_SCOPE_CHANGED')
+  if (observedEpochs.length !== sharedResourceKinds.length)
+    return publicationRefusal('PUBLICATION_DOMAIN_SCOPE_CHANGED')
   const epochs = observedEpochs.map(row => {
     const kind = sharedResourceKinds.find(value => value === row.kind)
     if (!kind) return publicationRefusal('PUBLICATION_DOMAIN_SCOPE_CHANGED')
@@ -458,7 +648,8 @@ export async function createTestCaseFromInputInTransaction(tx: Tx, value: TestCa
 
 /** Keep the manual writer's validated input snapshot and generated identity before its first database await. */
 export async function createTestCaseFromInput(value: TestCaseInput, targetProjectId: string) {
-  const input = snapshot(value, targetProjectId), id = randomUUID()
+  const input = snapshot(value, targetProjectId),
+    id = randomUUID()
   return prisma.$transaction(tx => createTestCaseFromSnapshotInTransaction(tx, input, targetProjectId, id))
 }
 
@@ -491,73 +682,125 @@ export async function createTestCaseDraft(
       suiteId = suite.id
     } else {
       if (!input.moduleId) throw new ServiceError('Select a module for the new suite.', 'VALIDATION', 400)
-      const suite = await createTestSuiteInTransaction(tx, { name: input.suite.name, moduleId: input.moduleId }, targetProjectId)
+      const suite = await createTestSuiteInTransaction(
+        tx,
+        { name: input.suite.name, moduleId: input.moduleId },
+        targetProjectId,
+      )
       suiteId = suite.id
     }
-    const snapshotInput = snapshot({
-      title: input.title,
-      description: input.description,
-      testSuiteIds: [suiteId],
-      steps: [],
-      flowBlocks: [],
-    }, targetProjectId)
+    const snapshotInput = snapshot(
+      {
+        title: input.title,
+        description: input.description,
+        testSuiteIds: [suiteId],
+        steps: [],
+        flowBlocks: [],
+      },
+      targetProjectId,
+    )
     return createTestCaseFromSnapshotInTransaction(tx, snapshotInput, targetProjectId, id)
   })
 }
 
 /** Create one self-contained linear case from a same-project template in the caller's saved-chat transaction. */
 export async function createTestCaseFromExactTemplateInTransaction(
-  tx: Tx, input: { targetProjectId: string; templateName: string; title: string },
+  tx: Tx,
+  input: { targetProjectId: string; templateName: string; title: string },
 ): Promise<{ id: string; title: string; templateName: string }> {
   const { targetProjectId, templateName, title } = input
-  if (!isSharedResourceId(targetProjectId) || typeof templateName !== 'string' || !templateName ||
-    templateName.length > 160 || Buffer.byteLength(templateName, 'utf8') > 640 ||
-    typeof title !== 'string' || title.length < 3 || title.length > 512 || Buffer.byteLength(title, 'utf8') > 2_048)
+  if (
+    !isSharedResourceId(targetProjectId) ||
+    typeof templateName !== 'string' ||
+    !templateName ||
+    templateName.length > 160 ||
+    Buffer.byteLength(templateName, 'utf8') > 640 ||
+    typeof title !== 'string' ||
+    title.length < 3 ||
+    title.length > 512 ||
+    Buffer.byteLength(title, 'utf8') > 2_048
+  )
     relationships()
   const templates = await tx.templateTestCase.findMany({
     where: { targetProjectId, name: templateName, archivedAt: null },
-    include: { steps: { include: { parameters: { orderBy: { order: 'asc' }, take: 33 } },
-      orderBy: { order: 'asc' }, take: 33 },
-      flowBlocks: { include: { nodes: { take: 1 } }, take: 1 } },
+    include: {
+      steps: { include: { parameters: { orderBy: { order: 'asc' }, take: 33 } }, orderBy: { order: 'asc' }, take: 33 },
+      flowBlocks: { include: { nodes: { take: 1 } }, take: 1 },
+    },
     take: 2,
   })
-  if (templates.length !== 1 || templates[0].targetProjectId !== targetProjectId ||
-    templates[0].name !== templateName || templates[0].archivedAt !== null)
+  if (
+    templates.length !== 1 ||
+    templates[0].targetProjectId !== targetProjectId ||
+    templates[0].name !== templateName ||
+    templates[0].archivedAt !== null
+  )
     throw new ServiceError('The named template must identify one active template in this project.', 'CONFLICT', 409)
   const template = templates[0]
-  if (template.flowBlocks.length || template.steps.length < 1 || template.steps.length > 32 ||
+  if (
+    template.flowBlocks.length ||
+    template.steps.length < 1 ||
+    template.steps.length > 32 ||
     new Set(template.steps.map(step => step.order)).size !== template.steps.length ||
-    template.steps.some(step => !Number.isSafeInteger(step.order) || step.order < 0 ||
-      step.parameters.length > 32 || new Set(step.parameters.map(parameter => parameter.order)).size !== step.parameters.length ||
-      step.parameters.some(parameter => !Number.isSafeInteger(parameter.order) || parameter.order < 0 ||
-        parameter.type === 'LOCATOR' || parameter.locatorId !== null || parameter.defaultLocatorId !== null)) ||
-    new Set(template.steps.map((step, index) => step.flowNodeId ?? `node-${index}`)).size !== template.steps.length)
+    template.steps.some(
+      step =>
+        !Number.isSafeInteger(step.order) ||
+        step.order < 0 ||
+        step.parameters.length > 32 ||
+        new Set(step.parameters.map(parameter => parameter.order)).size !== step.parameters.length ||
+        step.parameters.some(
+          parameter =>
+            !Number.isSafeInteger(parameter.order) ||
+            parameter.order < 0 ||
+            parameter.type === 'LOCATOR' ||
+            parameter.locatorId !== null ||
+            parameter.defaultLocatorId !== null,
+        ),
+    ) ||
+    new Set(template.steps.map((step, index) => step.flowNodeId ?? `node-${index}`)).size !== template.steps.length
+  )
     throw new ServiceError('This template needs choices in the case editor before it can be created.', 'CONFLICT', 409)
   let saved: TestCaseInput
   try {
     const converted = templateTestCaseToTestCaseConverter(template)
-    if (Object.keys(converted.nodesOrder).length !== template.steps.length ||
-      !validateConvertedTestCaseData(converted).isValid)
+    if (
+      Object.keys(converted.nodesOrder).length !== template.steps.length ||
+      !validateConvertedTestCaseData(converted).isValid
+    )
       throw new Error('Incomplete template conversion')
     const parsed = testCaseSchema.safeParse({
-      title, description: converted.description, testSuiteIds: [], tagIds: [], flowBlocks: [],
+      title,
+      description: converted.description,
+      testSuiteIds: [],
+      tagIds: [],
+      flowBlocks: [],
       steps: Object.values(converted.nodesOrder).sort((a, b) => a.order - b.order),
     })
     if (!parsed.success) throw new Error('Invalid case input')
     saved = snapshot(parsed.data, targetProjectId)
   } catch {
-    throw new ServiceError('This template has invalid or unresolved steps. Open it in the case editor.', 'CONFLICT', 409)
+    throw new ServiceError(
+      'This template has invalid or unresolved steps. Open it in the case editor.',
+      'CONFLICT',
+      409,
+    )
   }
   const created = await createTestCaseFromSnapshotInTransaction(tx, saved, targetProjectId, randomUUID())
   return { id: created.id, title: created.title, templateName }
 }
 
-export async function updateTestCaseFromInput(value: TestCaseInput, id: string, targetProjectId: string, expectedUpdatedAt?: string) {
+export async function updateTestCaseFromInput(
+  value: TestCaseInput,
+  id: string,
+  targetProjectId: string,
+  expectedUpdatedAt?: string,
+) {
   const input = snapshot(value, targetProjectId)
   if (!isSharedResourceId(id)) missing()
   return prisma.$transaction(async tx => {
     const current = await tx.testCase.findFirst({ where: { id }, select: caseSelect })
-    if (!current || current.id !== id || current.targetProjectId !== targetProjectId || current.archivedAt !== null) missing()
+    if (!current || current.id !== id || current.targetProjectId !== targetProjectId || current.archivedAt !== null)
+      missing()
     const editVersion = authoringEditVersion(current.updatedAt, expectedUpdatedAt)
     const budget = { count: 0 }
     examined([current], budget)
@@ -565,107 +808,197 @@ export async function updateTestCaseFromInput(value: TestCaseInput, id: string, 
     const prepared = prepareTestCaseWrites(input, definitions)
     const old = await oldRelationships(tx, [id], targetProjectId, budget)
     const owned = await children(tx, [id], targetProjectId, budget)
-    const tagIds = [...new Set([...old.tags.filter(tag => tag.type === TagType.IDENTIFIER && tag.archivedAt === null)
-      .map(tag => tag.id), ...(input.tagIds ?? [])])]
+    const tagIds = [
+      ...new Set([
+        ...old.tags.filter(tag => tag.type === TagType.IDENTIFIER && tag.archivedAt === null).map(tag => tag.id),
+        ...(input.tagIds ?? []),
+      ]),
+    ]
     // testSuiteIds remain validation-only on update; this writer does not change membership.
-    await prepareSharedResourceMutationInTransaction(tx, targetProjectId, { existing: keys([id], []), newRoots: [], deleted: [] })
+    await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+      existing: keys([id], []),
+      newRoots: [],
+      deleted: [],
+    })
     await removeChildren(tx, [id], owned)
     try {
       return await tx.testCase.update({
         where: { id, ...(editVersion ? { targetProjectId, archivedAt: null, updatedAt: editVersion.expected } : {}) },
-        data: { title: input.title, description: input.description ?? '',
+        data: {
+          title: input.title,
+          description: input.description ?? '',
           tags: { set: tagIds.map(tagId => ({ id: tagId })) },
-          steps: { create: prepared.steps }, flowBlocks: { create: prepared.flowBlocks },
+          steps: { create: prepared.steps },
+          flowBlocks: { create: prepared.flowBlocks },
           ...(editVersion ? { updatedAt: editVersion.next } : {}),
-        }, include: { steps: true },
+        },
+        include: { steps: true },
       })
-    } catch (error) { throwIfStaleAuthoringUpdate(error) }
+    } catch (error) {
+      throwIfStaleAuthoringUpdate(error)
+    }
   })
 }
 
 /** Resolve exact live titles for a destructive review. The caller owns this read transaction. */
 export async function resolveReviewedTestCaseDeletionInTransaction(
-  tx: Tx, input: { targetProjectId: string; exactTitles: string[] },
+  tx: Tx,
+  input: { targetProjectId: string; exactTitles: string[] },
 ): Promise<ReviewedTestCaseDeletionRecord[]> {
   const { targetProjectId, exactTitles } = input
-  if (!isSharedResourceId(targetProjectId) || !Array.isArray(exactTitles) ||
-    exactTitles.length === 0 || exactTitles.length > reviewedCaseDeletionLimit ||
-    exactTitles.some(title => typeof title !== 'string' || title.length === 0 ||
-      title.length > 512 || Buffer.byteLength(title, 'utf8') > 2_048) ||
-    new Set(exactTitles).size !== exactTitles.length) refuse('REVIEWED_TITLES')
+  if (
+    !isSharedResourceId(targetProjectId) ||
+    !Array.isArray(exactTitles) ||
+    exactTitles.length === 0 ||
+    exactTitles.length > reviewedCaseDeletionLimit ||
+    exactTitles.some(
+      title =>
+        typeof title !== 'string' ||
+        title.length === 0 ||
+        title.length > 512 ||
+        Buffer.byteLength(title, 'utf8') > 2_048,
+    ) ||
+    new Set(exactTitles).size !== exactTitles.length
+  )
+    refuse('REVIEWED_TITLES')
   const titles = [...exactTitles]
   const rows = await tx.testCase.findMany({
     where: { targetProjectId, archivedAt: null, title: { in: titles } },
-    select: reviewedCaseSelect, take: reviewedCaseDeletionLimit + 1,
+    select: reviewedCaseSelect,
+    take: reviewedCaseDeletionLimit + 1,
   })
   const budget = { count: 0 }
   scoped(rows, targetProjectId, budget)
-  if (rows.length !== titles.length || new Set(rows.map(row => row.title)).size !== titles.length || rows.some(row =>
-    !titles.includes(row.title) || row.archivedAt !== null || row.collaborationManaged))
-    throw new ServiceError('Each name must match one active test case in this project that can be deleted.', 'CONFLICT', 409, {
-      reason: 'REVIEWED_CASE_CHANGED',
-    })
+  if (
+    rows.length !== titles.length ||
+    new Set(rows.map(row => row.title)).size !== titles.length ||
+    rows.some(row => !titles.includes(row.title) || row.archivedAt !== null || row.collaborationManaged)
+  )
+    throw new ServiceError(
+      'Each name must match one active test case in this project that can be deleted.',
+      'CONFLICT',
+      409,
+      {
+        reason: 'REVIEWED_CASE_CHANGED',
+      },
+    )
   const guards = await tx.qualityJourneySharedResourceGuard.findMany({
     where: { targetProjectId, kind: 'TEST_CASE', resourceId: { in: rows.map(row => row.id) } },
-    select: { targetProjectId: true, kind: true, resourceId: true, epoch: true, coverageState: true,
-      coverageDigest: true, resourceState: true, deletedAt: true, createdAt: true },
+    select: {
+      targetProjectId: true,
+      kind: true,
+      resourceId: true,
+      epoch: true,
+      coverageState: true,
+      coverageDigest: true,
+      resourceState: true,
+      deletedAt: true,
+      createdAt: true,
+    },
     take: reviewedCaseDeletionLimit + 1,
   })
   const ids = new Set(rows.map(row => row.id))
-  if (guards.length !== rows.length || new Set(guards.map(guard => guard.resourceId)).size !== rows.length ||
-    guards.some(guard => guard.targetProjectId !== targetProjectId || guard.kind !== 'TEST_CASE' ||
-      !ids.has(guard.resourceId) || !Number.isSafeInteger(guard.epoch) || guard.epoch < 0 ||
-      guard.epoch >= sharedResourceBounds.epoch || guard.coverageState !== 'COMPLETE_V1' ||
-      !isSharedResourceDigest(guard.coverageDigest) || guard.resourceState !== 'LIVE' ||
-      guard.deletedAt !== null || !(guard.createdAt instanceof Date) ||
-      !Number.isFinite(guard.createdAt.getTime()))) refuse('REVIEWED_CASE_GUARD')
+  if (
+    guards.length !== rows.length ||
+    new Set(guards.map(guard => guard.resourceId)).size !== rows.length ||
+    guards.some(
+      guard =>
+        guard.targetProjectId !== targetProjectId ||
+        guard.kind !== 'TEST_CASE' ||
+        !ids.has(guard.resourceId) ||
+        !Number.isSafeInteger(guard.epoch) ||
+        guard.epoch < 0 ||
+        guard.epoch >= sharedResourceBounds.epoch ||
+        guard.coverageState !== 'COMPLETE_V1' ||
+        !isSharedResourceDigest(guard.coverageDigest) ||
+        guard.resourceState !== 'LIVE' ||
+        guard.deletedAt !== null ||
+        !(guard.createdAt instanceof Date) ||
+        !Number.isFinite(guard.createdAt.getTime()),
+    )
+  )
+    refuse('REVIEWED_CASE_GUARD')
   const guardById = new Map(guards.map(guard => [guard.resourceId, guard]))
-  return rows.map(row => {
-    const guard = guardById.get(row.id)
-    if (!guard) refuse('REVIEWED_CASE_GUARD')
-    return { id: row.id, title: row.title, updatedAt: row.updatedAt.toISOString(), guardEpoch: guard.epoch }
-  })
+  return rows
+    .map(row => {
+      const guard = guardById.get(row.id)
+      if (!guard) refuse('REVIEWED_CASE_GUARD')
+      return { id: row.id, title: row.title, updatedAt: row.updatedAt.toISOString(), guardEpoch: guard.epoch }
+    })
     .sort((a, b) => compare(a.id, b.id))
 }
 
 /** Consume only the complete live selection that was shown for review, inside the caller's transaction. */
 export async function deleteReviewedTestCasesInTransaction(
-  tx: Tx, input: { targetProjectId: string; reviewedCases: ReviewedTestCaseDeletionRecord[] },
+  tx: Tx,
+  input: { targetProjectId: string; reviewedCases: ReviewedTestCaseDeletionRecord[] },
 ): Promise<void> {
   const { targetProjectId, reviewedCases } = input
-  if (!isSharedResourceId(targetProjectId) || !Array.isArray(reviewedCases) ||
-    reviewedCases.length === 0 || reviewedCases.length > reviewedCaseDeletionLimit ||
-    reviewedCases.some(row => !row || !isSharedResourceId(row.id) || typeof row.title !== 'string' ||
-      row.title.length === 0 || row.title.length > 512 || Buffer.byteLength(row.title, 'utf8') > 2_048 ||
-      typeof row.updatedAt !== 'string' || !Number.isFinite(Date.parse(row.updatedAt)) ||
-      new Date(row.updatedAt).toISOString() !== row.updatedAt ||
-      !Number.isSafeInteger(row.guardEpoch) || row.guardEpoch < 0 || row.guardEpoch >= sharedResourceBounds.epoch) ||
+  if (
+    !isSharedResourceId(targetProjectId) ||
+    !Array.isArray(reviewedCases) ||
+    reviewedCases.length === 0 ||
+    reviewedCases.length > reviewedCaseDeletionLimit ||
+    reviewedCases.some(
+      row =>
+        !row ||
+        !isSharedResourceId(row.id) ||
+        typeof row.title !== 'string' ||
+        row.title.length === 0 ||
+        row.title.length > 512 ||
+        Buffer.byteLength(row.title, 'utf8') > 2_048 ||
+        typeof row.updatedAt !== 'string' ||
+        !Number.isFinite(Date.parse(row.updatedAt)) ||
+        new Date(row.updatedAt).toISOString() !== row.updatedAt ||
+        !Number.isSafeInteger(row.guardEpoch) ||
+        row.guardEpoch < 0 ||
+        row.guardEpoch >= sharedResourceBounds.epoch,
+    ) ||
     new Set(reviewedCases.map(row => row.id)).size !== reviewedCases.length ||
-    new Set(reviewedCases.map(row => row.title)).size !== reviewedCases.length)
+    new Set(reviewedCases.map(row => row.title)).size !== reviewedCases.length
+  )
     refuse('REVIEWED_CASES')
-  const reviewed = reviewedCases.map(row => ({ id: row.id, title: row.title, updatedAt: row.updatedAt,
-    guardEpoch: row.guardEpoch }))
+  const reviewed = reviewedCases
+    .map(row => ({ id: row.id, title: row.title, updatedAt: row.updatedAt, guardEpoch: row.guardEpoch }))
     .sort((a, b) => compare(a.id, b.id))
   const current = await resolveReviewedTestCaseDeletionInTransaction(tx, {
-    targetProjectId, exactTitles: reviewed.map(row => row.title),
+    targetProjectId,
+    exactTitles: reviewed.map(row => row.title),
   })
-  if (current.length !== reviewed.length || current.some((row, index) =>
-    row.id !== reviewed[index].id || row.title !== reviewed[index].title ||
-    row.updatedAt !== reviewed[index].updatedAt || row.guardEpoch !== reviewed[index].guardEpoch))
+  if (
+    current.length !== reviewed.length ||
+    current.some(
+      (row, index) =>
+        row.id !== reviewed[index].id ||
+        row.title !== reviewed[index].title ||
+        row.updatedAt !== reviewed[index].updatedAt ||
+        row.guardEpoch !== reviewed[index].guardEpoch,
+    )
+  )
     throw new ServiceError('The reviewed test cases changed. Review the selection again.', 'CONFLICT', 409, {
       reason: 'REVIEWED_CASE_CHANGED',
     })
-  await deleteTestCasesInTransaction(tx, reviewed.map(row => row.id), targetProjectId)
+  await deleteTestCasesInTransaction(
+    tx,
+    reviewed.map(row => row.id),
+    targetProjectId,
+  )
 }
 
 async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetProjectId: string): Promise<void> {
   const budget = { count: 0 }
-  const cases = scoped(await tx.testCase.findMany({ where: { id: { in: requested } }, select: caseSelect,
-    take: rowLimit + 1 }), targetProjectId, budget)
+  const cases = scoped(
+    await tx.testCase.findMany({ where: { id: { in: requested } }, select: caseSelect, take: rowLimit + 1 }),
+    targetProjectId,
+    budget,
+  )
   if (cases.length !== requested.length || cases.some(row => !requested.includes(row.id))) refuse('CASE_SCOPE')
   if (cases.some(row => row.collaborationManaged))
     throw new ServiceError('Collaboration-managed test cases must be archived, not deleted.', 'CONFLICT', 409)
-  const activeIds = cases.filter(row => row.archivedAt === null).map(row => row.id).sort(compare)
+  const activeIds = cases
+    .filter(row => row.archivedAt === null)
+    .map(row => row.id)
+    .sort(compare)
   if (!activeIds.length) return
   await deletionReferences(tx, activeIds, targetProjectId, budget)
   const old = await oldRelationships(tx, activeIds, targetProjectId, budget)
@@ -673,39 +1006,61 @@ async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetP
   const orphanIds = await orphanIdentifiers(tx, old.tags, activeIds, targetProjectId, budget)
   const deleted = keys(activeIds, [])
   await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-    existing: keys(activeIds, old.suites.map(row => row.id)), newRoots: [], deleted,
+    existing: keys(
+      activeIds,
+      old.suites.map(row => row.id),
+    ),
+    newRoots: [],
+    deleted,
   })
   await removeChildren(tx, activeIds, owned)
-  const result = await tx.testCase.deleteMany({ where: { id: { in: activeIds }, targetProjectId,
-    archivedAt: null, collaborationManaged: false } })
+  const result = await tx.testCase.deleteMany({
+    where: { id: { in: activeIds }, targetProjectId, archivedAt: null, collaborationManaged: false },
+  })
   if (result.count !== activeIds.length) refuse('DELETE_COUNT')
   if (orphanIds.length) {
-    const cleanup = await tx.tag.deleteMany({ where: { id: { in: orphanIds }, targetProjectId,
-      type: TagType.IDENTIFIER, name: { startsWith: 'tc_' },
-      testCases: { none: {} }, testSuites: { none: {} }, testRuns: { none: {} } } })
+    const cleanup = await tx.tag.deleteMany({
+      where: {
+        id: { in: orphanIds },
+        targetProjectId,
+        type: TagType.IDENTIFIER,
+        name: { startsWith: 'tc_' },
+        testCases: { none: {} },
+        testSuites: { none: {} },
+        testRuns: { none: {} },
+      },
+    })
     if (cleanup.count !== orphanIds.length) refuse('IDENTIFIER_DELETE_COUNT')
   }
 }
 
 export async function deleteTestCasesByIds(ids: string[], targetProjectId: string): Promise<void> {
-  if (!isSharedResourceId(targetProjectId) || !Array.isArray(ids) || ids.length > sharedResourceBounds.keys ||
-    ids.some(id => !isSharedResourceId(id))) refuse('REQUESTED_IDS')
+  if (
+    !isSharedResourceId(targetProjectId) ||
+    !Array.isArray(ids) ||
+    ids.length > sharedResourceBounds.keys ||
+    ids.some(id => !isSharedResourceId(id))
+  )
+    refuse('REQUESTED_IDS')
   const requested = [...new Set(ids)].sort(compare)
   if (!requested.length) return
   await prisma.$transaction(tx => deleteTestCasesInTransaction(tx, requested, targetProjectId))
 }
 
-export async function listTestCases(targetProjectId: string) {
+function savedScenarios(targetProjectId: string) {
+  return { targetProjectId, archivedAt: null }
+}
+
+export async function countSavedScenarios(targetProjectId: string) {
+  return prisma.testCase.count({ where: savedScenarios(targetProjectId) })
+}
+
+export async function listTestCases(targetProjectId: string): Promise<TestCasePickerRow[]> {
   return prisma.testCase.findMany({
-    where: { targetProjectId, archivedAt: null },
+    where: savedScenarios(targetProjectId),
     include: {
-      steps: {
-        include: {
-          parameters: true,
-        },
-      },
-      TestSuite: { where: { archivedAt: null } },
-      tags: { where: { archivedAt: null } },
+      steps: { select: { id: true } },
+      tags: { where: { archivedAt: null }, select: { id: true, name: true } },
     },
   })
 }

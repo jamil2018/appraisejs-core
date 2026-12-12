@@ -86,26 +86,30 @@ test.describe('Chat-first project setup scope', () => {
       })
       .toBe(otherProjectId)
 
-    await page.getByRole('link', { name: 'Create Test Run', exact: true }).press('Enter')
+    await page.getByRole('link', { name: 'Create run', exact: true }).press('Enter')
     await expect(page).toHaveURL(`/test-runs/create?project=${north}`)
-    await expect(page.getByRole('heading', { name: 'Create Test Run', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Create run', exact: true })).toBeVisible()
     await page.reload()
     await expect(page).toHaveURL(`/test-runs/create?project=${north}`)
     await otherTab.close()
   })
 
-  test('the required first-launch chooser opens the canonical registration form from the keyboard', async ({
+  test('the first-launch Projects page explains selection and restores focus after registration is dismissed', async ({
     baseURL,
     browser,
   }) => {
     const page = await browser.newPage({ baseURL })
     try {
       await page.goto('/')
-      const chooser = page.getByRole('dialog', { name: 'Select a project', exact: true })
-      await chooser.getByRole('button', { name: 'Register project', exact: true }).press('Enter')
-      await expect(page.getByRole('dialog', { name: 'Register target', exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+      await expect(page.getByText(/Select a project to continue/)).toBeVisible()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      const register = page.getByRole('button', { name: 'Register project', exact: true })
+      await register.press('Enter')
+      await expect(page.getByRole('dialog', { name: 'Register project', exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
-      await expect(chooser).toBeVisible()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(register).toBeFocused()
     } finally {
       await page.close()
     }
@@ -123,11 +127,11 @@ test.describe('Chat-first project setup scope', () => {
     const chatUrl = new URL(page.url())
     const chatPath = `${chatUrl.pathname}${chatUrl.search}`
     const setupLink = page.getByRole('list', { name: 'Matching project records' }).getByRole('link', {
-      name: 'Settings Provider settings',
+      name: 'AI providers Provider settings',
     })
     await expect(setupLink).toHaveAttribute(
       'href',
-      `/settings?project=${originalProjectId}&returnTo=${encodeURIComponent(chatPath)}`,
+      `/collaboration/ai-providers?project=${originalProjectId}&returnTo=${encodeURIComponent(chatPath)}`,
     )
 
     const otherTab = await context.newPage()
@@ -141,12 +145,11 @@ test.describe('Chat-first project setup scope', () => {
       .toBe(otherProjectId)
 
     await setupLink.click()
-    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Agent setup' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Manage environments' })).toHaveAttribute(
-      'href',
-      `/settings/environments?project=${originalProjectId}`,
-    )
+    await expect(page.getByRole('heading', { name: 'AI providers' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', chatPath)
+    await expect(page).toHaveURL(/\/collaboration\/ai-providers\?/)
+    await page.getByRole('link', { name: 'Cursor', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Cursor', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', chatPath)
     await page.getByRole('link', { name: 'Return to chat' }).click()
     await expect(page).toHaveURL(chatUrl.toString())

@@ -1,7 +1,12 @@
 'use client'
 
-import { Layers3, MessagesSquare, Plug, Settings } from 'lucide-react'
+import { Layers3, MessagesSquare, Plug, Settings, PanelsTopLeft } from 'lucide-react'
 import { usePathname, useSearchParams } from 'next/navigation'
+
+import type { AuthoringModule } from '@/services/authoring/authoring-browser'
+
+export { currentNavigationArea } from '@/lib/navigation-area'
+export type { NavigationArea } from '@/lib/navigation-area'
 
 import { getSidebarNavigationSections } from './nav-command-helpers'
 
@@ -9,22 +14,22 @@ export const navigationAreas = [
   { id: 'chats', label: 'Chats', href: '/conversations/new', Icon: MessagesSquare },
   { id: 'workspace', label: 'Workspace', href: '/dashboard', Icon: Layers3 },
   { id: 'integrations', label: 'Integrations', href: '/collaboration', Icon: Plug },
+  { id: 'studio', label: 'Studio', href: '/studio', Icon: PanelsTopLeft },
   { id: 'settings', label: 'Settings', href: '/settings', Icon: Settings },
 ] as const
 
-export type NavigationArea = (typeof navigationAreas)[number]['id']
-
-export function currentNavigationArea(pathname: string): NavigationArea {
-  const segment = pathname.split('/')[1]
-  if (!segment || segment === 'quality-journeys' || segment === 'conversations') return 'chats'
-  if (segment === 'collaboration') return 'integrations'
-  if (segment === 'settings' || segment === 'help') return 'settings'
-  return 'workspace'
-}
+export type AuthoringNavigationSeed = { projectId: string; pathname: string; modules: AuthoringModule[] }
 
 export type ProjectNavigationProps = {
+  authoringNavigation?: AuthoringNavigationSeed
   providerRunsEnabled?: boolean
-  projects?: Array<{ id: string; displayName: string; canonicalPath: string; description?: string | null }>
+  projects?: Array<{
+    id: string
+    displayName: string
+    canonicalPath: string
+    description?: string | null
+    automationFramework?: 'PLAYWRIGHT' | null
+  }>
   cookieProjectId?: string
 }
 

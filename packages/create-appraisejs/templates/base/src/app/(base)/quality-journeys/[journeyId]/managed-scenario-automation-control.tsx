@@ -88,7 +88,9 @@ function ManagedScenarioAutomationControlContent({
           : correction
             ? 'Create corrected design assignment'
             : recovery
-              ? 'Recover retained proposal'
+              ? role === 'AUTOMATOR'
+                ? 'Retry preparation'
+                : 'Recover retained proposal'
               : role === 'TEST_SCENARIO_DESIGNER'
                 ? `Design scenarios with local ${managedWorkerProviderLabels[provider]}`
                 : `Prepare approved tests with local ${managedWorkerProviderLabels[provider]}`}

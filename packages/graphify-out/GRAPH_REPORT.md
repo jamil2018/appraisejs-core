@@ -1,15 +1,15 @@
-# Graph Report - packages  (2026-11-28)
+# Graph Report - packages  (2026-12-12)
 
 ## Corpus Check
 - cluster-only mode — file stats not available
 
 ## Summary
-- 1416 nodes · 2693 edges · 71 communities (68 shown, 3 thin omitted)
+- 1408 nodes · 2678 edges · 71 communities (68 shown, 3 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 26 edges (avg confidence: 0.82)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `d0024552`
+- Built from commit: `35f72777`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -111,20 +111,20 @@
 ## Communities (71 total, 3 thin omitted)
 
 ### Community 0 - "Community 0"
-Cohesion: 0.08
-Nodes (26): legacyEnvironmentBaseUrl(), BuiltinBrowserOperation, BuiltinOperationParameter, BrowserRuntimeDiagnostics, BrowserRuntimeIssue, HumanVerificationRequiredEvent, EnvironmentConfig, getAllEnvironments() (+18 more)
+Cohesion: 0.07
+Nodes (38): BuiltinBrowserOperation, BuiltinOperationParameter, BrowserRuntimeDiagnostics, BrowserRuntimeIssue, HumanVerificationRequiredEvent, resolveLocator(), retry(), reviewedSelectorResolvers (+30 more)
 
 ### Community 1 - "Community 1"
 Cohesion: 0.05
 Nodes (62): main(), CliOptions, getTemplateFlagValue(), parseCliArgs(), formatBrowserInstallStep(), getSuccessMessageLines(), printSuccessMessage(), Config (+54 more)
 
 ### Community 2 - "Community 2"
-Cohesion: 0.05
-Nodes (53): CliOptions, main(), BrowserLaunchCandidate, LocatorPickerCompanion, parseArgs(), installLocatorPickerOverlay(), ensureLocatorPickerCompanionBuilt(), getLatestModifiedTime() (+45 more)
+Cohesion: 0.06
+Nodes (45): CliOptions, main(), BrowserLaunchCandidate, LocatorPickerCompanion, parseArgs(), installLocatorPickerOverlay(), LocatorElementPreview, ensureLocatorPickerCompanionBuilt() (+37 more)
 
 ### Community 3 - "Community 3"
-Cohesion: 0.06
-Nodes (41): createManagedWorkerLoopbackServer(), Gateway, ManagedWorkerLoopbackOptions, ManagedWorkerLoopbackRequestContext, availablePort(), fixture(), initializeOriginal(), postOriginal() (+33 more)
+Cohesion: 0.05
+Nodes (49): createManagedWorkerLoopbackServer(), Gateway, ManagedWorkerLoopbackOptions, ManagedWorkerLoopbackRequestContext, availablePort(), fixture(), initializeOriginal(), postOriginal() (+41 more)
 
 ### Community 4 - "Community 4"
 Cohesion: 0.04
@@ -140,7 +140,7 @@ Nodes (30): builtinBrowserOperations, BrowserOperationContext, BrowserOperationH
 
 ### Community 7 - "Community 7"
 Cohesion: 0.06
-Nodes (36): CliOptions, program, LocatorCache, LocatorMapCache, toGlobPath(), BROWSER_CHOICES, environmentNames, HEADLESS_CHOICES (+28 more)
+Nodes (39): legacyEnvironmentBaseUrl(), CliOptions, program, LocatorCache, LocatorMapCache, toGlobPath(), BROWSER_CHOICES, environmentNames (+31 more)
 
 ### Community 8 - "Community 8"
 Cohesion: 0.10
@@ -155,8 +155,8 @@ Cohesion: 0.11
 Nodes (24): ExternalWorkerAcceptance, TrustedRouteInput, acceptanceSchema, boundedCopy(), BridgeOptions, buildOfflineComposition(), captureOptions(), captureRoute() (+16 more)
 
 ### Community 11 - "Community 11"
-Cohesion: 0.11
-Nodes (22): registerDiagnosticOperations(), registerResourcesOperations(), AgentPreflightObservation, buildAgentPreflight(), canonicalContractJson(), canonicalExpectedTargetWorkspacePath(), compactAgentPreflight(), compactMcpCapabilityMetadata (+14 more)
+Cohesion: 0.13
+Nodes (21): registerDiagnosticOperations(), registerResourcesOperations(), AgentPreflightObservation, buildAgentPreflight(), canonicalContractJson(), canonicalExpectedTargetWorkspacePath(), compactAgentPreflight(), compactMcpCapabilityMetadata (+13 more)
 
 ### Community 12 - "Community 12"
 Cohesion: 0.10
@@ -168,7 +168,7 @@ Nodes (22): agentOperationProjectionSchema, humanOperationProjectionSchema, iden
 
 ### Community 14 - "Community 14"
 Cohesion: 0.11
-Nodes (28): baseTemplateDir, composedVerifyDir, computeTemplateInputHash(), copyFallbackSeedDatabase(), __dirname, flavorsDir, getPrismaCliPath(), getSeedDatabaseCandidates() (+20 more)
+Nodes (25): baseTemplateDir, composedVerifyDir, computeTemplateInputHash(), copyFallbackSeedDatabase(), __dirname, flavorsDir, getPrismaCliPath(), getSeedDatabaseCandidates() (+17 more)
 
 ### Community 15 - "Community 15"
 Cohesion: 0.14
@@ -183,20 +183,20 @@ Cohesion: 0.09
 Nodes (22): authorityReceipt, connectInput, decisionInput, executeInput, getInput, handoffRedeemInput, id, policyUpdateInput (+14 more)
 
 ### Community 18 - "Community 18"
-Cohesion: 0.12
-Nodes (19): createCoordinatorApiClient(), workspaces, AttemptScopedWorkerTool, canonicalValue(), createTrustedCanonicalIngressBridge(), digest(), GatewayCall, workspaces (+11 more)
+Cohesion: 0.14
+Nodes (15): createCoordinatorApiClient(), workspaces, workspaces, discoveryBase, workspaces, mcpContractForServer(), registerAppraiseOperations(), createAppraiseMcpServer() (+7 more)
 
 ### Community 19 - "Community 19"
-Cohesion: 0.13
-Nodes (17): program, addCollaborationJsonCommand(), addOnlineOptions(), agent, collaboration, locatorGraph, OnlineOptions, plugin (+9 more)
+Cohesion: 0.11
+Nodes (17): program, Action, expectedAgentCapabilities, addCollaborationJsonCommand(), addOnlineOptions(), agent, collaboration, locatorGraph (+9 more)
 
 ### Community 20 - "Community 20"
 Cohesion: 0.13
 Nodes (18): ExternalWorkerRole, externalWorkerTools, ExternalNativeRoute, hash(), prepareExternalWorkerNativeMapping(), Profile, stable(), context (+10 more)
 
 ### Community 21 - "Community 21"
-Cohesion: 0.18
-Nodes (16): AppraiseHttpMcpOptions, runAppraiseHttpMcp(), resolveMcpEndpoint(), assertLoopbackMcpHost(), bearerToken(), hostHeaderIsAllowed(), HttpMcpRequestError, isLoopbackHostname() (+8 more)
+Cohesion: 0.17
+Nodes (17): AppraiseHttpMcpOptions, runAppraiseHttpMcp(), resolveMcpEndpoint(), assertLoopbackMcpEndpoint(), assertLoopbackMcpHost(), bearerToken(), hostHeaderIsAllowed(), HttpMcpRequestError (+9 more)
 
 ### Community 22 - "Community 22"
 Cohesion: 0.11
@@ -207,8 +207,8 @@ Cohesion: 0.10
 Nodes (20): compilerOptions, baseUrl, declaration, declarationMap, esModuleInterop, forceConsistentCasingInFileNames, lib, module (+12 more)
 
 ### Community 24 - "Community 24"
-Cohesion: 0.09
-Nodes (30): genericQualityJourneyCommandSchema, scenarioPortfolioSchema, canonicalMcpResourceAnnotations, canonicalMcpResourceNames, canonicalMcpResourceUris, canonicalMcpToolAnnotations, canonicalMcpToolNames, durableLifecycleMutation (+22 more)
+Cohesion: 0.12
+Nodes (19): genericQualityJourneyCommandSchema, scenarioPortfolioSchema, canonicalMcpResourceAnnotations, canonicalMcpResourceNames, canonicalMcpResourceUris, canonicalMcpToolAnnotations, canonicalMcpToolNames, durableLifecycleMutation (+11 more)
 
 ### Community 25 - "Community 25"
 Cohesion: 0.13
@@ -219,16 +219,16 @@ Cohesion: 0.13
 Nodes (17): canonicalJson(), createExternalWorkerMcpServer(), deepFreeze(), ExternalWorkerAdvertisedProfile, hash(), actions, canonicalJson(), copyBounded() (+9 more)
 
 ### Community 27 - "Community 27"
-Cohesion: 0.19
-Nodes (11): nullableOptionalPositiveInteger(), nullableOptionalString(), operationSearchInputSchema, registerProjectOperations(), identifier, registerQualityJourneyLibraryOperations(), scope, registerStepDefinitionOperations() (+3 more)
+Cohesion: 0.13
+Nodes (20): nullableOptionalPositiveInteger(), nullableOptionalString(), operationSearchInputSchema, registerProjectOperations(), identifier, registerQualityJourneyLibraryOperations(), scope, registerStepDefinitionOperations() (+12 more)
 
 ### Community 28 - "Community 28"
 Cohesion: 0.11
 Nodes (17): compilerOptions, declaration, declarationMap, esModuleInterop, forceConsistentCasingInFileNames, lib, module, moduleResolution (+9 more)
 
 ### Community 29 - "Community 29"
-Cohesion: 0.31
-Nodes (6): Check, diagnoseProject(), formatMcpBootstrapError(), gitlessBaseRevisionGuidance, gitStatus(), workspaces
+Cohesion: 0.18
+Nodes (10): onlineClient(), createCoordinatorClient(), client(), workspaces, Check, diagnoseProject(), formatMcpBootstrapError(), gitlessBaseRevisionGuidance (+2 more)
 
 ### Community 30 - "Community 30"
 Cohesion: 0.20
@@ -243,16 +243,16 @@ Cohesion: 0.31
 Nodes (7): preparePackagedGitignore(), resetAutomationLocatorMap(), getEmptyEnvironmentsFileContent(), getEmptyLocatorMapFileContent(), SEEDED_TEMPLATE_PATHS, setSeededTemplateFilesTracked(), trimTrailingBlankLines()
 
 ### Community 33 - "Community 33"
-Cohesion: 0.26
-Nodes (15): asOptions(), assertAllowedOptions(), assertArgumentCount(), isPlainObject(), locatorOptionKeys, LocatorStepOperation, pageOptionKeys, PageStepOperation (+7 more)
+Cohesion: 0.53
+Nodes (4): callLocalMcpTool(), parseMcpToolArguments(), unwrapMcpToolResult(), ensureLocalProjectIdentity()
 
 ### Community 34 - "Community 34"
 Cohesion: 0.12
 Nodes (15): author, bin, create-appraisejs, bugs, url, description, exports, files (+7 more)
 
 ### Community 35 - "Community 35"
-Cohesion: 0.24
-Nodes (9): assertSharedTemplateDatabaseInputs(), BLANK_TEMPLATE_PREP_SYNC_SCRIPTS, getTemplatePrepSyncScripts(), StepDefinitionDataCounts, TEMPLATE_PREP_SYNC_SCRIPTS, TemplateMetadata, createPreparedTemplateFixture(), createTempTemplateDir() (+1 more)
+Cohesion: 0.20
+Nodes (12): removeLegacyTemplateTargetProject(), seedTemplateDatabases(), assertSharedTemplateDatabaseInputs(), BLANK_TEMPLATE_PREP_SYNC_SCRIPTS, getTemplatePrepSyncScripts(), shouldAbortOnFallbackSeed(), StepDefinitionDataCounts, TEMPLATE_PREP_SYNC_SCRIPTS (+4 more)
 
 ### Community 36 - "Community 36"
 Cohesion: 0.13
@@ -263,8 +263,8 @@ Cohesion: 0.20
 Nodes (11): registerRuntimeOperations(), toolError(), applyCapsuleDiagnosticMode(), applyResponseMode(), commonJourneyResponse(), MCP_RESPONSE_TOKEN_BUDGETS, project(), record() (+3 more)
 
 ### Community 38 - "Community 38"
-Cohesion: 0.16
-Nodes (14): onlineClient(), createCoordinatorClient(), client(), workspaces, deriveProjectIdentity(), DisabledProjectIdentity, disconnectLocalProjectIdentity(), isLocalProjectIdentityCurrent() (+6 more)
+Cohesion: 0.23
+Nodes (10): deriveProjectIdentity(), DisabledProjectIdentity, disconnectLocalProjectIdentity(), isLocalProjectIdentityCurrent(), ProjectIdentity, ProjectIdentityDetails, ProjectIdentityError, reconnectLocalProjectIdentity() (+2 more)
 
 ### Community 39 - "Community 39"
 Cohesion: 0.14
@@ -303,8 +303,8 @@ Cohesion: 0.22
 Nodes (8): NATIVE_DESCRIPTOR_LIMITS, capture(), context, custom, fn(), request(), schema, TrustedDescriptorContext
 
 ### Community 48 - "Community 48"
-Cohesion: 0.14
-Nodes (14): resourceError(), Action, printErrorJson(), printJson(), runCommand(), coordinatorEndpointMismatch(), CoordinatorErrorEnvelope, coordinatorErrorEnvelopeSchema (+6 more)
+Cohesion: 0.24
+Nodes (8): coordinatorEndpointMismatch(), CoordinatorErrorEnvelope, coordinatorErrorEnvelopeSchema, createLocalCoordinatorFailure(), localCoordinatorBaseUrl(), ParsedResponseBody, TargetProjectRegistrationInput, untrustedCoordinatorEndpoint()
 
 ### Community 49 - "Community 49"
 Cohesion: 0.24
@@ -356,14 +356,14 @@ Nodes (3): allowScripts, esbuild@0.28.1, fsevents@2.3.3
 
 ### Community 69 - "Community 69"
 Cohesion: 0.50
-Nodes (3): AppraiseJS, Journey operation, Recovery and upgrades
+Nodes (3): AppraiseJS, Provider setup and Journey operation, Recovery and upgrades
 
 ### Community 71 - "Community 71"
 Cohesion: 0.47
 Nodes (4): contractFields(), contractRuntime(), generateStepDefinitionContract(), StepContractValue
 
 ## Knowledge Gaps
-- **490 isolated node(s):** `name`, `version`, `description`, `license`, `author` (+485 more)
+- **489 isolated node(s):** `name`, `version`, `description`, `license`, `author` (+484 more)
   These have ≤1 connection - possible missing edges or undocumented components.
 - **3 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -371,16 +371,16 @@ Nodes (4): contractFields(), contractRuntime(), generateStepDefinitionContract()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `fn()` connect `Community 47` to `Community 0`?**
-  _High betweenness centrality (0.176) - this node is a cross-community bridge._
+  _High betweenness centrality (0.183) - this node is a cross-community bridge._
 - **Why does `retry()` connect `Community 0` to `Community 47`?**
-  _High betweenness centrality (0.175) - this node is a cross-community bridge._
+  _High betweenness centrality (0.183) - this node is a cross-community bridge._
 - **Why does `canonicalContractJson()` connect `Community 11` to `Community 58`?**
-  _High betweenness centrality (0.109) - this node is a cross-community bridge._
+  _High betweenness centrality (0.110) - this node is a cross-community bridge._
 - **What connects `name`, `version`, `description` to the rest of the system?**
-  _490 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _489 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
-  _Cohesion score 0.08169262415515721 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06701030927835051 - nodes in this community are weakly interconnected._
 - **Should `Community 1` be split into smaller, more focused modules?**
   _Cohesion score 0.0515406162464986 - nodes in this community are weakly interconnected._
 - **Should `Community 2` be split into smaller, more focused modules?**
-  _Cohesion score 0.05290490100616683 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.05955734406438632 - nodes in this community are weakly interconnected._

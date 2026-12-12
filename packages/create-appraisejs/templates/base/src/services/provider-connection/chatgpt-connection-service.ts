@@ -22,7 +22,17 @@ type AccountStatus = ReturnType<typeof chatGptConnectionStatus>
 export type ChatGptSettingsStatus =
   | AccountStatus
   | { state: 'awaiting-consent'; authorizationUrl: string }
-  | { state: 'starting' | 'verifying' | 'denied' | 'timed-out' | 'failed' | 'unavailable' }
+  | {
+      state:
+        | 'starting'
+        | 'verifying'
+        | 'denied'
+        | 'timed-out'
+        | 'failed'
+        | 'storage-unavailable'
+        | 'unavailable'
+        | 'review-mode'
+    }
 
 export type ChatGptProfile = { key: string; label: string; selected: boolean }
 
@@ -98,7 +108,7 @@ export function createChatGptConnection(
 ) {
   let pending: Pending | undefined
   let operation: 'starting' | 'verifying' | 'disconnecting' | undefined
-  let outcome: 'denied' | 'timed-out' | 'failed' | undefined
+  let outcome: 'denied' | 'timed-out' | 'failed' | 'storage-unavailable' | undefined
   let retryClient: { clientId: string; until: number } | undefined
 
   async function profiles(): Promise<ChatGptProfile[]> {
@@ -143,15 +153,13 @@ export function createChatGptConnection(
     const { url, ...request } = callback.exchange
     const tokenResponse = await providerJson(fetchProvider(url, { ...request, ...init }), true)
     const jwks = await providerJson(fetchProvider(JWKS_URL, init))
-    await store.write(
-      validateChatGptTokenResponse(tokenResponse, {
-        clientId: callback.clientId,
-        hostId: attempt.client.hostId,
-        nonce: attempt.nonce,
-        expectedSubject: subject,
-        jwks,
-      }),
-    )
+    return validateChatGptTokenResponse(tokenResponse, {
+      clientId: callback.clientId,
+      hostId: attempt.client.hostId,
+      nonce: attempt.nonce,
+      expectedSubject: subject,
+      jwks,
+    })
   }
 
   async function handleCallback(request: IncomingMessage, response: ServerResponse, listener: Pending) {
@@ -170,14 +178,27 @@ export function createChatGptConnection(
     listener.close()
     if (callback.status !== 'authorized') {
       outcome = callback.status === 'denied' ? 'denied' : 'failed'
-      sendCallbackResponse(response, 200, 'Sign-in did not finish. Return to Appraise Settings to try again.')
+      sendCallbackResponse(
+        response,
+        200,
+        'Sign-in did not finish. Return to Appraise Integrations → AI providers to try again.',
+      )
       return
     }
     operation = 'verifying'
-    sendCallbackResponse(response, 200, 'Return to Appraise Settings to check your ChatGPT connection.')
+    sendCallbackResponse(
+      response,
+      200,
+      'AppraiseJS is still finishing ChatGPT sign-in. Return to Integrations → AI providers in AppraiseJS to see the result.',
+    )
     try {
-      await exchange(listener, callback)
+      const record = await exchange(listener, callback)
       retryClient = undefined
+      try {
+        await store.write(record)
+      } catch {
+        outcome = 'storage-unavailable'
+      }
     } catch (error) {
       if (error instanceof InvalidAuthorizationGrant && !listener.subject) {
         retryClient = { clientId: callback.clientId, until: Date.now() + CALLBACK_LIFETIME }
@@ -279,8 +300,16 @@ export function createChatGptConnection(
       operation = 'starting'
       outcome = undefined
       try {
+        let hostId: string
+        try {
+          hostId = await store.getOrCreateHostId()
+          await store.prepareEncryptionKey()
+        } catch {
+          retryClient = undefined
+          outcome = 'storage-unavailable'
+          return { state: outcome }
+        }
         const account = await accountFor(selection)
-        const hostId = await store.getOrCreateHostId()
         const retry = !selection && retryClient && Date.now() <= retryClient.until ? retryClient.clientId : undefined
         retryClient = undefined
         const clientId = retry ?? account?.clientId
@@ -328,6 +357,10 @@ export const chatGptConnection = (host.appraiseChatGptConnection ??= createChatG
   createChatGptCredentialStore(path.join(homedir(), '.appraisejs-chatgpt')),
 ))
 
+export function isChatGptReviewMode() {
+  return process.env.APPRAISE_CHATGPT_REVIEW_MODE === '1'
+}
+
 export function isChatGptConnectionSupported() {
-  return platform() === 'darwin' || platform() === 'linux'
+  return !isChatGptReviewMode() && (platform() === 'darwin' || platform() === 'linux')
 }

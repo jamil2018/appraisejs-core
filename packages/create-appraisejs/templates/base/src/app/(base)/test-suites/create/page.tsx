@@ -19,7 +19,7 @@ import { withProjectScope } from '@/lib/project-scope'
 import { getModuleRows, getTagRows, getTestCasePickerRows } from '../test-suite-helpers'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Test Suite',
+  title: 'Create Test Suite',
   description: 'Create a new test suite to run your tests against',
 }
 

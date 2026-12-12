@@ -295,17 +295,7 @@ const TestRunForm = ({
                 {field => {
                   return (
                     <div className="flex min-w-0 flex-col gap-2">
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <Label htmlFor={field.name}>Environment</Label>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          nativeButton={false}
-                          render={<Link href={withProjectScope('/settings/environments', projectId)} />}
-                        >
-                          Manage environments
-                        </Button>
-                      </div>
+                      <Label htmlFor={field.name}>Environment</Label>
                       <Select
                         items={environments.map(environment => ({ value: environment.id, label: environment.name }))}
                         value={field.state.value}
@@ -322,6 +312,16 @@ const TestRunForm = ({
                           ))}
                         </SelectContent>
                       </Select>
+                      <div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          nativeButton={false}
+                          render={<Link href={withProjectScope('/settings/environments', projectId)} />}
+                        >
+                          Manage environments
+                        </Button>
+                      </div>
                       <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
                     </div>
                   )
@@ -332,8 +332,9 @@ const TestRunForm = ({
                 {field => {
                   return (
                     <div className="flex min-w-0 flex-col gap-2">
-                      <Label htmlFor={field.name}>Test Workers Count</Label>
+                      <Label htmlFor={field.name}>Worker count</Label>
                       <Input
+                        id={field.name}
                         type="number"
                         value={field.state.value}
                         onChange={e => field.handleChange(Number(e.target.value))}

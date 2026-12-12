@@ -4,14 +4,19 @@ import path from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-
 const {
+  mockEnvironmentCreate,
+  mockEnvironmentFindFirst,
+  mockEnvironmentFindMany,
   mockEnvironmentUpsert,
   mockTargetProjectCreate,
   mockTargetProjectFindMany,
   mockTargetProjectFindUnique,
   mockTargetProjectUpdate,
 } = vi.hoisted(() => ({
+  mockEnvironmentCreate: vi.fn(),
+  mockEnvironmentFindFirst: vi.fn(),
+  mockEnvironmentFindMany: vi.fn(),
   mockEnvironmentUpsert: vi.fn(),
   mockTargetProjectCreate: vi.fn(),
   mockTargetProjectFindMany: vi.fn(),
@@ -23,7 +28,12 @@ vi.mock('@/config/db-config', () => {
   const emptyCollection = { findFirst: vi.fn().mockResolvedValue(null) }
   const client = {
     $transaction: (effect: (tx: unknown) => unknown) => effect(client),
-    environment: { upsert: mockEnvironmentUpsert },
+    environment: {
+      create: mockEnvironmentCreate,
+      findFirst: mockEnvironmentFindFirst,
+      findMany: mockEnvironmentFindMany,
+      upsert: mockEnvironmentUpsert,
+    },
     targetProject: {
       create: mockTargetProjectCreate,
       findMany: mockTargetProjectFindMany,
@@ -61,6 +71,8 @@ const workspaces: string[] = []
 afterEach(async () => {
   vi.clearAllMocks()
   mockTargetProjectFindUnique.mockReset().mockResolvedValue(null)
+  mockEnvironmentFindFirst.mockReset().mockResolvedValue(null)
+  mockEnvironmentFindMany.mockReset().mockResolvedValue([])
   await Promise.all(workspaces.splice(0).map(directory => fs.rm(directory, { recursive: true, force: true })))
 })
 
@@ -78,6 +90,67 @@ async function createWorkspace(
 }
 
 describe('target project service', () => {
+  it('creates a managed workspace and registers only its explicit local environment', async () => {
+    const root = await createWorkspace(null)
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root)
+    const managedWorkspaceId = 'cda41edd-044d-4aca-a7eb-0af0132e1420'
+    const input = {
+      managedWorkspaceId,
+      displayName: 'Receipt demo',
+      environment: { name: 'Local', baseUrl: 'http://127.0.0.1:44151/checkout' },
+    }
+    mockEnvironmentFindFirst.mockResolvedValue(null)
+    mockEnvironmentFindMany.mockResolvedValue([])
+    mockTargetProjectCreate.mockImplementation(async args => args.data)
+    mockTargetProjectUpdate.mockImplementation(async args => ({ id: args.where.id, ...args.data }))
+    try {
+      const project = await registerTargetProject(input)
+      expect(project).toMatchObject({
+        kind: 'LOCAL_WORKSPACE',
+        canonicalPath: path.join(await fs.realpath(root), '.appraisejs', 'managed-workspaces', managedWorkspaceId),
+        displayName: 'Receipt demo',
+      })
+      expect((await fs.stat(project.canonicalPath!)).isDirectory()).toBe(true)
+      expect((await fs.stat(path.join(project.canonicalPath!, '.git'))).isDirectory()).toBe(true)
+      expect(mockEnvironmentCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          ...input.environment,
+          targetProjectId: project.id,
+          credentialState: 'NONE',
+        }),
+      })
+      mockTargetProjectFindUnique.mockResolvedValue(project)
+      mockEnvironmentFindFirst.mockResolvedValue({ ...input.environment, archivedAt: null })
+      await expect(registerTargetProject(input)).resolves.toMatchObject({ id: project.id })
+      expect(mockTargetProjectCreate).toHaveBeenCalledTimes(1)
+      expect(mockEnvironmentCreate).toHaveBeenCalledTimes(1)
+      await expect(
+        registerTargetProject({ ...input, environment: { name: 'Local', baseUrl: 'http://localhost:9999' } }),
+      ).rejects.toMatchObject({ code: 'CONFLICT' })
+      expect(mockEnvironmentCreate).toHaveBeenCalledTimes(1)
+    } finally {
+      cwd.mockRestore()
+    }
+  })
+
+  it.each([
+    'https://example.test/',
+    'http://localhost.example.test/',
+    'http://name:password@localhost:44151/',
+    'http://127.0.0.1:44151/?token=fixture',
+    'http://127.0.0.1:44151/#fragment',
+  ])('rejects a disallowed local app URL before creating a project: %s', async baseUrl => {
+    await expect(
+      registerTargetProject({
+        managedWorkspaceId: 'cda41edd-044d-4aca-a7eb-0af0132e1420',
+        displayName: 'Disallowed target',
+        environment: { name: 'Local', baseUrl },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION' })
+    expect(mockTargetProjectCreate).not.toHaveBeenCalled()
+    expect(mockEnvironmentCreate).not.toHaveBeenCalled()
+  })
+
   it('registers a canonical target project without writing into the target repo', async () => {
     const workspace = await createWorkspace()
     mockTargetProjectCreate.mockImplementation(async args => ({ id: 'target-1', ...args.data }))
@@ -298,5 +371,4 @@ describe('target project service', () => {
       data: { displayName: 'New name' },
     })
   })
-
 })

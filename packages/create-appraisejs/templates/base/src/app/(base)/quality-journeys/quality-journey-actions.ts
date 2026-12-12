@@ -17,6 +17,7 @@ import {
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { scheduleAppManagedJourneyContinuation } from '@/services/coordinator/app-managed-progression-service'
 import { getManagedJourneyReadinessForProvider } from '@/services/coordinator/app-managed-journey-readiness'
+import { bindChatGptJourneySender, readChatGptJourneyConnection } from '@/services/coordinator/chatgpt-journey-sender'
 import { getManagedJourneyModelOptions } from '@/services/coordinator/app-managed-journey-models'
 import {
   answerQualityJourneyAnalysisQuestion,
@@ -93,7 +94,13 @@ const saveDraftSchema = z
   .strict()
 const moveDraftSchema = z.object({ draftId: id, expectedVersion: z.number().int().min(1) }).strict()
 const confirmDraftSchema = z
-  .object({ draftId: id, expectedVersion: z.number().int().min(1), expectedDraftHash: hash, requirementHash: hash })
+  .object({
+    draftId: id,
+    expectedVersion: z.number().int().min(1),
+    expectedDraftHash: hash,
+    requirementHash: hash,
+    templateVersionId: id.optional(),
+  })
   .strict()
 const copyDraftSchema = z.object({ journeyId: id, idempotencyKey: id }).strict()
 
@@ -226,17 +233,32 @@ async function requireAvailableModel(provider: ManagedWorkerProvider, model?: st
   }
 }
 
+async function checkJourneyProvider(projectId: string, provider: ManagedWorkerProvider, model?: string | null) {
+  if (provider === 'CHATGPT') {
+    const selected = await readChatGptJourneyConnection()
+    const bound = await bindChatGptJourneySender(selected?.key, model)
+    return { managedChatGptAccountKey: bound.accountKey }
+  }
+  await requireManagedJourneyReady(projectId, provider)
+  await requireAvailableModel(provider, model)
+  return {}
+}
+
 export async function createQualityJourneyAction(input: unknown): Promise<ActionResponse> {
   try {
     const value = createJourneySchema.parse(input)
     const project = await requireActiveProjectForMutation()
-    await requireManagedJourneyReady(project.id, value.managedWorkerProvider ?? 'CODEX')
-    await requireAvailableModel(value.managedWorkerProvider ?? 'CODEX', value.managedWorkerModel)
+    const connection = await checkJourneyProvider(
+      project.id,
+      value.managedWorkerProvider ?? 'CODEX',
+      value.managedWorkerModel,
+    )
     const requirement = value.requirement
     const created = await createAppManagedJourney({
       targetProjectId: project.id,
       idempotencyKey: value.idempotencyKey,
       requirement,
+      ...connection,
       ...(value.managedWorkerProvider ? { managedWorkerProvider: value.managedWorkerProvider } : {}),
       ...(value.managedWorkerModel ? { managedWorkerModel: value.managedWorkerModel } : {}),
       ...(value.managedWorkerEffort ? { managedWorkerEffort: value.managedWorkerEffort } : {}),
@@ -342,11 +364,18 @@ export async function confirmQualityJourneyDraftAction(
     const value = confirmDraftSchema.parse(input)
     const project = await requireDisplayedDraftProject(targetProjectId)
     const draft = await getQualityJourneyDraft({ draftId: value.draftId, targetProjectId: project.id })
-    if (draft.status === 'ACTIVE') {
-      await requireManagedJourneyReady(project.id, draft.managedWorkerProvider)
-      await requireAvailableModel(draft.managedWorkerProvider, draft.managedWorkerModel)
-    }
-    const result = await confirmQualityJourneyDraft({ ...value, targetProjectId: project.id })
+    if (
+      draft.status === 'ACTIVE' &&
+      (draft.version !== value.expectedVersion || draft.draftHash !== value.expectedDraftHash)
+    )
+      throw new ServiceError('A newer saved version is available. Reload before confirming.', 'CONFLICT')
+    const connection =
+      draft.status === 'ACTIVE'
+        ? await checkJourneyProvider(project.id, draft.managedWorkerProvider, draft.managedWorkerModel)
+        : draft.managedWorkerProvider === 'CHATGPT'
+          ? { managedChatGptAccountKey: (await readChatGptJourneyConnection())?.key }
+          : {}
+    const result = await confirmQualityJourneyDraft({ ...value, targetProjectId: project.id, ...connection })
     const continuationError = await scheduleStartedJourney(result.journeyId, project.id)
     revalidatePath('/quality-journeys')
     revalidatePath(`/quality-journeys/drafts/${value.draftId}`)

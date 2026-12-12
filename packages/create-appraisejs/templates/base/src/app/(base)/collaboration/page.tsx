@@ -1,123 +1,146 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { ChevronRight, Cpu } from 'lucide-react'
+import { redirect } from 'next/navigation'
 
-import { Button } from '@/components/ui/button'
-import { playwrightExportPath } from '@/lib/project-export/playwright-export-links'
 import PageHeader from '@/components/typography/page-header'
-import { Badge } from '@/components/ui/badge'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { withProjectScope } from '@/lib/project-scope'
-import { requireActiveProject } from '@/lib/active-project'
-import { getCollaborationStatus } from '@/services/repository-collaboration'
+import { Button } from '@/components/ui/button'
+import { gitCiNavigationItems } from '@/components/navigation/nav-command-helpers'
+import { readActiveProjectCookie } from '@/lib/active-project'
+import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
+import { resolveActiveProject, type ActiveProjectContext } from '@/services/target-project/target-project-service'
 
-import { CollaborationControls } from './collaboration-controls'
+import { readCollaborationBinding } from '@/services/repository-collaboration/query-service'
+import { readGithubSetupPreference } from '@/services/github-setup/preferences'
+
+import { resolveSavedWorkReturn } from '../settings/saved-work-return'
+
+import { LegacyHistoryLink } from './legacy-history-link'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Collaboration',
-  description: 'Review and synchronize Appraise authored content through a bounded repository workflow.',
+  title: 'Integrations',
+  description: 'Manage project repository connections and AI providers on this host.',
 }
 
-function CollaborationHeader({ displayName, connectionState }: { displayName: string; connectionState?: string }) {
-  return (
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 space-y-1">
-        <PageHeader>Integrations</PageHeader>
-        <p className="text-sm text-muted-foreground">{displayName}</p>
-      </div>
-      <Badge variant="outline">{connectionState ?? 'NOT CONNECTED'}</Badge>
-    </header>
-  )
-}
+type Search = Record<string, string | string[] | undefined>
 
-function ConnectionSummary({ status }: { status: NonNullable<Awaited<ReturnType<typeof getCollaborationStatus>>> }) {
+const descriptions = [
+  'Connect a local checkout, remote, and tracked branch.',
+  'Prepare changes and review repository operations.',
+  'Download tests or set up GitHub Actions.',
+]
+
+const rows = 'app-surface divide-y divide-border rounded-xl'
+const row = 'app-focus flex min-h-14 items-center gap-3 px-4 py-3 first:rounded-t-xl last:rounded-b-xl hover:bg-muted'
+
+async function GitCiDirectory({ project }: { project: ActiveProjectContext | null }) {
+  const [binding, ci] = project
+    ? await Promise.all([
+        readCollaborationBinding(project.id).catch(() => undefined),
+        readGithubSetupPreference(project).catch(() => undefined),
+      ])
+    : [null, null]
+  const repositoryStatus =
+    binding === undefined
+      ? 'Repository status unavailable'
+      : !binding
+        ? 'Repository not configured'
+        : binding.remoteAuthRepairRequired
+          ? 'Repository needs attention'
+          : `Repository configured · ${binding.trackedBranch}`
+  const ciStatus =
+    ci === undefined
+      ? 'CI setup status unavailable'
+      : ci
+        ? `Saved CI destination · ${ci.repository} / ${ci.branch}`
+        : 'CI destination not saved'
+  const statusByRow = [repositoryStatus, null, ciStatus]
   return (
-    <section className="app-surface grid min-w-0 gap-3 rounded-xl p-4 text-sm sm:grid-cols-3" aria-label="Connection">
-      <div>
-        <span className="text-muted-foreground">Portable project</span>
-        <p className="mt-1 break-all font-mono text-xs">{status.portableProjectId}</p>
+    <section aria-labelledby="git-ci" className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 id="git-ci" className="text-sm font-semibold">
+          Git &amp; CI
+        </h2>
+        {project ? <p className="wrap-anywhere text-sm text-muted-foreground">{project.displayName}</p> : null}
       </div>
-      <div>
-        <span className="text-muted-foreground">Tracked ref</span>
-        <p className="mt-1 break-words [overflow-wrap:anywhere]">
-          {status.remoteName}/{status.trackedBranch}
-        </p>
-      </div>
-      <div>
-        <span className="text-muted-foreground">Operations</span>
-        <p className="mt-1">{status.operations.length}</p>
-      </div>
+      {project ? (
+        <div className={rows}>
+          {gitCiNavigationItems.map(({ href, label, icon: Icon }, index) => (
+            <Link key={href} className={row} prefetch={false} href={withProjectScope(href, project.id)}>
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{label}</span>
+                <span className="block text-sm text-muted-foreground">{descriptions[index]}</span>
+                {statusByRow[index] && (
+                  <span className="block break-words text-xs text-foreground">{statusByRow[index]}</span>
+                )}
+              </span>
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <div className="app-surface space-y-3 rounded-xl p-4">
+          <p className="text-sm text-muted-foreground">Select a project to manage its repository, changes, and CI.</p>
+          <Button
+            nativeButton={false}
+            render={<Link href="/projects?selectProject=required&returnTo=%2Fcollaboration" />}
+          >
+            Select project
+          </Button>
+        </div>
+      )}
     </section>
   )
 }
 
-function OperationHistory({
-  operations,
-}: {
-  operations: NonNullable<Awaited<ReturnType<typeof getCollaborationStatus>>>['operations']
-}) {
+function HostDirectory({ projectId, returnTo }: { projectId?: string; returnTo?: string }) {
+  const providers = returnTo ? AI_PROVIDERS_PATH + '?' + new URLSearchParams({ returnTo }) : AI_PROVIDERS_PATH
   return (
-    <section className="space-y-3" aria-labelledby="operation-history">
-      <h2 className="text-lg font-semibold" id="operation-history">
-        Recent operations
+    <section aria-labelledby="host-integrations" className="space-y-2">
+      <h2 id="host-integrations" className="text-sm font-semibold">
+        This host
       </h2>
-      <div className="min-w-0">
-        <Table scrollLabel="Recent collaboration operations">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Intent</TableHead>
-              <TableHead>State</TableHead>
-              <TableHead>Changes</TableHead>
-              <TableHead>Receipt</TableHead>
-              <TableHead>Updated</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {operations.map(operation => (
-              <TableRow id={`operation-${operation.id}`} key={operation.id}>
-                <TableCell className="font-medium">{operation.intent}</TableCell>
-                <TableCell>{operation.state}</TableCell>
-                <TableCell>{operation.changeCount}</TableCell>
-                <TableCell className="font-mono text-xs">{operation.receiptHash?.slice(0, 12) ?? '—'}</TableCell>
-                <TableCell>{operation.updatedAt.toLocaleString()}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      <div className={rows}>
+        <Link className={row} prefetch={false} href={projectId ? withProjectScope(providers, projectId) : providers}>
+          <Cpu aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">AI providers</span>
+            <span className="block text-sm text-muted-foreground">Manage provider accounts on this host.</span>
+          </span>
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
       </div>
     </section>
   )
 }
 
-function StatusSections({ status }: { status: Awaited<ReturnType<typeof getCollaborationStatus>> }) {
-  if (!status) return null
-  return (
-    <>
-      <ConnectionSummary status={status} />
-      {status.operations.length ? <OperationHistory operations={status.operations} /> : null}
-    </>
-  )
+function LegacyOperationLink({ query, projectId }: { query: Search; projectId?: string }) {
+  if (query.operation === undefined) {
+    return projectId ? <LegacyHistoryLink changesHref={withProjectScope('/collaboration/changes', projectId)} /> : null
+  }
+  if (!projectId) return <p role="status">This operation is unavailable for the selected project.</p>
+  return redirectLegacyOperation(query, projectId)
 }
 
-export default async function CollaborationPage({ searchParams }: { searchParams?: Promise<{ project?: string }> }) {
-  const project = await requireActiveProject((await searchParams)?.project)
-  const status = await getCollaborationStatus(project.id)
+function redirectLegacyOperation(query: Search, projectId: string): never {
+  const operation = query.project === projectId && typeof query.operation === 'string' ? query.operation : ''
+  redirect(withProjectScope('/collaboration/changes?' + new URLSearchParams({ operation }), projectId))
+}
+
+export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const query = await searchParams
+  const project = await resolveActiveProject({
+    urlProjectId: typeof query.project === 'string' ? query.project : undefined,
+    cookieProjectId: await readActiveProjectCookie(),
+  })
+  const savedWork = await resolveSavedWorkReturn(query.returnTo, project?.id)
   return (
-    <div className="min-w-0 space-y-4">
-      <CollaborationHeader displayName={project.displayName} connectionState={status?.connectionState} />
-      <nav aria-label="Project integrations" className="flex flex-wrap gap-2">
-        <Button nativeButton={false} render={<Link href={withProjectScope(playwrightExportPath, project.id)} />}>
-          Export &amp; CI
-        </Button>
-        <Button
-          variant="outline"
-          nativeButton={false}
-          render={<Link href={withProjectScope('/collaboration/github', project.id)} />}
-        >
-          GitHub setup
-        </Button>
-      </nav>
-      <CollaborationControls projectId={project.id} status={status} />
-      <StatusSections status={status} />
+    <div className="min-w-0 max-w-5xl space-y-6">
+      <PageHeader>Integrations</PageHeader>
+      <LegacyOperationLink query={query} projectId={project?.id} />
+      <GitCiDirectory project={project} />
+      <HostDirectory projectId={project?.id} returnTo={savedWork?.href} />
     </div>
   )
 }

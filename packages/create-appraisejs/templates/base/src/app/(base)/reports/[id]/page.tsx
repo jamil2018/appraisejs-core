@@ -1,3 +1,4 @@
+import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { entityQuery } from '@/lib/entity-search'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
@@ -49,7 +50,7 @@ import {
 } from '../report-detail-helpers'
 
 export const metadata: Metadata = {
-  title: 'Appraise | View Report',
+  title: 'View Report',
   description: 'View report details and live logs',
 }
 
@@ -151,6 +152,7 @@ const ViewReport = async ({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      <TemplateProvenance projectId={testRun.targetProjectId} testRunId={testRun.id} />
       <ReportEvidenceFocus stepId={selectedStep?.id} />
       <EntityHeader
         title={'Test Run Report: ' + report.testRun.name}

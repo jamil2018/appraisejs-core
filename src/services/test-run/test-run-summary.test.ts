@@ -4,7 +4,7 @@ import { freezeJourneyExecutionEnvironment } from '@/lib/quality-journey/executi
 import { CAPSULE_PREFLIGHT_CHECK_ORDER } from '@/lib/runtime-capsule/command-receipt-contract'
 import { canonicalRuntimeCapsuleJson, hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { processManager } from '@/lib/test-run/process-manager'
-import { withRunSummary } from './test-run-summary'
+import { hasUnknownJourneyExecutionOwnership, unverifiedTermination, withRunSummary } from './test-run-summary'
 
 const environment = {
   id: 'env',
@@ -35,6 +35,7 @@ const source = {
 }
 
 const emptyPreflight = {
+  failure: null,
   startedAt: null,
   receiptHash: `sha256:${'a'.repeat(64)}`,
   preflightCheckedAt: new Date('2026-01-01T00:00:00Z'),
@@ -81,6 +82,14 @@ describe('historical run summary', () => {
     try {
       expect(withRunSummary(claimed).runSummary.ownershipUnconfirmed).toBeUndefined()
       expect(currentProcess).toHaveBeenLastCalledWith(claimed.runId)
+      const afterUnverifiedDrain = {
+        ...claimed,
+        runtimeCapsuleExecutionAttempt: { failure: unverifiedTermination },
+      }
+      expect(hasUnknownJourneyExecutionOwnership('RUNNING', 'RUNNING', afterUnverifiedDrain)).toBe(true)
+      expect(
+        hasUnknownJourneyExecutionOwnership('RUNNING', 'RUNNING', { ...afterUnverifiedDrain, status: 'COMPLETED' }),
+      ).toBe(false)
     } finally {
       currentProcess.mockRestore()
     }

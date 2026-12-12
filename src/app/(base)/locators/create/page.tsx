@@ -10,17 +10,20 @@ import { getEnvironmentRows, getLocatorGroupRows, getModuleRows } from './create
 import CreateLocatorWorkspace from './create-locator-workspace'
 import { requireActiveProject } from '@/lib/active-project'
 import prisma from '@/config/db-config'
+import { notFound } from 'next/navigation'
+import { readEditorHandoff } from '@/services/conversation/editor-handoff'
+import { ServiceError } from '@/services/shared/errors'
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Locator',
+  title: 'Create Locator',
   description: 'Create a new locator manually or by picking a single selector from Chromium with the local companion.',
 }
 
 const CreateLocatorPage = async ({
   searchParams,
 }: {
-  searchParams?: Promise<{ project?: string; fromChat?: string; module?: string; back?: string }>
+  searchParams?: Promise<{ project?: string; fromChat?: string; offer?: string; module?: string; back?: string }>
 }) => {
   const params = await searchParams
   const project = await requireActiveProject(params?.project)
@@ -31,6 +34,7 @@ const CreateLocatorPage = async ({
     { data: locatorGroups, error: locatorGroupsError },
     { data: modules, error: modulesError },
     conversation,
+    suggestion,
   ] = await Promise.all([
     getAllEnvironmentsAction(),
     getAllLocatorGroupsAction(),
@@ -41,6 +45,12 @@ const CreateLocatorPage = async ({
           select: { id: true },
         })
       : null,
+    params?.offer === undefined
+      ? undefined
+      : readEditorHandoff(project.id, 'locator', params.fromChat, params.offer).catch(error => {
+          if (error instanceof ServiceError && error.code === 'NOT_FOUND') notFound()
+          throw error
+        }),
   ])
 
   const loadError = environmentsError || locatorGroupsError || modulesError
@@ -76,7 +86,9 @@ const CreateLocatorPage = async ({
           selectedModule ? locatorGroupRows.filter(group => group.moduleId === selectedModule.id) : locatorGroupRows
         }
         modules={selectedModule ? moduleRows.filter(item => item.id === selectedModule.id) : moduleRows}
-        initialValues={selectedModule ? { moduleId: selectedModule.id } : undefined}
+        initialValues={
+          selectedModule || suggestion ? { moduleId: selectedModule?.id, locatorName: suggestion?.name } : undefined
+        }
         authoringReturn={
           selectedModule
             ? (authoringReturnTo(params?.back, project.id) ??

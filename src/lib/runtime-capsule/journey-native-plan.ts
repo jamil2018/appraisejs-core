@@ -288,7 +288,7 @@ export function compileReviewedPortablePlaywright(input: ReviewedNativeSource) {
     throw new Error(
       'Use base navigation and an exact title assertion. An optional URL assertion must be a path literal.',
     )
-  return { ...compilePortablePlaywrightPlan(steps), approvedStepIds }
+  return { ...compilePortablePlaywrightPlan(steps), approvedStepIds, steps }
 }
 
 function normalizeReviewedJourney(input: ReviewedNativeSource) {

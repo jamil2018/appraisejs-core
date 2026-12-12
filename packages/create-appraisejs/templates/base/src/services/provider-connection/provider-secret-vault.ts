@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { timingSafeEqual } from 'node:crypto'
 
 export type ProviderSecretVault = {
+  checkDefaultKeychain?(): Promise<void>
   read(id: string): Promise<Buffer | undefined>
   create(id: string, secret: Buffer): Promise<void>
   remove(id: string): Promise<void>
@@ -97,4 +98,16 @@ async function remove(id: string) {
     throw unavailable()
 }
 
-export const providerSecretVault: ProviderSecretVault = { read, create, remove }
+// A default path may be discoverable even when the process cannot open the
+// keychain. Query settings only. Success does not imply permission to add an item.
+async function checkDefaultKeychain() {
+  const reply = await invoke(macSecurity, ['show-keychain-info'])
+  if (reply.code !== 0) throw unavailable()
+}
+
+export const providerSecretVault: ProviderSecretVault = {
+  read,
+  create,
+  remove,
+  ...(process.platform === 'darwin' ? { checkDefaultKeychain } : {}),
+}

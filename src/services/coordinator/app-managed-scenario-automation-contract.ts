@@ -88,6 +88,7 @@ const managedPreparationValueSchema = z.union([
   z.object({ ref: z.literal('stored'), name: idempotencyKey }).strict(),
   z.object({ json: z.string().min(1).max(64_000) }).strict(),
 ])
+const sourceStepIndex = z.number().int().min(0).max(127)
 const managedAutomationContentSchema = z
   .array(
     z
@@ -98,7 +99,7 @@ const managedAutomationContentSchema = z
             canonicalMapping
               .omit({ stepDefinition: true, operation: true, sourceScenarioStepId: true })
               .extend({
-                sourceStepIndex: z.number().int().min(0).max(127).optional(),
+                sourceStepIndex: sourceStepIndex.optional(),
                 bindingId: idempotencyKey,
                 parameters: z
                   .array(
@@ -120,25 +121,49 @@ const managedAutomationContentSchema = z
   )
   .min(1)
   .max(512)
+const managedDesignerOutput = z
+  .object({
+    toolName: z.literal('quality_journey_scenarios_submit'),
+    arguments: z.object({ idempotencyKey, portfolio: managedScenarioContentSchema }).strict(),
+  })
+  .strict()
+const managedAutomatorOutput = z
+  .object({
+    toolName: z.literal('quality_journey_automation_materialize'),
+    arguments: z.object({ idempotencyKey, scenarios: managedAutomationContentSchema }).strict(),
+  })
+  .strict()
+
+// Retained proposals and manual preparation can still use the legacy positional form.
 export const appManagedScenarioAutomationOutputSchema = z.discriminatedUnion('toolName', [
-  z
-    .object({
-      toolName: z.literal('quality_journey_scenarios_submit'),
-      arguments: z.object({ idempotencyKey, portfolio: managedScenarioContentSchema }).strict(),
-    })
-    .strict(),
-  z
-    .object({
-      toolName: z.literal('quality_journey_automation_materialize'),
-      arguments: z.object({ idempotencyKey, scenarios: managedAutomationContentSchema }).strict(),
-    })
-    .strict(),
+  managedDesignerOutput,
+  managedAutomatorOutput,
 ])
+
+// A native response must name the immutable source index on every operation. A positional
+// index cannot be inferred after a compound step expands into multiple operations.
+const managedAutomationScenario = managedAutomationContentSchema.element
+const managedNativeAutomatorOutput = managedAutomatorOutput.extend({
+  arguments: managedAutomatorOutput.shape.arguments.extend({
+    scenarios: managedAutomationScenario
+      .extend({
+        steps: managedAutomationScenario.shape.steps.element.extend({ sourceStepIndex }).array().min(1).max(128),
+      })
+      .array()
+      .min(1)
+      .max(512),
+  }),
+})
+export const appManagedScenarioAutomationNativeOutputSchema = z.discriminatedUnion('toolName', [
+  managedDesignerOutput,
+  managedNativeAutomatorOutput,
+])
+
 export function appManagedScenarioAutomationPromptTool(role: AppManagedScenarioAutomationRole) {
   const schema =
     role === 'TEST_SCENARIO_DESIGNER'
-      ? z.object({ idempotencyKey, portfolio: managedScenarioContentSchema }).strict()
-      : z.object({ idempotencyKey, scenarios: managedAutomationContentSchema }).strict()
+      ? managedDesignerOutput.shape.arguments
+      : managedNativeAutomatorOutput.shape.arguments
   return {
     name: appManagedScenarioAutomationTools[role].submit,
     inputSchema: zodToJsonSchema(schema, { $refStrategy: 'none' }),

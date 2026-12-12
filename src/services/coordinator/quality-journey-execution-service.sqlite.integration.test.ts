@@ -57,14 +57,14 @@ afterEach(async () => {
 })
 
 async function fixture(
-  actualOperationId = 'browser.forms.fill',
+  actualOperationId = 'browser.mouse.click',
   manifestOperationId = actualOperationId,
   capsuleCount = 1,
   realRuntime = false,
   baseUrl = 'http://127.0.0.1:3000',
   legacyResourceHashes = false,
   legacyBareStep = false,
-  verifiedApproval=false,
+  verifiedApproval = true,
 ) {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-quality-journey-execution-'))
   workspaces.push(workspace)
@@ -80,7 +80,10 @@ async function fixture(
     realRuntime,
     baseUrl,
     legacyResourceHashes,
-    legacyBareStep,verifiedApproval,
+    legacyBareStep,
+    verifiedApproval,
+    consentFixture: true,
+    approvedOperationId: actualOperationId,
   })
   const enforcement = await client.$queryRawUnsafe<Array<{ foreign_keys: bigint }>>('PRAGMA foreign_keys')
   expect(Number(enforcement[0].foreign_keys)).toBe(1)
@@ -114,7 +117,7 @@ function startInput(fixture: ExecutionFixture, key = 'execution-start') {
 
 describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
   it('checks the required stage before issuing or granting permission and recovers when exact approved preparation is restored', async () => {
-    const value = await fixture(undefined,undefined,1,false,undefined,false,false,true)
+    const value = await fixture(undefined, undefined, 1, false, undefined, false, false, true)
     const input = startInput(value)
     try {
       await pinRequiredStage(
@@ -140,7 +143,9 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
         })
       await setHash(digest('0'))
       expect(await readJourneyStageGate(input, 'BEFORE_EXECUTION', value.client)).toMatchObject({ blocked: true })
-      await expect(startQualityJourneyExecution(input, value.client)).rejects.toThrow('verified approved preparation')
+      await expect(startQualityJourneyExecution(input, value.client)).rejects.toThrow(
+        'cannot be verified against the approved steps',
+      )
       expect(await value.client.qualityJourneyExecutionConsent.count()).toBe(0)
       await setHash(material.decisionHash)
       expect(await readJourneyStageGate(input, 'BEFORE_EXECUTION', value.client)).toMatchObject({ blocked: false })
@@ -157,7 +162,7 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
           },
           value.client,
         ),
-      ).rejects.toThrow('verified approved preparation')
+      ).rejects.toThrow('cannot be verified against the approved steps')
       expect(
         (await value.client.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: consent.id } })).status,
       ).toBe('REQUESTED')
@@ -182,7 +187,7 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
       await setHash(digest('0'))
       const { startQualityJourneyExecutionRuntime } = await import('./quality-journey-runtime-service')
       await expect(startQualityJourneyExecutionRuntime({ executionCycleId: cycle.id }, value.client)).rejects.toThrow(
-        'verified approved preparation',
+        'cannot be verified against the approved steps',
       )
       expect((await value.client.qualityJourneyExecutionTestRun.findFirstOrThrow()).status).toBe('RESERVED')
       expect(await value.client.testRun.count()).toBe(1)
@@ -249,7 +254,7 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
         where: { id: 'binding-execution' },
       })
       const frozen = JSON.parse(binding.resourceHashJson) as Array<Record<string, unknown>>
-      expect(frozen).toHaveLength(2)
+      expect(frozen).toHaveLength(3)
       expect(frozen[0]).toHaveProperty('kind')
       expect(source.resourceHashes).toEqual(frozen.map(({ id, contentHash }) => ({ id, contentHash })))
       const rawBinding = JSON.parse(binding.bindingJson) as {
@@ -333,8 +338,8 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
   })
 
   it('allows an exact frozen harmless binding without consent and rejects a forged harmless manifest', async () => {
-    const harmless = await fixture('browser.assertions.visible', 'browser.forms.fill')
-    const forged = await fixture('browser.forms.fill', 'browser.assertions.visible')
+    const harmless = await fixture('browser.assertions.visible', 'browser.assertions.visible')
+    const forged = await fixture('browser.mouse.click', 'browser.assertions.visible')
     const starts: string[] = []
     registerQualityJourneyExecutionRuntimeAdapter({
       start: async value => void starts.push(value.executionCycleId),
@@ -388,7 +393,7 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
   })
 
   it('keeps a chat permission request and uncertain runner attempt on one durable dispatch', async () => {
-    const value = await fixture('browser.forms.fill')
+    const value = await fixture('browser.mouse.click')
     const conversationId = 'd9ddf773-1b26-4f49-939f-21778347119e'
     const calls: string[] = []
     registerQualityJourneyExecutionRuntimeAdapter({
@@ -797,7 +802,7 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
     },
   )
 
-  it('rejects foreign, missing, and tampered prepared capsules before a TestRun reservation', async () => {
+  it('rejects changed preparation and an incompatible project runner before reservation', async () => {
     const value = await fixture()
     registerQualityJourneyExecutionRuntimeAdapter({
       start: async () => undefined,
@@ -816,6 +821,20 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
           `UPDATE "QualityJourneyPreparedRuntimeCapsule" SET "manifestJson" = '{}' WHERE "id" = 'prepared-execution'`,
         ),
       ).rejects.toThrow('Prepared runtime capsules are immutable')
+      await value.client.targetProject.update({
+        where: { id: 'target-execution' },
+        data: { automationFramework: 'PLAYWRIGHT' },
+      })
+      vi.stubEnv('APPRAISE_NATIVE_JOURNEY_PROJECT', 'target-execution')
+      vi.stubEnv('APPRAISE_NATIVE_JOURNEY_TARGET', 'selenium')
+      try {
+        await expect(startQualityJourneyExecution(startInput(value), value.client)).rejects.toThrow(
+          /project uses Playwright/i,
+        )
+        expect(await value.client.qualityJourneyExecutionConsent.count()).toBe(0)
+      } finally {
+        vi.unstubAllEnvs()
+      }
       expect(await value.client.testRun.count()).toBe(0)
     } finally {
       await value.client.$disconnect()
@@ -823,7 +842,7 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
   })
 
   it('rejects generic execution authority and keeps cancellation scoped and replay-safe', async () => {
-    const value = await fixture('browser.forms.fill', 'browser.forms.fill', 2)
+    const value = await fixture('browser.mouse.click', 'browser.mouse.click', 2)
     const cancellations: Array<{ executionCycleId: string; testRunIds?: string[] }> = []
     const reconciliations: string[] = []
     registerQualityJourneyExecutionRuntimeAdapter({
@@ -1112,7 +1131,11 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
     const op = 'browser.navigation.navigate.to.environment.base.url'
     const value = await fixture(op, op)
     const start = vi.fn(async () => undefined)
-    registerQualityJourneyExecutionRuntimeAdapter({ start, cancel: async () => undefined, reconcile: async () => undefined })
+    registerQualityJourneyExecutionRuntimeAdapter({
+      start,
+      cancel: async () => undefined,
+      reconcile: async () => undefined,
+    })
     const selection = vi.spyOn(nativePilot, 'nativePilotTarget').mockReturnValue('playwright')
     try {
       vi.stubEnv('APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT', before)
@@ -1122,17 +1145,25 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
       const scope = JSON.parse(grant.scopeJson)
       expect(scope.nativeTarget).toBe('playwright')
       expect(scope.nativePreflight).toBe(before ? 'typed-v1' : undefined)
-      await grantQualityJourneyExecutionConsent({
-        journeyId: value.journeyId, targetProjectId: 'target-execution', executionConsentId: grant.id,
-        expectedScopeHash: grant.scopeHash,
-      }, value.client)
+      await grantQualityJourneyExecutionConsent(
+        {
+          journeyId: value.journeyId,
+          targetProjectId: 'target-execution',
+          executionConsentId: grant.id,
+          expectedScopeHash: grant.scopeHash,
+        },
+        value.client,
+      )
       vi.stubEnv('APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT', after)
-      await expect(startQualityJourneyExecution({ ...input, executionConsentId: grant.id }, value.client))
-        .rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+      await expect(
+        startQualityJourneyExecution({ ...input, executionConsentId: grant.id }, value.client),
+      ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
       expect(await value.client.testRun.count()).toBe(0)
       expect(await value.client.runtimeCapsuleExecutionAttempt.count()).toBe(0)
-      expect(await value.client.qualityJourneyExecutionConsent.findUnique({ where: { id: grant.id } }))
-        .toMatchObject({ status: 'GRANTED', usedAt: null })
+      expect(await value.client.qualityJourneyExecutionConsent.findUnique({ where: { id: grant.id } })).toMatchObject({
+        status: 'GRANTED',
+        usedAt: null,
+      })
       expect(start).not.toHaveBeenCalled()
     } finally {
       selection.mockRestore()
@@ -1146,18 +1177,22 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
     ['browser.forms.fill', 'selenium'],
     ['browser.input.clear', 'playwright'],
     ['browser.input.clear', 'selenium'],
-  ] as const)('keeps %s on Cucumber before consent for a typed %s project', async (operation, target) => {
+  ] as const)('rejects unapproved %s before consent for a typed %s project', async (operation, target) => {
     const value = await fixture(operation)
     const start = vi.fn(async () => undefined)
-    registerQualityJourneyExecutionRuntimeAdapter({ start, cancel: async () => undefined, reconcile: async () => undefined })
+    registerQualityJourneyExecutionRuntimeAdapter({
+      start,
+      cancel: async () => undefined,
+      reconcile: async () => undefined,
+    })
     try {
       vi.stubEnv('APPRAISE_NATIVE_JOURNEY_PROJECT', 'target-execution')
       vi.stubEnv('APPRAISE_NATIVE_JOURNEY_TARGET', target)
       vi.stubEnv('APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT', 'target-execution')
-      await expect(startQualityJourneyExecution(startInput(value), value.client)).resolves.toHaveProperty('consentRequired')
-      const grant = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
-      expect(JSON.parse(grant.scopeJson)).not.toHaveProperty('nativeTarget')
-      expect(JSON.parse(grant.scopeJson)).not.toHaveProperty('nativePreflight')
+      await expect(startQualityJourneyExecution(startInput(value), value.client)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      })
+      expect(await value.client.qualityJourneyExecutionConsent.count()).toBe(0)
       expect(await value.client.testRun.count()).toBe(0)
       expect(await value.client.runtimeCapsuleExecutionAttempt.count()).toBe(0)
       expect(start).not.toHaveBeenCalled()
@@ -1167,28 +1202,67 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
     }
   })
 
+  it.each(['playwright', 'selenium'] as const)(
+    'keeps an approved locator click on Cucumber before consent for a typed %s project',
+    async target => {
+      const value = await fixture('browser.mouse.click')
+      const start = vi.fn(async () => undefined)
+      registerQualityJourneyExecutionRuntimeAdapter({
+        start,
+        cancel: async () => undefined,
+        reconcile: async () => undefined,
+      })
+      try {
+        vi.stubEnv('APPRAISE_NATIVE_JOURNEY_PROJECT', 'target-execution')
+        vi.stubEnv('APPRAISE_NATIVE_JOURNEY_TARGET', target)
+        vi.stubEnv('APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT', 'target-execution')
+        await expect(startQualityJourneyExecution(startInput(value), value.client)).resolves.toHaveProperty(
+          'consentRequired',
+        )
+        const grant = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
+        expect(JSON.parse(grant.scopeJson)).not.toHaveProperty('nativeTarget')
+        expect(JSON.parse(grant.scopeJson)).not.toHaveProperty('nativePreflight')
+        expect(await value.client.testRun.count()).toBe(0)
+        expect(await value.client.runtimeCapsuleExecutionAttempt.count()).toBe(0)
+        expect(start).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllEnvs()
+        await value.client.$disconnect()
+      }
+    },
+  )
+
   it('rejects a native grant if selection rolls back before initial confirmation', async () => {
     const op = 'browser.navigation.navigate.to.environment.base.url'
     const value = await fixture(op, op)
     const start = vi.fn(async () => undefined)
     registerQualityJourneyExecutionRuntimeAdapter({
-      start, cancel: async () => undefined, reconcile: async () => undefined,
+      start,
+      cancel: async () => undefined,
+      reconcile: async () => undefined,
     })
     const selection = vi.spyOn(nativePilot, 'nativePilotTarget').mockReturnValue('playwright')
     try {
       const input = startInput(value, 'rolled-back-before-confirmation')
       await expect(startQualityJourneyExecution(input, value.client)).resolves.toHaveProperty('consentRequired')
       const consent = await value.client.qualityJourneyExecutionConsent.findFirstOrThrow()
-      await grantQualityJourneyExecutionConsent({
-        journeyId: value.journeyId, targetProjectId: 'target-execution', executionConsentId: consent.id,
-        expectedScopeHash: consent.scopeHash,
-      }, value.client)
+      await grantQualityJourneyExecutionConsent(
+        {
+          journeyId: value.journeyId,
+          targetProjectId: 'target-execution',
+          executionConsentId: consent.id,
+          expectedScopeHash: consent.scopeHash,
+        },
+        value.client,
+      )
       selection.mockReturnValue(undefined)
-      await expect(startQualityJourneyExecution({ ...input, executionConsentId: consent.id }, value.client))
-        .rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+      await expect(
+        startQualityJourneyExecution({ ...input, executionConsentId: consent.id }, value.client),
+      ).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
       expect(await value.client.testRun.count()).toBe(0)
-      expect(await value.client.qualityJourneyExecutionConsent.findUnique({ where: { id: consent.id } }))
-        .toMatchObject({ status: 'GRANTED', usedAt: null })
+      expect(await value.client.qualityJourneyExecutionConsent.findUnique({ where: { id: consent.id } })).toMatchObject(
+        { status: 'GRANTED', usedAt: null },
+      )
       expect(start).not.toHaveBeenCalled()
     } finally {
       selection.mockRestore()
@@ -1197,8 +1271,8 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
   })
 
   async function selectiveReruns(historicalReview: boolean, nativeHarmless = false) {
-    const operation = nativeHarmless ? 'browser.navigation.navigate.to.environment.base.url' : 'browser.forms.fill'
-    const value = await fixture(operation,operation,2,false,undefined,false,false,historicalReview)
+    const operation = nativeHarmless ? 'browser.navigation.navigate.to.environment.base.url' : 'browser.mouse.click'
+    const value = await fixture(operation, operation, 2, false, undefined, false, false, true)
     const start = vi.fn(async () => undefined)
     registerQualityJourneyExecutionRuntimeAdapter({
       start,

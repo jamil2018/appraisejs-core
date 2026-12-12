@@ -1,6 +1,6 @@
 'use client'
 
-import { Moon, Sun } from 'lucide-react'
+import { Monitor, Moon, Sun } from 'lucide-react'
 import { useTheme } from 'next-themes'
 
 import { useThemeHydrated } from '@/components/theme/theme-provider'
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 const appearances = [
   { value: 'dark', label: 'Dark', Icon: Moon },
   { value: 'light', label: 'Light', Icon: Sun },
+  { value: 'system', label: 'System', Icon: Monitor },
 ] as const
 
 export function AppearanceSettings() {
@@ -20,6 +21,7 @@ export function AppearanceSettings() {
       {appearances.map(({ value, label, Icon }) => (
         <Button
           aria-pressed={mounted && (theme ?? 'dark') === value}
+          disabled={!mounted}
           key={value}
           onClick={() => setTheme(value)}
           size="sm"

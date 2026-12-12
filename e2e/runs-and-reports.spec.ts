@@ -62,7 +62,7 @@ test.describe('Runs and reports @runs', () => {
 
   test('create test run form loads selections without starting execution', async ({ page }) => {
     await page.goto('/test-runs/create')
-    await expectPageHeading(page, 'Create Test Run')
+    await expectPageHeading(page, 'Create run')
     await page.getByLabel('Name').fill('E2E Draft Run')
     await page.getByLabel('Environment').click()
     await page.getByRole('option', { name: 'E2E Local' }).click()

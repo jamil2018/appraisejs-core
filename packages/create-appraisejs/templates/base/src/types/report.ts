@@ -1,85 +1,38 @@
 import type { Prisma } from '@prisma/client'
 
-export type ReportWithRelations = Prisma.ReportGetPayload<{
+const runRelations = { environment: true, tags: true } as const
+const caseRun = {
   include: {
-    testRun: {
-      include: {
-        environment: true
-        tags: true
-      }
-    }
-    testCases: {
-      include: {
-        testRunTestCase: {
-          include: {
-            testCase: {
-              include: {
-                tags: true
-              }
-            }
-            testSuite: true
-          }
-        }
-        reportScenario: {
-          include: {
-            reportFeature: true
-          }
-        }
-      }
-    }
-  }
-}>
+    testCase: { include: { tags: true } },
+    testSuite: true,
+  },
+} satisfies Prisma.TestRunTestCaseDefaultArgs
+const scenarioExecution = {
+  tags: true,
+  steps: { orderBy: { order: 'asc' } },
+  hooks: true,
+} satisfies Prisma.ReportScenarioInclude
 
-export type ReportDetailWithRelations = Prisma.ReportGetPayload<{
-  include: {
-    testRun: {
-      include: {
-        environment: true
-        tags: true
-        runtimeCapsule: { select: { id: true } }
-      }
-    }
-    features: {
-      include: {
-        tags: true
-        scenarios: {
-          include: {
-            tags: true
-            steps: {
-              orderBy: {
-                order: 'asc'
-              }
-            }
-            hooks: true
-          }
-        }
-      }
-    }
-    testCases: {
-      include: {
-        testRunTestCase: {
-          include: {
-            testCase: {
-              include: {
-                tags: true
-              }
-            }
-            testSuite: true
-          }
-        }
-        reportScenario: {
-          include: {
-            reportFeature: true
-            tags: true
-            steps: {
-              orderBy: {
-                order: 'asc'
-              }
-            }
-            hooks: true
-          }
-        }
-      }
-    }
-  }
-}>
+export const reportListInclude = {
+  testRun: { include: runRelations },
+  testCases: {
+    include: {
+      testRunTestCase: caseRun,
+      reportScenario: { include: { reportFeature: true } },
+    },
+  },
+} satisfies Prisma.ReportInclude
+
+export const reportDetailInclude = {
+  testRun: { include: { ...runRelations, runtimeCapsule: { select: { id: true } } } },
+  features: { include: { tags: true, scenarios: { include: scenarioExecution } } },
+  testCases: {
+    include: {
+      testRunTestCase: caseRun,
+      reportScenario: { include: { reportFeature: true, ...scenarioExecution } },
+    },
+  },
+} satisfies Prisma.ReportInclude
+
+export type ReportWithRelations = Prisma.ReportGetPayload<{ include: typeof reportListInclude }>
+export type ReportDetailWithRelations = Prisma.ReportGetPayload<{ include: typeof reportDetailInclude }>

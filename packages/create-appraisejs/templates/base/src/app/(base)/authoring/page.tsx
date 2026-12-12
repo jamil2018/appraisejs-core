@@ -44,7 +44,7 @@ import { listScenarioDrafts } from '@/services/authoring/scenario-draft-service'
 import { NewScenarioForm } from './new-scenario-form'
 import { ScenarioTableRegion } from './scenario-table-region'
 
-export const metadata = { title: 'Authoring | AppraiseJS' }
+export const metadata = { title: 'Authoring' }
 const linkClass = 'app-focus rounded-sm font-medium text-info underline underline-offset-4'
 const rowLinkClass =
   'app-focus rounded-sm font-medium text-foreground hover:text-primary hover:underline underline-offset-4'

@@ -1,4 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import Link from 'next/link'
+import { Button } from '@/components/ui/button'
 import { ChartConfig } from '@/components/ui/chart'
 import FeatureChart from '../(base)/reports/feature-chart'
 import type { TestSuiteExecutionData } from '@/services/dashboard/dashboard-service'
@@ -35,9 +37,10 @@ const resultByTestSuiteBarChartConfig = {
 
 interface ExecutionHealthPanelProps {
   featureData: TestSuiteExecutionData
+  createRunHref?: string
 }
 
-export const ExecutionHealthPanel = ({ featureData }: ExecutionHealthPanelProps) => {
+export const ExecutionHealthPanel = ({ featureData, createRunHref }: ExecutionHealthPanelProps) => {
   // Aggregate stats across all test suites
   const totals = featureData.reduce(
     (acc, suite) => {
@@ -121,7 +124,7 @@ export const ExecutionHealthPanel = ({ featureData }: ExecutionHealthPanelProps)
                     <AlertCircle className="size-3 text-warning" />
                     <span>{totals.unknown} Unknown</span>
                   </div>
-                  <span className="text-xs text-muted-foreground">{totals.total} scenarios total</span>
+                  <span className="text-xs text-muted-foreground">{`${totals.total} ${totals.total === 1 ? 'scenario' : 'scenarios'} total`}</span>
                 </div>
               </div>
             </div>
@@ -133,8 +136,21 @@ export const ExecutionHealthPanel = ({ featureData }: ExecutionHealthPanelProps)
             <PlayCircle aria-hidden="true" className="mb-2 size-6 text-muted-foreground" />
             <p className="text-sm font-semibold text-muted-foreground">No execution data available</p>
             <p className="mt-1 max-w-[240px] text-xs leading-5 text-muted-foreground">
-              Execute test suites in the dashboard to populate performance metrics.
+              {createRunHref
+                ? 'A completed suite run will populate this chart.'
+                : 'Create a test suite before running tests.'}
             </p>
+            {createRunHref && (
+              <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<Link href={createRunHref} prefetch={false} />}
+                className="mt-3"
+              >
+                Create run
+              </Button>
+            )}
           </div>
         )}
       </CardContent>

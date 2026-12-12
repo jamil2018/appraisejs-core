@@ -1,22 +1,13 @@
 'use client'
 
-import TableActions from '@/components/table/table-actions'
+import { namedResourceColumns } from '@/components/table/named-resource-columns'
 import { DataTableColumnHeader } from '@/components/ui/data-table-column-header'
-import { createDataTableSelectionColumn } from '@/components/ui/data-table-selection-column'
 import { deleteModuleAction } from '@/actions/modules/module-actions'
 import { buildModulePath } from '@/lib/path-helpers/module-path'
-import { formatDateTime } from '@/lib/utils'
-import { withProjectScope } from '@/lib/project-scope'
-import { ColumnDef } from '@tanstack/react-table'
 
 import { type ModuleTableRow } from './module-helpers'
 
-export const moduleTableCols: ColumnDef<ModuleTableRow>[] = [
-  createDataTableSelectionColumn<ModuleTableRow>(row => row.name),
-  {
-    accessorKey: 'name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
-  },
+export const moduleTableCols = namedResourceColumns<ModuleTableRow>('/modules', deleteModuleAction, [
   {
     accessorKey: 'parent.name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Parent" />,
@@ -33,31 +24,4 @@ export const moduleTableCols: ColumnDef<ModuleTableRow>[] = [
       return <div className="font-mono text-sm">{path}</div>
     },
   },
-  {
-    accessorKey: 'createdAt',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Created At" />,
-    cell: ({ row }) => {
-      return formatDateTime(row.original.createdAt)
-    },
-  },
-  {
-    accessorKey: 'updatedAt',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Updated At" />,
-    cell: ({ row }) => {
-      return formatDateTime(row.original.updatedAt)
-    },
-  },
-  {
-    id: 'actions',
-    cell: ({ row }) => {
-      const moduleData = row.original
-      return (
-        <TableActions
-          rowName={moduleData.name}
-          modifyLink={withProjectScope(`/modules/modify/${moduleData.id}`, moduleData.targetProjectId)}
-          deleteHandler={() => deleteModuleAction([moduleData.id])}
-        />
-      )
-    },
-  },
-]
+])

@@ -21,7 +21,7 @@ function MotionDiv({ children, initial, animate: _animate, transition: _transiti
   )
 }
 
-export const useReducedMotionMock = vi.fn(() => false)
+const useReducedMotionMock = vi.fn(() => false)
 
 export const motionReactVitestMock = {
   AnimatePresence: ({ children }: { children: ReactNode }) => createElement(Fragment, null, children),

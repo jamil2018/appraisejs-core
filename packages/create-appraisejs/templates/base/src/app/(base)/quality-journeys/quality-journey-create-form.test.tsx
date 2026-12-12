@@ -32,7 +32,7 @@ import { getBriefFileContext, getBriefRecordContext } from '@/lib/quality-journe
 
 async function chooseOption(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
   if (!screen.queryByRole('combobox', { name: label })) {
-    await user.click(screen.getByRole('button', { name: 'Model and effort settings' }))
+    await user.click(screen.getByRole('button', { name: /Model and effort settings|Provider and model settings/i }))
   }
   await user.click(screen.getByRole('combobox', { name: label }))
   await user.click(await screen.findByRole('option', { name: option }))
@@ -154,9 +154,9 @@ describe('QualityJourneyCreateForm', () => {
     mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-claude' } })
     const user = userEvent.setup()
     render(<QualityJourneyCreateForm projectId="project-1" />)
-    expect(screen.getByRole('button', { name: 'Model and effort settings' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Model and effort settings' }))
-    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('Codex')
+    expect(screen.getByRole('button', { name: 'Provider and model settings' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Provider and model settings' }))
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveTextContent('ChatGPT')
     await chooseOption(user, 'Provider', 'Claude Code')
     await chooseOption(user, 'Model', 'Claude Sonnet')
     const effort = screen.getByRole('slider', { name: 'Effort' })
@@ -438,7 +438,7 @@ describe('QualityJourneyCreateForm', () => {
       reader.readAsText(blob)
       expect(JSON.parse(String(await contents))).toMatchObject({
         requirement: { objective: 'Check checkout in French.', excludedScope: ['Refunds'] },
-        managedWorkerProvider: 'CODEX',
+        managedWorkerProvider: 'CHATGPT',
       })
       expect(click).toHaveBeenCalledOnce()
       expect(screen.getByRole('button', { name: 'Download my edits' })).toBeVisible()

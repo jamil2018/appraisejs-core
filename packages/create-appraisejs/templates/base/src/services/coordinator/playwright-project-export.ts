@@ -1,15 +1,27 @@
+import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import type { Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { compileReviewedPortablePlaywright } from '@/lib/runtime-capsule/journey-native-plan'
 import { playwrightProjectFiles } from '@/lib/project-export/playwright-project'
+import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { ServiceError } from '@/services/shared/errors'
-import { readApprovedPreparedNativeSource } from './prepared-native-export'
+import { preparedExportJourneyStates, readApprovedPreparedNativeSource } from './prepared-native-export'
 
 const maxScenarios = 50
 
-type Issue = { scenarioId: string; reason: string }
+export type PlaywrightExportIssue = { scenarioId: string; reason: string; title?: string; journeyId?: string }
+type Issue = PlaywrightExportIssue
+
+function scenarioTitle(intent: string, fallback: string): string {
+  try {
+    const parsed: { title?: unknown } | null = JSON.parse(intent)
+    return typeof parsed?.title === 'string' && parsed.title.trim() ? parsed.title : fallback
+  } catch {
+    return fallback
+  }
+}
 const blocked = (issues: Issue[], empty = false) =>
   new ServiceError('Playwright export blocked. Resolve every listed item and retry.', 'CONFLICT', 409, {
     issues,
@@ -45,21 +57,21 @@ function exactLiveCase(
 
 async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
   const [project, journeys, liveCases] = await Promise.all([
-    tx.targetProject.findUnique({ where: { id: projectId }, select: { id: true } }),
+    tx.targetProject.findUnique({ where: { id: projectId }, select: { id: true, automationFramework: true } }),
     tx.qualityJourney.findMany({
-      where: { targetProjectId: projectId, status: 'ACTIVE' },
+      where: { targetProjectId: projectId, OR: [{ status: 'ACTIVE' }, ...preparedExportJourneyStates] },
       take: maxScenarios + 1,
       orderBy: { id: 'asc' },
       select: {
         id: true,
-        stage: true,
         activeCycleId: true,
+        revisions: { orderBy: { revision: 'asc' }, take: 1, select: { contentJson: true } },
         activeScenarioPortfolioRevision: {
           select: {
             targetProjectId: true,
             journeyId: true,
             scenarios: {
-              select: { scenarioRevisionId: true },
+              select: { scenarioRevisionId: true, behavioralIntentJson: true },
               orderBy: { scenarioRevisionId: 'asc' },
               take: maxScenarios + 1,
             },
@@ -88,6 +100,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
     }),
   ])
   if (!project) throw new ServiceError('Project not found.', 'NOT_FOUND', 404)
+  requireCompatibleProjectAutomation(projectId, project.automationFramework, 'playwright')
   if (
     journeys.length > maxScenarios ||
     liveCases.length > maxScenarios ||
@@ -104,9 +117,14 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
     title: string
     intent: string[]
   }[] = []
+  const review = new Map<string, ReturnType<typeof compileReviewedPortablePlaywright>['reviewSteps']>()
+  const plans = new Map<string, ReturnType<typeof compileReviewedPortablePlaywright>['steps']>()
+  const approvedContentHashes = new Map<string, string>()
   const liveById = new Map(liveCases.map(row => [row.id, row]))
   const preparedCaseIds = new Set<string>()
   for (const journey of journeys) {
+    const brief = journey.revisions[0]?.contentJson
+    const journeyTitle = brief ? qualityJourneyRequirementSummary(brief) : 'Quality Journey'
     const portfolio = journey.activeScenarioPortfolioRevision
     if (
       !portfolio ||
@@ -114,16 +132,19 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
       portfolio.journeyId !== journey.id ||
       !portfolio.scenarios.length
     ) {
-      issues.push({ scenarioId: journey.id, reason: 'Review the active Journey and prepare its scenario portfolio.' })
+      issues.push({
+        scenarioId: journey.id,
+        title: journeyTitle,
+        journeyId: journey.id,
+        reason: 'Open the Journey, review its test scenarios, and approve the scenarios you want to prepare.',
+      })
       continue
     }
-    for (const { scenarioRevisionId } of portfolio.scenarios) {
-      if (journey.stage !== 'AUTOMATION') {
-        issues.push({
-          scenarioId: scenarioRevisionId,
-          reason: 'The active revision must be in Preparation before export.',
-        })
-        continue
+    for (const { scenarioRevisionId, behavioralIntentJson } of portfolio.scenarios) {
+      const issue = {
+        scenarioId: scenarioRevisionId,
+        journeyId: journey.id,
+        title: scenarioTitle(behavioralIntentJson, `Test scenario · ${journeyTitle}`),
       }
       const capsules = await tx.qualityJourneyPreparedRuntimeCapsule.findMany({
         where: {
@@ -138,8 +159,9 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
       })
       if (capsules.length !== 1) {
         issues.push({
-          scenarioId: scenarioRevisionId,
-          reason: 'Approve the exact revision and prepare one current capsule.',
+          ...issue,
+          reason:
+            'Approve this exact scenario revision, then finish Test preparation. Reopen this export when the prepared test is ready.',
         })
         continue
       }
@@ -160,7 +182,17 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
             409,
           )
         try {
-          const { approvedStepIds, planHash, sourceHash, source: bytes } = compileReviewedPortablePlaywright(source)
+          const {
+            approvedStepIds,
+            planHash,
+            sourceHash,
+            source: bytes,
+            reviewSteps,
+            steps,
+          } = compileReviewedPortablePlaywright(source)
+          review.set(scenarioRevisionId, reviewSteps)
+          plans.set(scenarioRevisionId, steps)
+          approvedContentHashes.set(scenarioRevisionId, source.identity.scenarioContentHash)
           compiled.push({
             journeyId: journey.id,
             scenarioRevisionId,
@@ -189,7 +221,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
         }
       } catch (error) {
         issues.push({
-          scenarioId: scenarioRevisionId,
+          ...issue,
           reason:
             error instanceof ServiceError
               ? error.message
@@ -203,19 +235,26 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
     if (!preparedCaseIds.has(testCase.id))
       issues.push({
         scenarioId: testCase.id,
-        reason: 'This published case has no verified active Journey approval and preparation.',
+        title: testCase.title,
+        reason:
+          'Export requires an approved Journey revision with verified Test preparation for this published scenario. Review it in Authoring, then complete the Journey review and preparation.',
       })
   }
   if (issues.length) throw blocked(issues)
   if (!compiled.length)
     throw blocked([{ scenarioId: projectId, reason: 'Approve and prepare at least one scenario.' }], true)
-  return { compiled, scenarios }
+  return { compiled, scenarios, review, plans, approvedContentHashes }
+}
+
+/** Use an existing transaction when the approved read must agree with a later local operation. */
+export async function previewPlaywrightProjectInTransaction(projectId: string, tx: Prisma.TransactionClient) {
+  const { compiled, scenarios, review, plans, approvedContentHashes } = await reviewProject(tx, projectId)
+  return { files: playwrightProjectFiles(projectId, compiled), scenarios, review, plans, approvedContentHashes }
 }
 
 /** The displayed intent and downloadable files come from the same reviewed project snapshot. */
 export async function previewPlaywrightProject(projectId: string, client: PrismaClient = prisma) {
-  const { compiled, scenarios } = await client.$transaction(tx => reviewProject(tx, projectId), { timeout: 20_000 })
-  return { files: playwrightProjectFiles(projectId, compiled), scenarios }
+  return client.$transaction(tx => previewPlaywrightProjectInTransaction(projectId, tx), { timeout: 20_000 })
 }
 
 /** Exports the exact prepared files. No test execution or project/CI records are written. */

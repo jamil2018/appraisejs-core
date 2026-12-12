@@ -18,7 +18,7 @@ import {
 } from '../test-case-route-resource-helpers'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Test Case',
+  title: 'Create Test Case',
   description: 'Create a new test from scratch to execute against your application',
 }
 

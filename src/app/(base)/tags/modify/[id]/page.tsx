@@ -9,7 +9,7 @@ import { Metadata } from 'next'
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Modify Tag',
+  title: 'Modify Tag',
   description: 'Modify a tag',
 }
 

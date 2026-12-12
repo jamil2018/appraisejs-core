@@ -22,7 +22,7 @@ function isTemplateTestCaseWithSteps(value: unknown): value is TemplateTestCaseW
 }
 
 export const metadata: Metadata = {
-  title: `Appraise | ${presentationVocabulary.caseTemplate.plural}`,
+  title: `${presentationVocabulary.caseTemplate.plural}`,
   description: 'Manage reusable Case Templates for quickly creating test cases',
 }
 

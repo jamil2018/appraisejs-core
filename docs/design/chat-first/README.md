@@ -66,7 +66,10 @@ ChatGPT authorization flow on macOS and Linux.
 
 **New chat** opens a saved project conversation. Appraise can find cases, suites, templates, modules, tags,
 environments, locators, locator groups, runs, and reports locally. Creation requests open the scoped editor for
-review and save. Provider setup opens protected Settings with a return link to the saved chat.
+review and save. In a chat without an attached record, **Ask ChatGPT for a reply** checks whether an account has
+authorized replies before enabling **Send to ChatGPT**. Setup opens in a separate tab so the current draft stays
+in the composer. After authorization, check the connection again and send. Appraise sends only the typed message
+and saves the reply to the same chat. Workspace lookups have their own provider choice and approval.
 Use **Attach** on a case result and send “Rename this case to …” to update its title in the same conversation. The
 saved reply links to the actual editor. Cases, runs, and reports also offer **Discuss in chat**, which starts with the
 exact record attached. Ordinary messages are saved as notes in the conversation.

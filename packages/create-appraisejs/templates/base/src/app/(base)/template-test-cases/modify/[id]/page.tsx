@@ -31,7 +31,7 @@ import { presentationVocabulary } from '@/lib/presentation-vocabulary'
 import { stepInvocationSchema } from '../../../../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Modify Case Template',
+  title: 'Modify Case Template',
   description: 'Modify a template test case',
 }
 

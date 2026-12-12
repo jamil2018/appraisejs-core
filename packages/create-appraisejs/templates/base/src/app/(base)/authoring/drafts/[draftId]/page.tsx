@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 import { authoringHref, withAuthoringReturn } from '@/lib/authoring-location'
+import { readEditorHandoff } from '@/services/conversation/editor-handoff'
 import { getScenarioDraft } from '@/services/authoring/scenario-draft-service'
 import { listAuthoringModules } from '@/services/authoring/authoring-browser'
 import { createTagAction } from '@/actions/tags/tag-actions'
@@ -54,15 +55,23 @@ async function loadScenarioCopy(projectId: string, scenarioId: string, suiteId?:
   }
 }
 
+export const metadata = { title: 'Scenario draft' }
+
 export default async function ScenarioDraftPage({
   params,
   searchParams,
 }: {
   params: Promise<{ draftId: string }>
-  searchParams: Promise<{ suite?: string; module?: string; fromScenario?: string }>
+  searchParams: Promise<{ suite?: string; module?: string; fromScenario?: string; fromChat?: string; offer?: string }>
 }) {
   const [project, { draftId }, query] = await Promise.all([requireActiveProjectForMutation(), params, searchParams])
   if (query.fromScenario !== undefined && draftId !== 'new') notFound()
+  const hasOffer = query.fromChat !== undefined || query.offer !== undefined
+  if (hasOffer && (draftId !== 'new' || query.fromScenario !== undefined)) notFound()
+  const suggestion = await readEditorHandoff(project.id, 'scenario', query.fromChat, query.offer).catch(error => {
+    if (error instanceof ServiceError && error.code === 'NOT_FOUND') notFound()
+    throw error
+  })
   const draft = draftId === 'new' ? null : await getScenarioDraft(project.id, draftId)
   if (draftId !== 'new' && !draft) notFound()
   if (draft && query.suite && query.suite !== draft.suiteId) notFound()
@@ -78,7 +87,14 @@ export default async function ScenarioDraftPage({
     query.fromScenario !== undefined
       ? await loadScenarioCopy(project.id, query.fromScenario, requestedSuite)
       : undefined
-  const details = draft?.content ?? copy
+  const details =
+    draft?.content ??
+    copy ??
+    (suggestion &&
+      scenarioDraftContentSchema.parse({
+        title: suggestion.title,
+        description: suggestion.description,
+      }))
   const heading = details?.title ?? (query.fromScenario ? 'Duplicate scenario' : 'New guided scenario draft')
   if (copy === null) {
     return (
@@ -136,15 +152,13 @@ export default async function ScenarioDraftPage({
       </Link>
       <PageHeader>{heading}</PageHeader>
       <div className="space-y-1">
-        <p className="text-sm font-medium">Draft / Not runnable</p>
+        <p className="text-sm font-medium">Draft · Not runnable</p>
         {selectedModule && selectedSuite && (
           <p>
             {selectedModule.label} / {selectedSuite.name}
           </p>
         )}
-        <p className="text-sm text-muted-foreground">
-          Publishing to a suite requires verified shared-resource coverage.
-        </p>
+        <p className="text-sm text-muted-foreground">This scenario can run after it is published to a suite.</p>
       </div>
       {query.fromScenario === undefined && draftId === 'new' && (
         <Link
@@ -160,7 +174,7 @@ export default async function ScenarioDraftPage({
         <p role="alert">{loadError}</p>
       ) : (
         <TestCaseForm
-          key={draft?.id ?? requestedSuite ?? selectedModule?.id ?? 'new'}
+          key={draft?.id ?? requestedSuite ?? selectedModule?.id ?? query.offer ?? 'new'}
           {...resources}
           testSuites={availableSuites}
           defaultNodesOrder={defaultNodesOrder}

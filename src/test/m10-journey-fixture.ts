@@ -319,6 +319,7 @@ async function prepareM10AutomationFixtureInternal(
     preserveOnFailure?: boolean
     requireObservedDiscoveryCleanup?: boolean
     workspaceParent?: string
+    portableReview?: { title: string; expectedPageTitle: string }
     qualificationLeaseSeconds?: 900
   },
   existing?: ExistingApprovedJourney,
@@ -366,8 +367,11 @@ async function prepareM10AutomationFixtureInternal(
         : invoke()
     }
 
-    const operations = m10Operations(Boolean(existing), existing?.includeRouteAssertion, existing?.receiptPilot)
-    if (!existing) await publishM10FixtureDefinitions(client, false)
+    const portable = offline?.portableReview
+    const receiptPilot = portable ? 'native' : existing?.receiptPilot
+    const expectedPageTitle = portable?.expectedPageTitle ?? existing?.expectedPageTitle
+    const operations = m10Operations(Boolean(existing), existing?.includeRouteAssertion, receiptPilot)
+    if (!existing) await publishM10FixtureDefinitions(client, false, receiptPilot)
     const environmentId = 'm10-environment'
     const moduleId = 'm10-module'
     if (existing) {
@@ -709,11 +713,13 @@ async function prepareM10AutomationFixtureInternal(
           stableScenarioId: 'm10-checkout',
           scenarioRevisionId,
           behavioralIntent: {
-            title: existing?.receiptPilot
-              ? 'Verify the preseeded guest checkout receipt'
-              : existing
-                ? 'Verify checkout order number'
-                : 'Verify checkout route',
+            title:
+              portable?.title ??
+              (existing?.receiptPilot
+                ? 'Verify the preseeded guest checkout receipt'
+                : existing
+                  ? 'Verify checkout order number'
+                  : 'Verify checkout route'),
             narrative: existing?.receiptPilot
               ? 'Read an existing receipt without submitting an order.'
               : 'A shopper opens checkout.',
@@ -723,20 +729,29 @@ async function prepareM10AutomationFixtureInternal(
               : existing
                 ? ['An order ID is shown']
                 : ['Checkout route'],
-            steps: operations.map(({ definition }, index) => ({
+            steps: operations.map(({ definition, operation }, index) => ({
               stepId: `m10-step-${index}`,
-              action: `${index === 0 ? 'Given' : 'Then'} ${definition.intent.title}${savedHeading && index > 0 ? ' for M10 checkout / Receipt heading' : ''}`,
+              action:
+                operation.id === 'browser.navigation.navigate.to.environment.base.url'
+                  ? 'Navigate to environment base URL'
+                  : operation.id === 'browser.navigation.reload'
+                    ? 'Reload the page'
+                    : operation.id === 'browser.navigation.assertion.assert.url.route.equals'
+                      ? 'Assert URL route equals'
+                      : `${index === 0 ? 'Given' : 'Then'} ${definition.intent.title}${savedHeading && index > 0 ? ' for M10 checkout / Receipt heading' : ''}`,
               expected:
                 index === 0
                   ? 'Environment is open'
-                  : savedHeading
-                    ? index === 1
-                      ? 'Receipt heading is visible'
-                      : 'LOCAL-123'
-                    : definition.execution.kind === 'operation' &&
-                        definition.execution.handlerId === 'browser.browser.assertion.assert.page.title'
-                      ? existing!.expectedPageTitle
-                      : '/checkout',
+                  : operation.id === 'browser.navigation.reload'
+                    ? 'Page is reloaded'
+                    : savedHeading
+                      ? index === 1
+                        ? 'Receipt heading is visible'
+                        : 'LOCAL-123'
+                      : definition.execution.kind === 'operation' &&
+                          definition.execution.handlerId === 'browser.browser.assertion.assert.page.title'
+                        ? expectedPageTitle!
+                        : '/checkout',
             })),
           },
           enrichment: {
@@ -832,7 +847,7 @@ async function prepareM10AutomationFixtureInternal(
           : operation.id === 'browser.navigation.assertion.assert.url.route.equals'
             ? [{ name: 'route', type: 'string', value: '/checkout' }]
             : operation.id === 'browser.browser.assertion.assert.page.title'
-              ? [{ name: 'expected', type: 'string', value: existing!.expectedPageTitle }]
+              ? [{ name: 'expected', type: 'string', value: expectedPageTitle! }]
               : operation.id === 'browser.browser.assertion.assert.url.contains'
                 ? [{ name: 'expected', type: 'string', value: '/checkout' }]
                 : [],

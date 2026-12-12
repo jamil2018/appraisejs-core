@@ -23,6 +23,7 @@ import { readExploreSuccessorEvidence } from './explore-preparation-recovery-rec
 import type { ExplorePreparationEvidence } from './explore-preparation-evidence'
 import { appManagedPreparationProjection } from './app-managed-scenario-automation-projection'
 import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
+import { assertChatGptJourneySchema } from './chatgpt-journey-schema'
 import { managedJourneyProvider, type ManagedJourneyProvider } from './app-managed-provider-sender'
 import {
   appManagedPreparationNativeSchema,
@@ -189,8 +190,16 @@ export async function prepareAppManagedScenarioAutomationTask(
     if (items.length !== 1) conflict('Managed preparation requires one exact active role assignment.')
     const item = items[0]!
     // Canonical readers verify accepted Discovery, current graph/review and frozen resource hashes before claim.
-    if (request.role === 'TEST_SCENARIO_DESIGNER') await readInternalScenarioDesignerAssignment(journey, item, tx)
-    else await readInternalAutomatorAssignment(journey, item, tx)
+    if (request.role === 'TEST_SCENARIO_DESIGNER') {
+      const context = await readInternalScenarioDesignerAssignment(journey, item, tx)
+      if (request.provider === 'CHATGPT') {
+        const observationIds = context.targetObservation.observations.map(row => row.observationId)
+        assertChatGptJourneySchema(bindManagedScenarioObservationChoices(nativeOutput.schema, observationIds))
+      }
+    } else {
+      await readInternalAutomatorAssignment(journey, item, tx)
+      if (request.provider === 'CHATGPT') assertChatGptJourneySchema(nativeOutput.schema)
+    }
     const replacement = item.status === 'REPLACEMENT_REQUESTED'
     const successor =
       request.role === 'TEST_SCENARIO_DESIGNER' ? await readAppManagedDesignerSuccessor(journey, item, tx) : null
@@ -271,7 +280,12 @@ export async function prepareAppManagedScenarioAutomationTask(
       callId: `${prepared.keys.submit}:read`,
     })
     const evidence = request.role === 'AUTOMATOR' ? await readExploreSuccessorEvidence(claimed.attempt, client) : null
-    const projection = appManagedPreparationProjection(request.role, context.result, evidence ?? undefined)
+    const projection = appManagedPreparationProjection(
+      request.role,
+      context.result,
+      evidence ?? undefined,
+      request.role === 'AUTOMATOR',
+    )
     const claudeAutomator =
       request.role === 'AUTOMATOR' && request.provider === 'CLAUDE_CODE'
         ? bindClaudeManagedAutomatorScenarioChoices(
@@ -285,8 +299,8 @@ export async function prepareAppManagedScenarioAutomationTask(
         : (claudeAutomator?.schema ?? nativeOutput.schema)
     const prompt = [
       request.role === 'TEST_SCENARIO_DESIGNER'
-        ? 'Author only scenarios supported by accepted Analysis and captured Discovery. Every scenario must cite at least one actual permissibleChoices.observationIds entry. Do not include unsupported or unobserved scenarios with empty observationIds; explain those coverage limitations in coverageRationale or feasibilityNotes without inventing evidence. If a scenario checks an application element or heading, put its approved page-opening setup in that scenario’s ordered behavioralIntent.steps before the check; a sharedSetup note or resource assumption alone does not establish a fresh browser page. Use only an observed approved route and explain infeasibility when no such setup is supported. Use unique scenarioKey values and refer to those keys in graph edges/shared setup. Appraise injects portfolio lineage, all artifact/step IDs, sorted reference arrays and layout. Choose requirementIds, observationIds and resourceAssumptionIds only from permissibleChoices. Produce scenarios for human review; do not approve them.'
-        : `Map every approved scenario in permissibleChoices.scenarios exactly once using its scenarioKey. Preserve every approved source step in order. A compound source step may expand into multiple consecutive operations: set sourceStepIndex on every operation, covering every source index in order, with at most 128 operations ${claudeAutomator ? 'per scenario' : 'total'}. Omit sourceStepIndex everywhere only for exact one-to-one mapping. For each operation choose bindingId from permissibleChoices.bindings and fill parameters using exactly its input names/types/constraints. Appraise injects source step IDs, definition hashes and canonical operations. In each scenario, establish the application page with a supplied canonical navigation binding before waiting for an application element or asserting its text; a fresh browser page has no target route. Use only an approved route or environment reference, and report infeasibility if no such binding is available. Use empty testData and locatorRequirements unless the selected input actually requires them. Prepare tests only; do not execute tests or modify product code.`,
+        ? 'Author only scenarios supported by accepted Analysis and captured Discovery. Every scenario must cite at least one actual permissibleChoices.observationIds entry. Do not include unsupported or unobserved scenarios with empty observationIds; explain those coverage limitations in coverageRationale or feasibilityNotes without inventing evidence. If a scenario checks an application element or heading, put its approved page-opening setup in that scenario’s ordered behavioralIntent.steps before the check; a sharedSetup note or resource assumption alone does not establish a fresh browser page. Use only an observed approved route and explain infeasibility when no such setup is supported. Use unique scenarioKey values and refer to those keys in graph edges/shared setup. Appraise injects portfolio lineage, all artifact/step IDs, sorted reference arrays and layout. Choose requirementIds, observationIds and resourceAssumptionIds only from permissibleChoices. Use approved browser forms exactly. For checks, write Assert URL route equals, Assert URL contains, Assert full URL, or Assert page title and put only the literal to verify in expected. For setup, use Navigate to environment base URL with Environment is open, or Reload the page with Page reloaded. For a frozen locator ID use Assert element equals text for locator ID with the exact expected text, Assert visible locator ID with Element is visible, or Click locator ID with Click performed. Record unsupported or ambiguous steps as needing clarification. Produce scenarios for human review; do not approve them.'
+        : `Map every approved scenario in permissibleChoices.scenarios exactly once using its scenarioKey. Copy the numeric sourceStepIndex from the exact approved step onto every operation, including one-to-one mappings. Use all approved indices in order except steps tagged appOwned. Omit those entirely; Appraise owns their exact frozen binding and inputs. When a compound step needs several consecutive operations, repeat that same sourceStepIndex for each of its operations. Use at most 128 operations ${claudeAutomator ? 'per scenario' : 'total'}. For each operation choose bindingId from permissibleChoices.bindings and fill parameters using exactly its input names/types/constraints. Appraise injects source step IDs, definition hashes and canonical operations. Use each step’s approvedBinding as the exact operation contract. For ACTION_SEQUENCE, emit every listed operation in order with the same sourceStepIndex and no inputs. For ACTION or ASSERTION, use the stated operation, exact typed inputs and exact locator reference. Match operation IDs to permissibleChoices.bindings. If approvedBinding is null or a required operation or locator is unavailable, do not substitute another mapping. Use empty testData and locatorRequirements unless the selected input actually requires them. Prepare tests only; do not execute tests or modify product code.`,
       ...verifiedExploreInstructions(evidence),
       ...(claudeAutomator
         ? [
@@ -320,6 +334,7 @@ export async function prepareAppManagedScenarioAutomationTask(
       prompt,
       submissionIdempotencyKey: prepared.keys.submit,
       submitToolName: tools.submit,
+      appOwnedNavigation: projection.appOwnedNavigation,
       compile: (call: Parameters<typeof projection.compile>[0]) => projection.compile(call, prepared.keys.submit),
       nativeOutputSchema: nativeSchema,
       normalizeNativeOutput: claudeAutomator?.normalize ?? nativeOutput.normalize,

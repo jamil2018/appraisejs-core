@@ -4,10 +4,13 @@ import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execut
 import { processManager } from '@/lib/test-run/process-manager'
 import { verifiedStopObservation } from './runtime-capsule-stop-service'
 
+export const unverifiedTermination = 'Owned process termination is unverified; reconcile before retry.'
+
 export const runAttemptSelection = {
   select: {
     id: true,
     state: true,
+    failure: true,
     stopReceiptJson: true,
     stopReceiptHash: true,
     startedAt: true,
@@ -25,13 +28,17 @@ export const journeyRunBindingSelection = {
 export function hasUnknownJourneyExecutionOwnership(
   cycleStatus: string,
   bindingStatus: string,
-  run: { status: string; runId: string },
+  run: { status: string; runId: string; runtimeCapsuleExecutionAttempt?: { failure: string | null } | null },
 ) {
   const active =
     ['RESERVED', 'RUNNING', 'CANCELLING'].includes(cycleStatus) &&
     !['COMPLETED', 'CANCELLED'].includes(run.status) &&
     (['LAUNCHING', 'RUNNING'].includes(bindingStatus) || run.status === 'RUNNING')
-  return bindingStatus === 'OWNERSHIP_LOST' || (active && !processManager.get(run.runId))
+  return (
+    bindingStatus === 'OWNERSHIP_LOST' ||
+    (active &&
+      (run.runtimeCapsuleExecutionAttempt?.failure === unverifiedTermination || !processManager.get(run.runId)))
+  )
 }
 
 type SummarySource = TestRun & {

@@ -4,18 +4,20 @@ import Link from 'next/link'
 
 import AuthoringNavigation from './authoring-navigation'
 import type { NavigationSection } from './nav-command-helpers'
-import { isNavigationItemActive, projectScopedHref } from './project-navigation-helpers'
+import { isNavigationItemActive, projectScopedHref, type AuthoringNavigationSeed } from './project-navigation-helpers'
 
 const workspaceViews = ['/dashboard', '/knowledge']
 const linkClass =
   'app-nav-item app-focus flex min-h-9 items-center gap-2 rounded-lg px-2.5 py-1 text-sm hover:bg-muted lg:min-h-8'
 
 export default function WorkspaceNavigation({
+  authoringNavigation,
   sections,
   pathname,
   projectId,
   onNavigate,
 }: {
+  authoringNavigation?: AuthoringNavigationSeed
   sections: NavigationSection[]
   pathname: string
   projectId?: string
@@ -35,6 +37,7 @@ export default function WorkspaceNavigation({
               key={href}
               className={linkClass}
               href={projectScopedHref(href, projectId)}
+              prefetch={projectId ? undefined : false}
               aria-current={isNavigationItemActive(pathname, href) ? 'page' : undefined}
               onClick={onNavigate}
             >
@@ -44,7 +47,14 @@ export default function WorkspaceNavigation({
           )
         })}
       </div>
-      {projectId && <AuthoringNavigation key={projectId} projectId={projectId} onNavigate={onNavigate} />}
+      {projectId && (
+        <AuthoringNavigation
+          key={projectId}
+          projectId={projectId}
+          onNavigate={onNavigate}
+          seed={authoringNavigation?.projectId === projectId ? authoringNavigation : undefined}
+        />
+      )}
     </div>
   )
 }

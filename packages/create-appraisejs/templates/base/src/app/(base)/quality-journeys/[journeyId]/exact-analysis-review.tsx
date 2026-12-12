@@ -50,7 +50,7 @@ function ReviewActions({
       {approvalBlockedReason ? <p className="text-sm text-warning">{approvalBlockedReason}</p> : null}
       {hasUnresolvedQuestions ? (
         <p className="text-sm text-warning">
-          Answer {unresolvedQuestionIds.length} required question{unresolvedQuestionIds.length === 1 ? '' : 's'} before
+          {`Answer ${unresolvedQuestionIds.length} required question${unresolvedQuestionIds.length === 1 ? '' : 's'} before`}
           approval.
         </p>
       ) : null}

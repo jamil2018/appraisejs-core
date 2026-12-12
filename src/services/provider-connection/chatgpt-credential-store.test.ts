@@ -108,6 +108,27 @@ describe('private ChatGPT credential custody', () => {
     expect(await store.getOrCreateHostId()).toBe(hostId)
   })
 
+  it('restores the selected account when a replacement cannot be authenticated after saving', async () => {
+    const directory = await fixtureDirectory()
+    const original = createFixtureStore(directory)
+    const previous = credential(await original.getOrCreateHostId())
+    await original.write(previous)
+
+    let reads = 0
+    const store = createFixtureStore(directory, {
+      ...fixtureVault,
+      async read(id) {
+        reads += 1
+        return reads === 3 ? undefined : fixtureVault.read(id)
+      },
+    })
+    await expect(store.write({ ...previous, access_token: 'replacement-synthetic-access' })).rejects.toThrow(
+      'ChatGPT credential storage is unavailable',
+    )
+    expect(await createFixtureStore(directory).readSelected()).toEqual(previous)
+    expect(await original.listRegistrations()).toEqual([{ clientId: previous.client_id, subject: previous.subject }])
+  })
+
   it('does not initialize storage during read-only access', async () => {
     const root = await fixtureDirectory()
     const directory = path.join(root, 'not-created')

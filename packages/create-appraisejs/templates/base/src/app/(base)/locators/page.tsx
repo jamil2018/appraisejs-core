@@ -11,7 +11,7 @@ import { getLocatorTableRows } from './locator-helpers'
 import LocatorTable from './locator-table'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Locators',
+  title: 'Locators',
   description: 'Manage locators for identifying elements on pages',
 }
 

@@ -31,6 +31,7 @@ export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps)
   const { testRun, loadingTraceViewer, runningTraceViewers, isCancelling, handleViewTrace, handleCancelRun } =
     useTestRunDetails({ initialTestRun })
 
+  const ownershipUnconfirmed = testRun.runSummary?.ownershipUnconfirmed
   const statusMeta = getTestRunStatusMeta(testRun.status, testRun.result)
   const evidenceHealthMeta = getEvidenceHealthMeta(
     testRun.evidenceHealth,
@@ -79,16 +80,23 @@ export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps)
               <span className="text-sm font-medium">Status</span>
               <Badge variant="outline" className={cn(statusMeta.badgeClassName, 'max-w-full justify-self-end py-1')}>
                 <span className="mr-1">
-                  <StatusIcon className={cn('size-4', testRun.status === TestRunStatus.RUNNING && 'animate-spin')} />
+                  {!ownershipUnconfirmed && (
+                    <StatusIcon
+                      className={cn(
+                        'size-4',
+                        !ownershipUnconfirmed && testRun.status === TestRunStatus.RUNNING && 'animate-spin',
+                      )}
+                    />
+                  )}
                 </span>
-                <span>{statusMeta.label}</span>
+                <span>{ownershipUnconfirmed ? 'Needs attention' : statusMeta.label}</span>
               </Badge>
             </div>
             <div className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] items-start gap-3">
               <span className="text-sm font-medium">Result</span>
               <StatusBadge
                 {...testRunResultPresentation[testRun.result]}
-                label={getTestRunResultText(testRun.result)}
+                label={ownershipUnconfirmed ? 'Termination unverified' : getTestRunResultText(testRun.result)}
                 className="justify-self-end"
               />
             </div>

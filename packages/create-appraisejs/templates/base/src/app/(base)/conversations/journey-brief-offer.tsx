@@ -1,3 +1,4 @@
+import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import Link from 'next/link'
 
 import { withProjectScope } from '@/lib/project-scope'
@@ -29,6 +30,11 @@ export async function JourneyBriefOffer({
   const providerScope = { targetProjectId: projectId, returnTo: conversationHref }
   return (
     <QualityJourneyCreateForm
+      templateOptions={(await listJourneyTemplates(projectId)).map(({ id, name, description }) => ({
+        id,
+        name,
+        description,
+      }))}
       projectId={projectId}
       draft={draft}
       conversationHref={conversationHref}

@@ -6,7 +6,7 @@ import { Metadata } from 'next'
 import { requireActiveProject } from '@/lib/active-project'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Environment',
+  title: 'Create Environment',
   description: 'Create a new environment configuration for your test runs',
 }
 

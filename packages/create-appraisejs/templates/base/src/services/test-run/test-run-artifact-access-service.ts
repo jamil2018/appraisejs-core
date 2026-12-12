@@ -181,21 +181,19 @@ export class TestRunArtifactAccessService {
       sourceHash: native.sourceHash,
       planHash: native.planHash,
       scenarioRevisionId: native.scenarioRevisionId,
+      scenarioContentHash: native.scenarioContentHash,
+      reportPath: receipt.outputs.report.path,
       caseTitle: native.caseTitle,
       steps: native.steps,
     }
   }
 
-  async readBytes(input: Parameters<TestRunArtifactAccessService['resolve']>[0]) {
+  async readBytes(input: Parameters<TestRunArtifactAccessService['resolve']>[0], requestedCap?: number) {
     const artifact = await this.resolve(input)
-    const bytes = await this.readVerifiedBytes(
-      artifact.absolutePath,
-      artifact.device,
-      artifact.inode,
-      artifact.maxBytes,
-    )
+    const maxBytes = Math.min(artifact.maxBytes, requestedCap ?? artifact.maxBytes)
+    const bytes = await this.readVerifiedBytes(artifact.absolutePath, artifact.device, artifact.inode, maxBytes)
     this.assertContentType(input.kind, bytes.subarray(0, 8))
-    return { bytes, contentType: artifact.contentType, maxBytes: artifact.maxBytes }
+    return { bytes, contentType: artifact.contentType, maxBytes }
   }
 
   private async readVerifiedBytes(filePath: string, device: number, inode: number, maxBytes: number) {

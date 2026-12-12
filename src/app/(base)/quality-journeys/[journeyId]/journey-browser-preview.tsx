@@ -43,14 +43,17 @@ export function JourneyBrowserPreview({
     <aside aria-label="Journey browser preview" className="journey-chat-surface ml-auto w-full max-w-xs space-y-2 p-3">
       <p className="text-xs font-medium text-muted-foreground">Browser preview</p>
       {image ? (
-        <Image
-          src={`data:image/jpeg;base64,${image}`}
-          alt="The page Appraise is inspecting"
-          width={640}
-          height={400}
-          unoptimized
-          className="h-auto w-full rounded-lg"
-        />
+        <>
+          <Image
+            src={`data:image/jpeg;base64,${image}`}
+            alt="The page Appraise is inspecting"
+            width={640}
+            height={400}
+            unoptimized
+            className="h-auto w-full rounded-lg"
+          />
+          <p className="text-xs text-muted-foreground">Stylesheets outside the approved page can be blocked.</p>
+        </>
       ) : (
         <p role="status" className="text-sm text-muted-foreground">
           Opening the page…

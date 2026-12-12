@@ -2,7 +2,7 @@
 
 import { Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-import { useState, useTransition } from 'react'
+import { useRef, useState, useTransition, type FormEvent } from 'react'
 
 import { registerTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
@@ -13,132 +13,233 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
+import { withProjectScope } from '@/lib/project-scope'
+
+type TargetKind = 'LOCAL_APP' | 'REMOTE_BLACK_BOX'
+
+const targetKinds: Array<{ value: TargetKind; label: string }> = [
+  { value: 'LOCAL_APP', label: 'Local app' },
+  { value: 'REMOTE_BLACK_BOX', label: 'Remote app' },
+]
 
 export default function RegisterProjectDialog(
-  props: { open?: boolean; onOpenChange?: (open: boolean) => void; hideTrigger?: boolean } = {},
+  props: {
+    open?: boolean
+    onOpenChange?: (open: boolean) => void
+    hideTrigger?: boolean
+    onRegistered?: (targetProjectId: string) => void
+  } = {},
 ) {
-  const { refresh } = useRouter()
+  const router = useRouter()
   const [internalOpen, setInternalOpen] = useState(false)
   const open = props.open ?? internalOpen
   const setOpen = props.onOpenChange ?? setInternalOpen
-  const [targetKind, setTargetKind] = useState<'LOCAL_WORKSPACE' | 'REMOTE_BLACK_BOX'>('LOCAL_WORKSPACE')
+  const [targetKind, setTargetKind] = useState<TargetKind>('LOCAL_APP')
   const [targetLocation, setTargetLocation] = useState('')
+  const [environmentUrl, setEnvironmentUrl] = useState('')
+  const [environmentName, setEnvironmentName] = useState('Local')
   const [displayName, setDisplayName] = useState('')
   const [description, setDescription] = useState('')
-  const [initializeGit, setInitializeGit] = useState(false)
   const [isPending, startTransition] = useTransition()
+  const [urlError, setUrlError] = useState('')
+  const initialFocus = useRef<HTMLButtonElement>(null)
+  const submitting = useRef(false)
+  const managedWorkspaceId = useRef<string>(null)
 
-  function register() {
+  function register(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submitting.current) return
+    if (targetKind === 'REMOTE_BLACK_BOX') {
+      const url = URL.parse(targetLocation.trim())
+      if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+        setUrlError('Enter a valid HTTP or HTTPS URL without credentials.')
+        document.getElementById('project-target-location')?.focus()
+        return
+      }
+    }
+    submitting.current = true
     startTransition(async () => {
-      const response = await registerTargetProjectAction(
-        targetKind === 'LOCAL_WORKSPACE'
-          ? { path: targetLocation, displayName, description, initializeGit }
-          : { url: targetLocation, displayName, description },
-      )
-      if (!response.success) {
+      const project = {
+        displayName: displayName.trim() || undefined,
+        description,
+        automationFramework: 'PLAYWRIGHT' as const,
+      }
+      const environment = environmentUrl.trim() ? { name: environmentName, baseUrl: environmentUrl } : undefined
+      const response = await registerTargetProjectAction({
+        ...project,
+        ...(targetKind === 'LOCAL_APP'
+          ? { managedWorkspaceId: (managedWorkspaceId.current ??= crypto.randomUUID()), environment }
+          : { url: targetLocation }),
+      }).catch(() => ({
+        success: false as const,
+        data: undefined,
+        message: 'Could not confirm registration. Check Projects before retrying.',
+      }))
+      submitting.current = false
+      if (!response.success || !response.data) {
         toast({ title: 'Project registration failed', description: response.message, variant: 'destructive' })
         return
       }
       setTargetLocation('')
       setDisplayName('')
       setDescription('')
-      setInitializeGit(false)
+      setEnvironmentUrl('')
+      setEnvironmentName('Local')
+      managedWorkspaceId.current = null
       setOpen(false)
       toast({ title: 'Project registered' })
-      refresh()
+      if (props.onRegistered) {
+        props.onRegistered(response.data.targetProjectId)
+      } else {
+        router.replace(withProjectScope('/projects', response.data.targetProjectId))
+      }
     })
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={next => {
+        if (!submitting.current) setOpen(next)
+      }}
+    >
       {!props.hideTrigger && (
-        <Button onClick={() => setOpen(true)}>
+        <DialogTrigger render={<Button />}>
           <Plus aria-hidden="true" data-icon="inline-start" />
           Register project
-        </Button>
+        </DialogTrigger>
       )}
-      <DialogContent>
+      <DialogContent initialFocus={initialFocus} closeDisabled={isPending}>
         <DialogHeader>
-          <DialogTitle>Register target</DialogTitle>
-          <DialogDescription>
-            Register a local workspace or a remote black-box target. Remote targets never require workspace access.
-          </DialogDescription>
+          <DialogTitle>Register project</DialogTitle>
+          <DialogDescription>Choose the type of app you want to test.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-2" aria-label="Target kind">
-            <Button
-              type="button"
-              variant={targetKind === 'LOCAL_WORKSPACE' ? 'default' : 'outline'}
-              onClick={() => setTargetKind('LOCAL_WORKSPACE')}
-            >
-              Local workspace
-            </Button>
-            <Button
-              type="button"
-              variant={targetKind === 'REMOTE_BLACK_BOX' ? 'default' : 'outline'}
-              onClick={() => setTargetKind('REMOTE_BLACK_BOX')}
-            >
-              Remote URL
-            </Button>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="project-target-location">
-              {targetKind === 'LOCAL_WORKSPACE' ? 'Absolute workspace path' : 'HTTP(S) target URL'}
-            </Label>
-            <Input
-              id="project-target-location"
-              value={targetLocation}
-              onChange={event => setTargetLocation(event.target.value)}
-              placeholder={targetKind === 'LOCAL_WORKSPACE' ? '/absolute/path/to/workspace' : 'https://example.com'}
-            />
-          </div>
-          {targetKind === 'LOCAL_WORKSPACE' ? (
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id="project-initialize-git"
-                checked={initializeGit}
-                onCheckedChange={checked => setInitializeGit(checked === true)}
-              />
-              <div className="grid gap-1">
-                <Label htmlFor="project-initialize-git">Initialize Git for an empty workspace</Label>
-                <p className="text-sm text-muted-foreground">
-                  Creates a main-branch repository so implementation checkpoints can record commit evidence.
-                </p>
-              </div>
+        <form onSubmit={register}>
+          <fieldset disabled={isPending} className="flex min-w-0 flex-col gap-4">
+            <div role="group" className="flex flex-wrap gap-2" aria-label="Target kind">
+              {targetKinds.map(({ value, label }) => (
+                <Button
+                  key={value}
+                  ref={value === 'LOCAL_APP' ? initialFocus : undefined}
+                  type="button"
+                  aria-pressed={targetKind === value}
+                  variant={targetKind === value ? 'default' : 'outline'}
+                  onClick={() => {
+                    if (value !== targetKind) setTargetLocation('')
+                    setUrlError('')
+                    setTargetKind(value)
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
             </div>
-          ) : null}
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="project-display-name">Display name</Label>
-            <Input
-              id="project-display-name"
-              value={displayName}
-              onChange={event => setDisplayName(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="project-description">Description (optional)</Label>
-            <Textarea
-              id="project-description"
-              value={description}
-              onChange={event => setDescription(event.target.value)}
-              placeholder="What is this workspace used for?"
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={isPending} onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-          <Button disabled={isPending || !targetLocation.trim()} onClick={register}>
-            {isPending ? 'Registering...' : 'Register project'}
-          </Button>
-        </DialogFooter>
+            {targetKind === 'REMOTE_BLACK_BOX' && (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="project-target-location">Remote app URL</Label>
+                <Input
+                  id="project-target-location"
+                  required
+                  inputMode="url"
+                  aria-invalid={Boolean(urlError)}
+                  aria-describedby={urlError ? 'project-target-error' : undefined}
+                  value={targetLocation}
+                  onChange={event => {
+                    setTargetLocation(event.target.value)
+                    setUrlError('')
+                  }}
+                  placeholder="https://example.com"
+                />
+                {urlError && (
+                  <p id="project-target-error" role="alert" className="text-sm text-danger">
+                    {urlError}
+                  </p>
+                )}
+              </div>
+            )}
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="project-display-name">
+                {targetKind === 'LOCAL_APP' ? 'Project name' : 'Project name (optional)'}
+              </Label>
+              <Input
+                id="project-display-name"
+                required={targetKind === 'LOCAL_APP'}
+                value={displayName}
+                onChange={event => setDisplayName(event.target.value)}
+              />
+            </div>
+            {targetKind === 'LOCAL_APP' && (
+              <fieldset className="grid gap-2">
+                <legend className="mb-2 text-sm font-medium">Project environment</legend>
+                <Label htmlFor="project-environment-url">Local app URL (optional)</Label>
+                <Input
+                  id="project-environment-url"
+                  type="url"
+                  value={environmentUrl}
+                  onChange={event => setEnvironmentUrl(event.target.value)}
+                  placeholder="http://localhost:3000"
+                />
+                {environmentUrl.trim() && (
+                  <>
+                    <Label htmlFor="project-environment-name">Environment name</Label>
+                    <Input
+                      id="project-environment-name"
+                      value={environmentName}
+                      onChange={event => setEnvironmentName(event.target.value)}
+                      maxLength={60}
+                      required
+                    />
+                  </>
+                )}
+                <p className="text-sm text-muted-foreground">
+                  Use a loopback URL for an app you own or are authorized to test.
+                </p>
+              </fieldset>
+            )}
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="project-description">Description (optional)</Label>
+              <Textarea
+                id="project-description"
+                value={description}
+                onChange={event => setDescription(event.target.value)}
+                placeholder="What are you testing?"
+              />
+            </div>
+            <fieldset className="space-y-1.5 rounded-md border border-border/65 px-3 py-2 text-sm">
+              <legend className="px-1 font-medium">Automation framework</legend>
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="automation-framework"
+                  value="PLAYWRIGHT"
+                  defaultChecked
+                  disabled={isPending}
+                />
+                Playwright
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Use Playwright for browser automation and standalone export for this project.
+              </p>
+            </fieldset>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={isPending} onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isPending || !(targetKind === 'LOCAL_APP' ? displayName : targetLocation).trim()}
+              >
+                {isPending ? 'Registering…' : 'Register project'}
+              </Button>
+            </DialogFooter>
+          </fieldset>
+        </form>
       </DialogContent>
     </Dialog>
   )

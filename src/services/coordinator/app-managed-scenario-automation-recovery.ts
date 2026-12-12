@@ -13,6 +13,7 @@ import {
   type AppManagedScenarioAutomationRole,
 } from './app-managed-scenario-automation-contract'
 import { appManagedPreparationProjection } from './app-managed-scenario-automation-projection'
+import { readRejectedAutomatorSemanticMapping } from './app-managed-automation-manual-recovery-observation'
 import { publishAppManagedScenarios } from './app-managed-scenario-automation-service'
 import {
   assertCurrentCoordinatorSession,
@@ -42,6 +43,8 @@ const retained = z
     recoveryEligible: z.literal(true).optional(),
     candidate: appManagedScenarioAutomationOutputSchema,
     candidateHash: digest,
+    appOwnedNavigation: z.literal(true).optional(),
+    compiledCallHash: digest.optional(),
     submissionIdempotencyKey: z
       .string()
       .min(1)
@@ -120,7 +123,10 @@ async function originalClaimMatches(
 }
 async function readRetainedPreparation(attempt: QualityJourneyWorkAttempt, input: Scope, client: PrismaClient) {
   if (!attempt.failureJson) return null
-  const parsed = retained.safeParse(JSON.parse(attempt.failureJson))
+  const failure: unknown = JSON.parse(attempt.failureJson)
+  // A definitive local mapping rejection cannot be recovered by replaying the exact same proposal.
+  if (input.role === 'AUTOMATOR' && readRejectedAutomatorSemanticMapping(failure)) return null
+  const parsed = retained.safeParse(failure)
   if (!parsed.success || hashCanonical(parsed.data.candidate) !== parsed.data.candidateHash) return null
   const state = parsed.data
   if (state.recoveryEligible === true) return state
@@ -244,6 +250,18 @@ export async function requestAppManagedScenarioDesignCorrection(
   )
 }
 
+async function canRecoverRetainedPreparation(
+  attempt: QualityJourneyWorkAttempt,
+  input: Scope,
+  state: z.infer<typeof retained>,
+  client: PrismaClient,
+) {
+  const leaseIsLive = Number(attempt.leaseExpiresAt) > Date.now()
+  if (leaseIsLive && !state.canonicalRecoveryUsed) return true
+  if (leaseIsLive && retryCallMatches(state, input.role)) return true
+  return hasExactAcceptance(attempt, input, state.submissionIdempotencyKey, client)
+}
+
 /** A compact contextual affordance only. No candidate content or private assignment scope reaches the browser. */
 export async function getAppManagedPreparationRecovery(input: Scope, client: PrismaClient = prisma) {
   const journey = await readScopedQualityJourney(input, client)
@@ -281,12 +299,7 @@ export async function getAppManagedPreparationRecovery(input: Scope, client: Pri
   if (!attempt?.failureJson || attempt.workItem.currentAttempt !== attempt.attempt) return null
   const state = await readRetainedPreparation(attempt, input, client)
   if (!state) return null
-  if (
-    state.canonicalRecoveryUsed &&
-    !(await hasExactAcceptance(attempt, input, state.submissionIdempotencyKey, client))
-  ) {
-    if (attempt.leaseExpiresAt <= new Date() || !retryCallMatches(state, input.role)) return null
-  }
+  if (!(await canRecoverRetainedPreparation(attempt, input, state, client))) return null
   return {
     attemptId: attempt.id,
     candidateHash: state.candidateHash,
@@ -382,10 +395,12 @@ export async function recoverAppManagedScenarioAutomation(
           arguments: {},
           callId: 'canonical-recovery-read',
         })
-        call = appManagedPreparationProjection(input.role, context.result).compile(
+        call = appManagedPreparationProjection(input.role, context.result, undefined, state.appOwnedNavigation).compile(
           state.candidate,
           state.submissionIdempotencyKey,
         )
+        if (state.appOwnedNavigation && hashCanonical(call) !== state.compiledCallHash)
+          deny('The regenerated app-owned plan does not match the original compiled call.')
       }
       if (!call) deny('The exact canonical recovery call is unavailable.')
       recoveryState = { ...recoveryState, canonicalRecoveryCall: call, canonicalRecoveryCallHash: hashCanonical(call) }

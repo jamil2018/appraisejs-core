@@ -11,7 +11,7 @@ import { withProjectScope } from '@/lib/project-scope'
 import LocatorGroupTable from './locator-group-table'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Locator Groups',
+  title: 'Locator Groups',
   description: 'Manage locator groups for organizing locators',
 }
 

@@ -2,7 +2,11 @@ import type { PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { getProjectConversation } from './conversation-service'
-import { journeyConversationWhere, type JourneyConversationScope } from './journey-conversation-thread-storage'
+import {
+  journeyConversationWhere,
+  readJourneyAgentMessagesForPage,
+  type JourneyConversationScope,
+} from './journey-conversation-thread-storage'
 
 export { openJourneyConversation } from './journey-conversation-thread-storage'
 
@@ -15,5 +19,13 @@ export async function readJourneyConversation(
     where: journeyConversationWhere(scope),
     select: { id: true },
   })
-  return thread ? getProjectConversation({ ...scope, conversationId: thread.id, beforeOrdinal }, client) : null
+  if (!thread) return null
+  const page = await getProjectConversation({ ...scope, conversationId: thread.id, beforeOrdinal }, client)
+  const stageMessages = await readJourneyAgentMessagesForPage(
+    scope,
+    thread.id,
+    page.messages.map(message => message.id),
+    client,
+  )
+  return { ...page, stageMessages }
 }

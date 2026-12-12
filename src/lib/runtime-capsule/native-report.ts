@@ -130,6 +130,59 @@ const nativeEvidence = z.object({
   stepMapping: z.array(z.object({ stepId: z.string(), approvedStepId: z.string() })).max(128),
 })
 
+/** Verify the attempt and all native source, plan and step identities in a retained report. */
+export function matchesNativeReportIdentity(
+  raw: unknown,
+  expected: Pick<
+    z.infer<typeof nativeEvidence>,
+    | 'runId'
+    | 'testRunId'
+    | 'attemptId'
+    | 'receiptHash'
+    | 'target'
+    | 'scenarioRevisionId'
+    | 'scenarioContentHash'
+    | 'planHash'
+    | 'sourceHash'
+  > & {
+    result: 'PASSED' | 'FAILED'
+    steps: ReadonlyArray<{ id: string; approvedStepId: string; expected?: string }>
+    projectedStatuses: readonly string[]
+  },
+) {
+  const parsed = nativeEvidence.safeParse(raw)
+  if (!parsed.success) return false
+  const { report, stepMapping, ...identity } = parsed.data
+  const { result, steps, projectedStatuses, ...binding } = expected
+  const stop = report.steps.findIndex(step => step.status !== 'PASSED')
+  const failed = report.steps[stop]
+  const validOutcome =
+    result === 'PASSED'
+      ? stop === -1
+      : failed?.status === 'FAILED' &&
+        typeof failed.expected === 'string' &&
+        typeof failed.observed === 'string' &&
+        failed.expected === steps[stop]?.expected &&
+        report.steps.slice(stop + 1).every(step => step.status === 'SKIPPED')
+  return (
+    validOutcome &&
+    Object.entries(binding).every(([key, value]) => identity[key as keyof typeof binding] === value) &&
+    report.target === expected.target &&
+    report.planHash === expected.planHash &&
+    report.status === result &&
+    report.steps.length === steps.length &&
+    stepMapping.length === steps.length &&
+    projectedStatuses.length === steps.length &&
+    steps.every(
+      (step, index) =>
+        report.steps[index].stepId === step.id &&
+        report.steps[index].status.toLowerCase() === projectedStatuses[index] &&
+        stepMapping[index].stepId === step.id &&
+        stepMapping[index].approvedStepId === step.approvedStepId,
+    )
+  )
+}
+
 /** Called only after the reader has validated the full report bytes against their sealed artifact receipt. */
 export function readNativeFailureObservation(
   raw: unknown,

@@ -78,6 +78,33 @@ describe('operator supplemental locator authority', () => {
     f.attempt.dispatchAdapterId = 'native' as never
     await expect(assertOperatorAutomationLocatorAuthority(f.scope, f.tx)).rejects.toThrow('exact admitted manual')
   })
+  it('binds the validated semantic failure digest and separately checks its exact raw diagnostics', async () => {
+    const f = fixture()
+    const candidate = { toolName: 'quality_journey_automation_materialize' }
+    const failure = {
+      state: 'UNKNOWN',
+      stage: 'SEMANTIC_VALIDATION',
+      reason: 'SEMANTIC_VALIDATION_DID_NOT_COMPLETE',
+      senderCleanupVerified: true,
+      canonicalSubmissionStarted: false,
+      recoveryEligible: true,
+      candidate,
+      candidateHash: hashCanonical(candidate),
+      normalizedOutput: candidate,
+      normalizedOutputHash: hashCanonical(candidate),
+      rejection: { kind: 'CANONICAL', code: 'CONFLICT' },
+    }
+    f.prior.failureJson = JSON.stringify({
+      ...failure,
+      rejection: { ...failure.rejection, message: 'Fixed locator diagnostic.' },
+    })
+    f.payload.failureJson = f.prior.failureJson
+    f.payload.failureHash = hashCanonical(failure)
+    f.payload.senderCleanupVerified = true
+    await expect(assertOperatorAutomationLocatorAuthority(f.scope, f.tx)).resolves.toBeUndefined()
+    f.payload.failureHash = hashCanonical(JSON.parse(f.prior.failureJson))
+    await expect(assertOperatorAutomationLocatorAuthority(f.scope, f.tx)).rejects.toThrow('exact admitted manual')
+  })
   it.each(['failureHash', 'predecessorAssignmentId', 'authorizationId', 'dispatchStartedAt'])(
     'rejects changed immutable %s evidence',
     async key => {

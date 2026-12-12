@@ -1,3 +1,5 @@
+export const AI_PROVIDERS_PATH = '/collaboration/ai-providers'
+
 export const ACTIVE_PROJECT_COOKIE = 'appraise-active-project'
 export const APPRAISE_PATHNAME_HEADER = 'x-appraise-pathname'
 export const APPRAISE_REQUEST_TARGET_HEADER = 'x-appraise-request-target'
@@ -16,6 +18,7 @@ const PROJECT_SCOPED_ROUTE_SEGMENTS = new Set([
   'reports',
   'tags',
   'step-definitions',
+  'studio',
   'template-test-cases',
   'test-cases',
   'test-runs',
@@ -23,6 +26,7 @@ const PROJECT_SCOPED_ROUTE_SEGMENTS = new Set([
 ])
 
 export function isProjectScopedPath(pathname: string) {
+  if (pathname === AI_PROVIDERS_PATH) return false
   if (pathname === '/') return true
   if (pathname === '/settings/agent-setup' || pathname === '/settings/environments') return true
   const [segment] = pathname.split('/').filter(Boolean)
@@ -34,7 +38,25 @@ export function shouldRequireProjectSelection(input: {
   urlProjectId?: string | null
   cookieProjectId?: string | null
 }) {
-  return isProjectScopedPath(input.pathname) && !input.urlProjectId && !input.cookieProjectId
+  return (
+    input.pathname !== '/collaboration' &&
+    isProjectScopedPath(input.pathname) &&
+    !input.urlProjectId &&
+    !input.cookieProjectId
+  )
+}
+
+export function projectSelectionReturnTo(value: unknown) {
+  if (typeof value !== 'string' || !value.startsWith('/')) return '/'
+  const base = 'http://appraise.local'
+  try {
+    const target = new URL(value, base)
+    if (target.origin !== base) return '/'
+    if (target.pathname !== '/collaboration' && !isProjectScopedPath(target.pathname)) return '/'
+    return target.pathname + target.search
+  } catch {
+    return '/'
+  }
 }
 
 export function withProjectScope(returnTo: string, projectId: string) {

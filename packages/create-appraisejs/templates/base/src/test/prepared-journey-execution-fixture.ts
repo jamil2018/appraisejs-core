@@ -86,8 +86,14 @@ function fixtureResourceHashes(
   return resourceHashes
 }
 
-function checkoutLineageFields(checkoutFailure: boolean, label: string, fixtureId: (value: string) => string) {
-  if (!checkoutFailure)
+function checkoutLineageFields(
+  checkoutFailure: boolean,
+  label: string,
+  fixtureId: (value: string) => string,
+  consentFixture = false,
+  approvedOperationId?: string,
+) {
+  if (!checkoutFailure && !consentFixture)
     return {
       scenarioFields: {
         behavioralIntentJson: label === 'execution' ? '{}' : json({ title: label }),
@@ -110,18 +116,36 @@ function checkoutLineageFields(checkoutFailure: boolean, label: string, fixtureI
     narrative: 'A guest can complete checkout and see an order number.',
     exploratoryRationale: 'Disposable checkout browser qualification.',
     expectedSignals: ['The confirmation includes Order number:.'],
-    steps: [
-      {
-        stepId: fixtureId('checkout-navigation-step'),
-        action: 'Navigate to the checkout page.',
-        expected: 'The checkout page loads.',
-      },
-      {
-        stepId: fixtureId('checkout-assertion-step'),
-        action: 'Inspect the confirmation element.',
-        expected: 'The confirmation element should contain the text "Order number:".',
-      },
-    ],
+    steps: consentFixture
+      ? [
+          {
+            stepId: fixtureId('checkout-navigation-step'),
+            action:
+              approvedOperationId === 'browser.mouse.click'
+                ? `Click locator ${fixtureId('checkout-confirmation')}`
+                : approvedOperationId === 'browser.assertions.visible'
+                  ? `Assert visible locator ${fixtureId('checkout-confirmation')}`
+                  : 'Navigate to environment base URL',
+            expected:
+              approvedOperationId === 'browser.mouse.click'
+                ? 'Click performed'
+                : approvedOperationId === 'browser.assertions.visible'
+                  ? 'Element is visible'
+                  : 'Environment is open',
+          },
+        ]
+      : [
+          {
+            stepId: fixtureId('checkout-navigation-step'),
+            action: 'Navigate to the checkout page.',
+            expected: 'The checkout page loads.',
+          },
+          {
+            stepId: fixtureId('checkout-assertion-step'),
+            action: 'Inspect the confirmation element.',
+            expected: 'The confirmation element should contain the text "Order number:".',
+          },
+        ],
   }
   const scenario = {
     stableScenarioId: fixtureId('scenario-stable'),
@@ -216,6 +240,7 @@ async function seedFixtureTarget(
   checkoutFailure: boolean,
   fixtureSuffix: string,
   fixtureId: (value: string) => string,
+  approvedOperationId?: string,
 ) {
   await createTargetProjectFixture(client, {
     id: fixtureId('target-execution'),
@@ -253,7 +278,9 @@ async function seedFixtureTarget(
       TestSuite: { connect: { id: fixtureId('suite-execution') } },
     },
   })
-  return checkoutFailure
+  return checkoutFailure ||
+    approvedOperationId === 'browser.mouse.click' ||
+    approvedOperationId === 'browser.assertions.visible'
     ? client.locatorGroup
         .create({
           data: {
@@ -285,6 +312,8 @@ async function seedFixtureLineageRows(
   stateHash: string,
   fixtureId: (value: string) => string,
   lineage: ReturnType<typeof checkoutLineageFields>,
+  frozenArtifact?: object,
+  consentArtifactFault?: 'missing' | 'malformed',
 ) {
   await client.$executeRawUnsafe('PRAGMA foreign_keys=OFF')
   await client.qualityJourney.update({
@@ -342,6 +371,20 @@ async function seedFixtureLineageRows(
       contentHash: lineage.decisionContentHash,
     },
   })
+  if (frozenArtifact && consentArtifactFault !== 'missing')
+    await client.qualityJourneyArtifact.create({
+      data: {
+        id: fixtureId('artifact-materialization'),
+        identityKey: fixtureId('consent-materialization'),
+        journeyId,
+        cycleId,
+        targetProjectId: fixtureId('target-execution'),
+        kind: 'RUNTIME_CAPSULE',
+        artifactId: fixtureId('materialization-execution'),
+        contentHash: hashQualityJourneyExecutionValue(frozenArtifact),
+        artifactJson: consentArtifactFault === 'malformed' ? '{' : canonicalContractJson(frozenArtifact),
+      },
+    })
   await client.qualityJourneyAutomationMaterialization.create({
     data: {
       id: fixtureId('materialization-execution'),
@@ -364,7 +407,8 @@ async function seedFixtureLineageRows(
       requestHash: digest('b'),
       materializationHash: digest('c'),
       artifactRecordId: fixtureId('artifact-materialization'),
-      artifactJson: '{}',
+      artifactJson: frozenArtifact ? canonicalContractJson(frozenArtifact) : '{}',
+      ...(frozenArtifact && { suiteId: fixtureId('suite-execution'), testCaseId: fixtureId('case-execution') }),
     },
   })
 }
@@ -491,13 +535,14 @@ async function seedFixtureBinding(
   confirmationDefinition: FixtureDefinition | null,
   confirmationLocator: { id: string; value: string; updatedAt: Date; targetProjectId: string } | null,
 ) {
+  const primaryInputs = confirmationLocator && !confirmationDefinition ? { target: confirmationLocator.id } : {}
   const invocation = canonicalStepDefinitionJson({
     step: {
       id: definition.identity.id,
       version: definition.identity.version,
       definitionHash: computeStepReferenceHash(definition),
     },
-    inputs: {},
+    inputs: primaryInputs,
     presentation: { keyword: realRuntime ? 'Given' : 'Then', description: definition.intent.description },
   })
   const binding = {
@@ -557,6 +602,17 @@ async function seedFixtureBinding(
     confirmationOperation,
     confirmationLocator,
   )
+  if (confirmationLocator && !confirmationDefinition) {
+    resourceHashes.push({
+      id: `locator:${confirmationLocator.id}`,
+      contentHash: hashRuntimeCapsuleValue({
+        id: confirmationLocator.id,
+        value: confirmationLocator.value,
+        updatedAt: confirmationLocator.updatedAt,
+        targetProjectId: confirmationLocator.targetProjectId,
+      }),
+    })
+  }
   await client.qualityJourneyAutomationTargetBinding.create({
     data: {
       id: fixtureId('binding-execution'),
@@ -597,6 +653,9 @@ export async function seedPreparedJourneyExecution(
     checkoutFailure = false,
     sealSavedLocators = false,
     verifiedApproval = false,
+    consentFixture = false,
+    approvedOperationId,
+    consentArtifactFault,
     fixtureSuffix = '',
   }: {
     actualOperationId?: string
@@ -611,12 +670,21 @@ export async function seedPreparedJourneyExecution(
     checkoutFailure?: boolean
     sealSavedLocators?: boolean
     verifiedApproval?: boolean
+    consentFixture?: boolean
+    approvedOperationId?: string
+    consentArtifactFault?: 'missing' | 'malformed'
     fixtureSuffix?: string
   } = {},
 ) {
   if (fixtureSuffix && capsuleCount !== 1) throw new Error('Scoped fixture supports one prepared capsule.')
   const fixtureId = (value: string) => (fixtureSuffix ? `${value}-${fixtureSuffix}` : value)
-  const lineage = checkoutLineageFields(checkoutFailure || verifiedApproval, label, fixtureId)
+  const lineage = checkoutLineageFields(
+    checkoutFailure || verifiedApproval,
+    label,
+    fixtureId,
+    consentFixture,
+    approvedOperationId,
+  )
   const confirmationLocator = await seedFixtureTarget(
     client,
     workspace,
@@ -625,6 +693,7 @@ export async function seedPreparedJourneyExecution(
     checkoutFailure,
     fixtureSuffix,
     fixtureId,
+    approvedOperationId,
   )
   const created = await createQualityJourney(
     {
@@ -646,6 +715,64 @@ export async function seedPreparedJourneyExecution(
   // Phase 6's relational antecedents are already tested in their own suite.
   // This uses a migrated SQLite database to seed the smallest frozen output
   // packet consumed by the Phase 7 coordinator boundary.
+  const operationId = consentFixture
+    ? (approvedOperationId ?? 'browser.navigation.navigate.to.environment.base.url')
+    : actualOperationId
+  const operation = defaultOperationDefinitions.find(item => item.id === operationId && item.version === '1')!
+  const { definition, confirmationOperation, confirmationDefinition } = await seedFixtureDefinitions(
+    client,
+    operation,
+    realRuntime || consentFixture,
+    checkoutFailure,
+  )
+  const consentManifest = consentFixture
+    ? {
+        schemaVersion: 'appraise.quality-journey/v1',
+        kind: 'PREPARED_RUNTIME_CAPSULE',
+        ...lineage.manifestIdentity,
+        suiteId: fixtureId('suite-execution'),
+        testCaseId: fixtureId('case-execution'),
+        steps: [
+          {
+            stepId: fixtureId('checkout-navigation-step'),
+            definition: {
+              id: definition.identity.id,
+              version: definition.identity.version,
+              definitionHash: computeStepReferenceHash(definition),
+            },
+            operation: { id: operation.id, version: operation.version, handler: operation.handler },
+            parameters: [],
+            testData: [],
+            locatorRequirements:
+              confirmationLocator && approvedOperationId
+                ? [
+                    {
+                      requirementId: fixtureId('checkout-primary-requirement'),
+                      parameterName: 'target',
+                      locatorId: confirmationLocator.id,
+                    },
+                  ]
+                : [],
+          },
+        ],
+        locatorRequirements:
+          confirmationLocator && approvedOperationId
+            ? [
+                {
+                  requirementId: fixtureId('checkout-primary-requirement'),
+                  parameterName: 'target',
+                  locatorId: confirmationLocator.id,
+                },
+              ]
+            : [],
+      }
+    : undefined
+  const frozenArtifact = consentManifest && {
+    ...consentManifest,
+    decision: { id: fixtureId('decision-execution'), contentHash: lineage.decisionContentHash },
+    portfolioRevisionId: fixtureId('portfolio-r1'),
+    portfolioHash: digest('c'),
+  }
   await seedFixtureLineageRows(
     client,
     created.journey.journeyId,
@@ -653,20 +780,15 @@ export async function seedPreparedJourneyExecution(
     state.stateHash,
     fixtureId,
     lineage,
-  )
-  const operation = defaultOperationDefinitions.find(item => item.id === actualOperationId && item.version === '1')!
-  const { definition, confirmationOperation, confirmationDefinition } = await seedFixtureDefinitions(
-    client,
-    operation,
-    realRuntime,
-    checkoutFailure,
+    frozenArtifact,
+    consentArtifactFault,
   )
   await seedFixtureBinding(
     client,
     created.journey.journeyId,
     fixtureId,
     label,
-    realRuntime,
+    realRuntime || consentFixture,
     legacyBareStep,
     legacyResourceHashes,
     operation,
@@ -675,15 +797,17 @@ export async function seedPreparedJourneyExecution(
     confirmationDefinition,
     confirmationLocator,
   )
-  const baseManifest = preparedFixtureManifest(
-    lineage,
-    fixtureId,
-    manifestOperationId,
-    definition,
-    confirmationOperation,
-    confirmationDefinition,
-    confirmationLocator?.id ?? null,
-  )
+  const baseManifest =
+    consentManifest ??
+    preparedFixtureManifest(
+      lineage,
+      fixtureId,
+      manifestOperationId,
+      definition,
+      confirmationOperation,
+      confirmationDefinition,
+      confirmationLocator?.id ?? null,
+    )
   const manifest =
     sealSavedLocators && confirmationLocator
       ? {
@@ -694,21 +818,22 @@ export async function seedPreparedJourneyExecution(
         }
       : baseManifest
   const manifestHash = hashQualityJourneyExecutionValue(manifest)
-  const capsuleHash = realRuntime
-    ? hashQualityJourneyExecutionValue(
-        preparedRuntimeCapsuleSchema.parse({
-          schemaVersion: 'appraise.quality-journey/v1',
-          capsuleId: fixtureId('prepared-execution'),
-          journeyId: created.journey.journeyId,
-          targetProjectId: fixtureId('target-execution'),
-          cycleId: created.journey.activeCycleId,
-          materializationId: fixtureId('materialization-execution'),
-          inputHash: digest('a'),
-          manifestHash,
-          status: 'PREPARED',
-        }),
-      )
-    : digest('b')
+  const capsuleHash =
+    realRuntime || consentFixture
+      ? hashQualityJourneyExecutionValue(
+          preparedRuntimeCapsuleSchema.parse({
+            schemaVersion: 'appraise.quality-journey/v1',
+            capsuleId: fixtureId('prepared-execution'),
+            journeyId: created.journey.journeyId,
+            targetProjectId: fixtureId('target-execution'),
+            cycleId: created.journey.activeCycleId,
+            materializationId: fixtureId('materialization-execution'),
+            inputHash: digest('a'),
+            manifestHash,
+            status: 'PREPARED',
+          }),
+        )
+      : digest('b')
   await client.qualityJourneyPreparedRuntimeCapsule.create({
     data: {
       id: fixtureId('prepared-execution'),
@@ -756,13 +881,31 @@ async function seedSecondPreparedCapsule(
   client: PrismaClient,
   journeyId: string,
   cycleId: string,
-  manifest: unknown,
+  firstManifest: unknown,
   verifiedApproval = false,
 ) {
+  const original = firstManifest as { steps: Array<{ stepId: string; operation: { id: string } }> }
+  const secondId = (id: string) =>
+    id === 'checkout-confirmation' ? id : id === 'scenario-r1' ? 'scenario-r2' : `${id}-2`
   const approval = verifiedApproval
-    ? checkoutLineageFields(true, 'second scenario', id =>
-        id === 'scenario-r1' ? 'scenario-r2' : id === 'scenario-stable' ? 'scenario-stable-2' : id + '-2',
-      )
+    ? checkoutLineageFields(true, 'second scenario', secondId, true, original.steps[0]?.operation.id)
+    : undefined
+  const manifest = verifiedApproval
+    ? {
+        ...(firstManifest as object),
+        materializationId: 'materialization-execution-2',
+        sourceScenarioRevisionId: 'scenario-r2',
+        sourceScenarioContentHash: approval!.scenarioContentHash,
+        steps: original.steps.map(step => ({ ...step, stepId: secondId(step.stepId) })),
+      }
+    : firstManifest
+  const frozenArtifact = verifiedApproval
+    ? {
+        ...(manifest as object),
+        decision: { id: 'decision-execution-2', contentHash: approval!.decisionContentHash },
+        portfolioRevisionId: 'portfolio-r1',
+        portfolioHash: digest('c'),
+      }
     : undefined
   await client.qualityJourneyScenarioRevision.create({
     data: {
@@ -792,6 +935,20 @@ async function seedSecondPreparedCapsule(
       contentHash: approval?.decisionContentHash ?? digest('9'),
     },
   })
+  if (frozenArtifact)
+    await client.qualityJourneyArtifact.create({
+      data: {
+        id: 'artifact-materialization-2',
+        identityKey: 'consent-materialization-2',
+        journeyId,
+        cycleId,
+        targetProjectId: 'target-execution',
+        kind: 'RUNTIME_CAPSULE',
+        artifactId: 'materialization-execution-2',
+        contentHash: hashQualityJourneyExecutionValue(frozenArtifact),
+        artifactJson: canonicalContractJson(frozenArtifact),
+      },
+    })
   await client.qualityJourneyAutomationMaterialization.create({
     data: {
       id: 'materialization-execution-2',
@@ -814,12 +971,29 @@ async function seedSecondPreparedCapsule(
       requestHash: digest('c'),
       materializationHash: digest('d'),
       artifactRecordId: 'artifact-materialization-2',
-      artifactJson: '{}',
+      artifactJson: frozenArtifact ? canonicalContractJson(frozenArtifact) : '{}',
+      ...(frozenArtifact && { suiteId: 'suite-execution', testCaseId: 'case-execution' }),
     },
   })
   await client.qualityJourneyAutomationMaterializationBinding.create({
     data: { materializationId: 'materialization-execution-2', bindingId: 'binding-execution' },
   })
+  const manifestHash = hashQualityJourneyExecutionValue(manifest)
+  const capsuleHash = verifiedApproval
+    ? hashQualityJourneyExecutionValue(
+        preparedRuntimeCapsuleSchema.parse({
+          schemaVersion: 'appraise.quality-journey/v1',
+          capsuleId: 'prepared-execution-2',
+          journeyId,
+          targetProjectId: 'target-execution',
+          cycleId,
+          materializationId: 'materialization-execution-2',
+          inputHash: digest('b'),
+          manifestHash,
+          status: 'PREPARED',
+        }),
+      )
+    : digest('c')
   await client.qualityJourneyPreparedRuntimeCapsule.create({
     data: {
       id: 'prepared-execution-2',
@@ -828,9 +1002,9 @@ async function seedSecondPreparedCapsule(
       cycleId,
       materializationId: 'materialization-execution-2',
       inputHash: digest('b'),
-      capsuleHash: digest('c'),
+      capsuleHash,
       manifestJson: canonicalContractJson(manifest),
-      manifestHash: hashQualityJourneyExecutionValue(manifest),
+      manifestHash,
     },
   })
 }

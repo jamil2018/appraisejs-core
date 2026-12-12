@@ -15,6 +15,7 @@ import { createTestRunLogger } from '@/lib/test-run/winston-logger'
 import { RuntimeCapsuleMaterializer, RuntimeCapsulePreflight, resolveRuntimeCapsulePaths } from '@/lib/runtime-capsule'
 import { canonicalRuntimeCapsuleJson, hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { assertJourneyBusinessGroupSupportsNoInvalidationInTransaction } from '@/services/coordinator/quality-journey-business-write-join'
+import { assertVerifiedPreparedIntent } from '@/services/coordinator/prepared-approved-intent'
 import {
   validateRetainedExecutionUseForTestRunInTransaction,
   type RetainedExecutionIdentity,
@@ -130,6 +131,8 @@ export class RuntimeCapsuleTestRunService {
           select: {
             targetProjectId: true,
             status: true,
+            preparedCapsulesJson: true,
+            preparedCapsulesHash: true,
             journey: { select: { id: true, status: true, version: true } },
           },
         },
@@ -139,6 +142,7 @@ export class RuntimeCapsuleTestRunService {
     const journey = cycle?.journey
     if (!cycle || !journey || journey.status !== 'ACTIVE' || !['RESERVED', 'RUNNING'].includes(cycle.status))
       throw new Error('Journey execution is paused or cancelling; capsule launch is not admitted.')
+    await assertVerifiedPreparedIntent({ journeyId: journey.id, targetProjectId: cycle.targetProjectId }, cycle, tx)
     await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, {
       journeyId: journey.id,
       targetProjectId: cycle.targetProjectId,

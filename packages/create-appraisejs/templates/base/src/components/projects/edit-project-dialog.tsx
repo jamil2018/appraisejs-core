@@ -30,7 +30,7 @@ export default function EditProjectDialog({
   trigger,
   popover = false,
 }: {
-  project: { id: string; displayName: string; description?: string | null }
+  project: { id: string; displayName: string; description?: string | null; automationFramework?: 'PLAYWRIGHT' | null }
   initiallyOpen?: boolean
   title?: string
   trigger?: ReactElement
@@ -94,6 +94,17 @@ export default function EditProjectDialog({
           placeholder="What is this workspace used for?"
         />
       </div>
+      {(initiallyOpen || popover) && (
+        <dl className="space-y-1 text-sm">
+          <dt className="font-medium">Automation framework</dt>
+          <dd>{project.automationFramework === 'PLAYWRIGHT' ? 'Playwright' : 'Legacy project configuration'}</dd>
+          <dd className="text-xs text-muted-foreground">
+            {project.automationFramework === 'PLAYWRIGHT'
+              ? 'The framework is fixed for this project.'
+              : 'This project predates framework selection. Its existing runs and tests keep their recorded setup.'}
+          </dd>
+        </dl>
+      )}
       {(initiallyOpen || popover) && (
         <Link
           className="app-focus inline-flex w-fit items-center gap-2 rounded-md px-1 py-1 text-sm text-info underline"

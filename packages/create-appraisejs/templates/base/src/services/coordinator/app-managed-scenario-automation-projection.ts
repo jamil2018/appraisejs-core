@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { scenarioPortfolioSchema, automationScenarioMaterializationSchema } from '@/lib/quality-journey'
+import { approvedBinding, assertApprovedBrowserAssertions } from '@/lib/quality-journey/approved-browser-assertions'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import {
   preservesOrderedScenarioSteps,
@@ -77,6 +78,7 @@ function assertVerifiedCorrectionPlan(
   proposed: Array<{ bindingId: string; sourceStepIndex?: number }>,
   verified: Array<{ bindingId: string; sourceStepIndex: number }> | undefined,
   evidence?: ExplorePreparationEvidence,
+  ownEnvironmentNavigation = false,
 ) {
   if (!evidence?.loadingRaceVerified) return
   if (
@@ -96,11 +98,50 @@ function hasMixedSourceIndexes(steps: Array<{ sourceStepIndex?: number }>) {
   )
 }
 
+function denyApprovedStepMapping({
+  scenario,
+  approvedCount,
+  proposal,
+  sourceIndexes,
+}: {
+  scenario: number
+  approvedCount?: number
+  proposal: Array<{ sourceStepIndex?: number }>
+  sourceIndexes: number[]
+}): never {
+  const approvedStepMismatch =
+    approvedCount === undefined ? undefined : describeStepMismatch(scenario, approvedCount, proposal, sourceIndexes)
+  throw new ServiceError('Automation changed the approved scenario steps.', 'CONFLICT', undefined, {
+    approvedStepMismatch,
+  })
+}
+
+function describeStepMismatch(
+  scenario: number,
+  count: number,
+  proposal: Array<{ sourceStepIndex?: number }>,
+  indexes: number[],
+) {
+  if (hasMixedSourceIndexes(proposal)) return { scenario, reason: 'MIXED_REFERENCES' }
+  const approved = Array.from({ length: count }, (_, index) => index)
+  const bound = new Set(indexes)
+  const missing = approved.filter(index => !bound.has(index)).map(index => index + 1)
+  if (missing.length) return { scenario, reason: 'OMITTED', steps: missing }
+  const ordered = indexes.filter((index, offset) => index !== indexes[offset - 1])
+  const reordered = approved.filter(index => ordered[index] !== index).map(index => index + 1)
+  return {
+    scenario,
+    reason: indexes.some(index => index < 0 || index >= count) ? 'OUTSIDE_APPROVAL' : 'OUT_OF_ORDER',
+    steps: reordered,
+  }
+}
+
 function projectReviewedSelector(
   locator: LocatorRequirement,
   authorized: LocatorRequirement['reviewedSelector'],
   scenarioRevisionId: string,
   evidence?: ExplorePreparationEvidence,
+  ownEnvironmentNavigation = false,
 ): LocatorRequirement {
   if (locator.reviewedSelector?.evidenceHash) deny('A provider cannot supply its own preparation evidence digest.')
   if (!locator.reviewedSelector) return locator
@@ -122,6 +163,7 @@ export function appManagedPreparationProjection(
   role: AppManagedScenarioAutomationRole,
   value: unknown,
   evidence?: ExplorePreparationEvidence,
+  ownEnvironmentNavigation = false,
 ) {
   const designer = value as DesignerContext
   const automator = value as AutomatorContext
@@ -184,6 +226,31 @@ export function appManagedPreparationProjection(
     role === 'AUTOMATOR'
       ? automator.scenarios.map((scenario, index) => ({ scenarioKey: `scenario-${index + 1}`, scenario }))
       : []
+  const environmentNavigation = 'browser.navigation.navigate.to.environment.base.url'
+  const navigationBindings = bindings.filter(
+    binding =>
+      binding.operation.id === environmentNavigation &&
+      binding.operation.version === '1' &&
+      binding.inputs.length === 0 &&
+      binding.operationInputs.length === 0,
+  )
+  const appOwnedNavigation = new Map<string, { sourceStepIndex: number; bindingId: string }>()
+  if (ownEnvironmentNavigation && !evidence) {
+    for (const { scenarioKey, scenario } of sourceScenarios) {
+      const steps = scenario.behavioralIntent.steps
+      const first = steps[0] && approvedBinding(steps[0])
+      if (
+        steps.length <= 1 ||
+        first?.kind !== 'ACTION_SEQUENCE' ||
+        first.operations.length !== 1 ||
+        first.operations[0] !== environmentNavigation
+      )
+        continue
+      if (navigationBindings.length !== 1)
+        deny('App-owned environment navigation requires one exact frozen zero-input binding.')
+      appOwnedNavigation.set(scenarioKey, { sourceStepIndex: 0, bindingId: navigationBindings[0]!.bindingId })
+    }
+  }
   const directed = evidence && explorePreparationOperations(evidence)
   const recoveryMappings =
     directed &&
@@ -250,6 +317,8 @@ export function appManagedPreparationProjection(
                 sourceStepIndex,
                 action: step.action,
                 expected: step.expected,
+                approvedBinding: approvedBinding(step) ?? null,
+                ...(appOwnedNavigation.get(scenarioKey)?.sourceStepIndex === sourceStepIndex ? { appOwned: true } : {}),
               })),
             },
           })),
@@ -357,7 +426,14 @@ export function appManagedPreparationProjection(
       const source = sourceScenarios.find(row => row.scenarioKey === proposal.scenarioKey)?.scenario
       assertVerifiedCorrectionPlan(proposal.steps, recovery?.steps, evidence)
       // The verified repair owns selector and inventory inputs. Provider text cannot alter or transcribe them.
-      const proposedSteps = evidence?.loadingRaceVerified && recovery ? recovery.steps : proposal.steps
+      const owned = appOwnedNavigation.get(proposal.scenarioKey)
+      if (owned && proposal.steps.some(step => step.sourceStepIndex === undefined || step.sourceStepIndex === 0))
+        deny('Automation cannot supply an operation for app-owned environment navigation.')
+      const proposedSteps = owned
+        ? [{ ...owned, parameters: [], testData: [], locatorRequirements: [] }, ...proposal.steps]
+        : evidence?.loadingRaceVerified && recovery
+          ? recovery.steps
+          : proposal.steps
       const sourceIndexes = proposedSteps.map((step, index) => step.sourceStepIndex ?? index)
       if (
         !source ||
@@ -367,8 +443,13 @@ export function appManagedPreparationProjection(
         ) ||
         hasMixedSourceIndexes(proposal.steps)
       )
-        deny('Automation changed the approved scenario steps.')
-      return automationScenarioMaterializationSchema.parse({
+        denyApprovedStepMapping({
+          scenario: sourceScenarios.findIndex(row => row.scenarioKey === proposal.scenarioKey) + 1,
+          approvedCount: source?.behavioralIntent.steps.length,
+          proposal: proposal.steps,
+          sourceIndexes,
+        })
+      const materialization = automationScenarioMaterializationSchema.parse({
         scenarioRevisionId: source.scenarioRevisionId,
         steps: proposedSteps.map(({ bindingId, sourceStepIndex, ...step }, index) => {
           const sourceIndex = sourceStepIndex ?? index
@@ -476,8 +557,10 @@ export function appManagedPreparationProjection(
           }
         }),
       })
+      assertApprovedBrowserAssertions(source.behavioralIntent.steps, materialization.steps)
+      return materialization
     })
     return { toolName: output.toolName, arguments: { idempotencyKey: submissionIdempotencyKey, scenarios } }
   }
-  return { choices, compile }
+  return { choices, compile, appOwnedNavigation: appOwnedNavigation.size > 0 }
 }

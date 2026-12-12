@@ -1,10 +1,14 @@
+import { hasVerifiedPreparedIntent, preparedIntentRelations } from './prepared-approved-intent'
 import type { Prisma } from '@prisma/client'
+import { projectJourneyPresentation, type JourneyPresentation } from '@/lib/quality-journey/journey-stages'
 import type { JourneyRuntimeStatus } from '@/lib/quality-journey/runtime-status'
 import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
 import { readAppManagedWorkerAvailability } from './app-managed-worker-pool'
 import { readAppManagedWorkerProgress } from './app-managed-worker-progress'
 import { readRecentJourneyAgentMessages } from '@/services/conversation/journey-conversation-thread-storage'
+import { readPreparationFailure } from '@/lib/quality-journey/preparation-failure'
+import { agentStageForRole, type JourneyAgentMessage, type JourneyAgentStage } from '@/lib/quality-journey/agent-stages'
 import type { ManagedWorkerProgressKind } from '@/lib/quality-journey/managed-progress'
 
 type JsonRecord = Record<string, string>
@@ -15,6 +19,7 @@ export type JourneyNavigationItem = {
   title: string
   updatedAt: number
   status: string
+  presentation?: JourneyPresentation
 }
 
 export async function listRecentJourneyNavigation(projectIds: string[]) {
@@ -29,10 +34,8 @@ export async function listRecentJourneyNavigation(projectIds: string[]) {
         orderBy,
         take: 20,
         select: {
-          id: true,
+          ...statusSelection({ in: projectIds }),
           updatedAt: true,
-          status: true,
-          stage: true,
           revisions: {
             orderBy: { revision: 'asc' },
             take: 1,
@@ -49,6 +52,7 @@ export async function listRecentJourneyNavigation(projectIds: string[]) {
     },
   })
 
+  const now = new Date()
   return Object.fromEntries(
     projects.map(project => {
       const journeys: JourneyNavigationItem[] = project.qualityJourneys.map(journey => ({
@@ -57,6 +61,7 @@ export async function listRecentJourneyNavigation(projectIds: string[]) {
         title: requirementSummary(journey.revisions[0]?.contentJson ?? '', 'Untitled Journey'),
         updatedAt: journey.updatedAt.getTime(),
         status: journey.status === 'ACTIVE' ? journey.stage : journey.status,
+        presentation: summaryPresentation(journey, now),
       }))
       const drafts: JourneyNavigationItem[] = project.qualityJourneyDrafts.map(draft => ({
         id: draft.id,
@@ -104,9 +109,11 @@ export type QualityJourneyStatusSnapshot = {
   runtimeStatus: JourneyRuntimeStatus | null
   observedAt: string
   closed: boolean
-  agentMessages?: Array<{ id: string; ordinal: number; content: string }>
+  presentation?: JourneyPresentation
+  agentMessages?: JourneyAgentMessage[]
   agentProgress?: {
     attemptId: string
+    stage?: JourneyAgentStage
     events: ManagedWorkerProgressKind[]
     messages?: string[]
     active: boolean
@@ -121,6 +128,7 @@ export type QualityJourneyStatusSnapshot = {
     completedAt: string | null
     leaseExpiresAt: string
     criteriaSubmissionInterrupted?: boolean
+    preparationFailure?: NonNullable<ReturnType<typeof readPreparationFailure>>
     needsRecovery: boolean
     running: boolean
     phase?: { kind: string; at: string; path?: string }
@@ -150,7 +158,7 @@ export type QualityJourneyStatusSnapshot = {
   }
 }
 
-function statusSelection(targetProjectId: string) {
+function statusSelection(targetProjectId: string | { in: string[] }) {
   return {
     id: true,
     targetProjectId: true,
@@ -192,6 +200,15 @@ function statusSelection(targetProjectId: string) {
     analysisReviewHash: true,
     unresolvedQuestionIdsJson: true,
     executionConsents: { where: { status: 'REQUESTED', targetProjectId }, take: 1, select: { id: true } },
+    automationMaterializations: {
+      where: {
+        targetProjectId,
+        artifact: { is: { targetProjectId } },
+        status: 'MATERIALIZED',
+        preparedCapsule: { status: 'PREPARED' },
+      },
+      include: preparedIntentRelations,
+    },
     blockers: {
       where: { status: 'ACTIVE' },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -215,6 +232,8 @@ function statusSelection(targetProjectId: string) {
         updatedAt: true,
         cycleId: true,
         currentAttempt: true,
+        inputHash: true,
+        inputArtifactRefsJson: true,
         attempts: {
           orderBy: { attempt: 'desc' },
           take: 1,
@@ -356,8 +375,11 @@ function currentManagedActivity(
           path: typeof phase.path === 'string' && /^\/[a-zA-Z0-9/_-]{0,100}$/.test(phase.path) ? phase.path : undefined,
         }
       : undefined
+  const preparationFailure =
+    item.role === 'AUTOMATOR' && activity === 'RECOVERY' ? readPreparationFailure(attempt.failureJson) : null
   return {
     phase: confirmedPhase,
+    ...(preparationFailure ? { preparationFailure } : {}),
     criteriaSubmissionInterrupted:
       item.role === 'REQUIREMENT_ANALYZER' &&
       activity === 'RECOVERY' &&
@@ -387,7 +409,14 @@ function agentMessageProgress(
   })
   const events: ManagedWorkerProgressKind[] = ['ASSIGNMENT_PREPARED', ...observedEvents]
   if (activity.status === 'COMPLETED' && !activity.needsRecovery && activity.completedAt) events.push('RESULT_RECORDED')
-  return { attemptId: activity.id, events, active, ...(messages.length ? { messages } : {}) }
+  const stage = agentStageForRole(activity.role)
+  return {
+    attemptId: activity.id,
+    ...(stage ? { stage } : {}),
+    events,
+    active,
+    ...(messages.length ? { messages } : {}),
+  }
 }
 
 function hasOpenHumanGate(journey: RuntimeObservation, questionCount: number, work: WorkObservation[]) {
@@ -470,6 +499,43 @@ function projectRuntimeStatus(
   )
 }
 
+function preparationReady(journey: RuntimeObservation) {
+  if (journey.stage !== 'AUTOMATION') return false
+  const work = journey.workItems.find(
+    item => item.cycleId === journey.activeCycleId && item.role === 'AUTOMATOR' && item.status !== 'SUPERSEDED',
+  )
+  if (work?.status !== 'COMPLETED') return false
+  const refs = json(work.inputArtifactRefsJson)
+  if (!Array.isArray(refs)) return false
+  const scenarios = refs.map(object).filter(ref => ref?.kind === 'SCENARIO_REVISION')
+  return (
+    scenarios.length > 0 &&
+    scenarios.every(ref =>
+      journey.automationMaterializations?.some(
+        row =>
+          row.cycleId === journey.activeCycleId &&
+          row.workItemId === work.id &&
+          row.inputHash === work.inputHash &&
+          row.scenarioRevisionId === ref?.revisionId &&
+          row.scenarioContentHash === ref.contentHash &&
+          hasVerifiedPreparedIntent(row),
+      ),
+    )
+  )
+}
+
+function summaryPresentation(journey: RuntimeObservation, now: Date, runtimeStatus?: JourneyRuntimeStatus | null) {
+  return projectJourneyPresentation({
+    stage: journey.stage,
+    status: journey.status,
+    runtimeStatus:
+      runtimeStatus === undefined
+        ? projectRuntimeStatus(journey, stringArray(journey.unresolvedQuestionIdsJson).length, now)
+        : runtimeStatus,
+    preparationReady: preparationReady(journey),
+  })
+}
+
 function awaitsInitialAnalysis(journey: RuntimeObservation, runtimeStatus: JourneyRuntimeStatus | null) {
   if (journey.stage !== 'ANALYSIS' || (runtimeStatus !== 'QUEUED' && runtimeStatus !== 'BLOCKED')) return false
   const activeIds = stringArray(journey.activeWorkItemIdsJson)
@@ -523,6 +589,7 @@ export async function getQualityJourneyStatusSnapshot(input: {
     runtimeStatus,
     observedAt: now.toISOString(),
     closed,
+    presentation: summaryPresentation(journey, now, runtimeStatus),
     activity,
     agentMessages,
     ...(agentProgress ? { agentProgress } : {}),
@@ -556,24 +623,34 @@ export async function getQualityJourneyStatusSnapshot(input: {
 /** Read-only, project-scoped summaries for the Journey overview list. The
  * presentation layer receives only stable identifiers and compact projections. */
 export async function listQualityJourneys(input: { targetProjectId: string }) {
+  const {
+    automationMaterializations,
+    blockers,
+    currentCoordinatorSession,
+    executionConsents,
+    providerRuns,
+    workItems,
+  } = statusSelection(input.targetProjectId)
   const journeys = await prisma.qualityJourney.findMany({
     where: { targetProjectId: input.targetProjectId },
     orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
     include: {
       revisions: { orderBy: { revision: 'asc' }, take: 1 },
       _count: { select: { analysisRevisions: true } },
-      blockers: {
-        where: { status: 'ACTIVE' },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { responsibleActor: true },
-      },
-      executionConsents: { where: { status: 'REQUESTED' }, select: { id: true } },
+      automationMaterializations,
+      blockers,
+      currentCoordinatorSession,
+      executionConsents,
+      providerRuns,
+      workItems,
     },
   })
 
+  const now = new Date()
   return journeys.map(journey => ({
     id: journey.id,
     hostingMode: journey.hostingMode,
+    presentation: summaryPresentation(journey, now),
     stage: journey.stage,
     status: journey.status,
     activeCycleId: journey.activeCycleId,

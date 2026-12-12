@@ -6,6 +6,7 @@ import {
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import { readLocatorDependentCases } from '@/services/shared/locator-dependent-cases'
 import { ServiceError } from '@/services/shared/errors'
 import type { LocatorGroup } from '@prisma/client'
 import { Prisma } from '@prisma/client'
@@ -200,47 +201,10 @@ async function collectEffects(
   }
   const locatorIds = [...locators.keys()].sort(compare)
   if (locatorIds.length) {
-    const parameters = rows(
-      await tx.testCaseStepParameter.findMany({
-        where: { locatorId: { in: locatorIds } },
-        select: { id: true, testCaseStepId: true, locatorId: true },
-        orderBy: { id: 'asc' },
-        take: take(),
-      }),
-    )
-    const locatorSet = new Set(locatorIds)
-    if (
-      parameters.some(
-        row => row.locatorId === null || !locatorSet.has(row.locatorId) || !isSharedResourceId(row.testCaseStepId),
-      )
-    )
-      refuse('RELATION_ENDPOINT')
-    const stepIds = [...new Set(parameters.map(row => row.testCaseStepId))].sort(compare)
-    if (stepIds.length) {
-      const steps = rows(
-        await tx.testCaseStep.findMany({
-          where: { id: { in: stepIds } },
-          select: { id: true, testCaseId: true },
-          orderBy: { id: 'asc' },
-          take: take(),
-        }),
-      )
-      exact(stepIds, steps)
-      if (steps.some(row => !isSharedResourceId(row.testCaseId))) refuse('RELATION_ENDPOINT')
-      const caseIds = [...new Set(steps.map(row => row.testCaseId))].sort(compare)
-      const cases = rows(
-        await tx.testCase.findMany({
-          where: { id: { in: caseIds } },
-          select: { id: true, targetProjectId: true },
-          orderBy: { id: 'asc' },
-          take: take(),
-        }),
-      )
-      exact(caseIds, cases)
-      for (const row of cases) {
-        if (row.targetProjectId !== targetProjectId) refuse('RELATION_ENDPOINT')
-        add('TEST_CASE', row.id)
-      }
+    const cases = await readLocatorDependentCases(tx, locatorIds, { take, rows, exact, refuse })
+    for (const row of cases) {
+      if (row.targetProjectId !== targetProjectId) refuse('RELATION_ENDPOINT')
+      add('TEST_CASE', row.id)
     }
     if (
       rows(

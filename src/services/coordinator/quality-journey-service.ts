@@ -1882,6 +1882,7 @@ type CreateQualityJourneyInput = {
   predecessorJourneyId?: string
   hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1'
   managedWorkerProvider?: QualityJourneyManagedWorkerProvider
+  managedChatGptAccountKey?: string
 } & ManagedWorkerPreferences
 
 function normalizedJourneyCreation(input: CreateQualityJourneyInput) {
@@ -1898,10 +1899,18 @@ function normalizedJourneyCreation(input: CreateQualityJourneyInput) {
     throw new ServiceError('Quality Journey hosting mode is invalid.', 'VALIDATION')
   if (
     managedWorkerProvider !== 'CODEX' &&
+    managedWorkerProvider !== 'CHATGPT' &&
     managedWorkerProvider !== 'CLAUDE_CODE' &&
     managedWorkerProvider !== 'CURSOR'
   )
     throw new ServiceError('Quality Journey managed worker is invalid.', 'VALIDATION')
+  if (
+    managedWorkerProvider === 'CHATGPT'
+      ? !/^[a-f0-9]{64}$/.test(input.managedChatGptAccountKey ?? '')
+      : input.managedChatGptAccountKey !== undefined
+  )
+    throw new ServiceError('The Journey requires an exact authorized ChatGPT account binding.', 'CONFLICT')
+
   let preferences: ReturnType<typeof parseManagedWorkerPreferences>
   try {
     preferences = parseManagedWorkerPreferences(managedWorkerProvider, { managedWorkerModel, managedWorkerEffort })
@@ -1929,6 +1938,7 @@ function assertJourneyCreationReplay(
   if (
     existing.rootRequestHash !== requestHash ||
     existing.managedWorkerProvider !== (input.managedWorkerProvider ?? 'CODEX') ||
+    (existing.managedChatGptAccountKey ?? undefined) !== input.managedChatGptAccountKey ||
     (existing.managedWorkerModel ?? undefined) !== (input.managedWorkerModel ?? undefined) ||
     (existing.managedWorkerEffort ?? undefined) !== (input.managedWorkerEffort ?? undefined) ||
     (input.hostingMode && existing.hostingMode !== hostingMode)
@@ -1996,6 +2006,7 @@ export async function createQualityJourneyInTransaction(
       rootRequestHash: requestHash,
       hostingMode,
       managedWorkerProvider,
+      managedChatGptAccountKey: input.managedChatGptAccountKey,
       ...preferences,
       hostingProvenance: hostingMode === 'APP_SERVER_LOCAL_V1' ? 'EXPLICIT_INTERNAL_V1' : 'CREATED_COMPATIBILITY_V1',
       activeCycleId: cycleId,

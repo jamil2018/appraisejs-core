@@ -145,6 +145,7 @@ describe('storage compatibility refusal before mutation', () => {
       enumerateDatabaseMigrations(producerRoot).map(row => row.name),
     )
     expect(rows.every((row: { finished_at: unknown }) => row.finished_at !== null)).toBe(true)
+    expect(f.sql('SELECT count(*) FROM TargetProject;').trim()).toBe('0')
     expect(f.sql('SELECT count(*) FROM QualityJourney;').trim()).toBe('0')
   }, 40_000)
 

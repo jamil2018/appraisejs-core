@@ -144,3 +144,15 @@ it('opens native collection and editor routes for all eight authoring entities',
   ])
     expect(recognizeWorkspaceAction(input)?.id).toBe('GUIDANCE')
 })
+
+it('routes the owner’s count and suite requests to their scoped app commands', () => {
+  expect(recognizeWorkspaceAction('how many test scenarios we currently have available?')).toEqual({
+    id: 'COUNT_SCENARIOS',
+    parameters: {},
+  })
+  expect(workspaceActionCatalog.COUNT_SCENARIOS.parameters.safeParse({ projectId: 'foreign' }).success).toBe(false)
+  expect(recognizeWorkspaceAction('create a checkout suite')).toEqual({
+    id: 'SUITE_EDITOR',
+    parameters: { title: 'checkout' },
+  })
+})

@@ -1,5 +1,3 @@
-'use client'
-
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Blocks,
@@ -11,7 +9,7 @@ import {
   TestTubeDiagonal,
   TestTubes,
 } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { presentationVocabulary } from '@/lib/presentation-vocabulary'
 import { withProjectScope } from '@/lib/project-scope'
 
@@ -23,26 +21,26 @@ const quickActions = [
     icon: Route,
   },
   {
-    label: 'Create Suite',
+    label: 'Create suite',
     description: 'Bundle related tests together',
     href: '/test-suites/create',
     icon: TestTubes,
   },
   {
-    label: 'Create Test',
-    description: 'Define new scenarios & cases',
+    label: 'Create scenario',
+    description: 'Describe one behavior to verify',
     href: '/test-cases/create',
     icon: TestTubeDiagonal,
   },
   {
-    label: 'Create Step',
+    label: 'Create step',
     description: 'Build a reusable Gherkin step',
     href: '/step-definitions/create',
     icon: LayoutTemplate,
   },
   {
-    label: 'Create Run',
-    description: 'Execute automated runs',
+    label: 'Create run',
+    description: 'Configure an automated test run',
     href: '/test-runs/create',
     icon: ListChecks,
   },
@@ -53,7 +51,7 @@ const quickActions = [
     icon: Blocks,
   },
   {
-    label: 'View Reports',
+    label: 'View reports',
     description: 'Examine quality metrics & logs',
     href: '/reports',
     icon: FileCheck,
@@ -67,7 +65,6 @@ export default function QuickActionsDrawer({
   projectId: string
   showJourneyAction?: boolean
 }) {
-  const { push } = useRouter()
   const actions = showJourneyAction
     ? quickActions
     : quickActions.filter(action => action.href !== '/quality-journeys/new')
@@ -79,10 +76,9 @@ export default function QuickActionsDrawer({
       <CardContent className="px-4 pb-4 pt-0">
         <div className="grid min-w-0 gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
           {actions.map(({ label, description, href, icon: Icon }) => (
-            <button
+            <Link
               key={href}
-              type="button"
-              onClick={() => push(withProjectScope(href, projectId))}
+              href={withProjectScope(href, projectId)}
               className="app-focus flex min-h-14 items-start gap-2.5 rounded-xl border border-border/35 bg-muted/55 p-3 text-left transition-colors hover:bg-accent"
             >
               <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-card/70 text-muted-foreground">
@@ -94,7 +90,7 @@ export default function QuickActionsDrawer({
                 <span className="line-clamp-2 block text-xs leading-4 text-muted-foreground">{description}</span>
               </div>
               <ChevronRight aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            </button>
+            </Link>
           ))}
         </div>
       </CardContent>

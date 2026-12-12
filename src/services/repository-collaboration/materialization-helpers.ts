@@ -69,8 +69,10 @@ async function validateStepReference(transaction: Transaction, reference: string
   const separator = reference.lastIndexOf('@')
   const id = reference.slice(0, separator)
   const version = reference.slice(separator + 1)
-  const definition = await transaction.stepDefinition.findUnique({ where: { id_version: { id, version } },
-    select: { id: true, version: true, status: true, definitionJson: true } })
+  const definition = await transaction.stepDefinition.findUnique({
+    where: { id_version: { id, version } },
+    select: { id: true, version: true, status: true, definitionJson: true },
+  })
   if (!definition || definition.id !== id || definition.version !== version || definition.status !== 'ready') {
     throw new ServiceError(`Required Step Definition ${reference} is not ready locally.`, 'CONFLICT', 409)
   }
@@ -236,7 +238,10 @@ async function materializeLocator(context: MaterializationContext, record: Recor
   const data = {
     name: record.payload.name,
     value: record.payload.value,
-    locatorGroupId: plannedLocalId(context, { kind: 'locator-group', portableId: record.payload.locatorGroupPortableId }),
+    locatorGroupId: plannedLocalId(context, {
+      kind: 'locator-group',
+      portableId: record.payload.locatorGroupPortableId,
+    }),
     archivedAt: null,
     collaborationManaged: true,
   }
@@ -245,6 +250,56 @@ async function materializeLocator(context: MaterializationContext, record: Recor
     await context.transaction.locator.create({
       data: { id, targetProjectId: context.binding.targetProjectId, ...data },
     })
+}
+
+function scenarioChildRows(context: MaterializationContext, record: RecordWithKind<'test-case' | 'template'>) {
+  const { steps, flowBlocks } = record.payload
+  const children = () => plannedChildren(context, record)
+  return {
+    steps: () =>
+      steps.map((step, index) => ({
+        id: children().steps[index],
+        collaborationPortableId: step.portableId,
+        flowNodeId: step.flowNodeId,
+        order: step.order,
+        gherkinStep: step.gherkinStep,
+        icon: step.icon,
+        label: step.label,
+        invocationJson: canonicalStepDefinitionJson(step.invocation),
+      })),
+    *parameters() {
+      const stepIds = new Map(steps.map((step, index) => [step.portableId, children().steps[index]]))
+      for (const [stepIndex, step] of steps.entries()) {
+        yield step.parameters.map((parameter, index) => ({
+          id: children().parameters[stepIndex][index],
+          testCaseStepId: stepIds.get(step.portableId)!,
+          name: parameter.name,
+          value: parameter.value,
+          type: parameter.type,
+          order: parameter.order,
+          locatorId: parameter.locatorPortableId
+            ? plannedLocalId(context, { kind: 'locator', portableId: parameter.locatorPortableId })
+            : null,
+        }))
+      }
+    },
+    *blocks() {
+      for (const [index, block] of flowBlocks.entries()) {
+        yield {
+          id: children().blocks[index],
+          collaborationPortableId: block.portableId,
+          name: block.name,
+          order: block.order,
+          nodes: {
+            create: block.flowNodeIds.map((flowNodeId, nodeIndex) => ({
+              id: children().nodes[index][nodeIndex],
+              flowNodeId,
+            })),
+          },
+        }
+      }
+    },
+  }
 }
 
 async function materializeTestCase(context: MaterializationContext, record: RecordWithKind<'test-case'>) {
@@ -265,7 +320,9 @@ async function materializeTestCase(context: MaterializationContext, record: Reco
     archivedAt: null,
     collaborationManaged: true,
     tags: {
-      set: record.payload.tagPortableIds.map(portableId => ({ id: plannedLocalId(context, { kind: 'tag', portableId }) })),
+      set: record.payload.tagPortableIds.map(portableId => ({
+        id: plannedLocalId(context, { kind: 'tag', portableId }),
+      })),
     },
   }
   if (existing) {
@@ -285,49 +342,15 @@ async function materializeTestCase(context: MaterializationContext, record: Reco
     })
     await context.transaction.testCase.update({ where: { id }, data: { tags: data.tags } })
   }
+  const children = scenarioChildRows(context, record)
   await context.transaction.testCaseStep.createMany({
-    data: record.payload.steps.map((step, index) => ({
-      id: plannedChildren(context, record).steps[index],
-      testCaseId: id,
-      collaborationPortableId: step.portableId,
-      flowNodeId: step.flowNodeId,
-      order: step.order,
-      gherkinStep: step.gherkinStep,
-      icon: step.icon,
-      label: step.label,
-      invocationJson: canonicalStepDefinitionJson(step.invocation),
-    })),
+    data: children.steps().map(step => ({ ...step, testCaseId: id })),
   })
-  const stepIdByPortableId = new Map(record.payload.steps.map((step, index) =>
-    [step.portableId, plannedChildren(context, record).steps[index]]))
-  for (const [stepIndex, step] of record.payload.steps.entries()) {
-    await context.transaction.testCaseStepParameter.createMany({
-      data: step.parameters.map((parameter, parameterIndex) => ({
-        id: plannedChildren(context, record).parameters[stepIndex][parameterIndex],
-        testCaseStepId: stepIdByPortableId.get(step.portableId)!,
-        name: parameter.name,
-        value: parameter.value,
-        type: parameter.type,
-        order: parameter.order,
-        locatorId: parameter.locatorPortableId
-          ? plannedLocalId(context, { kind: 'locator', portableId: parameter.locatorPortableId })
-          : null,
-      })),
-    })
+  for (const data of children.parameters()) {
+    await context.transaction.testCaseStepParameter.createMany({ data })
   }
-  for (const [blockIndex, block] of record.payload.flowBlocks.entries()) {
-    await context.transaction.testCaseFlowBlock.create({
-      data: {
-        id: plannedChildren(context, record).blocks[blockIndex],
-        testCaseId: id,
-        collaborationPortableId: block.portableId,
-        name: block.name,
-        order: block.order,
-        nodes: { create: block.flowNodeIds.map((flowNodeId, nodeIndex) => ({
-          id: plannedChildren(context, record).nodes[blockIndex][nodeIndex], flowNodeId,
-        })) },
-      },
-    })
+  for (const block of children.blocks()) {
+    await context.transaction.testCaseFlowBlock.create({ data: { ...block, testCaseId: id } })
   }
 }
 
@@ -358,49 +381,21 @@ async function materializeTemplate(context: MaterializationContext, record: Reco
       data: { id, targetProjectId: context.binding.targetProjectId, ...data },
     })
   }
+  const children = scenarioChildRows(context, record)
   await context.transaction.templateTestCaseStep.createMany({
-    data: record.payload.steps.map((step, index) => ({
-      id: plannedChildren(context, record).steps[index],
-      templateTestCaseId: id,
-      collaborationPortableId: step.portableId,
-      flowNodeId: step.flowNodeId,
-      order: step.order,
-      gherkinStep: step.gherkinStep,
-      icon: step.icon,
-      label: step.label,
-      invocationJson: canonicalStepDefinitionJson(step.invocation),
-    })),
+    data: children.steps().map(step => ({ ...step, templateTestCaseId: id })),
   })
-  const stepIdByPortableId = new Map(record.payload.steps.map((step, index) =>
-    [step.portableId, plannedChildren(context, record).steps[index]]))
-  for (const [stepIndex, step] of record.payload.steps.entries()) {
+  for (const parameters of children.parameters()) {
     await context.transaction.templateTestCaseStepParameter.createMany({
-      data: step.parameters.map((parameter, parameterIndex) => ({
-        id: plannedChildren(context, record).parameters[stepIndex][parameterIndex],
-        testCaseStepId: stepIdByPortableId.get(step.portableId)!,
-        name: parameter.name,
-        defaultValue: parameter.value,
-        type: parameter.type,
-        order: parameter.order,
-        defaultLocatorId: parameter.locatorPortableId
-          ? plannedLocalId(context, { kind: 'locator', portableId: parameter.locatorPortableId })
-          : null,
+      data: parameters.map(({ value, locatorId, ...parameter }) => ({
+        ...parameter,
+        defaultValue: value,
+        defaultLocatorId: locatorId,
       })),
     })
   }
-  for (const [blockIndex, block] of record.payload.flowBlocks.entries()) {
-    await context.transaction.templateTestCaseFlowBlock.create({
-      data: {
-        id: plannedChildren(context, record).blocks[blockIndex],
-        templateTestCaseId: id,
-        collaborationPortableId: block.portableId,
-        name: block.name,
-        order: block.order,
-        nodes: { create: block.flowNodeIds.map((flowNodeId, nodeIndex) => ({
-          id: plannedChildren(context, record).nodes[blockIndex][nodeIndex], flowNodeId,
-        })) },
-      },
-    })
+  for (const block of children.blocks()) {
+    await context.transaction.templateTestCaseFlowBlock.create({ data: { ...block, templateTestCaseId: id } })
   }
 }
 
@@ -428,7 +423,9 @@ async function materializeSuite(context: MaterializationContext, record: RecordW
       })),
     },
     tags: {
-      set: record.payload.tagPortableIds.map(portableId => ({ id: plannedLocalId(context, { kind: 'tag', portableId }) })),
+      set: record.payload.tagPortableIds.map(portableId => ({
+        id: plannedLocalId(context, { kind: 'tag', portableId }),
+      })),
     },
   }
   if (existing) await context.transaction.testSuite.update({ where: { id }, data })

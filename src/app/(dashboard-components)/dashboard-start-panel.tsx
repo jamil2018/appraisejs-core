@@ -32,13 +32,24 @@ const stateCopy = {
   },
 } satisfies Record<DashboardExperienceState, { title: string; description: string }>
 
-export function DashboardStartPanel({ entityMetrics, projectId }: { entityMetrics: EntityMetrics; projectId: string }) {
+export function DashboardStartPanel({
+  entityMetrics,
+  projectId,
+  unfinishedJourneyId,
+}: {
+  entityMetrics: EntityMetrics
+  projectId: string
+  unfinishedJourneyId?: string
+}) {
   const state = getDashboardExperienceState(entityMetrics)
   const copy = stateCopy[state]
-  const journeyPath = withProjectScope('/quality-journeys/new', projectId)
+  const journeyPath = withProjectScope(
+    unfinishedJourneyId ? '/quality-journeys/' + encodeURIComponent(unfinishedJourneyId) : '/quality-journeys/new',
+    projectId,
+  )
 
   return (
-    <Card className="grid gap-4 border-border/60 p-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
+    <Card className="grid gap-4 border-border/60 p-4 sm:p-5">
       <CardHeader className="min-w-0 gap-2 p-0">
         <CardTitle className="text-base">{copy.title}</CardTitle>
         <CardDescription className="max-w-prose">{copy.description}</CardDescription>
@@ -55,7 +66,7 @@ export function DashboardStartPanel({ entityMetrics, projectId }: { entityMetric
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2 p-0">
         <Button render={<Link href={journeyPath} />} nativeButton={false}>
-          Start a Quality Journey
+          {unfinishedJourneyId ? 'Resume Quality Journey' : 'Start a Quality Journey'}
           <ArrowRight aria-hidden="true" />
         </Button>
         <Button

@@ -14,12 +14,15 @@ import {
   reviseStepDefinitionDraftAction,
   validateStepDefinitionDraftAction,
 } from '@/actions/step-definition/step-definition-actions'
+import type { EditorPrefill, StepDraftOffer } from '@/services/conversation/editor-handoff'
+import { withProjectScope } from '@/lib/project-scope'
 import { toast } from '@/hooks/use-toast'
 import type { ActionResponse } from '@/types/form/actionHandler'
 import {
   createHumanStepDraft,
   applyManagedStepMetadata,
   canonicalDraftDefinitionJson,
+  reconcileNamedInputs,
   draftContractSource,
   draftHandlerBoilerplate,
   type DraftDefinition,
@@ -32,6 +35,7 @@ export type StepDefinitionEditorDraft = {
   definition: DraftDefinition
   artifact?: { handlerSource?: string; examples?: Array<{ name?: string }> } | null
 }
+type Proposal = { scope: StepDraftOffer; prefill: Extract<EditorPrefill, { kind: 'step-definition' }> }
 type DraftRecord = { id: string; revision: number; definition?: DraftDefinition }
 type CompileData = { revision?: number; diagnostics?: string[]; conformance?: { passed?: boolean } }
 type PublicationData = { step: { id: string; version: string }; definitionHash: string }
@@ -137,6 +141,7 @@ async function compileAndReadDraft(draft: DraftRecord): Promise<CompiledDraftSta
 async function saveDefinitionRecord(
   draft: DraftRecord | null,
   managedDefinition: DraftDefinition,
+  offer?: StepDraftOffer,
 ): Promise<DraftRecord | null> {
   if (draft && sameDefinition(draft.definition, managedDefinition)) return draft
   const response = draft
@@ -145,7 +150,9 @@ async function saveDefinitionRecord(
         expectedRevision: draft.revision,
         definition: managedDefinition,
       })
-    : await createStepDefinitionDraftAction(managedDefinition)
+    : offer
+      ? await createStepDefinitionDraftAction(managedDefinition, offer)
+      : await createStepDefinitionDraftAction(managedDefinition)
   if (response.success) return response.data as DraftRecord
   toast({ title: 'Draft not saved', description: actionError(response), variant: 'destructive' })
   return null
@@ -186,6 +193,7 @@ type PersistDraftInput = {
   setDraft: DraftSetter
   setSavedArtifactFingerprint: ArtifactFingerprintSetter
   targetStage?: number
+  offer?: StepDraftOffer
   manageBusy?: boolean
 }
 
@@ -200,22 +208,26 @@ async function persistDraftData({
   setDraft,
   setSavedArtifactFingerprint,
   targetStage,
+  offer,
 }: Omit<PersistDraftInput, 'canSave' | 'manageBusy' | 'setBusy'>): Promise<DraftRecord | null> {
-  const record = await saveDefinitionRecord(draft, managedDefinition)
+  const record = await saveDefinitionRecord(draft, managedDefinition, offer)
   if (!record) return null
   if (record !== draft) setDraft({ id: record.id, revision: record.revision, definition: managedDefinition })
-  const artifactSaved = await saveChangedArtifact({
-    definition,
-    exampleName,
-    handlerSource,
-    record,
-    savedArtifactFingerprint,
-    setSavedArtifactFingerprint,
-  })
+  const artifactSaved =
+    (!draft && offer) ||
+    (await saveChangedArtifact({
+      definition,
+      exampleName,
+      handlerSource,
+      record,
+      savedArtifactFingerprint,
+      setSavedArtifactFingerprint,
+    }))
   if (!artifactSaved) return null
   if (!draft) {
     const stageQuery = targetStage === undefined ? '' : `?stage=${targetStage}`
-    router.push(`/step-definitions/drafts/${record.id}${stageQuery}`)
+    const href = `/step-definitions/drafts/${record.id}${stageQuery}`
+    router.push(offer ? withProjectScope(href, offer.projectId) : href)
   }
   toast({ title: 'Draft saved', description: `Revision ${record.revision} is ready to resume.` })
   return record
@@ -373,6 +385,7 @@ async function publishReviewedDraft({
 }
 
 function useEditorActions({
+  offer,
   canSave,
   definition,
   draft,
@@ -391,6 +404,7 @@ function useEditorActions({
   setPreview,
   setSavedArtifactFingerprint,
 }: {
+  offer?: StepDraftOffer
   canSave: boolean
   definition: DraftDefinition
   draft: DraftRecord | null
@@ -414,6 +428,7 @@ function useEditorActions({
     setDefinition(current => ({ ...current, intent: { ...current.intent, ...patch } }))
   const persist = (targetStage?: number) =>
     persistDraft({
+      offer,
       canSave,
       definition,
       draft,
@@ -429,6 +444,7 @@ function useEditorActions({
     })
   const persistForCompile = () =>
     persistDraft({
+      offer,
       canSave,
       definition,
       draft,
@@ -466,11 +482,15 @@ function initialDraftRecord(initialDraft?: StepDefinitionEditorDraft) {
     ? { id: initialDraft.id, revision: initialDraft.revision, definition: initialDraft.definition }
     : null
 }
-function initialDefinition(initialDraft?: StepDefinitionEditorDraft) {
-  return initialDraft?.definition ?? createHumanStepDraft()
+function initialDefinition(initialDraft?: StepDefinitionEditorDraft, proposal?: Proposal) {
+  if (initialDraft) return initialDraft.definition
+  const base = createHumanStepDraft()
+  if (!proposal) return base
+  const { title, description, signature } = proposal.prefill
+  return reconcileNamedInputs({ ...base, intent: { ...base.intent, title, description } }, signature)
 }
-function initialHandlerSource(initialDraft?: StepDefinitionEditorDraft) {
-  return initialDraft?.artifact?.handlerSource ?? draftHandlerBoilerplate(initialDefinition(initialDraft))
+function initialHandlerSource(initialDraft?: StepDefinitionEditorDraft, proposal?: Proposal) {
+  return initialDraft?.artifact?.handlerSource ?? draftHandlerBoilerplate(initialDefinition(initialDraft, proposal))
 }
 function initialExampleName(initialDraft?: StepDefinitionEditorDraft) {
   return initialDraft?.artifact?.examples?.[0]?.name ?? 'Happy path'
@@ -503,11 +523,11 @@ function draftReadiness(
   }
 }
 
-function useDraftEditorState(initialDraft?: StepDefinitionEditorDraft, initialStage = 0) {
+function useDraftEditorState(initialDraft?: StepDefinitionEditorDraft, initialStage = 0, proposal?: Proposal) {
   const [stage, setStage] = useState(initialStage)
   const [draft, setDraft] = useState<DraftRecord | null>(() => initialDraftRecord(initialDraft))
-  const [definition, setDefinition] = useState<DraftDefinition>(() => initialDefinition(initialDraft))
-  const [handlerSource, setHandlerSource] = useState(() => initialHandlerSource(initialDraft))
+  const [definition, setDefinition] = useState<DraftDefinition>(() => initialDefinition(initialDraft, proposal))
+  const [handlerSource, setHandlerSource] = useState(() => initialHandlerSource(initialDraft, proposal))
   const [exampleName, setExampleName] = useState(() => initialExampleName(initialDraft))
   const [diagnostics, setDiagnostics] = useState<string[]>([])
   const [conformancePassed, setConformancePassed] = useState(false)
@@ -557,12 +577,14 @@ function useDraftEditorState(initialDraft?: StepDefinitionEditorDraft, initialSt
 export function StepDefinitionDraftEditor({
   initialDraft,
   initialStage,
+  proposal,
 }: {
+  proposal?: Proposal
   initialDraft?: StepDefinitionEditorDraft
   initialStage?: number
 }) {
   const router = useRouter()
-  const [editorState, editorActions] = useDraftEditorState(initialDraft, initialStage)
+  const [editorState, editorActions] = useDraftEditorState(initialDraft, initialStage, proposal)
   const {
     busy,
     canSave,
@@ -613,6 +635,7 @@ export function StepDefinitionDraftEditor({
   }
 
   const { compile, patchDefinition, patchIntent, persist, prepareReview, publish } = useEditorActions({
+    offer: proposal?.scope,
     canSave,
     definition,
     draft,
@@ -638,6 +661,7 @@ export function StepDefinitionDraftEditor({
     <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
       <WizardSidebar draft={draft} stage={stage} stageReady={stageReady} onStageChange={setStage} />
       <WizardPanel
+        focusTitle={Boolean(proposal && !draft)}
         busy={busy}
         canSave={canSave}
         conformancePassed={conformancePassed}

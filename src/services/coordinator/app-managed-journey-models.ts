@@ -3,7 +3,10 @@ import type { ManagedWorkerModelOption, ManagedWorkerProvider } from '@/lib/qual
 import { getClaudeCodeModelOptions } from '@/services/provider-connection/claude-code-connection-service'
 import { getCursorModelOptions } from '@/services/provider-connection/cursor-connection-service'
 
+import { readChatGptJourneyModelOptions } from './chatgpt-journey-sender'
+
 const fetchModels: Record<ManagedWorkerProvider, () => Promise<ManagedWorkerModelOption[] | undefined>> = {
+  CHATGPT: readChatGptJourneyModelOptions,
   CODEX: listManagedCodexModels,
   CLAUDE_CODE: getClaudeCodeModelOptions,
   CURSOR: getCursorModelOptions,

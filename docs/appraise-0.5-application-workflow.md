@@ -52,7 +52,20 @@ On first use, register a Target Project in **Projects**. A local workspace is id
 
 **Dashboard** shows project-scoped case, suite, Step Definition, and running-run counts, attention items, execution health, and quick actions. **Settings** links to the actual Project, Environment, and Codex setup controls; it is a configuration overview, not a separate preference store. **Help** provides the Journey example, manual-authoring entry, setup/recovery pointers, and glossary. [dashboard](../src/app/page.tsx), [settings](../src/app/%28base%29/settings/page.tsx), [help](../src/app/%28base%29/help/page.tsx)
 
+In **Integrations → AI providers**, **Connect ChatGPT** prepares and verifies the local encryption key before offering
+browser sign-in. On macOS, the first setup checks that the default Keychain opens before attempting to store
+a key. This can create a persistent Keychain item even if you cancel. AppraiseJS reuses the key
+for later attempts. The callback acknowledges sign-in progress. The AI providers page confirms the connection after AppraiseJS
+saves and authenticates the encrypted account. A storage error can occur before or after browser consent.
+
+For local development, run `npm run dev:web` in the signed-in desktop session with an initialized project database.
+An isolated review launcher may have different access to secure storage. If storage is unavailable, stop and check
+the launch context with the administrator. Do not reset the login Keychain or grant broader file access.
+
 ### Navigation at the release baseline
+
+The table below records the September baseline’s command groups. For the current desktop rail and route helpers,
+see [desktop navigation](desktop-navigation-and-help.md).
 
 | Group     | Destinations                                                                            | User purpose                                                                   |
 | --------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |

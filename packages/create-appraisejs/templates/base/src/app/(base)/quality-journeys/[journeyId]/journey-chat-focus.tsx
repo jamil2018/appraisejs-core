@@ -1,3 +1,4 @@
+import { hasVerifiedPreparedIntent, preparedIntentRelations } from '@/services/coordinator/prepared-approved-intent'
 import Link from 'next/link'
 import { getOperatorTriageAvailable } from '@/services/coordinator/app-managed-triage-service'
 import { getQualityJourneyAnalysis } from '@/services/coordinator/quality-journey-analysis-service'
@@ -229,13 +230,21 @@ export async function readJourneyChatFocus({
   }
   if (savedConversationId && journey.journey.stage === 'AUTOMATION') {
     const portfolio = scenarios?.portfolio
-    const [materializations, environments, remediation] = await Promise.all([
+    const materializationScope = { ...scope, cycleId: journey.journey.activeCycleId, portfolioRecordId: portfolio?.id }
+    const [[materializations, incompleteMaterializations], environments, remediation] = await Promise.all([
       portfolio
-        ? prisma.qualityJourneyAutomationMaterialization.findMany({
-            where: { ...scope, cycleId: journey.journey.activeCycleId, portfolioRecordId: portfolio.id },
-            select: { scenarioRevisionId: true, status: true, preparedCapsule: { select: { status: true } } },
-          })
-        : [],
+        ? prisma.$transaction([
+            // Exclude missing or foreign artifacts before Prisma loads the required relation.
+            prisma.qualityJourneyAutomationMaterialization.findMany({
+              where: { ...materializationScope, artifact: { is: scope } },
+              include: preparedIntentRelations,
+            }),
+            prisma.qualityJourneyAutomationMaterialization.findMany({
+              where: { ...materializationScope, artifact: { isNot: scope } },
+              select: { scenarioRevisionId: true },
+            }),
+          ])
+        : ([[], []] as const),
       prisma.environment.findMany({
         where: { targetProjectId: projectId, archivedAt: null },
         select: { id: true, name: true },
@@ -251,18 +260,27 @@ export async function readJourneyChatFocus({
             (!remediation || remediation.scenarioRevisionIds.includes(scenario.scenarioRevisionId)),
         )
         .map(scenario => scenario.scenarioRevisionId) ?? []
-    const prepared = new Set(
-      materializations
-        .filter(item => item.status === 'MATERIALIZED' && item.preparedCapsule?.status === 'PREPARED')
-        .map(item => item.scenarioRevisionId),
-    )
+    const preparation = materializations.map(item => ({
+      ...item,
+      preparationVerified: hasVerifiedPreparedIntent(item),
+    }))
+    const prepared = new Set(preparation.filter(item => item.preparationVerified).map(item => item.scenarioRevisionId))
     const ready = scenarioRevisionIds.length > 0 && scenarioRevisionIds.every(id => prepared.has(id))
+    const incompletePreparation = incompleteMaterializations.some(
+      item => scenarioRevisionIds.includes(item.scenarioRevisionId) && !prepared.has(item.scenarioRevisionId),
+    )
     return {
       observation,
       card: (
         <>
           <AutomationMaterializationStatus
-            context={scenarioRevisionIds.length ? { materializations, scenarioRevisionIds } : null}
+            context={
+              scenarioRevisionIds.length
+                ? { materializations: preparation, scenarioRevisionIds, incompletePreparation }
+                : null
+            }
+            projectId={projectId}
+            journeyId={journeyId}
           />
           {ready ? (
             <ChatRunRequest

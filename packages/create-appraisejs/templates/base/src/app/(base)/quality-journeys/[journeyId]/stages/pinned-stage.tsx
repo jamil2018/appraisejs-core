@@ -1,7 +1,7 @@
 import { readJourneyStageGate } from '@/services/coordinator/journey-stage-gate'
 import type { JourneyStageDefinition } from '@/lib/quality-journey/stage-definition'
 import { StageFinding } from './stage-finding'
-import { StageAgentReview } from './stage-agent-review'
+import { ConnectedStageReview } from './connected-stage-review'
 
 export async function PinnedStage({
   scope,
@@ -25,11 +25,18 @@ export async function PinnedStage({
             : 'Closure requires verified passing results for every run.'}
         </p>
       )}
-      <StageAgentReview
-        definition={gate.version.definition}
-        input={gate.input}
-        key={JSON.stringify([gate.version.definitionHash, gate.input])}
-      />
+      {point === 'AFTER_RESULTS' &&
+        scope.executionCycleId &&
+        gate.input.kind === 'RUN_EVIDENCE' &&
+        gate.input.result !== 'UNAVAILABLE' && (
+          <ConnectedStageReview
+            key={JSON.stringify([scope.executionCycleId, gate.version.id, gate.input])}
+            projectId={scope.targetProjectId}
+            journeyId={scope.journeyId}
+            executionCycleId={scope.executionCycleId}
+            stageVersionId={gate.version.id}
+          />
+        )}
     </section>
   )
 }

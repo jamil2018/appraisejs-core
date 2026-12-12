@@ -129,6 +129,8 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
   const portableProject = process.env.APPRAISE_E2E_PORTABLE_CHECKOUT_PROJECT ?? nativeProject
   if (receiptPilot && !portableProject) throw new Error('The receipt pilot needs a disposable portable project ID.')
   const expectsNative = Boolean(nativeProject && !unsupported && receiptPilot !== 'rollback')
+  const projectFramework =
+    expectsNative && process.env.APPRAISE_NATIVE_JOURNEY_TARGET === 'playwright' ? ('PLAYWRIGHT' as const) : undefined
   const historicalPilot =
     !portableProject &&
     !!process.env.APPRAISE_E2E_CHAT_JOURNEY_DB &&
@@ -197,6 +199,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       canonicalIdentity: `e2e-pilot:${targetProjectId}`,
       canonicalPath: workspace,
       displayName: 'Disposable checkout pilot',
+      automationFramework: projectFramework,
       fingerprint: hash(targetProjectId),
     })
     await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
@@ -617,6 +620,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       const scope = JSON.parse(requested.scopeJson)
       if (!expectsNative) await expect(permission).toContainText('Cucumber')
       expect(scope.nativeTarget).toBe(expectsNative ? process.env.APPRAISE_NATIVE_JOURNEY_TARGET : undefined)
+      expect(scope.automationFramework).toBe(projectFramework)
       expect(scope.nativePreflight).toBe(typedPreflight ? 'typed-v1' : undefined)
       expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
       expect(checkoutVisits).toBe(visitsAfterDiscovery)
@@ -1153,6 +1157,18 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
         await prisma.qualityJourneyExecutionEvidenceReceipt.count({ where: { executionCycleId: successor.id } }),
       ).toBe(1)
       expect(await prisma.qualityJourneyExecutionCycle.count({ where: { journeyId } })).toBe(2)
+    }
+    if (projectFramework && receiptPilot === 'native') {
+      await page.goto(`/collaboration/export-ci?project=${targetProjectId}`)
+      const download = page
+        .getByRole('region', { name: 'Download tests' })
+        .getByRole('link', { name: 'Download tests' })
+      const href = await download.getAttribute('href')
+      expect(href).toContain('review=')
+      const zip = await page.request.get(href!)
+      expect(zip.status()).toBe(200)
+      expect(zip.headers()['content-type']).toContain('application/zip')
+      await page.goto(chatUrl)
     }
     if (process.env.CF14_VERIFY_EXPORT === 'true') {
       const otherProjectId = randomUUID()

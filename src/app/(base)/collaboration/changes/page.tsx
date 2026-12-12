@@ -1,0 +1,274 @@
+import { GitBranch, GitMerge } from 'lucide-react'
+import type { Metadata } from 'next'
+import Link from 'next/link'
+
+import PageHeader from '@/components/typography/page-header'
+import { Button } from '@/components/ui/button'
+import { requireActiveProject, requireActiveProjectForMutation } from '@/lib/active-project'
+import { withProjectScope } from '@/lib/project-scope'
+import { verifyLandCheckout } from '@/lib/repository-collaboration/land-review'
+import {
+  confirmBranchChange,
+  reviewBranchChanges,
+  type BranchActionResult,
+} from '@/services/github-setup/branch-changes'
+import { landRehearsalEnabled, reviewLandRehearsal } from '@/services/github-setup/land-rehearsal'
+import { readGithubSetupPreference } from '@/services/github-setup/preferences'
+import { readPullReviewScope } from '@/services/github-setup/pull-code-review'
+import { readCollaborationChanges, readCollaborationOperation } from '@/services/repository-collaboration/query-service'
+import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
+
+import { ChangesControls } from '../collaboration-controls'
+import { LandReviewCard } from '../export-ci/land-review-card'
+import { SavedProposalLinks } from './saved-proposal-links'
+import { BranchChanges } from './branch-changes'
+import { HostedCodeReview, LocalCodeReview, OpenPullReview } from './code-review'
+
+export const metadata: Metadata = { title: 'Changes' }
+
+const changesPath = '/collaboration/changes'
+const repositoryPath = '/collaboration/repository'
+const surface = 'min-w-0 space-y-3 rounded-xl border border-border/60 bg-card/35 p-4 sm:p-5'
+const link = 'app-focus rounded text-sm text-primary underline underline-offset-4'
+
+function branchPullLink(
+  project: ActiveProjectContext,
+  branch: Awaited<ReturnType<typeof reviewBranchChanges>>['card'],
+) {
+  if (!branch.pull || !branch.repository || !branch.base) return null
+  return pullReviewLink(project, branch.pull, branch.repository, branch.base)
+}
+
+async function pullReviewLink(project: ActiveProjectContext, number: number, repository: string, branch: string) {
+  const scope = await readPullReviewScope(project, { repository, branch })
+  if (!scope) return null
+  return (
+    <Link
+      className={link + ' mr-4'}
+      prefetch={false}
+      href={withProjectScope(
+        changesPath + '?' + new URLSearchParams({ pr: String(number), pullScope: scope }),
+        project.id,
+      )}
+    >
+      Review pull request in AppraiseJS
+    </Link>
+  )
+}
+
+async function GitHubBranchReview({ project }: { project: ActiveProjectContext }) {
+  const [{ card: branch, fingerprint }, land] = await Promise.all([
+    reviewBranchChanges(
+      project,
+      landRehearsalEnabled()
+        ? async (path, head) => {
+            await verifyLandCheckout(path, head)
+          }
+        : undefined,
+    ),
+    reviewLandRehearsal(project),
+  ])
+  const pullLink = await branchPullLink(project, branch)
+  async function apply(form: FormData): Promise<BranchActionResult> {
+    'use server'
+    if (!branch.next || JSON.stringify(form.getAll('confirmation')) !== JSON.stringify([branch.next]))
+      return { status: 'stale' }
+    try {
+      return await confirmBranchChange(project, fingerprint, form.get('confirmation'), () =>
+        requireActiveProjectForMutation(project.id),
+      )
+    } catch {
+      return { status: 'unknown' }
+    }
+  }
+  return (
+    <section className={surface} aria-labelledby="branch-review">
+      <h2 id="branch-review" className="flex items-center gap-2 font-semibold">
+        <GitBranch className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> Hosted branch review
+      </h2>
+      <BranchChanges card={branch} apply={apply} setupHref={withProjectScope(repositoryPath, project.id)}>
+        {pullLink}
+      </BranchChanges>
+      <LandReviewCard initial={land} endpoint={withProjectScope('/api/authoring/land-review', project.id)} />
+    </section>
+  )
+}
+
+type Query = Record<string, string | string[] | undefined>
+
+async function SelectedOperation({ query, projectId }: { query: Query; projectId: string }) {
+  const selected =
+    query.project === projectId && typeof query.operation === 'string'
+      ? await readCollaborationOperation(projectId, query.operation)
+      : null
+  return selected ? (
+    <ChangesControls key={projectId + ':' + selected.id} projectId={projectId} operation={selected} exact />
+  ) : (
+    <p role="status" className="app-surface rounded-xl p-4 text-sm">
+      This operation is unavailable for the selected project.
+    </p>
+  )
+}
+
+type Overview = NonNullable<Awaited<ReturnType<typeof readCollaborationChanges>>>
+
+function OperationHistory({
+  history,
+  open,
+  projectId,
+}: {
+  history: Overview['history']
+  open: boolean
+  projectId: string
+}) {
+  return (
+    <details id="operation-history" open={open || undefined} className="app-surface min-w-0 rounded-xl p-4">
+      <summary className="app-focus cursor-pointer rounded text-sm font-medium">Recent operations</summary>
+      {history.length ? (
+        <ul className="mt-2 divide-y">
+          {history.map(operation => (
+            <li key={operation.id}>
+              <Link
+                prefetch={false}
+                className="app-focus flex min-h-11 flex-wrap justify-between gap-x-3 rounded px-2 py-2 text-sm hover:bg-muted"
+                href={withProjectScope(changesPath + '?' + new URLSearchParams({ operation: operation.id }), projectId)}
+              >
+                <span className="capitalize">
+                  {operation.intent.toLowerCase()} · {operation.state.toLowerCase().replaceAll('_', ' ')}
+                </span>
+                <time className="text-muted-foreground" dateTime={operation.updatedAt.toISOString()}>
+                  {operation.updatedAt.toLocaleString()}
+                </time>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">There are no repository operations yet.</p>
+      )}
+    </details>
+  )
+}
+
+async function LocalOperations({ projectId, openHistory }: { projectId: string; openHistory: boolean }) {
+  const overview = await readCollaborationChanges(projectId)
+  const repository = withProjectScope(repositoryPath, projectId)
+  return (
+    <section className={surface} aria-labelledby="repository-collaboration">
+      <h2 id="repository-collaboration" className="flex items-center gap-2 font-semibold">
+        <GitMerge className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        Repository collaboration
+      </h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <p role="status" className="text-sm text-muted-foreground">
+          {!overview
+            ? 'Connect a local checkout and tracked branch to prepare an operation.'
+            : overview.needsRepair
+              ? 'Repository authentication needs attention.'
+              : overview.active
+                ? 'A repository operation is available to review.'
+                : 'The repository is configured. No operation is in progress.'}
+        </p>
+        <Button variant="outline" size="sm" nativeButton={false} render={<Link href={repository} />}>
+          Open Repository
+        </Button>
+      </div>
+      {overview && (
+        <>
+          <ChangesControls
+            key={projectId + ':' + overview.active?.id}
+            projectId={projectId}
+            operation={overview.active}
+          />
+          <OperationHistory history={overview.history} projectId={projectId} open={openHistory} />
+        </>
+      )}
+    </section>
+  )
+}
+
+function PullSelection({ project, query }: { project: ActiveProjectContext; query: Query }) {
+  return (
+    <HostedCodeReview
+      project={project}
+      selection={{ number: query.pr, scope: query.project === project.id ? query.pullScope : undefined }}
+    />
+  )
+}
+
+function LocalReview({ project, query }: { project: ActiveProjectContext; query: Query }) {
+  return (
+    <>
+      <LocalCodeReview
+        project={project}
+        view={query.view === 'staged' ? 'staged' : 'working'}
+        selection={{
+          group: query.group === 'scenario',
+          revision: query.project === project.id ? query.snapshot : undefined,
+          scenario: query.scenario,
+          source: query.source,
+        }}
+      />
+      <OpenPullReview project={project} />
+    </>
+  )
+}
+
+async function ReviewWorkspace({ project, query }: { project: ActiveProjectContext; query: Query }) {
+  const hosted = query.review === 'github'
+  const branchReviewAvailable =
+    !hosted && project.canonicalPath && (await readGithubSetupPreference(project).catch(() => null))
+  return (
+    <>
+      {!hosted && (
+        <>
+          <SavedProposalLinks project={project.id} />
+          <LocalReview project={project} query={query} />
+        </>
+      )}
+      <LocalOperations projectId={project.id} openHistory={query.history === 'recent'} />
+      {hosted ? (
+        <GitHubBranchReview key={project.id} project={project} />
+      ) : branchReviewAvailable ? (
+        <Link className={link} prefetch={false} href={withProjectScope(changesPath + '?review=github', project.id)}>
+          Review GitHub branch
+        </Link>
+      ) : null}
+    </>
+  )
+}
+
+function ChangesContent({ project, query }: { project: ActiveProjectContext; query: Query }) {
+  if (query.operation !== undefined) return <SelectedOperation query={query} projectId={project.id} />
+  if (query.pr !== undefined) return <PullSelection project={project} query={query} />
+  return <ReviewWorkspace project={project} query={query} />
+}
+
+function changesBackLink(query: Query) {
+  return query.operation !== undefined || query.review === 'github' || query.pr !== undefined
+    ? { path: changesPath, label: 'Back to Changes' }
+    : null
+}
+
+export default async function ChangesPage({ searchParams }: { searchParams: Promise<Query> }) {
+  const query = await searchParams
+  const project = await requireActiveProject(typeof query.project === 'string' ? query.project : undefined)
+  const back = changesBackLink(query)
+  return (
+    <div className="min-w-0 max-w-5xl space-y-4 lg:has-[[data-scenario-conversation=true]]:max-w-6xl">
+      {back && (
+        <Link className={link} href={withProjectScope(back.path, project.id)}>
+          {back.label}
+        </Link>
+      )}
+      <header className="space-y-1">
+        <PageHeader>Changes</PageHeader>
+        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {project.displayName}
+          {project.kind !== 'LOCAL_WORKSPACE' && ' · No local checkout'}
+        </p>
+      </header>
+      <ChangesContent project={project} query={query} />
+    </div>
+  )
+}

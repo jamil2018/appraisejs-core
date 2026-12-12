@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
 import { seedPreparedJourneyExecution } from '@/test/prepared-journey-execution-fixture'
 import { resolveFailureReference } from './failure-chat-references'
+import { answerSuiteRunRequest } from './suite-run-request'
 import { answerHistoricalRerun } from './historical-rerun-request'
 
 const review = vi.hoisted(() => vi.fn())
@@ -22,6 +23,17 @@ describe('historical rerun lookup in project chat', () => {
     await copyMigratedTestDatabase(file)
     client = new PrismaClient({ datasources: { db: { url: `file:${file}?connection_limit=1` } } })
     target = await seedPreparedJourneyExecution(client, workspace, { label: 'Guest checkout' })
+    const fixtureModule = await client.module.create({
+      data: { name: 'Chat approval fixture', targetProjectId: target.targetProjectId },
+    })
+    await client.testSuite.create({
+      data: {
+        id: 'checkout-suite',
+        name: 'Checkout suite',
+        targetProjectId: target.targetProjectId,
+        moduleId: fixtureModule.id,
+      },
+    })
     for (const id of ['first', 'second']) {
       await client.testRun.create({
         data: {
@@ -36,7 +48,9 @@ describe('historical rerun lookup in project chat', () => {
           intent: 'QUALITY_JOURNEY',
           status: 'COMPLETED',
           result: 'FAILED',
-          testCases: { create: { testCaseId: target.testCaseId } },
+          testCases: {
+            create: { testCaseId: target.testCaseId, ...(id === 'first' ? { testSuiteId: 'checkout-suite' } : {}) },
+          },
           reports: { create: { id: `report-${id}`, name: 'Saved report', targetProjectId: target.targetProjectId } },
         },
       })
@@ -147,6 +161,58 @@ describe('historical rerun lookup in project chat', () => {
       expect(answer.records.map(record => record.id)).toEqual(['first', 'second'])
     }
     expect(review).not.toHaveBeenCalled()
+  })
+
+  it('hands a saved suite to the exact prior-run review and leaves approval and execution untouched', async () => {
+    const targetProjectId = target.targetProjectId
+    const testCaseId = target.testCaseId
+    const suite = await client.testSuite.findUniqueOrThrow({ where: { id: 'checkout-suite' } })
+    const conversation = await client.projectConversation.create({
+      data: { targetProjectId, title: 'Suite follow-up' },
+    })
+    await client.projectConversationMessage.create({
+      data: {
+        id: 'suite-created:fixture',
+        conversationId: conversation.id,
+        ordinal: 1,
+        role: 'APPRAISE',
+        turnId: 'suite-created:fixture',
+        content: 'Created checkout suite.',
+        recordsJson: JSON.stringify([{ kind: 'TEST_SUITE', id: suite.id, title: suite.name }]),
+      },
+    })
+    const environment = await client.environment.findUniqueOrThrow({ where: { id: 'environment-execution' } })
+    const request = () => answerSuiteRunRequest(targetProjectId, conversation.id, environment.name, false, client)
+    const empty = await request()
+    expect(empty.content).toContain('has no saved scenarios')
+    expect(empty.records).toEqual([{ kind: 'TEST_SUITE', id: suite.id, title: 'Open suite to add scenarios' }])
+    await client.testSuite.update({ where: { id: suite.id }, data: { testCases: { connect: { id: testCaseId } } } })
+    expect((await request()).records).toContainEqual({
+      kind: 'QUALITY_JOURNEY',
+      id: targetProjectId,
+      destination: 'list',
+      title: 'Open Journeys',
+    })
+    review.mockResolvedValue({
+      status: 'ready',
+      scenarioTitle: 'Guest checkout',
+      reviewHash: `sha256:${'b'.repeat(64)}`,
+      portfolioRevision: 1,
+      attemptId: 'exact-attempt',
+    })
+    expect((await request()).records).toEqual([
+      {
+        kind: 'TEST_RUN',
+        id: 'first',
+        title: 'Review approved check · Guest checkout',
+        historicalRerun: { reviewHash: `sha256:${'b'.repeat(64)}` },
+      },
+    ])
+    expect(
+      (await answerSuiteRunRequest('other-project', conversation.id, environment.name, false, client)).records,
+    ).toEqual([])
+    expect(await client.qualityJourneyExecutionConsent.count()).toBe(0)
+    expect(await client.runtimeCapsuleExecutionAttempt.count()).toBe(0)
   })
 
   it('never broadens a foreign context, missing name, literal wildcard, or context/name conflict', async () => {

@@ -22,7 +22,7 @@ test.describe('Smoke @smoke', () => {
   test('dashboard renders seeded entity metrics', async ({ page }) => {
     await page.goto('/dashboard')
     await expectPageHeading(page, 'Dashboard')
-    await expect(page.getByRole('button', { name: 'Test Cases' })).toBeVisible()
+    await expect(page.getByText('Test scenarios', { exact: true }).first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Test Suites' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'All project runs' })).toHaveAttribute(
       'href',

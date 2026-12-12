@@ -1,3 +1,4 @@
+import { bindJourneyTemplate } from './journey-template-service'
 import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
 import { createHash } from 'node:crypto'
 import { Prisma, type PrismaClient, type QualityJourneyManagedWorkerProvider } from '@prisma/client'
@@ -390,7 +391,12 @@ function requirementForConfirmation(draft: NonNullable<DraftRow>) {
 
 async function createAndSubmitDraftJourney(
   draft: NonNullable<DraftRow>,
-  input: { draftId: string; targetProjectId: string; hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1' },
+  input: {
+    draftId: string
+    targetProjectId: string
+    hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1'
+    managedChatGptAccountKey?: string
+  },
   confirmationKey: string,
   requirement: ReturnType<typeof parseQualityJourneyRequirement>,
   requirementHash: string,
@@ -403,6 +409,7 @@ async function createAndSubmitDraftJourney(
       ...(input.hostingMode ? { hostingMode: input.hostingMode } : {}),
       requirement,
       managedWorkerProvider: draft.managedWorkerProvider,
+      managedChatGptAccountKey: input.managedChatGptAccountKey,
       ...workerPreferences(draft.managedWorkerProvider, draft),
       ...(draft.predecessorJourneyId ? { predecessorJourneyId: draft.predecessorJourneyId } : {}),
     },
@@ -474,12 +481,14 @@ export async function confirmQualityJourneyDraft(
     expectedVersion: number
     expectedDraftHash: string
     requirementHash: string
+    templateVersionId?: string
     hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1'
+    managedChatGptAccountKey?: string
   },
   client: PrismaClient = prisma,
 ) {
   const confirmationKey = `draft-confirm:${input.draftId}`
-  const { hostingMode: requestedHostingMode, ...legacyInput } = input
+  const { hostingMode: requestedHostingMode, managedChatGptAccountKey, ...legacyInput } = input
   if (requestedHostingMode !== undefined && !['EXTERNAL_LEGACY', 'APP_SERVER_LOCAL_V1'].includes(requestedHostingMode))
     throw new ServiceError('Quality Journey hosting mode is invalid.', 'VALIDATION')
   const requestHash = hash({
@@ -489,7 +498,18 @@ export async function confirmQualityJourneyDraft(
   })
   return client.$transaction(async tx => {
     const draft = await scopedDraft(input, tx)
-    if (draft.status === 'CONFIRMED') return replayConfirmedDraft(draft, confirmationKey, requestHash)
+    if (draft.status === 'CONFIRMED') {
+      const replay = replayConfirmedDraft(draft, confirmationKey, requestHash)
+      if (draft.managedWorkerProvider === 'CHATGPT') {
+        const journey = await tx.qualityJourney.findFirst({
+          where: { id: replay.journeyId, targetProjectId: input.targetProjectId },
+          select: { managedChatGptAccountKey: true },
+        })
+        if (!managedChatGptAccountKey || journey?.managedChatGptAccountKey !== managedChatGptAccountKey)
+          throw new ServiceError('Reconnect the ChatGPT account originally used for this Journey.', 'CONFLICT')
+      }
+      return replay
+    }
     if (draft.status !== 'ACTIVE') throw new ServiceError('Restore this draft before confirming it.', 'CONFLICT')
     if (draft.version !== input.expectedVersion || draft.draftHash !== input.expectedDraftHash)
       throw new ServiceError('A newer saved version is available. Reload before confirming.', 'CONFLICT')
@@ -515,6 +535,8 @@ export async function confirmQualityJourneyDraft(
       normalizedRequirementHash,
       tx,
     )
+    if (input.templateVersionId)
+      await bindJourneyTemplate(tx, input.targetProjectId, journeyId, input.templateVersionId)
     await bindQualityJourneyAdvisoryReuseInputsInTransaction(
       { journeyId, targetProjectId: input.targetProjectId, draftId: draft.id },
       tx,

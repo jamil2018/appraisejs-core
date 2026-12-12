@@ -1,10 +1,13 @@
+import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { requireActiveProject } from '@/lib/active-project'
-import { managedWorkerProviderSchema, managedWorkerProviders } from '@/lib/quality-journey/managed-worker-preferences'
+import { managedWorkerProviderSchema } from '@/lib/quality-journey/managed-worker-preferences'
 import { journeyRecordReferenceSchema } from '@/lib/quality-journey/record-context'
+import { sharedTaskProviderDefault } from '@/lib/quality-journey/shared-task-provider-default'
+import { isChatGptReviewMode } from '@/services/provider-connection/chatgpt-connection-service'
 import { loadJourneyRecordContext } from '@/services/coordinator/quality-journey-record-context'
-import { readManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
+import { readCurrentManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { QualityJourneyCreateForm } from '../quality-journey-create-form'
 import { BriefAttention } from './brief-attention'
 
@@ -37,17 +40,18 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
     targetProjectId: project.id,
     returnTo: `/quality-journeys/new?${returnParams}`,
   }
-  const initialProviderChoices = readManagedJourneyProviderChoices(providerScope)
+  const initialProviderChoices = await readCurrentManagedJourneyProviderChoices(providerScope)
   const requestedProvider = managedWorkerProviderSchema.safeParse(params.assistant)
-  const preferredProvider = requestedProvider.success
-    ? requestedProvider.data
-    : initialProviderChoices.readiness.CODEX?.ready === false
-      ? managedWorkerProviders.find(
-          provider => initialProviderChoices.readiness[provider]?.ready && provider !== 'CODEX',
-        )
-      : undefined
+  const preferredProvider = requestedProvider.data
+  const defaultSelection =
+    !preferredProvider && !isChatGptReviewMode() ? sharedTaskProviderDefault(initialProviderChoices) : undefined
   return (
     <QualityJourneyCreateForm
+      templateOptions={(await listJourneyTemplates(project.id)).map(({ id, name, description }) => ({
+        id,
+        name,
+        description,
+      }))}
       key={JSON.stringify([
         project.id,
         params.predecessor,
@@ -56,7 +60,9 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
       ])}
       predecessorJourneyId={params.predecessor}
       preferredProvider={preferredProvider}
+      defaultSelection={defaultSelection}
       projectId={project.id}
+      projectName={project.displayName}
       initialProviderChoices={initialProviderChoices}
       providerScope={providerScope}
       recordContext={context}

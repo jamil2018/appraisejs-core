@@ -16,7 +16,12 @@ import {
 } from '@/lib/test-run/matching'
 import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
 import { ServiceError } from '@/services/shared/errors'
-import type { ReportDetailWithRelations, ReportWithRelations } from '@/types/report'
+import {
+  reportDetailInclude,
+  reportListInclude,
+  type ReportDetailWithRelations,
+  type ReportWithRelations,
+} from '@/types/report'
 import {
   createTestRunArtifactAccess,
   createTestRunArtifactContext,
@@ -58,41 +63,11 @@ type ExecutedTestCaseSets = {
 }
 
 export async function listReports(targetProjectId: string, moduleId?: string): Promise<ReportWithRelations[]> {
-  const reports = await prisma.report.findMany({
+  return prisma.report.findMany({
     where: moduleId ? moduleReportWhere(targetProjectId, moduleId) : { targetProjectId, testRun: { targetProjectId } },
-    include: {
-      testRun: {
-        include: {
-          environment: true,
-          tags: true,
-        },
-      },
-      testCases: {
-        include: {
-          testRunTestCase: {
-            include: {
-              testCase: {
-                include: {
-                  tags: true,
-                },
-              },
-              testSuite: true,
-            },
-          },
-          reportScenario: {
-            include: {
-              reportFeature: true,
-            },
-          },
-        },
-      },
-    },
-    orderBy: {
-      createdAt: 'desc',
-    },
+    include: reportListInclude,
+    orderBy: { createdAt: 'desc' },
   })
-
-  return reports as ReportWithRelations[]
 }
 
 export async function getReportByIdOrThrow(
@@ -101,64 +76,14 @@ export async function getReportByIdOrThrow(
 ): Promise<ReportDetailWithRelations> {
   const report = await prisma.report.findFirst({
     where: { id: reportId, testRun: { targetProjectId } },
-    include: {
-      testRun: {
-        include: {
-          environment: true,
-          tags: true,
-          runtimeCapsule: { select: { id: true } },
-        },
-      },
-      features: {
-        include: {
-          tags: true,
-          scenarios: {
-            include: {
-              tags: true,
-              steps: {
-                orderBy: {
-                  order: 'asc',
-                },
-              },
-              hooks: true,
-            },
-          },
-        },
-      },
-      testCases: {
-        include: {
-          testRunTestCase: {
-            include: {
-              testCase: {
-                include: {
-                  tags: true,
-                },
-              },
-              testSuite: true,
-            },
-          },
-          reportScenario: {
-            include: {
-              reportFeature: true,
-              tags: true,
-              steps: {
-                orderBy: {
-                  order: 'asc',
-                },
-              },
-              hooks: true,
-            },
-          },
-        },
-      },
-    },
+    include: reportDetailInclude,
   })
 
   if (!report) {
     throw new ServiceError('Report not found', 'NOT_FOUND', 404)
   }
 
-  return report as ReportDetailWithRelations
+  return report
 }
 
 async function getReportStorageTestRun(testRunId: string, client: PrismaClient = prisma) {

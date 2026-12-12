@@ -1,53 +1,95 @@
 import { History } from 'lucide-react'
 import type { Metadata } from 'next'
 import Image from 'next/image'
-import Link from 'next/link'
+import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
 
 import ProjectSelector from '@/components/navigation/project-selector'
 import { withProjectScope } from '@/lib/project-scope'
 import { listProjectNavigationOptions, requireActiveProject } from '@/lib/active-project'
+import { sharedTaskProviderDefault } from '@/lib/quality-journey/shared-task-provider-default'
+import { readCurrentManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
+import { isChatGptReviewMode } from '@/services/provider-connection/chatgpt-connection-service'
+import { cn } from '@/lib/utils'
+import { parseHistorySearch, type HistoryParams } from '@/lib/conversation/workspace-history'
 
 import { JourneyChatFocus } from '../../quality-journeys/[journeyId]/journey-chat-focus'
 import { loadChatAttachment, type ContextParams } from '../chat-attachment'
+import { ChatLiveTurnProvider, ChatThreadHeader } from '../chat-live-turn'
+import { ConversationViewport } from '../conversation-viewport'
 import { ConversationComposer } from '../conversation-composer'
+
+import { ReviewChatDraft } from './review-chat-draft'
 
 export const metadata: Metadata = { title: 'New chat' }
 
-export default async function NewConversationPage({ searchParams }: { searchParams: Promise<ContextParams> }) {
+export default async function NewConversationPage({
+  searchParams,
+}: {
+  searchParams: Promise<ContextParams & HistoryParams & { review?: string }>
+}) {
   const params = await searchParams
+  if (params.review !== undefined) return <ReviewChatDraft query={params} />
   const [project, projects] = await Promise.all([requireActiveProject(params.project), listProjectNavigationOptions()])
   const context = await loadChatAttachment(project.id, params)
-  return (
-    <section
-      aria-labelledby="new-chat-title"
-      className="mx-auto grid min-h-[calc(100dvh-5.5rem)] max-w-3xl grid-rows-[1fr_auto] gap-6 lg:min-h-[calc(100dvh-2.5rem)]"
+  const initialReplySelection =
+    !context && !isChatGptReviewMode()
+      ? sharedTaskProviderDefault(
+          await readCurrentManagedJourneyProviderChoices({
+            targetProjectId: project.id,
+            returnTo: withProjectScope('/conversations/new', project.id),
+          }),
+        )
+      : undefined
+  const projectTools = (
+    <div
+      className={cn(
+        'flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground',
+        context ? 'mx-2 rounded-t-xl border border-border/60 bg-muted/40 px-3 py-1' : 'px-1',
+      )}
     >
-      <div className="flex flex-col items-center justify-center gap-4 px-3 py-8 text-center lg:pb-20">
-        <div className="grid size-12 place-items-center rounded-2xl border border-border bg-card">
-          <Image src="/logo.svg" alt="" width={32} height={32} className="[.light_&]:invert" />
-        </div>
-        <h1 id="new-chat-title" className="text-2xl font-medium tracking-tight sm:text-3xl">
-          What are we testing?
-        </h1>
+      <ProjectSelector projects={projects} cookieProjectId={project.id} composer className="h-8" />
+      <WorkspaceHistorySearch
+        key={JSON.stringify([project.id, params.history, params.q, params.page])}
+        projectId={project.id}
+        bookmark={params.history ? parseHistorySearch(params) : undefined}
+        label="Search project history"
+        className="app-focus flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 hover:bg-muted hover:text-foreground"
+      >
+        <History className="size-3.5" aria-hidden="true" />
+        History
+      </WorkspaceHistorySearch>
+    </div>
+  )
+  const hero = (
+    <div className="flex flex-col items-center gap-2 text-center">
+      <div className="relative grid h-12 w-[4.25rem] place-items-center">
+        <Image src="/logo.svg" alt="" width={68} height={68} className="absolute [.light_&]:invert" />
       </div>
-      <div className="min-w-0 space-y-1.5">
-        {context?.kind === 'QUALITY_JOURNEY' && <JourneyChatFocus projectId={project.id} journeyId={context.id} />}
-        <div className="mx-2 flex min-w-0 items-center justify-between gap-2 rounded-t-xl border border-border/60 bg-muted/40 px-3 py-1 text-xs text-muted-foreground">
-          <ProjectSelector projects={projects} cookieProjectId={project.id} composer className="h-8" />
-          <Link
-            className="app-focus flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-1 hover:text-foreground"
-            href={withProjectScope('/conversations', project.id)}
-          >
-            <History className="size-3.5" aria-hidden="true" />
-            Chat history
-          </Link>
-        </div>
-        <ConversationComposer
-          key={JSON.stringify([project.id, context])}
-          projectId={project.id}
-          initialContext={context}
-        />
-      </div>
-    </section>
+      <h1 id="new-chat-title" className="text-2xl">
+        What are we testing?
+      </h1>
+    </div>
+  )
+  return (
+    <ChatLiveTurnProvider key={JSON.stringify([project.id, context])}>
+      <ConversationViewport
+        label="Chat messages"
+        header={<ChatThreadHeader projectName={project.displayName} />}
+        emptyContent={hero}
+        composer={
+          <div className="space-y-1.5">
+            {context?.kind === 'QUALITY_JOURNEY' && <JourneyChatFocus projectId={project.id} journeyId={context.id} />}
+            {context && projectTools}
+            <ConversationComposer
+              projectId={project.id}
+              initialContext={context}
+              initialReplySelection={initialReplySelection}
+              allowProviderReply={!context}
+            />
+            {!context && <div className="group-data-[chat-empty=false]/chat:hidden">{projectTools}</div>}
+          </div>
+        }
+      />
+    </ChatLiveTurnProvider>
   )
 }

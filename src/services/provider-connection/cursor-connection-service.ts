@@ -141,7 +141,7 @@ export function createCursorConnection(
   }
 
   async function bindRead<Result, Failed>(failed: Failed) {
-    const disconnected = () => new ServiceError('Connect Cursor in Settings before sending a lookup.', 'CONFLICT')
+    const disconnected = () => new ServiceError('Connect Cursor in AI providers before sending a lookup.', 'CONFLICT')
     const boundRevision = revision
     return bindVerifiedNativeLookup<CursorCli, Result, Failed>({
       resolveCli,
@@ -178,7 +178,7 @@ export function createCursorConnection(
 
   async function bindJourney() {
     const disconnected = () =>
-      new ServiceError('Connect Cursor in Settings before starting a Journey role.', 'CONFLICT')
+      new ServiceError('Connect Cursor in AI providers before starting a Journey role.', 'CONFLICT')
     const boundRevision = revision
     if (operation) throw disconnected()
     const cli = await resolveCli()

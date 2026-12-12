@@ -15,11 +15,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: mocks.replace, refresh: mocks.refresh }),
 }))
+vi.mock('@/actions/conversation/chat-reply-catalog-actions', () => ({ readChatReplyCatalog: vi.fn() }))
 vi.mock('@/actions/conversation/conversation-actions', () => ({ submitConversationMessage: mocks.submit }))
 vi.mock('../quality-journeys/[journeyId]/journey-status-observation', () => ({
   useJourneyStatusFreshness: () => ({ newerVersionAvailable: false }),
 }))
 
+import * as chatLiveTurn from './chat-live-turn'
 import { ConversationComposer } from './conversation-composer'
 
 beforeEach(() => {
@@ -58,6 +60,71 @@ it('announces a held save while keeping the message focused and submitting once'
   await act(async () => complete({ success: true, conversationId: 'conversation-1' }))
   await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/conversations/conversation-1?project=project-1'))
   expect(mocks.submit).toHaveBeenCalledOnce()
+})
+
+it('keeps the ordinary draft through reconnect and sends it with the chosen model using the original key', async () => {
+  mocks.submit
+    .mockResolvedValueOnce({ success: false, error: 'Connect ChatGPT in Integrations.' })
+    .mockResolvedValueOnce({ success: true, conversationId: 'conversation-1' })
+  const user = userEvent.setup()
+  render(
+    <ConversationComposer
+      allowProviderReply
+      initialReplySelection={{ provider: 'CHATGPT', model: 'gpt-6.1-sol' }}
+      projectId="project-1"
+    />,
+  )
+  expect(screen.queryByRole('checkbox', { name: 'Ask ChatGPT for a reply' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Provider and model settings' })).toHaveTextContent('GPT-6.1 Sol')
+  const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+  await user.type(message, 'hello')
+  await user.keyboard('{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Connect ChatGPT')
+  expect(message).toHaveValue('hello')
+  const first = mocks.submit.mock.calls[0][0]
+  expect(first).toMatchObject({ content: 'hello', replySelection: { provider: 'CHATGPT', model: 'gpt-6.1-sol' } })
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(2))
+  expect(mocks.submit.mock.calls[1][0].idempotencyKey).toBe(first.idempotencyKey)
+})
+
+it('names Send after a stopped reply and recovers the same draft by keyboard', async () => {
+  const stream = vi.spyOn(chatLiveTurn, 'streamChatSend')
+  stream
+    .mockImplementationOnce(
+      (_project, _input, _onProgress, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), { once: true })
+        }),
+    )
+    .mockResolvedValueOnce({ success: true, conversationId: 'conversation-1' })
+  try {
+    const user = userEvent.setup()
+    render(
+      <chatLiveTurn.ChatLiveTurnProvider>
+        <ConversationComposer
+          allowProviderReply
+          initialReplySelection={{ provider: 'CHATGPT', model: 'gpt-6.1-sol' }}
+          projectId="project-1"
+        />
+      </chatLiveTurn.ChatLiveTurnProvider>,
+    )
+    const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+    await user.type(message, 'Check guest checkout')
+    await user.keyboard('{Enter}')
+    const stop = await screen.findByRole('button', { name: 'Stop reply' })
+    stop.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reply stopped. Use Send to recover the same message.')
+    expect(message).toHaveValue('Check guest checkout')
+    const send = screen.getByRole('button', { name: 'Send message' })
+    send.focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(stream).toHaveBeenCalledTimes(2))
+    expect(stream.mock.calls[1][1]).toEqual(stream.mock.calls[0][1])
+  } finally {
+    stream.mockRestore()
+  }
 })
 
 it('opens a Journey conversation on the first message and keeps later messages in the Journey', async () => {

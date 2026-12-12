@@ -1,14 +1,44 @@
 import React from 'react'
 import { LayoutTemplate } from 'lucide-react'
 import { Metadata } from 'next'
+import { notFound, redirect } from 'next/navigation'
+import { requireActiveProjectForMutation } from '@/lib/active-project'
+import { withProjectScope } from '@/lib/project-scope'
+import { readStepDraftOffer, stepDraftOfferSchema } from '@/services/conversation/editor-handoff'
+import { ServiceError } from '@/services/shared/errors'
+import prisma from '@/config/db-config'
 import { StepDefinitionDraftEditor } from '../step-definition-draft-editor'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Reusable Step',
+  title: 'Create Reusable Step',
   description: 'Create and publish a shared reusable Step Definition',
 }
 
-const CreateStepDefinition = async () => {
+const CreateStepDefinition = async ({
+  searchParams,
+}: {
+  searchParams?: Promise<{ fromChat?: string; offer?: string }>
+} = {}) => {
+  const params = await searchParams
+  let proposal
+  let projectName: string | undefined
+  if (params?.fromChat !== undefined || params?.offer !== undefined) {
+    const project = await requireActiveProjectForMutation()
+    const scope = stepDraftOfferSchema.safeParse({
+      projectId: project.id,
+      conversationId: params.fromChat,
+      messageId: params.offer,
+    })
+    if (!scope.success) notFound()
+    const offer = await readStepDraftOffer(scope.data).catch(error => {
+      if (error instanceof ServiceError && error.code === 'NOT_FOUND') notFound()
+      throw error
+    })
+    const saved = await prisma.stepDefinitionDraft.findUnique({ where: { id: offer.draftId }, select: { id: true } })
+    if (saved) redirect(withProjectScope(`/step-definitions/drafts/${saved.id}`, project.id))
+    proposal = { scope: scope.data, prefill: offer.prefill }
+    projectName = project.displayName
+  }
   return (
     <>
       <header className="mb-4 flex items-start gap-3 rounded-xl border border-border bg-card p-4 shadow-none">
@@ -23,7 +53,12 @@ const CreateStepDefinition = async () => {
           </p>
         </div>
       </header>
-      <StepDefinitionDraftEditor />
+      {proposal && (
+        <p className="rounded-lg border p-3 text-sm text-muted-foreground">
+          Chat proposal from {projectName}. Review or edit the suggested text. This library is shared across projects.
+        </p>
+      )}
+      <StepDefinitionDraftEditor key={proposal?.scope.messageId} proposal={proposal} />
     </>
   )
 }

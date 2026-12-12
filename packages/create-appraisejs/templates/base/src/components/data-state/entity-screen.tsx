@@ -97,9 +97,7 @@ export function EntitySearch({
 export function EntityCount({ count, singular, pageOnly }: { count: number; singular: string; pageOnly?: boolean }) {
   return (
     <p className="ml-auto shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground" role="status">
-      {count} {singular}
-      {count === 1 ? '' : 's'}
-      {pageOnly ? ' on this page' : ''}
+      {`${count} ${singular}${count === 1 ? '' : 's'}${pageOnly ? ' on this page' : ''}`}
     </p>
   )
 }

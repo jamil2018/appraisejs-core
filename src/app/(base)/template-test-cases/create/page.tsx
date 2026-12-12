@@ -12,7 +12,7 @@ import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
-  title: `Appraise | ${presentationVocabulary.caseTemplate.create}`,
+  title: `${presentationVocabulary.caseTemplate.create}`,
   description: 'Create a new template test case to quickly create test cases',
 }
 

@@ -1,17 +1,19 @@
 'use client'
 
 import Link from 'next/link'
-import { History, Menu, Route, Search } from 'lucide-react'
-import { useState } from 'react'
+import { Menu, Route, Search, SquarePen } from 'lucide-react'
+import { useRef, useState } from 'react'
 
 import Logo from '@/components/logo'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { workspaceHistoryHref, workspaceHistoryLabel } from '@/lib/conversation/workspace-history'
+import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
+import { workspaceHistoryLabel } from '@/lib/conversation/workspace-history'
 
+import { RecentItemLink, recentWorkspaceItems, type RecentWorkspaceItem } from './app-sidebar'
 import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
-import { integrationNavigationItems } from './nav-command-helpers'
+import { aiProvidersNavigationItem, integrationNavigationItems } from './nav-command-helpers'
 import ProjectSelector from './project-selector'
 import {
   currentNavigationArea,
@@ -26,16 +28,19 @@ const mobileLinkClass =
   'app-nav-item app-focus flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted'
 
 export default function MobileNavigation({
+  authoringNavigation,
   providerRunsEnabled = false,
   projects = emptyNavigationProjects,
   cookieProjectId,
-}: ProjectNavigationProps) {
+  recentItems = {},
+}: ProjectNavigationProps & { recentItems?: Record<string, RecentWorkspaceItem[]> }) {
   const { pathname, projectId, sections } = useProjectNavigationState({
     providerRunsEnabled,
     projects,
     cookieProjectId,
   })
   const [open, setOpen] = useState(false)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
   const area = currentNavigationArea(pathname)
   const close = () => setOpen(false)
 
@@ -50,12 +55,23 @@ export default function MobileNavigation({
           <Logo compact />
         </Link>
         <DialogTrigger
-          render={<Button variant="ghost" size="icon" className="size-11" aria-label="Open navigation menu" />}
+          render={
+            <Button
+              ref={menuTrigger}
+              variant="ghost"
+              size="icon"
+              className="size-11"
+              aria-label="Open navigation menu"
+            />
+          }
         >
           <Menu className="size-4" aria-hidden="true" />
         </DialogTrigger>
       </div>
-      <DialogContent className="left-0 top-0 h-dvh w-[min(20rem,calc(100vw-2.5rem))] max-w-none translate-x-0 translate-y-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-none border-y-0 border-l-0 p-0 sm:rounded-none">
+      <DialogContent
+        finalFocus={menuTrigger}
+        className="left-0 top-0 h-dvh w-[min(20rem,calc(100vw-2.5rem))] max-w-none translate-x-0 translate-y-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-none border-y-0 border-l-0 p-0 sm:rounded-none"
+      >
         <DialogTitle className="sr-only">Navigation menu</DialogTitle>
         <DialogDescription className="sr-only">Navigate AppraiseJS or open the command palette.</DialogDescription>
         <div className="border-b border-border/60 px-4 py-3 pr-12">
@@ -87,37 +103,85 @@ export default function MobileNavigation({
           </div>
           {area === 'chats' && (
             <>
-              <Link href={workspaceHistoryHref(projectId)} className={mobileLinkClass} onClick={close}>
-                <Search className="size-4 shrink-0" aria-hidden="true" /> {workspaceHistoryLabel}
-              </Link>
-              <Link href={projectScopedHref('/conversations', projectId)} className={mobileLinkClass} onClick={close}>
-                <History className="size-4 shrink-0" aria-hidden="true" /> Chat history
-              </Link>
               <Link
-                href={projectScopedHref('/quality-journeys', projectId)}
+                href={projectScopedHref('/conversations/new', projectId)}
                 className={mobileLinkClass}
                 onClick={close}
               >
-                <Route className="size-4 shrink-0" aria-hidden="true" /> Quality Journeys
+                <SquarePen className="size-4 shrink-0" aria-hidden="true" /> New chat
               </Link>
+              <Link
+                href={projectScopedHref('/quality-journeys/new', projectId)}
+                className={mobileLinkClass}
+                onClick={close}
+              >
+                <Route className="size-4 shrink-0" aria-hidden="true" /> New journey
+              </Link>
+              {projectId && (
+                <WorkspaceHistorySearch
+                  key={projectId}
+                  projectId={projectId}
+                  className={`${mobileLinkClass} w-full`}
+                  onNavigate={close}
+                >
+                  <Search className="size-4 shrink-0" aria-hidden="true" /> {workspaceHistoryLabel}
+                </WorkspaceHistorySearch>
+              )}
+              {projectId && (
+                <div aria-label="Recent chats and Journeys" role="group" className="mt-2 border-t pt-2">
+                  {recentWorkspaceItems(recentItems[projectId] ?? []).map(item => (
+                    <RecentItemLink
+                      key={item.kind + item.id}
+                      item={item}
+                      projectId={projectId}
+                      activePath={pathname}
+                      className={mobileLinkClass}
+                      onNavigate={close}
+                    />
+                  ))}
+                </div>
+              )}
             </>
           )}
           {area === 'workspace' && open && (
-            <WorkspaceNavigation sections={sections} pathname={pathname} projectId={projectId} onNavigate={close} />
+            <WorkspaceNavigation
+              authoringNavigation={authoringNavigation}
+              sections={sections}
+              pathname={pathname}
+              projectId={projectId}
+              onNavigate={close}
+            />
           )}
           {area === 'integrations' && (
             <>
-              {integrationNavigationItems.map(({ href, label, icon: Icon }) => (
-                <Link key={href} href={projectScopedHref(href, projectId)} className={mobileLinkClass} onClick={close}>
-                  <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
-                </Link>
-              ))}
+              {(projectId ? integrationNavigationItems : [aiProvidersNavigationItem]).map(
+                ({ href, label, icon: Icon }) => (
+                  <Link
+                    key={href}
+                    href={projectScopedHref(href, projectId)}
+                    prefetch={false}
+                    aria-current={
+                      pathname === href ||
+                      pathname.startsWith(href + '/') ||
+                      (href === '/collaboration/repository' && pathname === '/collaboration/github')
+                        ? 'page'
+                        : undefined
+                    }
+                    className={mobileLinkClass}
+                    onClick={close}
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
+                  </Link>
+                ),
+              )}
             </>
           )}
           {area === 'settings' && (
-            <Link className={mobileLinkClass} href={projectScopedHref('/help', projectId)} onClick={close}>
-              Help
-            </Link>
+            <>
+              <Link className={mobileLinkClass} href={projectScopedHref('/help', projectId)} onClick={close}>
+                Help
+              </Link>
+            </>
           )}
         </nav>
       </DialogContent>

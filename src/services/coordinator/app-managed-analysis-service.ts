@@ -96,7 +96,8 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
       'CONFLICT',
     )
   const owner = await localOwnerBinding(input, client)
-  const sender = await bindManagedJourneySender(provider, preferences)
+  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
+  await sender.assertReady?.()
   const task = await prepareAppManagedAnalysisTask(
     {
       ...owner,
@@ -134,7 +135,8 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
       // First write serializes all local reservations across processes before inspecting historical dispatches.
       await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
-      await assertManagedProviderAtReservation(tx, input, provider, preferences)
+      await assertManagedProviderAtReservation(tx, input, provider, preferences, journey.managedChatGptAccountKey)
+      await sender.assertReady?.()
       const reserved = await tx.qualityJourneyWorkAttempt.updateMany({
         where: {
           id: task.binding.attemptId,

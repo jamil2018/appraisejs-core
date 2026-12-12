@@ -86,6 +86,11 @@ export function evaluateJourneyStage(
   }
 }
 
+export function journeyStageDecision(definition: JourneyStageDefinition, finding: JourneyStageFinding) {
+  if (definition.behavior.mode !== 'REQUIRE_READY') return 'ADVISORY'
+  return finding.status === 'READY' ? 'ALLOW' : 'HOLD'
+}
+
 export function journeyStageFixtureInput(fixture: JourneyStageFixture) {
   const inputs = {
     READINESS_READY: { kind: 'READINESS', prepared: true },

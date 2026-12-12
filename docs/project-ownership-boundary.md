@@ -32,14 +32,19 @@ The project-management page presents registered projects in a searchable table. 
 registered by canonical local path, or `REMOTE_BLACK_BOX`, registered by a normalized credential-free HTTP(S) origin.
 Remote registration creates the initial default Environment and never fabricates workspace metadata, Git state,
 markers, or launch capability. Local registration retains those workspace-only capabilities. Both kinds use a unique
-`canonicalIdentity`; `canonicalPath` is optional and never substitutes for a remote origin. Removing a project is
+`canonicalIdentity`; `canonicalPath` is optional and never substitutes for a remote origin.
+For web registration, choose **Local app** or **Remote app**. AppraiseJS creates and initializes the local project workspace automatically. An optional **Local app URL** creates a
+named, credential-free environment for that project using the same loopback origin reservation as the environment
+form. Registration selects the new project and resumes onboarding on the requested page. Removing a project is
 an explicit, name-confirmed destructive operation that transactionally deletes all project-owned authored,
 lifecycle, runtime, reporting, metric, evidence, export, and supporting records before deleting the project identity.
 Agent registration remains compatible with derived display names when callers omit one.
 
-Server actions derive ownership from the server-readable active-project cookie. If a caller also supplies a project
-ID, it must equal the resolved project. Project-sensitive services receive that trusted context and reject foreign
-IDs before reading or mutating related records.
+For server-action mutations through the [active-project resolver](../src/lib/active-project.ts), the project
+from a supported request URL takes precedence. Without URL scope, an explicit caller project ID supplies the
+requested project, then the active-project cookie is the fallback. A supplied caller ID must match the resolved
+project. Project-sensitive services receive the resolved context and reject foreign IDs before reading or mutating
+related records.
 
 All project-owned application reads and writes are project-scoped. Modules, suites, cases, runs, reports,
 environments, tags, locators, locator groups, case templates, metrics, and dashboard aggregates are

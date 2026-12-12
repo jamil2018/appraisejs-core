@@ -1,3 +1,4 @@
+import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { entityQuery } from '@/lib/entity-search'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import { requireActiveProject } from '@/lib/active-project'
@@ -16,7 +17,7 @@ import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
 import { Metadata } from 'next'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Test Run Details',
+  title: 'Test Run Details',
   description: 'View test run execution details and live logs',
 }
 
@@ -101,6 +102,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
           typeof response.data.reportVerificationNote === 'string' && (
             <p className="text-sm text-muted-foreground">{response.data.reportVerificationNote}</p>
           )}
+        <TemplateProvenance projectId={testRun.targetProjectId} testRunId={testRun.id} />
         <TestRunDetails testRun={testRun} />
         {completedJourneyRun && !rerun && (
           <p className="text-sm text-muted-foreground">A verified rerun scope is unavailable for this saved run.</p>

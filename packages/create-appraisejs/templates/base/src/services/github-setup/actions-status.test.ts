@@ -9,7 +9,10 @@ import { cliReply } from './gh-draft'
 import { localCheckout } from './github-setup'
 import { readGithubSetupPreference } from './preferences'
 
-vi.mock('./gh-draft', () => ({ cliReply: vi.fn() }))
+vi.mock('./gh-draft', async original => ({
+  ...(await original<typeof import('./gh-draft')>()),
+  cliReply: vi.fn(),
+}))
 vi.mock('./github-setup', async original => ({
   ...(await original<typeof import('./github-setup')>()),
   localCheckout: vi.fn(),
@@ -98,7 +101,7 @@ beforeEach(() => {
   vi.stubEnv('APPRAISE_GITHUB_CLI_ENABLED', '1')
   vi.stubEnv('APPRAISE_GITHUB_CLI_PATH', process.execPath)
   vi.mocked(readGithubSetupPreference).mockResolvedValue(config)
-  vi.mocked(localCheckout).mockResolvedValue({ ok: true, head: base })
+  vi.mocked(localCheckout).mockResolvedValue({ ok: true, head: base, stamp: '1'.repeat(64), branch })
   gh()
 })
 afterEach(() => vi.unstubAllEnvs())
@@ -215,4 +218,21 @@ it('withholds the selected attempt if the active account changes during the read
   let accountReads = 0
   gh({ user: () => response({ login: 'fixture', id: accountReads++ === 0 ? 42 : 49 }) })
   await expect(readActionsStatus(project, query)).resolves.toEqual({ state: 'account-changed' })
+})
+
+it('does not display a run when the checkout is replaced during the read', async () => {
+  vi.mocked(localCheckout)
+    .mockResolvedValueOnce({ ok: true, head: base, stamp: '1'.repeat(64), branch })
+    .mockResolvedValueOnce({ ok: true, head: base, stamp: '2'.repeat(64), branch })
+  await expect(readActionsStatus(project, {})).resolves.toEqual({ state: 'repository-changed' })
+})
+
+it('preserves an exact legacy attempt link when recheck adds the same checkout identity', async () => {
+  const original = await readActionsStatus(project, {})
+  if (original.state !== 'observed') throw new Error('Fixture status unavailable')
+  vi.mocked(readGithubSetupPreference).mockResolvedValue({ ...config, checkout: '1'.repeat(64) })
+  await expect(readActionsStatus(project, { scope: original.scope, run: '999', attempt: '2' })).resolves.toMatchObject({
+    state: 'observed',
+    exact: { id: 999, attempt: 2, status: 'Passed' },
+  })
 })

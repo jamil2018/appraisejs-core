@@ -79,7 +79,12 @@ beforeEach(() => {
   mocks.submitDurableQualityJourneyCommand.mockResolvedValue({ outcome: 'COMMITTED' })
   mocks.getQualityJourney.mockResolvedValue({ journey: { journeyId: 'journey-1', stateHash: digest('b') } })
   mocks.confirmDraft.mockResolvedValue({ replayed: false, journeyId: 'journey-1' })
-  mocks.getDraft.mockResolvedValue({ status: 'ACTIVE', managedWorkerProvider: 'CODEX' })
+  mocks.getDraft.mockResolvedValue({
+    status: 'ACTIVE',
+    managedWorkerProvider: 'CODEX',
+    version: 1,
+    draftHash: digest('a'),
+  })
   mocks.providerReadiness.mockResolvedValue({ ready: true })
   mocks.modelOptions.mockResolvedValue(undefined)
   mocks.scheduleContinuation.mockReset()

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { chatReplyModels } from '@/lib/conversation/reply-selection-models'
 import type { WorkspaceRequest } from '@/lib/conversation/workspace-request'
 
 import { readChatGptStreamEvent } from './chatgpt-read-stream'
@@ -8,11 +9,11 @@ import type { ConversationLookupProvider } from './conversation-read-service'
 const endpoint = 'https://api.openai.com/v1/responses'
 const modelsEndpoint = 'https://api.openai.com/v1/models'
 const toolName = 'workspace_record_search'
-const namespace = 'appraise'
+export const chatGptToolNamespace = 'appraise'
 // The account catalog includes full model metadata, even though lookup uses only the visible slugs.
 const maxCatalogBytes = 4 * 1024 * 1024
 const maxStreamBytes = 256 * 1024
-const supportedModels = ['gpt-6.2-sol', 'gpt-6.1-sol'] as const
+const supportedModels = chatReplyModels.map(model => model.value)
 const modelCatalog = z.object({ models: z.array(z.object({ slug: z.string(), visibility: z.string() })) })
 
 const terminalEvent = z.object({
@@ -20,14 +21,16 @@ const terminalEvent = z.object({
   response: z.object({ id: z.string().min(1).max(256), status: z.string(), output: z.array(z.unknown()).optional() }),
 })
 
-const toolCall = z.object({
+export const chatGptFunctionCall = z.object({
   type: z.literal('function_call'),
   call_id: z.string().min(1).max(256),
-  name: z.literal(toolName),
-  namespace: z.literal(namespace).optional(),
+  id: z.string().min(1).max(256).optional(),
+  name: z.string().min(1).max(64),
+  namespace: z.literal(chatGptToolNamespace).optional(),
   status: z.literal('completed').optional(),
-  arguments: z.string().max(64),
+  arguments: z.string().max(2048),
 })
+const toolCall = chatGptFunctionCall.extend({ name: z.literal(toolName), arguments: z.string().max(64) })
 
 function inferenceRequest({ kind, query }: WorkspaceRequest, model: string) {
   return {
@@ -42,7 +45,7 @@ function inferenceRequest({ kind, query }: WorkspaceRequest, model: string) {
     tools: [
       {
         type: 'namespace',
-        name: namespace,
+        name: chatGptToolNamespace,
         description: 'Read the requested project records.',
         tools: [
           {
@@ -58,12 +61,7 @@ function inferenceRequest({ kind, query }: WorkspaceRequest, model: string) {
   }
 }
 
-export async function readListedChatGptLookupModel(
-  transport: typeof fetch,
-  authorization: string,
-  signal: AbortSignal,
-  candidates: readonly string[] = supportedModels,
-) {
+export async function readListedChatGptModels(transport: typeof fetch, authorization: string, signal: AbortSignal) {
   const response = await transport(modelsEndpoint, {
     headers: { Authorization: authorization, Accept: 'application/json' },
     redirect: 'error',
@@ -85,19 +83,25 @@ export async function readListedChatGptLookupModel(
       chunks.push(chunk.value)
     }
     const catalog = modelCatalog.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')))
-    const listed = new Set(catalog.models.filter(model => model.visibility === 'list').map(model => model.slug))
-    return candidates.find(model => listed.has(model))
+    return new Set(catalog.models.filter(model => model.visibility === 'list').map(model => model.slug))
   } finally {
     await reader.cancel().catch(() => undefined)
   }
 }
 
-function terminalFrame(frame: string) {
-  const event = terminalEvent.safeParse(readChatGptStreamEvent(frame))
-  return event.success ? event.data : undefined
+export async function readListedChatGptLookupModel(
+  transport: typeof fetch,
+  authorization: string,
+  signal: AbortSignal,
+  candidates: readonly string[] = supportedModels,
+) {
+  const listed = await readListedChatGptModels(transport, authorization, signal)
+  return candidates.find(model => listed?.has(model))
 }
 
-async function readTerminal(body: ReadableStream<Uint8Array>) {
+const textDeltaEvent = z.object({ type: z.literal('response.output_text.delta'), delta: z.string() })
+
+async function readTerminal(body: ReadableStream<Uint8Array>, limit: number, onDelta?: (delta: string) => void) {
   const reader = body.getReader()
   const decode = new TextDecoder('utf-8', { fatal: true })
   let buffered = ''
@@ -107,13 +111,18 @@ async function readTerminal(body: ReadableStream<Uint8Array>) {
       const chunk = await reader.read()
       if (chunk.done) throw new Error('Provider reply ended before a terminal event.')
       bytes += chunk.value.byteLength
-      if (bytes > maxStreamBytes) throw new Error('Provider reply exceeded the read limit.')
+      if (bytes > limit) throw new Error('Provider reply exceeded the read limit.')
       buffered += decode.decode(chunk.value, { stream: true })
       const frames = buffered.split(/\r?\n\r?\n/)
       buffered = frames.pop() ?? ''
       for (const frame of frames) {
-        const terminal = terminalFrame(frame)
-        if (terminal) return terminal
+        const event = readChatGptStreamEvent(frame)
+        const terminal = terminalEvent.safeParse(event)
+        if (terminal.success) return terminal.data
+        if (onDelta) {
+          const delta = textDeltaEvent.safeParse(event)
+          if (delta.success && delta.data.delta) onDelta(delta.data.delta)
+        }
       }
     }
   } finally {
@@ -137,7 +146,11 @@ function isExpectedOutput(output: unknown[] | undefined) {
   }
 }
 
-async function takeReply(response: Response) {
+export async function readChatGptResponseTerminal(
+  response: Response,
+  limit = maxStreamBytes,
+  onDelta?: (delta: string) => void,
+) {
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined)
     if (response.status >= 400 && response.status < 500 && response.status !== 408) return undefined
@@ -148,7 +161,7 @@ async function takeReply(response: Response) {
   if (!response.body || (mediaType !== undefined && mediaType !== 'text/event-stream')) {
     throw new Error('Provider did not return an event stream.')
   }
-  return readTerminal(response.body)
+  return readTerminal(response.body, limit, onDelta)
 }
 
 function confirmsRead(event: z.output<typeof terminalEvent> | undefined) {
@@ -182,7 +195,7 @@ export function createChatGptReadProvider(
       redirect: 'error',
       signal,
     })
-    if (!confirmsRead(await takeReply(response))) return 'failed'
+    if (!confirmsRead(await readChatGptResponseTerminal(response))) return 'failed'
     signal.throwIfAborted()
     await lookup()
     return 'completed'

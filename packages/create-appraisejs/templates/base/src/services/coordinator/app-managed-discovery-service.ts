@@ -72,7 +72,11 @@ async function runAppManagedDiscovery(
       'CONFLICT',
     )
   // Reject an incompatible host before claiming or consuming a fresh Discovery assignment.
-  const sender = await bindManagedJourneySender(provider, preferences)
+  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
+  if (provider === 'CHATGPT') {
+    assertManagedJourneyRequest(provider, '', managedDiscoveryNativeOutputSchema(input.role))
+    await sender.assertReady?.()
+  }
   const task = await prepareAppManagedDiscoveryTask(
     {
       ...input,
@@ -92,7 +96,8 @@ async function runAppManagedDiscovery(
     await client.$transaction(async tx => {
       await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
-      await assertManagedProviderAtReservation(tx, input, provider, preferences)
+      await assertManagedProviderAtReservation(tx, input, provider, preferences, journey.managedChatGptAccountKey)
+      await sender.assertReady?.()
       const result = await tx.qualityJourneyWorkAttempt.updateMany({
         where: {
           id: task.binding.attemptId,

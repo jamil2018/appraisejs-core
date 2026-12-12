@@ -73,6 +73,7 @@ const stageDescriptions = [
 
 type DraftReference = { id: string; revision: number } | null
 type WizardProps = {
+  focusTitle?: boolean
   busy: boolean
   canSave: boolean
   conformancePassed: boolean
@@ -213,6 +214,7 @@ function WizardPhase(props: WizardPhaseProps) {
   if (props.stage === 0)
     return (
       <DefinePhase
+        focusTitle={props.focusTitle}
         definition={props.definition}
         patchDefinition={props.patchDefinition}
         patchIntent={props.patchIntent}
@@ -300,11 +302,13 @@ function WizardFooter({
 }
 
 export function DefinePhase({
+  focusTitle,
   definition,
   patchDefinition,
   patchIntent,
   setDefinition,
 }: {
+  focusTitle?: boolean
   definition: DraftDefinition
   patchDefinition: PatchDefinition
   patchIntent: (patch: Partial<DraftDefinition['intent']>) => void
@@ -315,6 +319,7 @@ export function DefinePhase({
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Title">
           <Input
+            autoFocus={focusTitle}
             required
             value={definition.intent.title}
             placeholder="e.g. Send account notification"

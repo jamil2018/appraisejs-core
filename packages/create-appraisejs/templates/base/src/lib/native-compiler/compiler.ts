@@ -140,7 +140,20 @@ export const portableTargetVariable = 'APPRAISE_BASE_URL'
 
 /** The portable entry names the deployment input and never reads the app's environment records. */
 export function compilePortablePlaywrightPlan(steps: NativePlan['steps']) {
-  return compile({ version: 1, baseUrl: portableBaseUrl, steps }, 'playwright', true)
+  const reviewSteps: PortableReviewStep[] = []
+  const compiled = compile({ version: 1, baseUrl: portableBaseUrl, steps }, 'playwright', true, reviewSteps)
+  return { ...compiled, reviewSteps }
+}
+
+/** Compile a preview-only grouping of the approved portable assertions, preserving order and inputs. */
+export function compilePortableLocalHelperPreview(steps: NativePlan['steps']) {
+  const operations = steps.map(step => step.operationId)
+  if (
+    JSON.stringify(operations) !==
+    JSON.stringify([nativeOperation.navigate, nativeOperation.urlContains, nativeOperation.title])
+  )
+    throw new Error('Local helper preview requires the approved route and title assertions.')
+  return compile({ version: 1, baseUrl: portableBaseUrl, steps }, 'playwright', true, undefined, true)
 }
 
 /** Compile validated, normalized reviewed steps. User values enter source only as quoted JSON data. */
@@ -148,7 +161,25 @@ export function compileNativePlan(input: unknown, target: NativeTarget) {
   return compile(input, target, false)
 }
 
-function compile(input: unknown, target: NativeTarget, portable: boolean) {
+type PortableReviewStep = Pick<Step, 'stepId' | 'operationId'> & { firstLine: number; lastLine: number }
+
+function recordStepLines(plan: NativePlan, rendered: string[], prefix: string, out: PortableReviewStep[]) {
+  let firstLine = prefix.split('\n').length
+  for (const [index, body] of rendered.entries()) {
+    const { stepId, operationId } = plan.steps[index]
+    const lastLine = firstLine + body.split('\n').length - 1
+    out.push({ stepId, operationId, firstLine, lastLine })
+    firstLine = lastLine + 1
+  }
+}
+
+function compile(
+  input: unknown,
+  target: NativeTarget,
+  portable: boolean,
+  reviewSteps?: PortableReviewStep[],
+  localHelperPreview = false,
+) {
   if (target !== 'playwright' && target !== 'selenium') throw new Error('Unsupported native framework.')
   const plan = planSchema.parse(input)
   const url = new URL(plan.baseUrl)
@@ -173,30 +204,28 @@ function compile(input: unknown, target: NativeTarget, portable: boolean) {
 `
     : ''
   let version: CompilerVersion = '1'
-  const steps = plan.steps
-    .map((step, index) => {
-      const contract = nativeContracts.get(step.operationId)
-      if (!contract)
-        throw new Error(`Unsupported native operation ${step.operationId}@${step.version} in step ${step.stepId}.`)
-      contract.inputs.parse(step.inputs)
-      const legacyText = step.operationId === nativeOperation.text && !step.locatorMode
-      if (!legacyText && Boolean(step.locatorMode) !== Boolean(contract.locator))
-        throw new Error('The operation requires its qualified locator mode.')
-      const requiredVersion = legacyText ? '1' : contract.compilerVersion
-      if (Number(requiredVersion) > Number(version)) version = requiredVersion
-      const code = emitStep(step, target)
-      return `  await step(${index}, async () => {
+  const rendered = plan.steps.map((step, index) => {
+    const contract = nativeContracts.get(step.operationId)
+    if (!contract)
+      throw new Error(`Unsupported native operation ${step.operationId}@${step.version} in step ${step.stepId}.`)
+    contract.inputs.parse(step.inputs)
+    const legacyText = step.operationId === nativeOperation.text && !step.locatorMode
+    if (!legacyText && Boolean(step.locatorMode) !== Boolean(contract.locator))
+      throw new Error('The operation requires its qualified locator mode.')
+    const requiredVersion = legacyText ? '1' : contract.compilerVersion
+    if (Number(requiredVersion) > Number(version)) version = requiredVersion
+    const code = emitStep(step, target)
+    return `  await step(${index}, async () => {
     ${code}
   })`
-    })
-    .join('\n')
+  })
   const hasText = plan.steps.some(step => step.operationId === nativeOperation.text && !step.locatorMode)
   const strictRuntime = plan.steps.some(step => step.locatorMode) ? strictLocatorRuntime(target, version) + '\n  ' : ''
   const viewportSetup =
     target === 'selenium' && plan.steps.some(step => step.operationId === pageCapabilities[0].id)
       ? '\n  ' + seleniumPageViewportSetup
       : ''
-  const source = `'use strict'
+  const prefix = `'use strict'
 // Generated from a reviewed AppraiseJS plan. Run with Node 22 and ${target === 'selenium' ? 'selenium-webdriver' : 'playwright'}.
 ${getRuntime}
 const timeoutMs = 5000
@@ -254,7 +283,19 @@ ${deploymentCheck}  proxy = await startOriginProxy(baseUrl)
     }
     report.status = interrupted ? 'ERROR' : row.status
   }
-${steps}
+`
+  if (reviewSteps) recordStepLines(plan, rendered, prefix, reviewSteps)
+  const source =
+    prefix +
+    (localHelperPreview
+      ? [
+          rendered[0],
+          '  { // Scenario-local helper: Verify route and title',
+          ...rendered.slice(1),
+          '  } // End scenario-local helper',
+        ].join('\n')
+      : rendered.join('\n')) +
+    `
 }
 
 run().catch(() => { report.status = 'ERROR' }).finally(async () => {

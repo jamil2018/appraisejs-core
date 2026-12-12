@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
+import { requireActiveProjectForMutation } from '@/lib/active-project'
+import { withProjectScope } from '@/lib/project-scope'
 
 import {
   listReadyStepDefinitionOptionsAction,
@@ -13,11 +15,18 @@ import type { StepDefinitionDraftSummary, StepDefinitionOption } from '@/types/s
 import { StepDefinitionRegistry } from './step-definition-registry'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Step Definitions',
+  title: 'Step Definitions',
   description: 'Browse ready reusable Step Definitions and their exact invocation contracts.',
 }
 
-export default async function StepDefinitionsPage() {
+export default async function StepDefinitionsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ step?: string; version?: string; reference?: string }>
+} = {}) {
+  const params = await searchParams
+  const reviewing = params?.step !== undefined || params?.version !== undefined || params?.reference !== undefined
+  const project = reviewing ? await requireActiveProjectForMutation() : undefined
   const [response, draftResponse] = await Promise.all([
     listReadyStepDefinitionOptionsAction(),
     listStepDefinitionDraftsAction(),
@@ -35,18 +44,36 @@ export default async function StepDefinitionsPage() {
   const drafts = (draftResponse.data ?? []) as StepDefinitionDraftSummary[]
 
   const empty = definitions.length === 0 && drafts.length === 0
+  const selected = reviewing
+    ? definitions.find(
+        row =>
+          row.reference.id === params?.step &&
+          row.reference.version === params.version &&
+          row.reference.definitionHash === params.reference,
+      )
+    : undefined
+  const createHref = project ? withProjectScope('/step-definitions/create', project.id) : '/step-definitions/create'
 
   return (
     <div className="space-y-4">
       <CollectionHeader title="Step Definitions">
-        <Button render={<Link href="/step-definitions/create" />} nativeButton={false} className="rounded-xl">
+        <Button render={<Link href={createHref} />} nativeButton={false} className="rounded-xl">
           <Plus aria-hidden="true" /> Create Step Definition
         </Button>
       </CollectionHeader>
+      {reviewing && !selected && (
+        <p role="alert">The requested exact version is no longer available for review. Choose a current version.</p>
+      )}
       {empty ? (
         <CollectionEmpty title="No ready Step Definitions found" />
       ) : (
-        <StepDefinitionRegistry definitions={definitions} drafts={drafts} />
+        <StepDefinitionRegistry
+          key={selected ? `${selected.reference.id}@${selected.reference.version}` : undefined}
+          definitions={definitions}
+          drafts={drafts}
+          selected={selected}
+          projectId={project?.id}
+        />
       )}
     </div>
   )

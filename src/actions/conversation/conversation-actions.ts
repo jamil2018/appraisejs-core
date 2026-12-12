@@ -44,6 +44,7 @@ import {
   parseExactTagRename,
   parseRootModuleCreate,
   parseJourneyTestRequest,
+  isExplicitJourneyRequest,
   journeyOfferPrompt,
   journeyTargetPrompt,
 } from '@/lib/conversation/workspace-request'
@@ -55,6 +56,8 @@ import { answerRecentFailures, resolveFailureReference } from '@/services/conver
 import { answerChatRerun, answerRerunOutcome } from '@/services/conversation/chat-historical-rerun'
 import { answerRunStatus } from '@/services/conversation/run-status-request'
 import { answerProjectRunStats } from '@/services/conversation/project-run-stats'
+import { countSavedScenarios } from '@/services/test-case/test-case-service'
+import { answerSuiteRunRequest } from '@/services/conversation/suite-run-request'
 import { answerSuiteCreation } from '@/services/conversation/suite-creation'
 import { answerHistoricalRerun } from '@/services/conversation/historical-rerun-request'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
@@ -92,12 +95,19 @@ import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionRespons
 import { resolveRegisteredTargetProjectByName } from '@/services/target-project/target-project-service'
 import { answerWorkspaceRequest } from '@/services/workspace-search/workspace-record-search'
 
+import { chatReplySelectionSchema } from '@/lib/conversation/reply-selection'
+
+import { chatReplyProgress } from '@/services/conversation/chat-reply-progress'
+import { isChatGptReviewMode } from '@/services/provider-connection/chatgpt-connection-service'
+import { isRetryableConversationReply, replyToPlainConversationMessage } from './conversation-reply-actions'
+
 const order = z
   .object({
     projectId: qualityJourneyIdentifierSchema,
     conversationId: z.string().uuid().optional(),
     idempotencyKey: z.string().uuid(),
     content: z.string().trim().min(1).max(8000),
+    replySelection: chatReplySelectionSchema.optional(),
     file: journeyMessageFileSchema.optional(),
     analysisReview: chatAnalysisReviewSchema.optional(),
     analysisQuestion: chatAnalysisQuestionSchema.optional(),
@@ -169,6 +179,7 @@ function savedTurnResponse(turn: ConversationTurn, evidenceRequest: boolean) {
   return {
     success: true as const,
     conversationId: turn.conversation.id,
+    ...(chatReplyProgress.getStore() && turn.messages.length ? { messageId: turn.messages[0].id } : {}),
     ...(evidence ? { evidenceHref: workspaceRecordHref(turn.conversation.targetProjectId, evidence) } : {}),
   }
 }
@@ -268,6 +279,7 @@ async function answerLocalWorkspaceRequest(
   action: ReturnType<typeof recognizeWorkspaceAction>,
   scope: { targetProjectId: string; content: string; conversationId?: string },
   context: Awaited<ReturnType<typeof verifyContext>>,
+  preferProjectTools: boolean,
 ): Promise<AppendConversationTurnInput['reply']> {
   const { targetProjectId, content, conversationId } = scope
   if (isRunPermissionApprovalRequest(content)) {
@@ -323,6 +335,20 @@ async function answerLocalWorkspaceRequest(
       }
       return answerRunStatus(targetProjectId, action.parameters.query, action.parameters.query ? undefined : context)
     }
+    case 'SAVED_SUITE_RUN':
+      return answerSuiteRunRequest(
+        targetProjectId,
+        conversationId,
+        action.parameters.environmentName,
+        action.parameters.status,
+      )
+    case 'COUNT_SCENARIOS': {
+      const count = await countSavedScenarios(targetProjectId)
+      return {
+        content: `This project has ${count} saved test scenario${count === 1 ? '' : 's'}.`,
+        records: [{ kind: 'TEST_CASE', id: targetProjectId, destination: 'list', title: 'Open Test scenarios' }],
+      }
+    }
     case 'RUN_OUTCOMES':
       return answerProjectRunStats(targetProjectId)
     case 'SUITE_EDITOR':
@@ -356,7 +382,8 @@ async function answerLocalWorkspaceRequest(
   }
   const localAnswer = (await answerAuthoringWorkspaceRequest(scope)) ?? (await answerProjectWorkspaceRequest(scope))
   if (localAnswer) return localAnswer
-  const request = parseJourneyTestRequest(content)
+  if (!context && isExplicitJourneyRequest(content)) return { content: journeyTargetPrompt }
+  const request = parseJourneyTestRequest(content, { preferProjectTools })
   if (!request) return unsupportedWorkspaceCommand(content)
   if (typeof request === 'object') return answerWorkspaceRequest(targetProjectId, request)
   if (request === 'advice')
@@ -410,7 +437,7 @@ export async function submitConversationMessage(input: unknown) {
         ? 'Attach a readable .txt, .md, or .json file up to 6 KB.'
         : 'Enter a message of 1–8,000 characters.',
     }
-  const { projectId, conversationId, idempotencyKey, content, file } = result.data
+  const { projectId, conversationId, idempotencyKey, content, file, replySelection } = result.data
   const evidenceRequest = isJourneyEvidenceRequest(content)
   const switchProjectName = parseExactProjectSwitch(content)
   try {
@@ -433,7 +460,9 @@ export async function submitConversationMessage(input: unknown) {
     const renameExactEnvironment = parseExactEnvironmentRename(content)
     if (isEnvironmentRenameRequest(content) && !renameExactEnvironment)
       throw new ServiceError('Quote the current environment name, its exact URL, and the new name.', 'VALIDATION', 400)
-    const workspaceAction = recognizeWorkspaceAction(content)
+    const toolEnabledChat =
+      replySelection?.provider === 'CHATGPT' && !result.data.context && !file && !isChatGptReviewMode()
+    const workspaceAction = recognizeWorkspaceAction(content, { providerScenarioInventory: toolEnabledChat })
     const createExactSuite = workspaceAction?.id === 'CREATE_EXACT_SUITE' ? workspaceAction.parameters : undefined
     if (isSuiteCreateRequest(content) && !createExactSuite)
       throw new ServiceError(suiteRequestClarification(content), 'VALIDATION', 400)
@@ -472,6 +501,7 @@ export async function submitConversationMessage(input: unknown) {
       conversationId,
       idempotencyKey,
       content,
+      ...(replySelection ? { replySelection } : {}),
       ...(file ? { file } : {}),
       analysisReview,
       analysisQuestion,
@@ -481,7 +511,13 @@ export async function submitConversationMessage(input: unknown) {
       ...(runStopReview ? { runStopReview } : {}),
     }
     const existing = await replayConversationTurn({ ...turn, context: result.data.context })
-    if (existing) return savedTurnResponse(existing, evidenceRequest)
+    if (existing) {
+      if (replySelection && isRetryableConversationReply(existing, replySelection)) {
+        const retried = await replyToPlainConversationMessage(turn, replySelection, existing)
+        return savedTurnResponse(retried, false)
+      }
+      return savedTurnResponse(existing, evidenceRequest)
+    }
     const context = await verifyContext(project.id, result.data.context)
     // Scope and selection questions take precedence over legacy free-text mutation parsers.
     if (workspaceAction?.id === 'GUIDANCE') {
@@ -592,7 +628,19 @@ export async function submitConversationMessage(input: unknown) {
             })
           : hasLocalDecision
             ? undefined
-            : await answerLocalWorkspaceRequest(workspaceAction, turn, context)
+            : await answerLocalWorkspaceRequest(workspaceAction, turn, context, toolEnabledChat)
+    if (
+      replySelection &&
+      !reply &&
+      !hasLocalDecision &&
+      !workspaceAction &&
+      !context &&
+      !file &&
+      !collaborationRequest
+    ) {
+      const saved = await replyToPlainConversationMessage(turn, replySelection)
+      return savedTurnResponse(saved, false)
+    }
     const resultTurn = await appendConversationTurn({
       ...turn,
       context,
@@ -624,7 +672,7 @@ export async function submitConversationMessage(input: unknown) {
       return {
         ...savedTurnResponse(resultTurn, false),
         ...(selected?.id === switchProject.id
-          ? { destinationHref: `/conversations?${new URLSearchParams({ project: switchProject.id })}` }
+          ? { destinationHref: `/conversations/new?${new URLSearchParams({ project: switchProject.id })}` }
           : !resultTurn.replayed
             ? { projectSwitchNotice: 'The project changed while saving. Open the project list to confirm your choice.' }
             : {}),

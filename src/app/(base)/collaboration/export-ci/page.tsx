@@ -1,111 +1,149 @@
+import { Download, GitBranch } from 'lucide-react'
 import Link from 'next/link'
 
 import PageHeader from '@/components/typography/page-header'
 import { Button } from '@/components/ui/button'
-import { requireActiveProject, requireActiveProjectForMutation } from '@/lib/active-project'
+import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
-import { playwrightProjectFingerprint } from '@/lib/project-export/playwright-project'
-import { playwrightSetupReviewHref } from '@/lib/project-export/playwright-export-links'
-import { previewPlaywrightProject } from '@/services/coordinator/playwright-project-export'
 import {
-  confirmBranchChange,
-  reviewBranchChanges,
-  type BranchActionResult,
-} from '@/services/github-setup/branch-changes'
-import { verifyLandCheckout } from '@/lib/repository-collaboration/land-review'
-import { landRehearsalEnabled, reviewLandRehearsal } from '@/services/github-setup/land-rehearsal'
+  playwrightExportDirectory,
+  playwrightProjectFingerprint,
+  playwrightWorkflowPath,
+} from '@/lib/project-export/playwright-project'
+import { playwrightSetupReviewHref } from '@/lib/project-export/playwright-export-links'
+import { previewPlaywrightProject, type PlaywrightExportIssue } from '@/services/coordinator/playwright-project-export'
+import { readGithubSetupPreference } from '@/services/github-setup/preferences'
 import { ServiceError } from '@/services/shared/errors'
 
-import { ChangesPanel } from './changes-panel'
+import { ExportContents } from './changes-panel'
+
+export const metadata = { title: 'Export & CI' }
 
 export default async function PlaywrightExportPage({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
-  const project = await requireActiveProject((await searchParams).project)
-  const [{ card: branch, fingerprint: branchReview }, land] = await Promise.all([
-    reviewBranchChanges(
-      project,
-      landRehearsalEnabled()
-        ? async (path, head) => {
-            await verifyLandCheckout(path, head)
-          }
-        : undefined,
-    ),
-    reviewLandRehearsal(project),
+  const query = await searchParams
+  const project = await requireActiveProject(typeof query.project === 'string' ? query.project : undefined)
+  const [preview, preference] = await Promise.all([
+    previewPlaywrightProject(project.id).catch((error: unknown) => {
+      if (!(error instanceof ServiceError)) throw error
+      if (!Array.isArray(error.details?.issues)) {
+        if (error.code !== 'CONFLICT') throw error
+        return { issues: [], empty: false, reason: error.message }
+      }
+      return {
+        issues: error.details.issues as PlaywrightExportIssue[],
+        empty: error.details.empty === true,
+      }
+    }),
+    readGithubSetupPreference(project).catch(() => null),
   ])
-  const landEndpoint = withProjectScope('/api/authoring/land-review', project.id)
-  const setupHref = withProjectScope('/collaboration/github', project.id)
-  async function applyBranch(form: FormData): Promise<BranchActionResult> {
-    'use server'
-    if (!branch.next || form.getAll('confirmation').length !== 1 || form.get('confirmation') !== branch.next)
-      return { status: 'stale' }
-    const active = () => requireActiveProjectForMutation(project.id)
-    try {
-      return await confirmBranchChange(project, branchReview, form.get('confirmation'), active)
-    } catch {
-      return { status: 'unknown' }
-    }
-  }
-  const preview = await previewPlaywrightProject(project.id).catch((error: unknown) => {
-    if (!(error instanceof ServiceError) || !Array.isArray(error.details?.issues)) throw error
-    return {
-      issues: error.details.issues as { scenarioId: string; reason: string }[],
-      empty: error.details.empty === true,
-    }
-  })
-  const back = withProjectScope('/authoring', project.id)
-  if ('issues' in preview) {
-    return (
-      <section className="min-w-0 space-y-4">
-        <PageHeader>Export &amp; CI</PageHeader>
-        <ChangesPanel
-          key={project.id}
-          authoringHref={back}
-          branch={branch}
-          setupHref={setupHref}
-          applyBranch={applyBranch}
-          land={land}
-          landEndpoint={landEndpoint}
-          changes={preview.empty ? { status: 'empty' } : { status: 'blocked', issues: preview.issues }}
-        />
-      </section>
-    )
-  }
-
-  const fingerprint = playwrightProjectFingerprint(preview.files)
-  const scenarios = preview.scenarios.map(({ journeyId, ...scenario }) => ({
-    ...scenario,
-    href: withProjectScope('/quality-journeys/' + encodeURIComponent(journeyId), project.id),
-  }))
+  const scoped = (path: string) => withProjectScope(path, project.id)
+  const fingerprint = 'files' in preview ? playwrightProjectFingerprint(preview.files) : null
+  const link = 'app-focus rounded text-sm text-primary underline underline-offset-4'
   return (
-    <section className="min-w-0 space-y-4">
-      <Link className="app-focus text-sm text-info underline" href={withProjectScope('/collaboration', project.id)}>
-        Back to Integrations
-      </Link>
-      <PageHeader>Export &amp; CI</PageHeader>
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,25rem)]">
-        <div className="min-w-0 space-y-3">
-          <p>
-            {scenarios.length} {scenarios.length === 1 ? 'approved scenario' : 'approved scenarios'}. The standalone
-            download includes Playwright, its lockfile and a GitHub Actions workflow. A GitHub connection is optional
-            for downloading.
+    <div className="min-w-0 max-w-5xl space-y-4">
+      <header className="space-y-1">
+        <PageHeader>Export &amp; CI</PageHeader>
+        <p className="wrap-anywhere text-sm text-muted-foreground">{project.displayName}</p>
+      </header>
+      <section
+        className="min-w-0 space-y-4 rounded-xl border border-border/60 bg-card/35 p-4 sm:p-5"
+        aria-labelledby="download-tests"
+      >
+        <h2 id="download-tests" className="flex items-center gap-2 font-semibold">
+          <Download className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          Download tests
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Export approved tests as a standalone Playwright ZIP. A GitHub connection is optional.
+        </p>
+        {'reason' in preview && preview.reason && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {preview.reason}
           </p>
+        )}
+        <ExportContents
+          changes={
+            'issues' in preview
+              ? preview.empty
+                ? { status: 'empty' }
+                : {
+                    status: 'blocked',
+                    issues: preview.issues.map(({ journeyId, ...issue }) => ({
+                      ...issue,
+                      href: scoped(journeyId ? '/quality-journeys/' + encodeURIComponent(journeyId) : '/authoring'),
+                    })),
+                  }
+              : {
+                  status: 'ready',
+                  scenarios: preview.scenarios.map(({ journeyId, ...scenario }) => ({
+                    ...scenario,
+                    href: scoped('/quality-journeys/' + encodeURIComponent(journeyId)),
+                  })),
+                }
+          }
+        />
+        {fingerprint ? (
           <Button
             nativeButton={false}
-            render={<a href={withProjectScope('/api/authoring/playwright-export?review=' + fingerprint, project.id)} />}
+            render={<a href={scoped('/api/authoring/playwright-export?review=' + fingerprint)} />}
           >
-            Download Playwright project
+            Download tests
           </Button>
+        ) : (
+          <Button variant="outline" nativeButton={false} render={<Link href={scoped('/authoring')} />}>
+            Open scenarios
+          </Button>
+        )}
+      </section>
+      <section
+        className="min-w-0 space-y-4 rounded-xl border border-border/60 bg-card/35 p-4 sm:p-5"
+        aria-labelledby="setup-actions"
+      >
+        <h2 id="setup-actions" className="flex items-center gap-2 font-semibold">
+          <GitBranch className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          GitHub Actions
+        </h2>
+        {preference ? (
+          <p className="wrap-anywhere text-sm text-muted-foreground">
+            Saved destination {preference.repository} · {preference.branch}.
+          </p>
+        ) : null}
+        <p className="wrap-anywhere text-sm text-muted-foreground">
+          Review adding{' '}
+          <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">{playwrightWorkflowPath}</code> and
+          <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">{playwrightExportDirectory}/</code> to
+          the checkout before creating a setup pull request.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          {!fingerprint ? (
+            <p
+              role="status"
+              className="basis-full rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground"
+            >
+              Resolve the test export requirements above before setting up GitHub Actions.
+            </p>
+          ) : (preference || project.normalizedRemoteOrigin) && project.canonicalPath ? (
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link prefetch={false} href={playwrightSetupReviewHref(project.id, fingerprint)} />}
+            >
+              Set up GitHub Actions
+            </Button>
+          ) : !preference ? (
+            <Button variant="outline" nativeButton={false} render={<Link href={scoped('/collaboration/repository')} />}>
+              Open Repository
+            </Button>
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">
+              Setup requires approved tests and a registered local checkout.
+            </p>
+          )}
+          <Link className={link} prefetch={false} href={scoped('/test-runs/ci')}>
+            GitHub Actions status in Test Runs
+          </Link>
         </div>
-        <ChangesPanel
-          key={project.id}
-          authoringHref={back}
-          branch={branch}
-          setupHref={setupHref}
-          applyBranch={applyBranch}
-          land={land}
-          landEndpoint={landEndpoint}
-          changes={{ status: 'ready', scenarios, setupHref: playwrightSetupReviewHref(project.id, fingerprint) }}
-        />
-      </div>
-    </section>
+      </section>
+    </div>
   )
 }

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useEffect, useId, useRef, useState, useTransition } from 'react'
+import { useId, useRef, useState, useTransition } from 'react'
 
 import {
   cancelCollaborationAction,
@@ -21,11 +21,14 @@ import { CollaborationReviewCard } from '@/components/collaboration/collaboratio
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { getCollaborationStatus } from '@/services/repository-collaboration'
+import type {
+  CollaborationOperationReview,
+  readCollaborationBinding,
+} from '@/services/repository-collaboration/query-service'
 import type { ActionResponse } from '@/types/form/actionHandler'
 
-type Status = NonNullable<Awaited<ReturnType<typeof getCollaborationStatus>>>
-type ActiveOperation = Status['operations'][number]
+type Status = NonNullable<Awaited<ReturnType<typeof readCollaborationBinding>>>
+type ActiveOperation = CollaborationOperationReview
 type Mutation = ReturnType<typeof useCollaborationMutation>
 
 function useCollaborationMutation() {
@@ -53,9 +56,19 @@ function MutationMessage({ message }: { message?: string }) {
   ) : null
 }
 
-function ConnectForm({ projectId, mutation }: { projectId: string; mutation: Mutation }) {
-  const [trackedBranch, setTrackedBranch] = useState('appraise-0.5')
-  const [remoteName, setRemoteName] = useState('origin')
+type RepositoryDefaults = { branch: string; remote: string }
+
+function ConnectForm({
+  projectId,
+  mutation,
+  defaults,
+}: {
+  projectId: string
+  mutation: Mutation
+  defaults?: RepositoryDefaults
+}) {
+  const [trackedBranch, setTrackedBranch] = useState(defaults?.branch ?? '')
+  const [remoteName, setRemoteName] = useState(defaults?.remote ?? '')
   return (
     <section className="app-surface min-w-0 space-y-4 rounded-xl p-4" aria-labelledby="connect-heading">
       <div>
@@ -139,6 +152,27 @@ function PermissionPanel({ projectId, status, mutation }: { projectId: string; s
   )
 }
 
+function ConnectionDiagnostics({ connection }: { connection: Status['connection'] }) {
+  return (
+    <dl className="grid gap-3 text-sm sm:grid-cols-3">
+      <div>
+        <dt className="text-muted-foreground">Mode</dt>
+        <dd className="mt-1 font-medium">{connection.mode.replaceAll('_', ' ')}</dd>
+      </div>
+      <div>
+        <dt className="text-muted-foreground">Native wake</dt>
+        <dd className="mt-1">{connection.nativeWakeSupported ? 'Verified' : 'Not available'}</dd>
+      </div>
+      <div>
+        <dt className="text-muted-foreground">Observed capabilities</dt>
+        <dd className="mt-1">
+          {connection.observedCapabilities.length ? connection.observedCapabilities.join(', ') : 'None'}
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
 function ConnectionPanel({ projectId, status, mutation }: { projectId: string; status: Status; mutation: Mutation }) {
   const { connection } = status
   return (
@@ -153,29 +187,11 @@ function ConnectionPanel({ projectId, status, mutation }: { projectId: string; s
             : 'No worker is currently available. Continue with agent creates one prepared, single-use handoff token.'}
         </p>
       </div>
-      <dl className="grid gap-3 text-sm sm:grid-cols-3">
-        <div>
-          <dt className="text-muted-foreground">Mode</dt>
-          <dd className="mt-1 font-medium">{connection.mode.replaceAll('_', ' ')}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Native wake</dt>
-          <dd className="mt-1">{connection.nativeWakeSupported ? 'Verified' : 'Not available'}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Observed capabilities</dt>
-          <dd className="mt-1">
-            {connection.observedCapabilities.length ? connection.observedCapabilities.join(', ') : 'None'}
-          </dd>
-        </div>
-      </dl>
       {status.remoteAuthRepairRequired ? (
         <div className="rounded-md border border-warning-border bg-warning-surface p-3 text-sm">
-          <p>
-            {status.remoteCheckError ?? 'Repository authentication needs repair before automatic checks can resume.'}
-          </p>
+          <p>Repository authentication needs repair before automatic checks can resume.</p>
           <Button
-            className="mt-2"
+            className="mt-2 h-auto min-h-8 max-w-full whitespace-normal text-left"
             disabled={mutation.pending}
             onClick={() => mutation.run(() => retryCollaborationRemoteCheckAction({ targetProjectId: projectId }))}
             type="button"
@@ -185,24 +201,6 @@ function ConnectionPanel({ projectId, status, mutation }: { projectId: string; s
           </Button>
         </div>
       ) : null}
-    </section>
-  )
-}
-
-function NotificationsPanel({ status }: { status: Status }) {
-  const actionable = status.notifications.filter(notification => notification.actionable)
-  if (!actionable.length) return null
-  return (
-    <section
-      className="rounded-xl border border-warning-border bg-warning-surface p-4"
-      aria-label="Actionable collaboration notifications"
-    >
-      <h2 className="font-semibold">Needs attention</h2>
-      <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-        {actionable.map(notification => (
-          <li key={notification.id}>{notification.message}</li>
-        ))}
-      </ul>
     </section>
   )
 }
@@ -352,9 +350,10 @@ function DivergentProposalDecisionButtons({
     operation.intent !== 'RECONCILE' ||
     operation.state !== 'WAITING_FOR_DECISION' ||
     !operation.preparedDigest ||
-    !operation.divergentReviewDigest
+    !operation.proposal
   )
     return null
+  const proposal = operation.proposal
   const decide = (decision: 'ACCEPT' | 'REJECT') =>
     mutation.run(() =>
       decideDivergentCollaborationProposalAction({
@@ -362,15 +361,33 @@ function DivergentProposalDecisionButtons({
         operationId: operation.id,
         expectedVersion: operation.version,
         preparedDigest: operation.preparedDigest,
-        reviewDigest: operation.divergentReviewDigest,
+        reviewDigest: proposal.digest,
         decision,
       }),
     )
   return (
     <div className="space-y-2" aria-label="Divergent proposal decision">
       <p className="text-sm text-muted-foreground">
-        A worker proposal is waiting for review. Nothing can execute until you accept its exact review digest.
+        A worker proposed a resolution for the tracked changes. To request another proposal, reject this one and prepare
+        a fresh receive from Changes.
       </p>
+      <details>
+        <summary className="app-focus cursor-pointer rounded text-sm">Verified proposal details</summary>
+        <dl className="mt-2 grid gap-2 break-all text-xs">
+          <div>
+            <dt>Incoming revision</dt>
+            <dd className="font-mono">{proposal.source ?? 'Unavailable'}</dd>
+          </div>
+          <div>
+            <dt>Local revision</dt>
+            <dd className="font-mono">{proposal.target ?? 'Unavailable'}</dd>
+          </div>
+          <div>
+            <dt>Proposed snapshot</dt>
+            <dd className="font-mono">{proposal.snapshot ?? 'Unavailable'}</dd>
+          </div>
+        </dl>
+      </details>
       <CollaborationReviewCard
         pending={mutation.pending}
         review={{
@@ -380,7 +397,7 @@ function DivergentProposalDecisionButtons({
           intent: 'RECONCILE',
           expectedVersion: operation.version,
           preparedDigest: operation.preparedDigest,
-          reviewDigest: operation.divergentReviewDigest,
+          reviewDigest: proposal.digest,
           reviewItems: [],
         }}
         onDecision={decision => {
@@ -411,7 +428,6 @@ function ExecutionButton({
             operationId: operation.id,
             expectedVersion: operation.version,
             preparedDigest: operation.preparedDigest,
-            idempotencyKey: operation.idempotencyKey,
           }),
         )
       }
@@ -524,20 +540,25 @@ function ActiveOperationPanel({
   projectId,
   operation,
   mutation,
+  exact,
 }: {
   projectId: string
   operation: ActiveOperation
   mutation: Mutation
+  exact: boolean
 }) {
+  const terminal = ['COMPLETED', 'CANCELLED', 'SUPERSEDED', 'FAILED'].includes(operation.state)
   return (
     <section className="app-surface min-w-0 space-y-3 rounded-xl p-4" aria-labelledby="active-operation-heading">
       <div>
         <h2 className="font-semibold" id="active-operation-heading">
-          Active operation
+          {exact ? 'Selected operation' : 'Active operation'}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {operation.intent} · {operation.state} · {operation.changeCount} reviewed records
+          {operation.intent.toLowerCase()} · {operation.state.toLowerCase().replaceAll('_', ' ')} ·{' '}
+          {operation.changeCount} reviewed records
         </p>
+        {exact ? <p className="wrap-anywhere font-mono text-xs text-muted-foreground">{operation.id}</p> : null}
       </div>
       {operation.reviewItems.length ? (
         <DecisionButtons projectId={projectId} operation={operation} mutation={mutation} />
@@ -545,35 +566,77 @@ function ActiveOperationPanel({
       <DivergentProposalDecisionButtons projectId={projectId} operation={operation} mutation={mutation} />
       <ExecutionButton projectId={projectId} operation={operation} mutation={mutation} />
       <RecoveryButton projectId={projectId} operation={operation} mutation={mutation} />
-      <HandoffPanel projectId={projectId} operation={operation} mutation={mutation} />
-      <CancelButton projectId={projectId} operation={operation} mutation={mutation} />
+      {!terminal ? (
+        <details>
+          <summary className="app-focus cursor-pointer rounded text-sm">Operation recovery and agent handoff</summary>
+          <div className="space-y-3 pt-2">
+            {operation.intent === 'RECONCILE' && ['QUEUED', 'PREPARING'].includes(operation.state) ? (
+              <HandoffPanel projectId={projectId} operation={operation} mutation={mutation} />
+            ) : null}
+            <CancelButton projectId={projectId} operation={operation} mutation={mutation} />
+          </div>
+        </details>
+      ) : null}
     </section>
   )
 }
 
-function activeOperation(status: Status) {
-  return status.operations.find(operation =>
-    ['WAITING_FOR_AGENT', 'WAITING_FOR_DECISION', 'READY', 'APPLYING', 'BLOCKED'].includes(operation.state),
+export function RepositoryControls({
+  projectId,
+  status,
+  defaults,
+}: {
+  projectId: string
+  status: Status | null
+  defaults?: RepositoryDefaults
+}) {
+  const mutation = useCollaborationMutation()
+  return status ? (
+    <div className="space-y-4">
+      <ConnectionPanel projectId={projectId} status={status} mutation={mutation} />
+      <MutationMessage message={mutation.message} />
+      <details className="app-surface min-w-0 rounded-xl p-4">
+        <summary className="app-focus cursor-pointer rounded text-sm font-medium">
+          Advanced permissions and diagnostics
+        </summary>
+        <div className="mt-3 space-y-4">
+          <ConnectionDiagnostics connection={status.connection} />
+          <PermissionPanel projectId={projectId} status={status} mutation={mutation} />
+        </div>
+      </details>
+    </div>
+  ) : (
+    <ConnectForm projectId={projectId} mutation={mutation} defaults={defaults} />
   )
 }
 
-export function CollaborationControls({ projectId, status }: { projectId: string; status: Status | null }) {
+export function ChangesControls({
+  projectId,
+  operation,
+  exact = false,
+}: {
+  projectId: string
+  operation: ActiveOperation | null
+  exact?: boolean
+}) {
   const mutation = useCollaborationMutation()
-  const { refresh } = useRouter()
-  useEffect(() => {
-    if (!status?.operations.some(operation => ['WAITING_FOR_AGENT', 'APPLYING'].includes(operation.state))) return
-    const interval = window.setInterval(refresh, 10_000)
-    return () => window.clearInterval(interval)
-  }, [refresh, status])
-  if (!status) return <ConnectForm projectId={projectId} mutation={mutation} />
-  const operation = activeOperation(status)
   return (
     <div className="space-y-4">
-      <PermissionPanel projectId={projectId} status={status} mutation={mutation} />
-      <ConnectionPanel projectId={projectId} status={status} mutation={mutation} />
-      <NotificationsPanel status={status} />
-      <PreparationPanel projectId={projectId} mutation={mutation} />
-      {operation ? <ActiveOperationPanel projectId={projectId} operation={operation} mutation={mutation} /> : null}
+      {operation ? (
+        <ActiveOperationPanel projectId={projectId} operation={operation} mutation={mutation} exact={exact} />
+      ) : null}
+      {!exact ? (
+        operation ? (
+          <details>
+            <summary className="app-focus cursor-pointer rounded px-2 py-1 text-sm">Prepare another operation</summary>
+            <div className="mt-2">
+              <PreparationPanel projectId={projectId} mutation={mutation} />
+            </div>
+          </details>
+        ) : (
+          <PreparationPanel projectId={projectId} mutation={mutation} />
+        )
+      ) : null}
       <MutationMessage message={mutation.message} />
     </div>
   )

@@ -53,6 +53,15 @@ import {
   type DiscoveryBrowserRuntime,
 } from './quality-journey-discovery-browser-service'
 
+const plan = vi.hoisted(() => ({ account: 'a'.repeat(64), token: 'fixture-only' }))
+vi.mock('@/services/provider-connection/chatgpt-connection-service', () => ({
+  isChatGptConnectionSupported: () => true,
+  chatGptConnection: {
+    readLookupProfile: async () => (plan.token ? { key: plan.account } : undefined),
+    readLookupAccessToken: async (key: string) => (key === plan.account ? plan.token : undefined),
+  },
+}))
+
 const localSender = vi.hoisted(() => ({ run: vi.fn(), cleanup: vi.fn(), claudeRun: vi.fn(), claudeBind: vi.fn() }))
 vi.mock('@/lib/quality-journey/codex-app-server/managed-analysis-sender', () => ({
   runManagedAnalysis: localSender.run,
@@ -68,6 +77,9 @@ const fixtures: Awaited<ReturnType<typeof createProviderFixture>>[] = []
 const digest = (character: string) => `sha256:${character.repeat(64)}`
 afterEach(async () => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  plan.account = 'a'.repeat(64)
+  plan.token = 'fixture-only'
   localSender.run.mockReset()
   localSender.cleanup.mockReset()
   localSender.claudeRun.mockReset()
@@ -323,6 +335,7 @@ async function captureAnonymousM08Evidence(f: Awaited<ReturnType<typeof internal
 async function completeInternalDiscovery(
   f: Awaited<ReturnType<typeof internalDiscoveryFixture>>,
   additionalResources: ReadonlyArray<{ resourceId: string; resourceKind: 'STEP_DEFINITION' | 'OPERATION' }> = [],
+  observationIds = ['m08-observation'],
 ) {
   await expect(f.openGateway('SCOUT')).rejects.toMatchObject({
     details: { reason: 'DISCOVERY_BROWSER_EVIDENCE_REQUIRED' },
@@ -368,21 +381,19 @@ async function completeInternalDiscovery(
       capturedAt: receipt.capturedAt,
       contentHash: captured.contentHash,
     },
-    observations: [
-      {
-        observationId: 'm08-observation',
-        snapshotId: receipt.snapshotId,
-        routeId: receipt.routeId,
-        environmentId: receipt.environmentId,
-        fact: receipt.observationFacts[0],
-        evidenceReceiptIds: [captured.artifactId],
-        confidence: 'HIGH',
-        confidenceRationale: 'The scoped route was loaded.',
-        stability: 'CONDITIONAL',
-        stabilityRationale: 'The environment binding may change.',
-        revalidationPolicy: { triggers: ['environment_registry_changed'] },
-      },
-    ],
+    observations: observationIds.map(observationId => ({
+      observationId,
+      snapshotId: receipt.snapshotId,
+      routeId: receipt.routeId,
+      environmentId: receipt.environmentId,
+      fact: receipt.observationFacts[0],
+      evidenceReceiptIds: [captured.artifactId],
+      confidence: 'HIGH',
+      confidenceRationale: 'The scoped route was loaded.',
+      stability: 'CONDITIONAL',
+      stabilityRationale: 'The environment binding may change.',
+      revalidationPolicy: { triggers: ['environment_registry_changed'] },
+    })),
   }
   const scoutArgs = { discoveryRevisionId: f.discovery.id, idempotencyKey: 'm08-observations' }
   await expect(
@@ -562,7 +573,10 @@ describe('M09 internal Scenario Designer and Automator gateway', () => {
     })
     const { client, credentials, scope, canonicalDefinitions } = f
     await completeInternalDiscovery(f, [
-      { resourceId: `step:${definition.identity.id}:${definition.identity.version}`, resourceKind: 'STEP_DEFINITION' },
+      {
+        resourceId: `step:${definition.identity.id}:${definition.identity.version}`,
+        resourceKind: 'STEP_DEFINITION',
+      },
       { resourceId: `operation:${operation.id}:${operation.version}`, resourceKind: 'OPERATION' },
     ])
     const command = async (key: string, actor: 'USER' | 'RUNNER') => ({
@@ -826,6 +840,31 @@ describe('M09 internal Scenario Designer and Automator gateway', () => {
       vi.useRealTimers()
     }
     expect(await client.qualityJourneyAutomationMaterialization.count()).toBe(0)
+    // Submit through the canonical gateway itself, independently of the managed projection.
+    await expect(
+      automatorGateway.callGateway({
+        sealedGrant: automatorGateway.sealedGrant,
+        profileDigest: automatorGateway.profile.contractDigest,
+        toolName: automateSubmit,
+        arguments: {
+          idempotencyKey: 'changed-approved-route',
+          scenarios: [
+            {
+              ...proposal,
+              steps: [{ ...step, parameters: [{ ...step.parameters[0]!, value: '/fixture-other' }] }],
+            },
+          ],
+        },
+      }),
+    ).rejects.toMatchObject({
+      cause: { code: 'CONFLICT', message: 'Automation changed an approved browser assertion.' },
+    })
+    expect(await client.qualityJourneyPreparedRuntimeCapsule.count()).toBe(0)
+    expect(
+      await client.qualityJourneyExternalSubmissionAcceptance.count({
+        where: { operation: 'AUTOMATION_MATERIALIZE' },
+      }),
+    ).toBe(0)
     expect(await client.testCase.count()).toBe(0)
     expect(await f.ownershipVersion()).toBe(beforeAutomatorRead)
     await expect(
@@ -862,7 +901,7 @@ describe('M09 internal Scenario Designer and Automator gateway', () => {
 })
 
 describe('app-managed Scenario Designer and Automator dispatch', () => {
-  async function localFixture() {
+  async function localFixture(observationIds?: string[]) {
     const operation = defaultOperationDefinitions.find(
       candidate => candidate.id === 'browser.navigation.assertion.assert.url.route.equals',
     )!
@@ -891,10 +930,17 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
         },
       })
     })
-    await completeInternalDiscovery(f, [
-      { resourceId: `step:${definition.identity.id}:${definition.identity.version}`, resourceKind: 'STEP_DEFINITION' },
-      { resourceId: `operation:${operation.id}:${operation.version}`, resourceKind: 'OPERATION' },
-    ])
+    await completeInternalDiscovery(
+      f,
+      [
+        {
+          resourceId: `step:${definition.identity.id}:${definition.identity.version}`,
+          resourceKind: 'STEP_DEFINITION',
+        },
+        { resourceId: `operation:${operation.id}:${operation.version}`, resourceKind: 'OPERATION' },
+      ],
+      observationIds,
+    )
     // Arrange a synthetic local owner after all fixture assignments have completed. No host qualification is claimed.
     await f.client.qualityJourneyCoordinatorSession.update({
       where: { id: f.credentials.coordinatorSessionId },
@@ -1046,104 +1092,178 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     expect(await f.client.qualityJourneyScenarioDecision.count({ where: { decision: 'APPROVED' } })).toBe(0)
   }, 30_000)
 
-  it('publishes accepted scenarios for exact human review and materializes approved tests without execution consent', async () => {
-    const f = await localFixture()
-    const original = await f.input('TEST_SCENARIO_DESIGNER')
-    await expect(
-      startAppManagedScenarioAutomation({ ...original, expectedStateHash: digest('f') }, f.client),
-    ).rejects.toThrow('changed')
-    await expect(
-      startAppManagedScenarioAutomation({ ...original, targetProjectId: 'another-project' }, f.client),
-    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
-    expect(localSender.run).not.toHaveBeenCalled()
-    localSender.run.mockImplementation(async (prompt: string) => scenarioOutput(prompt))
-    await expect(
-      startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
-    ).resolves.toMatchObject({ accepted: true })
-    const current = await getQualityJourney(f.scope, f.client)
-    expect(current.journey.stage).toBe('SCENARIO_REVIEW')
-    expect(localSender.run).toHaveBeenCalledTimes(1)
-    await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).rejects.toThrow('eligible')
-    const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
-    const approval = {
-      approvedScenarioRevisionIds: portfolio.scenarios.map(row => row.scenarioRevisionId),
-      rejectedScenarioRevisionIds: [],
-    }
-    await decideQualityJourneyScenarios(
-      {
-        ...approval,
-        expectedReviewHash: portfolio.reviewHash,
-        command: {
-          ...f.scope,
-          schemaVersion: qualityJourneyContractVersion,
-          actor: 'USER',
-          command: 'DECIDE_SCENARIOS',
-          commandId: 'local-human-review',
-          idempotencyKey: 'local-human-review',
-          expectedStateHash: current.journey.stateHash,
-          inputArtifactRefs: [
-            {
-              kind: 'SCENARIO_PORTFOLIO_REVISION',
-              artifactId: portfolio.artifactId,
-              revisionId: portfolio.artifactRevisionId,
-              contentHash: portfolio.contentHash,
+  it.each(['native fixture', 'plan-backed fixture'])(
+    'publishes accepted scenarios for exact human review and materializes approved tests without execution consent (%s)',
+    async mode => {
+      const f = await localFixture()
+      const original = await f.input('TEST_SCENARIO_DESIGNER')
+      await expect(
+        startAppManagedScenarioAutomation({ ...original, expectedStateHash: digest('f') }, f.client),
+      ).rejects.toThrow('changed')
+      await expect(
+        startAppManagedScenarioAutomation({ ...original, targetProjectId: 'another-project' }, f.client),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      expect(localSender.run).not.toHaveBeenCalled()
+      let proposal = scenarioOutput
+      const model = 'gpt-6.1-sol'
+      const transport = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+        if (url === 'https://api.openai.com/v1/models')
+          return Response.json({ models: [{ slug: model, visibility: 'list' }] })
+        expect(url).toBe('https://api.openai.com/v1/responses')
+        const body = JSON.parse(String(init?.body))
+        if (Object.keys(body).some(key => !['model', 'store', 'stream', 'instructions', 'input', 'text'].includes(key)))
+          return Response.json({ error: { code: 'subscription_sharing_unsupported_capability' } }, { status: 400 })
+        expect(body.text.format).toMatchObject({
+          type: 'json_schema',
+          strict: true,
+          schema: { required: ['toolName', 'arguments'], additionalProperties: false },
+        })
+        expect(body.store).toBe(false)
+        expect(body.stream).toBe(true)
+        expect(body.input[0].content).not.toContain('assignmentSecret')
+        expect(body.model).toBe(model)
+        const event = {
+          type: 'response.completed',
+          response: {
+            id: 'preparation-fixture',
+            status: 'completed',
+            output: [
+              {
+                type: 'message',
+                role: 'assistant',
+                content: [{ type: 'output_text', text: proposal(body.input[0].content) }],
+              },
+            ],
+          },
+        }
+        return new Response(`data: ${JSON.stringify(event)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+      })
+      if (mode === 'plan-backed fixture') {
+        await f.client.qualityJourney.update({
+          where: { id: f.scope.journeyId },
+          data: { managedWorkerProvider: 'CHATGPT', managedChatGptAccountKey: plan.account, managedWorkerModel: model },
+        })
+        vi.stubGlobal('fetch', transport)
+      } else localSender.run.mockImplementation(async (prompt: string) => proposal(prompt))
+      await expect(
+        startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
+      ).resolves.toMatchObject({ accepted: true })
+      const current = await getQualityJourney(f.scope, f.client)
+      expect(current.journey.stage).toBe('SCENARIO_REVIEW')
+      expect(localSender.run).toHaveBeenCalledTimes(mode === 'native fixture' ? 1 : 0)
+      await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).rejects.toThrow('eligible')
+      const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
+      const approval = {
+        approvedScenarioRevisionIds: portfolio.scenarios.map(row => row.scenarioRevisionId),
+        rejectedScenarioRevisionIds: [],
+      }
+      await decideQualityJourneyScenarios(
+        {
+          ...approval,
+          expectedReviewHash: portfolio.reviewHash,
+          command: {
+            ...f.scope,
+            schemaVersion: qualityJourneyContractVersion,
+            actor: 'USER',
+            command: 'DECIDE_SCENARIOS',
+            commandId: 'local-human-review',
+            idempotencyKey: 'local-human-review',
+            expectedStateHash: current.journey.stateHash,
+            inputArtifactRefs: [
+              {
+                kind: 'SCENARIO_PORTFOLIO_REVISION',
+                artifactId: portfolio.artifactId,
+                revisionId: portfolio.artifactRevisionId,
+                contentHash: portfolio.contentHash,
+              },
+            ],
+            payload: {
+              ...approval,
+              portfolioRevisionId: portfolio.artifactRevisionId,
+              portfolioHash: portfolio.contentHash,
             },
-          ],
-          payload: {
-            ...approval,
-            portfolioRevisionId: portfolio.artifactRevisionId,
-            portfolioHash: portfolio.contentHash,
           },
         },
+        f.client,
+        trustedHumanCoordinatorSession,
+      )
+      proposal = (prompt: string) => {
+        const context = JSON.parse(prompt.split('\n\n').find(part => part.startsWith('{'))!)
+        return JSON.stringify({
+          toolName: context.toolName,
+          arguments: {
+            idempotencyKey: context.submissionIdempotencyKey,
+            scenarios: [
+              {
+                scenarioKey: context.permissibleChoices.scenarios[0].scenarioKey,
+                steps: [
+                  {
+                    bindingId: context.permissibleChoices.bindings[0].bindingId,
+                    sourceStepIndex: 0,
+                    parameters: [{ name: 'route', type: 'string', value: { json: '"/checkout"' } }],
+                    testData: [],
+                    locatorRequirements: [],
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      }
+      await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).resolves.toMatchObject({
+        accepted: true,
+      })
+      expect(localSender.run).toHaveBeenCalledTimes(mode === 'native fixture' ? 2 : 0)
+      for (const call of localSender.run.mock.calls)
+        expect(call[1]).toMatchObject({
+          type: 'object',
+          additionalProperties: false,
+          required: ['toolName', 'arguments'],
+        })
+      expect(
+        await f.client.qualityJourneyPreparedRuntimeCapsule.count({ where: { journeyId: f.scope.journeyId } }),
+      ).toBe(1)
+      expect(await f.client.testCase.count()).toBe(1)
+      expect(await f.client.testRun.count()).toBe(0)
+      expect(await f.client.qualityJourneyExecutionConsent.count()).toBe(0)
+      const attempts = await f.client.qualityJourneyWorkAttempt.findMany({
+        where: { dispatchAdapterId: { startsWith: 'APP_SERVER_LOCAL_V1_PREPARATION_' } },
+      })
+      expect(attempts).toHaveLength(2)
+      expect(attempts.every(attempt => !attempt.dispatchStartedAt && !attempt.failureJson)).toBe(true)
+      await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.connect())).rejects.toThrow()
+      expect(localSender.run).toHaveBeenCalledTimes(mode === 'native fixture' ? 2 : 0)
+      expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/responses'))).toHaveLength(
+        mode === 'native fixture' ? 0 : 2,
+      )
+    },
+    30_000,
+  )
+
+  it('rejects an oversized ChatGPT Designer schema before claiming the exact work', async () => {
+    const ids = Array.from({ length: 512 }, (_, index) => String(index).padStart(64, 'a')).sort()
+    const f = await localFixture(ids)
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: {
+        managedWorkerProvider: 'CHATGPT',
+        managedChatGptAccountKey: plan.account,
+        managedWorkerModel: 'gpt-6.1-sol',
       },
-      f.client,
-      trustedHumanCoordinatorSession,
+    })
+    const transport = vi.fn<typeof fetch>().mockImplementation(async url => {
+      expect(url).toBe('https://api.openai.com/v1/models')
+      return Response.json({ models: [{ slug: 'gpt-6.1-sol', visibility: 'list' }] })
+    })
+    vi.stubGlobal('fetch', transport)
+    const scope = { workItem: { journeyId: f.scope.journeyId, role: 'TEST_SCENARIO_DESIGNER' as const } }
+    expect(await f.client.qualityJourneyWorkAttempt.count({ where: scope })).toBe(0)
+    await expect(startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client)).rejects.toThrow(
+      /exact Journey schema exceeds ChatGPT/,
     )
-    localSender.run.mockImplementation(async (prompt: string) => {
-      const context = JSON.parse(prompt.split('\n\n').find(part => part.startsWith('{'))!)
-      return JSON.stringify({
-        toolName: context.toolName,
-        arguments: {
-          idempotencyKey: context.submissionIdempotencyKey,
-          scenarios: [
-            {
-              scenarioKey: context.permissibleChoices.scenarios[0].scenarioKey,
-              steps: [
-                {
-                  bindingId: context.permissibleChoices.bindings[0].bindingId,
-                  parameters: [{ name: 'route', type: 'string', value: { json: '"/checkout"' } }],
-                  testData: [],
-                  locatorRequirements: [],
-                },
-              ],
-            },
-          ],
-        },
-      })
-    })
-    await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).resolves.toMatchObject({
-      accepted: true,
-    })
-    expect(localSender.run).toHaveBeenCalledTimes(2)
-    for (const call of localSender.run.mock.calls)
-      expect(call[1]).toMatchObject({
-        type: 'object',
-        additionalProperties: false,
-        required: ['toolName', 'arguments'],
-      })
-    expect(await f.client.qualityJourneyPreparedRuntimeCapsule.count({ where: { journeyId: f.scope.journeyId } })).toBe(
-      1,
-    )
-    expect(await f.client.testCase.count()).toBe(1)
-    expect(await f.client.testRun.count()).toBe(0)
-    expect(await f.client.qualityJourneyExecutionConsent.count()).toBe(0)
-    const attempts = await f.client.qualityJourneyWorkAttempt.findMany({
-      where: { dispatchAdapterId: { startsWith: 'APP_SERVER_LOCAL_V1_PREPARATION_' } },
-    })
-    expect(attempts).toHaveLength(2)
-    expect(attempts.every(attempt => !attempt.dispatchStartedAt && !attempt.failureJson)).toBe(true)
-    await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.connect())).rejects.toThrow()
-    expect(localSender.run).toHaveBeenCalledTimes(2)
+    expect(await f.client.qualityJourneyWorkAttempt.count({ where: scope })).toBe(0)
+    expect(await f.client.qualityJourneyManagedWorkerSlot.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
+    expect(transport).toHaveBeenCalledOnce()
   }, 30_000)
 
   it('dispatches Scenario Designer and Automator through Claude with opaque identity and no Codex send', async () => {
@@ -1180,6 +1300,7 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
               [
                 {
                   bindingId: context.permissibleChoices.bindings[0].bindingId,
+                  sourceStepIndex: 0,
                   parameters: [{ name: 'route', type: 'string', value: { json: '"/checkout"' } }],
                   testData: [],
                   locatorRequirements: [],

@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, ChevronRight, Network } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Network } from 'lucide-react'
 import { Background, Controls, ReactFlow, type Edge, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useRouter } from 'next/navigation'
@@ -179,7 +179,7 @@ function ScenarioReviewHeader({ title, decision }: { title: string; decision?: s
   const tone = decision === 'APPROVED' ? 'success' : decision === 'REJECTED' ? 'danger' : 'warning'
   return (
     <div className="flex justify-between gap-2">
-      <h3 className="text-base font-semibold text-foreground">{title}</h3>
+      <h3 className="min-w-0 text-base font-semibold text-foreground [overflow-wrap:anywhere]">{title}</h3>
       <StatusBadge label={decision ?? 'Pending review'} tone={tone} />
     </div>
   )
@@ -300,10 +300,17 @@ function scenarioFlow(orderedScenarios: Portfolio['scenarios'], graphJson: strin
   const nodes: Node[] = orderedScenarios.map(scenario => {
     const intent = read(scenario.behavioralIntentJson)
     const layout = read(scenario.layoutJson)
+    const title = typeof intent.title === 'string' ? intent.title : scenario.stableScenarioId
     return {
       id: scenario.scenarioRevisionId,
       position: { x: Number(layout.x) || 0, y: Number(layout.y) || 0 },
-      data: { label: typeof intent.title === 'string' ? intent.title : scenario.stableScenarioId },
+      data: {
+        label: (
+          <span className="block [overflow-wrap:anywhere]" title={title}>
+            {title}
+          </span>
+        ),
+      },
       draggable: false,
       selectable: false,
     }
@@ -351,7 +358,7 @@ function ScenarioDependencyList({
         <ol className="space-y-2 text-sm">
           {dependencies.map((dependency, index) => (
             <li
-              className="rounded-lg border border-border p-2"
+              className="rounded-lg border border-border p-2 [overflow-wrap:anywhere]"
               key={`${dependency.source}:${dependency.target}:${index}`}
               tabIndex={0}
             >
@@ -432,12 +439,10 @@ function ScenarioCommentControls({
   onCommentChange,
   onBlockingChange,
   onAddComment,
-  onRequestRevision,
   onDispose,
-}: Pick<
-  ScenarioReviewCallbacks,
-  'onCommentChange' | 'onBlockingChange' | 'onAddComment' | 'onRequestRevision' | 'onDispose'
-> & { review: ScenarioReviewState }) {
+}: Pick<ScenarioReviewCallbacks, 'onCommentChange' | 'onBlockingChange' | 'onAddComment' | 'onDispose'> & {
+  review: ScenarioReviewState
+}) {
   return (
     <>
       <label className="text-sm font-medium" htmlFor="scenario-review-comment">
@@ -461,14 +466,6 @@ function ScenarioCommentControls({
             variant="outline"
           >
             Add portfolio comment
-          </Button>
-          <Button
-            disabled={review.isPending || !review.feedback.trim()}
-            onClick={onRequestRevision}
-            size="sm"
-            variant="destructive"
-          >
-            Request revision
           </Button>
         </div>
       ) : null}
@@ -512,6 +509,16 @@ function ScenarioPortfolioReviewControls({
         onChange={event => callbacks.onFeedbackChange(event.target.value)}
         value={review.feedback}
       />
+      {review.canReview && (
+        <Button
+          disabled={review.isPending || !review.feedback.trim()}
+          onClick={callbacks.onRequestRevision}
+          size="sm"
+          variant="destructive"
+        >
+          Request changes
+        </Button>
+      )}
       <PendingScenarioDecisionControls onDecidePending={callbacks.onDecidePending} review={review} />
       <ScenarioCommentControls review={review} {...callbacks} />
     </section>
@@ -535,6 +542,7 @@ function ScenarioPortfolioReviewContent({
   const [blocking, setBlocking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null)
+  const [dependenciesOpen, setDependenciesOpen] = useState(false)
   const hydrated = useHydrated()
   const [transitionPending, startTransition] = useTransition()
   const isPending = !hydrated || transitionPending
@@ -547,8 +555,17 @@ function ScenarioPortfolioReviewContent({
   const pendingScenarioRevisionIds = orderedScenarios.flatMap(scenario =>
     scenario.decisions.length ? [] : [scenario.scenarioRevisionId],
   )
-  const selectedScenario =
-    orderedScenarios.find(scenario => scenario.scenarioRevisionId === selectedScenarioId) ?? orderedScenarios[0]
+  const selectedIndex = Math.max(
+    0,
+    orderedScenarios.findIndex(scenario => scenario.scenarioRevisionId === selectedScenarioId),
+  )
+  const selectedScenario = orderedScenarios[selectedIndex]
+  const selectAdjacent = (offset: -1 | 1) => {
+    const count = orderedScenarios.length
+    const index = (selectedIndex + offset + count) % count
+    const scenario = orderedScenarios[index]
+    if (scenario) setSelectedScenarioId(scenario.scenarioRevisionId)
+  }
   const nextIds = (key: string) => {
     if (!actionIds.current[key])
       actionIds.current[key] = { commandId: actionId(`scenario-${key}`), idempotencyKey: actionId(`scenario-${key}`) }
@@ -687,51 +704,61 @@ function ScenarioPortfolioReviewContent({
           </p>
         </details>
         <p className="text-sm text-muted-foreground">Coverage rationale: {portfolio.coverageRationale}</p>
-        <details>
+        <details onToggle={event => setDependenciesOpen(event.currentTarget.open)}>
           <summary className="cursor-pointer text-sm">Scenario dependencies and shared setup</summary>
-          <div
-            aria-describedby="scenario-linear-dependency-view"
-            aria-label="Visual scenario dependency graph. A keyboard-equivalent linear dependency view follows."
-            className="h-64 rounded-lg border"
-            data-testid="scenario-readonly-flow"
-            role="region"
-            tabIndex={0}
-          >
-            <ReactFlow
-              edges={edges}
-              elementsSelectable={false}
-              fitView
-              nodes={nodes}
-              nodesConnectable={false}
-              nodesDraggable={false}
+          {dependenciesOpen && (
+            <div
+              aria-describedby="scenario-linear-dependency-view"
+              aria-label="Visual scenario dependency graph. A keyboard-equivalent linear dependency view follows."
+              className="h-64 min-w-0 overflow-hidden rounded-lg border"
+              data-testid="scenario-readonly-flow"
+              role="region"
+              tabIndex={0}
             >
-              <Background />
-              <Controls showInteractive={false} />
-            </ReactFlow>
-          </div>
+              <ReactFlow
+                edges={edges}
+                elementsSelectable={false}
+                fitView
+                fitViewOptions={{ padding: 0.16, maxZoom: 1 }}
+                minZoom={0.15}
+                nodes={nodes}
+                nodesConnectable={false}
+                nodesDraggable={false}
+              >
+                <Background />
+                <Controls showInteractive={false} />
+              </ReactFlow>
+            </div>
+          )}
           <div id="scenario-linear-dependency-view">
             <ScenarioDependencyList dependencies={dependencies} scenarios={orderedScenarios} />
           </div>
           <SharedSetupList setup={sharedSetup} />
         </details>
         <div className="space-y-4">
-          <div aria-label="Choose scenario" className="flex gap-2 overflow-x-auto pb-1">
-            {orderedScenarios.map(scenario => {
-              const intent = read(scenario.behavioralIntentJson)
-              return (
-                <Button
-                  aria-pressed={selectedScenario?.scenarioRevisionId === scenario.scenarioRevisionId}
-                  className="shrink-0"
-                  key={scenario.scenarioRevisionId}
-                  onClick={() => setSelectedScenarioId(scenario.scenarioRevisionId)}
-                  size="sm"
-                  variant={selectedScenario?.scenarioRevisionId === scenario.scenarioRevisionId ? 'default' : 'outline'}
-                >
-                  {typeof intent.title === 'string' ? intent.title : scenario.stableScenarioId}
-                </Button>
-              )
-            })}
-          </div>
+          {orderedScenarios.length > 1 && (
+            <div
+              role="group"
+              aria-label="Choose scenario"
+              aria-roledescription="carousel"
+              className="flex items-center justify-between gap-3"
+              onKeyDown={event => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                event.preventDefault()
+                selectAdjacent(event.key === 'ArrowLeft' ? -1 : 1)
+              }}
+            >
+              <Button aria-label="Previous scenario" size="icon" variant="outline" onClick={() => selectAdjacent(-1)}>
+                <ChevronLeft aria-hidden="true" />
+              </Button>
+              <span aria-live="polite" className="text-sm text-muted-foreground">
+                Scenario {selectedIndex + 1} of {orderedScenarios.length}
+              </span>
+              <Button aria-label="Next scenario" size="icon" variant="outline" onClick={() => selectAdjacent(1)}>
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            </div>
+          )}
           {selectedScenario && (
             <ScenarioReviewCard
               key={selectedScenario.scenarioRevisionId}

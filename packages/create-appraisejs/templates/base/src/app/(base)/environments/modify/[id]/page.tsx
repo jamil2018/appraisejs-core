@@ -7,7 +7,7 @@ import { requireActiveProject } from '@/lib/active-project'
 import { getEnvironmentTableRows } from '../../environment-helpers'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Modify Environment',
+  title: 'Modify Environment',
   description: 'Update the environment configuration',
 }
 

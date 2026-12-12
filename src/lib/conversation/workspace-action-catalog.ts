@@ -71,6 +71,18 @@ export const workspaceActionCatalog = {
     permission: 'read',
     parameters: z.object({ query: z.string().max(160) }).strict(),
   },
+  SAVED_SUITE_RUN: {
+    example: 'Run it on staging',
+    scope: 'active-project',
+    permission: 'read',
+    parameters: z.object({ environmentName: z.string().min(1).max(160), status: z.boolean() }).strict(),
+  },
+  COUNT_SCENARIOS: {
+    example: 'How many test scenarios do we have?',
+    scope: 'active-project',
+    permission: 'read',
+    parameters: z.object({}).strict(),
+  },
   RUN_OUTCOMES: {
     example: 'Show run stats for the last 7 days',
     scope: 'active-project',
@@ -152,7 +164,10 @@ function referencedAction(
   }
 }
 
-export function recognizeWorkspaceAction(body: string): Recognition | undefined {
+export function recognizeWorkspaceAction(
+  body: string,
+  { providerScenarioInventory = false }: { providerScenarioInventory?: boolean } = {},
+): Recognition | undefined {
   const text = body
     .trim()
     .replace(/^please\s+/i, '')
@@ -225,10 +240,22 @@ export function recognizeWorkspaceAction(body: string): Recognition | undefined 
     const subject = runStatus[1].trim()
     return subject ? referencedAction('RUN_STATUS', subject) : action('RUN_STATUS', { query: '' })
   }
+  if (
+    !providerScenarioInventory &&
+    /^how many (?:test )?(?:scenarios|test cases)(?: (?:do we (?:currently )?have|we (?:currently )?have|are (?:currently )?(?:available|saved)))?(?: (?:available|in (?:this|the current) project))?$/i.test(
+      text,
+    )
+  )
+    return action('COUNT_SCENARIOS', {})
+  const suiteRun = /^(run it|check its run status) on (.{1,160})$/i.exec(text)
+  if (suiteRun)
+    return action('SAVED_SUITE_RUN', { environmentName: suiteRun[2].trim(), status: !/^run/i.test(suiteRun[1]) })
   const exactSuite = parseExactSuiteCreate(body)
   if (exactSuite) return action('CREATE_EXACT_SUITE', exactSuite)
   const suite = parseSuiteEditorRequest(body)
   if (suite) return action('SUITE_EDITOR', suite)
+  const namedSuite = /^create (?:a|an) ([^?!]{3,160}) suite$/i.exec(text)
+  if (namedSuite) return action('SUITE_EDITOR', { title: namedSuite[1].trim() })
   if (/^(?:create|add)\s+(?:(?:a|new|the)\s+)*(?:test\s+)?suite\b/i.test(text))
     return { id: 'GUIDANCE', content: suiteRequestClarification(body) }
   if (

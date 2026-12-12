@@ -18,9 +18,10 @@ import { LayoutDashboard } from 'lucide-react'
 import { requireActiveProject } from '@/lib/active-project'
 import { DashboardStartPanel } from '../../(dashboard-components)/dashboard-start-panel'
 import { withProjectScope } from '@/lib/project-scope'
+import prisma from '@/config/db-config'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Dashboard',
+  title: 'Dashboard',
   description: 'Check metrics, entity states, execution health, and quick actions.',
 }
 
@@ -29,10 +30,15 @@ export const dynamic = 'force-dynamic'
 const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: string }> }) => {
   const { project } = await searchParams
   const activeProject = await requireActiveProject(project)
-  const [entityMetrics, metrics, testSuiteExecutionData] = await Promise.all([
+  const [entityMetrics, metrics, testSuiteExecutionData, unfinishedJourney] = await Promise.all([
     getEntityMetrics(activeProject.id),
     getDashboardMetrics(activeProject.id),
     getTestSuiteExecutionData(activeProject.id),
+    prisma.qualityJourney.findFirst({
+      where: { targetProjectId: activeProject.id, status: { in: ['ACTIVE', 'PAUSED'] }, stage: { not: 'CLOSED' } },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+      select: { id: true },
+    }),
   ])
   const { testCasesCount, testSuitesCount, runningTestRunsCount } = entityMetrics
 
@@ -64,39 +70,46 @@ const Dashboard = async ({ searchParams }: { searchParams: Promise<{ project?: s
           All project reports
         </Button>
       </nav>
-      <DashboardStartPanel entityMetrics={entityMetrics} projectId={activeProject.id} />
+      <DashboardStartPanel
+        entityMetrics={entityMetrics}
+        projectId={activeProject.id}
+        unfinishedJourneyId={unfinishedJourney?.id}
+      />
 
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(18rem,1fr)]" id="dashboard-content">
-        <div className="grid min-w-0 gap-4">
-          <div className="grid min-w-0 items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))]">
-            <AppDrawer
-              projectId={activeProject.id}
-              metrics={metrics}
-              title="Attention Needed"
-              hasExecutionEvidence={entityMetrics.completedTestRunsCount > 0}
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-2" id="dashboard-content">
+        <section aria-label="Execution health" className="min-w-0 space-y-4">
+          <AppDrawer
+            projectId={activeProject.id}
+            metrics={metrics}
+            title="Attention Needed"
+            hasExecutionEvidence={entityMetrics.completedTestRunsCount > 0}
+          />
+          <ExecutionHealthPanel
+            featureData={testSuiteExecutionData}
+            createRunHref={testSuitesCount > 0 ? withProjectScope('/test-runs/create', activeProject.id) : undefined}
+          />
+        </section>
+        <section aria-label="Workspace inventory and actions" className="min-w-0 space-y-4">
+          <DataCardGrid>
+            <DataCard
+              title="Test scenarios"
+              value={testCasesCount}
+              link={withProjectScope('/test-cases', activeProject.id)}
             />
-            <DataCardGrid>
-              <DataCard
-                title="Test Cases"
-                value={testCasesCount}
-                link={withProjectScope('/test-cases', activeProject.id)}
-              />
-              <DataCard
-                title="Test Suites"
-                value={testSuitesCount}
-                link={withProjectScope('/test-suites', activeProject.id)}
-              />
-              <OngoingTestRunsCard
-                key={activeProject.id}
-                initialCount={runningTestRunsCount}
-                link={withProjectScope('/test-runs', activeProject.id)}
-                projectId={activeProject.id}
-              />
-            </DataCardGrid>
-          </div>
+            <DataCard
+              title="Test suites"
+              value={testSuitesCount}
+              link={withProjectScope('/test-suites', activeProject.id)}
+            />
+            <OngoingTestRunsCard
+              key={activeProject.id}
+              initialCount={runningTestRunsCount}
+              link={withProjectScope('/test-runs', activeProject.id)}
+              projectId={activeProject.id}
+            />
+          </DataCardGrid>
           <QuickActionsDrawer projectId={activeProject.id} showJourneyAction={false} />
-        </div>
-        <ExecutionHealthPanel featureData={testSuiteExecutionData} />
+        </section>
       </div>
     </div>
   )

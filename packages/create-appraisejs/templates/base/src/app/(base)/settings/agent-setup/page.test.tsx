@@ -6,12 +6,12 @@ import type { ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker
 
 const mocks = vi.hoisted(() => ({
   project: vi.fn(),
+  draft: vi.fn(),
   readiness: vi.fn(),
   cacheObservation: vi.fn(),
-  claudeStatus: vi.fn(),
-  cursorStatus: vi.fn(),
   notFound: vi.fn(),
 }))
+vi.mock('@/config/db-config', () => ({ default: { qualityJourneyDraft: { findFirst: mocks.draft } } }))
 vi.mock('@/lib/active-project', () => ({ requireActiveProject: mocks.project }))
 vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({
   observeManagedJourneyProviderChoice: mocks.cacheObservation,
@@ -19,16 +19,8 @@ vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({
 vi.mock('@/services/coordinator/app-managed-journey-readiness', () => ({
   getManagedJourneyReadinessForProvider: mocks.readiness,
 }))
-vi.mock('@/services/provider-connection/claude-code-connection-service', () => ({
-  getClaudeCodeConnection: mocks.claudeStatus,
-}))
-vi.mock('@/services/provider-connection/cursor-connection-service', () => ({
-  getCursorConnection: mocks.cursorStatus,
-}))
 vi.mock('@/services/coordinator/quality-journey-service', () => ({ getQualityJourney: vi.fn() }))
 vi.mock('next/navigation', () => ({ notFound: mocks.notFound }))
-vi.mock('../claude-code-settings', () => ({ ClaudeCodeSettings: () => <p>Claude Code sign-in controls</p> }))
-vi.mock('../cursor-settings', () => ({ CursorSettings: () => <p>Cursor sign-in controls</p> }))
 vi.mock('./refresh', () => ({ AgentSetupRefresh: () => <button>Check again</button> }))
 
 import AgentSetupPage from './page'
@@ -51,15 +43,18 @@ const blocked = (provider: ManagedWorkerProvider): ManagedJourneyProviderReadine
   settingsHref: '',
 })
 
-function setReadiness(values: Record<ManagedWorkerProvider, ManagedJourneyProviderReadiness>) {
-  mocks.readiness.mockImplementation((_: unknown, provider: ManagedWorkerProvider) => Promise.resolve(values[provider]))
+function setReadiness(values: Partial<Record<ManagedWorkerProvider, ManagedJourneyProviderReadiness>>) {
+  mocks.readiness.mockImplementation((_: unknown, provider: ManagedWorkerProvider) =>
+    Promise.resolve(values[provider] ?? blocked(provider)),
+  )
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.project.mockResolvedValue({ id: 'project-1' })
-  mocks.claudeStatus.mockResolvedValue({ state: 'connected' })
-  mocks.cursorStatus.mockResolvedValue({ state: 'connected' })
+  mocks.draft.mockImplementation(async ({ where }) =>
+    where.id === 'draft-1' && where.targetProjectId === 'project-1' ? { id: 'draft-1' } : null,
+  )
   setReadiness({ CODEX: ready('CODEX'), CLAUDE_CODE: ready('CLAUDE_CODE'), CURSOR: ready('CURSOR') })
 })
 
@@ -96,7 +91,10 @@ it('does not mistake a connected lookup status for managed Journey readiness', a
       searchParams: Promise.resolve({ project: 'project-1', provider: 'CLAUDE_CODE', returnTo: draftHref }),
     }),
   )
-  expect(screen.getByText('Claude Code sign-in controls')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Manage Claude Code in Integrations' })).toHaveAttribute(
+    'href',
+    `/collaboration/ai-providers?${new URLSearchParams({ provider: 'claude-code', project: 'project-1', returnTo: draftHref })}`,
+  )
   expect(screen.queryByRole('link', { name: 'Continue your brief' })).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Use Codex for this brief' })).toHaveAttribute(
     'href',
@@ -104,7 +102,7 @@ it('does not mistake a connected lookup status for managed Journey readiness', a
   )
 })
 
-it('shows Cursor connection controls and other ready providers for a saved brief', async () => {
+it('links to the canonical Cursor connection and shows other ready providers for a saved brief', async () => {
   setReadiness({
     CODEX: ready('CODEX'),
     CLAUDE_CODE: blocked('CLAUDE_CODE'),
@@ -120,7 +118,10 @@ it('shows Cursor connection controls and other ready providers for a saved brief
       searchParams: Promise.resolve({ project: 'project-1', provider: 'CURSOR', returnTo: draftHref }),
     }),
   )
-  expect(screen.getByText('Cursor sign-in controls')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Manage Cursor in Integrations' })).toHaveAttribute(
+    'href',
+    `/collaboration/ai-providers?${new URLSearchParams({ provider: 'cursor', project: 'project-1', returnTo: draftHref })}`,
+  )
   expect(screen.getByRole('link', { name: 'Use Codex for this brief' })).toHaveAttribute(
     'href',
     `${draftHref}&assistant=CODEX`,
@@ -154,4 +155,15 @@ it('refuses a cross-project return and keeps a safe project-scoped path', async 
     'href',
     '/quality-journeys/new?project=project-1',
   )
+})
+
+it.each([
+  [draftHref, draftHref],
+  [draftHref + '&project=other-project', '/quality-journeys/new?project=project-1'],
+  [[draftHref, draftHref], '/quality-journeys/new?project=project-1'],
+  ['/quality-journeys/drafts/foreign-draft?project=project-1', '/quality-journeys/new?project=project-1'],
+  ['/quality-journeys/drafts/../draft-1?project=project-1', '/quality-journeys/new?project=project-1'],
+])('only returns to an exact owned draft for %s', async (returnTo, expected) => {
+  render(await AgentSetupPage({ searchParams: Promise.resolve({ project: 'project-1', provider: 'CODEX', returnTo }) }))
+  expect(screen.getByRole('link', { name: 'Continue your brief' })).toHaveAttribute('href', expected)
 })

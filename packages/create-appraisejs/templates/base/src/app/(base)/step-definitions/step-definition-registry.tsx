@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Clock3, LayoutGrid, List, MoreHorizontal, PencilLine, Search, Trash2 } from 'lucide-react'
 
@@ -32,6 +32,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { withProjectScope } from '@/lib/project-scope'
 import { toast } from '@/hooks/use-toast'
 import type { ActionResponse } from '@/types/form/actionHandler'
 import type { StepDefinitionDraftSummary, StepDefinitionOption } from '@/types/step-definition-option'
@@ -212,12 +213,20 @@ function ReadyDefinitionRow({
 export function StepDefinitionRegistry({
   definitions,
   drafts,
+  selected,
+  projectId,
 }: {
   definitions: StepDefinitionOption[]
   drafts: StepDefinitionDraftSummary[]
+  selected?: StepDefinitionOption
+  projectId?: string
 }) {
   const { push, refresh } = useRouter()
   const [query, setQuery] = useState('')
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    heading.current?.focus()
+  }, [])
   const [group, setGroup] = useState('all')
   const [view, setView] = useState<'cards' | 'compact'>('cards')
   const [dialog, setDialog] = useState<DialogState>(null)
@@ -267,11 +276,14 @@ export function StepDefinitionRegistry({
           stepId: dialog.definition.reference.id,
           version: dialog.definition.reference.version,
           newVersion: value,
+          expectedReferenceHash: dialog.definition.reference.definitionHash,
+          ...(projectId ? { expectedProjectId: projectId } : {}),
         })
         if (!response.success) throw new Error(actionError(response))
         const draft = response.data as { id: string }
         toast({ title: 'Version draft created', description: `${value} is ready to edit.` })
-        push(`/step-definitions/drafts/${draft.id}`)
+        const href = `/step-definitions/drafts/${draft.id}`
+        push(projectId ? withProjectScope(href, projectId) : href)
         return
       }
       if (dialog.kind === 'deprecate') {
@@ -308,6 +320,28 @@ export function StepDefinitionRegistry({
 
   return (
     <div className="space-y-4">
+      {selected && (
+        <section aria-labelledby="step-review-heading" className="space-y-3 rounded-lg border p-4">
+          <h2 id="step-review-heading" tabIndex={-1} ref={heading} className="font-medium">
+            Review exact Step Definition version
+          </h2>
+          <p>
+            {selected.title} v{selected.reference.version}
+          </p>
+          <p className="break-all font-mono text-xs">
+            {selected.reference.id} · {selected.reference.definitionHash}
+          </p>
+          <p className="break-words text-sm">{selected.description}</p>
+          <code className="block break-words text-sm">{selected.signature}</code>
+          {selected.sourceOwned ? (
+            <p className="text-sm">This version is source managed. New versions use source registration.</p>
+          ) : (
+            <Button type="button" onClick={() => openVersionDialog(selected)}>
+              Create a version draft
+            </Button>
+          )}
+        </section>
+      )}
       {drafts.length ? (
         <section aria-labelledby="step-definition-drafts-heading" className="space-y-3">
           <div>

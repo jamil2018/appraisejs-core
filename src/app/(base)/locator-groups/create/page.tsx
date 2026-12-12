@@ -10,7 +10,7 @@ import { Metadata } from 'next'
 import { requireActiveProject } from '@/lib/active-project'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Locator Group',
+  title: 'Create Locator Group',
   description: 'Create a new locator group',
 }
 

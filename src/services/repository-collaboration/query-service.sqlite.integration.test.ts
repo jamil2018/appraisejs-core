@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
 
 import { connectCollaboration } from './binding-service'
-import { getCollaborationStatus } from './query-service'
+import { getCollaborationStatus, readCollaborationChanges, readCollaborationOperation } from './query-service'
 
 const fixtures: Array<{ client: PrismaClient; workspace: string }> = []
 const beginning = new Date('2026-09-09T00:00:00.000Z')
@@ -71,5 +71,69 @@ describe('collaboration status scheduler boundary', () => {
       observeRemote,
     })
     expect(observeRemote).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('passive collaboration reads', () => {
+  it('finds an aged-out operation by exact ownership without ticking or exposing raw diagnostic data', async () => {
+    const { client, binding, target } = await fixture()
+    const foreign = await client.targetProject.create({
+      data: {
+        kind: target.kind,
+        displayName: target.displayName,
+        canonicalIdentity: target.canonicalIdentity + '-other',
+        fingerprint: `sha256:${'b'.repeat(64)}`,
+      },
+    })
+    const foreignBinding = await client.collaborationBinding.create({
+      data: {
+        targetProjectId: foreign.id,
+        portableProjectId: 'foreign',
+        repositoryRoot: binding.repositoryRoot + '-other',
+        trackedBranch: binding.trackedBranch,
+      },
+    })
+    const operation = {
+      intent: 'PUBLISH' as const,
+      trigger: 'test',
+      policyVersion: binding.policyVersion,
+      state: 'COMPLETED' as const,
+    }
+    const aged = await client.collaborationOperation.create({
+      data: {
+        ...operation,
+        bindingId: binding.id,
+        idempotencyKey: 'older',
+        createdAt: beginning,
+        blockerJson: JSON.stringify({ detail: 'PRIVATE_CHECKOUT_DIAGNOSTIC' }),
+        receiptJson: JSON.stringify({ detail: 'PRIVATE_MUTATION_RECEIPT' }),
+      },
+    })
+    await client.collaborationOperation.createMany({
+      data: Array.from({ length: 50 }, (_, index) => ({
+        ...operation,
+        bindingId: binding.id,
+        idempotencyKey: 'recent-' + index,
+        createdAt: new Date(beginning.getTime() + index + 1),
+      })),
+    })
+    const other = await client.collaborationOperation.create({
+      data: { ...operation, bindingId: foreignBinding.id, idempotencyKey: 'same-name-project' },
+    })
+    const overview = await readCollaborationChanges(target.id, client)
+    expect(overview?.history).toHaveLength(50)
+    expect(overview?.history.map(row => row.id)).not.toContain(aged.id)
+    const exact = await readCollaborationOperation(target.id, aged.id, client)
+    expect(exact).toMatchObject({ id: aged.id, state: 'COMPLETED' })
+    expect(JSON.stringify(exact)).not.toMatch(/PRIVATE_CHECKOUT_DIAGNOSTIC|PRIVATE_MUTATION_RECEIPT/)
+    await expect(readCollaborationOperation(target.id, other.id, client)).resolves.toBeNull()
+    await expect(readCollaborationOperation(foreign.id, aged.id, client)).resolves.toBeNull()
+    await expect(readCollaborationOperation(target.id, 'missing-op', client)).resolves.toBeNull()
+    await expect(readCollaborationOperation(target.id, 'x'.repeat(201), client)).resolves.toBeNull()
+    expect(await client.collaborationBinding.findUnique({ where: { id: binding.id } })).toMatchObject({
+      nextRemoteCheckAt: binding.nextRemoteCheckAt,
+      lastRemoteCheckAt: binding.lastRemoteCheckAt,
+      updatedAt: binding.updatedAt,
+    })
   })
 })

@@ -118,7 +118,7 @@ export function JourneyArtifactsLayout({ scope, children }: { scope: ArtifactSco
   const restoreDesktopFocus = useRef(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const desktopListOpen = !artifact
-  const read = useArtifactRead(scope, !artifact && (desktop || mobileOpen))
+  const read = useArtifactRead(scope, desktop || mobileOpen)
 
   useLayoutEffect(() => {
     if (!desktopListOpen || !restoreDesktopFocus.current) return
@@ -173,7 +173,7 @@ export function JourneyArtifactsLayout({ scope, children }: { scope: ArtifactSco
           if (closeTimer.current) clearTimeout(closeTimer.current)
           closeTimer.current = null
           setClosing(false)
-          artifactTrigger.current = trigger
+          if (trigger) artifactTrigger.current = trigger
           setArtifact(next)
         },
         closeArtifact,
@@ -239,12 +239,12 @@ function ArtifactViewerSidebar({
   const closeButton = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (expanded) closeButton.current?.focus({ preventScroll: true })
-  }, [artifact?.href, expanded])
+  }, [expanded])
 
   return (
     <aside
       aria-label="Artifact viewer"
-      className="group/viewer relative hidden min-h-0 shrink-0 motion-safe:transition-[width] motion-safe:ease-in-out motion-safe:[transition-duration:220ms] motion-safe:data-[resizing=true]:transition-none motion-safe:data-[expanded=false]:[transition-delay:120ms] xl:flex"
+      className="group/viewer relative hidden min-h-0 min-w-0 max-w-full shrink-0 overflow-x-clip motion-safe:transition-[width] motion-safe:ease-in-out motion-safe:[transition-duration:220ms] motion-safe:data-[resizing=true]:transition-none motion-safe:data-[expanded=false]:[transition-delay:120ms] xl:flex"
       data-expanded={expanded}
       data-resizing={dragWidth !== null}
       id={artifactViewerId}
@@ -268,7 +268,7 @@ function ArtifactViewerSidebar({
       )}
       <div className="absolute inset-0 overflow-clip bg-card">
         <div
-          className="absolute inset-y-0 right-0 flex flex-col border-l border-border opacity-0 group-data-[expanded=true]/viewer:opacity-100 motion-safe:transition-opacity motion-safe:[transition-delay:220ms] motion-safe:[transition-duration:120ms] motion-safe:group-data-[expanded=false]/viewer:[transition-delay:0ms]"
+          className="absolute inset-y-0 right-0 flex max-w-full flex-col border-l border-border opacity-0 group-data-[expanded=true]/viewer:opacity-100 motion-safe:transition-opacity motion-safe:[transition-delay:220ms] motion-safe:[transition-duration:120ms] motion-safe:group-data-[expanded=false]/viewer:[transition-delay:0ms]"
           style={{ width }}
         >
           {artifact && (
@@ -289,6 +289,7 @@ function ArtifactViewerSidebar({
                   <X aria-hidden="true" />
                 </Button>
               </div>
+              <ArtifactSwitcher artifact={artifact} />
               <ArtifactFrame artifact={artifact} />
             </>
           )}
@@ -312,16 +313,54 @@ function ArtifactViewerSheet() {
       }}
     >
       <SheetContent
-        className="gap-0 bg-card p-0 max-sm:max-w-none"
+        className="min-w-0 max-w-[100dvw] gap-0 overflow-hidden bg-card p-0 sm:max-w-xl"
         initialFocus={title}
         finalFocus={() => visibleArtifactTrigger() ?? true}
       >
         <SheetTitle ref={title} tabIndex={-1} className="break-words border-b border-border p-4 pr-16">
           {artifact?.title ?? 'Artifact viewer'}
         </SheetTitle>
-        {artifact && <ArtifactFrame artifact={artifact} />}
+        {artifact && (
+          <>
+            <ArtifactSwitcher artifact={artifact} />
+            <ArtifactFrame artifact={artifact} />
+          </>
+        )}
       </SheetContent>
     </Sheet>
+  )
+}
+
+function ArtifactSwitcher({ artifact }: { artifact: OpenArtifact }) {
+  const view = use(ArtifactsContext)
+  const data = view?.read.data
+  if (!view || !data || groups.flatMap(({ kind }) => data[kind]).length < 2) return null
+  return (
+    <label className="flex shrink-0 flex-col gap-1 border-b border-border px-4 py-2 text-xs text-muted-foreground">
+      Switch artifact
+      <select
+        className="app-focus h-9 w-full min-w-0 rounded-md border border-input bg-card px-2 text-sm text-foreground"
+        value={artifact.href}
+        onChange={event => {
+          const entry = groups
+            .flatMap(({ kind }) => data[kind])
+            .find(row => journeyArtifactViewerHref(row.href) === event.target.value)
+          if (entry) view.openArtifact({ href: journeyArtifactViewerHref(entry.href), title: entry.title }, null)
+        }}
+      >
+        {groups
+          .filter(({ kind }) => data[kind].length)
+          .map(({ kind, label }) => (
+            <optgroup key={kind} label={label}>
+              {data[kind].map(entry => (
+                <option key={entry.id} value={journeyArtifactViewerHref(entry.href)}>
+                  {entry.title}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+      </select>
+    </label>
   )
 }
 

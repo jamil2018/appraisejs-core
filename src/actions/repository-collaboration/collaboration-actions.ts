@@ -61,7 +61,7 @@ const executeSchema = projectSchema
     operationId: z.string().trim().min(1).max(200),
     expectedVersion: z.number().int().positive(),
     preparedDigest: collaborationDigestSchema,
-    idempotencyKey: z.string().min(1),
+    idempotencyKey: z.string().min(1).optional(),
     expectedFilesystemSnapshotHash: z.string().nullable().optional(),
   })
   .strict()
@@ -236,8 +236,13 @@ export async function executeCollaborationAction(input: unknown): Promise<Action
   try {
     const value = executeSchema.parse(input)
     const project = await requireActiveProjectForMutation(value.targetProjectId)
-    await requireCollaborationOperationForProject(value.operationId, project.id)
-    return result(await executeCollaborationOperation(value))
+    const operation = await requireCollaborationOperationForProject(value.operationId, project.id)
+    return result(
+      await executeCollaborationOperation({
+        ...value,
+        idempotencyKey: value.idempotencyKey ?? operation.idempotencyKey,
+      }),
+    )
   } catch (error) {
     return failure(error)
   }

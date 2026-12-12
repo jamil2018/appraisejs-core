@@ -3,9 +3,6 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useReducedMotionMock } from '@/test/motion-react-vitest-mocks'
-import '@/test/setup-motion-react-mocks'
-
 import Template, { getPageTransitionVariant } from './template'
 
 const { usePathnameMock } = vi.hoisted(() => ({
@@ -19,7 +16,6 @@ vi.mock('next/navigation', () => ({
 describe('Template', () => {
   beforeEach(() => {
     usePathnameMock.mockReturnValue('/')
-    useReducedMotionMock.mockReturnValue(false)
   })
 
   it('renders route content inside the transition wrapper', () => {
@@ -65,18 +61,13 @@ describe('Template', () => {
     expect(screen.getByText('Route content').closest('[data-page-transition]')).not.toBe(initialWrapper)
   })
 
-  it('disables the entrance animation when reduced motion is enabled', () => {
-    useReducedMotionMock.mockReturnValue(true)
-
+  it('leaves visibility to the CSS motion preference with no inline animation styles', () => {
     render(
       <Template>
         <span>Reduced motion content</span>
       </Template>,
     )
 
-    expect(screen.getByText('Reduced motion content').closest('[data-page-transition]')).toHaveAttribute(
-      'data-motion-initial',
-      'false',
-    )
+    expect(screen.getByText('Reduced motion content').closest('[data-page-transition]')).not.toHaveAttribute('style')
   })
 })

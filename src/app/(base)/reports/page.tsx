@@ -17,7 +17,7 @@ import { ReportComparison } from './report-comparison'
 import ReportTable from './report-table'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Reports',
+  title: 'Reports',
   description: 'Manage reports for test runs',
 }
 

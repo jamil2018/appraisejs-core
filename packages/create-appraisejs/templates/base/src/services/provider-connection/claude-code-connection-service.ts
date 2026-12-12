@@ -153,7 +153,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
 
   async function bindLookup() {
     const unavailableSession = () =>
-      new ServiceError('Connect Claude Code in Settings before sending a lookup.', 'CONFLICT')
+      new ServiceError('Connect Claude Code in AI providers before sending a lookup.', 'CONFLICT')
     const boundRevision = revision
     return bindVerifiedNativeLookup<ClaudeCodeCli, ClaudeCodeReply, undefined>({
       resolveCli,
@@ -169,7 +169,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
 
   async function bindJourney() {
     const unavailableSession = () =>
-      new ServiceError('Connect Claude Code in Settings before starting a Journey role.', 'CONFLICT')
+      new ServiceError('Connect Claude Code in AI providers before starting a Journey role.', 'CONFLICT')
     const boundRevision = revision
     if (operation) throw unavailableSession()
     const cli = await resolveCli()

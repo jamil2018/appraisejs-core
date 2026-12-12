@@ -6,6 +6,9 @@ import dependencyLock from './playwright-lock.json'
 import packageManifest from './playwright-package.json'
 
 export const playwrightExportDirectory = 'appraise-playwright'
+export const playwrightManifestPath = playwrightExportDirectory + '/appraise-project.json'
+export const playwrightRunnerPath = playwrightExportDirectory + '/tests/project.spec.cjs'
+export const playwrightRegistrationLine = '  test(scenario.scenarioRevisionId, async ({}, testInfo) => {'
 export const playwrightWorkflowPath = '.github/workflows/appraise-playwright.yml'
 export const playwrightWorkflowTrigger = 'workflow_dispatch'
 
@@ -41,7 +44,7 @@ const { test, expect } = require('@playwright/test')
 const { scenarios } = require('../appraise-project.json')
 
 for (const scenario of scenarios) {
-  test(scenario.scenarioRevisionId, async ({}, testInfo) => {
+${playwrightRegistrationLine}
     const result = await new Promise(resolve => {
       execFile(
         process.execPath,

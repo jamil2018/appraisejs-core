@@ -22,6 +22,9 @@ import {
 } from '@/lib/quality-journey/managed-worker-preferences'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 
+import { bindChatGptJourneySender } from './chatgpt-journey-sender'
+import { assertChatGptJourneySchema } from './chatgpt-journey-schema'
+
 export type ManagedJourneyProvider = ManagedWorkerProvider
 type DispatchCustody = { attemptId: string; signal?: AbortSignal; reportProgress?: ReportManagedProviderProgress }
 const claudeDispatchIdentity = z.object({
@@ -36,6 +39,7 @@ const cursorDispatchIdentity = z.object({
 })
 
 export function managedJourneyProvider(journey: { managedWorkerProvider?: string | null }): ManagedJourneyProvider {
+  if (journey.managedWorkerProvider === 'CHATGPT') return 'CHATGPT'
   if (journey.managedWorkerProvider === 'CLAUDE_CODE') return 'CLAUDE_CODE'
   if (journey.managedWorkerProvider === 'CURSOR') return 'CURSOR'
   if (journey.managedWorkerProvider === 'CODEX' || journey.managedWorkerProvider == null) return 'CODEX'
@@ -47,6 +51,11 @@ export function managedJourneyProviderEnabled(provider: ManagedJourneyProvider) 
 }
 
 export function assertManagedJourneyRequest(provider: ManagedJourneyProvider, prompt: string, schema?: object) {
+  if (provider === 'CHATGPT') {
+    if (schema) assertChatGptJourneySchema(schema)
+    if (Buffer.byteLength(prompt, 'utf8') > 1_000_000)
+      throw new ServiceError('The exact Journey prompt exceeds the ChatGPT request budget.', 'CONFLICT')
+  }
   if (provider === 'CLAUDE_CODE') assertClaudeCodeJourneyRequest(prompt, schema)
   if (provider === 'CURSOR') assertCursorJourneyRequest(prompt, schema)
 }
@@ -56,6 +65,7 @@ export async function assertManagedProviderAtReservation(
   input: { journeyId: string; targetProjectId: string },
   provider: ManagedJourneyProvider,
   preferences: ManagedWorkerPreferences = {},
+  expectedChatGptAccount?: string | null,
 ) {
   const journey = await tx.qualityJourney.findFirst({
     where: { id: input.journeyId, targetProjectId: input.targetProjectId },
@@ -65,6 +75,8 @@ export async function assertManagedProviderAtReservation(
     journey.hostingMode !== 'APP_SERVER_LOCAL_V1' ||
     journey.status !== 'ACTIVE' ||
     managedJourneyProvider(journey) !== provider ||
+    (provider === 'CHATGPT' &&
+      (!expectedChatGptAccount || journey.managedChatGptAccountKey !== expectedChatGptAccount)) ||
     (journey.managedWorkerModel ?? undefined) !== (preferences.managedWorkerModel ?? undefined) ||
     (journey.managedWorkerEffort ?? undefined) !== (preferences.managedWorkerEffort ?? undefined)
   )
@@ -75,8 +87,29 @@ export async function assertManagedProviderAtReservation(
 export async function bindManagedJourneySender(
   provider: ManagedJourneyProvider,
   requestedPreferences: ManagedWorkerPreferences = {},
+  accountKey?: string | null,
 ) {
   const preferences = parseManagedWorkerPreferences(provider, requestedPreferences)
+  if (provider === 'CHATGPT') {
+    const sender = await bindChatGptJourneySender(accountKey, preferences.managedWorkerModel)
+    return {
+      provider,
+      managedDispatchIdentityJson: canonicalContractJson({
+        provider,
+        protocol: 'chatgpt-plan-responses/v1',
+        accountFingerprint: sender.accountKey,
+        model: sender.model,
+      }),
+      assertReady: sender.assertCurrentAccount,
+      run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) => {
+        if (!custody?.signal) throw new ServiceError('Journey dispatch requires its controlled deadline.', 'CONFLICT')
+        return sender.run(prompt, outputSchema, custody.signal)
+      },
+      failureDetail: () =>
+        'ChatGPT did not provide a confirmed usable result. Reconcile the original work before retrying.',
+      cleanupVerified: (_attemptId: string) => sender.cleanupVerified(),
+    }
+  }
   if (provider === 'CLAUDE_CODE') {
     const sender = await bindClaudeCodeJourneySender()
     const identity = claudeDispatchIdentity.parse(sender.identity)

@@ -9,7 +9,7 @@ import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Create Tag',
+  title: 'Create Tag',
   description: 'Create a new tag to be used in your test cases',
 }
 

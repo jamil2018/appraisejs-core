@@ -37,7 +37,7 @@ test.describe('Navigation @navigation', () => {
     { path: '/step-definitions', heading: 'Step Definitions' },
     { path: '/template-test-cases', heading: 'Case Templates' },
     { path: '/test-suites', heading: 'Test Suites' },
-    { path: '/test-cases', heading: 'Test Cases' },
+    { path: '/test-cases', heading: 'Test scenarios' },
     { path: '/test-runs', heading: 'Test Runs' },
     { path: '/reports', heading: 'Reports' },
     { path: '/reports/test-cases', heading: 'Failing Test Cases Report' },
@@ -55,7 +55,7 @@ test.describe('Navigation @navigation', () => {
     { path: '/test-suites/create', heading: 'Create Test Suite' },
     { path: '/test-cases/create', heading: 'Create New Test Case' },
     { path: '/test-cases/create-from-template', heading: 'Create Test Case From Template' },
-    { path: '/test-runs/create', heading: 'Create Test Run' },
+    { path: '/test-runs/create', heading: 'Create run' },
   ]
 
   test('primary list and create routes render expected headings', async ({ page }) => {
@@ -79,27 +79,35 @@ test.describe('Navigation @navigation', () => {
 
     const areas = page.getByRole('navigation', { name: 'App sections' })
     await expect(areas.getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'true')
+    for (const name of ['New chat', 'New journey']) {
+      await expect(page.getByRole('link', { name, exact: true })).not.toHaveAttribute('aria-current', 'page')
+    }
+    const objective = page.locator('#quality-journey-objective')
+    await objective.fill('Unsent objective  ')
     const search = page.getByRole('button', { name: 'Search chats and Journeys' })
     await search.click()
-    const input = page.getByRole('searchbox', { name: 'Search recent chats and Journeys' })
+    const input = page.getByRole('searchbox', { name: 'Search titles' })
     await expect(input).toBeFocused()
     await input.fill('Older checkout')
-    await expect(page.getByText('No recent matches. Search full history for older items.')).toBeVisible()
+    await expect(page.getByRole('link', { name: /Older checkout chat/ })).toBeVisible()
+    await expect(page).toHaveURL(/\/quality-journeys\/new\?project=/)
     await input.press('Escape')
     await expect(search).toBeFocused()
+    await expect(objective).toHaveValue('Unsent objective  ')
+    await objective.fill('')
     await search.press('Enter')
     await input.fill('Older checkout')
-    await page.getByRole('link', { name: 'Search full history', exact: true }).click()
     await expect(page.getByRole('searchbox', { name: 'Search titles' })).toHaveValue('Older checkout')
     await expect(page.getByRole('link', { name: /Older checkout chat/ })).toHaveAttribute(
       'href',
       new RegExp('project=' + seededIds.targetProject),
     )
 
+    await input.press('Escape')
     await areas.getByRole('link', { name: 'Workspace' }).click()
     await expectPageHeading(page, 'Dashboard')
     await expect(areas.getByRole('link', { name: 'Workspace' })).toHaveAttribute('aria-current', 'true')
-    await expect(page.getByRole('button', { name: 'Test Cases 2', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Test scenarios 2', exact: true })).toBeVisible()
   })
 
   test('test cases keep creation, search, and selection actions together', async ({ page }) => {
@@ -178,6 +186,15 @@ test.describe('Navigation @navigation', () => {
     await expect(rail.getByRole('link', { name: 'Integrations' })).toBeVisible()
     const expand = page.getByRole('button', { name: 'Expand sidebar', exact: true })
     await expect(expand).toBeFocused()
+    const newChat = rail.getByRole('link', { name: 'New chat', exact: true })
+    const chats = rail.getByRole('link', { name: 'Chats', exact: true })
+    await expect(newChat).not.toHaveAttribute('aria-current', /.+/)
+    await expect(chats).toHaveAttribute('aria-current', 'true')
+    await expect(chats).toHaveAttribute('href', /^\/conversations\?project=/)
+    await newChat.click()
+    await expectPageHeading(page, 'What are we testing?')
+    await expect(newChat).toHaveAttribute('aria-current', 'page')
+    await expect(chats).toHaveAttribute('aria-current', 'true')
     const command = rail.getByRole('button', { name: 'Open Command Palette' })
     const palette = page.getByRole('dialog', { name: 'Command Palette' })
     await command.click()
@@ -200,10 +217,18 @@ test.describe('Navigation @navigation', () => {
     await expect(root).toHaveClass(/\blight\b/)
     await page.goto('/test-cases')
     await expect(root).toHaveClass(/\blight\b/)
-    await expectPageHeading(page, 'Test Cases')
+    await expectPageHeading(page, 'Test scenarios')
     await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeEnabled()
     await page.goto('/settings')
     await expect(page.getByRole('button', { name: 'Light', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(root).toHaveClass(/\blight\b/)
+    const system = page.getByRole('button', { name: 'System', exact: true })
+    await system.click()
+    await expect(system).toHaveAttribute('aria-pressed', 'true')
+    await expect(root).toHaveClass(/\bdark\b/)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await expect(root).toHaveClass(/\blight\b/)
     await page.getByRole('button', { name: 'Dark', exact: true }).click()
     await expect(root).toHaveClass(/\bdark\b/)
     expect(errors).toEqual([])
@@ -212,7 +237,7 @@ test.describe('Navigation @navigation', () => {
   test('workspace screens fill wide displays and contain overflow on narrow screens', async ({ page }) => {
     const screens = [
       { path: '/dashboard', heading: 'Dashboard' },
-      { path: '/test-cases', heading: 'Test Cases' },
+      { path: '/test-cases', heading: 'Test scenarios' },
       { path: '/test-suites/create', heading: 'Create Test Suite' },
       { path: '/environments/create', heading: 'Create Environment' },
       { path: `/reports/${seededIds.report}`, heading: /Test Run Report:/ },
@@ -220,7 +245,7 @@ test.describe('Navigation @navigation', () => {
       { path: '/settings', heading: 'Settings' },
       { path: '/help', heading: 'Help' },
     ]
-    await page.setViewportSize({ width: 1920, height: 1000 })
+    await page.setViewportSize({ width: 1440, height: 900 })
     for (const { path, heading } of screens) {
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading, exact: typeof heading === 'string' })).toBeVisible()
@@ -236,10 +261,26 @@ test.describe('Navigation @navigation', () => {
           }
         })
       expect(space.used, path).toBeCloseTo(space.available, 0)
-      await page.setViewportSize({ width: 320, height: 740 })
+      await page.setViewportSize({ width: 390, height: 844 })
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), { message: path })
         .toBe(true)
+      if (path === '/projects') {
+        const row = page
+          .getByRole('table')
+          .getByRole('row')
+          .filter({
+            has: page.getByRole('button', { name: /^Rename / }),
+          })
+          .first()
+        for (const name of [/^Rename /, /^Select /, /^Remove /]) {
+          const button = row.getByRole('button', { name })
+          await expect(button).toBeVisible()
+          const bounds = await button.boundingBox()
+          expect(bounds?.x).toBeGreaterThanOrEqual(0)
+          expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(390)
+        }
+      }
       if (path === '/test-cases') {
         const columns = page.getByRole('button', { name: 'Columns', exact: true })
         await columns.click()
@@ -247,7 +288,7 @@ test.describe('Navigation @navigation', () => {
         await page.keyboard.press('Escape')
         await expect(columns).toBeFocused()
       }
-      await page.setViewportSize({ width: 1920, height: 1000 })
+      await page.setViewportSize({ width: 1440, height: 900 })
     }
   })
 
@@ -414,8 +455,8 @@ test('empty libraries keep their heading and next action together on a narrow sc
   await page.setViewportSize({ width: 320, height: 740 })
 
   await page.goto('/test-cases')
-  await expect(page.getByRole('heading', { name: 'Test Cases', level: 1 })).toBeInViewport()
-  await expect(page.getByRole('heading', { name: 'No test cases yet' })).toBeInViewport()
+  await expect(page.getByRole('heading', { name: 'Test scenarios', level: 1 })).toBeInViewport()
+  await expect(page.getByRole('heading', { name: 'No test scenarios yet' })).toBeInViewport()
   const create = page.getByRole('button', { name: 'New test case' })
   await expect(create).toBeInViewport()
   await create.click()
@@ -424,7 +465,7 @@ test('empty libraries keep their heading and next action together on a narrow sc
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
   for (const [path, title, action] of [
-    ['/test-runs', 'Test Runs', 'Create Test Run'],
+    ['/test-runs', 'Test Runs', 'Create run'],
     ['/reports', 'Reports', 'Start a Quality Journey'],
   ]) {
     await page.goto(path)

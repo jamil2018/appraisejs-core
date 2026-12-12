@@ -1,18 +1,14 @@
 import { createHash } from 'node:crypto'
-import { lstat, realpath, stat, writeFile } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { stat } from 'node:fs/promises'
 import { z } from 'zod'
 
 import { runGit, runGitAllowFailure } from '@/lib/repository-collaboration/git-runner'
 import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
 
 import { cliReply } from './gh-draft'
-import { localCheckout, validBranch } from './github-setup'
-import { privateGithubDirectory, readGithubSetupPreference } from './preferences'
+import { githubCliExecutable, localCheckout } from './github-setup'
+import { readGithubSetupPreference } from './preferences'
 
-// The fixture endpoint has no GitHub equivalent. The build used by customers
-// never enables either command, including when the host opts in to read checks.
-const BRANCH_WRITES_REHEARSED: boolean = false
 const sha = z.string().regex(/^[a-f0-9]{40}$/)
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 const actor = z.object({ id, login: z.string() })
@@ -29,8 +25,7 @@ const side = z.object({ ref: z.string(), sha, repo: z.object({ id }) })
 const prs = z
   .array(z.object({ number: id, state: z.literal('open'), head: side, base: side, body: z.string().nullable() }))
   .max(1)
-const confirmation = z.enum(['push', 'open-pr'])
-type Action = z.infer<typeof confirmation>
+type Action = 'push' | 'open-pr'
 type Relation = 'equal' | 'ahead' | 'behind' | 'diverged' | 'unknown'
 
 export type BranchCard = {
@@ -78,34 +73,13 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
   const preference = await readGithubSetupPreference(project)
   if (!preference) return null
   if (process.env.APPRAISE_GITHUB_CLI_ENABLED !== '1') throw new Error('Host CLI disabled')
-  const binary =
-    process.env.APPRAISE_GITHUB_CLI_PATH ??
-    (
-      await Promise.all(
-        ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/usr/bin/gh'].map(candidate =>
-          realpath(candidate).then(
-            () => candidate,
-            () => '',
-          ),
-        ),
-      )
-    ).find(Boolean)
-  if (!binary) throw new Error('Host CLI unavailable')
-  if (!isAbsolute(binary)) throw new Error('Host CLI path')
-  const executable = await realpath(binary)
+  const executable = await githubCliExecutable()
+  if (!executable) throw new Error('Host CLI unavailable')
   const stamp = await stat(executable)
-  if (!stamp.isFile() || !(stamp.mode & 0o111)) throw new Error('Host CLI unavailable')
   const name = preference.repository.toLowerCase()
-  const checkout = await localCheckout(path, name)
-  if (!checkout.ok) throw new Error('Checkout unavailable')
-  // The callback never receives arbitrary Git args or writes to a ref.
-  const readBranch = async () => {
-    const line = (await runGit(path, { kind: 'ci-review-branch' })).stdout.trim()
-    const branch = line.slice('refs/heads/'.length)
-    if (!line.startsWith('refs/heads/') || !validBranch(branch)) throw new Error('Named branch needed')
-    return branch
-  }
-  const branch = await readBranch()
+  const checkout = await localCheckout(path, name, preference.checkout)
+  if (!checkout.ok || !checkout.branch) throw new Error('Named checkout branch needed')
+  const branch = checkout.branch
   if (verifyClean) await verifyClean(path, checkout.head)
   const dirty = verifyClean ? false : Boolean((await runGit(path, { kind: 'ci-review-worktree-status' })).stdout)
   const api = '/repos/' + name
@@ -153,8 +127,8 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
     return candidate
   }
   const pull = branch === preference.branch ? undefined : (await findPull(head, base))?.number
-  const current = await localCheckout(path, name)
-  if (!current.ok || current.head !== checkout.head || (await readBranch()) !== branch)
+  const current = await localCheckout(path, name, preference.checkout)
+  if (!current.ok || current.head !== checkout.head || current.stamp !== checkout.stamp || current.branch !== branch)
     throw new Error('Checkout changed')
   const state = head ? await classifyGitTips(path, checkout.head, head.commit.sha) : 'unpublished'
   const baseRelation = await classifyGitTips(path, checkout.head, base.commit.sha)
@@ -167,13 +141,6 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
           ? 'open-pr'
           : undefined
       : undefined
-  const scopes = identity.scopes?.split(',').map(value => value.trim()) ?? []
-  const writes =
-    BRANCH_WRITES_REHEARSED &&
-    process.env.APPRAISE_BRANCH_FIXTURE_WRITES === '1' &&
-    Boolean(process.env.APPRAISE_GITHUB_CLI_PATH) &&
-    scopes.includes('repo') &&
-    remote.permissions?.push === true
   const fingerprint = createHash('sha256')
     .update(
       JSON.stringify({
@@ -197,8 +164,8 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
     base: preference.branch,
     dirty,
     pull,
-    next: writes ? next : undefined,
-    held: Boolean(next && !writes),
+    next: undefined,
+    held: Boolean(next),
     blocked:
       branch === preference.branch || branch === remote.default_branch
         ? 'base-branch'
@@ -211,14 +178,11 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
   return {
     card,
     fingerprint,
-    executable,
     repositoryId: remote.id,
     accountId: user.id,
     head,
     base,
     local: checkout.head,
-    findPull,
-    readRef,
   }
 }
 
@@ -251,19 +215,6 @@ export async function reviewBranchChanges(
   try {
     const review = await inspect(project, verifyClean)
     if (!review) return sectionMissing
-    if (review.card.next) {
-      const claimed = await (async () => {
-        try {
-          const directory = await privateGithubDirectory('github-branch-receipts', false)
-          await lstat(join(directory, review.fingerprint + '-' + review.card.next))
-          return true
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
-          throw error
-        }
-      })()
-      if (claimed) review.card = { ...review.card, next: undefined, claimed: true }
-    }
     return { card: review.card, fingerprint: review.fingerprint }
   } catch {
     return unavailable
@@ -271,63 +222,10 @@ export async function reviewBranchChanges(
 }
 
 export async function confirmBranchChange(
-  project: ActiveProjectContext,
-  expected: string,
-  decision: unknown,
-  activeProject: () => Promise<ActiveProjectContext>,
+  _project: ActiveProjectContext,
+  _expected: string,
+  _decision: unknown,
+  _activeProject: () => Promise<ActiveProjectContext>,
 ): Promise<BranchActionResult> {
-  if (!BRANCH_WRITES_REHEARSED || process.env.APPRAISE_BRANCH_FIXTURE_WRITES !== '1') return { status: 'stale' }
-  const action = confirmation.safeParse(decision)
-  if (!action.success || !/^[a-f0-9]{64}$/.test(expected)) return { status: 'stale' }
-  async function inspectActive() {
-    const active = await activeProject()
-    if (
-      active.id !== project.id ||
-      active.canonicalIdentity !== project.canonicalIdentity ||
-      active.canonicalPath !== project.canonicalPath
-    )
-      return null
-    return inspect(active)
-  }
-  const before = await inspectActive().catch(() => null)
-  if (!before || before.fingerprint !== expected || before.card.next !== action.data) return { status: 'stale' }
-  const directory = await privateGithubDirectory('github-branch-receipts', true)
-  const claim = join(directory, expected + '-' + action.data)
-  try {
-    // A claim is terminal for dispatch, including across process restart and lost acknowledgements.
-    await writeFile(claim, 'reserved\n', { flag: 'wx', mode: 0o600 })
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return { status: 'unknown' }
-    throw error
-  }
-  const reviewed = await inspectActive().catch(() => null)
-  if (!reviewed || reviewed.fingerprint !== expected || reviewed.card.next !== action.data) return { status: 'stale' }
-  const { card, executable, local, head, base, readRef, findPull } = reviewed
-  const branch = card.branch!
-  const baseName = card.base!
-  const isPush = action.data === 'push'
-  const endpoint = '/appraise-fixture/repositories/' + reviewed.repositoryId + '/' + action.data
-  // This endpoint is implemented solely by the disposable executable; GitHub has no corresponding write route.
-  await cliReply(executable, endpoint, {
-    branch,
-    base: baseName,
-    expectedBase: base.commit.sha,
-    expectedHead: head?.commit.sha ?? null,
-    local,
-    operation: expected,
-  }).catch(() => undefined)
-  // Reconcile once regardless of the acknowledgement; a mismatched or missing read never authorizes redispatch.
-  const receipt = await (async (): Promise<BranchActionResult> => {
-    const [actualHead, actualBase] = await Promise.all([readRef(branch), readRef(baseName)])
-    if (actualBase?.commit.sha !== base.commit.sha || actualHead?.commit.sha !== local) return { status: 'unknown' }
-    if (isPush) return { status: 'pushed', branch }
-    const pull = await findPull(actualHead, actualBase)
-    return pull?.body === '<!-- appraise-branch:' + expected + ' -->'
-      ? { status: 'opened', pull: pull.number, repository: card.repository }
-      : { status: 'unknown' }
-  })().catch((): BranchActionResult => ({ status: 'unknown' }))
-  // The result is a separate receipt. The exclusive claim remains authoritative for dispatch.
-  if ((await lstat(claim)).isFile())
-    await writeFile(claim + '.result', JSON.stringify(receipt), { mode: 0o600, flag: 'wx' })
-  return receipt
+  return { status: 'stale' }
 }

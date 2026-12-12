@@ -13,6 +13,7 @@ import {
 } from '@/actions/conversation/conversation-read-actions'
 import { Button } from '@/components/ui/button'
 import { workspaceRecordHref, workspaceRecordLabel, type WorkspaceRecord } from '@/lib/conversation/workspace-records'
+import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
 import type { WorkspaceRequest } from '@/lib/conversation/workspace-request'
 import type { ConversationReadAttempt } from '@/services/conversation/conversation-read-service'
 
@@ -190,12 +191,14 @@ function ProviderChoices({
 }
 
 function ProviderAvailability({
+  scope,
   engine,
   nativeAvailable,
   profile,
   claudeConnected,
   cursorConnected,
 }: {
+  scope: Scope
   engine: Engine
   nativeAvailable: boolean
   profile?: Profile
@@ -204,11 +207,17 @@ function ProviderAvailability({
 }) {
   const connectionNeeded = !providerConnected(engine, profile, claudeConnected, cursorConnected)
   const connectionName = accountNames[engine]
+  const provider = engine === 'CLAUDE_CODE' ? 'claude-code' : engine === 'CURSOR_CLI' ? 'cursor' : 'chatgpt'
+  const returnTo = withProjectScope(`/conversations/${scope.conversationId}`, scope.projectId)
+  const setupHref = withProjectScope(
+    AI_PROVIDERS_PATH + '?' + new URLSearchParams({ provider, returnTo }),
+    scope.projectId,
+  )
   return (
     <>
       {connectionNeeded && (
-        <Link href="/settings" className="app-focus inline-flex rounded-sm text-xs text-primary underline">
-          Connect {connectionName} in Settings
+        <Link href={setupHref} className="app-focus inline-flex rounded-sm text-xs text-primary underline">
+          Connect {connectionName} in AI providers
         </Link>
       )}
       <NativeCodexAvailability engine={engine} available={nativeAvailable} />
@@ -255,6 +264,7 @@ export function ConversationProviderControls({
       />
       {provider !== 'LOCAL' && (
         <ProviderAvailability
+          scope={scope}
           engine={engine}
           nativeAvailable={nativeAvailable}
           profile={profile}

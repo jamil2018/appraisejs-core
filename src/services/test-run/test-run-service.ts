@@ -1,6 +1,12 @@
+import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { entityQuery } from '@/lib/entity-search'
 import { moduleRunWhere } from '@/services/module/module-execution-scope'
-import { journeyRunBindingSelection, runAttemptSelection, withRunSummary } from './test-run-summary'
+import {
+  journeyRunBindingSelection,
+  runAttemptSelection,
+  unverifiedTermination,
+  withRunSummary,
+} from './test-run-summary'
 import prisma from '@/config/db-config'
 import { OwnedProcessStopError, stopOwnedProcessGroup } from '@/lib/process/owned-process-stop'
 import {
@@ -925,7 +931,7 @@ export async function scheduleTestRunCompletion(args: {
         if (executionAttempt && error instanceof OwnedProcessStopError) {
           await client.runtimeCapsuleExecutionAttempt.updateMany({
             where: { id: executionAttempt.id, ownerToken: executionAttempt.ownerToken },
-            data: { failure: 'Owned process termination is unverified; reconcile before retry.' },
+            data: { failure: unverifiedTermination },
           })
           return
         }
@@ -964,7 +970,7 @@ export async function scheduleTestRunCompletion(args: {
     if (executionAttempt && error instanceof OwnedProcessStopError) {
       await client.runtimeCapsuleExecutionAttempt.updateMany({
         where: { id: executionAttempt.id, ownerToken: executionAttempt.ownerToken },
-        data: { failure: 'Owned process termination is unverified; reconcile before retry.' },
+        data: { failure: unverifiedTermination },
       })
       await runLogger.close()
       throw error
@@ -1046,9 +1052,13 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
         },
       },
     }),
-    prisma.targetProject.findUnique({ where: { id: input.targetProjectId }, select: { kind: true } }),
+    prisma.targetProject.findUnique({
+      where: { id: input.targetProjectId },
+      select: { kind: true, automationFramework: true },
+    }),
   ])
   if (!environment || !targetProject) throw new ServiceError('Target-owned environment not found.', 'VALIDATION', 400)
+  requireCompatibleProjectAutomation(input.targetProjectId, targetProject.automationFramework, 'playwright')
   const caseById = new Map(cases.map(testCase => [testCase.id, testCase]))
   const invocations = []
   for (const selection of selections) {

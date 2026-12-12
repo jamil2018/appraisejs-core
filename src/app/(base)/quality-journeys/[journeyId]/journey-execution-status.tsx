@@ -72,7 +72,7 @@ export function JourneyExecutionStatus({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-medium">Test run</h3>
               <StatusBadge
-                label={readable(cycle.status)}
+                label={cycle.testRuns.some(run => run.diagnostic) ? 'Needs attention' : readable(cycle.status)}
                 tone={
                   cycle.status === 'COMPLETED'
                     ? 'success'
@@ -108,7 +108,11 @@ export function JourneyExecutionStatus({
                   >
                     {scenarioTitles[run.scenarioRevisionId ?? ''] ?? `View test run ${index + 1} and evidence`}
                   </Link>
-                  <span>{readable(run.result && run.result !== 'PENDING' ? run.result : run.status)}</span>
+                  <span>
+                    {run.diagnostic
+                      ? 'Termination unverified'
+                      : readable(run.result && run.result !== 'PENDING' ? run.result : run.status)}
+                  </span>
                   {run.diagnostic ? (
                     <p role="alert" className="w-full text-destructive">
                       Appraise cannot verify ownership of this process. A duplicate launch is blocked; inspect the live
@@ -235,35 +239,38 @@ export function JourneyRerunProgress({
 }) {
   return (
     <>
-      {proposals.map(proposal => (
-        <div key={proposal.id} className="space-y-2 rounded-lg border p-3">
-          <h3 className="text-sm font-medium">Selective rerun · {proposal.status}</h3>
-          <p className="text-sm">{proposal.reason}</p>
-          <p className="text-xs">{(proposal.selectedScenarioRevisionIds as string[]).length} scenarios selected</p>
-          <details>
-            <summary className="cursor-pointer text-xs">Rerun details</summary>
-            <p className="break-all text-xs">{(proposal.selectedScenarioRevisionIds as string[]).join(', ')}</p>
-            <p className="break-all font-mono text-xs text-muted-foreground">Scope: {proposal.proposalHash}</p>
-          </details>
-          {proposal.status === 'PROPOSED' ? (
-            <JourneyExecutionCommand
-              action="approve"
-              input={{ journeyId, proposalId: proposal.id, expectedProposalHash: proposal.proposalHash }}
-            >
-              Approve this rerun scope
-            </JourneyExecutionCommand>
-          ) : null}
-          {proposal.status === 'APPROVED' ? (
-            <JourneyExecutionStartForm
-              journeyId={journeyId}
-              stateHash={stateHash}
-              capsuleIds={[]}
-              environments={environments}
-              proposalId={proposal.id}
-            />
-          ) : null}
-        </div>
-      ))}
+      {proposals.map(proposal => {
+        const selected = proposal.selectedScenarioRevisionIds as string[]
+        return (
+          <div key={proposal.id} className="space-y-2 rounded-lg border p-3">
+            <h3 className="text-sm font-medium">Selective rerun · {proposal.status}</h3>
+            <p className="text-sm">{proposal.reason}</p>
+            <p className="text-xs">{`${selected.length} ${selected.length === 1 ? 'scenario' : 'scenarios'} selected`}</p>
+            <details>
+              <summary className="cursor-pointer text-xs">Rerun details</summary>
+              <p className="break-all text-xs">{selected.join(', ')}</p>
+              <p className="break-all font-mono text-xs text-muted-foreground">Scope: {proposal.proposalHash}</p>
+            </details>
+            {proposal.status === 'PROPOSED' ? (
+              <JourneyExecutionCommand
+                action="approve"
+                input={{ journeyId, proposalId: proposal.id, expectedProposalHash: proposal.proposalHash }}
+              >
+                Approve this rerun scope
+              </JourneyExecutionCommand>
+            ) : null}
+            {proposal.status === 'APPROVED' ? (
+              <JourneyExecutionStartForm
+                journeyId={journeyId}
+                stateHash={stateHash}
+                capsuleIds={[]}
+                environments={environments}
+                proposalId={proposal.id}
+              />
+            ) : null}
+          </div>
+        )
+      })}
     </>
   )
 }

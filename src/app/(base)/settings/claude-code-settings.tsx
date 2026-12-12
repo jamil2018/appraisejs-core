@@ -21,6 +21,7 @@ export function ClaudeCodeSettings({ initialStatus }: { initialStatus: ClaudeCod
   return (
     <NativeProviderSettings
       initialStatus={initialStatus}
+      provider="claude-code"
       name="Claude Code"
       description={description}
       setup={{ href: 'https://code.claude.com/docs/en/setup', label: 'Install Claude Code' }}

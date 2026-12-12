@@ -1,6 +1,6 @@
-import { Tag, TestCase, TestCaseStep } from '@prisma/client'
+import type { Tag, TestCase, TestCaseStep } from '@prisma/client'
 
 export type TestCasePickerRow = TestCase & {
-  steps: TestCaseStep[]
-  tags: Tag[]
+  steps: Pick<TestCaseStep, 'id'>[]
+  tags: Pick<Tag, 'id' | 'name'>[]
 }

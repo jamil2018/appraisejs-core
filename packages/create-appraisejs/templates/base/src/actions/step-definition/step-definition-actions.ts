@@ -1,6 +1,8 @@
 'use server'
 
 import prisma from '@/config/db-config'
+import { requireActiveProjectForMutation } from '@/lib/active-project'
+import { readStepDraftOffer, stepDraftOfferSchema } from '@/services/conversation/editor-handoff'
 import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionResponse } from '@/services/shared/errors'
 import {
   StepDefinitionRegistryError,
@@ -71,8 +73,21 @@ async function respond<T>(operation: () => Promise<T>, revalidate = false): Prom
   }
 }
 
-export async function createStepDefinitionDraftAction(definition: unknown): Promise<ActionResponse> {
-  return respond(() => registry.createDraft(definition), true)
+export async function createStepDefinitionDraftAction(
+  definition: unknown,
+  chatOffer?: unknown,
+): Promise<ActionResponse> {
+  return respond(async () => {
+    if (chatOffer === undefined) return registry.createDraft(definition)
+    const input = stepDraftOfferSchema.parse(chatOffer)
+    const project = await requireActiveProjectForMutation()
+    if (project.id !== input.projectId)
+      throw new ServiceError('This proposal belongs to another project.', 'CONFLICT', 409)
+    const offer = await readStepDraftOffer(input)
+    return registry.createDraft(definition, undefined, {
+      chatOffer: { draftId: offer.draftId, proposedAt: offer.createdAt },
+    })
+  }, true)
 }
 
 export async function listStepDefinitionDraftsAction(): Promise<ActionResponse> {
@@ -271,12 +286,29 @@ export async function createStepDefinitionVersionDraftAction(input: {
   stepId: string
   version: string
   newVersion: string
+  expectedReferenceHash?: string
+  expectedProjectId?: string
   createdBy?: string
 }): Promise<ActionResponse> {
-  return respond(() => {
+  return respond(async () => {
     const identity = stepIdentitySchema.parse(input)
+    if (input.expectedProjectId !== undefined) {
+      const projectId = z.string().min(1).max(200).parse(input.expectedProjectId)
+      const project = await requireActiveProjectForMutation()
+      if (project.id !== projectId)
+        throw new ServiceError(
+          'Reopen the exact version in the selected project before creating its draft.',
+          'CONFLICT',
+          409,
+        )
+    }
     return registry.createVersionDraft({
       ...identity,
+      expectedReferenceHash: z
+        .string()
+        .regex(/^sha256:[a-f0-9]{64}$/)
+        .optional()
+        .parse(input.expectedReferenceHash),
       newVersion: z
         .string()
         .regex(/^\d+(?:\.\d+){0,2}$/)

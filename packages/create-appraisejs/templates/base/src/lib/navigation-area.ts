@@ -1,0 +1,10 @@
+export type NavigationArea = 'chats' | 'workspace' | 'integrations' | 'studio' | 'settings'
+
+export function currentNavigationArea(pathname: string): NavigationArea {
+  const segment = pathname.split('/')[1]
+  if (!segment || segment === 'quality-journeys' || segment === 'conversations') return 'chats'
+  if (segment === 'studio') return 'studio'
+  if (segment === 'collaboration') return 'integrations'
+  if (segment === 'settings' || segment === 'help') return 'settings'
+  return 'workspace'
+}

@@ -7,11 +7,11 @@ import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { readActiveProjectCookie } from '@/lib/active-project'
-import { withProjectScope } from '@/lib/project-scope'
+import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
 import { resolveActiveProject } from '@/services/target-project/target-project-service'
 
 export const metadata: Metadata = {
-  title: 'Help | AppraiseJS',
+  title: 'Help',
   description: 'Understand Quality Journeys, manual test design, approvals, setup, and recovery.',
 }
 
@@ -89,10 +89,11 @@ export default async function HelpPage({ searchParams }: { searchParams?: Promis
           </CardHeader>
           <CardContent className="space-y-3 p-4 pt-0 text-sm text-muted-foreground">
             <p>
-              Manage assistant connections in Settings. Open the Journey for recovery controls if work is interrupted.
+              Manage assistant connections under Integrations → AI providers. Open the Journey for recovery controls if
+              work is interrupted.
             </p>
-            <Button size="sm" variant="outline" render={<Link href={scoped('/settings')} />} nativeButton={false}>
-              Open assistant settings
+            <Button size="sm" variant="outline" render={<Link href={scoped(AI_PROVIDERS_PATH)} />} nativeButton={false}>
+              Open AI providers
             </Button>
           </CardContent>
         </Card>
@@ -119,7 +120,22 @@ export default async function HelpPage({ searchParams }: { searchParams?: Promis
             <div>
               <dt className="font-semibold">Case Template</dt>
               <dd className="text-muted-foreground">
-                A reusable structure for authoring test cases; it is not an executed result.
+                A reusable starting point for authoring a scenario. Its creation and reuse are separate from a run
+                result.
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Scenario and suite</dt>
+              <dd className="text-muted-foreground">
+                A scenario describes one behavior to check. Suites group scenarios for execution. A scenario can belong
+                to more than one suite, and edits to the shared scenario apply wherever it is used.
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Test preparation</dt>
+              <dd className="text-muted-foreground">
+                A Journey prepares a test from an approved scenario revision. A prepared test is ready for review or
+                execution, and it has no result until a run records one.
               </dd>
             </div>
             <div>

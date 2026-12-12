@@ -71,6 +71,8 @@ function parseResponse(raw: string) {
   }
 }
 
+export class GithubCliOfflineError extends Error {}
+
 export async function cliReply(bin: string, endpoint: string, payload?: unknown) {
   const body = payload === undefined ? undefined : JSON.stringify(payload)
   if (body !== undefined && Buffer.byteLength(body) > maxBytes) throw unavailable()
@@ -107,8 +109,17 @@ export async function cliReply(bin: string, endpoint: string, payload?: unknown)
         killSignal: 'SIGKILL',
         maxBuffer: maxBytes,
       },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
         if (!error || (error.code === 1 && stdout)) resolve(stdout)
+        else if (body === undefined && error.code === 1 && /\bgh auth login\b/i.test(stderr))
+          resolve('HTTP/1.1 401 GitHub CLI sign-in required\r\n\r\n{}')
+        else if (
+          body === undefined &&
+          /no such host|network is unreachable|connection (?:refused|reset)|i\/o timeout|tls handshake timeout/i.test(
+            stderr,
+          )
+        )
+          reject(new GithubCliOfflineError('GitHub could not be reached from the host.'))
         else reject(unavailable())
       },
     )
@@ -189,7 +200,7 @@ export async function configuredLocalGithubDraft(
       cli.size !== binary.size
     )
       throw changed()
-    const checkout = await localCheckout(checkoutPath, repositoryName)
+    const checkout = await localCheckout(checkoutPath, repositoryName, preference.checkout)
     if (!checkout.ok || checkout.head !== reviewedBase) throw changed()
     const actor = await cliReply(executable, '/user')
     if (actor.status !== 200) throw denied()

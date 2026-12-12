@@ -3,9 +3,11 @@
 import {
   chatGptConnection,
   isChatGptConnectionSupported,
+  isChatGptReviewMode,
 } from '@/services/provider-connection/chatgpt-connection-service'
 
 export async function readChatGptConnection() {
+  if (isChatGptReviewMode()) return { state: 'review-mode' as const }
   if (!isChatGptConnectionSupported()) return { state: 'unavailable' as const }
   return chatGptConnection.status()
 }
@@ -16,6 +18,7 @@ export async function readChatGptProfiles() {
 }
 
 export async function beginChatGptConnection(selection?: string) {
+  if (isChatGptReviewMode()) return { state: 'review-mode' as const }
   if (!isChatGptConnectionSupported()) return { state: 'unavailable' as const }
   if (selection !== undefined && selection !== 'new' && !/^[0-9a-f]{64}$/.test(selection)) {
     return { state: 'failed' as const }
@@ -24,10 +27,12 @@ export async function beginChatGptConnection(selection?: string) {
 }
 
 export async function cancelChatGptConnection() {
+  if (isChatGptReviewMode()) return { state: 'review-mode' as const }
   return chatGptConnection.cancel()
 }
 
 export async function disconnectChatGptConnection() {
+  if (isChatGptReviewMode()) return { state: 'review-mode' as const }
   if (!isChatGptConnectionSupported()) return { state: 'unavailable' as const }
   return chatGptConnection.disconnect()
 }

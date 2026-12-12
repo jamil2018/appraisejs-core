@@ -302,9 +302,9 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await page.getByRole('link', { name: 'All scenarios', exact: true }).click()
   const registerProject = page.getByRole('button', { name: 'New project', exact: true })
   await registerProject.press('Enter')
-  await expect(page.getByRole('dialog', { name: 'Register target' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Register project' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog', { name: 'Register target' })).toBeHidden()
+  await expect(page.getByRole('dialog', { name: 'Register project' })).toBeHidden()
   await expect(registerProject).toBeFocused()
   await page.getByRole('button', { name: 'Active project', exact: true }).click()
   await expect(page.getByRole('menuitem', { name: 'Other authoring project' })).toContainText(
@@ -312,7 +312,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   )
   await expect(page.getByRole('menuitem', { name: 'Project settings', exact: true })).toHaveCount(0)
   await page.getByRole('menuitem', { name: 'New project', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Register target' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Register project' })).toBeVisible()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
 
   await tree.getByRole('button', { name: 'Orders', exact: true }).click()

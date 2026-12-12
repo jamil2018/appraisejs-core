@@ -15,7 +15,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/hooks/use-toast'
-import { workspaceHistoryHref } from '@/lib/conversation/workspace-history'
 import { authoringReturnTo } from '@/lib/authoring-location'
 import { playwrightExportPath } from '@/lib/project-export/playwright-export-links'
 import { withProjectScope } from '@/lib/project-scope'
@@ -41,9 +40,7 @@ function equivalentProjectRoute(pathname: string) {
   if (pathname === '/collaboration/export-ci/setup' || pathname === '/collaboration/setup-ci')
     return playwrightExportPath
   const [segment] = pathname.split('/').filter(Boolean)
-  if (segment === 'quality-journeys' && pathname !== '/quality-journeys/new') return '/quality-journeys'
-  if (segment === 'conversations' && pathname !== '/conversations/new' && pathname !== '/conversations/search')
-    return '/conversations'
+  if (segment === 'quality-journeys' || segment === 'conversations') return `/${segment}/new`
   return segment && COLLECTION_ROUTES.has(segment) ? `/${segment}` : pathname
 }
 
@@ -78,11 +75,7 @@ export default function ProjectSelector({
         toast({ title: 'Project selection failed', description: response.message, variant: 'destructive' })
         return
       }
-      if (pathname === '/conversations/search') {
-        push(workspaceHistoryHref(targetProjectId, searchParams.get('q') ?? ''))
-      } else {
-        push(withProjectScope(fromAuthoring ? '/authoring' : equivalentProjectRoute(pathname), targetProjectId))
-      }
+      push(withProjectScope(fromAuthoring ? '/authoring' : equivalentProjectRoute(pathname), targetProjectId))
     })
   }
 
@@ -103,7 +96,7 @@ export default function ProjectSelector({
           }
         >
           <Folder className={cn('shrink-0', composer && 'text-primary')} aria-hidden="true" />
-          <span className={cn('min-w-0 truncate text-left', !composer && 'flex-1')}>
+          <span title={activeProject?.displayName} className={cn('min-w-0 truncate text-left', !composer && 'flex-1')}>
             {activeProject?.displayName ?? 'Select project'}
           </span>
           <ChevronsUpDown aria-hidden="true" />

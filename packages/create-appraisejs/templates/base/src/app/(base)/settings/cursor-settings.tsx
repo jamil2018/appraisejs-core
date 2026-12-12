@@ -21,6 +21,7 @@ export function CursorSettings({ initialStatus }: { initialStatus: CursorConnect
   return (
     <NativeProviderSettings
       initialStatus={initialStatus}
+      provider="cursor"
       name="Cursor"
       description={description}
       setup={{ href: 'https://cursor.com/docs/cli/installation', label: 'Cursor CLI installation guide' }}

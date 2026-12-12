@@ -15,7 +15,7 @@ import {
 } from './app-managed-provider-sender'
 import { appManagedAnalysisCredential } from './app-managed-analysis-credential'
 import {
-  appManagedScenarioAutomationOutputSchema,
+  appManagedScenarioAutomationNativeOutputSchema,
   type AppManagedScenarioAutomationRole,
 } from './app-managed-scenario-automation-contract'
 import { ManagedPreparationOutputError } from './app-managed-scenario-automation-native-schema'
@@ -40,6 +40,20 @@ function conflict(message: string): never {
   throw new ServiceError(message, 'CONFLICT')
 }
 
+function canonicalPreparationRejection(current: ServiceError) {
+  return {
+    kind: 'CANONICAL',
+    code: current.code,
+    ...(current.message === 'Automation changed the approved scenario steps.' && current.details?.approvedStepMismatch
+      ? { approvedStepMismatch: current.details.approvedStepMismatch }
+      : {}),
+    message: current.message
+      .replace(/[\r\n\x00-\x1f]/g, ' ')
+      .replace(/https?:\/\/[^\s]+/g, '[url]')
+      .slice(0, 1000),
+  }
+}
+
 /** Persist only validation paths and trusted canonical service messages; never native errors or arbitrary causes. */
 function preparationRejection(error: unknown): unknown {
   if (error instanceof ManagedPreparationOutputError) return { kind: 'OUTPUT_CONTRACT', reason: error.reason }
@@ -55,15 +69,7 @@ function preparationRejection(error: unknown): unknown {
   let current = error
   for (let depth = 0; depth < 6 && current instanceof Error; depth++) {
     if (current instanceof ManagedPreparationOutputError) return { kind: 'OUTPUT_CONTRACT', reason: current.reason }
-    if (current instanceof ServiceError)
-      return {
-        kind: 'CANONICAL',
-        code: current.code,
-        message: current.message
-          .replace(/[\r\n\x00-\x1f]/g, ' ')
-          .replace(/https?:\/\/[^\s]+/g, '[url]')
-          .slice(0, 1000),
-      }
+    if (current instanceof ServiceError) return canonicalPreparationRejection(current)
     current = current.cause
   }
   return { kind: 'UNCLASSIFIED' }
@@ -107,7 +113,7 @@ async function runAppManagedScenarioAutomation(
   }
   await assertCurrentCoordinatorSession(owner, client)
   const preferences = parseManagedWorkerPreferences(provider, journey)
-  const sender = await bindManagedJourneySender(provider, preferences)
+  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
   if (journey.stage === 'DISCOVERY') {
     const discovery = journey.activeDiscoveryRevisionId
       ? await client.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } })
@@ -131,6 +137,7 @@ async function runAppManagedScenarioAutomation(
     )
     if (result.outcome !== 'COMMITTED') conflict('Scenario design needs reconciliation before dispatch.')
   }
+  await sender.assertReady?.()
   const task = await prepareAppManagedScenarioAutomationTask(
     {
       ...owner,
@@ -148,7 +155,8 @@ async function runAppManagedScenarioAutomation(
     await client.$transaction(async tx => {
       await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
-      await assertManagedProviderAtReservation(tx, input, provider, preferences)
+      await assertManagedProviderAtReservation(tx, input, provider, preferences, journey.managedChatGptAccountKey)
+      await sender.assertReady?.()
       const reserved = await tx.qualityJourneyWorkAttempt.updateMany({
         where: {
           id: task.binding.attemptId,
@@ -191,7 +199,7 @@ async function runAppManagedScenarioAutomation(
       throw new ManagedPreparationOutputError('OUTPUT_NOT_JSON')
     }
     normalizedOutput = task.normalizeNativeOutput(parsed)
-    const call = appManagedScenarioAutomationOutputSchema.parse(normalizedOutput)
+    const call = appManagedScenarioAutomationNativeOutputSchema.parse(normalizedOutput)
     candidate = call
     stage = 'SEMANTIC_VALIDATION'
     const compiled = task.compile(call)
@@ -211,6 +219,7 @@ async function runAppManagedScenarioAutomation(
           canonicalSubmissionStarted: true,
           candidate,
           candidateHash: hashCanonical(candidate),
+          ...(task.appOwnedNavigation ? { appOwnedNavigation: true } : {}),
           compiledCall,
           compiledCallHash: hashCanonical(compiledCall),
         }),
@@ -248,6 +257,7 @@ async function runAppManagedScenarioAutomation(
           recoveryEligible: stage !== 'NATIVE_SEND' && Boolean(candidate),
           canonicalSubmissionStarted: ['CANONICAL_SUBMISSION', 'REVIEW_PUBLICATION'].includes(stage),
           ...(candidate ? { candidate, candidateHash: hashCanonical(candidate) } : {}),
+          ...(task.appOwnedNavigation ? { appOwnedNavigation: true } : {}),
           ...(normalizedOutput ? { normalizedOutput, normalizedOutputHash: hashCanonical(normalizedOutput) } : {}),
           ...(compiledCall ? { compiledCall, compiledCallHash: hashCanonical(compiledCall) } : {}),
           rejection: preparationRejection(error),

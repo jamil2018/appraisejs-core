@@ -6,11 +6,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // This page fixture represents default Journeys without a pinned extension.
 vi.mock('./stages/pinned-stage', () => ({ PinnedStage: () => null }))
+vi.mock('@/components/quality-journey/template-provenance', () => ({ TemplateProvenance: () => null }))
 vi.mock('./managed-journey-progression', () => ({
   ManagedJourneyProgression: () => <span>Automatic progression</span>,
 }))
 const mocks = vi.hoisted(() => ({
   getAnalysis: vi.fn(),
+  getStatusSnapshot: vi.fn(),
+  summarizeRunEvidence: vi.fn(),
   readStatus: vi.fn(),
   getJourney: vi.fn(),
   getScenarios: vi.fn(),
@@ -39,7 +42,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/services/coordinator/quality-journey-query-service', () => ({
-  getQualityJourneyStatusSnapshot: vi.fn(async () => null),
+  getQualityJourneyStatusSnapshot: mocks.getStatusSnapshot,
+}))
+vi.mock('@/services/test-run/run-evidence-summary-service', () => ({
+  summarizeRunEvidence: mocks.summarizeRunEvidence,
 }))
 vi.mock('./managed-journey-ownership-control', () => ({
   ManagedJourneyOwnershipControl: ({ journeyId, projectId }: { journeyId: string; projectId: string }) => (
@@ -83,6 +89,7 @@ vi.mock('@/services/coordinator/app-managed-discovery-evidence', () => ({
 }))
 vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({
   readManagedJourneyProviderChoices: mocks.providerChoices,
+  readCurrentManagedJourneyProviderChoices: mocks.providerChoices,
 }))
 vi.mock('@/services/coordinator/app-managed-triage-recovery', () => ({
   getAppManagedTriageRecovery: mocks.triageRecovery,
@@ -269,6 +276,8 @@ beforeEach(() => {
   }
   mocks.providerChoices.mockReturnValue({ readiness, availableModels: {}, refreshing: false })
   mocks.readStatus.mockResolvedValue(null)
+  mocks.getStatusSnapshot.mockResolvedValue(null)
+  mocks.summarizeRunEvidence.mockReset()
   mocks.project.mockResolvedValue(project)
   mocks.getExecution.mockResolvedValue({ cycles: [], consents: [], proposals: [] })
   mocks.getScenarioSources.mockResolvedValue([])
@@ -350,6 +359,75 @@ describe('QualityJourneyDetailPage', () => {
     }
   })
 
+  it('groups saved and live messages under their own stages without repeating the transcript', async () => {
+    let receive: ((event: MessageEvent<string>) => void) | undefined
+    class TestEventSource {
+      close() {}
+      set onmessage(handler: (event: MessageEvent<string>) => void) {
+        receive = handler
+      }
+    }
+    vi.stubGlobal('EventSource', TestEventSource)
+    const inspection = { id: 'scout-message', ordinal: 2, content: 'I observed checkout.', stage: 'DISCOVERY' }
+    const design = {
+      id: 'design-message',
+      ordinal: 3,
+      content: 'I mapped the guest scenario.',
+      stage: 'SCENARIO_DESIGN',
+    }
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'SCENARIO_DESIGN', status: 'ACTIVE' }))
+    mocks.readConversation.mockResolvedValue({
+      conversation: { id: 'conversation-1' },
+      messages: [inspection, design].map(message => ({
+        ...message,
+        role: 'APPRAISE',
+        context: null,
+        records: [],
+      })),
+      stageMessages: [inspection, design],
+    })
+    const view = await renderPage()
+    try {
+      const timeline = screen.getByRole('region', { name: 'Journey timeline' })
+      const [inspectGroup, designGroup] = Array.from(timeline.querySelectorAll('ol[aria-label="Agent stages"] > li'))
+      expect(designGroup.querySelector('summary')).toHaveAttribute('aria-current', 'step')
+      expect(designGroup.querySelector('details')).toHaveAttribute('open')
+      expect(inspectGroup.querySelector('details')).not.toHaveAttribute('open')
+      expect(inspectGroup).toHaveTextContent(inspection.content)
+      expect(designGroup).not.toHaveTextContent(inspection.content)
+      expect(designGroup).toHaveTextContent(design.content)
+      expect(within(timeline).queryByText('Test preparation')).not.toBeInTheDocument()
+      expect(screen.getByRole('list', { name: 'Conversation messages' })).not.toHaveTextContent(design.content)
+
+      const live = { id: 'prep-message', ordinal: 4, content: 'I prepared the checkout actions.', stage: 'AUTOMATION' }
+      const payload = {
+        journeyId: 'journey-1',
+        targetProjectId: project.id,
+        observedAt: '2026-11-29T10:00:03.000Z',
+        lifecycle: { version: 2, stage: 'AUTOMATION', status: 'PAUSED', stateHash: digest('b'), activeRevisionIds: {} },
+        attention: { activeBlockers: [], unresolvedQuestionCount: 0 },
+        agentMessages: [design, live],
+      }
+      expect(receive).toBeDefined()
+      const focusedSummary = designGroup.querySelector('summary')!
+      focusedSummary.focus()
+      expect(focusedSummary).toHaveFocus()
+      act(() => receive?.(new MessageEvent('message', { data: JSON.stringify(payload) })))
+      expect(focusedSummary).toHaveFocus()
+      const prepareGroup = timeline.querySelectorAll('ol[aria-label="Agent stages"] > li')[2]
+      expect(prepareGroup.querySelector('summary')).toHaveTextContent('Test preparation Paused')
+      expect(prepareGroup).toHaveTextContent(live.content)
+      expect(designGroup.querySelector('details')).not.toHaveAttribute('open')
+      expect(designGroup).not.toHaveTextContent(live.content)
+      expect(timeline.querySelectorAll('[aria-current="step"]')).toHaveLength(1)
+      expect(within(timeline).getAllByText(design.content)).toHaveLength(1)
+      expect(screen.getByRole('list', { name: 'Conversation messages' })).not.toHaveTextContent(live.content)
+    } finally {
+      view.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('shows only eligible manual preparation and operator report controls', async () => {
     mocks.getJourney.mockResolvedValue(journey({ stage: 'AUTOMATION', status: 'ACTIVE', unresolvedQuestionIds: [] }))
     mocks.manualIssued.mockResolvedValue({ eventId: 'manual-recovery' })
@@ -370,7 +448,8 @@ describe('QualityJourneyDetailPage', () => {
 
     await renderPage()
 
-    expect(screen.getByRole('list', { name: 'Journey stages' })).toBeVisible()
+    const header = screen.getByRole('heading', { level: 1 }).closest('header')
+    expect(within(header!).getByText('Test preparation', { exact: true })).toBeVisible()
     expect(screen.queryByText('Manual preparation recovery')).not.toBeInTheDocument()
     expect(mocks.manualChoices).not.toHaveBeenCalled()
   })
@@ -379,6 +458,8 @@ describe('QualityJourneyDetailPage', () => {
       ...journey({ stage: 'AUTOMATION', status: 'ACTIVE', activeCycleId: 'cycle', activeWorkItemIds: ['work-auto'] }),
       workItems: [{ id: 'work-auto', cycleId: 'cycle', role: 'AUTOMATOR', currentAttempt: 1, status: 'IN_PROGRESS' }],
     })
+    mocks.getScenarios.mockResolvedValue({ portfolio: { approvedIntentHash: digest('a'), scenarios: [] } })
+    mocks.getAutomation.mockResolvedValue({ scenarioRevisionIds: ['first', 'second', 'third'], materializations: [] })
     mocks.attempts.mockResolvedValue([
       {
         id: 'attempt-auto',
@@ -388,9 +469,31 @@ describe('QualityJourneyDetailPage', () => {
         startedAt: new Date(),
         completedAt: null,
         dispatchAdapterId: 'APP_SERVER_LOCAL_V1_PREPARATION_AUTOMATOR',
+        failureJson: JSON.stringify({
+          stage: 'SEMANTIC_VALIDATION',
+          reason: 'SEMANTIC_VALIDATION_DID_NOT_COMPLETE',
+          rejection: {
+            kind: 'CANONICAL',
+            message: 'Supplemental selectors are limited to noninteractive observation operations.',
+          },
+          candidate: { text: 'private preparation content' },
+        }),
       },
     ])
     await renderPage()
+    expect(screen.getByText('0 of 3 approved scenarios ready to run.')).toBeVisible()
+    expect(
+      screen.getByText('Supplemental selectors are limited to noninteractive observation operations.'),
+    ).toBeVisible()
+    expect(screen.getByRole('link', { name: 'add it in this project’s Locators' })).toHaveAttribute(
+      'href',
+      '/locators?project=project-1',
+    )
+    expect(screen.getByRole('link', { name: 'start a new Journey' })).toHaveAttribute(
+      'href',
+      '/quality-journeys/new?project=project-1',
+    )
+    expect(screen.queryByText('private preparation content')).not.toBeInTheDocument()
     expect(screen.queryByText('Preparation controls for AUTOMATOR')).not.toBeInTheDocument()
   })
 
@@ -495,29 +598,67 @@ describe('QualityJourneyDetailPage', () => {
     expect(screen.getByText('Managed triage controls')).toBeInTheDocument()
     expect(mocks.triageRecovery).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
   })
-  it('distinguishes an unavailable report proposal from ordinary waiting', async () => {
-    mocks.getJourney.mockResolvedValue({
-      ...journey({
+  it.each([
+    {
+      evidence: { reportByteVerification: 'verified', evidenceHealth: 'valid' },
+      message: 'The run report is available. The agent’s analysis is unavailable.',
+      link: true,
+    },
+    {
+      evidence: { evidenceHealth: 'invalid_missing_report' },
+      message: 'The agent’s analysis is unavailable. Appraise couldn’t verify a saved run report.',
+      link: false,
+    },
+  ])(
+    'distinguishes analysis failure from the state of the run report: $message',
+    async ({ evidence, message, link }) => {
+      const current = journey({
         stage: 'TRIAGE',
         status: 'ACTIVE',
         activeCycleId: 'cycle-1',
-        activeWorkItemIds: ['triage-work'],
         unresolvedQuestionIds: [],
-      }),
-      workItems: [{ id: 'triage-work', role: 'TRIAGER', status: 'IN_PROGRESS', cycleId: 'cycle-1', currentAttempt: 1 }],
-    })
-    mocks.attempts.mockResolvedValue([
-      {
-        workItemId: 'triage-work',
-        attempt: 1,
-        dispatchAdapterId: 'APP_SERVER_LOCAL_V1_TRIAGE',
-        failureJson: '{"stage":"CANONICAL_SUBMISSION"}',
-      },
-    ])
-    await renderPage()
-    expect(screen.getByText('The recorded outcomes and evidence are available under Test results.')).toBeInTheDocument()
-    expect(screen.queryByText('Managed triage controls')).not.toBeInTheDocument()
-  })
+      })
+      mocks.getJourney.mockResolvedValue(current)
+      mocks.getStatusSnapshot.mockResolvedValue({
+        journeyId: 'journey-1',
+        targetProjectId: 'project-1',
+        runtimeStatus: 'RECOVERY',
+        observedAt: new Date().toISOString(),
+        closed: false,
+        lifecycle: current.journey,
+        attention: { unresolvedQuestionCount: 0, activeBlockers: [] },
+      })
+      mocks.getExecution.mockResolvedValue({
+        cycles: [
+          {
+            id: 'execution-1',
+            status: 'COMPLETED',
+            testRuns: [{ testRunId: 'run-1', runId: 'runtime-run-1', status: 'COMPLETED', result: 'PASSED' }],
+            evidence: [{ id: 'receipt-1', receiptHash: digest('c') }],
+          },
+        ],
+        consents: [],
+        proposals: [],
+      })
+      mocks.summarizeRunEvidence.mockResolvedValue(evidence)
+
+      await renderPage()
+
+      const activity = within(screen.getByRole('region', { name: 'Appraise progress' }))
+      expect(activity.getByRole('status')).toHaveTextContent(message)
+      expect(mocks.summarizeRunEvidence).toHaveBeenCalledWith('runtime-run-1', undefined, undefined, {
+        id: 'run-1',
+        targetProjectId: 'project-1',
+      })
+      if (link)
+        expect(activity.getByRole('link', { name: 'View run report' })).toHaveAttribute(
+          'href',
+          '/test-runs/run-1?project=project-1',
+        )
+      else expect(activity.queryByRole('link', { name: 'View run report' })).not.toBeInTheDocument()
+      expect(screen.queryByText('Managed triage controls')).not.toBeInTheDocument()
+    },
+  )
   it('hides the old Scout recovery action while fresh discovery is underway', async () => {
     mocks.getJourney.mockResolvedValue({
       ...journey({ stage: 'DISCOVERY', status: 'ACTIVE', activeCycleId: 'cycle-1', unresolvedQuestionIds: [] }),
@@ -569,9 +710,8 @@ describe('QualityJourneyDetailPage', () => {
     await renderPage()
 
     expect(screen.getByRole('heading', { name: 'Checkout accepts cards' })).toBeVisible()
-    expect(screen.getByRole('list', { name: 'Journey stages' })).toHaveTextContent(
-      'BriefRequirementsInspectionScenariosPreparationExecutionResults',
-    )
+    expect(screen.getByRole('list', { name: 'Conversation messages' })).toBeVisible()
+    expect(screen.queryByRole('list', { name: 'Journey stages' })).not.toBeInTheDocument()
     expect(screen.queryByText('Operational control')).not.toBeInTheDocument()
     expect(screen.queryByText('Open required questions')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Original brief' })).not.toBeInTheDocument()
@@ -634,6 +774,7 @@ describe('QualityJourneyDetailPage', () => {
           status: 'MATERIALIZED',
           suiteId: 'suite-1',
           testCaseId: 'case-1',
+          preparationVerified: true,
           preparedCapsule: { id: 'prepared-1', status: 'PREPARED' },
         },
       ],

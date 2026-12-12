@@ -177,8 +177,8 @@ function isDetailFieldError(fieldErrors: TestCaseFormErrors): boolean {
 
 function getWizardSteps(hasTemplateSelectionStep: boolean): string[] {
   return hasTemplateSelectionStep
-    ? ['Template Selection', 'Test Case Details', 'Test Case Flow']
-    : ['Test Case Details', 'Test Case Flow']
+    ? ['Template Selection', 'Scenario details', 'Scenario flow']
+    : ['Scenario details', 'Scenario flow']
 }
 
 function getWizardStepIndexes(hasTemplateSelectionStep: boolean): {
@@ -268,6 +268,7 @@ function WizardProgress({ steps, currentStep, onStepClick }: WizardProgressProps
                 type="button"
                 className="flex flex-col items-center gap-1 px-2 text-center"
                 onClick={() => onStepClick(index)}
+                disabled={isActive}
                 aria-current={isActive ? 'step' : undefined}
               >
                 <span
@@ -602,6 +603,7 @@ function NoSelectedTemplateMessage() {
 }
 
 type DetailsStepProps = {
+  draftOnly: boolean
   fixedDraftSuite?: boolean
   hasTemplateSelectionStep: boolean
   title: string
@@ -622,6 +624,7 @@ type DetailsStepProps = {
 }
 
 function DetailsStep({
+  draftOnly,
   fixedDraftSuite,
   hasTemplateSelectionStep,
   title,
@@ -701,7 +704,7 @@ function DetailsStep({
             <span>Back</span>
           </Button>
         ) : null}
-        <Button onClick={onContinue} className="w-fit px-6">
+        <Button variant={draftOnly ? 'outline' : 'default'} onClick={onContinue} className="w-fit px-6">
           <span>Continue</span>
           <ArrowRight className="size-4" />
         </Button>
@@ -850,7 +853,7 @@ function FlowStep({
 }: FlowStepProps) {
   return (
     <div className="flex flex-col gap-3">
-      {!isFlowImmersive && (
+      {!isFlowImmersive && onSubmit && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2">
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{title.trim() || 'Untitled test case'}</p>
@@ -859,17 +862,15 @@ function FlowStep({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {onSubmit && <TestScenarioPreview title="Test Scenario(Preview)" scenario={scenarioPreview} />}
+            <TestScenarioPreview title="Test Scenario(Preview)" scenario={scenarioPreview} />
             <Button type="button" variant="outline" size="sm" onClick={onBack} disabled={isSaving}>
               <ArrowLeft className="size-4" aria-hidden />
               Back
             </Button>
-            {onSubmit && (
-              <Button type="button" size="sm" onClick={onSubmit} disabled={isSaving} aria-label="Save test case">
-                <Save className="size-4" aria-hidden />
-                {isSaving ? 'Saving…' : 'Save'}
-              </Button>
-            )}
+            <Button type="button" size="sm" onClick={onSubmit} disabled={isSaving} aria-label="Save test case">
+              <Save className="size-4" aria-hidden />
+              {isSaving ? 'Saving…' : 'Save'}
+            </Button>
           </div>
         </div>
       )}
@@ -957,6 +958,7 @@ function WizardStepContent({ actions, details, errors, flow, navigation, templat
   if (currentStep === detailsStepIndex) {
     return (
       <DetailsStep
+        draftOnly={actions.draftOnly}
         fixedDraftSuite={actions.fixedDraftSuite}
         hasTemplateSelectionStep={hasTemplateSelectionStep}
         title={details.title}
@@ -1599,7 +1601,11 @@ const TestCaseForm = ({
           )}
         </div>
       )}
-      <WizardProgress steps={wizardSteps} currentStep={currentStep} onStepClick={onWizardStepClick} />
+      <WizardProgress
+        steps={wizardSteps}
+        currentStep={currentStep}
+        onStepClick={step => (step === flowStepIndex ? goToFlowStep() : onWizardStepClick(step))}
+      />
 
       <LazyMotion features={domAnimation} strict>
         <motion.div

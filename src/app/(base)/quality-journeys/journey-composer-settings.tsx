@@ -3,6 +3,7 @@
 import { ChevronDown, RotateCcw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
@@ -16,7 +17,7 @@ import {
 } from '@/lib/quality-journey/managed-worker-preferences'
 
 const providers = managedWorkerProviders.map(value => ({ value, label: managedWorkerProviderLabels[value] }))
-const providerIcons = { CODEX: 'openai', CLAUDE_CODE: 'claude', CURSOR: 'cursor' }
+const providerIcons = { CHATGPT: 'openai', CODEX: 'openai', CLAUDE_CODE: 'claude', CURSOR: 'cursor' }
 const effortLabels = { low: 'Low', medium: 'Medium', high: 'High' }
 const efforts = [null, ...managedWorkerEfforts] as const
 
@@ -49,6 +50,9 @@ type JourneyComposerSettingsProps = {
   onProviderChange: (value: ManagedWorkerProvider) => void
   onModelChange: (value: string | null) => void
   onEffortChange: (value: ManagedWorkerEffort | null) => void
+  mode?: 'chat'
+  unavailableProviders?: Partial<Record<ManagedWorkerProvider, string>>
+  onOpenChange?: (open: boolean) => void
 }
 
 function EffortControl({
@@ -96,20 +100,42 @@ export function JourneyComposerSettings({
   onProviderChange,
   onModelChange,
   onEffortChange,
+  mode,
+  unavailableProviders,
+  onOpenChange,
 }: JourneyComposerSettingsProps) {
-  const supportsEffort = provider !== 'CURSOR'
+  const supportsEffort = mode !== 'chat' && provider !== 'CURSOR' && provider !== 'CHATGPT'
+  const providerOptions =
+    mode === 'chat'
+      ? providers
+          .filter(option => option.value !== 'CODEX')
+          .map(option => ({
+            ...option,
+            label:
+              option.value === 'CHATGPT'
+                ? 'ChatGPT'
+                : unavailableProviders?.[option.value]
+                  ? `${option.label} · ${unavailableProviders[option.value]}`
+                  : option.label,
+          }))
+      : providers.filter(option => option.value !== 'CODEX' || provider === 'CODEX')
   const label = displayModel(provider, model, models)
   return (
-    <Popover>
+    <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger
-        aria-label="Model and effort settings"
-        className="app-focus group inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-foreground transition-colors hover:bg-accent data-[popup-open]:bg-accent sm:gap-2 sm:px-2.5"
+        aria-label={supportsEffort ? 'Model and effort settings' : 'Provider and model settings'}
+        className={cn(
+          'app-focus group inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-foreground transition-colors hover:bg-accent data-[popup-open]:bg-accent sm:gap-2 sm:px-2.5',
+          mode === 'chat' && 'rounded-full px-2.5',
+        )}
         disabled={disabled}
         title={label}
         type="button"
       >
         <ProviderIcon provider={provider} />
-        <span className="min-w-0 truncate text-[13px] font-semibold">{label}</span>
+        <span className={cn('min-w-0 truncate', mode === 'chat' ? 'text-sm font-medium' : 'text-[13px] font-semibold')}>
+          {label}
+        </span>
         {supportsEffort && (
           <span className="hidden shrink-0 text-[11px] text-muted-foreground min-[370px]:inline">
             {effort ? effortLabels[effort] : 'Default'}
@@ -124,7 +150,10 @@ export function JourneyComposerSettings({
         align="end"
         side="top"
         sideOffset={9}
-        className="max-h-[var(--available-height)] w-[min(16.5rem,calc(100vw-2rem))] space-y-2 overflow-y-auto rounded-[0.875rem] border-border p-3"
+        className={cn(
+          'max-h-[var(--available-height)] w-[min(16.5rem,calc(100vw-2rem))] space-y-2 overflow-y-auto rounded-[0.875rem] border-border p-3',
+          mode === 'chat' && 'rounded-2xl data-[ending-style]:scale-100 data-[starting-style]:scale-100',
+        )}
       >
         <div className="flex min-w-0 items-center gap-1.5">
           <ProviderIcon provider={provider} />
@@ -171,7 +200,7 @@ export function JourneyComposerSettings({
           <span className="shrink-0 text-xs text-muted-foreground">Provider</span>
           <Select
             disabled={disabled}
-            items={providers}
+            items={providerOptions}
             onValueChange={value => onProviderChange(managedWorkerProviderSchema.parse(value))}
             value={provider}
           >
@@ -180,8 +209,8 @@ export function JourneyComposerSettings({
             </SelectTrigger>
             <SelectContent align="end">
               <SelectGroup>
-                {providers.map(option => (
-                  <SelectItem key={option.value} value={option.value}>
+                {providerOptions.map(option => (
+                  <SelectItem key={option.value} value={option.value} disabled={!!unavailableProviders?.[option.value]}>
                     <span className="flex min-w-0 items-center gap-2">
                       <ProviderIcon provider={option.value} />
                       <span className="truncate">{option.label}</span>

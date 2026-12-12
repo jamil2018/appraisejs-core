@@ -24,6 +24,7 @@ export async function prepareConversationJourneyDraft(
       targetProjectId,
       idempotencyKey: `chat-brief:${conversationId}:${input.idempotencyKey}`,
       requirement: { objective: input.objective },
+      managedWorkerProvider: 'CHATGPT',
     },
     tx,
   )

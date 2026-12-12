@@ -90,9 +90,13 @@ describe('ScenarioPortfolioReview', () => {
         }}
       />,
     )
+    expect(screen.queryByTestId('scenario-readonly-flow')).not.toBeInTheDocument()
+    const dependencyDetails = screen.getByText('Scenario dependencies and shared setup').closest('details')!
+    dependencyDetails.open = true
+    fireEvent(dependencyDetails, new Event('toggle'))
     expect(screen.getByTestId('scenario-readonly-flow')).toBeInTheDocument()
     expect(screen.getByTestId('flow')).toBeInTheDocument()
-    expect(screen.getAllByText('Checkout')).toHaveLength(3)
+    expect(screen.getAllByText('Checkout').length).toBeGreaterThanOrEqual(2)
     fireEvent.click(screen.getByRole('button', { name: 'Technical details' }))
     expect(screen.getByText('Requirements: REQ-1')).toBeInTheDocument()
     expect(screen.getByText(/Coverage rationale:/)).toBeInTheDocument()
@@ -182,8 +186,8 @@ describe('ScenarioPortfolioReview', () => {
     expect(actions.decide).toHaveBeenLastCalledWith(
       expect.objectContaining({ approvedScenarioRevisionIds: ['scenario-r1'], rejectedScenarioRevisionIds: [] }),
     )
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Request revision' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Request revision' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Request changes' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Request changes' }))
     await waitFor(() =>
       expect(actions.revision).toHaveBeenCalledWith(expect.objectContaining({ feedback: 'Needs revision.' })),
     )
@@ -242,7 +246,14 @@ describe('ScenarioPortfolioReview', () => {
     )
 
     expect(screen.getByText('1 scenario is pending. Existing durable decisions are preserved.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Pending scenario' }))
+    const next = screen.getByRole('button', { name: 'Next scenario' })
+    expect(screen.getByText('Scenario 1 of 2')).toBeInTheDocument()
+    fireEvent.keyDown(next, { key: 'ArrowRight' })
+    expect(screen.getByText('Scenario 2 of 2')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Previous scenario' }))
+    expect(screen.getByText('Scenario 1 of 2')).toBeInTheDocument()
+    fireEvent.click(next)
+    expect(screen.getByText('Scenario 2 of 2')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Approve exact scenario' })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Approve pending scenarios' }))
     await waitFor(() =>

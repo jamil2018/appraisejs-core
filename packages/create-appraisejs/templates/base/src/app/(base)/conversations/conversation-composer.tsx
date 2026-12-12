@@ -4,6 +4,7 @@ import { Paperclip, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react'
 
+import { readChatReplyCatalog } from '@/actions/conversation/chat-reply-catalog-actions'
 import { submitConversationMessage } from '@/actions/conversation/conversation-actions'
 import { CollaborationReviewCard } from '@/components/collaboration/collaboration-review-card'
 import { Button } from '@/components/ui/button'
@@ -12,6 +13,14 @@ import { useAutoResizeTextarea } from '@/components/ui/use-auto-resize-textarea'
 import { useHydrated } from '@/hooks/use-hydrated'
 import type { ChatAnalysisQuestion, ChatAnalysisReview } from '@/lib/conversation/analysis-review'
 import type { ChatContext } from '@/lib/conversation/chat-context'
+import {
+  chatReplyModels,
+  chatReplyProviderNames,
+  chatReplyProviderRoutes,
+  chatReplySelectionSchema,
+  type ChatReplyCatalog,
+  type ChatReplySelection,
+} from '@/lib/conversation/reply-selection'
 import { isRunStopRequest, type RunStopReview } from '@/lib/conversation/run-stop-review'
 import {
   parseConversationCollaborationRequest,
@@ -29,10 +38,16 @@ import {
   parseAnalysisAnswerReply,
   type RunPermissionReview,
 } from '@/lib/conversation/workspace-request'
-import { withProjectScope } from '@/lib/project-scope'
+import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
 import { briefFileAccept, readBriefFile } from '@/lib/quality-journey/read-brief-file'
 import type { BriefFile } from '@/lib/quality-journey/record-context'
+import { cn } from '@/lib/utils'
 
+import { defaultManagedWorkerModel, type ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker-preferences'
+
+import { streamChatSend, useChatLiveTurn } from './chat-live-turn'
+
+import { JourneyComposerSettings } from '../quality-journeys/journey-composer-settings'
 import { useJourneyStatusFreshness } from '../quality-journeys/[journeyId]/journey-status-observation'
 
 type ReviewBinding = {
@@ -109,13 +124,19 @@ export function ConversationComposer({
   runPermissionReview,
   runStopReview,
   journey,
+  allowProviderReply = false,
+  initialReplySelection,
 }: {
   projectId: string
   conversationId?: string
   initialContext?: ChatContext
   journey?: JourneyComposer
+  allowProviderReply?: boolean
+  initialReplySelection?: ChatReplySelection
 } & ReviewBinding) {
   const { push, replace, refresh } = useRouter()
+  const live = useChatLiveTurn()
+  const setLiveTurn = live?.setTurn
   const hydrated = useHydrated()
   const [content, setContent] = useState('')
   const [attachmentRemoved, setAttachmentRemoved] = useState(false)
@@ -125,7 +146,13 @@ export function ConversationComposer({
   const fileInput = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
+  const [replySelection, setReplySelection] = useState<ChatReplySelection>(
+    initialReplySelection ?? { provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT },
+  )
+  const [catalog, setCatalog] = useState<ChatReplyCatalog>()
+  const [showProviderSetup, setShowProviderSetup] = useState(false)
   const inFlight = useRef(false)
+  const replyAbort = useRef<AbortController | null>(null)
   const journeyConversationId = useRef(conversationId)
   const mounted = useRef(true)
   const retry = useRef<
@@ -145,8 +172,22 @@ export function ConversationComposer({
     runStopReview,
   }
   const { newerVersionAvailable } = useJourneyStatusFreshness()
-  const messageRef = useAutoResizeTextarea(content, 144)
+  const visibleContent = pending && live?.turn && live.turn.status !== 'interrupted' ? '' : content
+  const messageRef = useAutoResizeTextarea(visibleContent, 144)
   const hasDraft = Boolean(content.trim() || attachedFile)
+  const canSendPlainReply = allowProviderReply && !context && !journey && !collaborationReview
+  const chatPath = withProjectScope(
+    conversationId ? `/conversations/${conversationId}` : '/conversations/new',
+    projectId,
+  )
+  const setupHref =
+    AI_PROVIDERS_PATH +
+    '?' +
+    new URLSearchParams({
+      project: projectId,
+      provider: chatReplyProviderRoutes[replySelection.provider],
+      returnTo: chatPath,
+    })
   useEffect(() => {
     if (conversationId) journeyConversationId.current = conversationId
   }, [conversationId])
@@ -181,7 +222,8 @@ export function ConversationComposer({
       ...(context.reportStepId === undefined ? {} : { reportStepId: context.reportStepId }),
     }
     const file = source === 'typed' ? attachedFile : null
-    const request = JSON.stringify({ message: submittedMessage, attachment, source, file })
+    const selected = canSendPlainReply && source === 'typed' && !file ? replySelection : undefined
+    const request = JSON.stringify({ message: submittedMessage, attachment, source, file, selected })
     const original = retry.current?.request === request ? retry.current : null
     const review = isAnalysisApprovalRequest(submittedMessage)
       ? binding.analysisReview
@@ -214,7 +256,13 @@ export function ConversationComposer({
     retry.current = attempt
     inFlight.current = true
     setError('')
+    setShowProviderSetup(false)
 
+    const stream = selected && setLiveTurn
+    const cancellation = stream && selected.provider === 'CHATGPT' ? new AbortController() : null
+    replyAbort.current = cancellation
+    if (stream)
+      setLiveTurn({ prompt: submittedMessage, status: 'waiting', provider: chatReplyProviderNames[selected.provider] })
     startTransition(async () => {
       try {
         if (journey && !journeyConversationId.current) {
@@ -225,11 +273,12 @@ export function ConversationComposer({
           }
           journeyConversationId.current = opened.conversationId
         }
-        const response = await submitConversationMessage({
+        const input = {
           projectId,
           conversationId: journey ? journeyConversationId.current : conversationId,
           idempotencyKey: attempt.key,
           content: submittedMessage,
+          ...(selected ? { replySelection: selected } : {}),
           context: attachment,
           ...(file ? { file } : {}),
           analysisReview: attempt.analysisReview,
@@ -238,8 +287,32 @@ export function ConversationComposer({
           collaborationReview: attempt.collaborationReview,
           runPermissionReview: attempt.runPermissionReview,
           ...(attempt.runStopReview ? { runStopReview: attempt.runStopReview } : {}),
-        })
+        }
+        const response = stream
+          ? await streamChatSend(
+              projectId,
+              input,
+              event => {
+                setLiveTurn(turn => {
+                  if (!turn || event.kind === 'waiting') return turn
+                  if (event.kind === 'settled') {
+                    return {
+                      ...turn,
+                      text: event.text,
+                      source: event.failed ? turn.source : event.source,
+                      status: event.failed ? 'interrupted' : undefined,
+                    }
+                  }
+                  if (event.kind === 'tool_result')
+                    return { ...turn, source: 'appraise', status: 'responding', text: event.text }
+                  return { ...turn, status: 'responding', text: (turn.text ?? '') + event.text }
+                })
+              },
+              cancellation?.signal,
+            )
+          : await submitConversationMessage(input)
         if (!response.success) {
+          if (stream) setLiveTurn(null)
           if (
             'status' in response &&
             response.status === 409 &&
@@ -254,7 +327,19 @@ export function ConversationComposer({
             refresh()
           }
           setError(response.error)
+          setShowProviderSetup(
+            !!selected &&
+              /^(?:Connect ChatGPT|Check (?:ChatGPT|Claude Code|Cursor)) in Integrations/.test(response.error),
+          )
           return
+        }
+        if (stream && 'messageId' in response && typeof response.messageId === 'string') {
+          const savedPromptId = response.messageId
+          setLiveTurn(turn =>
+            turn ? { ...turn, savedPromptId, status: turn.status === 'interrupted' ? turn.status : undefined } : null,
+          )
+        } else if (stream) {
+          setLiveTurn(null)
         }
         retry.current = null
         if (source === 'typed') {
@@ -281,12 +366,39 @@ export function ConversationComposer({
         }
         refresh()
       } catch {
-        setError('The save could not be confirmed. Retry to recover the same message.')
+        if (stream) setLiveTurn(turn => (turn ? { ...turn, status: 'interrupted' } : null))
+        setError(
+          cancellation?.signal.aborted
+            ? 'Reply stopped. Use Send to recover the same message.'
+            : 'The save could not be confirmed. Use Send to recover the same message.',
+        )
       } finally {
+        replyAbort.current = null
         inFlight.current = false
       }
     })
   }
+
+  const sendButton =
+    pending && replyAbort.current ? (
+      <Button type="button" variant="outline" aria-label="Stop reply" onClick={() => replyAbort.current?.abort()}>
+        Stop
+      </Button>
+    ) : (
+      <ComposerSendButton
+        accessibleLabel={pending ? 'Saving…' : 'Send message'}
+        label={pending ? 'Saving…' : 'Send'}
+        hasDraft={hasDraft}
+        disabled={!hydrated || pending || readingFile || !hasDraft}
+        className={canSendPlainReply ? cn('max-w-full rounded-full', pending && '[&>svg]:hidden') : undefined}
+      />
+    )
+
+  const errorMessage = error && (
+    <p role="alert" className="px-2 text-sm text-destructive">
+      {error}
+    </p>
+  )
 
   return (
     <div className="space-y-2">
@@ -300,7 +412,12 @@ export function ConversationComposer({
       <form
         id={chatComposerFormId}
         onSubmit={send}
-        className="journey-chat-surface journey-composer grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
+        className={cn(
+          'grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2',
+          canSendPlainReply
+            ? 'items-center rounded-3xl border border-border bg-card px-3.5 py-2 has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring sm:grid-cols-[minmax(0,1fr)_auto] sm:rounded-[2rem] sm:pl-5'
+            : 'journey-chat-surface journey-composer',
+        )}
       >
         {context && !journey && (
           <AttachmentChip
@@ -324,9 +441,9 @@ export function ConversationComposer({
           rows={1}
           maxLength={8000}
           placeholder="Message the assistant"
-          className="journey-composer-field"
+          className={cn('journey-composer-field', canSendPlainReply && 'text-base sm:text-sm')}
           ref={messageRef}
-          value={content}
+          value={visibleContent}
           onChange={event => {
             const text = event.target.value
             draft.current = text.trim() ? (draft.current ?? currentReview) : null
@@ -339,12 +456,13 @@ export function ConversationComposer({
           }}
           readOnly={!hydrated || pending}
         />
-        {error && (
-          <p role="alert" className="px-2 text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <div className="mt-1 flex min-w-0 flex-wrap items-center justify-end gap-1">
+        {!canSendPlainReply && errorMessage}
+        <div
+          className={cn(
+            'flex min-w-0 items-center justify-end gap-1',
+            canSendPlainReply ? 'sm:max-w-64' : 'mt-1 flex-wrap',
+          )}
+        >
           {journey && (
             <>
               <input
@@ -382,16 +500,73 @@ export function ConversationComposer({
               </Button>
             </>
           )}
-          <ComposerSendButton
-            accessibleLabel={pending ? 'Saving…' : 'Send message'}
-            label={pending ? 'Saving…' : 'Send'}
-            hasDraft={hasDraft}
-            disabled={!hydrated || pending || readingFile || !hasDraft}
-          />
+          {canSendPlainReply && (
+            <JourneyComposerSettings
+              mode="chat"
+              provider={replySelection.provider}
+              unavailableProviders={{
+                ...(!catalog?.CLAUDE_CODE.models.length && {
+                  CLAUDE_CODE:
+                    catalog?.CLAUDE_CODE.state === 'unsupported'
+                      ? 'Unavailable on this host'
+                      : 'Connection or model unavailable',
+                }),
+                ...(!catalog?.CURSOR.models.length && { CURSOR: 'Connection or model unavailable' }),
+              }}
+              models={
+                replySelection.provider === 'CHATGPT'
+                  ? [...chatReplyModels]
+                  : catalog?.[replySelection.provider].models.length
+                    ? catalog[replySelection.provider].models
+                    : [{ value: replySelection.model, label: replySelection.model, disabled: true }]
+              }
+              model={replySelection.model}
+              effort={null}
+              onEffortChange={() => {}}
+              onProviderChange={(provider: ManagedWorkerProvider) => {
+                if (provider === 'CHATGPT') {
+                  setReplySelection({ provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT })
+                } else if (provider !== 'CODEX') {
+                  const options = catalog?.[provider].models ?? []
+                  if (options[0]) setReplySelection({ provider, model: options[0].value })
+                }
+              }}
+              onModelChange={model => {
+                const next = chatReplySelectionSchema.safeParse({ provider: replySelection.provider, model })
+                if (next.success) setReplySelection(next.data)
+              }}
+              onOpenChange={open => {
+                if (open) void readChatReplyCatalog(projectId).then(setCatalog, () => setCatalog(undefined))
+              }}
+              disabled={!hydrated || pending}
+            />
+          )}
+          {canSendPlainReply ? <div className="flex w-20 shrink-0 justify-end">{sendButton}</div> : sendButton}
         </div>
       </form>
+      {canSendPlainReply && (
+        <>
+          {errorMessage}
+          <p className="px-2 text-xs text-muted-foreground">
+            {replySelection.provider === 'CHATGPT'
+              ? 'ChatGPT receives this message and limited results from tools it uses in the selected project.'
+              : `${chatReplyProviderNames[replySelection.provider]} receives this message for a reply.`}{' '}
+            Workspace changes and approvals are handled in Appraise.
+            {showProviderSetup && (
+              <a
+                className="app-focus ml-2 rounded underline"
+                href={setupHref}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open AI providers (new tab)
+              </a>
+            )}
+          </p>
+        </>
+      )}
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {pending ? 'Saving message…' : ''}
+        {pending && !(setLiveTurn && canSendPlainReply) ? 'Saving message…' : ''}
       </p>
     </div>
   )

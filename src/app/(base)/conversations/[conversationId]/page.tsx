@@ -1,10 +1,8 @@
-import { ArrowLeft } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { z } from 'zod'
 
-import PageHeader from '@/components/typography/page-header'
 import { requireActiveProject } from '@/lib/active-project'
 import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { parseWorkspaceRequest } from '@/lib/conversation/workspace-request'
@@ -37,6 +35,7 @@ import { PinnedStage } from '../../quality-journeys/[journeyId]/stages/pinned-st
 import { loadChatAttachment, type ContextParams } from '../chat-attachment'
 import { ConversationComposer } from '../conversation-composer'
 import { ConversationMessageItem } from '../conversation-message'
+import { ChatLiveTurnProvider, ChatThreadHeader } from '../chat-live-turn'
 import { ConversationViewport } from '../conversation-viewport'
 import {
   ConversationProviderControls,
@@ -135,98 +134,101 @@ export default async function ConversationPage({
       analysisQuestion={journeyFocus?.analysisQuestion}
       runPermissionReview={runPermissionReview}
       runStopReview={runStopReview}
+      allowProviderReply={!journeyId && !context && !collaborationReview}
+      initialReplySelection={conversation.replySelection}
     />
   )
   const chat = (
-    <ConversationViewport
-      label="Chat messages"
-      followLatest={!before}
-      journeyArtifacts={
-        journeyFocus ? { journeyId: journeyFocus.observation.journeyId, projectId: scope.id } : undefined
-      }
-      header={
-        <header className="mx-auto max-w-[50rem] space-y-2">
-          <Link
-            href={withProjectScope('/conversations', scope.id)}
-            className="app-focus inline-flex items-center gap-2 rounded-lg text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft aria-hidden="true" className="size-4" /> Chats
-          </Link>
-          <PageHeader className="break-words">{conversation.title}</PageHeader>
-          <ConversationProviderControls
-            scope={providerScope}
-            provider={readState.readProvider}
-            engine={selectedEngine}
-            nativeAvailable={nativeAvailable}
-            profile={profile}
-            claudeConnected={claudeConnected}
-            cursorConnected={cursorConnected}
-            blocked={readState.blocked}
-          />
-        </header>
-      }
-      composer={collaborationReview ? null : composer}
-    >
-      <div className="flex flex-wrap items-start gap-3 text-sm text-selection">
-        {first > 1 && (
-          <Link
-            className="app-focus rounded-lg hover:underline"
-            href={withProjectScope(`${path}?before=${first}`, scope.id)}
-          >
-            Older messages
-          </Link>
-        )}
-        {before && (
-          <Link className="app-focus rounded-lg hover:underline" href={withProjectScope(path, scope.id)}>
-            Latest messages
-          </Link>
-        )}
-        <ol className="flex w-full min-w-0 flex-col gap-5 text-foreground" aria-label="Messages">
-          {messages.map(message => (
-            <ConversationMessageItem
-              key={message.id}
-              message={message}
-              projectId={scope.id}
-              conversationPath={path}
-              providerRead={
-                <MessageProviderRead
-                  message={message}
-                  scope={providerScope}
-                  attempt={attempts.get(message.id)}
-                  profile={profile}
-                  engine={readState.readProvider === 'LOCAL' ? undefined : selectedEngine}
-                  claudeConnected={claudeConnected}
-                  cursorConnected={cursorConnected}
-                  nativeAvailable={nativeAvailable}
-                  blocked={!!readState.blocked}
-                />
-              }
-            />
-          ))}
-          {!before && savedConversationId && journeyFocus && <JourneyAgentMessages />}
-        </ol>
-      </div>
-      {savedConversationId && journeyFocus?.observation.stage === 'AUTOMATION' && (
-        <PinnedStage
-          scope={{ targetProjectId: scope.id, journeyId: journeyFocus.observation.journeyId }}
-          point="BEFORE_EXECUTION"
-        />
-      )}
-      {journeyFocus?.card}
-      {savedConversationId &&
-        journeyFocus &&
-        ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(journeyFocus.observation.stage) && (
+    <ChatLiveTurnProvider key={conversation.id}>
+      <ConversationViewport
+        savedPromptIds={messages.map(message => message.id)}
+        label="Chat messages"
+        followLatest={!before}
+        journeyArtifacts={
+          journeyFocus ? { journeyId: journeyFocus.observation.journeyId, projectId: scope.id } : undefined
+        }
+        header={
+          <ChatThreadHeader title={conversation.title} projectName={scope.displayName}>
+            <details className="max-w-[55%] shrink-0 text-xs open:space-y-2">
+              <summary className="app-focus cursor-pointer rounded-md py-1.5 text-muted-foreground hover:text-foreground">
+                Lookup settings
+              </summary>
+              <ConversationProviderControls
+                scope={providerScope}
+                provider={readState.readProvider}
+                engine={selectedEngine}
+                nativeAvailable={nativeAvailable}
+                profile={profile}
+                claudeConnected={claudeConnected}
+                cursorConnected={cursorConnected}
+                blocked={readState.blocked}
+              />
+            </details>
+          </ChatThreadHeader>
+        }
+        composer={collaborationReview ? null : composer}
+      >
+        <div className="flex flex-wrap items-start gap-3 text-sm text-selection">
+          {first > 1 && (
+            <Link
+              className="app-focus rounded-lg hover:underline"
+              href={withProjectScope(`${path}?before=${first}`, scope.id)}
+            >
+              Older messages
+            </Link>
+          )}
+          {before && (
+            <Link className="app-focus rounded-lg hover:underline" href={withProjectScope(path, scope.id)}>
+              Latest messages
+            </Link>
+          )}
+          <ol className="flex w-full min-w-0 flex-col gap-5 text-foreground" aria-label="Messages">
+            {messages.map(message => (
+              <ConversationMessageItem
+                key={message.id}
+                message={message}
+                projectId={scope.id}
+                conversationPath={path}
+                providerRead={
+                  <MessageProviderRead
+                    message={message}
+                    scope={providerScope}
+                    attempt={attempts.get(message.id)}
+                    profile={profile}
+                    engine={readState.readProvider === 'LOCAL' ? undefined : selectedEngine}
+                    claudeConnected={claudeConnected}
+                    cursorConnected={cursorConnected}
+                    nativeAvailable={nativeAvailable}
+                    blocked={!!readState.blocked}
+                  />
+                }
+              />
+            ))}
+            {!before && savedConversationId && journeyFocus && <JourneyAgentMessages />}
+          </ol>
+        </div>
+        {savedConversationId && journeyFocus?.observation.stage === 'AUTOMATION' && (
           <PinnedStage
-            scope={{
-              targetProjectId: scope.id,
-              journeyId: journeyFocus.observation.journeyId,
-              executionCycleId: journeyFocus.observation.executionCycleId,
-            }}
-            point="AFTER_RESULTS"
+            scope={{ targetProjectId: scope.id, journeyId: journeyFocus.observation.journeyId }}
+            point="BEFORE_EXECUTION"
           />
         )}
-      {collaborationReview ? composer : null}
-    </ConversationViewport>
+        {journeyFocus?.card}
+        {savedConversationId &&
+          journeyFocus &&
+          ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(journeyFocus.observation.stage) && (
+            <PinnedStage
+              scope={{
+                targetProjectId: scope.id,
+                journeyId: journeyFocus.observation.journeyId,
+                executionCycleId: journeyFocus.observation.executionCycleId,
+              }}
+              point="AFTER_RESULTS"
+            />
+          )}
+        {collaborationReview ? composer : null}
+      </ConversationViewport>
+    </ChatLiveTurnProvider>
   )
   return savedConversationId && journeyFocus ? (
     <JourneyStatusObservationProvider {...journeyFocus.observation} refreshChatSnapshot>

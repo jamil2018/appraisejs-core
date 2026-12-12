@@ -1,3 +1,4 @@
+import { workspaceHistoryHref } from '@/lib/conversation/workspace-history'
 import { ArrowRight, BookOpen } from 'lucide-react'
 import Link from 'next/link'
 
@@ -11,7 +12,7 @@ import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 import { listProjectKnowledgeRequirements } from '@/services/coordinator/project-knowledge-service'
 
-export const metadata = { title: 'Project knowledge | AppraiseJS' }
+export const metadata = { title: 'Project knowledge' }
 
 type KnowledgeResult = Awaited<ReturnType<typeof listProjectKnowledgeRequirements>>
 type KnowledgeEntry = KnowledgeResult['entries'][number]
@@ -103,7 +104,7 @@ export default async function ProjectKnowledgePage({
       : 1
   const q = entityQuery(params.q)
   const result = await listProjectKnowledgeRequirements({ targetProjectId: project.id, page, q }).catch(() => null)
-  const journeys = withProjectScope('/quality-journeys', project.id)
+  const journeys = workspaceHistoryHref(project.id, { filter: 'journeys', query: '', page: 1 })
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <EntityHeader
@@ -112,7 +113,7 @@ export default async function ProjectKnowledgePage({
         description="Requirement revisions saved from Journeys."
       >
         <Button nativeButton={false} render={<Link href={journeys} />}>
-          Open Journeys
+          Search Journeys
         </Button>
       </EntityHeader>
       <div className={entityToolbarClass}>
@@ -135,7 +136,7 @@ export default async function ProjectKnowledgePage({
             nativeButton={false}
             render={<Link href={q || page > 1 ? withProjectScope('/knowledge', project.id) : journeys} />}
           >
-            {q ? 'Clear filters' : page > 1 ? 'Back to newest' : 'Open Journeys'}
+            {q ? 'Clear filters' : page > 1 ? 'Back to newest' : 'Search Journeys'}
           </Button>
         </CollectionEmpty>
       ) : (

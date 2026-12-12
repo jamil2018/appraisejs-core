@@ -44,8 +44,8 @@ These rules are the working baseline for Appraise UI refactors.
 AppraiseJS defaults to a dark graphite palette and offers Light appearance from the desktop rail and Settings. The
 approved Journey walkthrough, a populated Test Cases table, and a Run Report are the reference screens for chat,
 form, table, and report density. Use shared semantic tokens for solid canvas, panels, fields, borders, text, focus,
-and interaction states. Keep dark foreground text at the softer graphite level used in the approved Journey. Use a
-saturated blue fill with dark text for the main action. Use blue markers for keyboard focus, active decisions, and
+and interaction states. Keep dark foreground text at the softer graphite level used in the approved Journey. Use the shared primary button variant for the main action. Measure label contrast on its rendered fill when
+changing the colors. Use blue markers for keyboard focus, active decisions, and
 informational states. Keep selected navigation rows neutral. Use vivid emerald for confirmed success, amber for
 attention or decisions, and coral red for failures and destructive actions. Use solid tinted fills on actionable
 warnings and failures. Use distinct chart colors with readable data labels or summaries.
@@ -101,8 +101,23 @@ warnings and failures. Use distinct chart colors with readable data labels or su
 - Graph hosts should use the same solid graphite canvas, compact empty prompt, responsive minimum height, and
   labelled icon controls. Route-specific graph sizing is acceptable only when the workflow requires it.
 - Use quick control transitions and overlay entry and exit motion where they clarify state. Respect reduced-motion
-  preferences for every transition. Shared primitives should be changed only with representative route checks. For visual changes, capture the
-  Dashboard, Journey brief, sidebar, a dense table, a run report, and the changed interactive state before and after the change.
+  preferences for every transition. Shared primitives require representative consumer checks.
+
+## Entity screen comparison
+
+Start with the affected screen and one established reference, such as Test Cases, Runs, or Run Report. Inspect the
+local [Button](../src/components/ui/button.tsx), [Select](../src/components/ui/select.tsx),
+[Dialog](../src/components/ui/dialog.tsx), [toast](../src/components/ui/toast.tsx) and
+[collection layout](../src/components/data-state/collection-layout.tsx) before building a new control. The local
+Empty slots remain available where the existing collection uses them. Use the
+[rendered navigation map](desktop-navigation-and-help.md) to find the user’s entry point.
+
+Compare before and after with the same fixture, theme, desktop viewport and narrow viewport. Check headings,
+primary action, density, alignment, contrast and overflow. For lists, compare populated, truly empty and no-match
+states, then confirm search and Clear restore rows and scope. For editors and details, exercise labels, keyboard
+selection or disclosure, cancel/save or back navigation, and focus return. Record the Playwright interaction and
+the paired screenshots separately. For shared primitives, shell or token changes, include the Dashboard, Journey
+brief, sidebar, a dense table and a run report across affected themes.
 
 ## Test-case authoring projections
 

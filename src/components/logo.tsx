@@ -2,14 +2,22 @@ import Image from 'next/image'
 
 type LogoProps = {
   compact?: boolean
+  compactMarkSize?: number
 }
 
 const markClassName = 'size-8 shrink-0 [.light_&]:invert'
 
-function CompactLogo() {
+function CompactLogo({ markSize }: { markSize: number }) {
   return (
     <div className="flex items-center gap-2 whitespace-nowrap">
-      <Image src="/logo.svg" alt="AppraiseJS" width={32} height={32} priority className={markClassName} />
+      <Image
+        src="/logo.svg"
+        alt="AppraiseJS"
+        width={markSize}
+        height={markSize}
+        priority
+        className="shrink-0 [.light_&]:invert"
+      />
       <span className="flex items-baseline gap-1">
         <span className="text-sm font-semibold uppercase tracking-[0.08em] text-foreground">Appraise</span>
         <span className="text-sm font-semibold uppercase tracking-[0.08em] text-primary">JS</span>
@@ -30,8 +38,8 @@ function FullLogo() {
   )
 }
 
-const Logo = ({ compact = false }: LogoProps) => {
-  if (compact) return <CompactLogo />
+const Logo = ({ compact = false, compactMarkSize = 32 }: LogoProps) => {
+  if (compact) return <CompactLogo markSize={compactMarkSize} />
 
   return <FullLogo />
 }

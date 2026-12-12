@@ -5,6 +5,7 @@ import { link, lstat, mkdir, open, readdir, realpath, rename, unlink } from 'nod
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 
 import type { ChatGptCredentials } from './chatgpt-identity'
@@ -128,7 +129,7 @@ async function readPrivateFile(filename: string, maxLinks = 1): Promise<string |
   }
 }
 
-async function atomicPrivateWrite(filename: string, content: string): Promise<void> {
+async function atomicPrivateWrite(filename: string, content: string, onPublished?: () => void): Promise<void> {
   if (Buffer.byteLength(content) > MAX_RECORD_BYTES) throw unavailable()
   await inspectPrivateFile(filename)
   const temporary = path.join(path.dirname(filename), `.chatgpt-${randomUUID()}.tmp`)
@@ -146,6 +147,7 @@ async function atomicPrivateWrite(filename: string, content: string): Promise<vo
     }
     await inspectPrivateFile(filename)
     await rename(temporary, filename)
+    onPublished?.()
     const directoryHandle = await open(path.dirname(filename), constants.O_RDONLY)
     try {
       await directoryHandle.sync()
@@ -156,6 +158,37 @@ async function atomicPrivateWrite(filename: string, content: string): Promise<vo
     await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error
     })
+  }
+}
+
+type CredentialFile = { filename: string; content: string }
+
+// Authenticate the saved account before its registration and selection become visible.
+async function writeVerifiedAccount(account: CredentialFile, metadata: CredentialFile[], verify: () => Promise<void>) {
+  const [savedAccount, ...savedMetadata] = await Promise.all(
+    [account, ...metadata].map(async file => ({ ...file, previous: await readPrivateFile(file.filename) })),
+  )
+  const published: (typeof savedMetadata)[number][] = []
+  async function write(file: (typeof savedMetadata)[number]) {
+    await atomicPrivateWrite(file.filename, file.content, () => published.push(file))
+  }
+  try {
+    await write(savedAccount)
+    await verify()
+    for (const file of savedMetadata) await write(file)
+  } catch (error) {
+    // Try to restore each published file even if one rollback operation fails.
+    let rollbackFailed = false
+    for (const { filename, previous } of published.reverse()) {
+      try {
+        if (previous === undefined) await unlink(filename)
+        else await atomicPrivateWrite(filename, previous)
+      } catch {
+        rollbackFailed = true
+      }
+    }
+    if (published.length) await syncDirectory(path.dirname(account.filename))
+    throw rollbackFailed ? unavailable() : error
   }
 }
 
@@ -504,6 +537,7 @@ export function createChatGptCredentialStore(
   directory: string,
   vault: ProviderSecretVault = providerSecretVault,
 ): {
+  prepareEncryptionKey(): Promise<void>
   getOrCreateHostId(): Promise<string>
   listRegistrations(): Promise<ChatGptRegistration[]>
   readSelected(): Promise<ChatGptCredentials | undefined>
@@ -526,6 +560,7 @@ export function createChatGptCredentialStore(
     if (id === undefined && !create) return undefined
     if (id === undefined) {
       // An encrypted record without its key pointer must stay inaccessible.
+      await vault.checkDefaultKeychain?.()
       id = await createKeyId(directory, keyFile, vault)
     }
     if (!id || !KEY_ID_PATTERN.test(id)) throw unavailable()
@@ -574,6 +609,15 @@ export function createChatGptCredentialStore(
   }
 
   return {
+    async prepareEncryptionKey() {
+      await privateDirectory(directory, true)
+      await withCredentialWriteLock(directory, async () => {
+        // Reuse the installation key, including after a cancelled authorization.
+        const storedKey = await key(true)
+        if (!storedKey) throw unavailable()
+        storedKey.secret.fill(0)
+      })
+    },
     async getOrCreateHostId() {
       await privateDirectory(directory, true)
       const existing = await readPrivateFile(hostFile, 2)
@@ -657,17 +701,28 @@ export function createChatGptCredentialStore(
         } finally {
           storedKey.secret.fill(0)
         }
-        await atomicPrivateWrite(filename, encrypted)
         const registration: ChatGptRegistration = {
           clientId: record.client_id,
           subject: record.subject,
           ...(record.email ? { email: record.email } : {}),
         }
-        await atomicPrivateWrite(
-          path.join(directory, registrationName(record.client_id, record.subject)),
-          JSON.stringify(registration),
+        await writeVerifiedAccount(
+          { filename, content: encrypted },
+          [
+            {
+              filename: path.join(directory, registrationName(record.client_id, record.subject)),
+              content: JSON.stringify(registration),
+            },
+            {
+              filename: selectedFile,
+              content: JSON.stringify({ clientId: record.client_id, subject: record.subject }),
+            },
+          ],
+          async () => {
+            const verified = await loadAccount(filename, record.client_id, record.subject)
+            if (!verified || verified.legacy || !isDeepStrictEqual(verified.record, record)) throw unavailable()
+          },
         )
-        await atomicPrivateWrite(selectedFile, JSON.stringify({ clientId: record.client_id, subject: record.subject }))
       })
     },
     async disconnect(clientId, subject) {

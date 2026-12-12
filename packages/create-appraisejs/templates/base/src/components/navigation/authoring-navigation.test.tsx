@@ -65,3 +65,23 @@ it('reloads the module tree after deleting and leaves a removed descendant view'
   expect(screen.queryByRole('button', { name: 'Delete module Parent / Child' })).not.toBeInTheDocument()
   expect(refresh).not.toHaveBeenCalled()
 })
+
+it('reopens the last module list for the same project while refreshing and stays empty for another project', async () => {
+  const { unmount } = render(<AuthoringNavigation projectId="workspace-reopen" />)
+  expect(await screen.findByRole('button', { name: 'Parent' })).toBeVisible()
+  unmount()
+
+  let refreshed!: (value: typeof modules) => void
+  getModules.mockImplementationOnce(() => new Promise(resolve => (refreshed = resolve)))
+  const reopened = render(<AuthoringNavigation projectId="workspace-reopen" />)
+  expect(screen.getByRole('button', { name: 'Parent' })).toBeVisible()
+  expect(screen.queryByText('Loading modules…')).not.toBeInTheDocument()
+  refreshed([])
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Parent' })).not.toBeInTheDocument())
+  reopened.unmount()
+
+  getModules.mockImplementationOnce(() => new Promise(() => {}))
+  render(<AuthoringNavigation projectId="different-workspace" />)
+  expect(screen.getByText('Loading modules…')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Parent' })).not.toBeInTheDocument()
+})

@@ -8,6 +8,15 @@ import { startAppManagedTriage } from './app-managed-triage-service'
 import { z } from 'zod'
 import { getAppManagedTriageRecovery, recoverAppManagedTriage } from './app-managed-triage-recovery'
 
+const plan = vi.hoisted(() => ({ account: 'a'.repeat(64), token: 'fixture-only' }))
+vi.mock('@/services/provider-connection/chatgpt-connection-service', () => ({
+  isChatGptConnectionSupported: () => true,
+  chatGptConnection: {
+    readLookupProfile: async () => (plan.token ? { key: plan.account } : undefined),
+    readLookupAccessToken: async (key: string) => (key === plan.account ? plan.token : undefined),
+  },
+}))
+
 const sender = vi.hoisted(() => ({
   run: vi.fn(),
   claudeRun: vi.fn(),
@@ -68,6 +77,9 @@ beforeEach(() => {
 })
 afterEach(async () => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  plan.account = 'a'.repeat(64)
+  plan.token = 'fixture-only'
   resetQualityJourneyExecutionRuntimeAdapter()
   await Promise.all(fixtures.splice(0).map(f => f.cleanup()))
 })
@@ -153,6 +165,47 @@ function output(prompt: string) {
 }
 
 describe('local managed Triager on migrated SQLite', () => {
+  it('qualifies a plan-backed report through the canonical sealed evidence and publication gate', async () => {
+    const f = await ready()
+    const model = 'gpt-6.1-sol'
+    const transport = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      if (url === 'https://api.openai.com/v1/models')
+        return Response.json({ models: [{ slug: model, visibility: 'list' }] })
+      expect(url).toBe('https://api.openai.com/v1/responses')
+      const body = JSON.parse(String(init?.body))
+      expect(Object.keys(body).sort()).toEqual(['input', 'instructions', 'model', 'store', 'stream'])
+      expect(body.model).toBe(model)
+      expect(body.store).toBe(false)
+      expect(body.stream).toBe(true)
+      expect(body.input[0].content).not.toContain('assignmentSecret')
+      const event = {
+        type: 'response.completed',
+        response: {
+          id: 'triage-fixture',
+          status: 'completed',
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: output(body.input[0].content) }],
+            },
+          ],
+        },
+      }
+      return new Response(`data: ${JSON.stringify(event)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+    })
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: { managedWorkerProvider: 'CHATGPT', managedChatGptAccountKey: plan.account, managedWorkerModel: model },
+    })
+    vi.stubGlobal('fetch', transport)
+    await expect(startAppManagedTriage(f.input, f.client)).resolves.toMatchObject({ accepted: true })
+    expect(await f.client.qualityJourneyTriageReport.count()).toBe(1)
+    expect(sender.run).not.toHaveBeenCalled()
+    await expect(startAppManagedTriage(f.input, f.client)).rejects.toThrow()
+    expect(transport.mock.calls.filter(([url]) => String(url).endsWith('/responses'))).toHaveLength(1)
+  }, 30_000)
+
   it('uses Claude for the sealed report and preserves its dispatch identity', async () => {
     const f = await ready()
     await f.client.qualityJourney.update({

@@ -1,4 +1,4 @@
-import type { JourneyStageVersion, PrismaClient } from '@prisma/client'
+import type { JourneyStageVersion, Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 
 import prisma from '@/config/db-config'
@@ -7,6 +7,7 @@ import { qualityJourneyIdentifierSchema as id } from '@/lib/quality-journey/cont
 import {
   journeyStageDefinitionSchema,
   journeyStageFixtureSchema,
+  journeyStageDecision,
   previewJourneyStage,
 } from '@/lib/quality-journey/stage-definition'
 import { ServiceError } from '@/services/shared/errors'
@@ -36,7 +37,7 @@ export function previewJourneyStageForPublication(rawDefinition: unknown, rawFix
   const fixture = journeyStageFixtureSchema.parse(rawFixture)
   const output = previewJourneyStage(definition, fixture)
   const previewHash = hashCanonical({ schema: 'appraise.stage-preview/v1', definition, fixture, output })
-  return { definition, fixture, output, previewHash }
+  return { definition, fixture, output, previewHash, decision: journeyStageDecision(definition, output) }
 }
 
 export function readJourneyStageVersion(row: JourneyStageVersion) {
@@ -85,35 +86,37 @@ export async function listJourneyStageVersions(project: string, client: PrismaCl
 }
 
 export async function pinJourneyStage(input: unknown, client: PrismaClient = prisma) {
+  return client.$transaction(tx => pinJourneyStageInTransaction(input, tx))
+}
+
+export async function pinJourneyStageInTransaction(input: unknown, tx: Prisma.TransactionClient) {
   const { targetProjectId, journeyId, stageVersionId, definitionHash } = selection.parse(input)
-  return client.$transaction(async tx => {
-    const journey = await tx.qualityJourney.findFirst({
-      where: { id: journeyId, targetProjectId },
-      select: { stage: true, status: true, _count: { select: { executionConsents: true, executionCycles: true } } },
-    })
-    const row = await tx.journeyStageVersion.findFirst({ where: { id: stageVersionId, targetProjectId } })
-    if (!journey || !row) throw new ServiceError('Choose a Journey and stage from this project.', 'NOT_FOUND')
-    const version = readJourneyStageVersion(row)
-    if (version.definitionHash !== definitionHash)
-      throw new ServiceError('Review the exact stage version to attach it.', 'CONFLICT')
-    const existing = await tx.journeyStagePin.findUnique({
-      where: { journeyId_insertionPoint: { journeyId, insertionPoint: row.insertionPoint } },
-    })
-    if (existing?.stageVersionId === row.id) return version
-    assertQualityJourneyMutable(journey)
-    if (existing) throw new ServiceError('This Journey can no longer change that stage.', 'CONFLICT')
-    if (
-      row.insertionPoint === 'BEFORE_EXECUTION' &&
-      (journey._count.executionConsents > 0 ||
-        journey._count.executionCycles > 0 ||
-        ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW'].includes(journey.stage))
-    )
-      throw new ServiceError('Select a pre-execution stage before the first run permission or execution.', 'CONFLICT')
-    await tx.journeyStagePin.create({
-      data: { targetProjectId, journeyId, stageVersionId, insertionPoint: row.insertionPoint },
-    })
-    return version
+  const journey = await tx.qualityJourney.findFirst({
+    where: { id: journeyId, targetProjectId },
+    select: { stage: true, status: true, _count: { select: { executionConsents: true, executionCycles: true } } },
   })
+  const row = await tx.journeyStageVersion.findFirst({ where: { id: stageVersionId, targetProjectId } })
+  if (!journey || !row) throw new ServiceError('Choose a Journey and stage from this project.', 'NOT_FOUND')
+  const version = readJourneyStageVersion(row)
+  if (version.definitionHash !== definitionHash)
+    throw new ServiceError('Review the exact stage version to attach it.', 'CONFLICT')
+  const existing = await tx.journeyStagePin.findUnique({
+    where: { journeyId_insertionPoint: { journeyId, insertionPoint: row.insertionPoint } },
+  })
+  if (existing?.stageVersionId === row.id) return version
+  assertQualityJourneyMutable(journey)
+  if (existing) throw new ServiceError('This Journey can no longer change that stage.', 'CONFLICT')
+  if (
+    row.insertionPoint === 'BEFORE_EXECUTION' &&
+    (journey._count.executionConsents > 0 ||
+      journey._count.executionCycles > 0 ||
+      ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW'].includes(journey.stage))
+  )
+    throw new ServiceError('Select a pre-execution stage before the first run permission or execution.', 'CONFLICT')
+  await tx.journeyStagePin.create({
+    data: { targetProjectId, journeyId, stageVersionId, insertionPoint: row.insertionPoint },
+  })
+  return version
 }
 
 export async function readJourneyStagePins(project: string, journey: string, client: PrismaClient = prisma) {

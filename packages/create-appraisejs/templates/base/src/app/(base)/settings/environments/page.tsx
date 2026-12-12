@@ -12,7 +12,7 @@ import { getEnvironmentTableRows } from '../../environments/environment-helpers'
 import EnvironmentRegistry from '../../environments/environment-registry'
 
 export const metadata: Metadata = {
-  title: 'Appraise | Environments',
+  title: 'Environments',
   description: 'Manage test environments and their configurations',
 }
 

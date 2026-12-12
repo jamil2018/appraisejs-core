@@ -1,4 +1,7 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test, expect, type Page } from '@playwright/test'
+import prisma from '../src/config/db-config'
 
 import {
   disconnectPrisma,
@@ -86,9 +89,9 @@ test.describe('Test authoring @authoring', () => {
     await expect(page.getByText('E2E Authored Case', { exact: true }).first()).toBeVisible()
   })
 
-  test('Graph and Linear authoring views preserve typed invocations and canonical order through save and reload', async ({
+  test('Graph and Linear authoring preserve saved invocations when legacy workspace files disagree', async ({
     page,
-  }) => {
+  }, testInfo) => {
     const title = 'E2E Dual View Case'
     await page.goto('/test-cases/create')
     await expectPageHeading(page, 'Create New Test Case')
@@ -125,9 +128,66 @@ test.describe('Test authoring @authoring', () => {
     await expect(page.getByRole('button', { name: 'Remove Navigate to URL' })).toBeVisible()
 
     await saveTestCase(page)
-    const row = page.getByRole('row', { name: new RegExp(title) })
-    await row.getByRole('button', { name: `Actions for ${title}`, exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Edit' }).click()
+
+    const caseWhere = { targetProjectId: seededIds.targetProject, title }
+    const saved = await prisma.testCase.findFirstOrThrow({
+      where: caseWhere,
+      include: { tags: true, steps: { orderBy: { order: 'asc' } } },
+    })
+    const identifier = saved.tags.find(tag => tag.type === 'IDENTIFIER')?.tagExpression
+    expect(identifier).toMatch(/^@tc_/)
+    const orderedInvocations = saved.steps.map(step => JSON.parse(step.invocationJson))
+    expect(orderedInvocations.map(invocation => invocation.inputs)).toEqual([
+      { width: 1440, height: 900 },
+      { url: '/linear' },
+    ])
+
+    const workspace = testInfo.outputPath('legacy-workspace')
+    const featureDir = join(workspace, 'automation', 'features', 'checkout')
+    await mkdir(featureDir, { recursive: true })
+    await prisma.targetProject.update({
+      where: { id: seededIds.targetProject },
+      data: { canonicalPath: workspace, canonicalIdentity: `workspace:${workspace}` },
+    })
+    const feature = [
+      'Feature: Legacy checkout',
+      '',
+      identifier,
+      `Scenario: ${title}`,
+      '  When the user navigates to the /old-file-only url',
+      '',
+    ].join('\n')
+    const legacyMetadata = JSON.stringify({
+      version: 1,
+      testSuite: { name: 'Old checkout', modulePath: '/checkout' },
+      testCases: [
+        {
+          identifierTag: identifier,
+          title: 'Legacy sidecar title',
+          description: 'Legacy sidecar description',
+          nodes: [
+            {
+              nodeId: 'legacy-navigation',
+              order: 0,
+              label: 'Old navigation',
+              invocation: { ...orderedInvocations[1], inputs: { url: '/old-sidecar-only' } },
+            },
+          ],
+          flowBlocks: [],
+        },
+      ],
+    })
+    const legacyFiles = {
+      'valid.feature': feature,
+      'valid.appraise.json': legacyMetadata,
+      'malformed.feature': feature,
+      'malformed.appraise.json': '{',
+    }
+    await Promise.all(
+      Object.entries(legacyFiles).map(([name, contents]) => writeFile(join(featureDir, name), contents, 'utf8')),
+    )
+    const modifyPath = `/test-cases/modify/${encodeURIComponent(saved.id)}?project=${encodeURIComponent(seededIds.targetProject)}`
+    await page.goto(modifyPath)
     await expectPageHeading(page, 'Modify Test Case')
     await page.getByRole('button', { name: /Continue/ }).click()
     await page.getByRole('tab', { name: 'Linear' }).click()
@@ -140,6 +200,33 @@ test.describe('Test authoring @authoring', () => {
     await page.getByRole('tab', { name: 'Linear' }).click()
     await expect(page.getByText('When the user navigates to the /graph-reloaded url')).toBeVisible()
     await saveTestCase(page)
+
+    const updated = await prisma.testCase.findFirstOrThrow({
+      where: { ...caseWhere, id: saved.id },
+      include: { steps: { orderBy: { order: 'asc' } } },
+    })
+    expect(updated.steps.map(step => JSON.parse(step.invocationJson))).toEqual([
+      orderedInvocations[0],
+      {
+        ...orderedInvocations[1],
+        inputs: { url: '/graph-reloaded' },
+        presentation: {
+          ...orderedInvocations[1].presentation,
+          description: 'the user navigates to the /graph-reloaded url',
+        },
+      },
+    ])
+    await page.goto(modifyPath)
+    await expectPageHeading(page, 'Modify Test Case')
+    await page.getByRole('button', { name: /Continue/ }).click()
+    await page.getByRole('tab', { name: 'Linear' }).click()
+    await expect(page.getByText('When the user navigates to the /graph-reloaded url')).toBeVisible()
+    await expect(page.getByText('Legacy sidecar title', { exact: true })).toHaveCount(0)
+    await Promise.all(
+      Object.entries(legacyFiles).map(async ([name, contents]) => {
+        expect(await readFile(join(featureDir, name), 'utf8')).toBe(contents)
+      }),
+    )
   })
 
   test('invalid typed graph input remains invalid after a view switch instead of being silently persisted', async ({

@@ -1,3 +1,4 @@
+import prisma from '@/config/db-config'
 import type { JourneyProviderChoices, JourneyProviderChoiceScope } from '@/lib/quality-journey/journey-provider-choices'
 import {
   managedWorkerProviders,
@@ -5,6 +6,7 @@ import {
   type ManagedWorkerProvider,
 } from '@/lib/quality-journey/managed-worker-preferences'
 
+import { readChatGptJourneyConnection } from './chatgpt-journey-sender'
 import { fetchManagedJourneyModelOptions } from './app-managed-journey-models'
 import {
   getManagedJourneyProviderObservation,
@@ -124,6 +126,7 @@ export function createManagedJourneyProviderCache({
 
 const processCache = globalThis as typeof globalThis & {
   appraiseManagedJourneyProviderCache?: ReturnType<typeof createManagedJourneyProviderCache>
+  appraiseManagedChatGptAccount?: string
   appraiseManagedJourneyProviderTimer?: ReturnType<typeof setInterval>
 }
 const cache = (processCache.appraiseManagedJourneyProviderCache ??= createManagedJourneyProviderCache({
@@ -132,6 +135,32 @@ const cache = (processCache.appraiseManagedJourneyProviderCache ??= createManage
 }))
 
 export const readManagedJourneyProviderChoices = cache.read
+
+/** Report the bound account on a saved Journey without exposing its key to the client. */
+export async function readCurrentManagedJourneyProviderChoices(scope: JourneyProviderChoiceScope) {
+  const current = await readChatGptJourneyConnection()
+  if (processCache.appraiseManagedChatGptAccount !== current?.key) {
+    processCache.appraiseManagedChatGptAccount = current?.key
+    cache.invalidate('CHATGPT')
+  }
+  const choices = cache.read(scope)
+  const journeyId = /^\/quality-journeys\/([^/?#]+)(?:[?#]|$)/.exec(scope.returnTo ?? '')?.[1]
+  if (!journeyId || journeyId === 'new') return choices
+  const journey = await prisma.qualityJourney.findFirst({
+    where: { id: journeyId, targetProjectId: scope.targetProjectId, managedWorkerProvider: 'CHATGPT' },
+    select: { managedChatGptAccountKey: true },
+  })
+  if (journey && (!journey.managedChatGptAccountKey || journey.managedChatGptAccountKey !== current?.key)) {
+    choices.availableModels.CHATGPT = []
+    choices.readiness.CHATGPT = presentManagedJourneyProviderReadiness(scope, 'CHATGPT', {
+      ready: false,
+      state: 'sign_in',
+      reason: 'Reconnect the ChatGPT account originally used for this Journey.',
+      actionLabel: 'Manage ChatGPT connection',
+    })
+  }
+  return choices
+}
 export function startManagedJourneyProviderRefresh() {
   if (processCache.appraiseManagedJourneyProviderTimer) return
   cache.warm()

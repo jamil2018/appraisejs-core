@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 import { requireActiveProject } from '@/lib/active-project'
-import { readManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
+import { readCurrentManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { ServiceError } from '@/services/shared/errors'
 
 const scopeSchema = z.object({
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   try {
     const project = await requireActiveProject(scope.data.project)
     if (project.id !== scope.data.project) return new Response(null, { status: 404 })
-    const choices = readManagedJourneyProviderChoices({
+    const choices = await readCurrentManagedJourneyProviderChoices({
       targetProjectId: project.id,
       returnTo: scope.data.returnTo ?? undefined,
     })
