@@ -19,9 +19,16 @@ function where(owner: Owner) {
 }
 
 // The winning transition and visible answer commit together, including during recovery.
-async function finish(tx: Prisma.TransactionClient, owner: Owner, from: Pending, state: Terminal, content: string) {
+async function finish(
+  tx: Prisma.TransactionClient,
+  owner: Owner,
+  from: Pending,
+  state: Terminal,
+  content: string,
+  expiredAt?: Date,
+) {
   const updated = await tx.chatTurn.updateMany({
-    where: { ...where(owner), state: from },
+    where: { ...where(owner), state: from, expiresAt: expiredAt ? { lte: expiredAt } : { gt: new Date() } },
     data: { state, active: null },
   })
   if (!updated.count) return false
@@ -67,7 +74,7 @@ export async function reconcileChat(
   if (!row || row.expiresAt > now) return
   const owner = { project, conversation, messageId: row.messageId, generation: row.generation }
   const state = row.state === 'reserved' ? 'unsent' : 'unknown'
-  await finish(tx, owner, row.state as Pending, state, messages[state])
+  await finish(tx, owner, row.state as Pending, state, messages[state], now)
 }
 
 export async function recoverChat(client: PrismaClient, project: string, conversation: string, messageId: string) {

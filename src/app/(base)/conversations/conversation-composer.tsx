@@ -315,6 +315,8 @@ export function ConversationComposer({
           const { conversationId, messageId } = original.receipt
           if (!(await recoverSavedChat({ projectId, conversationId, messageId }))) throw new Error('Missing reply')
           retry.current = null
+          setContent('')
+          draft.current = null
           setLiveTurn?.(null)
           replace(withProjectScope('/conversations/' + conversationId, projectId))
           refresh()
@@ -326,6 +328,13 @@ export function ConversationComposer({
               input,
               event => {
                 if (event.kind === 'waiting' && event.conversationId && event.messageId && retry.current) {
+                  if (!conversationId && mounted.current && window.location.pathname === '/conversations/new') {
+                    window.history.replaceState(
+                      null,
+                      '',
+                      withProjectScope('/conversations/' + event.conversationId, projectId),
+                    )
+                  }
                   retry.current.receipt = { conversationId: event.conversationId, messageId: event.messageId }
                 }
                 setLiveTurn(turn => {

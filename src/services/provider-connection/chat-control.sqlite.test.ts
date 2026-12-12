@@ -162,6 +162,7 @@ it.each(['disconnect', 'unacknowledged', 'restart'])('recovers unknown after %s 
   if (mode === 'restart') {
     await f.turn.journal.dispatch()
     await db.chatTurn.updateMany({ data: { expiresAt: new Date(0) } })
+    expect(await f.turn.journal.complete('expired')).toBe(false)
     await db.$disconnect()
     db = connect()
   } else {
@@ -189,4 +190,31 @@ it('coalesces duplicate first sends and rejects an overlapping distinct turn', a
   ).rejects.toThrow(/current reply/)
   expect(await db.chatTurn.count()).toBe(1)
   expect(await db.projectConversationMessage.count()).toBe(2)
+})
+
+it('lets Stop race a validated answer before the completion transaction starts', async () => {
+  const f = await setup()
+  const beforeCommit = Promise.withResolvers<void>()
+  const proceed = Promise.withResolvers<void>()
+  const stopRecorded = Promise.withResolvers<void>()
+  const { complete, requestStop } = f.turn.journal
+  f.turn.journal.complete = async answer => {
+    beforeCommit.resolve()
+    await proceed.promise
+    return complete(answer)
+  }
+  f.turn.journal.requestStop = async () => {
+    const won = await requestStop()
+    stopRecorded.resolve()
+    return won
+  }
+  const running = f.run()
+  await f.accepted.promise
+  f.release.resolve('not committed')
+  await beforeCommit.promise
+  f.stop.abort()
+  await stopRecorded.promise
+  proceed.resolve()
+  await running
+  expect(await f.read()).toMatchObject({ state: 'cancelled', stopRequested: true })
 })

@@ -288,6 +288,8 @@ it('uses the reserved reply ID on Enter after Stop without a second Send', async
     await waitFor(() =>
       expect(mocks.recover).toHaveBeenCalledWith({ projectId: 'one', conversationId: 'saved', messageId: 'reply' }),
     )
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message the assistant' })).toHaveValue(''))
+    await user.keyboard('{Enter}')
     expect(stream).toHaveBeenCalledOnce()
     expect(mocks.submit).not.toHaveBeenCalled()
   } finally {
