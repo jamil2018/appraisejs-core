@@ -26,10 +26,11 @@ async function finish(
   state: Terminal,
   content: string,
   expiredAt?: Date,
+  stopRequested?: boolean,
 ) {
   const updated = await tx.chatTurn.updateMany({
     where: { ...where(owner), state: from, expiresAt: expiredAt ? { lte: expiredAt } : { gt: new Date() } },
-    data: { state, active: null },
+    data: { state, active: null, stopRequested },
   })
   if (!updated.count) return false
   await tx.projectConversationMessage.update({ where: { id: owner.messageId }, data: { content } })
@@ -48,11 +49,7 @@ export function chatJournal(client: PrismaClient, owner: Owner) {
     dispatch: () => transition('reserved', 'dispatched'),
     requestStop: () => transition('dispatched', 'stopping', true),
     unsent: (stopRequested: boolean) =>
-      client.$transaction(async tx => {
-        if (stopRequested)
-          await tx.chatTurn.updateMany({ where: { ...where(owner), state: 'reserved' }, data: { stopRequested } })
-        return finish(tx, owner, 'reserved', 'unsent', messages.unsent)
-      }),
+      client.$transaction(tx => finish(tx, owner, 'reserved', 'unsent', messages.unsent, undefined, stopRequested)),
     complete: (content: string) => client.$transaction(tx => finish(tx, owner, 'dispatched', 'completed', content)),
     lost: () => client.$transaction(tx => finish(tx, owner, 'dispatched', 'unknown', messages.unknown)),
     stopped: (ack: 'confirmed' | 'unknown') =>

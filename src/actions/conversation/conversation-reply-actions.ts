@@ -68,9 +68,9 @@ async function sendPlainReply(
   retry: ConversationTurn | undefined,
   name: string,
 ) {
-  const ask = await prepareReply(replySelection, input.targetProjectId)
+  const binding = await prepareReply(replySelection, input.targetProjectId)
   const generation =
-    !retry && 'identity' in ask && process.env.APPRAISE_CHAT_CONTROL === '1' ? crypto.randomUUID() : undefined
+    !retry && binding.native && process.env.APPRAISE_CHAT_CONTROL === '1' ? crypto.randomUUID() : undefined
   const pending = `${name} reply pending. If the app closed during the request, the reply could not be confirmed.`
 
   const turn =
@@ -85,11 +85,11 @@ async function sendPlainReply(
   const reply = turn.messages.find(message => message.role === 'APPRAISE')
   if (!reply) throw new ServiceError('The saved reply slot could not be confirmed.', 'CONFLICT')
   const replySlot = { id: reply.id, conversationId: turn.conversation.id, role: 'APPRAISE' as const }
-  if (generation && 'identity' in ask) {
+  if (generation && binding.native) {
     if (!turn.replayed) {
       mark('reserved')
       await controlledNativeReply(
-        ask,
+        binding.ask,
         replySelection,
         { project: input.targetProjectId, conversation: turn.conversation.id, messageId: reply.id, generation },
         input.content,
@@ -97,7 +97,16 @@ async function sendPlainReply(
       )
     }
   } else {
-    await deliverReply({ retry, turn, replySlot, replySelection, ask, pending, name, content: input.content })
+    await deliverReply({
+      retry,
+      turn,
+      replySlot,
+      replySelection,
+      ask: binding.ask,
+      pending,
+      name,
+      content: input.content,
+    })
   }
   revalidatePath('/conversations')
   revalidatePath(`/conversations/${turn.conversation.id}`)
@@ -213,8 +222,11 @@ async function prepareReply(replySelection: ChatReplySelection, targetProjectId:
   }
   const ask =
     replySelection.provider === 'CHATGPT'
-      ? await bindChatGptReply(replySelection.model, targetProjectId, onAccount)
-      : await bindNativeChatReply(replySelection.provider, replySelection.model, onAccount)
+      ? { native: false as const, ask: await bindChatGptReply(replySelection.model, targetProjectId, onAccount) }
+      : {
+          native: true as const,
+          ask: await bindNativeChatReply(replySelection.provider, replySelection.model, onAccount),
+        }
   cancellation?.throwIfAborted()
   mark('models')
   return ask

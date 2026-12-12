@@ -218,3 +218,35 @@ it('lets Stop race a validated answer before the completion transaction starts',
   await running
   expect(await f.read()).toMatchObject({ state: 'cancelled', stopRequested: true })
 })
+
+it('does not record a late Stop against an expired reservation', async () => {
+  const f = await setup()
+  await db.chatTurn.updateMany({ data: { expiresAt: new Date(0) } })
+  expect(await f.turn.journal.unsent(true)).toBe(false)
+  expect(await f.read()).toMatchObject({ state: 'unsent', stopRequested: false })
+})
+
+it('retires a silent provider after the acknowledgment deadline and ignores late confirmation', async () => {
+  const f = await setup()
+  const cancel = Promise.withResolvers<'confirmed'>()
+  const requested = Promise.withResolvers<void>()
+  f.agent.cancel = () => {
+    requested.resolve()
+    return cancel.promise
+  }
+  const running = f.run()
+  await f.accepted.promise
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    f.stop.abort()
+    await requested.promise
+    await vi.advanceTimersByTimeAsync(1000)
+  } finally {
+    vi.useRealTimers()
+  }
+  await running
+  cancel.resolve('confirmed')
+  f.release.resolve('late')
+  expect(await f.read()).toMatchObject({ state: 'unknown', stopRequested: true })
+  expect(f.agent.close).toHaveBeenCalledOnce()
+})

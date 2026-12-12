@@ -34,13 +34,13 @@ async function send(turn: Turn, agent: TextAgent, signal: AbortSignal) {
   if (!(await journal.dispatch())) return
   let live = true
   const aborted = Promise.withResolvers<undefined>()
-  let stopping: Promise<void> | undefined
+  let stopping: Promise<void | { error: unknown }> | undefined
   const requestStop = async () => {
     if (await journal.requestStop()) await journal.stopped(await cancel(agent))
   }
   const stop = () => {
     live = false
-    stopping = requestStop()
+    stopping = requestStop().catch((error: unknown) => ({ error }))
     aborted.resolve(undefined)
   }
   signal.addEventListener('abort', stop, { once: true })
@@ -67,7 +67,8 @@ async function send(turn: Turn, agent: TextAgent, signal: AbortSignal) {
   } finally {
     live = false
     signal.removeEventListener('abort', stop)
-    await stopping
+    const failed = await stopping
+    if (failed) throw failed.error
   }
 }
 
