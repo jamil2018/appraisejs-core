@@ -1,3 +1,4 @@
+import { timeChat } from '@/services/conversation/chat-reply-progress'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
@@ -300,4 +301,57 @@ it('stops emitting chat text after the provider requests a tool', async () => {
     }),
   ).rejects.toThrow('requested a tool')
   expect(onChatText).not.toHaveBeenCalled()
+})
+
+it('correlates concurrent split-frame chats without exposing payloads or failed child details', async () => {
+  vi.stubEnv('APPRAISE_CHAT_TIMINGS', '1')
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const runs = await Promise.allSettled(
+      ['ok', 'cancel', 'failure'].map(mode =>
+        timeChat('CURSOR', async () => {
+          const stop = new AbortController()
+          const { child } = sessionChild((packet, send) => {
+            standardReply(packet, send)
+            if (packet.method !== 'session/prompt') return
+            if (mode === 'cancel') stop.abort()
+            if (mode !== 'ok') return send({ id: packet.id, error: { message: 'private-token' } })
+            child.stdout.emit('data', Buffer.from('{"jsonrpc":"2.0","method":"session/'))
+            child.stdout.emit(
+              'data',
+              Buffer.from(
+                'update","params":{"sessionId":"session-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"private-answer"}}}}\n',
+              ),
+            )
+            send({ id: packet.id, result: { stopReason: 'end_turn' } })
+          })
+          return requestCursorJourney(child, '/private/path', stop.signal, {
+            prompt: 'private-query',
+            model: 'composer-2',
+            onChatText: vi.fn(),
+          })
+        }),
+      ),
+    )
+    expect(runs.map(r => r.status)).toEqual(['fulfilled', 'rejected', 'rejected'])
+    const events = log.mock.calls.map(([, data]) => data)
+    expect(JSON.stringify(events)).not.toMatch(/private|session-1|composer-2/)
+    const traces = new Set(events.map(e => e.trace))
+    expect(traces.size).toBe(3)
+    for (const trace of traces) {
+      expect(trace).toMatch(/^[a-f0-9-]{36}$/)
+      expect(events.filter(e => e.trace === trace).map(e => e.stage)).toEqual([
+        'begin',
+        'initialize',
+        'session',
+        'mode',
+        'model',
+        'promptWritten',
+        expect.stringMatching(/^(firstUpdate|aborted)$/),
+      ])
+    }
+  } finally {
+    log.mockRestore()
+    vi.unstubAllEnvs()
+  }
 })

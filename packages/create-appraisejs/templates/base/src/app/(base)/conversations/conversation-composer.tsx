@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react'
 
 import { readChatReplyCatalog } from '@/actions/conversation/chat-reply-catalog-actions'
-import { submitConversationMessage } from '@/actions/conversation/conversation-actions'
+import { recoverSavedChat, submitConversationMessage } from '@/actions/conversation/conversation-actions'
 import { CollaborationReviewCard } from '@/components/collaboration/collaboration-review-card'
 import { Button } from '@/components/ui/button'
 import { ComposerSendButton } from '@/components/ui/composer-send-button'
@@ -179,6 +179,7 @@ export function ConversationComposer({
   const mounted = useRef(true)
   const retry = useRef<
     | ({
+        receipt?: { conversationId: string; messageId: string }
         request: string
         key: string
       } & ReviewBinding)
@@ -310,11 +311,32 @@ export function ConversationComposer({
           runPermissionReview: attempt.runPermissionReview,
           ...(attempt.runStopReview ? { runStopReview: attempt.runStopReview } : {}),
         }
+        if (original?.receipt) {
+          const { conversationId, messageId } = original.receipt
+          if (!(await recoverSavedChat({ projectId, conversationId, messageId }))) throw new Error('Missing reply')
+          retry.current = null
+          setContent('')
+          draft.current = null
+          setLiveTurn?.(null)
+          replace(withProjectScope('/conversations/' + conversationId, projectId))
+          refresh()
+          return
+        }
         const response = stream
           ? await streamChatSend(
               projectId,
               input,
               event => {
+                if (event.kind === 'waiting' && event.conversationId && event.messageId && retry.current) {
+                  if (!conversationId && mounted.current && window.location.pathname === '/conversations/new') {
+                    window.history.replaceState(
+                      null,
+                      '',
+                      withProjectScope('/conversations/' + event.conversationId, projectId),
+                    )
+                  }
+                  retry.current.receipt = { conversationId: event.conversationId, messageId: event.messageId }
+                }
                 setLiveTurn(turn => {
                   if (!turn) return turn
                   if (event.kind === 'preparing') return { ...turn, status: event.stage }

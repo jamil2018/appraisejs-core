@@ -1,3 +1,4 @@
+import { markChat } from '@/services/conversation/chat-reply-progress'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -104,12 +105,7 @@ export async function requestCursorLookup(
   }
 
   try {
-    const initialized = await request('initialize', {
-      protocolVersion: 1,
-      clientCapabilities: {},
-      clientInfo: { name: 'appraisejs', version: '0.5' },
-    })
-    z.object({ protocolVersion: z.literal(1) }).parse(initialized)
+    await initializeAcp(request)
     const session = newSession.parse(await request('session/new', { cwd, mcpServers: [] }))
     sessionId = session.sessionId
     if (session.modes.currentModeId !== 'ask') {
@@ -212,6 +208,7 @@ async function withCursorSession<T>(
   async function request(method: string, params: object): Promise<unknown> {
     const id = ++requestId
     send({ id, method, params })
+    if (method === 'session/prompt') markChat('promptWritten')
     for (;;) {
       signal.throwIfAborted()
       const next = await replies.next()
@@ -235,13 +232,10 @@ async function withCursorSession<T>(
   }
 
   try {
-    const initialized = await request('initialize', {
-      protocolVersion: 1,
-      clientCapabilities: {},
-      clientInfo: { name: 'appraisejs', version: '0.5' },
-    })
-    z.object({ protocolVersion: z.literal(1) }).parse(initialized)
+    await initializeAcp(request)
+    markChat('initialize')
     const session = modelsSession.parse(await request('session/new', { cwd, mcpServers: [] }))
+    markChat('session')
     return await handle(session, request)
   } finally {
     lines.close()
@@ -293,12 +287,14 @@ export async function requestCursorJourney(
         }
         z.object({}).parse(await request('session/set_mode', { sessionId: session.sessionId, modeId: 'ask' }))
       }
+      markChat('mode')
       if (input.model && input.model !== session.models?.currentModelId) {
         if (!session.models?.availableModels.some(model => model.modelId === input.model)) {
           throw new Error('The selected Grok Build model is unavailable.')
         }
         z.object({}).parse(await request('session/set_model', { sessionId: session.sessionId, modelId: input.model }))
       }
+      markChat('model')
       const instructions = promptInstructions(input, serializedSchema)
       activeSession = session.sessionId
       return z.object({ stopReason: z.literal('end_turn') }).parse(
@@ -327,7 +323,10 @@ export async function requestCursorJourney(
       if (messageBytes > journeyMessageBytes) {
         throw new Error('Grok Build ACP returned too much Journey output.')
       }
-      if (firstText) input.reportProgress?.('RESPONSE_STARTED')
+      if (firstText) {
+        markChat('firstUpdate')
+        input.reportProgress?.('RESPONSE_STARTED')
+      }
       message += commentary ? commentary.push(chunk) : chunk
       if (input.onChatText && chunk) input.onChatText(chunk)
     },
@@ -348,4 +347,13 @@ export async function requestCursorJourney(
     throw new Error('Grok Build Journey response must be a JSON object.')
   }
   return message
+}
+
+async function initializeAcp(request: (method: string, params: Record<string, unknown>) => Promise<unknown>) {
+  const initialized = await request('initialize', {
+    protocolVersion: 1,
+    clientCapabilities: {},
+    clientInfo: { name: 'appraisejs', version: '0.5' },
+  })
+  z.object({ protocolVersion: z.literal(1) }).parse(initialized)
 }

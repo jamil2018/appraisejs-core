@@ -44,7 +44,7 @@ export async function bindNativeChatReply(provider: NativeChatReplyProvider, mod
       'CONFLICT',
     )
   const preferences = parseManagedWorkerPreferences(provider, { managedWorkerModel: model })
-  return async (content: string, signal: AbortSignal, onDelta?: (text: string) => void) => {
+  const ask = async (content: string, signal: AbortSignal, onDelta?: (text: string) => void) => {
     signal.throwIfAborted()
     let raw: string
     try {
@@ -60,4 +60,5 @@ export async function bindNativeChatReply(provider: NativeChatReplyProvider, mod
     const answer = z.string().trim().min(1).parse(raw)
     return { status: 'completed', text: answer.slice(0, 7900) } as const
   }
+  return Object.assign(ask, { identity: sender.identity })
 }

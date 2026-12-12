@@ -1,3 +1,4 @@
+import { markChat } from '@/services/conversation/chat-reply-progress'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -230,6 +231,7 @@ export function createCursorConnection(
           if (!current || current.bundleSha256 !== identity.bundleSha256) throw disconnected()
           const currentAccount = await readAccount(current, dispatchSignal).catch(() => undefined)
           if (currentAccount !== account || operation || revision !== boundRevision) throw disconnected()
+          markChat('verified')
           const deadline = AbortSignal.timeout(180_000)
           const signal = dispatchSignal ? AbortSignal.any([dispatchSignal, deadline]) : deadline
           signal.throwIfAborted()

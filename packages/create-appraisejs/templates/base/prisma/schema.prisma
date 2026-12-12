@@ -677,11 +677,26 @@ model ProjectConversationMessage {
   requestHash    String?
   createdAt      DateTime                @default(now())
   providerReads  ProjectConversationRead[]
+  chatTurn       ChatTurn?
 
   @@unique([conversationId, ordinal])
   @@unique([conversationId, idempotencyKey])
   @@unique([conversationId, id])
   @@index([conversationId, turnId])
+}
+
+
+/// Only Appraise owns transitions. Active is the conversation ID until the terminal commit.
+model ChatTurn {
+  messageId      String @id
+  conversationId String
+  message        ProjectConversationMessage @relation(fields: [conversationId, messageId], references: [conversationId, id], onDelete: Cascade)
+  generation     String
+  active         String? @unique
+  state          String
+  stopRequested  Boolean @default(false)
+  @@unique([conversationId, messageId])
+  expiresAt      DateTime
 }
 
 model ProjectConversationRead {

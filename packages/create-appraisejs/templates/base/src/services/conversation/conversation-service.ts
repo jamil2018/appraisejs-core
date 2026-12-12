@@ -1,3 +1,4 @@
+import { reserveChat, reconcileChat } from './chat-journal'
 import { z } from 'zod'
 import { editorPrefill, editorRecordKinds } from './editor-handoff'
 import { suitePrefillSchema } from './suite-prefill'
@@ -114,6 +115,7 @@ export type AppendConversationTurnInput = {
   replyProvider?: 'CHATGPT'
   replySelection?: ChatReplySelection
   plainProviderReply?: true
+  chatGeneration?: string
   previewCaseDeletion?: boolean
   /** Exact attached TEST_CASE rename; mutually exclusive with a precomputed reply. */
   renameAttachedCaseTo?: string
@@ -1423,6 +1425,8 @@ export async function appendConversationTurn(
           }),
         )
       }
+      if (input.chatGeneration && input.plainProviderReply && rows[1])
+        await reserveChat(tx, targetProjectId, conversation.id, rows[1].id, input.chatGeneration)
       return {
         conversation: summary(allocated),
         messages: rows.map(message),
@@ -1485,6 +1489,8 @@ export async function getProjectConversation(
     return bad('Conversation history cursor is invalid.')
   const row = await client.projectConversation.findFirst({ where: { id: conversationId, targetProjectId } })
   if (!row) throw new ServiceError('Conversation not found.', 'NOT_FOUND', 404)
+  if (process.env.APPRAISE_CHAT_CONTROL === '1')
+    await client.$transaction(tx => reconcileChat(tx, targetProjectId, conversationId))
   const rows = await client.projectConversationMessage.findMany({
     where: { conversationId, ...(input.beforeOrdinal ? { ordinal: { lt: input.beforeOrdinal } } : {}) },
     orderBy: [{ ordinal: 'desc' }, { id: 'desc' }],
