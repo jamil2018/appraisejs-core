@@ -20,7 +20,13 @@ If Claude Code cannot renew access, unlock the macOS login keychain if needed an
 
 The composer shows connection and model checks before waiting for a reply. Stop cancels the request and preserves the draft. Press Enter with the unchanged draft to recover the same turn. A saved interruption is never replaced by a partial answer. Send a new turn to ask again after a confirmed interruption.
 
-Native model lists can be reused for five minutes for the same account and CLI build. Appraise rechecks account identity before sending. For local performance diagnostics, start with APPRAISE_CHAT_TIMINGS=1 to log elapsed milliseconds at account verification, model resolution, dispatch, first visible text delta (when available), and completion. Timing records contain no message, profile, or token data.
+Native model lists can be reused for five minutes for the same account and CLI build. Appraise rechecks account identity before sending. Set `APPRAISE_CHAT_TIMINGS=1` for per-send random trace IDs and elapsed server milliseconds. The one-shot Grok path separates account, catalogue, reservation, final verification, profile access, launch, ACP setup, prompt write, first update, first emitted text, terminal validation and persistence. Prompt write to first update includes upstream and transport time. Browser paint requires separate measurement. Receipts exclude message text, paths, accounts, model names and tokens.
+
+### Experimental ordinary native Chat control
+
+After applying migrations, set `APPRAISE_CHAT_CONTROL=1` only in an isolated evaluation server. This opts new ordinary native Chat sends into durable lifecycle tracking with the same one-shot transports. There is no SDK, session memory or automatic failover. ChatGPT HTTP and Journey remain on their existing paths. A conversation accepts one controlled send at a time. Once reserved, Enter on an unchanged interrupted draft checks its saved reply by ID. Stop requests local cancellation. After dispatch the app reports unknown unless either completion won or the provider actually confirmed cancellation. Disconnect and timeout may also trigger local cancellation.
+
+After a crash reopen the conversation with control enabled. An expired reservation reconciles on read or the next controlled reservation after 185 seconds. The app never replays the prompt. To roll back, stop admitting sends, wait for pending turns to settle or reconcile, then unset the switch and restart. Keep the additive migration and saved conversations. Verify a fresh send on the original path. Live reuse and promotion remain blocked. See the [experiment record](../tasks/agent-runtime/cloud-evidence.md).
 
 ## Review and editing paths
 
