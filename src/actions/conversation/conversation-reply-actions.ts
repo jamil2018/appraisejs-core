@@ -1,3 +1,4 @@
+import { controlledNativeReply } from '@/services/conversation/native-chat-control'
 import { revalidatePath } from 'next/cache'
 
 import prisma from '@/config/db-config'
@@ -68,6 +69,8 @@ async function sendPlainReply(
   name: string,
 ) {
   const ask = await prepareReply(replySelection, input.targetProjectId)
+  const generation =
+    !retry && 'identity' in ask && process.env.APPRAISE_CHAT_CONTROL === '1' ? crypto.randomUUID() : undefined
   const pending = `${name} reply pending. If the app closed during the request, the reply could not be confirmed.`
 
   const turn =
@@ -76,43 +79,26 @@ async function sendPlainReply(
       ...input,
       replySelection,
       plainProviderReply: true,
+      chatGeneration: generation,
       reply: { content: pending },
     }))
   const reply = turn.messages.find(message => message.role === 'APPRAISE')
   if (!reply) throw new ServiceError('The saved reply slot could not be confirmed.', 'CONFLICT')
   const replySlot = { id: reply.id, conversationId: turn.conversation.id, role: 'APPRAISE' as const }
-  const ownsReply = retry
-    ? (
-        await prisma.projectConversationMessage.updateMany({
-          where: { ...replySlot, content: { in: disconnectedMessages(replySelection.provider) } },
-          data: { content: pending },
-        })
-      ).count === 1
-    : !turn.replayed
-  if (ownsReply) {
-    mark('reserved')
-    const result = await requestReply(ask, input.content, replySelection.provider)
-    const answer = replyContent(result, name)
-    await prisma.projectConversationMessage.updateMany({
-      where: { ...replySlot, content: pending },
-      data: {
-        content: answer,
-        ...(result.status === 'grounded' && result.records.length
-          ? { recordsJson: JSON.stringify(result.records) }
-          : {}),
-      },
-    })
-    mark('persisted')
-    notifyReply(result)
-    if (result.status === 'connect') {
-      revalidatePath(`/conversations/${turn.conversation.id}`)
-      throw new ServiceError(
-        `Check ${name} in Integrations → AI providers and send again to retry this saved message.`,
-        'CONFLICT',
+  if (generation && 'identity' in ask) {
+    if (!turn.replayed) {
+      mark('reserved')
+      await controlledNativeReply(
+        ask,
+        replySelection,
+        { project: input.targetProjectId, conversation: turn.conversation.id, messageId: reply.id, generation },
+        input.content,
+        name,
       )
     }
+  } else {
+    await deliverReply({ retry, turn, replySlot, replySelection, ask, pending, name, content: input.content })
   }
-
   revalidatePath('/conversations')
   revalidatePath(`/conversations/${turn.conversation.id}`)
   return turn
@@ -232,4 +218,56 @@ async function prepareReply(replySelection: ChatReplySelection, targetProjectId:
   cancellation?.throwIfAborted()
   mark('models')
   return ask
+}
+
+async function deliverReply({
+  retry,
+  turn,
+  replySlot,
+  replySelection,
+  ask,
+  pending,
+  name,
+  content,
+}: {
+  retry?: ConversationTurn
+  turn: ConversationTurn
+  replySlot: { id: string; conversationId: string; role: 'APPRAISE' }
+  replySelection: ChatReplySelection
+  ask: Ask
+  pending: string
+  name: string
+  content: string
+}) {
+  const ownsReply = retry
+    ? (
+        await prisma.projectConversationMessage.updateMany({
+          where: { ...replySlot, content: { in: disconnectedMessages(replySelection.provider) } },
+          data: { content: pending },
+        })
+      ).count === 1
+    : !turn.replayed
+  if (ownsReply) {
+    mark('reserved')
+    const result = await requestReply(ask, content, replySelection.provider)
+    const answer = replyContent(result, name)
+    await prisma.projectConversationMessage.updateMany({
+      where: { ...replySlot, content: pending },
+      data: {
+        content: answer,
+        ...(result.status === 'grounded' && result.records.length
+          ? { recordsJson: JSON.stringify(result.records) }
+          : {}),
+      },
+    })
+    mark('persisted')
+    notifyReply(result)
+    if (result.status === 'connect') {
+      revalidatePath(`/conversations/${turn.conversation.id}`)
+      throw new ServiceError(
+        `Check ${name} in Integrations → AI providers and send again to retry this saved message.`,
+        'CONFLICT',
+      )
+    }
+  }
 }

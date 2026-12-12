@@ -1,5 +1,7 @@
 'use server'
 
+import prisma from '@/config/db-config'
+import { recoverChat } from '@/services/conversation/chat-journal'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
 import { z } from 'zod'
@@ -717,4 +719,21 @@ export async function submitConversationMessage(input: unknown) {
       error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
     return { success: false as const, status: response.status, error: response.error ?? 'Couldn’t save your message.' }
   }
+}
+
+/** Recovery never calls Send, even if the provider did not acknowledge cancellation. */
+export async function recoverSavedChat(input: unknown) {
+  const parsed = z
+    .object({
+      projectId: qualityJourneyIdentifierSchema,
+      conversationId: z.string().uuid(),
+      messageId: z.string().uuid(),
+    })
+    .strict()
+    .safeParse(input)
+  if (!parsed.success) return false
+  const { projectId, conversationId, messageId } = parsed.data
+  const project = await requireActiveProjectForMutation()
+  if (projectId !== project.id) return false
+  return Boolean(await recoverChat(prisma, project.id, conversationId, messageId))
 }

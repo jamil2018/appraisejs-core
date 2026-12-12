@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
   submit: vi.fn(),
+  recover: vi.fn(),
   replace: vi.fn(),
   refresh: vi.fn(),
 }))
@@ -17,7 +18,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: mocks.replace, refresh: mocks.refresh }),
 }))
 vi.mock('@/actions/conversation/chat-reply-catalog-actions', () => ({ readChatReplyCatalog: mocks.catalog }))
-vi.mock('@/actions/conversation/conversation-actions', () => ({ submitConversationMessage: mocks.submit }))
+vi.mock('@/actions/conversation/conversation-actions', () => ({
+  submitConversationMessage: mocks.submit,
+  recoverSavedChat: mocks.recover,
+}))
 vi.mock('../quality-journeys/[journeyId]/journey-status-observation', () => ({
   useJourneyStatusFreshness: () => ({ newerVersionAvailable: false }),
 }))
@@ -255,4 +259,38 @@ it('labels Grok Build Auto before discovery, then offers the account models and 
       expect.objectContaining({ replySelection: { provider: 'CHATGPT', model: 'gpt-7-sol' } }),
     ),
   )
+})
+
+it('uses the reserved reply ID on Enter after Stop without a second Send', async () => {
+  const user = userEvent.setup()
+  mocks.recover.mockResolvedValue(true)
+  const stream = vi.spyOn(chatLiveTurn, 'streamChatSend').mockImplementation(
+    (_project, _input, progress, signal) =>
+      new Promise((_resolve, reject) => {
+        progress({ kind: 'waiting', conversationId: 'saved', messageId: 'reply' })
+        signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      }),
+  )
+  try {
+    render(
+      <chatLiveTurn.ChatLiveTurnProvider>
+        <ConversationComposer
+          projectId="one"
+          allowProviderReply
+          initialReplySelection={{ provider: 'CURSOR', model: 'fixture' }}
+        />
+      </chatLiveTurn.ChatLiveTurnProvider>,
+    )
+    await user.type(screen.getByRole('textbox', { name: 'Message the assistant' }), 'Hello fixture{Enter}')
+    await user.click(await screen.findByRole('button', { name: 'Stop reply' }))
+    await screen.findByRole('alert')
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(mocks.recover).toHaveBeenCalledWith({ projectId: 'one', conversationId: 'saved', messageId: 'reply' }),
+    )
+    expect(stream).toHaveBeenCalledOnce()
+    expect(mocks.submit).not.toHaveBeenCalled()
+  } finally {
+    stream.mockRestore()
+  }
 })

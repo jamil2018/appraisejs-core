@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 
 export type ChatReplyProgress =
   | { kind: 'preparing'; stage: 'account' | 'models' }
-  | { kind: 'waiting' }
+  | { kind: 'waiting'; conversationId?: string; messageId?: string }
   | { kind: 'delta'; text: string }
   | { kind: 'tool_result'; text: string }
   | { kind: 'settled'; text: string; source?: 'appraise'; failed?: never }
