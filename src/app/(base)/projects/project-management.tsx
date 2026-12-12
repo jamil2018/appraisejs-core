@@ -77,6 +77,7 @@ export default function ProjectManagement({
 
   const registration = (
     <RegisterProjectDialog
+      defaultOpen={projects.length === 0}
       onRegistered={
         registrationReturnTo === undefined
           ? undefined

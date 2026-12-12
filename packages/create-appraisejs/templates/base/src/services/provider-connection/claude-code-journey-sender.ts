@@ -18,6 +18,7 @@ const terminalResponse = z.object({
 })
 
 function terminalFailureReason(terminal: z.infer<typeof terminalResponse>): ClaudeCodeJourneyFailureReason {
+  if (terminal.result?.startsWith('Failed to refresh OAuth token:')) return 'TERMINAL_AUTHORIZATION'
   const detail = terminal.error
   const structuredCode =
     detail && typeof detail === 'object' && !Array.isArray(detail)
@@ -86,17 +87,27 @@ export async function createClaudeCodeJourneySender(bindJourney = bindClaudeCode
   return {
     identity: bound.identity,
     cleanupVerified: () => verifiedCleanup,
+    modelOptions: bound.modelOptions,
     async run(
       prompt: string,
       outputSchema?: object,
       preferences: ManagedWorkerPreferences = {},
       signal?: AbortSignal,
       reportProgress?: ReportManagedProviderProgress,
+      onChatText?: (text: string) => void,
     ): Promise<string> {
-      const reply = await bound.run(prompt, outputSchema, preferences, signal, reportProgress)
+      const reply = await bound.run(prompt, outputSchema, preferences, signal, reportProgress, onChatText)
       verifiedCleanup = true
-      const output = readRoleOutput(reply.output, reply.exitCode, outputSchema)
-      if (!reportProgress || outputSchema) return output
+      let output: string
+      try {
+        output = readRoleOutput(reply.output, reply.exitCode, outputSchema)
+      } catch (error) {
+        if (onChatText && error instanceof ClaudeCodeJourneyFailure && error.reason === 'TERMINAL_AUTHORIZATION') {
+          bound.authorizationFailed()
+        }
+        throw error
+      }
+      if (onChatText || !reportProgress || outputSchema) return output
       const commentary = createJourneyCommentaryReader()
       return commentary.push(output) + commentary.finish()
     },

@@ -43,6 +43,46 @@ describe('Claude Code connection', () => {
     expect(await restarted.signOut()).toEqual({ state: 'disconnected' })
   })
 
+  it('shares matching model lookups and caches them for the verified account and executable', async () => {
+    let email = 'fixture@example.test'
+    let digest = 'a'.repeat(64)
+    const pending = Promise.withResolvers<ClaudeCodeReply>()
+    const run = vi
+      .fn<ClaudeCodeCli['run']>()
+      .mockImplementation(async command =>
+        command === 'status'
+          ? statusReply(email)
+          : command === 'models'
+            ? pending.promise
+            : { exitCode: 0, output: '' },
+      )
+    const connection = createClaudeCodeConnection(async () => ({ executableSha256: digest, run }))
+    const bound = await connection.bindJourney()
+    const first = bound.modelOptions()
+    const second = connection.modelOptions()
+    await vi.waitFor(() => expect(run.mock.calls.filter(([command]) => command === 'models')).toHaveLength(1))
+    pending.resolve({
+      exitCode: 0,
+      output: JSON.stringify({
+        type: 'control_response',
+        response: {
+          subtype: 'success',
+          request_id: 'appraise-models',
+          response: { models: [{ value: 'sonnet', displayName: 'Sonnet' }] },
+        },
+      }),
+    })
+    expect(await first).toEqual([{ value: 'sonnet', label: 'Sonnet' }])
+    expect(await second).toEqual(await connection.modelOptions())
+    expect(run.mock.calls.filter(([command]) => command === 'models')).toHaveLength(1)
+    email = 'different@example.test'
+    expect(await connection.modelOptions()).toEqual([{ value: 'sonnet', label: 'Sonnet' }])
+    expect(run.mock.calls.filter(([command]) => command === 'models')).toHaveLength(2)
+    digest = 'b'.repeat(64)
+    expect(await connection.modelOptions()).toEqual([{ value: 'sonnet', label: 'Sonnet' }])
+    expect(run.mock.calls.filter(([command]) => command === 'models')).toHaveLength(3)
+  })
+
   it('rejects a lookup when the CLI account or sign-in revision changed', async () => {
     let email = 'fixture@example.test'
     const connection = createClaudeCodeConnection(async () => ({

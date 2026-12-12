@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { AgentPreflightReceiptSummary } from '@/lib/agent-preflight/contracts'
@@ -53,6 +54,19 @@ const receipt: AgentPreflightReceiptSummary = {
   },
 }
 
+describe('ProjectManagement registration', () => {
+  it('opens for the first project and lets the user cancel and reopen', async () => {
+    const user = userEvent.setup()
+    render(<ProjectManagement projects={[]} />)
+    const dialog = { name: 'Register project' }
+    expect(await screen.findByRole('dialog', dialog)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', dialog)).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', dialog))
+    expect(await screen.findByRole('dialog', dialog)).toBeInTheDocument()
+  })
+})
+
 describe('ProjectManagement agent readiness', () => {
   it('shows the durable four-layer receipt and exact missing capabilities', () => {
     render(
@@ -74,6 +88,7 @@ describe('ProjectManagement agent readiness', () => {
       />,
     )
 
+    expect(screen.queryByRole('dialog', { name: 'Register project' })).not.toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Agent preflight receipt' })).toBeInTheDocument()
     expect(screen.getByText('Application and identity')).toBeInTheDocument()
     expect(screen.getByText('Active MCP transport')).toBeInTheDocument()

@@ -12,7 +12,7 @@ export type LiveChatTurn = {
   prompt: string
   provider: string
   text?: string
-  status?: 'waiting' | 'responding' | 'interrupted'
+  status?: 'account' | 'models' | 'waiting' | 'responding' | 'interrupted'
   savedPromptId?: string
   source?: 'appraise'
 }
@@ -69,6 +69,8 @@ export function ChatLiveTurn({ savedPromptIds }: { savedPromptIds?: string[] }) 
       </p>
       <div className="space-y-2">
         <p className="text-xs text-muted-foreground empty:sr-only" role="status">
+          {turn.status === 'account' && `Checking ${turn.provider} connection…`}
+          {turn.status === 'models' && 'Checking selected model…'}
           {turn.status === 'waiting' && 'Waiting for reply…'}
           {turn.status === 'responding' && 'Responding…'}
           {turn.status === 'interrupted' && 'Reply interrupted. Delivery could not be confirmed.'}

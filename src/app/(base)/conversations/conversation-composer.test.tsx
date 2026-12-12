@@ -89,7 +89,11 @@ it('keeps the ordinary draft through reconnect and sends it with the chosen mode
   expect(mocks.submit.mock.calls[1][0].idempotencyKey).toBe(first.idempotencyKey)
 })
 
-it('returns focus to the draft after Stop so Enter can retry without a Send button', async () => {
+it.each([
+  { provider: 'CHATGPT', model: 'gpt-6.1-sol' },
+  { provider: 'CLAUDE_CODE', model: 'sonnet' },
+  { provider: 'CURSOR', model: 'default[]' },
+] as const)('returns focus to the draft after Stop for $provider so Enter can recover the turn', async selection => {
   const stream = vi.spyOn(chatLiveTurn, 'streamChatSend')
   stream
     .mockImplementationOnce(
@@ -103,11 +107,8 @@ it('returns focus to the draft after Stop so Enter can retry without a Send butt
     const user = userEvent.setup()
     render(
       <chatLiveTurn.ChatLiveTurnProvider>
-        <ConversationComposer
-          allowProviderReply
-          initialReplySelection={{ provider: 'CHATGPT', model: 'gpt-6.1-sol' }}
-          projectId="project-1"
-        />
+        <chatLiveTurn.ChatLiveTurn />
+        <ConversationComposer allowProviderReply initialReplySelection={selection} projectId="project-1" />
       </chatLiveTurn.ChatLiveTurnProvider>,
     )
     const message = screen.getByRole('textbox', { name: 'Message the assistant' })
@@ -117,12 +118,18 @@ it('returns focus to the draft after Stop so Enter can retry without a Send butt
     expect(screen.queryByRole('button', { name: 'Send message' })).not.toBeInTheDocument()
     await user.keyboard('{Enter}')
     const stop = await screen.findByRole('button', { name: 'Stop reply' })
+    const progress = stream.mock.calls[0][2]
+    act(() => progress({ kind: 'preparing', stage: 'models' }))
+    expect(screen.getByText('Checking selected model…')).toBeVisible()
+    act(() => progress({ kind: 'delta', text: 'Partial answer' }))
+    expect(screen.getByText('Partial answer')).toBeVisible()
     stop.focus()
     await user.keyboard('{Enter}')
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Reply stopped. Press Enter to recover the same message.',
     )
     expect(message).toHaveValue('Check\nguest checkout')
+    expect(screen.queryByText('Partial answer')).not.toBeInTheDocument()
     expect(message).toHaveFocus()
     await user.keyboard('{Enter}')
     await waitFor(() => expect(stream).toHaveBeenCalledTimes(2))
