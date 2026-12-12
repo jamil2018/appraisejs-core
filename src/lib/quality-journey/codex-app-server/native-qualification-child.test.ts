@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { captureNativeQualificationPlan, renderNativeQualificationConfiguration } from './native-qualification-contract'
 import { nativeQualificationFeatureControls } from './native-qualification-configuration'
 import { launchNativeQualificationChild, claimOriginalNativeQualificationChild } from './native-qualification-child'
-import { syntheticNativeManifest } from './native-qualification.test-support'
+import { snapshotSyntheticNativeInputs, syntheticNativeManifest } from './native-qualification.test-support'
 import { createNativeQualificationDiagnostics } from './native-qualification-diagnostics'
 import type { SpawnedProcess } from '../../process/task-spawner'
 
@@ -24,6 +24,10 @@ vi.mock('../../process/owned-process-stop', () => ({
   spawnOwnedProcessGroup: owned.spawn,
   stopOwnedProcessGroup: owned.stop,
 }))
+// Each launch rechecks the source tree, dependencies and Node binary against this
+// baseline. Keep that verification intact even on slower shared CI runners.
+vi.setConfig({ testTimeout: 15_000 })
+const inputs = snapshotSyntheticNativeInputs()
 const parents: string[] = []
 afterEach(() => {
   vi.useRealTimers()
@@ -33,7 +37,7 @@ afterEach(() => {
   parents.splice(0).forEach(parent => rmSync(parent, { recursive: true, force: true }))
 })
 function setup() {
-  const f = syntheticNativeManifest()
+  const f = syntheticNativeManifest(inputs)
   parents.push(f.parent)
   const child = new EventEmitter() as EventEmitter & {
     stdin: PassThrough
