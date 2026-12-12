@@ -89,11 +89,11 @@ const lookupProviders = {
     disclosure: 'Claude Code will receive the record type and search terms. Matching records stay in Appraise.',
   },
   CURSOR_CLI: {
-    label: 'Cursor',
-    review: 'Review Cursor lookup',
-    send: 'Send lookup to Cursor',
+    label: 'Grok Build',
+    review: 'Review Grok Build lookup',
+    send: 'Send lookup to Grok Build',
     disclosure:
-      'Cursor will receive a request to confirm the lookup. Search terms and matching records stay in Appraise.',
+      'Grok Build will receive a request to confirm the lookup. Search terms and matching records stay in Appraise.',
   },
 } as const
 
@@ -106,25 +106,25 @@ const providerChoices: Record<ProviderMode, ProviderChoice[]> = {
     { label: 'Use ChatGPT for lookups', provider: 'CHATGPT', engine: 'RESPONSES' },
     { label: 'Use native Codex for lookups', provider: 'CHATGPT', engine: 'CODEX' },
     { label: 'Use Claude Code for lookups', provider: 'CLAUDE', engine: 'CLAUDE_CODE' },
-    { label: 'Use Cursor for lookups', provider: 'CURSOR', engine: 'CURSOR_CLI' },
+    { label: 'Use Grok Build for lookups', provider: 'CURSOR', engine: 'CURSOR_CLI' },
   ],
   RESPONSES: [
     { label: 'Use local lookups', provider: 'LOCAL', engine: 'RESPONSES' },
     { label: 'Use native Codex for lookups', provider: 'CHATGPT', engine: 'CODEX' },
     { label: 'Use Claude Code for lookups', provider: 'CLAUDE', engine: 'CLAUDE_CODE' },
-    { label: 'Use Cursor for lookups', provider: 'CURSOR', engine: 'CURSOR_CLI' },
+    { label: 'Use Grok Build for lookups', provider: 'CURSOR', engine: 'CURSOR_CLI' },
   ],
   CODEX: [
     { label: 'Use local lookups', provider: 'LOCAL', engine: 'RESPONSES' },
     { label: 'Use ChatGPT for lookups', provider: 'CHATGPT', engine: 'RESPONSES' },
     { label: 'Use Claude Code for lookups', provider: 'CLAUDE', engine: 'CLAUDE_CODE' },
-    { label: 'Use Cursor for lookups', provider: 'CURSOR', engine: 'CURSOR_CLI' },
+    { label: 'Use Grok Build for lookups', provider: 'CURSOR', engine: 'CURSOR_CLI' },
   ],
   CLAUDE_CODE: [
     { label: 'Use local lookups', provider: 'LOCAL', engine: 'RESPONSES' },
     { label: 'Use ChatGPT for lookups', provider: 'CHATGPT', engine: 'RESPONSES' },
     { label: 'Use native Codex for lookups', provider: 'CHATGPT', engine: 'CODEX' },
-    { label: 'Use Cursor for lookups', provider: 'CURSOR', engine: 'CURSOR_CLI' },
+    { label: 'Use Grok Build for lookups', provider: 'CURSOR', engine: 'CURSOR_CLI' },
   ],
   CURSOR_CLI: [
     { label: 'Use local lookups', provider: 'LOCAL', engine: 'RESPONSES' },
@@ -156,7 +156,7 @@ const accountNames: Record<Engine, string> = {
   RESPONSES: 'ChatGPT',
   CODEX: 'ChatGPT',
   CLAUDE_CODE: 'Claude Code',
-  CURSOR_CLI: 'Cursor',
+  CURSOR_CLI: 'Grok Build',
 }
 
 function ProviderChoices({

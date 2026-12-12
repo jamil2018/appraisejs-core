@@ -94,8 +94,8 @@ describe('project workspace requests', () => {
     ).toBeUndefined()
   })
 
-  it('keeps provider setup on existing protected surfaces', async () => {
-    const result = await answerProjectWorkspaceRequest({ targetProjectId: 'project-a', content: 'connect Cursor' })
+  it.each(['connect Grok Build', 'connect Cursor'])('keeps %s on existing protected surfaces', async content => {
+    const result = await answerProjectWorkspaceRequest({ targetProjectId: 'project-a', content })
 
     expect(result?.records).toEqual([{ kind: 'SETTINGS', id: 'project-a', title: 'Provider settings' }])
     expect(result?.content).toContain('Open AI providers in Integrations')

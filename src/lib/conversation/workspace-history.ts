@@ -3,7 +3,7 @@ import { withProjectScope } from '@/lib/project-scope'
 export const workspaceHistoryLabel = 'Search chats and Journeys'
 export const workspaceHistoryQueryLimit = 120
 export const workspaceHistoryPageSize = 30
-export const historyFilters = ['all', 'chats', 'journeys', 'drafts', 'archived'] as const
+export const historyFilters = ['all', 'chats', 'journeys'] as const
 export type HistoryFilter = (typeof historyFilters)[number]
 export type HistorySearch = { filter: HistoryFilter; query: string; page: number }
 export type HistoryParams = { history?: string; q?: string; page?: string }

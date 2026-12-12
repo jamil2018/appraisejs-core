@@ -66,9 +66,10 @@ async function exercise() {
     const project = await prisma.targetProject.findFirstOrThrow({ where: { canonicalPath: workspace } })
     const ownership = { targetProjectId: project.id }
     await page.goto(scope('/authoring', project.id))
-    await page.getByRole('link', { name: 'New module', exact: true }).click()
-    await main.getByLabel('Name', { exact: true }).fill('Catalog')
-    await main.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('button', { name: 'New module', exact: true }).click()
+    const createPopup = page.getByRole('dialog', { name: 'New module' })
+    await createPopup.getByLabel('Name', { exact: true }).fill('Catalog')
+    await createPopup.getByRole('button', { name: 'Save', exact: true }).click()
     await page.getByRole('list', { name: 'Catalog', exact: true }).getByRole('link', { name: 'Test suites' }).click()
     await main.getByRole('link', { name: 'New suite' }).click()
     await main.getByPlaceholder('Enter name for your test suite').fill('Smoke')

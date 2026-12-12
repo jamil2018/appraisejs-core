@@ -157,14 +157,14 @@ test('returns from guided setup to the exact saved Journey brief after a fixture
   const setup = page.getByRole('link', { name: /^(Set up Codex|Sign in to Codex)$/ })
   await setup.press('Enter')
   await expect(page.getByText('Set up Codex', { exact: true })).toBeVisible()
-  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId: a.id } })
-  const savedHref = '/quality-journeys/drafts/' + saved.id + '?project=' + a.id
+  expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: a.id } })).toBe(0)
+  const savedHref = '/quality-journeys/new?project=' + a.id
   await page.getByRole('button', { name: 'Check again', exact: true }).click()
   const returnLink = page.getByRole('link', { name: 'Return to your brief', exact: true }).first()
   await expect(returnLink).toHaveAttribute('href', savedHref)
   await returnLink.press('Enter')
   await expect(page).toHaveURL(savedHref)
-  await expect(brief).toHaveValue('Keep this edited brief in its original project.')
+  await expect(brief).toHaveValue('')
   await expect(page.getByRole('button', { name: 'Start journey', exact: true })).toBeDisabled()
 
   const setupUrl = '/settings/agent-setup?' + new URLSearchParams({ project: b.id, provider: 'CODEX' })

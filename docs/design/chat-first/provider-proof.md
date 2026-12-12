@@ -133,32 +133,32 @@ On that same final build, ChatGPT Responses, Claude Code `2.1.332`, and Cursor C
 completed a fresh reviewed project lookup. The matching case in a separate project stayed out of the result.
 Reopening retained one original completed attempt for each provider.
 
-## Enable Cursor on macOS
+## Enable Grok Build on macOS
 
-On macOS, Appraise stages its own Cursor CLI when you connect. It reads the release version from the
-[official Cursor installer](https://cursor.com/docs/cli/installation) as text, downloads the matching archive from
-Cursor's release host, and verifies its [published SHA-256 checksum](https://prod.cursor.com/docs/release-notes).
+On macOS, Appraise stages its own Grok Build CLI when you connect. It reads the release version from the
+[official Grok Build installer](https://cursor.com/docs/cli/installation) as text, downloads the matching archive from
+Grok Build's release host, and verifies its [published SHA-256 checksum](https://prod.cursor.com/docs/release-notes).
 An offline ACP handshake checks that the verified archive supports the protocol Appraise uses. The server rechecks
 release metadata after six hours when a connection is used. A failed verification keeps the new bundle unavailable.
 An operation already using a staged bundle can finish on that bundle.
 
 For an exact release, set both `APPRAISE_CURSOR_CLI_ARCHIVE` (absolute path) and `APPRAISE_CURSOR_CLI_SHA256`
-(verified lowercase SHA-256 digest). Remove both overrides to follow verified Cursor releases. An ordinary Cursor
+(verified lowercase SHA-256 digest). Remove both overrides to follow verified Grok Build releases. An ordinary Grok Build
 desktop or CLI installation uses its own profile.
 
-In **Settings → Agent setup**, select **Connect Cursor** and complete Cursor's browser sign-in. Cursor owns
+In **Integrations → AI providers**, select **Connect Grok Build** and complete Grok Build's browser sign-in. Grok Build owns
 the account session in an isolated AES-256 encrypted macOS profile. The volume passphrase is held in
 Keychain. Settings reports the account connection without returning tokens, account identifiers, or raw CLI
-output. Cursor's account status does not expose billing tier. Usage remains on the user's Cursor account.
+output. Grok Build's account status does not expose billing tier. Usage remains on the user's Grok Build account.
 The account launcher is scoped to the private profile, scratch files, and system browser handoff. Appraise
-supervises the Cursor process group and detaches the encrypted volume after use. A macOS fixture killed
+supervises the Grok Build process group and detaches the encrypted volume after use. A macOS fixture killed
 the Appraise parent while a synthetic child held the mount, then verified that the volume detached and its
 test data reopened.
 
-Choose **Cursor** in a Quality Journey brief to use it for the six managed roles. Appraise shows the models
-reported by your connected Cursor account. Its ACP session uses Ask mode, disables tools, and returns one JSON
+Choose **Grok Build** in a Quality Journey brief to use it for the six managed roles. Appraise shows the models
+reported by your connected Grok Build account. Its ACP session uses Ask mode, disables tools, and returns one JSON
 proposal for Appraise's role gateway to validate. Appraise records the selected bundle, account fingerprint, and
-model with the attempt. Cursor model changes are scoped to the role's private configuration. Existing Journey
+model with the attempt. Grok Build model changes are scoped to the role's private configuration. Existing Journey
 reviews and run permission continue to apply.
 
 Appraise holds a private SQLite lock across each encrypted-profile lease. On macOS 27.2.1 an interrupted
@@ -169,13 +169,13 @@ are refused. Disposable APFS tests reopened the original marker after interrupte
 Appraise process could not enter an active lease, and verified an unrelated attached image stayed in place.
 
 On Node.js 26.13.1, closing IPC from Appraise could suppress the supervisor’s `close` event even after the
-Cursor process exited. An explicit stop now sends a message so the supervisor can close IPC after the Cursor
+Grok Build process exited. An explicit stop now sends a message so the supervisor can close IPC after the Grok Build
 process exits. The regression tests cover both explicit stop and Appraise process death.
 
-In chat, select **Use Cursor for lookups**, save a lookup, and review it. Appraise asks Cursor for a fixed
+In chat, select **Use Grok Build for lookups**, save a lookup, and review it. Appraise asks Grok Build for a fixed
 confirmation over ACP in Ask mode with tool permissions denied. Search terms, matching records, and Appraise
 project files stay local. A verified reply triggers the same Appraise project-scoped lookup and durable
-attempt tracking as the other providers. **Disconnect locally** signs out the isolated Cursor profile.
+attempt tracking as the other providers. **Disconnect locally** signs out the isolated Grok Build profile.
 
 Synthetic tests exercise the connection and ACP protocol, permission denial, and durable lookup boundaries.
 On macOS, the pinned Cursor CLI completed browser sign-in and returned a numeric account ID. Appraise recognized
@@ -205,7 +205,7 @@ lookup path and leave direct provider token acceptance unverified.
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ChatGPT     | Use Settings to start browser consent for the local open-source preview. In a saved project chat, select **Use ChatGPT for lookups**, open **Review ChatGPT lookup** on a saved search, and choose **Send lookup to ChatGPT**. | One live lookup matched the expected project record on macOS. Live disconnect, expiration, interrupted requests, and other installations still need coverage. [OpenAI Responses guidance](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) |
 | Claude Code | Use **Connect Claude Code** in Settings and complete Anthropic's own sign-in. Choose Claude Code in chat and review a saved lookup before sending it.                                                                          | One live subscription lookup matched the expected project record on macOS. Live disconnect, expiration, and other installations still need coverage. [Anthropic legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)                                  |
-| Cursor      | Use **Connect Cursor** in Settings, complete Cursor's browser sign-in, then review a new saved lookup in chat.                                                                                                                 | Clean macOS sign-in, scoped lookup, reload, restart, local disconnect, and refusal after targeted revocation were verified. Other installations still need coverage. [Cursor ACP documentation](https://cursor.com/docs/cli/acp)                                             |
+| Grok Build  | Use **Connect Grok Build** in Settings, complete Grok Build's browser sign-in, then review a new saved lookup in chat.                                                                                                         | Clean macOS sign-in, scoped lookup, reload, restart, local disconnect, and refusal after targeted revocation were verified. Other installations still need coverage. [Grok Build ACP documentation](https://cursor.com/docs/cli/acp)                                         |
 
 ## Qualification sequence
 

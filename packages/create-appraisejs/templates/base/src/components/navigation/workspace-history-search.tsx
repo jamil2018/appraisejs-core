@@ -1,6 +1,6 @@
 'use client'
 
-import { FilePenLine, Route, Search, SquarePen } from 'lucide-react'
+import { Route, Search, SquarePen } from 'lucide-react'
 import Link from 'next/link'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
@@ -17,12 +17,10 @@ import {
 } from '@/lib/conversation/workspace-history'
 import { withProjectScope } from '@/lib/project-scope'
 
-const filters = { all: 'All', chats: 'Chats', journeys: 'Journeys', drafts: 'Drafts', archived: 'Archived' }
+const filters = { all: 'All', chats: 'Chats', journeys: 'Journeys' }
 const types = {
   chat: { label: 'Chat', Icon: SquarePen, path: '/conversations/' },
   journey: { label: 'Journey', Icon: Route, path: '/quality-journeys/' },
-  draft: { label: 'Draft', Icon: FilePenLine, path: '/quality-journeys/drafts/' },
-  archived: { label: 'Archived draft', Icon: FilePenLine, path: '/quality-journeys/drafts/' },
 }
 
 type Results = Awaited<ReturnType<typeof searchWorkspaceHistory>>
@@ -82,7 +80,7 @@ function HistoryResults({
   return (
     <>
       <p role="status" className="shrink-0 truncate px-2 text-xs text-muted-foreground">
-        {projectName} · {filter === 'archived' ? 'Archived drafts' : filters[filter]} · Page {page}
+        {projectName} · {filters[filter]} · Page {page}
         <span className="sr-only"> · {items.length} results on this page</span>
       </p>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
@@ -93,7 +91,7 @@ function HistoryResults({
               : page > 1
                 ? 'No more results.'
                 : filter === 'all'
-                  ? 'No chats, Journeys or drafts yet.'
+                  ? 'No chats or Journeys yet.'
                   : 'Nothing here yet.'}
           </p>
         )}
@@ -173,7 +171,7 @@ export function WorkspaceHistorySearch({
       >
         <DialogTitle className="shrink-0 px-1 pr-9 text-base">{workspaceHistoryLabel}</DialogTitle>
         <DialogDescription className="sr-only">
-          Search titles in this project, including older records and saved drafts.
+          Search titles in this project, including older chats and Journeys.
         </DialogDescription>
         <Input
           ref={input}

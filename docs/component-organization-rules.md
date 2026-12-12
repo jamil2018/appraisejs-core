@@ -11,6 +11,14 @@ These rules are the working baseline for Appraise UI refactors.
 - Keep low-level controls and wrappers in `src/components/ui`.
 - Do not let shared components import route-local actions, route-local types, or route-specific navigation assumptions.
 
+## Module creation
+
+Use the shared `CreateModulePopover` for the navigation tree, Modules list, scenario form and Journey setup.
+The Modules heading creates a root module. Hover over a row or focus it with the keyboard to add a submodule
+under that row. Touch users see the actions directly. The pencil opens an edit popup with the current
+name and a parent selector for moving the module. Legacy create and edit links open the corresponding popup
+on the Modules list and preserve the return destination.
+
 ## File Shape
 
 - Route folders should stay consistent: `page.tsx`, `<entity>-form.tsx`, `<entity>-table.tsx`, `<entity>-table-columns.tsx`, plus narrowly named local helpers such as `helpers.ts`, `types.ts`, or `<entity>-form-helpers.ts`.
@@ -51,8 +59,8 @@ attention or decisions, and coral red for failures and destructive actions. Use 
 warnings and failures. Use distinct chart colors with readable data labels or summaries.
 
 - Use subtle solid dividers for the desktop rail and its second pane. Keep the Projects heading fixed above an
-  independently scrolling project list. Let each project title collapse its chats and Journeys, with a chevron visible
-  on hover and keyboard focus. Place the theme control at the bottom of the rail. Use `app-glass` for the mobile header
+  independently scrolling project list. Show Add project and Collapse all project chats on heading hover or keyboard
+  focus and keep both visible on touch devices. Each project title toggles its chats and Journeys independently. Place the theme control at the bottom of the rail. Use `app-glass` for the mobile header
   and raised overlays. It owns the translucent fill, edge highlight, and
   backdrop blur, with an opaque fallback for increased contrast, reduced transparency, forced colors, and browsers without
   blur.

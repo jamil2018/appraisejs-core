@@ -126,11 +126,11 @@ disables Scarf installation analytics. [CopilotKit headless API](https://docs.co
 
 Appraise can verify a saved lookup after the user reviews the exact search terms. A conversation can use Local,
 ChatGPT Responses, native Codex with a configured macOS app-server, Claude Code with a configured official macOS
-binary, or Cursor with a pinned official macOS CLI bundle. The engine, attempt status, and verified records remain with the message. Unresolved attempts stay visible
+binary, or Grok Build with a pinned official macOS CLI bundle. The engine, attempt status, and verified records remain with the message. Unresolved attempts stay visible
 after restart.
 
 The Journey composer brings the brief, provider, model, effort, and one optional text attachment together.
-If the selected assistant needs attention, the composer saves the draft before opening guided setup. The guide
+Complete guided setup before writing the brief. Leaving the composer discards unsubmitted changes. The guide
 checks the same Journey connection before offering to continue. Appraise validates each Codex or Claude Code
 proposal and keeps reviews, run permission, and observed results in its own records.
 [Local Journey provider setup](../../quality-journey-operator-guide.md#start-a-local-server-with-managed-workers).

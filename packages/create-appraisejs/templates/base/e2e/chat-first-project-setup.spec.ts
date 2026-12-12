@@ -121,8 +121,8 @@ test.describe('Chat-first project setup scope', () => {
   }) => {
     const originalProjectId = seededIds.targetProject
     await page.goto(`/conversations/new?project=${originalProjectId}`)
-    await page.getByRole('textbox', { name: 'Message' }).fill('connect Cursor')
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await page.getByRole('textbox', { name: 'Message' }).fill('connect Grok Build')
+    await page.getByRole('textbox', { name: 'Message' }).press('Enter')
     await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
     const chatUrl = new URL(page.url())
     const chatPath = `${chatUrl.pathname}${chatUrl.search}`
@@ -148,12 +148,12 @@ test.describe('Chat-first project setup scope', () => {
     await expect(page.getByRole('heading', { name: 'AI providers' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', chatPath)
     await expect(page).toHaveURL(/\/collaboration\/ai-providers\?/)
-    await page.getByRole('link', { name: 'Cursor', exact: true }).click()
-    await expect(page.getByRole('region', { name: 'Cursor', exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'Grok Build', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Grok Build', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', chatPath)
     await page.getByRole('link', { name: 'Return to chat' }).click()
     await expect(page).toHaveURL(chatUrl.toString())
-    await expect(page.getByRole('list', { name: 'Messages' }).getByText('connect Cursor')).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Messages' }).getByText('connect Grok Build')).toBeVisible()
 
     await page.goto(`/settings?project=${originalProjectId}&returnTo=${encodeURIComponent('//example.test/escape')}`)
     await expect(page.getByRole('link', { name: 'Return to chat' })).toHaveCount(0)

@@ -25,7 +25,7 @@ const releaseRefreshMs = 6 * 60 * 60_000
 const releaseRetryMs = 30_000
 const journeyRelayIdleMs = 195_000
 
-// Cursor's documented agent and authentication endpoints. MCPs, web fetches,
+// Grok Build's documented agent and authentication endpoints. MCPs, web fetches,
 // background agents, updates, and telemetry cannot use the lookup relay.
 const lookupDestinations = new Set([
   'api2.cursor.sh',
@@ -86,17 +86,17 @@ export type CursorCli = {
 async function verifyArchive(archive: string, expectedDigest: string) {
   const copied = await stat(archive)
   if (!copied.isFile() || copied.size <= 0 || copied.size > maxCursorArchiveBytes) {
-    throw new Error('Invalid Cursor CLI archive.')
+    throw new Error('Invalid Grok Build CLI archive.')
   }
   const digest = createHash('sha256')
   for await (const chunk of createReadStream(archive)) digest.update(chunk)
-  if (digest.digest('hex') !== expectedDigest) throw new Error('Cursor CLI archive verification failed.')
+  if (digest.digest('hex') !== expectedDigest) throw new Error('Grok Build CLI archive verification failed.')
 }
 
 async function copyPinnedArchive(source: string, archive: string) {
   const file = await stat(source)
   if (!file.isFile() || file.size <= 0 || file.size > maxCursorArchiveBytes) {
-    throw new Error('Invalid Cursor CLI archive.')
+    throw new Error('Invalid Grok Build CLI archive.')
   }
   await copyFile(source, archive, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
 }
@@ -109,13 +109,13 @@ function verifyTarEntries(output: string) {
       !/^dist-package\/(?:[A-Za-z0-9_.@+-]+\/?)*$/.test(file) ||
       file.split('/').some(part => part === '..' || part === '.')
     ) {
-      throw new Error('Unexpected entry in the Cursor CLI archive.')
+      throw new Error('Unexpected entry in the Grok Build CLI archive.')
     }
   }
 }
 
 async function probeCursorAcp(bundle: string, node: string, entry: string) {
-  // Keep the path short enough for Cursor's local IPC socket paths.
+  // Keep the path short enough for Grok Build's local IPC socket paths.
   const scratch = await mkdtemp(path.join(await realpath('/tmp'), 'appraise-cursor-probe-'))
   try {
     const { child, stop } = startCursorCommand(
@@ -160,7 +160,7 @@ async function probeCursorAcp(bundle: string, node: string, entry: string) {
     let bytes = 0
     child.stdout.on('data', (chunk: Buffer) => {
       bytes += chunk.length
-      if (bytes > maxOutputBytes) child.stdout.destroy(new Error('Cursor ACP probe exceeded its output budget.'))
+      if (bytes > maxOutputBytes) child.stdout.destroy(new Error('Grok Build ACP probe exceeded its output budget.'))
     })
     const lines = createInterface({ input: child.stdout })
     try {
@@ -178,7 +178,7 @@ async function probeCursorAcp(bundle: string, node: string, entry: string) {
         if (reply.jsonrpc === '2.0' && reply.error === undefined && reply.result?.protocolVersion === 1) return
         break
       }
-      throw new Error('Unsupported Cursor ACP protocol.')
+      throw new Error('Unsupported Grok Build ACP protocol.')
     } finally {
       lines.close()
       stop()
@@ -211,7 +211,8 @@ async function stageBundle(writeArchive: (archive: string) => Promise<void>, exp
     const entryPath = path.join(bundle, 'index.js')
     const node = await lstat(nodePath)
     const entry = await lstat(entryPath)
-    if (!node.isFile() || !entry.isFile() || !(node.mode & 0o100)) throw new Error('Invalid Cursor CLI entry point.')
+    if (!node.isFile() || !entry.isFile() || !(node.mode & 0o100))
+      throw new Error('Invalid Grok Build CLI entry point.')
     if (probe) await probeCursorAcp(bundle, nodePath, entryPath)
     return bundle
   } catch (error) {
@@ -310,7 +311,7 @@ function createBundleResolver() {
   }
 
   async function withBundle<T>(bundle: StagedBundle, run: () => Promise<T>) {
-    if (bundle.retired) throw new Error('Cursor CLI changed before the operation started.')
+    if (bundle.retired) throw new Error('Grok Build CLI changed before the operation started.')
     bundle.active += 1
     try {
       return await run()
@@ -337,7 +338,7 @@ async function withCursorWorkspace<T>(
     const cwd = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-cursor-'))
     let ephemeralConfig: string | undefined
     try {
-      // Cursor persists ACP model switches. Keep Journey selection private to
+      // Grok Build persists ACP model switches. Keep Journey selection private to
       // this operation while its file credential store still resolves from HOME.
       if (isolateSelection) ephemeralConfig = await mkdtemp(path.join(profile, '.acp-'))
       const config = ephemeralConfig ?? (await cursorPrivateDirectory(path.join(profile, '.cursor')))
@@ -364,7 +365,7 @@ async function withCursorWorkspace<T>(
 
 function collectAccountReply(child: ChildProcessWithoutNullStreams, stop: () => void, timeout: number) {
   return new Promise<CursorAuthReply>((resolve, reject) => {
-    const failure = () => new Error('Cursor CLI did not complete the account command.')
+    const failure = () => new Error('Grok Build CLI did not complete the account command.')
     const output: Buffer[] = []
     let bytes = 0
     let interrupted = false
@@ -445,7 +446,7 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
               'Mcp(*:*)',
             ],
           }
-          // Cursor persists model selection in its private profile. The same
+          // Grok Build persists model selection in its private profile. The same
           // denials also live in the workspace config enforced read-only below.
           await writeFile(
             path.join(config, 'cli-config.json'),

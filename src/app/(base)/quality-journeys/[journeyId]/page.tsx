@@ -1,4 +1,3 @@
-import { CopyBriefButton } from '../copy-brief-button'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { getAppManagedAnonymousDiscoveryCaptureStatus } from '@/services/coordinator/app-managed-discovery-capture'
 import { getManagedScoutEvidenceReview } from '@/services/coordinator/app-managed-discovery-evidence'
@@ -34,7 +33,6 @@ import { notFound } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { requireActiveProject } from '@/lib/active-project'
-import { managedWorkerProviders } from '@/lib/quality-journey/managed-worker-preferences'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { getQualityJourneyAnalysis } from '@/services/coordinator/quality-journey-analysis-service'
 import { getQualityJourneyDiscovery } from '@/services/coordinator/quality-journey-discovery-service'
@@ -69,7 +67,6 @@ import { JourneyStatusObservationProvider } from './journey-status-observation'
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { DiscoveryBrowserPanel } from './discovery-browser-panel'
 import { JourneyBrowserPreview } from './journey-browser-preview'
-import { CopyBriefWithAssistant } from './copy-brief-with-assistant'
 import { DiscoverySetupPanel } from './discovery-setup-panel'
 import { ManagedDiscoveryControl } from './managed-discovery-control'
 import { ManagedScenarioAutomationControl } from './managed-scenario-automation-control'
@@ -435,9 +432,6 @@ function JourneyHistory({ detail, projectId, closed }: { detail: Detail; project
         >
           Browse files and evidence
         </Link>
-        <div>
-          <CopyBriefButton journeyId={journeyId} projectId={projectId} />
-        </div>
         <LinkedFollowUpAction journeyId={journeyId} projectId={projectId} visible={closed} />
       </div>
     </details>
@@ -839,12 +833,6 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     initialSnapshot?.runtimeStatus !== 'RUNNING' &&
     !initialSnapshot?.activity?.running
   const checkAlternatives = showAgentSetup && detail.attempts.length === 0
-  const availableAlternatives = checkAlternatives
-    ? managedWorkerProviders.filter(
-        provider => provider !== selectedProvider && providerChoices?.readiness[provider]?.ready,
-      )
-    : []
-
   const title = requirementSummary.split('\n')[0].slice(0, 100)
   const titleWords = requirementSummary
     .split('\n', 1)[0]
@@ -966,14 +954,6 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                 {selectedReadiness.actionLabel ?? 'Check assistant setup'}
               </Button>
             ) : null}
-            {availableAlternatives.map(alternative => (
-              <CopyBriefWithAssistant
-                key={alternative}
-                journeyId={journeyId}
-                projectId={project.id}
-                provider={alternative}
-              />
-            ))}
           </div>
         ) : null}
       </div>

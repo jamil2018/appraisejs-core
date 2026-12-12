@@ -2,14 +2,28 @@
 
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import type { ChatReplyCatalog } from '@/lib/conversation/reply-selection'
-import { readNativeChatReplyModels } from '@/services/conversation/native-chat-reply-provider'
+import { readCurrentManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { isChatGptReviewMode } from '@/services/provider-connection/chatgpt-connection-service'
 
-export async function readChatReplyCatalog(projectId: string): Promise<ChatReplyCatalog | undefined> {
+export async function readChatReplyCatalog(
+  projectId: string,
+): Promise<(ChatReplyCatalog & { refreshing: boolean }) | undefined> {
   if ((await requireActiveProjectForMutation()).id !== projectId || isChatGptReviewMode()) return undefined
-  const [claude, cursor] = await Promise.all([
-    readNativeChatReplyModels('CLAUDE_CODE'),
-    readNativeChatReplyModels('CURSOR'),
-  ])
-  return { CLAUDE_CODE: claude, CURSOR: cursor }
+  const { availableModels, readiness, refreshing } = await readCurrentManagedJourneyProviderChoices({
+    targetProjectId: projectId,
+  })
+  function entry(provider: keyof ChatReplyCatalog): ChatReplyCatalog[keyof ChatReplyCatalog] {
+    const models = availableModels[provider] ?? []
+    return {
+      models,
+      state: models.length
+        ? 'available'
+        : readiness[provider]?.state === 'sign_in'
+          ? 'sign_in'
+          : readiness[provider]?.state === 'unavailable'
+            ? 'unsupported'
+            : 'unavailable',
+    }
+  }
+  return { CHATGPT: entry('CHATGPT'), CLAUDE_CODE: entry('CLAUDE_CODE'), CURSOR: entry('CURSOR'), refreshing }
 }

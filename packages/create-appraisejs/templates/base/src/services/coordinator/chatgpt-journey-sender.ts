@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-import { chatReplyModels } from '@/lib/conversation/reply-selection-models'
-import { defaultManagedWorkerModel } from '@/lib/quality-journey/managed-worker-preferences'
+import { chatGptModelLabel } from '@/lib/conversation/reply-selection-models'
+import { defaultManagedWorkerModel, managedWorkerModelOptions } from '@/lib/quality-journey/managed-worker-preferences'
 import { readChatGptResponseTerminal, readListedChatGptModels } from '@/services/conversation/chatgpt-read-provider'
 import {
   chatGptConnection,
@@ -51,7 +51,14 @@ async function readAccountModels(key: string) {
       'CONFLICT',
     )
   if ((await chatGptConnection.readLookupAccessToken(key)) !== token) throw changed()
-  return { token, authorization, models: chatReplyModels.filter(option => listed.has(option.value)) }
+  return {
+    token,
+    authorization,
+    models: managedWorkerModelOptions(
+      'CHATGPT',
+      Array.from(listed, value => ({ value, label: chatGptModelLabel(value) })),
+    ),
+  }
 }
 
 export async function bindChatGptJourneySender(key: string | null | undefined, selectedModel?: string | null) {

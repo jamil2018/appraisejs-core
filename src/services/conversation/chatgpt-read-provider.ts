@@ -14,7 +14,14 @@ export const chatGptToolNamespace = 'appraise'
 const maxCatalogBytes = 4 * 1024 * 1024
 const maxStreamBytes = 256 * 1024
 const supportedModels = chatReplyModels.map(model => model.value)
-const modelCatalog = z.object({ models: z.array(z.object({ slug: z.string(), visibility: z.string() })) })
+const modelCatalog = z.union([
+  z
+    .object({ models: z.array(z.object({ slug: z.string(), visibility: z.string() })) })
+    .transform(({ models }) => models.filter(model => model.visibility === 'list').map(model => model.slug)),
+  z
+    .object({ models: z.never().optional(), data: z.array(z.object({ id: z.string() })) })
+    .transform(({ data }) => data.map(model => model.id)),
+])
 
 const terminalEvent = z.object({
   type: z.enum(['response.completed', 'response.failed', 'response.incomplete']),
@@ -83,7 +90,7 @@ export async function readListedChatGptModels(transport: typeof fetch, authoriza
       chunks.push(chunk.value)
     }
     const catalog = modelCatalog.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')))
-    return new Set(catalog.models.filter(model => model.visibility === 'list').map(model => model.slug))
+    return new Set(catalog)
   } finally {
     await reader.cancel().catch(() => undefined)
   }

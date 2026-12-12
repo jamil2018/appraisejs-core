@@ -7,18 +7,21 @@ Test Run does not advance a Journey. See [lifecycle flow](agent-lifecycle-flow.m
 
 Start from one brief. Describe what should happen, choose a provider and model, and set its effort if you want
 to change the default. You can attach one small `.txt`, `.md`, or `.json` file. The composer keeps edits local
-while you work and saves the brief when you leave it inside Appraise. On tab close or reload, the browser attempts
-a background save. Choose **Save draft** to confirm the write before closing the tab. **Start journey** saves the latest brief before starting. When the selected provider
-needs setup, the link opens a guide for that provider and returns to the saved brief. On the Journey page, answer the current question or review the suggested
-tests. **History** holds the original brief and prior work.
+until you choose **Start journey**. Leaving the composer, including to set up a provider, discards unsubmitted
+changes. Set up the provider before entering the brief. On the Journey page, answer the current question or
+review the suggested tests.
 
-## Reopen a chat, Journey or draft
+## Reopen a chat or Journey
 
-In **Chats**, check the selected project and choose a recent item in the sidebar. To find older work,
-choose **Search chats and Journeys** and use **Search titles**. Select **Drafts** for saved briefs or
-**Archived** for archived drafts. Use **Older** to page through the results. Escape returns you to the
-current screen with unsent text intact. To start from an existing brief, open its Journey and choose
-**Copy brief** under **History**.
+In **Chats**, choose a recent item under its project. Use **Search chats and Journeys** to find older titles.
+Select **Chats** or **Journeys** to narrow the results. Escape closes search without clearing the open composer.
+
+### Archive a chat or Journey
+
+Hover over a recent item or focus it with the keyboard and choose **Archive**. On touch screens the button
+is always visible. Open **Archive** below **Projects** to revisit or restore items. This browser remembers
+the project, item ID, type and title in its sidebar preferences. Clearing site data resets the list. Archived
+items remain searchable and archiving leaves any running Journey active.
 
 ## Configure templates and stages in Studio
 
@@ -36,10 +39,10 @@ effect on the recorded result, deterministic stage decision, or closure approval
 
 ## Start a local server with managed workers
 
-Select **ChatGPT**, **Claude Code**, or **Cursor** in the Journey brief. ChatGPT uses the same connection as
+Select **ChatGPT**, **Claude Code**, or **Grok Build** in the Journey brief. ChatGPT uses the same connection as
 ordinary Chat. Connect it through **Integrations → AI providers**. Appraise binds a new ChatGPT Journey to the
 account used at Start. If that connection expires or changes, reconnect the original account to continue. ChatGPT
-uses the selected model’s default effort. Claude Code offers its own effort option, and Cursor includes effort in
+uses the selected model’s default effort. Claude Code offers its own effort option, and Grok Build includes effort in
 its model variants. The project chat’s workspace lookup provider is selected separately.
 
 The local Appraise server starts checking provider connections and loading model choices in the background at startup.
@@ -63,15 +66,15 @@ Appraise opens the provider's setup guide if sign-in is needed. A connected Clau
 project lookups and managed Journeys. Recovering or reconnecting an interrupted attempt preserves the original
 provider and attempt.
 
-For Cursor, [connect your Cursor account](design/chat-first/provider-proof.md#enable-cursor-on-macos) and choose
-**Cursor** in the brief. Appraise verifies the vendor release and checks ACP compatibility automatically.
+For Grok Build, [connect your Grok Build account](design/chat-first/provider-proof.md#enable-grok-build-on-macos) and choose
+**Grok Build** in the brief. Appraise verifies the vendor release and checks ACP compatibility automatically.
 
 Open an existing Journey to continue eligible work. Appraise checks the selected provider's setup and waits for human
 review, browser access, or permission when the stage requires it.
 
 ## Run a journey
 
-1. Choose **New journey** in the Chats sidebar. Write the requirement in your own words and choose **Start journey**. Appraise saves your edits when you leave the brief. A short brief such as “Check guest checkout” is sufficient.
+1. Choose **New journey** in the Chats sidebar. Write the requirement in your own words and choose **Start journey**. A short brief such as “Check guest checkout” is sufficient.
 2. Watch the current stage, recorded agent messages, and activity. The agent can inspect static document labels at an unambiguous registered environment. Authentication, redirects and client-rendered content can limit what it observes. If Appraise needs a product decision, choose a suggested answer or write your own.
 3. Read the acceptance criteria and exclusions. Choose **Request change** beside an item, write the correction and choose **Send change**. Appraise starts revising that item immediately. Read the revised wording before choosing **Approve criteria**. Complete any project setup shown for the intended environment and destination.
 4. When discovery needs browser evidence, open the offered target, sign in there if required, and choose **Save page inspection**. If the scope offers multiple pages, inspect the pages relevant to the brief and choose **Continue with inspected pages**. Appraise uses the captured pages you reviewed. Approve the scenarios you want to run.

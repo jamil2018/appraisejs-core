@@ -12,9 +12,9 @@ import { ComposerSendButton } from '@/components/ui/composer-send-button'
 import { useAutoResizeTextarea } from '@/components/ui/use-auto-resize-textarea'
 import { useHydrated } from '@/hooks/use-hydrated'
 import type { ChatAnalysisQuestion, ChatAnalysisReview } from '@/lib/conversation/analysis-review'
+import { chatGptModelLabel } from '@/lib/conversation/reply-selection-models'
 import type { ChatContext } from '@/lib/conversation/chat-context'
 import {
-  chatReplyModels,
   chatReplyProviderNames,
   chatReplyProviderRoutes,
   chatReplySelectionSchema,
@@ -150,6 +150,28 @@ export function ConversationComposer({
     initialReplySelection ?? { provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT },
   )
   const [catalog, setCatalog] = useState<ChatReplyCatalog>()
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [loadingCatalog, setLoadingCatalog] = useState(false)
+  useEffect(() => {
+    if (!settingsOpen) return
+    let cancelled = false
+    let timer: number | undefined
+    async function refreshModels() {
+      const next = await readChatReplyCatalog(projectId).catch(() => undefined)
+      if (cancelled) return
+      setCatalog(next)
+      setLoadingCatalog(Boolean(next?.refreshing))
+      if (next?.refreshing) timer = window.setTimeout(refreshModels, 1000)
+    }
+    void refreshModels()
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [projectId, settingsOpen])
+  const replyModels = catalog?.[replySelection.provider].models ?? []
+  const selectedLabel =
+    replySelection.provider === 'CHATGPT' ? chatGptModelLabel(replySelection.model) : replySelection.model
   const [showProviderSetup, setShowProviderSetup] = useState(false)
   const inFlight = useRef(false)
   const replyAbort = useRef<AbortController | null>(null)
@@ -329,7 +351,7 @@ export function ConversationComposer({
           setError(response.error)
           setShowProviderSetup(
             !!selected &&
-              /^(?:Connect ChatGPT|Check (?:ChatGPT|Claude Code|Cursor)) in Integrations/.test(response.error),
+              /^(?:Connect ChatGPT|Check (?:ChatGPT|Claude Code|Grok Build)) in Integrations/.test(response.error),
           )
           return
         }
@@ -369,8 +391,8 @@ export function ConversationComposer({
         if (stream) setLiveTurn(turn => (turn ? { ...turn, status: 'interrupted' } : null))
         setError(
           cancellation?.signal.aborted
-            ? 'Reply stopped. Use Send to recover the same message.'
-            : 'The save could not be confirmed. Use Send to recover the same message.',
+            ? 'Reply stopped. Press Enter to recover the same message.'
+            : 'The save could not be confirmed. Press Enter to recover the same message.',
         )
       } finally {
         replyAbort.current = null
@@ -381,16 +403,23 @@ export function ConversationComposer({
 
   const sendButton =
     pending && replyAbort.current ? (
-      <Button type="button" variant="outline" aria-label="Stop reply" onClick={() => replyAbort.current?.abort()}>
+      <Button
+        type="button"
+        variant="outline"
+        aria-label="Stop reply"
+        onClick={() => {
+          replyAbort.current?.abort()
+          messageRef.current?.focus()
+        }}
+      >
         Stop
       </Button>
-    ) : (
+    ) : canSendPlainReply ? null : (
       <ComposerSendButton
         accessibleLabel={pending ? 'Saving…' : 'Send message'}
         label={pending ? 'Saving…' : 'Send'}
         hasDraft={hasDraft}
         disabled={!hydrated || pending || readingFile || !hasDraft}
-        className={canSendPlainReply ? cn('max-w-full rounded-full', pending && '[&>svg]:hidden') : undefined}
       />
     )
 
@@ -415,7 +444,7 @@ export function ConversationComposer({
         className={cn(
           'grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2',
           canSendPlainReply
-            ? 'items-center rounded-3xl border border-border bg-card px-3.5 py-2 has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring sm:grid-cols-[minmax(0,1fr)_auto] sm:rounded-[2rem] sm:pl-5'
+            ? 'items-center rounded-3xl border border-border bg-card px-3.5 py-2 has-[textarea:focus]:bg-muted sm:grid-cols-[minmax(0,1fr)_auto] sm:rounded-[2rem] sm:pl-5'
             : 'journey-chat-surface journey-composer',
         )}
       >
@@ -438,6 +467,7 @@ export function ConversationComposer({
         </label>
         <textarea
           id="conversation-message"
+          enterKeyHint={canSendPlainReply ? 'send' : undefined}
           rows={1}
           maxLength={8000}
           placeholder="Message the assistant"
@@ -504,29 +534,31 @@ export function ConversationComposer({
             <JourneyComposerSettings
               mode="chat"
               provider={replySelection.provider}
-              unavailableProviders={{
-                ...(!catalog?.CLAUDE_CODE.models.length && {
-                  CLAUDE_CODE:
-                    catalog?.CLAUDE_CODE.state === 'unsupported'
-                      ? 'Unavailable on this host'
-                      : 'Connection or model unavailable',
-                }),
-                ...(!catalog?.CURSOR.models.length && { CURSOR: 'Connection or model unavailable' }),
-              }}
+              loadingModels={loadingCatalog && !replyModels.length}
+              unavailableProviders={Object.fromEntries(
+                (Object.keys(chatReplyProviderNames) as (keyof ChatReplyCatalog)[])
+                  .filter(provider => !catalog?.[provider].models.length)
+                  .map(provider => [
+                    provider,
+                    catalog?.[provider].state === 'sign_in'
+                      ? 'Sign in via Integrations'
+                      : catalog?.[provider].state === 'unsupported'
+                        ? 'Unavailable on this host'
+                        : loadingCatalog
+                          ? 'Loading models…'
+                          : 'Connection or model unavailable',
+                  ]),
+              )}
               models={
-                replySelection.provider === 'CHATGPT'
-                  ? [...chatReplyModels]
-                  : catalog?.[replySelection.provider].models.length
-                    ? catalog[replySelection.provider].models
-                    : [{ value: replySelection.model, label: replySelection.model, disabled: true }]
+                replyModels.some(option => option.value === replySelection.model)
+                  ? replyModels
+                  : [{ value: replySelection.model, label: selectedLabel, disabled: true }, ...replyModels]
               }
               model={replySelection.model}
               effort={null}
               onEffortChange={() => {}}
               onProviderChange={(provider: ManagedWorkerProvider) => {
-                if (provider === 'CHATGPT') {
-                  setReplySelection({ provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT })
-                } else if (provider !== 'CODEX') {
+                if (provider !== 'CODEX') {
                   const options = catalog?.[provider].models ?? []
                   if (options[0]) setReplySelection({ provider, model: options[0].value })
                 }
@@ -536,12 +568,13 @@ export function ConversationComposer({
                 if (next.success) setReplySelection(next.data)
               }}
               onOpenChange={open => {
-                if (open) void readChatReplyCatalog(projectId).then(setCatalog, () => setCatalog(undefined))
+                setSettingsOpen(open)
+                if (open) setLoadingCatalog(true)
               }}
               disabled={!hydrated || pending}
             />
           )}
-          {canSendPlainReply ? <div className="flex w-20 shrink-0 justify-end">{sendButton}</div> : sendButton}
+          {sendButton}
         </div>
       </form>
       {canSendPlainReply && (

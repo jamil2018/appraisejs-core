@@ -4,7 +4,6 @@ import { notFound } from 'next/navigation'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import prisma from '@/config/db-config'
 import { requireActiveProject } from '@/lib/active-project'
 import { chatReplyProviderRoutes } from '@/lib/conversation/reply-selection'
 import { AI_PROVIDERS_PATH } from '@/lib/project-scope'
@@ -17,7 +16,6 @@ import { observeManagedJourneyProviderChoice } from '@/services/coordinator/app-
 import { getManagedJourneyReadinessForProvider } from '@/services/coordinator/app-managed-journey-readiness'
 import { managedJourneyProvider, type ManagedJourneyProvider } from '@/services/coordinator/app-managed-provider-sender'
 
-import { CopyBriefWithAssistant } from '../../quality-journeys/[journeyId]/copy-brief-with-assistant'
 import { resolveSavedWorkReturn } from '../saved-work-return'
 import { AgentSetupRefresh } from './refresh'
 
@@ -61,12 +59,6 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
           })),
       )
   const readyAlternatives = alternatives.filter(candidate => candidate.readiness.ready)
-  const canCopyBrief =
-    !selected.ready &&
-    savedJourney &&
-    (await prisma.qualityJourneyWorkAttempt.count({
-      where: { workItem: { journeyId: savedJourney.id, targetProjectId: project.id } },
-    })) === 0
   const name = managedWorkerProviderLabels[provider]
   const providerSetupHref =
     provider !== 'CODEX' && ['sign_in', 'install', 'check_connection'].includes(selected.state)
@@ -137,10 +129,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
               Continue your brief
             </Button>
           ) : selected.state === 'unavailable' ? (
-            <p className="text-sm text-muted-foreground">
-              This assistant cannot be enabled from this page. Your brief stays saved; return to it when this workspace
-              is ready.
-            </p>
+            <p className="text-sm text-muted-foreground">This assistant cannot be enabled from this page.</p>
           ) : null}
           {readyAlternatives.map(alternative => {
             const href = alternateDraftHref(returnTo, alternative.provider)
@@ -150,20 +139,8 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
               </Button>
             ) : null
           })}
-          {canCopyBrief && savedJourney
-            ? readyAlternatives.map(alternative => (
-                <CopyBriefWithAssistant
-                  key={alternative.provider}
-                  journeyId={savedJourney.id}
-                  projectId={project.id}
-                  provider={alternative.provider}
-                />
-              ))
-            : null}
           {!selected.ready && readyAlternatives.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No assistant is ready for Journeys in this workspace yet. Your saved brief is still available.
-            </p>
+            <p className="text-sm text-muted-foreground">No assistant is ready for Journeys in this workspace yet.</p>
           ) : null}
           {!selected.ready ? (
             <Button nativeButton={false} variant="outline" render={<Link href={backHref} />}>

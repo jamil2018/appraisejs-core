@@ -107,7 +107,7 @@ it('feeds Chat and Journey through the same Claude Code sign-in and checks the s
   await expect(bindNativeChatReply('CLAUDE_CODE', model)).rejects.toThrow(/supported runtime/)
 })
 
-it('uses one verified Cursor account for selected-model Chat and Journey, fences account changes and reopens cleanly', async () => {
+it('uses one verified Grok Build account for selected-model Chat and Journey, fences account changes and reopens cleanly', async () => {
   let account: number | undefined
   const model = 'cursor-example-model'
   const auth = vi.fn<CursorCli['auth']>(async command => {
@@ -124,14 +124,14 @@ it('uses one verified Cursor account for selected-model Chat and Journey, fences
       }),
     }
   })
-  fixtures.cursorModels.mockResolvedValue([{ value: model, label: 'Cursor model' }])
+  fixtures.cursorModels.mockResolvedValue([{ value: model, label: 'Grok Build model' }])
   fixtures.cursorTurn.mockImplementation(async (_child, _cwd, _signal, request) =>
     request.prompt.includes('Appraise Chat') ? '{"answer":"Chat fixture"}' : '{"role":"analysis"}',
   )
   const lookup = (async (task, _signal) => task({} as never, '/synthetic')) satisfies CursorCli['lookup']
   const resolve = async () => ({ bundleSha256: 'b'.repeat(64), auth, lookup })
   fixtures.cursor = createCursorConnection(resolve)
-  await expect(bindNativeChatReply('CURSOR', model)).rejects.toThrow(/check cursor/i)
+  await expect(bindNativeChatReply('CURSOR', model)).rejects.toThrow(/check grok build/i)
   await fixtures.cursor.signIn()
   await vi.waitFor(async () => expect(await fixtures.cursor.status()).toMatchObject({ state: 'connected' }))
   fixtures.cursor = createCursorConnection(resolve)
@@ -148,7 +148,7 @@ it('uses one verified Cursor account for selected-model Chat and Journey, fences
   const stale = await bindNativeChatReply('CURSOR', model)
   account = 456
   await expect(stale('Never sent to replacement account', new AbortController().signal)).rejects.toThrow(
-    /connect cursor/i,
+    /connect grok build/i,
   )
   expect(fixtures.cursorTurn).toHaveBeenCalledTimes(2)
   await fixtures.cursor.signOut()

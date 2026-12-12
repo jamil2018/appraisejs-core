@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
 import { workspaceHistoryLabel } from '@/lib/conversation/workspace-history'
 
-import { RecentItemLink, recentWorkspaceItems, type RecentWorkspaceItem } from './app-sidebar'
+import { useSidebarPreferences } from './sidebar-preferences'
+import { SidebarArchive, RecentItemLink, recentWorkspaceItems, type RecentWorkspaceItem } from './app-sidebar'
 import WorkspaceNavigation from './workspace-navigation'
 import NavCommand from './nav-command'
 import { aiProvidersNavigationItem, integrationNavigationItems } from './nav-command-helpers'
@@ -39,6 +40,7 @@ export default function MobileNavigation({
     projects,
     cookieProjectId,
   })
+  const { archive } = useSidebarPreferences()
   const [open, setOpen] = useState(false)
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const area = currentNavigationArea(pathname)
@@ -129,7 +131,7 @@ export default function MobileNavigation({
               )}
               {projectId && (
                 <div aria-label="Recent chats and Journeys" role="group" className="mt-2 border-t pt-2">
-                  {recentWorkspaceItems(recentItems[projectId] ?? []).map(item => (
+                  {recentWorkspaceItems(recentItems[projectId] ?? [], 'recent', projectId, archive).map(item => (
                     <RecentItemLink
                       key={item.kind + item.id}
                       item={item}
@@ -139,6 +141,12 @@ export default function MobileNavigation({
                       onNavigate={close}
                     />
                   ))}
+                  <SidebarArchive
+                    projects={projects.filter(project => project.id === projectId)}
+                    recentItems={recentItems}
+                    pathname={pathname}
+                    onNavigate={close}
+                  />
                 </div>
               )}
             </>

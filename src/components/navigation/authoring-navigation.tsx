@@ -6,11 +6,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { deleteModuleAction } from '@/actions/modules/module-actions'
 import { getAuthoringNavigation } from '@/actions/authoring/authoring-actions'
+import { CreateModulePopover } from '@/components/modules/create-module-popover'
 import DeletePrompt from '@/components/user-prompt/delete-prompt'
 import { toast } from '@/hooks/use-toast'
 import { Input } from '@/components/ui/input'
-import { withProjectScope } from '@/lib/project-scope'
-import { authoringHref, withAuthoringReturn } from '@/lib/authoring-location'
+import { EditModulePopover } from '@/components/modules/edit-module-popover'
+import { authoringHref } from '@/lib/authoring-location'
 import { moduleExecutionHref } from '@/lib/module-execution-location'
 import type { AuthoringModule } from '@/services/authoring/authoring-browser'
 
@@ -44,31 +45,23 @@ const actionClass =
 
 function ModuleNavRow({
   children,
+  create,
   label,
-  editHref,
-  onNavigate,
+  edit,
   onDelete,
 }: {
   children: ReactNode
+  create: ReactNode
   label: string
-  editHref: string
-  onNavigate?: () => void
+  edit: ReactNode
   onDelete: () => void
 }) {
   return (
-    <div className="group/module-row flex min-w-0 items-center">
+    <div className="group/module-row relative flex min-w-0 items-center">
       {children}
-      <div className="flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/module-row:opacity-100 group-hover/module-row:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
-        <Link
-          href={editHref}
-          prefetch={false}
-          className={actionClass}
-          aria-label={`Edit module ${label}`}
-          title="Edit module"
-          onClick={onNavigate}
-        >
-          <Pencil className="size-3.5" aria-hidden="true" />
-        </Link>
+      <div className="absolute right-0 flex shrink-0 items-center opacity-0 transition-opacity group-focus-within/module-row:static group-focus-within/module-row:opacity-100 group-hover/module-row:static group-hover/module-row:opacity-100 has-[[data-popup-open]]:static has-[[data-popup-open]]:opacity-100 motion-reduce:transition-none [@media(hover:none)]:static [@media(hover:none)]:opacity-100">
+        {create}
+        {edit}
         <button
           type="button"
           className={actionClass}
@@ -103,6 +96,7 @@ export default function AuthoringNavigation({
     () => seed?.modules ?? moduleSnapshots.get(projectId) ?? null,
   )
   const usedSeed = useRef<AuthoringNavigationSeed>(undefined)
+  const [revision, setRevision] = useState(0)
   const [failed, setFailed] = useState(false)
   const [query, setQuery] = useState('')
   const [moduleToDelete, setModuleToDelete] = useState<AuthoringModule | null>(null)
@@ -127,27 +121,138 @@ export default function AuthoringNavigation({
     return () => {
       current = false
     }
-  }, [projectId, pathname, seed])
+  }, [projectId, pathname, seed, revision])
 
-  const expanded = selection && selection.from === activeModule ? selection.module : (activeModule ?? modules?.[0]?.id)
+  const children = new Map<string | null, AuthoringModule[]>()
+  const byId = new Map(modules?.map(module => [module.id, module]))
+  for (const entry of modules ?? []) {
+    const key = entry.parentId ?? null
+    const siblings = children.get(key) ?? []
+    siblings.push(entry)
+    children.set(key, siblings)
+  }
+  const selected =
+    selection && selection.from === activeModule ? selection.module : (activeModule ?? children.get(null)?.[0]?.id)
+  const expanded = new Set<string>()
+  for (let id = selected; id && !expanded.has(id); id = byId.get(id)?.parentId) expanded.add(id)
+  function created(id: string) {
+    setQuery('')
+    setSelection({ from: activeModule, module: id })
+    setRevision(value => value + 1)
+  }
   const term = query.trim().toLocaleLowerCase()
   const home = authoringHref(projectId)
-  const currentAuthoringHref =
-    pathname === '/authoring' ? withProjectScope('/authoring?' + params.toString(), projectId) : undefined
-
   function moduleRow(module: AuthoringModule, content: ReactNode) {
     return (
       <ModuleNavRow
         label={module.label}
-        editHref={withAuthoringReturn(
-          withProjectScope('/modules/modify/' + encodeURIComponent(module.id), projectId),
-          currentAuthoringHref ?? authoringHref(projectId, { module: module.id }),
-        )}
-        onNavigate={onNavigate}
+        create={
+          <CreateModulePopover
+            projectId={projectId}
+            parent={module}
+            onCreated={created}
+            trigger={
+              <button
+                type="button"
+                className={actionClass}
+                aria-label={`New submodule under ${module.label}`}
+                title="New submodule"
+              >
+                <Plus className="size-3.5" aria-hidden="true" />
+              </button>
+            }
+          />
+        }
+        edit={
+          <EditModulePopover
+            projectId={projectId}
+            item={module}
+            modules={modules ?? []}
+            onSaved={() => setRevision(value => value + 1)}
+            trigger={
+              <button
+                type="button"
+                className={actionClass}
+                aria-label={`Edit module ${module.label}`}
+                title="Edit module"
+              >
+                <Pencil className="size-3.5" aria-hidden="true" />
+              </button>
+            }
+          />
+        }
         onDelete={() => setModuleToDelete(module)}
       >
         {content}
       </ModuleNavRow>
+    )
+  }
+
+  function renderTree(parentId: string | null, depth = 0): ReactNode {
+    return (
+      <ul>
+        {children.get(parentId)?.map(module => (
+          <li key={module.id}>
+            {moduleRow(
+              module,
+              <button
+                type="button"
+                className={itemClass + ' min-w-0 flex-1 text-left'}
+                aria-expanded={expanded.has(module.id)}
+                onClick={() =>
+                  setSelection({ from: activeModule, module: expanded.has(module.id) ? module.parentId : module.id })
+                }
+              >
+                <ChevronRight
+                  className="size-3.5 shrink-0 transition-transform [[aria-expanded=true]>&]:rotate-90"
+                  aria-hidden="true"
+                />
+                <Folder className="size-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 truncate" title={module.label}>
+                  {module.name}
+                </span>
+              </button>,
+            )}
+            {expanded.has(module.id) && (
+              <ul aria-label={module.label} className={depth < 3 ? 'ml-3 border-l pl-1' : undefined}>
+                {categories.map(({ label, view, Icon }) => (
+                  <li key={label}>
+                    <Link
+                      className={itemClass}
+                      onClick={onNavigate}
+                      aria-current={activeModule === module.id && activeView === view ? 'page' : undefined}
+                      href={authoringHref(projectId, { module: module.id, view })}
+                      prefetch={false}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
+                      {view === undefined && (
+                        <span className="ml-auto text-xs text-muted-foreground">{module.scenarioCount}</span>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+                {[
+                  { label: 'Runs', path: '/test-runs', Icon: ListChecks },
+                  { label: 'Reports', path: '/reports', Icon: FileText },
+                ].map(({ label, path, Icon }) => (
+                  <li key={path}>
+                    <Link
+                      className={itemClass}
+                      onClick={onNavigate}
+                      aria-current={activeModule === module.id && pathname === path ? 'page' : undefined}
+                      href={moduleExecutionHref(path, projectId, module.id)}
+                      prefetch={false}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
+                    </Link>
+                  </li>
+                ))}
+                {children.has(module.id) && <li>{renderTree(module.id, depth + 1)}</li>}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
     )
   }
 
@@ -191,16 +296,15 @@ export default function AuthoringNavigation({
       </nav>
       <div className="flex items-center justify-between border-t pt-1">
         <h2 className="px-2.5 text-xs font-semibold text-muted-foreground">Modules</h2>
-        <Link
-          href={withAuthoringReturn(withProjectScope('/modules/create', projectId), authoringHref(projectId))}
-          prefetch={false}
-          className={itemClass}
-          aria-label="New module"
-          onClick={onNavigate}
-          title="New module"
-        >
-          <Plus className="size-4" aria-hidden="true" />
-        </Link>
+        <CreateModulePopover
+          projectId={projectId}
+          onCreated={created}
+          trigger={
+            <button type="button" className={itemClass} aria-label="New module" title="New module">
+              <Plus className="size-4" aria-hidden="true" />
+            </button>
+          }
+        />
       </div>
       <Input
         type="search"
@@ -261,68 +365,7 @@ export default function AuthoringNavigation({
           })}
         </ul>
       ) : (
-        <ul>
-          {modules?.map(module => (
-            <li key={module.id}>
-              {moduleRow(
-                module,
-                <button
-                  type="button"
-                  className={itemClass + ' min-w-0 flex-1 text-left'}
-                  aria-expanded={expanded === module.id}
-                  onClick={() =>
-                    setSelection({ from: activeModule, module: expanded === module.id ? null : module.id })
-                  }
-                >
-                  <ChevronRight
-                    className="size-3.5 shrink-0 transition-transform [[aria-expanded=true]>&]:rotate-90"
-                    aria-hidden="true"
-                  />
-                  <Folder className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 truncate" title={module.label}>
-                    {module.label}
-                  </span>
-                </button>,
-              )}
-              {expanded === module.id && (
-                <ul aria-label={module.label} className="ml-4 border-l pl-1">
-                  {categories.map(({ label, view, Icon }) => (
-                    <li key={label}>
-                      <Link
-                        className={itemClass}
-                        onClick={onNavigate}
-                        aria-current={activeModule === module.id && activeView === view ? 'page' : undefined}
-                        href={authoringHref(projectId, { module: module.id, view })}
-                        prefetch={false}
-                      >
-                        <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
-                        {view === undefined && (
-                          <span className="ml-auto text-xs text-muted-foreground">{module.scenarioCount}</span>
-                        )}
-                      </Link>
-                    </li>
-                  ))}
-                  {[
-                    { label: 'Runs', path: '/test-runs', Icon: ListChecks },
-                    { label: 'Reports', path: '/reports', Icon: FileText },
-                  ].map(({ label, path, Icon }) => (
-                    <li key={path}>
-                      <Link
-                        className={itemClass}
-                        onClick={onNavigate}
-                        aria-current={activeModule === module.id && pathname === path ? 'page' : undefined}
-                        href={moduleExecutionHref(path, projectId, module.id)}
-                        prefetch={false}
-                      >
-                        <Icon className="size-4 shrink-0" aria-hidden="true" /> {label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ul>
+        renderTree(null)
       )}
       <DeletePrompt
         open={Boolean(moduleToDelete)}

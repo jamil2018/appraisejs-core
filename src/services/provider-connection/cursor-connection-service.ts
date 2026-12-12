@@ -19,7 +19,7 @@ export type CursorConnectionStatus = {
 
 const unavailable: CursorConnectionStatus = {
   state: 'unavailable',
-  message: 'Set up a verified Cursor CLI bundle on the Appraise macOS host to connect.',
+  message: 'Set up a verified Grok Build CLI bundle on the Appraise macOS host to connect.',
 }
 
 const accountStatus = z.object({
@@ -39,13 +39,13 @@ function verifiedAccount(status: z.infer<typeof accountStatus>) {
   if (status.status !== 'authenticated') return undefined
   const { userId, email } = status.userInfo ?? {}
   const authorized = [status.isAuthenticated, status.hasAccessToken, status.hasRefreshToken].every(Boolean)
-  if (!authorized || (!userId && !email)) throw new Error('Cursor did not verify a browser account.')
+  if (!authorized || (!userId && !email)) throw new Error('Grok Build did not verify a browser account.')
   return userId == null ? `email:${email}` : `user-id:${userId}`
 }
 
 async function readAccount(cli: CursorCli, signal?: AbortSignal) {
   const reply = await cli.auth('status', signal)
-  if (reply.exitCode !== 0) throw new Error('Cursor account status unavailable.')
+  if (reply.exitCode !== 0) throw new Error('Grok Build account status unavailable.')
   return verifiedAccount(accountStatus.parse(JSON.parse(reply.output)))
 }
 
@@ -59,7 +59,7 @@ async function observedAccount(cli: CursorCli): Promise<'connected' | 'disconnec
 
 function observedStatus(observed: 'disconnected' | 'failed'): CursorConnectionStatus {
   if (observed === 'disconnected') return { state: 'disconnected' }
-  return { state: 'failed', message: 'Cursor could not check your sign-in.' }
+  return { state: 'failed', message: 'Grok Build could not check your sign-in.' }
 }
 
 export function createCursorConnection(
@@ -102,15 +102,15 @@ export function createCursorConnection(
       try {
         const result = await cli.auth(command)
         if (result.exitCode !== 0 || Boolean(await readAccount(cli)) !== (command === 'login')) {
-          throw new Error('Cursor did not confirm the requested session change.')
+          throw new Error('Grok Build did not confirm the requested session change.')
         }
       } catch {
         failure = {
           state: 'failed',
           message:
             command === 'login'
-              ? 'Cursor could not complete sign-in. Make sure this Mac can open its default browser, then try again.'
-              : 'Cursor could not sign out.',
+              ? 'Grok Build could not complete sign-in. Make sure this Mac can open its default browser, then try again.'
+              : 'Grok Build could not sign out.',
         }
       } finally {
         operation = undefined
@@ -122,7 +122,7 @@ export function createCursorConnection(
         .catch(() => undefined)
         .then(cli => {
           if (cli) return finish(cli)
-          failure = { state: 'failed', message: 'Cursor’s verified CLI could not be prepared. Try again.' }
+          failure = { state: 'failed', message: 'Grok Build’s verified CLI could not be prepared. Try again.' }
           operation = undefined
         })
       return { state: 'authorizing' }
@@ -141,7 +141,8 @@ export function createCursorConnection(
   }
 
   async function bindRead<Result, Failed>(failed: Failed) {
-    const disconnected = () => new ServiceError('Connect Cursor in AI providers before sending a lookup.', 'CONFLICT')
+    const disconnected = () =>
+      new ServiceError('Connect Grok Build in AI providers before sending a lookup.', 'CONFLICT')
     const boundRevision = revision
     return bindVerifiedNativeLookup<CursorCli, Result, Failed>({
       resolveCli,
@@ -178,7 +179,7 @@ export function createCursorConnection(
 
   async function bindJourney() {
     const disconnected = () =>
-      new ServiceError('Connect Cursor in AI providers before starting a Journey role.', 'CONFLICT')
+      new ServiceError('Connect Grok Build in AI providers before starting a Journey role.', 'CONFLICT')
     const boundRevision = revision
     if (operation) throw disconnected()
     const cli = await resolveCli()

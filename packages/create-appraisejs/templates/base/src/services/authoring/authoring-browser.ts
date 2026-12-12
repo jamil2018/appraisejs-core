@@ -19,6 +19,7 @@ export async function listAuthoringModules(projectId: string, client: Prisma.Tra
       id: true,
       name: true,
       parentId: true,
+      updatedAt: true,
       testSuites: {
         where: scope,
         select: { id: true, name: true, description: true, testCases: { where: scope, select: { id: true } } },
@@ -41,6 +42,8 @@ export async function listAuthoringModules(projectId: string, client: Prisma.Tra
     return {
       id: module.id,
       name: module.name,
+      updatedAt: module.updatedAt,
+      parentId: module.parentId && byId.has(module.parentId) ? module.parentId : null,
       label: path.join(' / '),
       scenarioCount: new Set(module.testSuites.flatMap(suite => suite.testCases.map(testCase => testCase.id))).size,
       suites: module.testSuites.map(({ testCases, ...suite }) => ({ ...suite, scenarioCount: testCases.length })),

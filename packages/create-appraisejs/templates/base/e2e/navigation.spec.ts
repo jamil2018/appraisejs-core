@@ -45,7 +45,6 @@ test.describe('Navigation @navigation', () => {
   ]
 
   const createRoutes: RouteExpectation[] = [
-    { path: '/modules/create', heading: 'Create Module' },
     { path: '/environments/create', heading: 'Create Environment' },
     { path: '/tags/create', heading: 'Create Tag' },
     { path: '/locator-groups/create', heading: 'Create Locator Group' },
@@ -293,12 +292,12 @@ test.describe('Navigation @navigation', () => {
   })
 
   test('command palette dismisses back to its trigger in desktop and mobile navigation', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/dashboard')
     const command = page.getByRole('dialog', { name: 'Command Palette' })
     const commandInput = command.getByRole('combobox')
     const desktopSearch = page.getByRole('button', { name: 'Open Command Palette' })
 
-    await page.getByRole('button', { name: 'New project', exact: true }).focus()
+    await page.getByRole('link', { name: 'AppraiseJS home', exact: true }).focus()
     await page.keyboard.press('Tab')
     await expect(desktopSearch).toBeFocused()
     await expect(desktopSearch).toHaveCSS('outline-style', 'solid')
@@ -427,8 +426,8 @@ test.describe('Navigation @navigation', () => {
   })
 
   test('creation and modification routes use slide transitions', async ({ page }) => {
-    await page.goto('/modules/create')
-    await expectPageHeading(page, 'Create Module')
+    await page.goto('/tags/create')
+    await expectPageHeading(page, 'Create Tag')
     await expect(page.locator('[data-page-transition]')).toHaveAttribute('data-page-transition-variant', 'slide')
 
     await page.goto(buildModifyPath('/modules', seededIds.module))

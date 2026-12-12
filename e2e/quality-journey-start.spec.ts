@@ -5,7 +5,10 @@ import prisma from '../src/config/db-config'
 import type { JourneyProviderChoices } from '../src/lib/quality-journey/journey-provider-choices'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
 import { hashQualityJourneyExecutionValue as hash, hashQualityJourneyRequirement } from '../src/lib/quality-journey'
-import { confirmQualityJourneyDraft } from '../src/services/coordinator/quality-journey-draft-service'
+import {
+  confirmQualityJourneyDraft,
+  createQualityJourneyDraft,
+} from '../src/services/coordinator/quality-journey-draft-service'
 import { createAppManagedJourney } from '../src/services/coordinator/quality-journey-service'
 
 async function projectFixture(displayName = 'Disposable brief browser test') {
@@ -21,47 +24,42 @@ async function projectFixture(displayName = 'Disposable brief browser test') {
   return targetProjectId
 }
 
-test('Journey saves the final brief in its original project when switching projects @smoke', async ({ page }) => {
+test('Journey discards unsent edits when switching projects @smoke', async ({ page }) => {
   const source = await projectFixture('Source brief project')
   const destination = await projectFixture('Destination brief project')
   await page.goto(`/quality-journeys/new?project=${source}`)
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   await brief.fill('Initial checkout brief.')
   await brief.fill('Verify the final checkout title.')
-  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0)
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(0)
 
-  await page.getByRole('button', { name: 'Active project', exact: true }).click()
+  await page.getByRole('button', { name: 'Switch project (current: Source brief project)', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Destination brief project', exact: true }).click()
   await expect(page).toHaveURL(`/quality-journeys/new?project=${destination}`)
-  await expect.poll(() => prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(1)
-  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId: source } })
-  expect(JSON.parse(saved.requirementJson)).toEqual({ objective: 'Verify the final checkout title.' })
-  expect(saved.version).toBe(1)
+  await expect(brief).toHaveValue('')
+  expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: source } })).toBe(0)
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId: destination } })).toBe(0)
 })
 
-test('Journey saves a brief when the browser reloads the page @smoke', async ({ page }) => {
+test('Journey drops an unsent brief on reload @smoke', async ({ page }) => {
   const targetProjectId = await projectFixture()
   await page.goto(`/quality-journeys/new?project=${targetProjectId}`)
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   await brief.click()
   await brief.fill('Persist this brief through a browser reload.')
-  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0)
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
 
-  page.on('dialog', dialog => dialog.accept())
   await page.reload()
-  await expect.poll(() => prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(1)
-  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId } })
-  await page.goto(`/quality-journeys/drafts/${saved.id}?project=${targetProjectId}`)
-  await expect(brief).toHaveValue('Persist this brief through a browser reload.')
+  await expect(brief).toHaveValue('')
+  expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
 })
 
 test('an open Journey brief keeps its edits when a provider disconnects and reconnects @smoke', async ({ page }) => {
   const targetProjectId = await projectFixture()
   const path = `/quality-journeys/new?project=${targetProjectId}&assistant=CURSOR`
-  const modelOption = { value: 'cursor-e2e-model', label: 'Cursor Fixture Model' }
+  const modelOption = { value: 'cursor-e2e-model', label: 'Grok Build Fixture Model' }
   const readyCursor = {
     provider: 'CURSOR',
     ready: true,
@@ -93,8 +91,8 @@ test('an open Journey brief keeps its edits when a provider disconnects and reco
         ...readyCursor,
         ready: false,
         state: 'sign_in',
-        reason: 'Cursor needs your sign-in.',
-        actionLabel: 'Sign in to Cursor',
+        reason: 'Grok Build needs your sign-in.',
+        actionLabel: 'Sign in to Grok Build',
         settingsHref: '/settings/agent-setup?provider=CURSOR',
       },
     },
@@ -102,25 +100,27 @@ test('an open Journey brief keeps its edits when a provider disconnects and reco
     refreshing: false,
   }
   const start = page.getByRole('button', { name: 'Start journey', exact: true })
-  await expect(page.getByRole('link', { name: 'Sign in to Cursor' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sign in to Grok Build' })).toBeVisible()
   await expect(start).toBeDisabled()
   await brief.click()
   await brief.fill('Check guest checkout and its page title.')
 
   choices = {
     readiness: { CURSOR: readyCursor },
-    availableModels: { CURSOR: [modelOption, { value: 'cursor-e2e-new-model', label: 'New Cursor Fixture Model' }] },
+    availableModels: {
+      CURSOR: [modelOption, { value: 'cursor-e2e-new-model', label: 'New Grok Build Fixture Model' }],
+    },
     refreshing: false,
   }
   await expect(start).toBeEnabled()
   await expect(brief).toHaveValue('Check guest checkout and its page title.')
-  await expect(page.getByRole('link', { name: 'Sign in to Cursor' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Sign in to Grok Build' })).toHaveCount(0)
   const settings = page.getByRole('button', { name: 'Model and effort settings' })
   await expect(settings).toContainText(modelOption.label)
   await settings.click()
-  await expect(page.getByRole('combobox', { name: 'Provider', exact: true })).toContainText('Cursor')
+  await expect(page.getByRole('combobox', { name: 'Provider', exact: true })).toContainText('Grok Build')
   await model.click()
-  await expect(page.getByRole('option', { name: 'New Cursor Fixture Model', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'New Grok Build Fixture Model', exact: true })).toBeVisible()
   await expect(page).toHaveURL(path)
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart)
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
@@ -169,7 +169,7 @@ async function confirmFixtureDraft(draft: {
   )
 }
 
-test('Journey saves one brief and returns from guided setup by keyboard at a narrow viewport @smoke', async ({
+test('Journey returns without saving from guided setup by keyboard at a narrow viewport @smoke', async ({
   page,
   context,
   baseURL,
@@ -197,7 +197,7 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
     .toBeLessThanOrEqual(52)
   await page.setViewportSize({ width: 320, height: 900 })
   await brief.fill('Check guest checkout.')
-  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
+  await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0)
   await expect
     .poll(() => composer.evaluate(element => window.innerHeight - element.getBoundingClientRect().bottom))
     .toBeLessThanOrEqual(52)
@@ -225,17 +225,22 @@ test('Journey saves one brief and returns from guided setup by keyboard at a nar
   await page.keyboard.press('Enter')
   await expect(page.getByText('Set up Codex', { exact: true })).toBeVisible()
   const activeDraft = { targetProjectId, status: 'ACTIVE' as const }
-  await expect.poll(() => prisma.qualityJourneyDraft.count({ where: activeDraft })).toBe(1)
-  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: activeDraft })
-  expect(JSON.parse(saved.requirementJson)).toEqual({ objective: 'Check guest checkout.' })
-  const draftPath = `/quality-journeys/drafts/${saved.id}?project=${targetProjectId}`
+  expect(await prisma.qualityJourneyDraft.count({ where: activeDraft })).toBe(0)
+  const draftPath = `/quality-journeys/new?project=${targetProjectId}`
   const returnLink = page.getByRole('link', { name: 'Return to your brief' }).first()
   await expect(returnLink).toHaveAttribute('href', draftPath)
   await returnLink.focus()
   await page.keyboard.press('Enter')
-  await expect(brief).toHaveValue('Check guest checkout.')
+  await expect(brief).toHaveValue('')
   expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(0)
   // The canonical fixture keeps the existing Journey surface checks independent of native sign-in.
+  await createQualityJourneyDraft({
+    targetProjectId,
+    idempotencyKey: randomUUID(),
+    requirement: { objective: 'Check guest checkout.' },
+    managedWorkerProvider: 'CODEX',
+  })
+  const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: activeDraft })
   const { journeyId } = await confirmFixtureDraft(saved)
   await page.goto(`/quality-journeys/${journeyId}?project=${targetProjectId}`)
   const journey = await prisma.qualityJourney.findFirstOrThrow({ where: { targetProjectId } })
@@ -325,10 +330,12 @@ test('Claude stays selected after reopening the brief and cannot fall back to Co
   await page.getByRole('option', { name: 'Claude Code' }).click()
   await page.keyboard.press('Escape')
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
-  await page.getByRole('link', { name: 'Quality Journeys', exact: true }).click()
-  await expect
-    .poll(() => prisma.qualityJourneyDraft.findFirst({ where: { targetProjectId, status: 'ACTIVE' } }))
-    .toMatchObject({ managedWorkerProvider: 'CLAUDE_CODE' })
+  await createQualityJourneyDraft({
+    targetProjectId,
+    idempotencyKey: randomUUID(),
+    requirement: { objective: 'Verify the disposable checkout.' },
+    managedWorkerProvider: 'CLAUDE_CODE',
+  })
   const draft = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId, status: 'ACTIVE' } })
   await page.goto(`/quality-journeys/drafts/${draft.id}?project=${targetProjectId}`)
   await page.getByRole('button', { name: 'Model and effort settings' }).click()
@@ -783,7 +790,9 @@ test('typed approval reopens on the owning Journey with one saved receipt', asyn
   await composer.fill('Keep the scoped checkout review here.')
   await composer.press('Enter')
   await expect(
-    page.getByRole('list', { name: 'Conversation messages' }).getByText('Keep the scoped checkout review here.', { exact: true }),
+    page
+      .getByRole('list', { name: 'Conversation messages' })
+      .getByText('Keep the scoped checkout review here.', { exact: true }),
   ).toBeVisible()
   const conversation = await prisma.projectConversation.findFirstOrThrow({ where: { targetProjectId } })
   await page.goto(`/conversations/${conversation.id}?project=${targetProjectId}`)
@@ -800,7 +809,9 @@ test('typed approval reopens on the owning Journey with one saved receipt', asyn
   const owningReceipt = reopened.getByText(`Test approach revision ${revision.revision} approved.`, { exact: true })
   await expect(owningReceipt).toHaveCount(1)
   await expect(owningReceipt).toBeVisible()
-  const decisions = await prisma.qualityJourneyAnalysisDecision.findMany({ where: { journeyId, journey: { targetProjectId } } })
+  const decisions = await prisma.qualityJourneyAnalysisDecision.findMany({
+    where: { journeyId, journey: { targetProjectId } },
+  })
   expect(decisions).toHaveLength(1)
   expect(decisions[0]).toMatchObject({ analysisRevisionId: revisionId, decision: 'APPROVED' })
 })

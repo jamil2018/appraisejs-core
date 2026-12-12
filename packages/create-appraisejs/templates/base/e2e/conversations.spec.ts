@@ -41,7 +41,7 @@ test.describe('Project conversations', () => {
 
     const request = 'Find test cases for seeded login'
     await page.getByRole('textbox', { name: 'Message' }).fill(request)
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await page.getByRole('textbox', { name: 'Message' }).press('Enter')
     await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
     const result = page.getByRole('list', { name: 'Matching project records' }).getByRole('link', {
       name: 'Test case E2E seeded login works',
@@ -339,12 +339,12 @@ test.describe('Guarded chat editing', () => {
     await page.goto('/conversations/new')
     const input = page.getByRole('textbox', { name: 'Message' })
     await input.fill('Find test cases for seeded login')
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await input.press('Enter')
     await page.getByRole('link', { name: 'Attach E2E seeded login works' }).click()
     await expect(page.locator('form').getByText('E2E seeded login works')).toBeVisible()
 
     await input.fill('Rename this case to “Checkout account is ready”')
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await input.press('Enter')
     const transcript = page.getByRole('list', { name: 'Messages' })
     const updated = transcript.getByRole('link', { name: 'Test case Checkout account is ready' })
     const chatUrl = page.url()
@@ -363,7 +363,7 @@ test.describe('Guarded chat editing', () => {
 
     await page.goto(chatUrl)
     await input.fill('Find test cases for Checkout account is verified')
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await input.press('Enter')
     await expect(transcript.getByRole('link', { name: 'Test case Checkout account is verified' })).toBeVisible()
   })
 })

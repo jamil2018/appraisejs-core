@@ -1,4 +1,4 @@
-import { ArrowUpRight, CircleAlert, History, SquarePen } from 'lucide-react'
+import { ArrowUpRight, CircleAlert, History } from 'lucide-react'
 import Link from 'next/link'
 
 import { Button } from '@/components/ui/button'
@@ -19,23 +19,19 @@ const attention = new Map([
 
 function BriefAttentionRow({ item, projectId }: { item: JourneyNavigationItem; projectId: string }) {
   const id = encodeURIComponent(item.id)
-  const draft = item.kind === 'draft'
-  const path = draft ? `/quality-journeys/drafts/${id}` : `/quality-journeys/${id}`
-  const Icon = draft ? SquarePen : CircleAlert
-
   return (
     <li>
       <Link
         className="app-focus app-nav-item flex min-h-10 items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-muted"
-        href={withProjectScope(path, projectId)}
+        href={withProjectScope(`/quality-journeys/${id}`, projectId)}
         prefetch={false}
       >
-        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <CircleAlert className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate" title={item.title}>
           {item.title}
         </span>
         <span className="shrink-0 text-right text-xs text-muted-foreground">
-          {attention.get(item.status) ?? 'Saved brief'}
+          {attention.get(item.status) ?? 'Journey'}
         </span>
         <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>
@@ -45,9 +41,7 @@ function BriefAttentionRow({ item, projectId }: { item: JourneyNavigationItem; p
 
 export async function BriefAttention({ projectId }: { projectId: string }) {
   const recent = (await listRecentJourneyNavigation([projectId]))[projectId] ?? []
-  const needsAttention = recent.filter(item => attention.has(item.status)).slice(0, 3)
-  const drafts = recent.filter(item => item.kind === 'draft').slice(0, 2)
-  const items = [...needsAttention, ...drafts]
+  const items = recent.filter(item => attention.has(item.status)).slice(0, 3)
   if (items.length === 0) return null
 
   return (

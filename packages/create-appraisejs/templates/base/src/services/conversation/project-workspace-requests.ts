@@ -32,7 +32,7 @@ export async function answerProjectWorkspaceRequest(input: {
 
   if (
     /^(?:open|show) (?:agent |provider )?settings$/.test(normalized) ||
-    /^connect (?:chatgpt|claude code|cursor|codex)$/.test(normalized)
+    /^connect (?:chatgpt|claude code|grok build|cursor|codex)$/.test(normalized)
   ) {
     return {
       content:

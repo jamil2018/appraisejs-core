@@ -90,7 +90,14 @@ export function ConversationMessageItem({
   providerRead?: React.ReactNode
 }) {
   const fromUser = message.role === 'USER'
-  const reply = !fromUser && /^(ChatGPT|Claude Code|Cursor) reply\n\n([\s\S]+)$/.exec(message.content)
+  // Only relabel Appraise's saved provider header. Never rewrite a user's text or the reply body.
+  const content = fromUser
+    ? message.content
+    : message.content.replace(
+        /^Cursor (?=reply\n\n|reply pending\.|disconnected while sending\.|did not confirm a reply\.)/,
+        'Grok Build ',
+      )
+  const reply = !fromUser && /^(ChatGPT|Claude Code|Grok Build) reply\n\n([\s\S]+)$/.exec(content)
   return (
     <li data-role={message.role} className="flex min-w-0 flex-col gap-2 data-[role=USER]:items-end">
       <span className="sr-only">{fromUser ? 'You' : 'Appraise'}</span>
@@ -101,7 +108,7 @@ export function ConversationMessageItem({
             <ChatReplyMarkdown text={reply[2]} />
           </>
         ) : (
-          <p className={fromUser ? userMessageClass : assistantMessageClass}>{message.content}</p>
+          <p className={fromUser ? userMessageClass : assistantMessageClass}>{content}</p>
         )}
         {message.file && (
           <details className="rounded-xl border border-border bg-card text-sm">

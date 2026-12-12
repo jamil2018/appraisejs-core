@@ -5,7 +5,27 @@ import { useSyncExternalStore } from 'react'
 export const navigationSidebarWidth = { min: 264, max: 360 }
 export const artifactSidebarWidth = { min: 320, max: 672 }
 
+export type SidebarArchiveEntry = {
+  projectId: string
+  kind: 'chat' | 'journey'
+  id: string
+  title: string
+}
+
+function isArchiveEntry(value: unknown): value is SidebarArchiveEntry {
+  if (!value || typeof value !== 'object') return false
+  const item = value as Partial<SidebarArchiveEntry>
+  return (
+    (item.kind === 'chat' || item.kind === 'journey') &&
+    typeof item.projectId === 'string' &&
+    typeof item.id === 'string' &&
+    item.id.length > 0 &&
+    typeof item.title === 'string'
+  )
+}
+
 type SidebarPreferences = {
+  archive: SidebarArchiveEntry[]
   navigationWidth: number
   navigationCollapsed: boolean
   viewerWidth: number | null
@@ -13,6 +33,7 @@ type SidebarPreferences = {
 
 const storageKey = 'appraise:sidebar-preferences:v1'
 const defaults: SidebarPreferences = {
+  archive: [],
   navigationWidth: navigationSidebarWidth.min,
   navigationCollapsed: false,
   viewerWidth: null,
@@ -31,6 +52,7 @@ function parsePreferences(value: string | null): SidebarPreferences {
   try {
     const saved: Partial<SidebarPreferences> | null = JSON.parse(value)
     return {
+      archive: Array.isArray(saved?.archive) ? saved.archive.filter(isArchiveEntry) : [],
       navigationWidth: readWidth(saved?.navigationWidth, navigationSidebarWidth) ?? defaults.navigationWidth,
       navigationCollapsed: saved?.navigationCollapsed === true,
       viewerWidth: readWidth(saved?.viewerWidth, artifactSidebarWidth),
@@ -81,4 +103,14 @@ export function saveSidebarPreferences(update: Partial<SidebarPreferences>) {
   }
   preferences = next
   for (const listener of listeners) listener()
+}
+
+export function archiveKey(item: Pick<SidebarArchiveEntry, 'projectId' | 'kind' | 'id'>) {
+  return JSON.stringify([item.projectId, item.kind, item.id])
+}
+
+export function setSidebarArchived(entry: SidebarArchiveEntry, archived: boolean) {
+  const key = archiveKey(entry)
+  const others = getSnapshot().archive.filter(item => archiveKey(item) !== key)
+  saveSidebarPreferences({ archive: archived ? [entry, ...others] : others })
 }

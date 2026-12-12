@@ -1,7 +1,8 @@
 import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { requireActiveProject } from '@/lib/active-project'
+import ProjectSelector from '@/components/navigation/project-selector'
+import { listProjectNavigationOptions, requireActiveProject } from '@/lib/active-project'
 import { managedWorkerProviderSchema } from '@/lib/quality-journey/managed-worker-preferences'
 import { journeyRecordReferenceSchema } from '@/lib/quality-journey/record-context'
 import { sharedTaskProviderDefault } from '@/lib/quality-journey/shared-task-provider-default'
@@ -11,7 +12,7 @@ import { readCurrentManagedJourneyProviderChoices } from '@/services/coordinator
 import { QualityJourneyCreateForm } from '../quality-journey-create-form'
 import { BriefAttention } from './brief-attention'
 
-export const metadata: Metadata = { title: 'New Quality Journey', description: 'Create a saved Quality Journey brief.' }
+export const metadata: Metadata = { title: 'New Quality Journey', description: 'Start a Quality Journey.' }
 
 type BriefParams = { project?: string; predecessor?: string; kind?: string; record?: string; assistant?: string }
 
@@ -30,7 +31,7 @@ async function resolveBriefContext(projectId: string, params: BriefParams) {
 
 export default async function NewQualityJourneyPage({ searchParams }: { searchParams?: Promise<BriefParams> }) {
   const params = (await searchParams) ?? {}
-  const project = await requireActiveProject(params.project)
+  const [project, projects] = await Promise.all([requireActiveProject(params.project), listProjectNavigationOptions()])
   const context = await resolveBriefContext(project.id, params)
   const returnParams = new URLSearchParams({ project: project.id })
   if (params.predecessor) returnParams.set('predecessor', params.predecessor)
@@ -63,6 +64,7 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
       defaultSelection={defaultSelection}
       projectId={project.id}
       projectName={project.displayName}
+      projectSelector={<ProjectSelector projects={projects} cookieProjectId={project.id} composer className="h-8" />}
       initialProviderChoices={initialProviderChoices}
       providerScope={providerScope}
       recordContext={context}

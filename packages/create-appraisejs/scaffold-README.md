@@ -12,7 +12,7 @@ Install desired browsers with `npm run install-playwright -- chromium` before br
 Open **Settings → Agent setup** in the running app to connect a provider for reviewed project-chat lookups. ChatGPT
 uses browser consent and private OS credential storage on macOS or Linux; Linux needs desktop Secret Service and
 `secret-tool`. Claude Code requires a verified, digest-pinned official executable and its own sign-in on a supported
-Mac. Cursor requires a pinned official CLI bundle and its own sign-in on a supported Mac. Settings reports unavailable
+Mac. Grok Build requires a pinned official CLI bundle and its own sign-in on a supported Mac. Settings reports unavailable
 providers and connection failures without making another provider a prerequisite. A saved lookup still needs its own
 review before sending it to the selected provider. Native Codex lookups require a configured, verified macOS
 app-server executable and a connected ChatGPT account.

@@ -32,10 +32,14 @@ const rejectedReplies = {
 const disconnected = (name: string) =>
   `${name} disconnected while sending. This message is saved. Reconnect in Integrations → AI providers and retry.`
 
+function disconnectedMessages(provider: ChatReplySelection['provider']) {
+  const current = disconnected(chatReplyProviderNames[provider])
+  return provider === 'CURSOR' ? [current, disconnected('Cursor')] : [current]
+}
+
 export function isRetryableConversationReply(turn: ConversationTurn, selection: ChatReplySelection) {
   return turn.messages.some(
-    message =>
-      message.role === 'APPRAISE' && message.content === disconnected(chatReplyProviderNames[selection.provider]),
+    message => message.role === 'APPRAISE' && disconnectedMessages(selection.provider).includes(message.content),
   )
 }
 
@@ -69,7 +73,7 @@ export async function replyToPlainConversationMessage(
   const ownsReply = retry
     ? (
         await prisma.projectConversationMessage.updateMany({
-          where: { ...replySlot, content: disconnected(name) },
+          where: { ...replySlot, content: { in: disconnectedMessages(replySelection.provider) } },
           data: { content: pending },
         })
       ).count === 1

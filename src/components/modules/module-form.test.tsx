@@ -6,15 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 import ModuleForm from './module-form'
 
-const { push, toast } = vi.hoisted(() => ({
-  push: vi.fn(),
+const { onSaved, toast } = vi.hoisted(() => ({
+  onSaved: vi.fn(),
   toast: vi.fn(),
-}))
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({
-    push,
-  }),
 }))
 
 vi.mock('@/hooks/use-toast', () => ({
@@ -29,6 +23,7 @@ describe('ModuleForm', () => {
       .mockResolvedValue({ status: 409, error: 'This record changed. Reload it before saving your draft.' })
     render(
       <ModuleForm
+        onSaved={onSaved}
         id="module-1"
         defaultValues={{ name: 'Checkout', parentId: '00000000-0000-0000-0000-000000000000' }}
         expectedUpdatedAt="2026-01-01T00:00:00.000Z"
@@ -54,10 +49,10 @@ describe('ModuleForm', () => {
       '2026-01-01T00:00:00.000Z',
     )
     expect(screen.getByLabelText('Name')).toHaveValue('Edited checkout')
-    expect(push).not.toHaveBeenCalled()
+    expect(onSaved).not.toHaveBeenCalled()
   })
 
-  it('submits the selected parent module and navigates back to the modules list', async () => {
+  it('submits the selected parent module and closes the editor', async () => {
     const user = userEvent.setup()
     const onSubmitAction = vi.fn().mockResolvedValue({
       status: 200,
@@ -65,6 +60,7 @@ describe('ModuleForm', () => {
 
     render(
       <ModuleForm
+        onSaved={onSaved}
         successTitle="Module created"
         successMessage="Module created successfully"
         parentOptions={[{ id: 'parent-1', name: 'Shared UI' }]}
@@ -92,7 +88,7 @@ describe('ModuleForm', () => {
       title: 'Module created',
       description: 'Module created successfully',
     })
-    expect(push).toHaveBeenCalledWith('/modules')
+    expect(onSaved).toHaveBeenCalledOnce()
   })
 
   it('shows validation feedback when the name is cleared and does not submit', async () => {
@@ -101,6 +97,7 @@ describe('ModuleForm', () => {
 
     render(
       <ModuleForm
+        onSaved={onSaved}
         successTitle="Module created"
         successMessage="Module created successfully"
         onSubmitAction={onSubmitAction}

@@ -392,9 +392,10 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/authoring?project=' + otherId)
-  await tree.getByRole('link', { name: 'New module', exact: true }).click()
-  await main.getByLabel('Name', { exact: true }).fill('Catalog')
-  await main.getByRole('button', { name: 'Save', exact: true }).click()
+  await tree.getByRole('button', { name: 'New module', exact: true }).click()
+  const createPopup = page.getByRole('dialog', { name: 'New module' })
+  await createPopup.getByLabel('Name', { exact: true }).fill('Catalog')
+  await createPopup.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(main.getByRole('heading', { name: 'All scenarios' })).toBeVisible()
   await tree.getByRole('list', { name: 'Catalog', exact: true }).getByRole('link', { name: 'Test suites' }).click()
   await main.getByRole('link', { name: 'New suite', exact: true }).first().click()

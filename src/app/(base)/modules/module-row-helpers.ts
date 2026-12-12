@@ -1,6 +1,6 @@
 import type { ActionResponseData } from '@/types/form/actionHandler'
 
-import type { ModuleTableRow } from './module-types'
+import type { ModuleTableRow } from '@/components/modules/module-types'
 
 function isModuleParent(value: unknown): value is ModuleTableRow['parent'] {
   return (

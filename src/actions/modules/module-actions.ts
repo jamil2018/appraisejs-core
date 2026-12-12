@@ -1,13 +1,7 @@
 'use server'
 
 import { moduleSchema } from '@/constants/form-opts/module-form-opts'
-import {
-  createModule,
-  deleteModules,
-  getModuleByIdOrThrow,
-  listModules,
-  updateModule,
-} from '@/services/module/module-service'
+import { createModule, deleteModules, listModules, updateModule } from '@/services/module/module-service'
 import { runProjectAction } from '@/actions/project-action-response'
 import { unknownErrorToActionResponse } from '@/services/shared/errors'
 import { ActionResponse } from '@/types/form/actionHandler'
@@ -32,12 +26,13 @@ export async function deleteModuleAction(ids: string[], projectId?: string): Pro
   }, unknownErrorToActionResponse)
 }
 
-export async function createModuleAction(_prev: unknown, value: z.infer<typeof moduleSchema>): Promise<ActionResponse> {
+export async function createModuleAction(projectId: string, value: z.infer<typeof moduleSchema>) {
   return runProjectAction(async () => {
-    moduleSchema.parse(value)
-    const project = await requireActiveProjectForMutation()
-    const newModule = await createModule(value, project.id)
+    const input = moduleSchema.extend({ name: z.string().trim().min(1), parentId: z.string().min(1) }).parse(value)
+    const project = await requireActiveProjectForMutation(z.string().min(1).parse(projectId))
+    const newModule = await createModule(input, project.id)
     revalidatePath('/modules')
+    revalidatePath('/authoring')
     return {
       data: newModule,
       message: 'Module created successfully',
@@ -45,24 +40,17 @@ export async function createModuleAction(_prev: unknown, value: z.infer<typeof m
   })
 }
 
-export async function getModuleByIdAction(id: string): Promise<ActionResponse> {
-  return runProjectAction(async () => {
-    const project = await requireActiveProjectForMutation()
-    const moduleData = await getModuleByIdOrThrow(id, project.id)
-    return { data: moduleData }
-  })
-}
-
 export async function updateModuleAction(
-  _prev: unknown,
+  projectId: string,
   value: z.infer<typeof moduleSchema>,
   id?: string,
   expectedUpdatedAt?: string,
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
-    moduleSchema.parse(value)
-    const project = await requireActiveProjectForMutation()
-    const updatedModule = await updateModule(id, value, project.id, expectedUpdatedAt)
+    const input = moduleSchema.extend({ name: z.string().trim().min(1) }).parse(value)
+    const project = await requireActiveProjectForMutation(z.string().min(1).parse(projectId))
+    const updatedModule = await updateModule(id, input, project.id, expectedUpdatedAt)
+    revalidatePath('/authoring')
     revalidatePath('/modules')
     return {
       data: updatedModule,
