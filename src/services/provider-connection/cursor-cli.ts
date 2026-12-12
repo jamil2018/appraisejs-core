@@ -1,3 +1,4 @@
+import { markChat } from '@/services/conversation/chat-reply-progress'
 import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { constants, createReadStream, rmSync } from 'node:fs'
@@ -333,7 +334,9 @@ async function withCursorWorkspace<T>(
   run: (context: { cwd: string; profile: string; config: string; env: NodeJS.ProcessEnv }) => Promise<T>,
   isolateSelection = false,
 ) {
+  markChat('profileStart')
   return withEncryptedCursorProfile(async profile => {
+    markChat('profileReady')
     const privateTemp = await cursorPrivateDirectory(path.join(profile, '.tmp'))
     const cwd = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-cursor-'))
     let ephemeralConfig: string | undefined
@@ -402,6 +405,7 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
     auth(command, signal) {
       return withBundle(stage, () =>
         withCursorWorkspace(({ cwd, env, profile }) => {
+          markChat('launch')
           const { child, stop } = startCursorCommand(
             process.execPath,
             sandboxExecutable,
@@ -468,6 +472,7 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
           )
           try {
             signal.throwIfAborted()
+            markChat('launch')
             const { child, stop } = startCursorCommand(
               process.execPath,
               sandboxExecutable,
