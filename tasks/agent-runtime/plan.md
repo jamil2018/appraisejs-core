@@ -8,6 +8,10 @@ Start from the merged `appraise-1.0` branch. Open the [ordered checklist](todo.m
 
 The standalone release keeps subscription sign-in. Use the same lifecycle principles as T3 Code while keeping Appraise responsible for project scope, test artifacts, evidence, approvals, execution consent and recovery. A provider can propose work. Only existing Appraise services may validate and apply it. No API key requirement, hosted relay, silent model substitution, new project access or automatic replay.
 
+For ordinary Grok Build chat, make the Cursor Agents SDK the default once it passes qualification and promotion is approved. Keep the existing one-shot ACP adapter as a user-selectable fallback for incompatible subscriptions or SDK outages. Verify each adapter's sign-in independently. Show the active adapter and require explicit selection before switching. Close the old session, preserve saved conversations and never replay a pending turn on the other adapter.
+
+Evaluate the SDK immediately after the R01–R03 baseline. Persistent ACP is an optional optimization only if measured fallback costs justify it. Its completion does not gate SDK promotion.
+
 Ordinary native chat currently sends a single message. Retaining an agent session can also retain conversation history. Treat that change as user-visible. First measure process reuse with fresh logical sessions where supported. Enable conversational memory only for a bound conversation with clear reset behavior, a documented context policy and one owner for history. A resumed provider must never silently receive a different project's history. Keep Journey dispatch, structured output, tool policies, preflight, cleanup and evidence gates separate until independently qualified.
 
 ## Starting point and evidence
