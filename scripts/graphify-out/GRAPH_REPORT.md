@@ -4,12 +4,12 @@
 - cluster-only mode — file stats not available
 
 ## Summary
-- 17781 nodes · 43404 edges · 626 communities (562 shown, 64 thin omitted)
+- 17781 nodes · 43404 edges · 622 communities (558 shown, 64 thin omitted)
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 201 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `35f72777`
+- Built from commit: `2553093c`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -456,7 +456,7 @@
 - [[_COMMUNITY_Community 441|Community 441]]
 - [[_COMMUNITY_Community 442|Community 442]]
 - [[_COMMUNITY_Community 443|Community 443]]
-- [[_COMMUNITY_Community 444|Community 444]]
+- [[_COMMUNITY_Community 445|Community 445]]
 - [[_COMMUNITY_Community 446|Community 446]]
 - [[_COMMUNITY_Community 447|Community 447]]
 - [[_COMMUNITY_Community 448|Community 448]]
@@ -465,13 +465,11 @@
 - [[_COMMUNITY_Community 453|Community 453]]
 - [[_COMMUNITY_Community 454|Community 454]]
 - [[_COMMUNITY_Community 455|Community 455]]
-- [[_COMMUNITY_Community 456|Community 456]]
 - [[_COMMUNITY_Community 457|Community 457]]
 - [[_COMMUNITY_Community 459|Community 459]]
 - [[_COMMUNITY_Community 460|Community 460]]
 - [[_COMMUNITY_Community 461|Community 461]]
 - [[_COMMUNITY_Community 462|Community 462]]
-- [[_COMMUNITY_Community 463|Community 463]]
 - [[_COMMUNITY_Community 464|Community 464]]
 - [[_COMMUNITY_Community 465|Community 465]]
 - [[_COMMUNITY_Community 466|Community 466]]
@@ -539,7 +537,6 @@
 - [[_COMMUNITY_Community 550|Community 550]]
 - [[_COMMUNITY_Community 551|Community 551]]
 - [[_COMMUNITY_Community 552|Community 552]]
-- [[_COMMUNITY_Community 553|Community 553]]
 - [[_COMMUNITY_Community 555|Community 555]]
 - [[_COMMUNITY_Community 556|Community 556]]
 - [[_COMMUNITY_Community 557|Community 557]]
@@ -623,7 +620,6 @@
 - [[_COMMUNITY_Community 655|Community 655]]
 - [[_COMMUNITY_Community 657|Community 657]]
 - [[_COMMUNITY_Community 660|Community 660]]
-- [[_COMMUNITY_Community 665|Community 665]]
 - [[_COMMUNITY_Community 667|Community 667]]
 - [[_COMMUNITY_Community 672|Community 672]]
 - [[_COMMUNITY_Community 681|Community 681]]
@@ -655,7 +651,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (626 total, 64 thin omitted)
+## Communities (622 total, 64 thin omitted)
 
 ### Community 0 - "Community 0"
 Cohesion: 0.01
@@ -679,7 +675,7 @@ Nodes (34): prepareTrustedCase(), prepareTrustedCase(), prepareTrustedCase(), pr
 
 ### Community 5 - "Community 5"
 Cohesion: 0.03
-Nodes (109): decodeWithDiagnostic(), emitDiagnostic(), checkedString(), exactKeys(), FiniteBufferedResponses, makeCustomToolEvents(), makeTerminalEvents(), scriptDigest() (+101 more)
+Nodes (87): decodeWithDiagnostic(), emitDiagnostic(), checkedString(), exactKeys(), FiniteBufferedResponses, makeCustomToolEvents(), makeTerminalEvents(), scriptDigest() (+79 more)
 
 ### Community 6 - "Community 6"
 Cohesion: 0.02
@@ -695,7 +691,7 @@ Nodes (84): buildMatrixCaseOperations(), readMatrixChildReceipt(), blocked(), eq
 
 ### Community 9 - "Community 9"
 Cohesion: 0.04
-Nodes (110): POLICY, POLICY_DIGEST, ownDirectory(), writeMatrixCaseReceipt(), fullT2Maximum(), fullT2RecoveryBudget(), RETAINED_R28_CEILINGS, POLICY (+102 more)
+Nodes (119): ownDirectory(), writeMatrixCaseReceipt(), POLICY, POLICY_DIGEST, ownDirectory(), writeMatrixCaseReceipt(), fullT2Maximum(), fullT2RecoveryBudget() (+111 more)
 
 ### Community 10 - "Community 10"
 Cohesion: 0.03
@@ -739,7 +735,7 @@ Nodes (65): CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameCla
 
 ### Community 20 - "Community 20"
 Cohesion: 0.04
-Nodes (67): assertComplementHeldBaseline(), serviceNormalReportDelivered(), mainFixture(), Admission, assertSettledCompositionSnapshot(), composeServiceOriginalNonstart(), compositionServiceCase, compositionServiceCases (+59 more)
+Nodes (69): assertComplementHeldBaseline(), assertFixtureDatabaseClosed(), serviceNormalReportDelivered(), mainFixture(), Admission, assertSettledCompositionSnapshot(), composeServiceOriginalNonstart(), compositionServiceCase (+61 more)
 
 ### Community 21 - "Community 21"
 Cohesion: 0.07
@@ -782,8 +778,8 @@ Cohesion: 0.03
 Nodes (111): buildR36CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), TrustedCaseCoordinator, ownDirectory(), writeMatrixCaseReceipt() (+103 more)
 
 ### Community 31 - "Community 31"
-Cohesion: 0.05
-Nodes (56): buildR34CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), ownDirectory(), writeMatrixCaseReceipt(), createChildPathDiagnostics() (+48 more)
+Cohesion: 0.04
+Nodes (76): buildR34CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), ownDirectory(), writeMatrixCaseReceipt(), ADDON (+68 more)
 
 ### Community 32 - "Community 32"
 Cohesion: 0.06
@@ -806,8 +802,8 @@ Cohesion: 0.02
 Nodes (127): buildR33CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), ownDirectory(), writeMatrixCaseReceipt(), CHILD_PATH_CLASSES (+119 more)
 
 ### Community 37 - "Community 37"
-Cohesion: 0.07
-Nodes (37): CHILD_PATH_CLASSES, entryKeys, nameClasses, NAMES, pathClasses, createGitReadinessGate(), fail(), failureNames (+29 more)
+Cohesion: 0.08
+Nodes (30): buildR43CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), createGitReadinessGate(), fail(), failureNames (+22 more)
 
 ### Community 38 - "Community 38"
 Cohesion: 0.09
@@ -863,7 +859,7 @@ Nodes (46): DISABLED_FEATURES, canonicalJson(), composeR2dLaunch(), consumeRelea
 
 ### Community 51 - "Community 51"
 Cohesion: 0.06
-Nodes (42): retainFixtureActual(), assertFixtureDatabaseClosed(), Admission, Channel, disconnectFixtureRetainedOwner(), fixtureRetainedFailureReport(), Identity, Message (+34 more)
+Nodes (40): retainFixtureActual(), Admission, Channel, disconnectFixtureRetainedOwner(), fixtureRetainedFailureReport(), Identity, Message, notifyFixtureRetainedFailure() (+32 more)
 
 ### Community 52 - "Community 52"
 Cohesion: 0.13
@@ -882,16 +878,16 @@ Cohesion: 0.07
 Nodes (23): arch, area(), binary, build, children, configurationRecord(), emptySystemLayer(), here (+15 more)
 
 ### Community 56 - "Community 56"
-Cohesion: 0.10
-Nodes (34): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+26 more)
+Cohesion: 0.11
+Nodes (22): fail(), NATIVE_PINS, NATIVE_SOURCE_LIMITS, plans, prepareNativeCase(), record(), verifyNativeContinuation(), createWorkspaceNativeSession() (+14 more)
 
 ### Community 57 - "Community 57"
 Cohesion: 0.08
 Nodes (30): CountedJsonLines, approvalFields, b14Workspace, createPermissionDiagnostic(), nullableFieldShape(), only(), PERMISSION_DIAGNOSTIC_REASONS, permissionRequestFailure() (+22 more)
 
 ### Community 58 - "Community 58"
-Cohesion: 0.06
-Nodes (33): allInputs, { build }, bundle, commonModules, commonRoot, compositionControllerBundle, controllerBundle, generated (+25 more)
+Cohesion: 0.04
+Nodes (45): allInputs, { build }, bundle, commonModules, commonRoot, compositionControllerBundle, controllerBundle, generated (+37 more)
 
 ### Community 59 - "Community 59"
 Cohesion: 0.36
@@ -906,8 +902,8 @@ Cohesion: 0.07
 Nodes (34): createR21OwnedHostObserver(), R21_INSTALLED_HOST_FILE, createR22OwnedHostObserver(), R22_INSTALLED_HOST_FILE, createR23OwnedHostObserver(), R23_INSTALLED_HOST_FILE, same(), verifyR23HostFile() (+26 more)
 
 ### Community 62 - "Community 62"
-Cohesion: 0.04
-Nodes (66): CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), buildWorkspaceCanonicalBytes() (+58 more)
+Cohesion: 0.05
+Nodes (60): buildWorkspaceCanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), ownDirectory(), writeWorkspaceCaseReceipt(), prepareTrustedCase() (+52 more)
 
 ### Community 63 - "Community 63"
 Cohesion: 0.14
@@ -1026,8 +1022,8 @@ Cohesion: 0.06
 Nodes (52): CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), createGitReadinessGate() (+44 more)
 
 ### Community 93 - "Community 93"
-Cohesion: 0.14
-Nodes (24): AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS, INDEX (+16 more)
+Cohesion: 0.13
+Nodes (25): validateProcessStateDiagnostic(), AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS (+17 more)
 
 ### Community 94 - "Community 94"
 Cohesion: 0.08
@@ -1058,8 +1054,8 @@ Cohesion: 0.08
 Nodes (37): ADDON, assertDecision(), assertReview(), DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT, fail(), fixedFileIdentity() (+29 more)
 
 ### Community 101 - "Community 101"
-Cohesion: 0.13
-Nodes (18): buildWorkspaceCanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), DEDICATED_TOOL_HELPER_SOURCE_EXPECTATIONS, fullT3Maximum(), fullT3RecoveryBudget() (+10 more)
+Cohesion: 0.16
+Nodes (14): buildWorkspaceCanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), BUILD, HERE, pin() (+6 more)
 
 ### Community 102 - "Community 102"
 Cohesion: 0.08
@@ -1114,8 +1110,8 @@ Cohesion: 0.04
 Nodes (56): buildWorkspaceCanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), TrustedCaseCoordinator, ownDirectory(), writeWorkspaceCaseReceipt() (+48 more)
 
 ### Community 115 - "Community 115"
-Cohesion: 0.12
-Nodes (21): CHILD_PATH_CLASSES, entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), GIT_READINESS_FAILURE_REASONS, checkParents() (+13 more)
+Cohesion: 0.10
+Nodes (34): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+26 more)
 
 ### Community 116 - "Community 116"
 Cohesion: 0.04
@@ -1202,8 +1198,8 @@ Cohesion: 0.09
 Nodes (25): connected(), inputs, rawMutations, validate(), exactKeys(), failureKeys, injectSourceIpcFault(), readSourceFaultJson() (+17 more)
 
 ### Community 137 - "Community 137"
-Cohesion: 0.14
-Nodes (15): createGitReadinessGate(), fail(), failureNames, GIT_FILE_PIN, ownErrors, pathInput(), pinnedFile(), READINESS_POLICY (+7 more)
+Cohesion: 0.10
+Nodes (28): CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), exact() (+20 more)
 
 ### Community 138 - "Community 138"
 Cohesion: 0.04
@@ -1498,8 +1494,8 @@ Cohesion: 0.19
 Nodes (12): apply(), casesFor(), clone(), conservativeHostBudget(), DurablePhaseJournal, EFFECT_KINDS, exactTime(), initial() (+4 more)
 
 ### Community 211 - "Community 211"
-Cohesion: 0.19
-Nodes (12): apply(), casesFor(), clone(), conservativeHostBudget(), DurablePhaseJournal, EFFECT_KINDS, exactTime(), initial() (+4 more)
+Cohesion: 0.14
+Nodes (16): ownDirectory(), writeMatrixCaseReceipt(), apply(), casesFor(), clone(), conservativeHostBudget(), DurablePhaseJournal, EFFECT_KINDS (+8 more)
 
 ### Community 212 - "Community 212"
 Cohesion: 0.19
@@ -1522,8 +1518,8 @@ Cohesion: 0.19
 Nodes (12): apply(), casesFor(), clone(), conservativeHostBudget(), DurablePhaseJournal, EFFECT_KINDS, exactTime(), initial() (+4 more)
 
 ### Community 217 - "Community 217"
-Cohesion: 0.08
-Nodes (47): verifyR34HistoricalClosure(), ADDON, assertCommonBindings(), assertDecision(), assertPredecessor(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT (+39 more)
+Cohesion: 0.09
+Nodes (36): ADDON, assertCommonBindings(), assertDecision(), assertPredecessor(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, COMMON_FIELDS (+28 more)
 
 ### Community 218 - "Community 218"
 Cohesion: 0.07
@@ -1562,8 +1558,8 @@ Cohesion: 0.08
 Nodes (48): exact(), verifyMcpChildReceipt(), validateProcessStateDiagnostic(), AUTHORITY_PINS, CASES, consistentOwnedExit(), countsValid(), expectedNames() (+40 more)
 
 ### Community 227 - "Community 227"
-Cohesion: 0.11
-Nodes (18): buildR43CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), ownDirectory(), writeMatrixCaseReceipt(), cases (+10 more)
+Cohesion: 0.25
+Nodes (3): cases, MINIMAL_ENVIRONMENT_PROFILE, realIo
 
 ### Community 228 - "Community 228"
 Cohesion: 0.16
@@ -1575,7 +1571,7 @@ Nodes (18): buildR48CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), RE
 
 ### Community 230 - "Community 230"
 Cohesion: 0.13
-Nodes (26): AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS (+18 more)
+Nodes (25): AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS (+17 more)
 
 ### Community 231 - "Community 231"
 Cohesion: 0.15
@@ -1614,12 +1610,12 @@ Cohesion: 0.15
 Nodes (13): approvalFields, nullableString(), only(), permissionRequestId(), PROTOCOL_FAILURE_CATEGORIES, record(), telemetryKinds, textPosition() (+5 more)
 
 ### Community 240 - "Community 240"
-Cohesion: 0.12
-Nodes (30): serializeR43Preparation(), verifyR43HistoricalClosure(), AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, ENVIRONMENT_PROFILE, expectedNames(), fail() (+22 more)
+Cohesion: 0.14
+Nodes (24): AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS, INDEX (+16 more)
 
 ### Community 241 - "Community 241"
-Cohesion: 0.18
-Nodes (12): prepareTrustedCase(), assertMinimalEnvironmentProfile(), cases, MINIMAL_ENVIRONMENT_PROFILE, minimalPathForCase(), POLICY, createNativePorts(), realIo (+4 more)
+Cohesion: 0.16
+Nodes (14): ownDirectory(), writeMatrixCaseReceipt(), prepareTrustedCase(), assertMinimalEnvironmentProfile(), cases, MINIMAL_ENVIRONMENT_PROFILE, minimalPathForCase(), POLICY (+6 more)
 
 ### Community 242 - "Community 242"
 Cohesion: 0.16
@@ -1634,12 +1630,12 @@ Cohesion: 0.13
 Nodes (26): AUTHORITY_PINS, CASES, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS, INDEX (+18 more)
 
 ### Community 245 - "Community 245"
-Cohesion: 0.13
-Nodes (26): validateChildPathDiagnostics(), AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail() (+18 more)
+Cohesion: 0.09
+Nodes (31): CHILD_PATH_CLASSES, entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics(), AUTHORITY_PINS, CASES (+23 more)
 
 ### Community 246 - "Community 246"
 Cohesion: 0.13
-Nodes (26): AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS (+18 more)
+Nodes (25): AUTHORITY_PINS, CASES, CHILD_PATH_OBSERVATIONS, countsValid(), ENVIRONMENT_PROFILE, expectedNames(), fail(), GIT_READINESS (+17 more)
 
 ### Community 247 - "Community 247"
 Cohesion: 0.16
@@ -1690,8 +1686,8 @@ Cohesion: 0.11
 Nodes (22): CountedJsonLines, approvalFields, b14Workspace, createPermissionDiagnostic(), nullableFieldShape(), only(), PERMISSION_DIAGNOSTIC_REASONS, permissionRequestFailure() (+14 more)
 
 ### Community 259 - "Community 259"
-Cohesion: 0.10
-Nodes (10): bootstrap, closureHandlers, closureState, descriptorEvidence(), [directory, selectedLabel, nonce, faultSelector], functionHash(), lifetime, ownValue() (+2 more)
+Cohesion: 0.12
+Nodes (22): categories, classifyOutputObservation(), controlledMarkers, DIAGNOSTIC_CATEGORIES, exactText(), groups, OUTPUT_STATUSES, SCRIPT_FAILURE_MARKERS (+14 more)
 
 ### Community 260 - "Community 260"
 Cohesion: 0.10
@@ -1699,7 +1695,7 @@ Nodes (17): allowed, fail(), writeT1PreparationReceipt(), createT1ErrorAdapter()
 
 ### Community 261 - "Community 261"
 Cohesion: 0.16
-Nodes (20): AUTHORITY_PINS, CASES, countsValid(), expectedNames(), fail(), INDEX, KINDS, MANIFEST (+12 more)
+Nodes (19): buildR43PreparationEnvelope(), HERE, MATRIX_BUILD, MATRIX_CANONICAL, MATRIX_MANIFEST, ownedWrite(), readExactOutput(), REPO (+11 more)
 
 ### Community 262 - "Community 262"
 Cohesion: 0.05
@@ -1770,8 +1766,8 @@ Cohesion: 0.15
 Nodes (13): CountedJsonLines, approvalFields, b14Workspace, nullableString(), only(), permissionRequestId(), PROTOCOL_FAILURE_CATEGORIES, record() (+5 more)
 
 ### Community 279 - "Community 279"
-Cohesion: 0.12
-Nodes (22): categories, classifyOutputObservation(), controlledMarkers, DIAGNOSTIC_CATEGORIES, exactText(), groups, OUTPUT_STATUSES, SCRIPT_FAILURE_MARKERS (+14 more)
+Cohesion: 0.10
+Nodes (10): bootstrap, closureHandlers, closureState, descriptorEvidence(), [directory, selectedLabel, nonce, faultSelector], functionHash(), lifetime, ownValue() (+2 more)
 
 ### Community 280 - "Community 280"
 Cohesion: 0.15
@@ -1786,8 +1782,8 @@ Cohesion: 0.15
 Nodes (13): CountedJsonLines, approvalFields, b14Workspace, nullableString(), only(), permissionRequestId(), PROTOCOL_FAILURE_CATEGORIES, record() (+5 more)
 
 ### Community 283 - "Community 283"
-Cohesion: 0.07
-Nodes (43): createMatrixJournalAdapter(), createGitReadinessGate(), fail(), failureNames, GIT_FILE_PIN, ownErrors, pathInput(), pinnedFile() (+35 more)
+Cohesion: 0.05
+Nodes (66): createMatrixJournalAdapter(), CHILD_PATH_CLASSES, createChildPathDiagnostics(), entryKeys, nameClasses, NAMES, pathClasses, validateChildPathDiagnostics() (+58 more)
 
 ### Community 284 - "Community 284"
 Cohesion: 0.15
@@ -1822,8 +1818,8 @@ Cohesion: 0.19
 Nodes (12): apply(), casesFor(), clone(), conservativeHostBudget(), DurablePhaseJournal, EFFECT_KINDS, exactTime(), initial() (+4 more)
 
 ### Community 292 - "Community 292"
-Cohesion: 0.09
-Nodes (12): retainDiagnosticFailure(), decodeServiceTerminalHandoff(), createFixtureTerminal(), FixtureActualReference, FixtureFailure, FixtureRetentionState, installFixtureFirstFailure(), createServiceOwnerBootstrap() (+4 more)
+Cohesion: 0.21
+Nodes (14): checkParents(), codes, fixedError(), fixedGates(), LATE_CASE_FAILURE_CODES, LATE_CASE_FAILURE_REASONS, LATE_CASE_FAILURE_STAGES, LATE_CASE_GATE_FIELDS (+6 more)
 
 ### Community 293 - "Community 293"
 Cohesion: 0.15
@@ -1854,8 +1850,8 @@ Cohesion: 0.14
 Nodes (22): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+14 more)
 
 ### Community 300 - "Community 300"
-Cohesion: 0.11
-Nodes (17): commonDeclarations, config, diagnostics, files, generated, getSourceFile, historicalSources, host (+9 more)
+Cohesion: 0.13
+Nodes (7): assertServiceOwnedChildEmittedOrigin(), emittedURLConstructors(), preserveServiceOwnedChildOrigin(), sourceOriginExpression(), ts, actualCompositionAdapter, callbackFixture()
 
 ### Community 301 - "Community 301"
 Cohesion: 0.17
@@ -1890,8 +1886,8 @@ Cohesion: 0.09
 Nodes (31): buildR47CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), READINESS_POLICY, BUILD, HERE (+23 more)
 
 ### Community 309 - "Community 309"
-Cohesion: 0.16
-Nodes (17): AUTHORITY_PINS, CASES, ENVIRONMENT_PROFILE, fail(), GIT_READINESS, INDEX, MANIFEST, privateDirectory() (+9 more)
+Cohesion: 0.09
+Nodes (40): AUTHORITY_PINS, CASES, ENVIRONMENT_PROFILE, fail(), GIT_READINESS, INDEX, MANIFEST, privateDirectory() (+32 more)
 
 ### Community 310 - "Community 310"
 Cohesion: 0.15
@@ -1950,12 +1946,12 @@ Cohesion: 0.24
 Nodes (14): verifyR25HistoricalClosure(), AUTHORITY_PINS, fail(), INDEX, MANIFEST, privateDirectory(), R25_COUNTS, readFrozenR25() (+6 more)
 
 ### Community 324 - "Community 324"
-Cohesion: 0.10
-Nodes (33): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+25 more)
+Cohesion: 0.20
+Nodes (13): BUILD_BUNDLE, GENERATED_PRISMA, HERE, inside(), MIGRATIONS, PACKAGE, PRISMA_CLIENT, privateDir() (+5 more)
 
 ### Community 325 - "Community 325"
-Cohesion: 0.10
-Nodes (34): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+26 more)
+Cohesion: 0.16
+Nodes (21): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+13 more)
 
 ### Community 326 - "Community 326"
 Cohesion: 0.19
@@ -1982,8 +1978,8 @@ Cohesion: 0.18
 Nodes (20): AUTHORITY_PINS, CASES, consistentOwnedExit(), expectedNames(), fail(), INDEX, KINDS, MANIFEST (+12 more)
 
 ### Community 332 - "Community 332"
-Cohesion: 0.10
-Nodes (32): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+24 more)
+Cohesion: 0.06
+Nodes (52): ADDON, assertDecision(), assertReview(), assertStandingAuthorization(), AUTHORIZATION_CONTEXT, DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT (+44 more)
 
 ### Community 333 - "Community 333"
 Cohesion: 0.14
@@ -2078,8 +2074,8 @@ Cohesion: 0.24
 Nodes (12): buildR27PreparationEnvelope(), HERE, MATRIX_BUILD, MATRIX_CANONICAL, MATRIX_MANIFEST, ownedWrite(), readExactOutput(), REPO (+4 more)
 
 ### Community 356 - "Community 356"
-Cohesion: 0.12
-Nodes (22): buildR32CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), ownDirectory(), writeMatrixCaseReceipt(), verifyR32HostFile() (+14 more)
+Cohesion: 0.14
+Nodes (19): buildR32CanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), verifyR32HostFile(), AUTHORITY, BUILD (+11 more)
 
 ### Community 357 - "Community 357"
 Cohesion: 0.18
@@ -2114,8 +2110,8 @@ Cohesion: 0.15
 Nodes (18): ADDON, assertDecision(), assertReview(), DECISION, dispatchMatrixEntrypoint(), ENTRYPOINT, fail(), fixedFileIdentity() (+10 more)
 
 ### Community 365 - "Community 365"
-Cohesion: 0.33
-Nodes (10): cases, closeAnchors(), createOwnedScratchProofIssuer(), exactInteger(), fail(), metadata(), ownedDirectory(), ownedFile() (+2 more)
+Cohesion: 0.23
+Nodes (13): anchorRoles, cases, closeAnchors(), componentLabels, exactInteger(), fail(), failDirectoryIdentity(), identityComponents (+5 more)
 
 ### Community 366 - "Community 366"
 Cohesion: 0.07
@@ -2146,8 +2142,8 @@ Cohesion: 0.20
 Nodes (16): commandIndex(), commandsFor(), requireBefore(), requireCommand(), requiredJobs, validateAggregateJobs(), validateDefinedJobs(), validateDependabot() (+8 more)
 
 ### Community 373 - "Community 373"
-Cohesion: 0.23
-Nodes (11): approvalFields, nullableString(), only(), permissionRequestId(), PROTOCOL_FAILURE_CATEGORIES, record(), telemetryKinds, textPosition() (+3 more)
+Cohesion: 0.27
+Nodes (12): checkAncestor(), checkPrivateDirectory(), clean(), ORIGINAL_BUNDLE, PACKAGE_ROOTS, REPO, ROOT_PACKAGE, sha() (+4 more)
 
 ### Community 374 - "Community 374"
 Cohesion: 0.16
@@ -2162,8 +2158,8 @@ Cohesion: 0.09
 Nodes (21): ownDirectory(), writeMatrixCaseReceipt(), INDEX, R23_COUNTS, REPO, TERMINAL, verifyR23Predecessor(), createOfflineEffects() (+13 more)
 
 ### Community 377 - "Community 377"
-Cohesion: 0.20
-Nodes (13): BUILD_BUNDLE, GENERATED_PRISMA, HERE, inside(), MIGRATIONS, PACKAGE, PRISMA_CLIENT, privateDir() (+5 more)
+Cohesion: 0.27
+Nodes (9): BRIDGE, buildT1CanonicalVariant(), FIXTURE, HERE, R4_CANONICAL_BUILD, R4_CANONICAL_BUNDLE, REPO, sha() (+1 more)
 
 ### Community 378 - "Community 378"
 Cohesion: 0.31
@@ -2258,8 +2254,8 @@ Cohesion: 0.15
 Nodes (17): buildMatrixCanonicalBytes(), HISTORICAL_BUNDLE, REPO, sha(), BUILD, filePin(), HERE, PREDICATE (+9 more)
 
 ### Community 401 - "Community 401"
-Cohesion: 0.17
-Nodes (17): ownDirectory(), writeMatrixCaseReceipt(), createChildPathDiagnostics(), R39_INSTALLED_HOST_FILE, createTrustedLauncher(), canonicalOutcome(), consistentOwnedExit(), initialize() (+9 more)
+Cohesion: 0.09
+Nodes (30): createChildPathDiagnostics(), createGitReadinessGate(), fail(), failureNames, GIT_FILE_PIN, ownErrors, pathInput(), pinnedFile() (+22 more)
 
 ### Community 402 - "Community 402"
 Cohesion: 0.18
@@ -2310,8 +2306,8 @@ Cohesion: 0.27
 Nodes (8): nullableString(), only(), PROTOCOL_FAILURE_CATEGORIES, record(), telemetryKinds, textPosition(), textRange(), TrustedAppServerPeer
 
 ### Community 414 - "Community 414"
-Cohesion: 0.17
-Nodes (11): inspectNotificationEnvelope(), object(), own(), nullableString(), only(), PROTOCOL_FAILURE_CATEGORIES, record(), telemetryKinds (+3 more)
+Cohesion: 0.10
+Nodes (22): approvalFields, nullableString(), only(), permissionRequestId(), PROTOCOL_FAILURE_CATEGORIES, record(), telemetryKinds, textPosition() (+14 more)
 
 ### Community 415 - "Community 415"
 Cohesion: 0.24
@@ -2370,8 +2366,8 @@ Cohesion: 0.25
 Nodes (14): failures, finishTurn(), handlers, initialize(), input, isolatedEnvironment(), privateConfig(), privateModes() (+6 more)
 
 ### Community 431 - "Community 431"
-Cohesion: 0.15
-Nodes (20): assertComplementCanonicalSnapshot(), CanonicalSnapshot, captureServiceComplementCanonical(), Message, fixture(), Admission, ComplementCleanupState, ComplementMethod (+12 more)
+Cohesion: 0.09
+Nodes (30): retainDiagnosticFailure(), decodeServiceTerminalHandoff(), assertComplementCanonicalSnapshot(), CanonicalSnapshot, captureServiceComplementCanonical(), Message, fixture(), Admission (+22 more)
 
 ### Community 436 - "Community 436"
 Cohesion: 0.20
@@ -2437,10 +2433,6 @@ Nodes (13): BUILD_BUNDLE, GENERATED_PRISMA, HERE, inside(), MIGRATIONS, PACKAGE,
 Cohesion: 0.20
 Nodes (13): BUILD_BUNDLE, GENERATED_PRISMA, HERE, inside(), MIGRATIONS, PACKAGE, PRISMA_CLIENT, privateDir() (+5 more)
 
-### Community 456 - "Community 456"
-Cohesion: 0.20
-Nodes (13): BUILD_BUNDLE, GENERATED_PRISMA, HERE, inside(), MIGRATIONS, PACKAGE, PRISMA_CLIENT, privateDir() (+5 more)
-
 ### Community 457 - "Community 457"
 Cohesion: 0.19
 Nodes (14): allowedDirectChildPaths, Apple libproc implementation, assertLiveHostBeforeCaseComplete(), directChildMetadata(parentPid, childPid), identity(pid), listDirectChildren(parentPid), Native addon, M02 owned Code Mode host observer (+6 more)
@@ -2460,10 +2452,6 @@ Nodes (7): owned(), runMatrixScopedEntry(), sha(), writeMatrixChildReceipt(), al
 ### Community 462 - "Community 462"
 Cohesion: 0.12
 Nodes (22): categories, classifyOutputObservation(), controlledMarkers, DIAGNOSTIC_CATEGORIES, exactText(), groups, OUTPUT_STATUSES, SCRIPT_FAILURE_MARKERS (+14 more)
-
-### Community 463 - "Community 463"
-Cohesion: 0.23
-Nodes (13): anchorRoles, cases, closeAnchors(), componentLabels, exactInteger(), fail(), failDirectoryIdentity(), identityComponents (+5 more)
 
 ### Community 464 - "Community 464"
 Cohesion: 0.27
@@ -2622,8 +2610,8 @@ Cohesion: 0.20
 Nodes (13): BUILD_BUNDLE, GENERATED_PRISMA, HERE, inside(), MIGRATIONS, PACKAGE, PRISMA_CLIENT, privateDir() (+5 more)
 
 ### Community 522 - "Community 522"
-Cohesion: 0.04
-Nodes (65): buildWorkspaceCanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), TrustedCaseCoordinator, ownDirectory(), writeWorkspaceCaseReceipt() (+57 more)
+Cohesion: 0.05
+Nodes (64): buildWorkspaceCanonicalBytes(), HISTORICAL_BUNDLE, REPO, same(), sha(), ownDirectory(), writeWorkspaceCaseReceipt(), readWorkspaceChildReceipt() (+56 more)
 
 ### Community 524 - "Community 524"
 Cohesion: 0.20
@@ -2708,10 +2696,6 @@ Nodes (10): ownDirectory(), writeMatrixCaseReceipt(), createOfflineEffects(), re
 ### Community 552 - "Community 552"
 Cohesion: 0.36
 Nodes (7): owned(), runMatrixScopedEntry(), sha(), writeMatrixChildReceipt(), allowedRoots, readOwnedBootstrap(), runScopedWorkerEntry()
-
-### Community 553 - "Community 553"
-Cohesion: 0.27
-Nodes (12): checkAncestor(), checkPrivateDirectory(), clean(), ORIGINAL_BUNDLE, PACKAGE_ROOTS, REPO, ROOT_PACKAGE, sha() (+4 more)
 
 ### Community 555 - "Community 555"
 Cohesion: 0.36
@@ -2837,10 +2821,6 @@ Nodes (7): applyNativeContractConfiguration(), assertFixedNativePlanContract(), 
 Cohesion: 0.15
 Nodes (18): prepareR23MatrixManifest(), buildR23PreparationEnvelope(), HERE, MATRIX_BUILD, MATRIX_CANONICAL, ownedWrite(), readExactOutput(), REPO (+10 more)
 
-### Community 665 - "Community 665"
-Cohesion: 0.27
-Nodes (9): BRIDGE, buildT1CanonicalVariant(), FIXTURE, HERE, R4_CANONICAL_BUILD, R4_CANONICAL_BUNDLE, REPO, sha() (+1 more)
-
 ### Community 667 - "Community 667"
 Cohesion: 0.36
 Nodes (7): owned(), runMatrixScopedEntry(), sha(), writeMatrixChildReceipt(), allowedRoots, readOwnedBootstrap(), runScopedWorkerEntry()
@@ -2861,17 +2841,17 @@ Nodes (3): allowedRoots, readOwnedBootstrap(), runScopedWorkerEntry()
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `digest()` connect `Community 353` to `Community 0`, `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 6`, `Community 9`, `Community 522`, `Community 12`, `Community 14`, `Community 15`, `Community 16`, `Community 18`, `Community 24`, `Community 537`, `Community 26`, `Community 542`, `Community 31`, `Community 30`, `Community 32`, `Community 36`, `Community 40`, `Community 44`, `Community 48`, `Community 564`, `Community 56`, `Community 57`, `Community 62`, `Community 63`, `Community 66`, `Community 70`, `Community 72`, `Community 588`, `Community 591`, `Community 82`, `Community 85`, `Community 91`, `Community 93`, `Community 95`, `Community 96`, `Community 97`, `Community 99`, `Community 100`, `Community 101`, `Community 102`, `Community 103`, `Community 104`, `Community 105`, `Community 106`, `Community 113`, `Community 114`, `Community 116`, `Community 117`, `Community 118`, `Community 119`, `Community 120`, `Community 121`, `Community 123`, `Community 124`, `Community 125`, `Community 126`, `Community 127`, `Community 132`, `Community 138`, `Community 139`, `Community 142`, `Community 143`, `Community 144`, `Community 660`, `Community 151`, `Community 153`, `Community 154`, `Community 157`, `Community 159`, `Community 163`, `Community 166`, `Community 171`, `Community 172`, `Community 177`, `Community 178`, `Community 179`, `Community 180`, `Community 181`, `Community 182`, `Community 187`, `Community 188`, `Community 189`, `Community 190`, `Community 201`, `Community 202`, `Community 213`, `Community 217`, `Community 218`, `Community 226`, `Community 227`, `Community 228`, `Community 229`, `Community 230`, `Community 231`, `Community 233`, `Community 239`, `Community 240`, `Community 241`, `Community 242`, `Community 243`, `Community 244`, `Community 245`, `Community 246`, `Community 247`, `Community 248`, `Community 249`, `Community 250`, `Community 251`, `Community 252`, `Community 253`, `Community 254`, `Community 255`, `Community 257`, `Community 258`, `Community 261`, `Community 262`, `Community 263`, `Community 267`, `Community 268`, `Community 269`, `Community 270`, `Community 271`, `Community 272`, `Community 273`, `Community 274`, `Community 275`, `Community 276`, `Community 277`, `Community 278`, `Community 280`, `Community 281`, `Community 282`, `Community 284`, `Community 285`, `Community 286`, `Community 290`, `Community 293`, `Community 298`, `Community 299`, `Community 301`, `Community 303`, `Community 305`, `Community 306`, `Community 307`, `Community 308`, `Community 309`, `Community 310`, `Community 311`, `Community 312`, `Community 313`, `Community 314`, `Community 316`, `Community 321`, `Community 322`, `Community 323`, `Community 324`, `Community 325`, `Community 327`, `Community 329`, `Community 331`, `Community 332`, `Community 343`, `Community 347`, `Community 348`, `Community 349`, `Community 350`, `Community 351`, `Community 352`, `Community 354`, `Community 355`, `Community 356`, `Community 364`, `Community 366`, `Community 373`, `Community 374`, `Community 375`, `Community 376`, `Community 380`, `Community 381`, `Community 391`, `Community 395`, `Community 396`, `Community 399`, `Community 400`, `Community 402`, `Community 403`, `Community 406`, `Community 407`, `Community 414`, `Community 415`, `Community 459`, `Community 471`, `Community 489`, `Community 490`, `Community 491`?**
+- **Why does `digest()` connect `Community 353` to `Community 0`, `Community 1`, `Community 2`, `Community 3`, `Community 4`, `Community 6`, `Community 9`, `Community 522`, `Community 12`, `Community 14`, `Community 15`, `Community 16`, `Community 18`, `Community 24`, `Community 537`, `Community 26`, `Community 542`, `Community 31`, `Community 30`, `Community 32`, `Community 36`, `Community 37`, `Community 40`, `Community 44`, `Community 48`, `Community 564`, `Community 57`, `Community 62`, `Community 63`, `Community 66`, `Community 70`, `Community 72`, `Community 588`, `Community 591`, `Community 82`, `Community 85`, `Community 91`, `Community 93`, `Community 95`, `Community 96`, `Community 97`, `Community 99`, `Community 100`, `Community 101`, `Community 102`, `Community 103`, `Community 104`, `Community 105`, `Community 106`, `Community 113`, `Community 114`, `Community 115`, `Community 116`, `Community 117`, `Community 118`, `Community 119`, `Community 120`, `Community 121`, `Community 123`, `Community 124`, `Community 125`, `Community 126`, `Community 127`, `Community 132`, `Community 138`, `Community 139`, `Community 142`, `Community 143`, `Community 144`, `Community 660`, `Community 151`, `Community 153`, `Community 154`, `Community 157`, `Community 159`, `Community 163`, `Community 166`, `Community 171`, `Community 172`, `Community 177`, `Community 178`, `Community 179`, `Community 180`, `Community 181`, `Community 182`, `Community 187`, `Community 188`, `Community 189`, `Community 190`, `Community 201`, `Community 202`, `Community 211`, `Community 213`, `Community 217`, `Community 218`, `Community 226`, `Community 227`, `Community 228`, `Community 229`, `Community 230`, `Community 231`, `Community 233`, `Community 239`, `Community 240`, `Community 241`, `Community 242`, `Community 243`, `Community 244`, `Community 245`, `Community 246`, `Community 247`, `Community 248`, `Community 249`, `Community 250`, `Community 251`, `Community 252`, `Community 253`, `Community 254`, `Community 255`, `Community 257`, `Community 258`, `Community 261`, `Community 262`, `Community 263`, `Community 267`, `Community 268`, `Community 269`, `Community 270`, `Community 271`, `Community 272`, `Community 273`, `Community 274`, `Community 275`, `Community 276`, `Community 277`, `Community 278`, `Community 280`, `Community 281`, `Community 282`, `Community 284`, `Community 285`, `Community 286`, `Community 290`, `Community 293`, `Community 298`, `Community 299`, `Community 301`, `Community 303`, `Community 305`, `Community 306`, `Community 307`, `Community 308`, `Community 309`, `Community 310`, `Community 311`, `Community 312`, `Community 313`, `Community 314`, `Community 316`, `Community 321`, `Community 322`, `Community 323`, `Community 325`, `Community 327`, `Community 329`, `Community 331`, `Community 332`, `Community 343`, `Community 347`, `Community 348`, `Community 349`, `Community 350`, `Community 351`, `Community 352`, `Community 354`, `Community 355`, `Community 356`, `Community 364`, `Community 366`, `Community 374`, `Community 375`, `Community 376`, `Community 380`, `Community 381`, `Community 391`, `Community 395`, `Community 396`, `Community 399`, `Community 400`, `Community 402`, `Community 403`, `Community 406`, `Community 407`, `Community 414`, `Community 415`, `Community 459`, `Community 471`, `Community 489`, `Community 490`, `Community 491`?**
   _High betweenness centrality (0.420) - this node is a cross-community bridge._
-- **Why does `casePolicy()` connect `Community 8` to `Community 513`, `Community 514`, `Community 516`, `Community 5`, `Community 517`, `Community 7`, `Community 518`, `Community 9`, `Community 10`, `Community 11`, `Community 12`, `Community 4`, `Community 522`, `Community 15`, `Community 17`, `Community 530`, `Community 531`, `Community 532`, `Community 19`, `Community 534`, `Community 24`, `Community 537`, `Community 542`, `Community 31`, `Community 30`, `Community 545`, `Community 546`, `Community 547`, `Community 36`, `Community 32`, `Community 550`, `Community 551`, `Community 39`, `Community 552`, `Community 555`, `Community 556`, `Community 557`, `Community 558`, `Community 559`, `Community 560`, `Community 564`, `Community 57`, `Community 59`, `Community 62`, `Community 64`, `Community 65`, `Community 66`, `Community 580`, `Community 70`, `Community 73`, `Community 74`, `Community 75`, `Community 588`, `Community 76`, `Community 590`, `Community 77`, `Community 78`, `Community 79`, `Community 80`, `Community 81`, `Community 83`, `Community 91`, `Community 114`, `Community 116`, `Community 117`, `Community 119`, `Community 120`, `Community 121`, `Community 123`, `Community 124`, `Community 125`, `Community 126`, `Community 127`, `Community 138`, `Community 139`, `Community 652`, `Community 655`, `Community 151`, `Community 155`, `Community 667`, `Community 157`, `Community 158`, `Community 159`, `Community 160`, `Community 161`, `Community 162`, `Community 164`, `Community 165`, `Community 173`, `Community 177`, `Community 178`, `Community 179`, `Community 180`, `Community 181`, `Community 182`, `Community 187`, `Community 190`, `Community 207`, `Community 226`, `Community 227`, `Community 231`, `Community 239`, `Community 241`, `Community 249`, `Community 250`, `Community 254`, `Community 256`, `Community 258`, `Community 262`, `Community 268`, `Community 269`, `Community 270`, `Community 271`, `Community 272`, `Community 273`, `Community 274`, `Community 275`, `Community 276`, `Community 277`, `Community 278`, `Community 279`, `Community 280`, `Community 281`, `Community 282`, `Community 283`, `Community 284`, `Community 287`, `Community 293`, `Community 297`, `Community 301`, `Community 307`, `Community 313`, `Community 328`, `Community 330`, `Community 338`, `Community 340`, `Community 343`, `Community 344`, `Community 356`, `Community 373`, `Community 375`, `Community 376`, `Community 388`, `Community 390`, `Community 395`, `Community 401`, `Community 407`, `Community 414`, `Community 417`, `Community 418`, `Community 419`, `Community 422`, `Community 424`, `Community 439`, `Community 444`, `Community 447`, `Community 459`, `Community 461`, `Community 462`, `Community 489`?**
+- **Why does `casePolicy()` connect `Community 8` to `Community 513`, `Community 514`, `Community 516`, `Community 5`, `Community 517`, `Community 7`, `Community 518`, `Community 9`, `Community 10`, `Community 11`, `Community 12`, `Community 4`, `Community 522`, `Community 15`, `Community 17`, `Community 530`, `Community 531`, `Community 532`, `Community 19`, `Community 534`, `Community 24`, `Community 537`, `Community 542`, `Community 31`, `Community 30`, `Community 545`, `Community 546`, `Community 547`, `Community 36`, `Community 32`, `Community 550`, `Community 551`, `Community 39`, `Community 552`, `Community 555`, `Community 556`, `Community 557`, `Community 558`, `Community 559`, `Community 560`, `Community 564`, `Community 57`, `Community 59`, `Community 62`, `Community 64`, `Community 65`, `Community 66`, `Community 580`, `Community 70`, `Community 73`, `Community 74`, `Community 75`, `Community 588`, `Community 76`, `Community 590`, `Community 77`, `Community 78`, `Community 79`, `Community 80`, `Community 81`, `Community 83`, `Community 91`, `Community 114`, `Community 116`, `Community 117`, `Community 119`, `Community 120`, `Community 121`, `Community 123`, `Community 124`, `Community 125`, `Community 126`, `Community 127`, `Community 137`, `Community 138`, `Community 139`, `Community 652`, `Community 655`, `Community 151`, `Community 155`, `Community 667`, `Community 157`, `Community 158`, `Community 159`, `Community 160`, `Community 161`, `Community 162`, `Community 164`, `Community 165`, `Community 173`, `Community 177`, `Community 178`, `Community 179`, `Community 180`, `Community 181`, `Community 182`, `Community 187`, `Community 190`, `Community 207`, `Community 211`, `Community 226`, `Community 231`, `Community 239`, `Community 241`, `Community 249`, `Community 250`, `Community 254`, `Community 256`, `Community 258`, `Community 259`, `Community 262`, `Community 268`, `Community 269`, `Community 270`, `Community 271`, `Community 272`, `Community 273`, `Community 274`, `Community 275`, `Community 276`, `Community 277`, `Community 278`, `Community 280`, `Community 281`, `Community 282`, `Community 283`, `Community 284`, `Community 287`, `Community 293`, `Community 297`, `Community 301`, `Community 307`, `Community 313`, `Community 328`, `Community 330`, `Community 338`, `Community 340`, `Community 343`, `Community 344`, `Community 375`, `Community 376`, `Community 388`, `Community 390`, `Community 395`, `Community 407`, `Community 414`, `Community 417`, `Community 418`, `Community 419`, `Community 422`, `Community 424`, `Community 439`, `Community 445`, `Community 447`, `Community 459`, `Community 461`, `Community 462`, `Community 489`?**
   _High betweenness centrality (0.112) - this node is a cross-community bridge._
-- **Why does `readFileSync()` connect `Community 89` to `Community 130`, `Community 131`, `Community 392`, `Community 149`, `Community 25`, `Community 27`, `Community 33`, `Community 35`, `Community 296`, `Community 169`, `Community 170`, `Community 43`, `Community 300`, `Community 50`, `Community 58`, `Community 68`, `Community 200`, `Community 333`, `Community 334`, `Community 465`, `Community 87`, `Community 357`, `Community 362`, `Community 505`, `Community 381`?**
+- **Why does `readFileSync()` connect `Community 89` to `Community 130`, `Community 131`, `Community 392`, `Community 149`, `Community 25`, `Community 27`, `Community 33`, `Community 35`, `Community 296`, `Community 169`, `Community 170`, `Community 43`, `Community 50`, `Community 58`, `Community 68`, `Community 200`, `Community 333`, `Community 334`, `Community 465`, `Community 87`, `Community 357`, `Community 362`, `Community 505`, `Community 381`?**
   _High betweenness centrality (0.112) - this node is a cross-community bridge._
 - **What connects `root`, `registry`, `fixtureRoot` to the rest of the system?**
   _4932 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
-  _Cohesion score 0.01445181942286871 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.014580598973869466 - nodes in this community are weakly interconnected._
 - **Should `Community 1` be split into smaller, more focused modules?**
-  _Cohesion score 0.01529620062113604 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.015209125475285171 - nodes in this community are weakly interconnected._
 - **Should `Community 2` be split into smaller, more focused modules?**
   _Cohesion score 0.02126511226252159 - nodes in this community are weakly interconnected._

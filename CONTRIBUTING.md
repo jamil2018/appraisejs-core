@@ -172,11 +172,13 @@ npm run lint -- --fix
 
 ### Branch Strategy
 
-1. **Create a feature branch** from `main`:
+Target `appraise-1.0` for release pull requests. The retired `appraise-0.5` branch is frozen at `3a9beabc`.
+
+1. **Create a feature branch** from `appraise-1.0`:
 
    ```bash
-   git checkout main
-   git pull upstream main
+   git checkout appraise-1.0
+   git pull upstream appraise-1.0
    git checkout -b feature/your-feature-name
    ```
 
@@ -282,10 +284,10 @@ explicit repository exports are derived outputs, never managed inputs or executi
 1. **Update your branch:**
 
    ```bash
-   git checkout main
-   git pull upstream main
+   git checkout appraise-1.0
+   git pull upstream appraise-1.0
    git checkout your-branch
-   git rebase upstream/main
+   git rebase upstream/appraise-1.0
    ```
 
 2. **Ensure all checks pass:**

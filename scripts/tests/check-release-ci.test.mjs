@@ -34,13 +34,23 @@ test('release CI rejects a workflow without the capsule-only cutover gate', () =
   )
 })
 
-test('release CI rejects a workflow without the Quality OS certification gate', () => {
+test('release CI rejects a workflow without the release branch quality ratchet', () => {
   const workflow = fixture('ci-missing-harness.yml')
   workflow.jobs['root-app'].steps.splice(2, 0, { run: 'npm run check:harness' })
   workflow.jobs['security-and-quality'].steps.push({ run: 'npm run release:check:capsule-cutover' })
 
   assert.throws(
     () => validateReleaseCiWorkflow(workflow, dependabot),
-    /Security CI must enforce the Quality OS planner certification gate/,
+    /Security CI must compare against the pull request base/,
   )
 })
+
+for (const event of ['push', 'pull_request']) {
+  test(`release CI rejects a stale ${event} branch filter`, () => {
+    const workflow = fixture('ci-missing-harness.yml')
+    workflow.on[event].branches = ['main', 'appraise-0.5']
+    assert.throws(() => validateReleaseCiWorkflow(workflow, dependabot), {
+      message: `CI must run for ${event} on appraise-1.0.`,
+    })
+  })
+}

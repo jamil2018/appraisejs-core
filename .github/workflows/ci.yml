@@ -2,9 +2,9 @@ name: Release CI
 
 on:
   push:
-    branches: [main, appraise-0.5]
+    branches: [main, appraise-1.0]
   pull_request:
-    branches: [main, appraise-0.5]
+    branches: [main, appraise-1.0]
 
 permissions:
   contents: read
@@ -112,7 +112,7 @@ jobs:
       - run: npm run benchmark:repository-queries
       - run: npm run release:check -- --ledger-only
       - run: npm run quality:fallow:release
-      - run: npm run quality:ratchet -- --base "origin/${{ github.base_ref || 'appraise-0.5' }}"
+      - run: npm run quality:ratchet -- --base "origin/${{ github.base_ref || 'appraise-1.0' }}"
       - run: npm run quality:react-doctor:ci
 
   dependency-and-package-content:

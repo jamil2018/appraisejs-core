@@ -207,7 +207,7 @@ For a stale Journey page, use **Check for updates** and explicitly load the newe
 
 ## 8. Agent and docs-site update map
 
-The following map makes this reference actionable for a documentation-site update. Read source at `appraise-0.5` before publishing claims, and keep user-facing examples distinct from internal contracts.
+The following map makes this reference actionable for a documentation-site update. Read source at `appraise-1.0` before publishing claims, and keep user-facing examples distinct from internal contracts.
 
 | Proposed docs-site area       | User-facing content to create or refresh                                                                 | Canonical release evidence                                                                                                                                |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
