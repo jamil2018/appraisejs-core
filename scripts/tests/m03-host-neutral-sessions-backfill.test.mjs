@@ -48,13 +48,16 @@ try {
     })
   const apply = entry => {
     const sql = readFileSync(path.join('prisma/migrations', entry.name, 'migration.sql'), 'utf8')
-    // The table rebuild disables foreign keys before opening its own SQLite transaction.
-    if (entry.name === '20261129010000_add_cursor_journey_provider') {
+    // Both provider table rebuilds disable foreign keys before starting their own transaction.
+    const migrationOwnsTransaction = [
+      '20261129010000_add_cursor_journey_provider',
+      '20261209010000_bind_chatgpt_journey_account',
+    ].includes(entry.name)
+    if (migrationOwnsTransaction) {
       db.exec(sql)
       recordMigration(entry)
       return
     }
-
     db.exec('BEGIN')
     try {
       db.exec(sql)

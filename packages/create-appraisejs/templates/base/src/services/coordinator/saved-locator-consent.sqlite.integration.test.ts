@@ -15,9 +15,10 @@ it('refuses changed saved locator revisions before permission review and before 
   try {
     await copyMigratedTestDatabase(database)
     const fixture = await seedPreparedJourneyExecution(client, workspace, {
-      actualOperationId: 'browser.navigation.navigate.to.environment.base.url',
+      actualOperationId: 'browser.mouse.click',
+      approvedOperationId: 'browser.mouse.click',
+      consentFixture: true,
       realRuntime: true,
-      checkoutFailure: true,
       sealSavedLocators: true,
     })
     const input = {

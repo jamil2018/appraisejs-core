@@ -767,8 +767,13 @@ export async function seedPreparedJourneyExecution(
             : [],
       }
     : undefined
+  const sealedSavedLocators =
+    sealSavedLocators && confirmationLocator
+      ? await captureSavedLocatorInventory(client, fixtureId('target-execution'), [confirmationLocator.id])
+      : null
   const frozenArtifact = consentManifest && {
     ...consentManifest,
+    ...(sealedSavedLocators && { savedLocators: sealedSavedLocators }),
     decision: { id: fixtureId('decision-execution'), contentHash: lineage.decisionContentHash },
     portfolioRevisionId: fixtureId('portfolio-r1'),
     portfolioHash: digest('c'),
@@ -808,15 +813,7 @@ export async function seedPreparedJourneyExecution(
       confirmationDefinition,
       confirmationLocator?.id ?? null,
     )
-  const manifest =
-    sealSavedLocators && confirmationLocator
-      ? {
-          ...baseManifest,
-          savedLocators: await captureSavedLocatorInventory(client, fixtureId('target-execution'), [
-            confirmationLocator.id,
-          ]),
-        }
-      : baseManifest
+  const manifest = sealedSavedLocators ? { ...baseManifest, savedLocators: sealedSavedLocators } : baseManifest
   const manifestHash = hashQualityJourneyExecutionValue(manifest)
   const capsuleHash =
     realRuntime || consentFixture

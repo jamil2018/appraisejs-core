@@ -19,14 +19,16 @@ function requireCommand(commands, command, message) {
 }
 
 function validateRequiredJobs(workflow) {
-  validatePullRequestBranch(workflow)
+  validateReleaseBranch(workflow)
   validateDefinedJobs(workflow)
   validateAggregateJobs(workflow)
 }
 
-function validatePullRequestBranch(workflow) {
-  if (!(workflow.on?.pull_request?.branches ?? []).includes('appraise-0.5')) {
-    throw new Error('CI must run for pull requests to appraise-0.5.')
+function validateReleaseBranch(workflow) {
+  for (const event of ['push', 'pull_request']) {
+    if (!workflow.on?.[event]?.branches?.includes('appraise-1.0')) {
+      throw new Error(`CI must run for ${event} on appraise-1.0.`)
+    }
   }
 }
 
@@ -95,6 +97,11 @@ function validateSecurityCommands(workflow) {
     commands,
     'npm run release:check:capsule-cutover',
     'Security CI must enforce the capsule-only cutover guard.',
+  )
+  requireCommand(
+    commands,
+    `npm run quality:ratchet -- --base "origin/\${{ github.base_ref || 'appraise-1.0' }}"`,
+    'Security CI must compare against the pull request base or appraise-1.0.',
   )
 }
 

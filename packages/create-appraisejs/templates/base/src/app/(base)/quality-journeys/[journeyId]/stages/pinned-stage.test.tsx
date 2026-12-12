@@ -29,5 +29,5 @@ it('hides absent stages and renders the exact pinned version and blocking findin
   expect(read).toHaveBeenLastCalledWith(scope, 'AFTER_RESULTS')
   expect(screen.getByText(/Version 1/)).toBeVisible()
   expect(screen.getByRole('region', { name: 'Release review' })).toHaveTextContent('The recorded test failed.')
-  expect(screen.getByRole('status')).toHaveTextContent('Closure requires verified passing results')
+  expect(screen.getByText(/Closure requires verified passing results/)).toHaveAttribute('role', 'status')
 })

@@ -98,6 +98,6 @@ describe('project workspace requests', () => {
     const result = await answerProjectWorkspaceRequest({ targetProjectId: 'project-a', content: 'connect Cursor' })
 
     expect(result?.records).toEqual([{ kind: 'SETTINGS', id: 'project-a', title: 'Provider settings' }])
-    expect(result?.content).toContain('protected controls')
+    expect(result?.content).toContain('Open AI providers in Integrations')
   })
 })

@@ -20,6 +20,7 @@ vi.mock('@/services/test-run/runtime-capsule-stop-service', () => ({
 vi.mock('./quality-journey-shared-resource-use-service', () => ({
   validateRetainedExecutionUseForTestRunInTransaction: mocks.validate,
 }))
+vi.mock('./prepared-approved-intent', () => ({ assertVerifiedPreparedIntent: vi.fn() }))
 vi.mock('./quality-journey-business-write-join', () => ({
   assertJourneyBusinessGroupSupportsNoInvalidationInTransaction: mocks.group,
 }))

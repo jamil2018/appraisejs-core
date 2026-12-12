@@ -5,12 +5,18 @@ import { RuntimeCapsuleTestRunService } from './runtime-capsule-test-run-service
 import { persistObservedCapsuleStop } from './runtime-capsule-stop-service'
 import type { RetainedExecutionIdentity } from '@/services/coordinator/quality-journey-shared-resource-use-service'
 
-const { stopOwned, getOwned, executeCapsule, scheduleCompletion, releaseCapsule } = vi.hoisted(() => ({
+const { stopOwned, getOwned, executeCapsule, scheduleCompletion, releaseCapsule, approvedIntent } = vi.hoisted(() => ({
   stopOwned: vi.fn(),
   getOwned: vi.fn(),
   executeCapsule: vi.fn(),
   scheduleCompletion: vi.fn(),
   releaseCapsule: vi.fn(),
+  approvedIntent: vi.fn(async () => undefined),
+}))
+// These scheduling unit fakes supply an already approved synthetic cycle.
+// Approval provenance is covered by quality-journey-execution-service.sqlite.integration.test.ts.
+vi.mock('@/services/coordinator/prepared-approved-intent', () => ({
+  assertVerifiedPreparedIntent: approvedIntent,
 }))
 vi.mock('@/lib/process/owned-process-stop', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/process/owned-process-stop')>()),

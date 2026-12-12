@@ -31,7 +31,7 @@ describe('quality ratchet', () => {
     const patch = 'x'.repeat(2 * 1024 * 1024)
     let maxBuffer = 0
 
-    const result = readQualityDiff('origin/appraise-0.5', ((
+    const result = readQualityDiff('origin/appraise-1.0', ((
       _command: string,
       _args: string[],
       options?: { maxBuffer?: number },
@@ -46,7 +46,7 @@ describe('quality ratchet', () => {
 
   it('reports child-process failures instead of exiting silently', () => {
     expect(() =>
-      readQualityDiff('origin/appraise-0.5', (() => ({
+      readQualityDiff('origin/appraise-1.0', (() => ({
         error: new Error('spawnSync git ENOBUFS'),
         status: null,
         stderr: '',

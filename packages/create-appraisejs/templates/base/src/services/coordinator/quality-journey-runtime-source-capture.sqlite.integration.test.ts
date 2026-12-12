@@ -30,6 +30,7 @@ import {
   isSharedResourceDigest,
 } from '@/lib/quality-journey/shared-resource-contract'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog'
+import { seedReviewedBrowserScenario } from '@/test/reviewed-browser-scenario'
 import {
   builtInStepDefinitions,
   computeStepDefinitionHashes,
@@ -313,7 +314,7 @@ async function fixture(
     },
   })
   const operation = defaultOperationDefinitions.find(
-    value => value.id === (harmless ? 'browser.assertions.visible' : 'browser.forms.fill'),
+    value => value.id === (harmless ? 'browser.assertions.visible' : 'browser.mouse.click'),
   )!
   const definition = structuredClone(
     builtInStepDefinitions.find(
@@ -591,33 +592,7 @@ async function fixture(
       submittedAttemptId: attempt.id,
     },
   })
-  const scenario = await db.qualityJourneyScenarioRevision.create({
-    data: {
-      id: id('scenario-record'),
-      portfolioRevisionId: portfolio.id,
-      stableScenarioId: id('stable-scenario'),
-      scenarioRevisionId: id('scenario-version'),
-      behavioralIntentJson: '{}',
-      behavioralIntentHash: H('intent'),
-      enrichmentJson: '{}',
-      enrichmentHash: H('enrichment'),
-      layoutJson: '{}',
-      layoutHash: H('layout'),
-      contentHash: H('scenario'),
-    },
-  })
-  const decision = await db.qualityJourneyScenarioDecision.create({
-    data: {
-      id: id('scenario-decision'),
-      portfolioRevisionId: portfolio.id,
-      scenarioRevisionId: scenario.scenarioRevisionId,
-      decision: 'APPROVED',
-      actor: 'USER',
-      idempotencyKey: id('approve'),
-      requestHash: H('approve'),
-      contentHash: H('decision'),
-    },
-  })
+  const { scenario, decision } = await seedReviewedBrowserScenario(db, id, portfolio.id, locator.id, harmless)
   const materializationId = id('materialization'),
     expectedScopeHash = H('automator-scope')
   const proposalStep = {

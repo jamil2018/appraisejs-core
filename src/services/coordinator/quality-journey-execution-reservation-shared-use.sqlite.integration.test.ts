@@ -26,6 +26,7 @@ import { freezeJourneyExecutionEnvironment } from '@/lib/quality-journey/executi
 import { classifyJourneyExecutionEffects } from '@/lib/quality-journey/execution-effects'
 import { resolveSharedResourceDescriptors } from './quality-journey-shared-resource-descriptor-service'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog'
+import { seedReviewedBrowserScenario } from '@/test/reviewed-browser-scenario'
 import {
   builtInStepDefinitions,
   computeStepDefinitionHashes,
@@ -429,7 +430,7 @@ async function fixture(harmless = true, fault?: FixtureFault, enrolled = true) {
     },
   })
   const operation = defaultOperationDefinitions.find(
-    value => value.id === (harmless ? 'browser.assertions.visible' : 'browser.forms.fill'),
+    value => value.id === (harmless ? 'browser.assertions.visible' : 'browser.mouse.click'),
   )!
   const definition = structuredClone(
     builtInStepDefinitions.find(
@@ -456,7 +457,7 @@ async function fixture(harmless = true, fault?: FixtureFault, enrolled = true) {
   })
   const invocationJson = json({
     step: { id: definition.identity.id, version: definition.identity.version, definitionHash: referenceHash },
-    inputs: { element: '#synthetic' },
+    inputs: { target: locator.id },
   })
   const step = { order: 0, gherkinStep: 'Then', icon: 'VALIDATION' as const, label: 'Synthetic only', invocationJson }
   await db.testCaseStep.create({ data: { id: id('step'), testCaseId: testCase.id, ...step } })
@@ -651,33 +652,7 @@ async function fixture(harmless = true, fault?: FixtureFault, enrolled = true) {
       submittedAttemptId: attempt.id,
     },
   })
-  const scenario = await db.qualityJourneyScenarioRevision.create({
-    data: {
-      id: id('scenario-record'),
-      portfolioRevisionId: portfolio.id,
-      stableScenarioId: id('stable-scenario'),
-      scenarioRevisionId: id('scenario-version'),
-      behavioralIntentJson: '{}',
-      behavioralIntentHash: H('intent'),
-      enrichmentJson: '{}',
-      enrichmentHash: H('enrichment'),
-      layoutJson: '{}',
-      layoutHash: H('layout'),
-      contentHash: H('scenario'),
-    },
-  })
-  const decision = await db.qualityJourneyScenarioDecision.create({
-    data: {
-      id: id('scenario-decision'),
-      portfolioRevisionId: portfolio.id,
-      scenarioRevisionId: scenario.scenarioRevisionId,
-      decision: 'APPROVED',
-      actor: 'USER',
-      idempotencyKey: id('approve'),
-      requestHash: H('approve'),
-      contentHash: H('decision'),
-    },
-  })
+  const { scenario, decision } = await seedReviewedBrowserScenario(db, id, portfolio.id, locator.id, harmless)
   const materializationId = id('materialization'),
     expectedScopeHash = H('automator-scope')
   const proposalStep = {
@@ -686,9 +661,7 @@ async function fixture(harmless = true, fault?: FixtureFault, enrolled = true) {
     operation: { id: operation.id, version: operation.version, handler: operation.handler },
     parameters: [],
     testData: [],
-    locatorRequirements: [
-      { requirementId: id('locator-requirement'), parameterName: 'element', locatorId: locator.id },
-    ],
+    locatorRequirements: [{ requirementId: id('locator-requirement'), parameterName: 'target', locatorId: locator.id }],
   }
   const proposal = { scenarioRevisionId: scenario.scenarioRevisionId, steps: [proposalStep] }
   const materializationHash = hashAutomationMaterialization({

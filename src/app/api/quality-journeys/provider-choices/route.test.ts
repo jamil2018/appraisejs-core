@@ -5,7 +5,7 @@ const readChoices = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/active-project', () => ({ requireActiveProject: project }))
 vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({
-  readManagedJourneyProviderChoices: readChoices,
+  readCurrentManagedJourneyProviderChoices: readChoices,
 }))
 
 import { GET } from './route'

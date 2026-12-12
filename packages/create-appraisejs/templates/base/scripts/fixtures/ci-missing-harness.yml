@@ -1,8 +1,10 @@
 name: Release CI
 
 on:
+  push:
+    branches: [appraise-1.0]
   pull_request:
-    branches: [appraise-0.5]
+    branches: [appraise-1.0]
 
 env:
   NODE_VERSION: 22

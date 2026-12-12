@@ -7,8 +7,9 @@ import { RuntimeCapsuleTestRunService } from './runtime-capsule-test-run-service
 // Unit composition ONLY: the real conservative business reader is retained.
 // This inert retained-reader substitution proves caller placement, not source
 // integrity, persisted rollback, protected effect authority or physical spawn.
-const { retained, execute, stop, observe, schedule } = vi.hoisted(() => ({
+const { retained, approvedIntent, execute, stop, observe, schedule } = vi.hoisted(() => ({
   retained: vi.fn(),
+  approvedIntent: vi.fn(),
   execute: vi.fn(),
   stop: vi.fn(),
   observe: vi.fn(),
@@ -16,6 +17,11 @@ const { retained, execute, stop, observe, schedule } = vi.hoisted(() => ({
 }))
 vi.mock('@/services/coordinator/quality-journey-shared-resource-use-service', () => ({
   validateRetainedExecutionUseForTestRunInTransaction: retained,
+}))
+// Approval provenance is exercised by quality-journey-execution-service.sqlite.integration.test.ts. This
+// caller-composition fixture supplies an already approved synthetic cycle.
+vi.mock('@/services/coordinator/prepared-approved-intent', () => ({
+  assertVerifiedPreparedIntent: approvedIntent,
 }))
 vi.mock('@/lib/process/owned-process-stop', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/process/owned-process-stop')>()),
@@ -168,6 +174,12 @@ function fixture(protection: 'LEGACY' | 'PROTECTED_E2' = 'LEGACY') {
     events.push('retained')
     return { protection, runSourceHash: 'inert-unit-evidence', executionIdentity }
   })
+  approvedIntent.mockImplementation(async (scope: unknown, source: unknown, actualTx: unknown) => {
+    expect(scope).toEqual({ journeyId: 'r09-journey', targetProjectId: 'r09-target' })
+    expect(source).toMatchObject({ targetProjectId: 'r09-target', status: 'RUNNING' })
+    expect(actualTx).toBe(tx)
+    events.push('approved')
+  })
   const input = {
     expectedExecutionIdentity: executionIdentity,
     testRun: {
@@ -235,13 +247,22 @@ describe('R09 actual caller unit composition (not persisted/runtime qualificatio
   it('R09-O1 repeats the exact tx/run read before business, fence and each caller mutation', async () => {
     const f = fixture()
     await f.reserve()
-    expect(f.events).toEqual(['transaction', 'retained', 'binding', 'business', 'fence', 'run-claim', 'attempt-upsert'])
+    expect(f.events).toEqual([
+      'transaction',
+      'retained',
+      'binding',
+      'approved',
+      'business',
+      'fence',
+      'run-claim',
+      'attempt-upsert',
+    ])
     f.events.length = 0
     await f.preSpawn()
-    expect(f.events).toEqual(['transaction', 'retained', 'binding', 'business', 'fence'])
+    expect(f.events).toEqual(['transaction', 'retained', 'binding', 'approved', 'business', 'fence'])
     f.events.length = 0
     await expect(f.postSpawn()).resolves.toBe(true)
-    expect(f.events).toEqual(['transaction', 'retained', 'binding', 'business', 'fence', 'attempt-running'])
+    expect(f.events).toEqual(['transaction', 'retained', 'binding', 'approved', 'business', 'fence', 'attempt-running'])
     expect(retained).toHaveBeenCalledTimes(3)
     expect(f.tx.qualityJourney.findFirst).toHaveBeenCalledWith({
       where: { id: 'r09-journey', targetProjectId: 'r09-target' },
@@ -320,6 +341,31 @@ describe('R09 actual caller unit composition (not persisted/runtime qualificatio
             ownerToken: 'r09-owner',
             observation: expect.objectContaining({ kind: 'never_started' }),
           }),
+        )
+      }
+    },
+  )
+
+  it.each(['reserve', 'preSpawn', 'postSpawn'] as const)(
+    'refuses changed approved intent at %s before ownership or launch',
+    async site => {
+      const f = fixture()
+      if (site !== 'reserve') await f.reserve()
+      if (site === 'postSpawn') await f.preSpawn()
+      vi.mocked(f.tx.qualityJourney.updateMany).mockClear()
+      vi.mocked(f.tx.testRun.updateMany).mockClear()
+      vi.mocked(f.tx.runtimeCapsuleExecutionAttempt.updateMany).mockClear()
+      approvedIntent.mockRejectedValueOnce(new Error('synthetic approval changed'))
+      await expect(f[site]()).rejects.toThrow('synthetic approval changed')
+      expect(f.tx.qualityJourney.updateMany).not.toHaveBeenCalled()
+      expect(f.tx.testRun.updateMany).not.toHaveBeenCalled()
+      expect(f.tx.runtimeCapsuleExecutionAttempt.updateMany).not.toHaveBeenCalled()
+      expect(execute).not.toHaveBeenCalled()
+      if (site === 'preSpawn') {
+        expect(f.status()).toBe(TestRunStatus.CANCELLING)
+        expect(observe).toHaveBeenCalledWith(
+          f.client,
+          expect.objectContaining({ observation: expect.objectContaining({ kind: 'never_started' }) }),
         )
       }
     },
