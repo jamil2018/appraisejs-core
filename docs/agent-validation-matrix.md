@@ -2,6 +2,8 @@
 
 Linux CI starts Xvfb and sets `DISPLAY` before the root unit suite because discovery-browser integration tests exercise both headed and headless Chromium. Preserve both modes; a missing display is a runner setup failure.
 
+On GitHub Actions the root Vitest suite runs at most two files concurrently to leave capacity for browser and supervisor processes. Local runs retain Vitest's default worker count. Keep source files stable during native qualification because each role verifies the captured input hashes.
+
 Use the narrowest check that can catch likely regressions, then broaden when the touched surface is shared, packaged,
 or release-like.
 
