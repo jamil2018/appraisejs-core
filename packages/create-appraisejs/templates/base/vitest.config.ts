@@ -17,6 +17,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Leave CPU for the real browser, supervisor and SQLite work started by integration tests.
+    maxWorkers: process.env.GITHUB_ACTIONS === 'true' ? 2 : undefined,
     environment: 'node',
     setupFiles: ['./vitest.setup.ts'],
     exclude: [

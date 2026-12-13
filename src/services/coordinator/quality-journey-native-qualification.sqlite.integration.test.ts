@@ -312,5 +312,5 @@ describe('native composition with actual SDK HTTP and canonical disposable SQLit
       resetQualityJourneyExecutionRuntimeAdapter()
       await f.cleanup()
     }
-  }, 30_000)
+  }, 60_000)
 })
