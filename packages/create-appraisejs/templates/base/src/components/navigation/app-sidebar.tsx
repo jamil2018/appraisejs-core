@@ -578,16 +578,18 @@ function SidebarRail({
             projectId={projectId}
           />
         )}
-        {areas
-          .filter(item => item.id !== 'settings' && !(collapsed && projectId && item.id === 'chats'))
-          .map(item => (
-            <SidebarRailLink
-              key={item.id}
-              item={item}
-              current={area === item.id ? 'true' : undefined}
-              projectId={projectId}
-            />
-          ))}
+        {areas.flatMap(item =>
+          item.id !== 'settings' && !(collapsed && projectId && item.id === 'chats')
+            ? [
+                <SidebarRailLink
+                  key={item.id}
+                  item={item}
+                  current={area === item.id ? 'true' : undefined}
+                  projectId={projectId}
+                />,
+              ]
+            : [],
+        )}
         <div className="mt-auto flex flex-col items-center gap-1">
           {collapsed && projectId && (
             <WorkspaceHistorySearch

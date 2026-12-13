@@ -130,7 +130,7 @@ export function NewScenarioForm({
         ) : (
           <p className="text-sm text-muted-foreground">
             {modules.flatMap(module =>
-              module.suites.filter(suite => suite.id === suiteId).map(suite => module.label + ' / ' + suite.name),
+              module.suites.flatMap(suite => (suite.id === suiteId ? [module.label + ' / ' + suite.name] : [])),
             )}
           </p>
         )}

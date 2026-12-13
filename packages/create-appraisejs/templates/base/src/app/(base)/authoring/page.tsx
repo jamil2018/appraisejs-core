@@ -91,27 +91,36 @@ async function ModuleLocators({
     withProjectScope('/locators/create?' + new URLSearchParams({ module: module.id }), projectId),
     authoringHref(projectId, { module: module.id, view: 'locators', q: query }),
   )
+  const rowsByGroup = new Map<string, typeof rows>()
+  const ungroupedRows: typeof rows = []
+  for (const row of rows) {
+    if (!row.locatorGroupId) {
+      ungroupedRows.push(row)
+      continue
+    }
+    const grouped = rowsByGroup.get(row.locatorGroupId)
+    if (grouped) grouped.push(row)
+    else rowsByGroup.set(row.locatorGroupId, [row])
+  }
   const sections = [
     ...groups.map(group => ({
       id: group.id,
       title: group.name,
       route: group.route,
       reused: group.moduleId !== module.id,
-      rows: rows.filter(row => row.locatorGroupId === group.id),
+      rows: rowsByGroup.get(group.id) ?? [],
     })),
     {
       id: 'ungrouped',
       title: 'Ungrouped locators',
       route: undefined,
       reused: false,
-      rows: rows.filter(row => !row.locatorGroupId),
+      rows: ungroupedRows,
     },
-  ]
-    .map(group => ({
-      ...group,
-      rows: group.rows.filter(row => matchesEntityQuery(query, row.name, row.value, group.title, group.route)),
-    }))
-    .filter(group => group.rows.length || (!query && group.id !== 'ungrouped'))
+  ].flatMap(group => {
+    const matched = group.rows.filter(row => matchesEntityQuery(query, row.name, row.value, group.title, group.route))
+    return matched.length || (!query && group.id !== 'ungrouped') ? [{ ...group, rows: matched }] : []
+  })
   const count = sections.reduce((total, section) => total + section.rows.length, 0)
 
   return (

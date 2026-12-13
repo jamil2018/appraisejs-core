@@ -1345,12 +1345,10 @@ const TestCaseForm = ({
     errors,
   } = formState
   const shouldReduceMotion = useReducedMotion()
-  const [previousStep, setPreviousStep] = useState(currentStep)
+  const previousStepRef = useRef(currentStep)
+  const previousStep = previousStepRef.current
+  if (previousStepRef.current !== currentStep) previousStepRef.current = currentStep
   const stepDirection = currentStep >= previousStep ? 1 : -1
-
-  useEffect(() => {
-    setPreviousStep(currentStep)
-  }, [currentStep])
   const selectedTemplateTestCase = useMemo(
     () => templateTestCases?.find(templateTestCase => templateTestCase.id === selectedTemplateId) ?? null,
     [selectedTemplateId, templateTestCases],

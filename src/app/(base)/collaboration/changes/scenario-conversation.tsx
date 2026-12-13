@@ -163,7 +163,7 @@ function QueueNote({
       {editing ? (
         <QueueEditor
           value={editing.text}
-          draft={text => setEditing({ ...editing, text })}
+          draft={text => setEditing(prev => (prev ? { ...prev, text } : prev))}
           cancel={() => setEditing(undefined)}
           save={() => update({ ...editing.note, text: editing.text.trim() }, editing.note)}
         />

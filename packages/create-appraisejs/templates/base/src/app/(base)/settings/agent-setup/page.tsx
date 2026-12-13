@@ -51,12 +51,16 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
   const alternatives = selected.ready
     ? []
     : await Promise.all(
-        managedWorkerProviders
-          .filter(candidate => candidate !== provider)
-          .map(async candidate => ({
-            provider: candidate,
-            readiness: await getManagedJourneyReadinessForProvider(scope, candidate),
-          })),
+        managedWorkerProviders.flatMap(candidate =>
+          candidate === provider
+            ? []
+            : [
+                getManagedJourneyReadinessForProvider(scope, candidate).then(readiness => ({
+                  provider: candidate,
+                  readiness,
+                })),
+              ],
+        ),
       )
   const readyAlternatives = alternatives.filter(candidate => candidate.readiness.ready)
   const name = managedWorkerProviderLabels[provider]

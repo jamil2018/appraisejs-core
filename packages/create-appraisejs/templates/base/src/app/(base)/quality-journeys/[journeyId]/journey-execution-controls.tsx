@@ -128,7 +128,7 @@ export function JourneyExecutionStartForm({
           input={{
             journeyId,
             expectedStateHash: stateHash,
-            ...(proposalId ? { proposalId } : { preparedRuntimeCapsuleIds: [...capsuleIds].sort() }),
+            ...(proposalId ? { proposalId } : { preparedRuntimeCapsuleIds: capsuleIds.toSorted() }),
             environmentId,
             browserEngine: 'CHROMIUM',
           }}
@@ -191,8 +191,8 @@ export function JourneyRerunProposalForm({
           input={{
             journeyId,
             sourceCycleId: cycleId,
-            sourceEvidenceReceiptIds: [...evidenceIds].sort(),
-            selectedScenarioRevisionIds: [...selected].sort(),
+            sourceEvidenceReceiptIds: evidenceIds.toSorted(),
+            selectedScenarioRevisionIds: selected.toSorted(),
             reason,
           }}
         >

@@ -148,7 +148,7 @@ export function JourneyExecutionStatus({
                       ...new Set(
                         cycle.testRuns.flatMap(run => (run.scenarioRevisionId ? [run.scenarioRevisionId] : [])),
                       ),
-                    ].sort()}
+                    ].toSorted()}
                     scenarioTitles={scenarioTitles}
                   />
                 </details>
@@ -177,9 +177,8 @@ export function JourneyExecutionConsentControls({
 }) {
   return (
     <>
-      {consents
-        .filter(consent => ['REQUESTED', 'GRANTED'].includes(consent.status))
-        .map(consent => (
+      {consents.map(consent =>
+        ['REQUESTED', 'GRANTED'].includes(consent.status) ? (
           <div
             key={consent.id}
             className={`space-y-2 rounded-lg border p-3 ${consent.status === 'GRANTED' ? 'border-success-border bg-success-surface' : 'border-warning-border bg-warning-surface'}`}
@@ -222,7 +221,8 @@ export function JourneyExecutionConsentControls({
               </JourneyExecutionCommand>
             </div>
           </div>
-        ))}
+        ) : null,
+      )}
     </>
   )
 }

@@ -167,14 +167,16 @@ export function FailureExplanationCard({
             ['Triage revision', sources.triageReportRevisionId],
             ['Triage report hash', sources.triageReportHash],
             ['Triage finding', sources.findingId],
-          ]
-            .filter(([, value]) => value)
-            .map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd className="break-all font-mono">{value}</dd>
-              </div>
-            ))}
+          ].flatMap(([label, value]) =>
+            value
+              ? [
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd className="break-all font-mono">{value}</dd>
+                  </div>,
+                ]
+              : [],
+          )}
         </dl>
       </EvidenceDisclosure>
     </section>

@@ -140,12 +140,14 @@ export default async function ScenarioDraftPage({
   const resources = getTestCaseFormRouteResources({ ...responses, editorDefinitionsResponse: definitions })
   const loadError = getTestCaseRouteLoadError([...Object.values(responses), definitions])
   const moduleNames = new Map(modules.map(module => [module.id, module.label]))
-  const availableSuites = resources.testSuites
-    .filter(suite => {
-      if (requestedSuite) return suite.id === selectedSuite?.id
-      return selectedModule ? suite.moduleId === selectedModule.id : moduleNames.has(suite.moduleId)
-    })
-    .map(suite => ({ ...suite, name: moduleNames.get(suite.moduleId) + ' / ' + suite.name }))
+  const availableSuites = resources.testSuites.flatMap(suite => {
+    const keep = requestedSuite
+      ? suite.id === selectedSuite?.id
+      : selectedModule
+        ? suite.moduleId === selectedModule.id
+        : moduleNames.has(suite.moduleId)
+    return keep ? [{ ...suite, name: moduleNames.get(suite.moduleId) + ' / ' + suite.name }] : []
+  })
 
   return (
     <div className="space-y-4">

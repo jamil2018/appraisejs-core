@@ -116,14 +116,18 @@ export function JourneyComposerSettings({
   }
   const providerOptions =
     mode === 'chat'
-      ? providers
-          .filter(option => option.value !== 'CODEX')
-          .map(option => ({
-            ...option,
-            label: unavailableProviders?.[option.value]
-              ? `${option.label} · ${unavailableProviders[option.value]}`
-              : option.label,
-          }))
+      ? providers.flatMap(option =>
+          option.value === 'CODEX'
+            ? []
+            : [
+                {
+                  ...option,
+                  label: unavailableProviders?.[option.value]
+                    ? `${option.label} · ${unavailableProviders[option.value]}`
+                    : option.label,
+                },
+              ],
+        )
       : providers.filter(option => option.value !== 'CODEX' || provider === 'CODEX')
   const label = displayModel(provider, model, models)
   return (

@@ -342,13 +342,15 @@ export function TemplateEditor({
                   </li>
                 )}
                 {draft.description !== (latest?.description ?? '') && <li>Description updated</li>}
-                {(Object.keys(slots) as Slot[])
-                  .filter(field => draft[field] !== (latest?.[field] ?? null))
-                  .map(field => (
-                    <li key={field}>
-                      {slots[field].label} · {label(latest?.[field] ?? null)} → {label(draft[field])}
-                    </li>
-                  ))}
+                {(Object.keys(slots) as Slot[]).flatMap(field =>
+                  draft[field] !== (latest?.[field] ?? null)
+                    ? [
+                        <li key={field}>
+                          {slots[field].label} · {label(latest?.[field] ?? null)} → {label(draft[field])}
+                        </li>,
+                      ]
+                    : [],
+                )}
               </ul>
               <Button disabled={pending || !!stale} onClick={() => save(draft)}>
                 {pending ? 'Saving…' : 'Save template'}
