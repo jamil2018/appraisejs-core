@@ -106,3 +106,7 @@ extension and is never installed as a second reusable-step identity.
 - Node.js `20.19+` is required.
 - The CLI rewrites hardcoded `npm` and `npx` usage inside the generated scripts so `pnpm`, `yarn`, and `bun` work correctly after scaffolding.
 - Selecting Playwright browsers in the prompt does not force installation unless you also choose to run setup immediately. If you skip setup, the CLI shows the browser install command in the next steps.
+
+## Agent control bus
+
+Generated apps use the shared agent control bus for Chat, managed Journeys and provider-assisted lookups. Provider sign-in and optional model routing remain separate choices.

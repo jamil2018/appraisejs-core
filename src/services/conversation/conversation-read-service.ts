@@ -1,3 +1,4 @@
+import { dispatchAgentTurn } from '@/services/provider-connection/agent-control-bus'
 import { randomUUID } from 'node:crypto'
 import type {
   Prisma,
@@ -223,6 +224,7 @@ async function reserveRead(input: ReadInput, client: PrismaClient) {
 type Outcome = { state: 'COMPLETED'; records: WorkspaceRecord[] } | { state: 'FAILED' | 'UNKNOWN' }
 
 async function runRead(
+  scope: { project: string; conversation: string; generation: string },
   query: WorkspaceRequest,
   read: () => Promise<readonly WorkspaceRecord[]>,
   provider: ConversationLookupProvider,
@@ -234,24 +236,29 @@ async function runRead(
   let records: WorkspaceRecord[] | undefined
   let requested = false
   let repeated = false
+  let sent = false
   try {
-    const status = await provider({
-      query,
-      signal,
-      async lookup() {
-        signal.throwIfAborted()
-        if (requested) {
-          repeated = true
-          throw new Error('Workspace read already requested.')
-        }
-        requested = true
-        records = workspaceRecords.parse(await read())
-        return records
-      },
+    const status = await dispatchAgentTurn({ kind: 'lookup', ...scope, signal }, () => {
+      sent = true
+      return provider({
+        query,
+        signal,
+        async lookup() {
+          signal.throwIfAborted()
+          if (requested) {
+            repeated = true
+            throw new Error('Workspace read already requested.')
+          }
+          requested = true
+          records = workspaceRecords.parse(await read())
+          return records
+        },
+      })
     })
     if (status === 'failed') return { state: 'FAILED' }
     if (records && !repeated && !signal.aborted) return { state: 'COMPLETED', records }
   } catch {
+    if (!sent) return { state: 'FAILED' }
     // The provider may have accepted the request before the reply was interrupted.
   }
   return { state: 'UNKNOWN' }
@@ -291,6 +298,12 @@ export async function verifyConversationLookup(
     throw error
   })
   if (!query) return snapshot(row, new Date())
-  const outcome = await runRead(query, () => read(input.targetProjectId, query), provider, row.expiresAt)
+  const outcome = await runRead(
+    { project: input.targetProjectId, conversation: input.conversationId, generation: row.id },
+    query,
+    () => read(input.targetProjectId, query),
+    provider,
+    row.expiresAt,
+  )
   return settleRead(client, row, outcome)
 }

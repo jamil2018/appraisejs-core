@@ -37,7 +37,7 @@ export async function decideConversationCaseDeletion(
   return client.$transaction(async tx => {
     const row = await tx.projectConversationMessage.findFirst({
       where: { id: messageId, conversationId, role: 'APPRAISE', conversation: { targetProjectId } },
-      select: { caseDeletionReviewJson: true },
+      select: { caseDeletionReviewJson: true, createdAt: true },
     })
     const raw = row?.caseDeletionReviewJson
     const reviewed = readCaseDeletionReview(raw)
@@ -46,6 +46,8 @@ export async function decideConversationCaseDeletion(
     if (reviewed.status === status) return { replayed: true }
     if (reviewed.status !== 'PENDING')
       throw new ServiceError('This case deletion review already has a decision.', 'CONFLICT')
+    if (decision === 'DELETE' && (!row || !(Date.now() - row.createdAt.getTime() < 15 * 60_000)))
+      throw new ServiceError('This deletion review expired. Request a new review to delete these cases.', 'CONFLICT')
     const updated = await tx.projectConversationMessage.updateMany({
       where: { id: messageId, conversationId, caseDeletionReviewJson: raw },
       data: { caseDeletionReviewJson: JSON.stringify({ ...reviewed, status }) },

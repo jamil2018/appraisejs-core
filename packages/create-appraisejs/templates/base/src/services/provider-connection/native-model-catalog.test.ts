@@ -35,3 +35,24 @@ it('drops in-flight results after invalidation and retries failures and empty ca
   await expect(read(async () => [])).resolves.toEqual([])
   await expect(read(async () => models)).resolves.toEqual(models)
 })
+
+it('serves still-valid models during one background refresh, never after expiry or invalidation', async () => {
+  vi.useFakeTimers()
+  try {
+    const cache = createNativeModelCatalog()
+    const pending = Promise.withResolvers<typeof models>()
+    const discover = vi.fn(async (background: boolean) => (background ? pending.promise : models))
+    await cache.read('A', '1', discover)
+    vi.advanceTimersByTime(245_000)
+    expect(await cache.read('A', '1', discover)).toEqual(models)
+    expect(await cache.read('A', '1', discover)).toEqual(models)
+    expect(discover.mock.calls).toEqual([[false], [true]])
+    vi.advanceTimersByTime(60_000)
+    const late = cache.read('A', '1', discover)
+    cache.clear()
+    pending.resolve(models)
+    expect(await late).toBeUndefined()
+  } finally {
+    vi.useRealTimers()
+  }
+})

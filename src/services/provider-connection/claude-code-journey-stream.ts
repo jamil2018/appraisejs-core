@@ -1,4 +1,5 @@
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
+import { markChat, recordChatUsage } from '@/services/conversation/chat-reply-progress'
 import { createJourneyCommentaryReader } from './journey-commentary'
 
 export function createClaudeCodeJourneyStream(reportProgress: ReportManagedProviderProgress) {
@@ -29,6 +30,7 @@ export function createClaudeCodeChatStream(onText: (text: string) => void, onSta
       frame = JSON.parse(line) as {
         type?: string
         parent_tool_use_id?: unknown
+        usage?: unknown
         event?: { type?: string; delta?: { type?: string; text?: string } }
       } | null
     } catch {
@@ -43,13 +45,17 @@ export function createClaudeCodeChatStream(onText: (text: string) => void, onSta
     if (frame.type === 'result') {
       invalid = terminal !== undefined
       terminal = line
+      if (!invalid) recordChatUsage('claude', frame.usage)
       return
     }
     if (terminal || frame.type !== 'stream_event') return
     if (frame.event?.type === 'message_start') onStart?.()
     if (frame.event?.type !== 'content_block_delta' || frame.event.delta?.type !== 'text_delta') return
     const text = frame.event.delta.text
-    if (typeof text === 'string' && text) onText(text)
+    if (typeof text === 'string' && text) {
+      markChat('firstProviderText')
+      onText(text)
+    }
   }
 
   return {

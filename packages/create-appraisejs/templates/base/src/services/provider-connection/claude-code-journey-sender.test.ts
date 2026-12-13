@@ -159,6 +159,7 @@ describe('Claude Code Journey sender', () => {
     },
   ])('treats incomplete or failed CLI output as unknown without raw details', async ({ reply, schema }) => {
     const sender = await createClaudeCodeJourneySender(async () => ({
+      dispose: async () => {},
       modelOptions: async () => undefined,
       authorizationFailed: vi.fn(),
       identity: {
@@ -176,6 +177,7 @@ describe('Claude Code Journey sender', () => {
     { reply: result({ ok: true }), schema: { type: 'object' }, expected: 'null' },
   ])('passes completed but invalid proposals to the owning role validator', async ({ reply, schema, expected }) => {
     const sender = await createClaudeCodeJourneySender(async () => ({
+      dispose: async () => {},
       modelOptions: async () => undefined,
       authorizationFailed: vi.fn(),
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
@@ -194,6 +196,7 @@ describe('Claude Code Journey sender', () => {
   ])('reports only allowlisted terminal failure categories for $code', async ({ code, detail }) => {
     const privateMessage = 'private account and request details'
     const sender = await createClaudeCodeJourneySender(async () => ({
+      dispose: async () => {},
       modelOptions: async () => undefined,
       authorizationFailed: vi.fn(),
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
@@ -223,6 +226,7 @@ describe('Claude Code Journey sender', () => {
 
   it.each(['', 'Failed to authenticate. '])('reports a recognized CLI status prefix %j safely', async prefix => {
     const sender = await createClaudeCodeJourneySender(async () => ({
+      dispose: async () => {},
       modelOptions: async () => undefined,
       authorizationFailed: vi.fn(),
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },

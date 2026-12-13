@@ -60,7 +60,10 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
     >
       <div className="space-y-1">
         <h3 className="font-semibold text-foreground">Review case deletion</h3>
-        <p className="text-muted-foreground">Deleting removes the cases listed below from this project.</p>
+        <p className="text-muted-foreground">
+          Deleting removes the cases listed below from this project. Approval expires 15 minutes after the review was
+          created.
+        </p>
       </div>
       <ul aria-label="Cases in this deletion review" className="space-y-2">
         {review.cases.map(testCase => (

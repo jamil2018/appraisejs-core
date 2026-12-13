@@ -1,3 +1,4 @@
+import { timeChat } from '@/services/conversation/chat-reply-progress'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
@@ -300,4 +301,252 @@ it('stops emitting chat text after the provider requests a tool', async () => {
     }),
   ).rejects.toThrow('requested a tool')
   expect(onChatText).not.toHaveBeenCalled()
+})
+
+it('correlates concurrent split-frame chats without exposing payloads or failed child details', async () => {
+  vi.stubEnv('APPRAISE_CHAT_TIMINGS', '1')
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const runs = await Promise.allSettled(
+      ['ok', 'cancel', 'failure'].map(mode =>
+        timeChat('CURSOR', async () => {
+          const stop = new AbortController()
+          const { child } = sessionChild((packet, send) => {
+            standardReply(packet, send)
+            if (packet.method !== 'session/prompt') return
+            if (mode === 'cancel') stop.abort()
+            if (mode !== 'ok') return send({ id: packet.id, error: { message: 'private-token' } })
+            child.stdout.emit('data', Buffer.from('{"jsonrpc":"2.0","method":"session/'))
+            child.stdout.emit(
+              'data',
+              Buffer.from(
+                'update","params":{"sessionId":"session-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"private-answer"}}}}\n',
+              ),
+            )
+            send({ id: packet.id, result: { stopReason: 'end_turn' } })
+          })
+          return requestCursorJourney(child, '/private/path', stop.signal, {
+            prompt: 'private-query',
+            model: 'composer-2',
+            onChatText: vi.fn(),
+          })
+        }),
+      ),
+    )
+    expect(runs.map(r => r.status)).toEqual(['fulfilled', 'rejected', 'rejected'])
+    const events = log.mock.calls.map(([, data]) => data)
+    expect(JSON.stringify(events)).not.toMatch(/private|session-1|composer-2/)
+    const traces = new Set(events.map(e => e.trace))
+    expect(traces.size).toBe(3)
+    for (const [index, trace] of [...traces].entries()) {
+      expect(trace).toMatch(/^[a-f0-9-]{36}$/)
+      const stages = events.filter(e => e.trace === trace).map(e => e.stage)
+      expect(stages.slice(0, 6)).toEqual(['begin', 'initialize', 'session', 'mode', 'model', 'promptWritten'])
+      expect(stages.slice(6)).toEqual(
+        index === 0 ? ['firstUpdate'] : index === 1 ? ['aborted'] : ['acpSessionError', 'aborted'],
+      )
+    }
+  } finally {
+    log.mockRestore()
+    vi.unstubAllEnvs()
+  }
+})
+
+it('initializes once and opens isolated sessions with distinct request IDs for every warm message', async () => {
+  let session = 0
+  const { child, sent } = sessionChild((packet, send) => {
+    if (packet.method === 'session/new')
+      return send({
+        id: packet.id,
+        result: { sessionId: 'chat-' + ++session, modes: { currentModeId: 'ask', availableModes: [] }, models },
+      })
+    if (packet.method !== 'session/prompt') return standardReply(packet, send)
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: packet.params?.sessionId,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer-' + session } },
+      },
+    })
+    send({ id: packet.id, result: { stopReason: 'end_turn' } })
+  })
+  for (const i of [1, 2, 3]) {
+    const delta = vi.fn()
+    expect(
+      await requestCursorJourney(child, '/tmp', new AbortController().signal, {
+        prompt: 'prompt-' + i,
+        onChatText: delta,
+      }),
+    ).toBe('answer-' + i)
+    expect(delta).toHaveBeenCalledExactlyOnceWith('answer-' + i)
+  }
+  expect(sent.filter(p => p.method === 'initialize')).toHaveLength(1)
+  expect(sent.filter(p => p.method === 'session/prompt').map(p => p.params?.sessionId)).toEqual([
+    'chat-1',
+    'chat-2',
+    'chat-3',
+  ])
+  expect(new Set(sent.map(p => p.id)).size).toBe(sent.length)
+  expect(child.stdout.listenerCount('data')).toBe(2)
+  child.stdout.destroy()
+})
+
+it('refuses a recycled ACP session identifier before writing a second prompt', async () => {
+  const { child, sent } = sessionChild(standardReply)
+  const signal = new AbortController().signal
+  await requestCursorModelOptions(child, '/tmp', signal)
+  await expect(requestCursorJourney(child, '/tmp', signal, { prompt: 'private', onChatText: vi.fn() })).rejects.toThrow(
+    'reused',
+  )
+  expect(sent.some(p => p.method === 'session/prompt')).toBe(false)
+  child.stdout.destroy()
+})
+
+it.each([
+  { name: 'invalid params', stage: 'acpInvalidParams', reply: { error: { code: -32602, message: 'private-token' } } },
+  { name: 'session failure', stage: 'acpSessionError', reply: { error: { code: -32000, message: 'private-token' } } },
+  { name: 'unexpected stop', stage: 'acpUnexpectedStop', reply: { result: { stopReason: 'cancelled' } } },
+  { name: 'empty response', stage: 'acpEmptyResponse', reply: { result: { stopReason: 'end_turn' } } },
+])('records sanitized ACP category for $name', async ({ stage, reply }) => {
+  vi.stubEnv('APPRAISE_CHAT_TIMINGS', '1')
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const { child } = sessionChild((packet, send) => {
+      standardReply(packet, send)
+      if (packet.method === 'session/prompt') send({ id: packet.id, ...reply })
+    })
+    await expect(
+      timeChat('CURSOR', () =>
+        requestCursorJourney(child, '/private/path', new AbortController().signal, {
+          prompt: 'private-query',
+          onChatText: vi.fn(),
+        }),
+      ),
+    ).rejects.toThrow()
+    const events = log.mock.calls.map(([, event]) => event)
+    expect(events.map(event => event.stage)).toContain(stage)
+    expect(JSON.stringify(events)).not.toMatch(/private|session-1|cancelled|-32602|-32000/)
+    child.stdout.destroy()
+  } finally {
+    log.mockRestore()
+    vi.unstubAllEnvs()
+  }
+})
+
+it('classifies a malformed ACP frame without recording its content', async () => {
+  vi.stubEnv('APPRAISE_CHAT_TIMINGS', '1')
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const { child } = sessionChild((packet, send) => {
+      standardReply(packet, send)
+      if (packet.method === 'session/prompt') {
+        queueMicrotask(() => child.stdout.emit('data', Buffer.from('{private-token}\n')))
+      }
+    })
+    await expect(
+      timeChat('CURSOR', () =>
+        requestCursorJourney(child, '/private/path', new AbortController().signal, {
+          prompt: 'private-query',
+          onChatText: vi.fn(),
+        }),
+      ),
+    ).rejects.toThrow()
+    const events = log.mock.calls.map(([, event]) => event)
+    expect(events.map(event => event.stage)).toContain('acpProtocolError')
+    expect(JSON.stringify(events)).not.toContain('private')
+    child.stdout.destroy()
+  } finally {
+    log.mockRestore()
+    vi.unstubAllEnvs()
+  }
+})
+
+it.each([
+  { name: 'closed stream', stage: 'acpClosed' },
+  { name: 'tool request', stage: 'acpToolRejected' },
+  { name: 'session mismatch', stage: 'acpSessionMismatch' },
+])('records sanitized ACP category for $name', async ({ name, stage }) => {
+  vi.stubEnv('APPRAISE_CHAT_TIMINGS', '1')
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const { child } = sessionChild((packet, send) => {
+      standardReply(packet, send)
+      if (packet.method !== 'session/prompt') return
+      if (name === 'closed stream') {
+        queueMicrotask(() => (child.stdout as PassThrough).end())
+        return
+      }
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: name === 'session mismatch' ? 'private-other-session' : 'session-1',
+          update: { sessionUpdate: name === 'tool request' ? 'tool_call' : 'agent_message_chunk' },
+        },
+      })
+      send({ id: packet.id, result: { stopReason: 'end_turn' } })
+    })
+    await expect(
+      timeChat('CURSOR', () =>
+        requestCursorJourney(child, '/private/path', new AbortController().signal, {
+          prompt: 'private-query',
+          onChatText: vi.fn(),
+        }),
+      ),
+    ).rejects.toThrow()
+    const events = log.mock.calls.map(([, event]) => event)
+    expect(events.map(event => event.stage)).toContain(stage)
+    expect(JSON.stringify(events)).not.toContain('private')
+    child.stdout.destroy()
+  } finally {
+    log.mockRestore()
+    vi.unstubAllEnvs()
+  }
+})
+
+it.each([
+  ['catalogue', 'available_commands_update', true],
+  ['catalogue', 'session_info_update', true],
+  ['catalogue', 'unknown_event', false],
+  ['catalogue', 'tool_call', false],
+  ['catalogue', 'agent_message_chunk', false],
+  ['foreign', 'available_commands_update', false],
+] as const)('handles late %s %s without crossing session boundaries', async (sessionId, sessionUpdate, allowed) => {
+  let discovery = true
+  const { child, sent } = sessionChild((packet, send) => {
+    if (packet.method === 'session/new') {
+      send({
+        id: packet.id,
+        result: {
+          sessionId: discovery ? 'catalogue' : 'active',
+          modes: { currentModeId: 'ask', availableModes: [] },
+          models,
+        },
+      })
+      discovery = false
+      return
+    }
+    if (packet.method !== 'session/prompt') return standardReply(packet, send)
+    send({ method: 'session/update', params: { sessionId, update: { sessionUpdate } } })
+    send({
+      method: 'session/update',
+      params: {
+        sessionId: 'active',
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'active reply' } },
+      },
+    })
+    send({ id: packet.id, result: { stopReason: 'end_turn' } })
+  })
+  const signal = new AbortController().signal
+  await requestCursorModelOptions(child, '/tmp', signal)
+  const delta = vi.fn()
+  const answer = requestCursorJourney(child, '/tmp', signal, { prompt: 'hello', onChatText: delta })
+  if (allowed) {
+    await expect(answer).resolves.toBe('active reply')
+    expect(delta).toHaveBeenCalledExactlyOnceWith('active reply')
+  } else {
+    await expect(answer).rejects.toThrow()
+    expect(delta).not.toHaveBeenCalled()
+  }
+  expect(sent.filter(p => p.method === 'session/prompt')).toHaveLength(1)
+  child.stdout.destroy()
 })

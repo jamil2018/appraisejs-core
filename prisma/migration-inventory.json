@@ -476,6 +476,10 @@
     {
       "name": "20261211010000_add_journey_templates",
       "checksum": "71e273f20b2e177fad3aabf1c35ea5b63c8a71cc8f0324ff83d39a6b94fe203d"
+    },
+    {
+      "name": "20261212010000_chat_turn",
+      "checksum": "3c578521d5821c5dd07f4b36b97e84a5be90155e8ef1a25efae754a7907f09fd"
     }
   ]
 }

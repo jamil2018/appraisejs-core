@@ -6,6 +6,14 @@ vi.mock('./cursor-acp', () => ({ requestCursorJourney: runJourney, requestCursor
 import type { CursorCli } from './cursor-cli'
 import { createCursorConnection } from './cursor-connection-service'
 
+vi.mock('./cursor-chat-transport', () => ({
+  createCursorChatTransport: () => ({
+    discover: (cli: CursorCli) => cli.lookup(runModels, AbortSignal.timeout(1000)),
+    reusable: () => false,
+    clear: async () => {},
+  }),
+}))
+
 function cli(bundleSha256: string, userId = 123, status = 'authenticated') {
   return {
     bundleSha256,

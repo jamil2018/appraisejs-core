@@ -1,23 +1,23 @@
 # Agent runtime implementation checklist
 
-Use the [design and baseline](plan.md). All tasks are future work. Start with the first unchecked dependency. Each row names a small deliverable and the evidence needed to close it.
+Use the [design and baseline](plan.md). See the [cloud implementation and measurements](cloud-evidence.md). R04–R06 run independently of R10. R03 is fixture-only. The tested runtime at `99d104d9214ded5e4f29a63e96b4893175d531b1` passed the focused suites and production build. Browser recovery used a fake provider. The next live task is R03 on a supported isolated host. Do not enable a provider default. Each row names a small deliverable and the evidence needed to close it.
 
 ## 1. Locate the delay
 
-- [ ] R01 · Extend server timing around native chat bind, dispatch, first delta, terminal validation and database write. Test concurrent synthetic turns with opaque correlation IDs and verify that no text, identity, paths or credentials appear.
-- [ ] R02 · After R01, time profile acquisition, CLI launch, ACP initialize, session creation, mode and model selection, prompt write and first assistant update. Test split frames, failures and cancellation with a fake ACP child. Report unobservable upstream time as a combined interval.
+- [x] R01 · Extend server timing around native chat bind, dispatch, first delta, terminal validation and database write. Test concurrent synthetic turns with opaque correlation IDs and verify that no text, identity, paths or credentials appear.
+- [x] R02 · After R01, time profile acquisition, CLI launch, ACP initialize, session creation, mode and model selection, prompt write and first assistant update. Test split frames, failures and cancellation with a fake ACP child. Report unobservable upstream time as a combined interval.
 - [ ] R03 · After R02, run a production loopback build against disposable SQLite. Compare repeated cold and warm runs on the same Grok model and prompts. Include browser send-to-paint and Stop feedback. Start with three pairs, then gather at least 20 warm samples per candidate within an agreed subscription budget before claiming p95. Record skipped cases and choose the next experiment from measured costs.
 
 **Checkpoint A** · Publish a sanitized timing table and the dominant measured phases. Stop here for the first handoff if provider access prevents measurement.
 
 ## Evaluate the preferred Grok runtime
 
-- [ ] R10 · After A, prototype the Cursor Agents SDK before R04. Compare matched timings with R03. Verify browser subscription sign-in without API keys, record whether existing accounts require migration, disable ambient plugins and MCP, and check isolation and signed distribution feasibility. Record adopt, defer or reject with evidence.
+- [ ] R10 · After the contract, qualify the Cursor Agents SDK independently. Compare matched timings with R03. Verify browser subscription sign-in without API keys, record whether existing accounts require migration, disable ambient plugins and MCP, and check isolation and signed distribution feasibility. Record adopt, defer or reject with evidence.
 
 ## 2. Manage session ownership
 
-- [ ] R04 · After the R10 evaluation, define the scoped acquire, send, cancel and close contract under src/services/provider-connection. Exercise it with a fake adapter. Test two simultaneous first sends, stale callbacks and duplicate idempotency keys.
-- [ ] R05 · After R04, implement bounded in-memory leases and idle expiry. Use a fake clock to prove a busy turn survives expiry, idle workers close, concurrent opens coalesce and capacity is enforced.
+- [x] R04 · Independently of R10, define the scoped acquire, send, cancel and close contract under src/services/provider-connection. Exercise it with a fake adapter. Test two simultaneous first sends, stale callbacks and duplicate idempotency keys.
+- [x] R05 · After R04, implement bounded in-memory leases and idle expiry. Use a fake clock to prove a busy turn survives expiry, idle workers close, concurrent opens coalesce and capacity is enforced.
 - [ ] R06 · After R05, integrate invalidation with account changes, model changes and project boundaries. Test sign-out during work, account replacement, permission changes, server restart and private profile cleanup. Verify denial of stale leases before prompt dispatch.
 
 **Checkpoint B** · One-shot production behavior remains available. Require independent review of identity, isolation and cleanup before live reuse.

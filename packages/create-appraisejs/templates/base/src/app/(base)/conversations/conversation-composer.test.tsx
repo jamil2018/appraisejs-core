@@ -8,7 +8,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   catalog: vi.fn(),
+  prepare: vi.fn(async () => {}),
   submit: vi.fn(),
+  recover: vi.fn(),
   replace: vi.fn(),
   refresh: vi.fn(),
 }))
@@ -16,8 +18,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: mocks.replace, refresh: mocks.refresh }),
 }))
-vi.mock('@/actions/conversation/chat-reply-catalog-actions', () => ({ readChatReplyCatalog: mocks.catalog }))
-vi.mock('@/actions/conversation/conversation-actions', () => ({ submitConversationMessage: mocks.submit }))
+vi.mock('@/actions/conversation/chat-reply-catalog-actions', () => ({
+  readChatReplyCatalog: mocks.catalog,
+  prepareChatReplySelection: mocks.prepare,
+}))
+vi.mock('@/actions/conversation/conversation-actions', () => ({
+  submitConversationMessage: mocks.submit,
+  recoverSavedChat: mocks.recover,
+}))
 vi.mock('../quality-journeys/[journeyId]/journey-status-observation', () => ({
   useJourneyStatusFreshness: () => ({ newerVersionAvailable: false }),
 }))
@@ -40,6 +48,76 @@ it('accepts keyboard input only once the project chat can handle it', () => {
   expect(container.querySelector('textarea')).toHaveAttribute('readonly')
   const { getByRole } = render(<ConversationComposer projectId="project-1" />, { container, hydrate: true })
   expect(getByRole('textbox', { name: 'Message the assistant' })).not.toHaveAttribute('readonly')
+})
+
+it('suggests slash lookups and lets the user ask the selected agent about one', async () => {
+  const user = userEvent.setup()
+  render(<ConversationComposer projectId="project-1" allowProviderReply />)
+  const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+  await user.type(message, '/sc')
+  expect(screen.getByRole('button', { name: /\/scenarios Count saved scenarios/ })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Ask agent about /scenarios' }))
+  expect(message).toHaveValue('/scenarios ')
+  await user.type(message, 'identify missing coverage{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalled())
+  expect(mocks.submit.mock.calls[0][0]).toMatchObject({
+    content: '/scenarios identify missing coverage',
+    replySelection: { provider: 'CHATGPT' },
+  })
+})
+
+it('keeps the preferred model for follow-ups while submitting a bare lookup locally', async () => {
+  mocks.submit.mockResolvedValue({ success: true, conversationId: 'conversation-1' })
+  const user = userEvent.setup()
+  render(<ConversationComposer projectId="project-1" allowProviderReply />)
+  await user.type(screen.getByRole('textbox', { name: 'Message the assistant' }), '/scenarios{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalled())
+  expect(mocks.submit.mock.calls[0][0]).toMatchObject({ content: '/scenarios' })
+  expect(mocks.submit.mock.calls[0][0].replySelection).toMatchObject({ provider: 'CHATGPT' })
+})
+
+it('opts into one provider secondary model and clears a one-message primary override', async () => {
+  mocks.catalog.mockResolvedValue({
+    refreshing: false,
+    CHATGPT: {
+      state: 'available',
+      models: [
+        { value: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' },
+        { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+      ],
+    },
+    CLAUDE_CODE: { state: 'unavailable', models: [] },
+    CURSOR: { state: 'unavailable', models: [] },
+  })
+  mocks.submit.mockResolvedValue({ success: true, conversationId: 'conversation-1' })
+  const user = userEvent.setup()
+  render(<ConversationComposer projectId="project-1" allowProviderReply />)
+  await user.click(screen.getByRole('button', { name: 'Provider and model settings' }))
+  const secondary = await screen.findByRole('combobox', { name: 'Secondary model' })
+  expect(screen.getByRole('checkbox', { name: 'Automatically route known short tasks' })).toBeDisabled()
+  await user.selectOptions(secondary, 'gpt-6.2-sol')
+  await user.click(screen.getByRole('checkbox', { name: 'Automatically route known short tasks' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Allow primary model to delegate tasks' }))
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Maximum workers' }), '2')
+  await user.click(screen.getByRole('checkbox', { name: 'Use primary model for next message' }))
+  const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+  await user.type(message, '/report summarize{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1))
+  expect(mocks.submit.mock.calls[0][0].replySelection).toMatchObject({
+    provider: 'CHATGPT',
+    model: 'gpt-6.1-sol',
+    routing: {
+      secondaryModel: 'gpt-6.2-sol',
+      autoRoute: true,
+      delegate: true,
+      maxWorkers: 2,
+      primaryOnly: true,
+    },
+  })
+  await waitFor(() => expect(message).toHaveValue(''))
+  await user.type(message, '/report summarize{Enter}')
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(2))
+  expect(mocks.submit.mock.calls[1][0].replySelection.routing).not.toHaveProperty('primaryOnly')
 })
 
 it('announces a held save while keeping the message focused and submitting once', async () => {
@@ -118,6 +196,7 @@ it.each([
     expect(screen.queryByRole('button', { name: 'Send message' })).not.toBeInTheDocument()
     await user.keyboard('{Enter}')
     const stop = await screen.findByRole('button', { name: 'Stop reply' })
+    expect(screen.getByText('You')).toBeVisible()
     const progress = stream.mock.calls[0][2]
     act(() => progress({ kind: 'preparing', stage: 'models' }))
     expect(screen.getByText('Checking selected model…')).toBeVisible()
@@ -243,7 +322,12 @@ it('labels Grok Build Auto before discovery, then offers the account models and 
   expect(trigger).toHaveTextContent('Auto')
   await user.click(trigger)
   await user.click(await screen.findByRole('combobox', { name: 'Model' }))
-  expect(await screen.findByRole('option', { name: 'Composer 2' })).toBeVisible()
+  // The native secondary select can render its option before the model popup mounts.
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('option', { name: 'Composer 2' }).some(option => option.hasAttribute('aria-selected')),
+    ).toBe(true),
+  )
   await user.keyboard('{Escape}')
   await user.click(screen.getByRole('combobox', { name: 'Provider' }))
   await user.click(await screen.findByRole('option', { name: 'ChatGPT' }))
@@ -255,4 +339,91 @@ it('labels Grok Build Auto before discovery, then offers the account models and 
       expect.objectContaining({ replySelection: { provider: 'CHATGPT', model: 'gpt-7-sol' } }),
     ),
   )
+})
+
+it('uses the reserved reply ID on Enter after Stop without a second Send', async () => {
+  const user = userEvent.setup()
+  mocks.recover.mockResolvedValue(true)
+  const stream = vi.spyOn(chatLiveTurn, 'streamChatSend').mockImplementation(
+    (_project, _input, progress, signal) =>
+      new Promise((_resolve, reject) => {
+        progress({ kind: 'waiting', conversationId: 'saved', messageId: 'reply' })
+        signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      }),
+  )
+  try {
+    render(
+      <chatLiveTurn.ChatLiveTurnProvider>
+        <ConversationComposer
+          projectId="one"
+          allowProviderReply
+          initialReplySelection={{ provider: 'CURSOR', model: 'fixture' }}
+        />
+      </chatLiveTurn.ChatLiveTurnProvider>,
+    )
+    await user.type(screen.getByRole('textbox', { name: 'Message the assistant' }), 'Hello fixture{Enter}')
+    await user.click(await screen.findByRole('button', { name: 'Stop reply' }))
+    await screen.findByRole('alert')
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(mocks.recover).toHaveBeenCalledWith({ projectId: 'one', conversationId: 'saved', messageId: 'reply' }),
+    )
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message the assistant' })).toHaveValue(''))
+    await user.keyboard('{Enter}')
+    expect(stream).toHaveBeenCalledOnce()
+    expect(mocks.submit).not.toHaveBeenCalled()
+  } finally {
+    stream.mockRestore()
+  }
+})
+
+it('shows provider and verified lookup activity until the response replaces it', async () => {
+  const response = Promise.withResolvers<{ success: true; conversationId: string }>()
+  const stream = vi.spyOn(chatLiveTurn, 'streamChatSend').mockReturnValue(response.promise)
+  try {
+    const user = userEvent.setup()
+    render(
+      <chatLiveTurn.ChatLiveTurnProvider>
+        <chatLiveTurn.ChatLiveTurn />
+        <ConversationComposer
+          allowProviderReply
+          initialReplySelection={{ provider: 'CURSOR', model: 'default[]' }}
+          projectId="project-1"
+        />
+      </chatLiveTurn.ChatLiveTurnProvider>,
+    )
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message the assistant' }),
+      'How many scenarios are available in this project?{Enter}',
+    )
+    await waitFor(() => expect(stream).toHaveBeenCalledOnce())
+    const report = stream.mock.calls[0][2]
+    act(() => report({ kind: 'waiting' }))
+    expect(screen.getByText('Calling Grok Build…')).toBeVisible()
+    act(() => report({ kind: 'activity', stage: 'working' }))
+    expect(screen.getByText('Looking into test scenarios…')).toBeVisible()
+    expect(screen.queryByText('Counting saved test scenarios…')).toBeNull()
+    act(() => report({ kind: 'activity', stage: 'counting' }))
+    expect(screen.getByText('Counting saved test scenarios…').closest('[role=status]')).toHaveAttribute(
+      'aria-atomic',
+      'true',
+    )
+    act(() => report({ kind: 'settled', source: 'appraise', text: 'This project has 12 saved test scenarios.' }))
+    expect(screen.queryByText('Counting saved test scenarios…')).toBeNull()
+    expect(screen.getByText('This project has 12 saved test scenarios.')).toBeVisible()
+    await act(async () => response.resolve({ success: true, conversationId: 'saved' }))
+  } finally {
+    stream.mockRestore()
+  }
+})
+
+it('prepares the saved Grok model pair without transmitting a draft', async () => {
+  const selection = {
+    provider: 'CURSOR' as const,
+    model: 'default[]',
+    routing: { autoRoute: true, delegate: false, secondaryModel: 'fast', maxWorkers: 1 as const },
+  }
+  render(<ConversationComposer projectId="project-1" allowProviderReply initialReplySelection={selection} />)
+  await waitFor(() => expect(mocks.prepare).toHaveBeenCalledWith('project-1', selection))
+  expect(mocks.submit).not.toHaveBeenCalled()
 })

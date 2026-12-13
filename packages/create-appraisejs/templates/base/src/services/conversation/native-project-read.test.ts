@@ -1,0 +1,90 @@
+import { expect, it, vi } from 'vitest'
+
+import type { ProjectChatTools } from './project-chat-tools'
+import { nativeProjectRead } from './native-project-read'
+
+const signal = new AbortController().signal
+const record = { kind: 'REPORT' as const, id: 'report-1', title: 'Open report' }
+function setup() {
+  const execute = vi.fn<ProjectChatTools['execute']>().mockResolvedValue({
+    status: 'ok',
+    result: { text: 'A local report summary.', records: [record] },
+    projection: { status: 'local_only' },
+    requiresReview: false,
+  })
+  const tools = {
+    execute,
+    capabilities: [{ name: 'read_saved_report_summary', kind: 'read', output: 'local only' }],
+    definitions: [
+      {
+        type: 'function',
+        name: 'read_saved_report_summary',
+        description: 'Read one saved report.',
+        parameters: { type: 'object', properties: { reportId: { type: 'string' } }, required: ['reportId'] },
+        strict: true,
+      },
+    ],
+  } as unknown as ProjectChatTools
+  return { execute, read: nativeProjectRead(tools, 'Explain report report-1') }
+}
+
+it('discovers a category and executes only a selected validated tool inside Appraise', async () => {
+  const { read, execute } = setup()
+  expect(read.prompt).toContain('reports =')
+  expect(read.prompt).not.toContain('reportId')
+  const send = vi.fn(async (prompt: string, onDelta: (text: string) => void) => {
+    expect(prompt).toContain('read_saved_report_summary')
+    expect(prompt).toContain('reportId')
+    expect(prompt).not.toContain('A local report summary.')
+    onDelta('APPRAISE_')
+    onDelta('TOOL:{"name":"read_saved_report_summary","arguments":{"reportId":"report-1"}}')
+    return 'APPRAISE_TOOL:{"name":"read_saved_report_summary","arguments":{"reportId":"report-1"}}'
+  })
+  const result = await read.resolveWithDiscovery('APPRAISE_DISCOVER:reports', signal, send)
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(execute).toHaveBeenCalledWith('read_saved_report_summary', '{"reportId":"report-1"}')
+  expect(result).toEqual({ text: 'A local report summary.', records: [record] })
+})
+
+it('rejects unknown categories, undiscovered tools and invalid arguments without execution', async () => {
+  const { read, execute } = setup()
+  const send = vi.fn(async () => 'APPRAISE_TOOL:{"name":"delete_scenario","arguments":{}}')
+  expect((await read.resolveWithDiscovery('APPRAISE_DISCOVER:secrets', signal, send)).text).toContain(
+    'could not verify',
+  )
+  expect(send).not.toHaveBeenCalled()
+  expect((await read.resolveWithDiscovery('APPRAISE_DISCOVER:reports', signal, send)).text).toContain(
+    'unavailable tool',
+  )
+  expect(execute).not.toHaveBeenCalled()
+})
+
+it('keeps discovery markers out of streamed text and stops after cancellation', async () => {
+  const preview = vi.fn()
+  const { execute } = setup()
+  const tools = {
+    execute,
+    capabilities: [],
+    definitions: [],
+  } as unknown as ProjectChatTools
+  const read = nativeProjectRead(tools, 'Hello', preview)
+  read.delta('APPRAISE_DIS')
+  read.delta('COVER:reports')
+  expect(preview).not.toHaveBeenCalled()
+  await expect(
+    read.resolveWithDiscovery('APPRAISE_DISCOVER:reports', AbortSignal.abort(), async () => 'unused'),
+  ).rejects.toThrow()
+  expect(execute).not.toHaveBeenCalled()
+})
+
+it('does not execute a discovered tool when the turn stops during discovery', async () => {
+  const { read, execute } = setup()
+  const controller = new AbortController()
+  await expect(
+    read.resolveWithDiscovery('APPRAISE_DISCOVER:reports', controller.signal, async () => {
+      controller.abort()
+      return 'APPRAISE_TOOL:{"name":"read_saved_report_summary","arguments":{"reportId":"report-1"}}'
+    }),
+  ).rejects.toThrow()
+  expect(execute).not.toHaveBeenCalled()
+})

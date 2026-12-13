@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { markChat, recordChatUsage } from './chat-reply-progress'
 
 import { chatReplyModels } from '@/lib/conversation/reply-selection-models'
 import type { WorkspaceRequest } from '@/lib/conversation/workspace-request'
@@ -113,27 +114,47 @@ async function readTerminal(body: ReadableStream<Uint8Array>, limit: number, onD
   const decode = new TextDecoder('utf-8', { fatal: true })
   let buffered = ''
   let bytes = 0
+  let terminalSeen = false
+  let firstBodyChunk = true
+  let firstStreamFrame = true
   try {
     for (;;) {
       const chunk = await reader.read()
       if (chunk.done) throw new Error('Provider reply ended before a terminal event.')
+      if (firstBodyChunk) {
+        firstBodyChunk = false
+        markChat('firstBodyChunk')
+      }
       bytes += chunk.value.byteLength
       if (bytes > limit) throw new Error('Provider reply exceeded the read limit.')
       buffered += decode.decode(chunk.value, { stream: true })
       const frames = buffered.split(/\r?\n\r?\n/)
       buffered = frames.pop() ?? ''
       for (const frame of frames) {
+        if (firstStreamFrame) {
+          firstStreamFrame = false
+          markChat('firstStreamFrame')
+        }
         const event = readChatGptStreamEvent(frame)
         const terminal = terminalEvent.safeParse(event)
-        if (terminal.success) return terminal.data
-        if (onDelta) {
-          const delta = textDeltaEvent.safeParse(event)
-          if (delta.success && delta.data.delta) onDelta(delta.data.delta)
+        if (terminal.success) {
+          terminalSeen = true
+          const receipt = z.object({ response: z.object({ usage: z.unknown() }) }).safeParse(event)
+          if (receipt.success) recordChatUsage('chatgpt', receipt.data.response.usage)
+          return terminal.data
+        }
+        const delta = textDeltaEvent.safeParse(event)
+        if (delta.success && delta.data.delta) {
+          markChat('firstProviderText')
+          onDelta?.(delta.data.delta)
         }
       }
     }
   } finally {
-    await reader.cancel().catch(() => undefined)
+    const cleanup = reader.cancel().catch(() => undefined)
+    // The complete terminal frame is authoritative. Releasing the transport
+    // can continue while Chat validates that frame and publishes its answer.
+    if (!terminalSeen) await cleanup
   }
 }
 

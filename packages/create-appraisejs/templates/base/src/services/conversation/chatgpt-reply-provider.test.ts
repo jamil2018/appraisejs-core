@@ -129,3 +129,185 @@ it('cancels consumption beyond the stream byte limit and does not retry an unkno
   expect(transport).toHaveBeenCalledTimes(2)
   expect(cancel).toHaveBeenCalledOnce()
 })
+
+it('reuses only current ChatGPT model IDs and revalidates authorization on a warm send', async () => {
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(catalog())
+    .mockResolvedValueOnce(terminal([reply]))
+    .mockResolvedValueOnce(catalog())
+  let account = 'first'
+  const bind = () => bindChatGptPlainReply(async () => account, new AbortController().signal, 'gpt-6.2-sol', transport)
+  const first = await bind()
+  if (first.status !== 'ready') throw Error('missing model')
+  await first.send('hello', new AbortController().signal)
+  const second = await bind()
+  if (second.status !== 'ready') throw Error('missing cached model')
+  expect(transport).toHaveBeenCalledTimes(2)
+  account = 'second'
+  await expect(second.send('blocked', new AbortController().signal)).resolves.toEqual({ status: 'connect' })
+  expect((await bind()).status).toBe('ready')
+  expect(transport).toHaveBeenCalledTimes(3)
+})
+
+it('shares verified picker models with Chat and withholds unconfirmed tool prose', async () => {
+  const mixed = new Response(
+    `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'I have already changed the project.' })}\n\n` +
+      `data: ${JSON.stringify({
+        type: 'response.completed',
+        response: { id: 'mixed', status: 'completed', output: [reply, { type: 'function_call' }] },
+      })}\n\n`,
+    { headers: { 'Content-Type': 'text/event-stream' } },
+  )
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(mixed)
+  vi.stubGlobal('fetch', transport)
+  try {
+    const { primeChatGptChatModels } = await import('./chatgpt-reply-provider')
+    primeChatGptChatModels('picker-fixture', new Set(['gpt-6.2-sol']))
+    const bound = await bindChatGptPlainReply(async () => 'picker-fixture', new AbortController().signal, 'gpt-6.2-sol')
+    expect(transport).not.toHaveBeenCalled()
+    if (bound.status !== 'ready') throw Error('missing primed model')
+    const delta = vi.fn()
+    const result = await bound.send('hello', new AbortController().signal, delta, {
+      capabilities: [],
+      definitions: [],
+      execute: vi.fn(),
+    })
+    expect(result.status).toBe('invalid_tool')
+    expect(delta).not.toHaveBeenCalled()
+    expect(transport).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('only offers requested groups after validated discovery and never carries grants to another message', async () => {
+  const call = (name: string, args: string) => ({ type: 'function_call', call_id: name, name, arguments: args })
+  const discover = call('discover_tools', '{"categories":["authoring"]}')
+  const draft = call('draft_test_suite', '{"name":"Guest"}')
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(catalog())
+    .mockResolvedValueOnce(terminal([discover]))
+    .mockResolvedValueOnce(terminal([draft]))
+    .mockResolvedValueOnce(terminal([draft]))
+  const signal = new AbortController().signal
+  const bound = await bindChatGptPlainReply(async () => 'fixture', signal, 'gpt-6.2-sol', transport)
+  if (bound.status !== 'ready') throw Error('missing binding')
+  const execute = vi
+    .fn()
+    .mockResolvedValue({ status: 'ok', requiresReview: true, result: { text: 'Draft', records: [] } })
+  const tools = {
+    definitions: [
+      {
+        type: 'function' as const,
+        name: draft.name,
+        description: 'Draft',
+        parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+        strict: true,
+      },
+    ],
+    capabilities: [{ name: draft.name, kind: 'editable draft' as const, output: 'local only' }],
+    execute,
+  }
+  expect((await bound.send('prepare', signal, undefined, tools)).status).toBe('grounded')
+  expect((await bound.send('try again', signal, undefined, tools)).status).toBe('invalid_tool')
+  expect(execute).toHaveBeenCalledTimes(1)
+  const names = transport.mock.calls
+    .slice(1)
+    .map(([, init]) => JSON.parse(String(init?.body)).tools[0].tools.map((tool: { name: string }) => tool.name))
+  expect(names).toEqual([['discover_tools'], ['discover_tools', draft.name], ['discover_tools']])
+})
+
+it('delegates once to a listed model with no tools and synthesizes on the primary', async () => {
+  const { chatTurnPolicy } = await import('./chat-turn-policy')
+  const selection = {
+    provider: 'CHATGPT' as const,
+    model: 'gpt-6.2-sol',
+    routing: { secondaryModel: 'gpt-6.1-sol', autoRoute: false, delegate: true, maxWorkers: 1 as const },
+  }
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ data: [{ id: selection.model }, { id: selection.routing.secondaryModel }] }))
+    .mockResolvedValueOnce(
+      terminal([{ type: 'function_call', call_id: '1', name: 'delegate_once', arguments: '{"tasks":["risks"]}' }]),
+    )
+    .mockResolvedValueOnce(terminal([reply]))
+    .mockResolvedValueOnce(terminal([reply]))
+  const signal = new AbortController().signal
+  const bound = await bindChatGptPlainReply(async () => 'fixture', signal, selection.model, transport)
+  if (bound.status !== 'ready') throw Error('no binding')
+  const execute = vi.fn()
+  await chatTurnPolicy.run({ project: 'private-id', conversation: 'chat', selection }, async () => {
+    const result = await bound.send('Identify risks', signal, undefined, { definitions: [], capabilities: [], execute })
+    expect(result.status).toBe('completed')
+  })
+  const bodies = transport.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init?.body)))
+  expect(bodies.map(body => body.model)).toEqual([selection.model, selection.routing.secondaryModel, selection.model])
+  for (const body of bodies.slice(1)) {
+    expect(body).not.toHaveProperty('tools')
+    expect(JSON.stringify(body)).not.toContain('private-id')
+  }
+  expect(execute).not.toHaveBeenCalled()
+})
+
+it('shows tool-free primary synthesis as it arrives and keeps worker text private', async () => {
+  const { chatTurnPolicy } = await import('./chat-turn-policy')
+  const selection = {
+    provider: 'CHATGPT' as const,
+    model: 'gpt-6.2-sol',
+    routing: { secondaryModel: 'gpt-6.1-sol', autoRoute: false, delegate: true, maxWorkers: 1 as const },
+  }
+  const finish = Promise.withResolvers<void>()
+  const synthesis = new Response(
+    new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const encode = new TextEncoder()
+        controller.enqueue(encode.encode('data: {"type":"response.output_text.delta","delta":"Primary "}\n\n'))
+        await finish.promise
+        controller.enqueue(encode.encode('data: {"type":"response.output_text.delta","delta":"answer"}\n\n'))
+        controller.enqueue(
+          encode.encode(
+            `data: ${JSON.stringify({
+              type: 'response.completed',
+              response: {
+                id: 'synthesis',
+                status: 'completed',
+                output: [{ ...reply, content: [{ type: 'output_text', text: 'Primary answer' }] }],
+              },
+            })}\n\n`,
+          ),
+        )
+        controller.close()
+      },
+    }),
+    { headers: { 'Content-Type': 'text/event-stream' } },
+  )
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ data: [{ id: selection.model }, { id: selection.routing.secondaryModel }] }))
+    .mockResolvedValueOnce(
+      terminal([{ type: 'function_call', call_id: '1', name: 'delegate_once', arguments: '{"tasks":["risks"]}' }]),
+    )
+    .mockResolvedValueOnce(terminal([{ ...reply, content: [{ type: 'output_text', text: 'Private worker note' }] }]))
+    .mockResolvedValueOnce(synthesis)
+  const signal = new AbortController().signal
+  const bound = await bindChatGptPlainReply(async () => 'synthesis-fixture', signal, selection.model, transport)
+  if (bound.status !== 'ready') throw Error('no binding')
+  const visible: string[] = []
+  try {
+    const sent = chatTurnPolicy.run({ project: 'p', conversation: 'c', selection }, () =>
+      bound.send('Identify risks', signal, text => visible.push(text), {
+        definitions: [],
+        capabilities: [],
+        execute: vi.fn(),
+      }),
+    )
+    await vi.waitFor(() => expect(visible).toEqual(['Primary ']))
+    finish.resolve()
+    expect(await sent).toEqual({ status: 'completed', text: 'Primary answer' })
+    expect(visible).toEqual(['Primary ', 'answer'])
+  } finally {
+    finish.resolve()
+  }
+})

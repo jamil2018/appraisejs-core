@@ -1,14 +1,19 @@
+import { createHash } from 'node:crypto'
+import { chatTurnPolicy } from '@/services/conversation/chat-turn-policy'
+import { resolveChatSelection } from '@/lib/conversation/reply-selection'
+import { withCommandEvidence, prepareCommandEvidence } from '@/services/conversation/chat-command-evidence'
+import { controlledChatReply } from '@/services/conversation/controlled-chat-reply'
 import { revalidatePath } from 'next/cache'
 
-import prisma from '@/config/db-config'
 import { chatReplyProviderNames, type ChatReplySelection } from '@/lib/conversation/reply-selection'
-import { chatReplyCancellation, chatReplyProgress, startChatTiming } from '@/services/conversation/chat-reply-progress'
-import { bindChatGptPlainReply } from '@/services/conversation/chatgpt-reply-provider'
 import {
-  appendConversationTurn,
-  type AppendConversationTurnInput,
-  type ConversationTurn,
-} from '@/services/conversation/conversation-service'
+  chatReplyCancellation,
+  chatReplyProgress,
+  timeChat,
+  markChat as mark,
+} from '@/services/conversation/chat-reply-progress'
+import { bindChatGptPlainReply } from '@/services/conversation/chatgpt-reply-provider'
+import { appendConversationTurn, type AppendConversationTurnInput } from '@/services/conversation/conversation-service'
 import {
   chatGptConnection,
   isChatGptConnectionSupported,
@@ -19,148 +24,92 @@ import { bindProjectChatTools } from '@/services/conversation/project-chat-tools
 import { bindNativeChatReply } from '@/services/conversation/native-chat-reply-provider'
 
 const connect = 'Connect ChatGPT in Integrations → AI providers, then return and send your draft.'
-const rejectedReplies = {
-  interrupted: 'Appraise stopped this reply before it could be confirmed. Your message is saved.',
-  invalid_tool: 'Appraise could not verify the requested project tool or arguments. No tool was run.',
-  scope_unavailable: 'The project is unavailable. Select a project and send again.',
-  rejected: 'ChatGPT rejected this request. This message is saved. Check the selected model and try a new message.',
-  restricted:
-    'ChatGPT plan usage is restricted for this request. This message is saved. Check the account’s permissions in Integrations → AI providers.',
-  rate_limit:
-    'ChatGPT is temporarily limiting requests. This message is saved. Check ChatGPT Settings → Usage or try a new message later.',
-}
-const disconnected = (name: string) =>
-  `${name} disconnected while sending. This message is saved. Reconnect in Integrations → AI providers and retry.`
-
-function disconnectedMessages(provider: ChatReplySelection['provider']) {
-  const current = disconnected(chatReplyProviderNames[provider])
-  return provider === 'CURSOR' ? [current, disconnected('Cursor')] : [current]
-}
-
-export function isRetryableConversationReply(turn: ConversationTurn, selection: ChatReplySelection) {
-  return turn.messages.some(
-    message => message.role === 'APPRAISE' && disconnectedMessages(selection.provider).includes(message.content),
-  )
-}
-
 /** Called only after the ordinary Send action has checked the project and handled local intents. */
 export async function replyToPlainConversationMessage(
   input: Pick<AppendConversationTurnInput, 'targetProjectId' | 'conversationId' | 'content' | 'idempotencyKey'>,
   replySelection: ChatReplySelection,
-  retry?: ConversationTurn,
 ) {
   const name = chatReplyProviderNames[replySelection.provider]
   if (isChatGptReviewMode()) {
     throw new ServiceError(`${name} replies are unavailable in this review. Your draft is still here.`, 'CONFLICT')
   }
-  const mark = startChatTiming(replySelection.provider)
-  const observe = chatReplyProgress.getStore()
-  const cancellation = chatReplyCancellation.getStore()
-  cancellation?.throwIfAborted()
-  observe?.({ kind: 'preparing', stage: 'account' })
-  const onAccount = () => {
-    cancellation?.throwIfAborted()
-    mark('account')
-    observe?.({ kind: 'preparing', stage: 'models' })
-  }
-  const ask =
-    replySelection.provider === 'CHATGPT'
-      ? await bindChatGptReply(replySelection.model, input.targetProjectId, onAccount)
-      : await bindNativeChatReply(replySelection.provider, replySelection.model, onAccount)
-  cancellation?.throwIfAborted()
-  mark('models')
-  const pending = `${name} reply pending. If the app closed during the request, the reply could not be confirmed.`
+  return timeChat(replySelection.provider, () => sendPlainReply(input, replySelection, name))
+}
 
-  const turn =
-    retry ??
-    (await appendConversationTurn({
-      ...input,
-      replySelection,
-      plainProviderReply: true,
-      reply: { content: pending },
-    }))
-  const reply = turn.messages.find(message => message.role === 'APPRAISE')
-  if (!reply) throw new ServiceError('The saved reply slot could not be confirmed.', 'CONFLICT')
-  const replySlot = { id: reply.id, conversationId: turn.conversation.id, role: 'APPRAISE' as const }
-  const ownsReply = retry
-    ? (
-        await prisma.projectConversationMessage.updateMany({
-          where: { ...replySlot, content: { in: disconnectedMessages(replySelection.provider) } },
-          data: { content: pending },
+async function sendPlainReply(
+  input: Pick<AppendConversationTurnInput, 'targetProjectId' | 'conversationId' | 'content' | 'idempotencyKey'>,
+  replySelection: ChatReplySelection,
+
+  name: string,
+) {
+  const selected = resolveChatSelection(replySelection, input.content)
+  if (selected.model !== replySelection.model) mark('secondary')
+  const routing = replySelection.routing
+  const partner =
+    routing && !routing.primaryOnly && (routing.autoRoute || routing.delegate)
+      ? selected.model === replySelection.model
+        ? routing.secondaryModel
+        : replySelection.model
+      : undefined
+  mark('preparationStart')
+  const preparation = prepareReply(selected, input.targetProjectId, partner).finally(() => mark('preparationEnd'))
+  try {
+    return await withCommandEvidence(
+      input.content,
+      input.targetProjectId,
+      () => preparation,
+      async binding => {
+        const generation = crypto.randomUUID()
+        const pending = `${name} reply pending. If the app closed during the request, the reply could not be confirmed.`
+
+        mark('queueStart')
+        const turn = await appendConversationTurn({
+          ...input,
+          replySelection,
+          plainProviderReply: true,
+          chatGeneration: generation,
+          reply: { content: pending },
         })
-      ).count === 1
-    : !turn.replayed
-  if (ownsReply) {
-    mark('dispatch')
-    observe?.({ kind: 'waiting' })
-    const timeout = AbortSignal.timeout(replySelection.provider === 'CHATGPT' ? 45_000 : 180_000)
-    const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout
-    let remaining = 7900
-    const request = observe
-      ? ask(input.content, signal, delta => {
-          if (signal.aborted || !remaining || !delta) return
-          mark('firstText')
-          const text = delta.slice(0, remaining)
-          remaining -= text.length
-          if (text) observe({ kind: 'delta', text })
-        })
-      : ask(input.content, signal)
-    const received = await request.catch(() => ({
-      status: signal.aborted ? ('interrupted' as const) : ('unconfirmed' as const),
-    }))
-    const result = signal.aborted ? { status: 'interrupted' as const } : received
-    mark(
-      result.status === 'completed' || result.status === 'grounded'
-        ? 'completed'
-        : result.status === 'interrupted'
-          ? 'interrupted'
-          : 'failed',
-    )
-    const answer =
-      result.status === 'grounded'
-        ? result.text
-        : result.status === 'completed'
-          ? `${name} reply\n\n${result.text}`
-          : result.status === 'connect'
-            ? disconnected(name)
-            : result.status === 'unconfirmed'
-              ? `${name} did not confirm a reply. This message is saved. You can send a follow-up to try again.`
-              : rejectedReplies[result.status]
-    await prisma.projectConversationMessage.updateMany({
-      where: { ...replySlot, content: pending },
-      data: {
-        content: answer,
-        ...(result.status === 'grounded' && result.records.length
-          ? { recordsJson: JSON.stringify(result.records) }
-          : {}),
+        mark('queueEnd')
+        const reply = turn.messages.find(message => message.role === 'APPRAISE')
+        if (!reply) throw new ServiceError('The saved reply slot could not be confirmed.', 'CONFLICT')
+
+        return chatTurnPolicy.run(
+          { project: input.targetProjectId, conversation: turn.conversation.id, selection: selected },
+          async () => {
+            if (!turn.replayed) {
+              mark('reserved')
+              await controlledChatReply(
+                binding.ask,
+                selected,
+                {
+                  project: input.targetProjectId,
+                  conversation: turn.conversation.id,
+                  messageId: reply.id,
+                  generation,
+                },
+                input.content,
+                name,
+              )
+            }
+            revalidatePath('/conversations')
+            revalidatePath(`/conversations/${turn.conversation.id}`)
+            return turn
+          },
+        )
       },
-    })
-    observe?.(
-      result.status === 'grounded'
-        ? { kind: 'settled', text: result.text, source: 'appraise' }
-        : result.status === 'completed'
-          ? { kind: 'settled', text: result.text }
-          : { kind: 'settled', failed: true },
     )
-    if (result.status === 'connect') {
-      revalidatePath(`/conversations/${turn.conversation.id}`)
-      throw new ServiceError(
-        `Check ${name} in Integrations → AI providers and send again to retry this saved message.`,
-        'CONFLICT',
-      )
-    }
+  } finally {
+    const binding = await preparation.catch(() => undefined)
+    if (binding?.native) await binding.ask.dispose?.()
   }
-
-  revalidatePath('/conversations')
-  revalidatePath(`/conversations/${turn.conversation.id}`)
-  return turn
 }
 
 async function bindChatGptReply(model: string, targetProjectId: string, onAccount: () => void) {
   const profile = isChatGptConnectionSupported() ? await chatGptConnection.readLookupProfile() : undefined
   if (!profile) throw new ServiceError(connect, 'CONFLICT')
   onAccount()
-  const bound = await bindChatGptPlainReply(
+  const binding = bindChatGptPlainReply(
     () => chatGptConnection.readLookupAccessToken(profile.key),
     AbortSignal.timeout(10_000),
     model,
@@ -170,12 +119,6 @@ async function bindChatGptReply(model: string, targetProjectId: string, onAccoun
       'CONFLICT',
     )
   })
-  if (bound.status === 'connect') throw new ServiceError(connect, 'CONFLICT')
-  if (bound.status === 'model_unavailable')
-    throw new ServiceError(
-      'The selected model is unavailable for this ChatGPT account. Choose an available model and send again.',
-      'CONFLICT',
-    )
   const projectTools = bindProjectChatTools(targetProjectId, {
     approvedMinimalTools: [
       'saved_scenario_inventory',
@@ -192,8 +135,78 @@ async function bindChatGptReply(model: string, targetProjectId: string, onAccoun
       'read_saved_report_assertion',
     ],
   })
-  return (content: string, signal: AbortSignal, onDelta?: (delta: string) => void) =>
-    bound.send(content, signal, onDelta, projectTools, text =>
+  const bound = await binding
+  if (bound.status === 'connect') throw new ServiceError(connect, 'CONFLICT')
+  if (bound.status === 'model_unavailable')
+    throw new ServiceError(
+      'The selected model is unavailable for this ChatGPT account. Choose an available model and send again.',
+      'CONFLICT',
+    )
+  const ask = async (content: string, signal: AbortSignal, onDelta?: (delta: string) => void) => {
+    const evidence = await prepareCommandEvidence(content, targetProjectId, signal)
+    if (evidence) {
+      const result = await bound.send(evidence.prompt, signal, onDelta, undefined, undefined, true)
+      if (result.status !== 'completed') return result
+      return {
+        status: 'grounded' as const,
+        text: (evidence.text + '\n\n' + result.text).slice(0, 7900),
+        analysis: true as const,
+        records: [...evidence.records],
+      }
+    }
+    return bound.send(content, signal, onDelta, projectTools, text =>
       chatReplyProgress.getStore()?.({ kind: 'tool_result', text }),
     )
+  }
+  return Object.assign(ask, {
+    identity: {
+      accountFingerprint: createHash('sha256').update(profile.key).digest('hex'),
+      protocol: 'chatgpt-plan-responses/v1' as const,
+    },
+  })
+}
+
+async function prepareReply(replySelection: ChatReplySelection, targetProjectId: string, partner?: string) {
+  const observe = chatReplyProgress.getStore()
+  const cancellation = chatReplyCancellation.getStore()
+  cancellation?.throwIfAborted()
+  // Avoid flashing connection checks when a warm binding resolves immediately.
+
+  let stage: 'account' | 'models' = 'account'
+  const show = () => {
+    if (!cancellation?.aborted) observe?.({ kind: 'preparing', stage })
+  }
+  let shown = false
+  const timer = setTimeout(() => {
+    shown = true
+    show()
+  }, 350)
+
+  try {
+    const onAccount = () => {
+      cancellation?.throwIfAborted()
+      mark('account')
+      stage = 'models'
+      if (shown) show()
+    }
+    const ask =
+      replySelection.provider === 'CHATGPT'
+        ? { native: false as const, ask: await bindChatGptReply(replySelection.model, targetProjectId, onAccount) }
+        : {
+            native: true as const,
+            ask: await bindNativeChatReply(
+              replySelection.provider,
+              replySelection.model,
+              onAccount,
+              targetProjectId,
+              partner,
+            ),
+          }
+    if (cancellation?.aborted && ask.native) await ask.ask.dispose?.()
+    cancellation?.throwIfAborted()
+    mark('models')
+    return ask
+  } finally {
+    clearTimeout(timer)
+  }
 }

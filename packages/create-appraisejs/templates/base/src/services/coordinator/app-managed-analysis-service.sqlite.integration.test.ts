@@ -1,3 +1,4 @@
+import { reserveAgentTurn } from '@/services/provider-connection/agent-control-bus'
 import { randomUUID } from 'node:crypto'
 
 import { submitConversationMessage } from '@/actions/conversation/conversation-actions'
@@ -687,7 +688,7 @@ describe('local managed Analysis dispatch', () => {
         allowed.push('tools', 'tool_choice', 'parallel_tool_calls', 'include')
         expect(body).toMatchObject({
           tool_choice: 'auto',
-          parallel_tool_calls: false,
+          parallel_tool_calls: true,
           tools: [{ type: 'namespace', tools: expect.any(Array) }],
           include: ['reasoning.encrypted_content'],
         })
@@ -734,6 +735,11 @@ describe('local managed Analysis dispatch', () => {
       }),
     ).toBe(2)
 
+    expect(
+      await f.client.chatTurn.count({
+        where: { conversationId: first.conversationId, state: 'completed', active: null },
+      }),
+    ).toBe(2)
     const requirement = { objective: 'A shopper can pay for an order.', context: 'Cards only.' }
     const created = await createQualityJourneyDraftAction(
       {
@@ -1256,6 +1262,28 @@ describe('local managed Analysis dispatch', () => {
     expect(await first.client.qualityJourneyManagedWorkerSlot.count({ where: { reservationId: { not: null } } })).toBe(
       0,
     )
+  })
+
+  it('blocks a competing stage review before consuming a Journey dispatch', async () => {
+    const f = await ready()
+    const active = reserveAgentTurn({
+      kind: 'stage-review',
+      project: f.input.targetProjectId,
+      conversation: f.input.journeyId,
+      generation: 'stage',
+    })
+    try {
+      await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow()
+      expect(sender.run).not.toHaveBeenCalled()
+      expect(
+        await f.client.qualityJourneyWorkAttempt.count({
+          where: { dispatchReservedAt: { not: null } },
+        }),
+      ).toBe(0)
+      expect(await f.client.qualityJourneyManagedWorkerSlot.count({ where: { journeyId: f.input.journeyId } })).toBe(0)
+    } finally {
+      active.release()
+    }
   })
 
   it('reclaims an expired setup and fences its stale reservation from arming or clearing the new slot', async () => {

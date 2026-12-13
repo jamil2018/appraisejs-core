@@ -722,3 +722,27 @@ describe('controlled metadata settlement and one physical release gate', () => {
     expect(rows).toEqual(['HOLDING', 'REFUSED'])
   })
 })
+
+it('keeps disposable resume and interrupt receipts on their own transport without inferring a terminal outcome', async () => {
+  const a = harness(),
+    b = harness()
+  await Promise.all([initialized(a), initialized(b)])
+  for (const [threadId, h] of [
+    ['synthetic-a', a],
+    ['synthetic-b', b],
+  ] as const) {
+    const resumed = h.transport.request('thread/resume', { threadId })
+    h.stdout.write(jsonl({ id: 2, result: { thread: { id: threadId } } }))
+    await expect(resumed).resolves.toEqual({ thread: { id: threadId } })
+  }
+  const interrupt = a.transport.request('turn/interrupt', { threadId: 'synthetic-a', turnId: 'fixture-turn' })
+  a.stdout.write(jsonl({ id: 3, result: {} }))
+  await interrupt
+  expect(a.onNotification).not.toHaveBeenCalled()
+  expect(b.writes).toHaveLength(2)
+  expect(Buffer.concat(b.writes).toString()).not.toContain('synthetic-a')
+  a.transport.fence('test_cleanup')
+  a.stdout.write(jsonl({ method: 'turn/completed', params: { threadId: 'synthetic-a' } }))
+  expect(a.onNotification).not.toHaveBeenCalled()
+  expect(b.transport.snapshot().status).toBe('open')
+})

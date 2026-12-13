@@ -23,15 +23,18 @@ const mocks = vi.hoisted(() => ({
   getConversation: vi.fn(),
   after: vi.fn(),
   continueCollaboration: vi.fn(),
+  commandTool: vi.fn(),
 }))
 
 vi.mock('./conversation-reply-actions', () => ({
-  isRetryableConversationReply: () => false,
   replyToPlainConversationMessage: mocks.sendPlain,
 }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 vi.mock('next/server', () => ({ after: mocks.after }))
 vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: mocks.activeProject }))
+vi.mock('@/services/conversation/project-chat-tools', () => ({
+  bindProjectChatTools: () => ({ execute: mocks.commandTool }),
+}))
 vi.mock('@/services/conversation/conversation-service', () => ({
   replayConversationTurn: mocks.replay,
   appendConversationTurn: mocks.append,
@@ -102,6 +105,87 @@ describe('conversation action boundaries', () => {
       ['hello', replySelection],
     ])
   })
+
+  it('executes and saves a scoped slash lookup without dispatching a provider', async () => {
+    const saved = { conversation: { id: 'saved' }, messages: [] }
+    mocks.commandTool.mockResolvedValue({
+      status: 'ok',
+      requiresReview: false,
+      result: { text: 'This project has 3 saved test scenarios.', records: [{ kind: 'TEST_CASE', id: 'case-1' }] },
+    })
+    mocks.append.mockResolvedValue(saved)
+    expect(
+      await submitConversationMessage({
+        ...order,
+        content: '/scenarios',
+        context: undefined,
+        replySelection: { provider: 'CLAUDE_CODE', model: 'opus' },
+      }),
+    ).toMatchObject({
+      success: true,
+    })
+    expect(mocks.commandTool).toHaveBeenCalledWith('saved_scenario_inventory', '{}')
+    expect(mocks.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetProjectId: order.projectId,
+        replySelection: { provider: 'CLAUDE_CODE', model: 'opus' },
+        reply: {
+          content: 'This project has 3 saved test scenarios.',
+          records: [{ kind: 'TEST_CASE', id: 'case-1' }],
+        },
+      }),
+    )
+    expect(mocks.sendPlain).not.toHaveBeenCalled()
+  })
+
+  it('sends slash command questions to the selected agent without a local lookup', async () => {
+    const saved = { conversation: { id: 'saved' }, messages: [] }
+    mocks.sendPlain.mockResolvedValue(saved)
+    const selected = { provider: 'CHATGPT' as const, model: 'gpt-6.1-sol' }
+    expect(
+      await submitConversationMessage({
+        ...order,
+        content: '/scenarios identify missing coverage',
+        context: undefined,
+        replySelection: selected,
+      }),
+    ).toMatchObject({ success: true })
+    expect(mocks.sendPlain).toHaveBeenCalledWith(
+      expect.objectContaining({ content: '/scenarios identify missing coverage' }),
+      selected,
+    )
+    expect(mocks.commandTool).not.toHaveBeenCalled()
+  })
+
+  it('rejects unknown commands before a provider or workspace action', async () => {
+    expect(
+      await submitConversationMessage({ ...order, content: '/delete-everything', context: undefined }),
+    ).toMatchObject({ success: false, error: /Unknown chat command/ })
+    expect(mocks.append).not.toHaveBeenCalled()
+    expect(mocks.sendPlain).not.toHaveBeenCalled()
+  })
+
+  it.each(['CHATGPT', 'CURSOR', 'CLAUDE_CODE'] as const)(
+    'routes project questions to %s without creating a brief',
+    async provider => {
+      mocks.sendPlain.mockResolvedValue({ conversation: { id: 'saved' }, messages: [] })
+      const replySelection = {
+        provider,
+        model: provider === 'CHATGPT' ? 'gpt-6.1-sol' : provider === 'CLAUDE_CODE' ? 'sonnet' : 'auto',
+      }
+      for (const content of [
+        'can you check the number of test scenarios available in this project?',
+        'what is the latest report',
+        'Could you verify whether any failures are recorded?',
+      ]) {
+        expect(
+          await submitConversationMessage({ ...order, context: undefined, content, replySelection }),
+        ).toMatchObject({ success: true })
+        expect(mocks.sendPlain).toHaveBeenLastCalledWith(expect.objectContaining({ content }), replySelection)
+      }
+      expect(mocks.append).not.toHaveBeenCalled()
+    },
+  )
 
   it('checks the trusted project before reading any conversation or record', async () => {
     mocks.activeProject.mockResolvedValue({ id: 'project-b' })

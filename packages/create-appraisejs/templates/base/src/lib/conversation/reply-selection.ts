@@ -8,20 +8,44 @@ export const chatReplyProviderNames = { CHATGPT: 'ChatGPT', CLAUDE_CODE: 'Claude
 export const chatReplyProviderRoutes = { CHATGPT: 'chatgpt', CLAUDE_CODE: 'claude-code', CURSOR: 'cursor' } as const
 export const nativeChatReplyProvider = z.enum(['CLAUDE_CODE', 'CURSOR'])
 
+const routingSchema = z
+  .object({
+    secondaryModel: managedWorkerModelSchema,
+    autoRoute: z.boolean(),
+    delegate: z.boolean(),
+    maxWorkers: z.union([z.literal(1), z.literal(2)]),
+    primaryOnly: z.boolean().optional(),
+  })
+  .strict()
+
 const openAiSelection = z
   .object({
+    routing: routingSchema.optional(),
     provider: z.literal('CHATGPT'),
     model: managedWorkerModelSchema.refine(isChatGptReplyModel),
   })
   .strict()
 
-export const chatReplySelectionSchema = z.union([
-  openAiSelection,
-  z
-    .object({ provider: nativeChatReplyProvider, model: managedWorkerModelSchema })
-    .strict()
-    .refine(({ provider, model }) => managedWorkerModelOptions(provider, [{ value: model, label: model }]).length > 0),
-])
+export const chatReplySelectionSchema = z
+  .union([
+    openAiSelection,
+    z
+      .object({ routing: routingSchema.optional(), provider: nativeChatReplyProvider, model: managedWorkerModelSchema })
+      .strict()
+      .refine(
+        ({ provider, model }) => managedWorkerModelOptions(provider, [{ value: model, label: model }]).length > 0,
+      ),
+  ])
+  .refine(({ provider, model, routing }) => {
+    if (!routing) return true
+    const value = routing.secondaryModel
+    return (
+      value !== model &&
+      (provider === 'CHATGPT'
+        ? isChatGptReplyModel(value)
+        : managedWorkerModelOptions(provider, [{ value, label: value }]).length > 0)
+    )
+  })
 
 export type NativeChatReplyProvider = z.infer<typeof nativeChatReplyProvider>
 export type ChatReplyCatalog = Record<
@@ -34,10 +58,27 @@ export type ChatReplyCatalog = Record<
 
 export type ChatReplySelection = z.infer<typeof chatReplySelectionSchema>
 
+// Routing uses an exact operation. Prose following a command can still be complex.
+export function resolveChatSelection(selection: ChatReplySelection, content: string): ChatReplySelection {
+  const routing = selection.routing
+  if (!routing || routing.primaryOnly) return { provider: selection.provider, model: selection.model }
+  if (routing.autoRoute && /^\/(?:report|runs|inventory|scenarios)\s+summarize$/i.test(content.trim()))
+    return { provider: selection.provider, model: routing.secondaryModel }
+  return selection
+}
+
+export function savedChatSelection(selection: ChatReplySelection) {
+  if (!selection.routing?.primaryOnly) return selection
+  const routing = { ...selection.routing }
+  delete routing.primaryOnly
+  return { ...selection, routing }
+}
+
 export function readChatReplySelection(value: string | null | undefined) {
   if (!value) return undefined
   try {
-    return chatReplySelectionSchema.safeParse(JSON.parse(value)).data
+    const saved = chatReplySelectionSchema.safeParse(JSON.parse(value)).data
+    return saved && savedChatSelection(saved)
   } catch {
     return undefined
   }

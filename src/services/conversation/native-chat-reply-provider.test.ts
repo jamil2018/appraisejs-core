@@ -25,6 +25,9 @@ vi.mock('@/services/provider-connection/cursor-connection-service', async origin
   bindCursorJourney: () => fixtures.cursor.bindJourney(),
   getCursorModelOptions: () => fixtures.cursor.modelOptions(),
 }))
+vi.mock('@/services/provider-connection/cursor-chat-transport', () => ({
+  createCursorChatTransport: () => ({ discover: fixtures.cursorModels, reusable: () => false, clear: async () => {} }),
+}))
 vi.mock('@/services/provider-connection/cursor-acp', async original => ({
   ...(await original<typeof import('@/services/provider-connection/cursor-acp')>()),
   requestCursorJourney: fixtures.cursorTurn,

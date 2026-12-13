@@ -33,7 +33,7 @@ vi.mock('./cursor-process', () => ({
   }),
 }))
 
-import { resolveCursorCli } from './cursor-cli'
+import { resolveCursorCli, stageCursorRelease } from './cursor-cli'
 import { startCursorCommand } from './cursor-process'
 
 it('verifies once for concurrent callers, rejects a bad update, and adopts a compatible release after retry', async () => {
@@ -92,5 +92,32 @@ it('verifies once for concurrent callers, rejects a bad update, and adopts a com
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('reuses verified archive bytes, repairs corruption and rejects an invalid replacement', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'grok-cache-'))
+  const file = path.join(home, '.appraise-cursor-cli-cache', 'release.tar.gz')
+  const bytes = 'synthetic vendor release'
+  const digest = createHash('sha256').update(bytes).digest('hex')
+  const fetchRelease = vi.fn(async () => new Response(bytes))
+  vi.stubGlobal('fetch', fetchRelease)
+  const stage = (dest: string, expected = digest) =>
+    stageCursorRelease('https://downloads.cursor.com/test', expected, path.join(home, dest), home)
+  try {
+    await stage('first')
+    await stage('second')
+    expect(fetchRelease).toHaveBeenCalledOnce()
+    expect(await readFile(path.join(home, 'second'), 'utf8')).toBe(bytes)
+    await writeFile(file, 'corrupted')
+    await stage('third')
+    expect(fetchRelease).toHaveBeenCalledTimes(2)
+    expect(await readFile(file, 'utf8')).toBe(bytes)
+    await expect(stage('fourth', '0'.repeat(64))).rejects.toThrow('verification failed')
+    expect(fetchRelease).toHaveBeenCalledTimes(3)
+    expect(await readFile(file, 'utf8')).toBe(bytes)
+  } finally {
+    vi.unstubAllGlobals()
+    await rm(home, { recursive: true, force: true })
   }
 })

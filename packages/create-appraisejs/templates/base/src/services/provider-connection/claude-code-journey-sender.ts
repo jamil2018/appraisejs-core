@@ -86,6 +86,7 @@ export async function createClaudeCodeJourneySender(bindJourney = bindClaudeCode
   let verifiedCleanup = false
   return {
     identity: bound.identity,
+    dispose: bound.dispose,
     cleanupVerified: () => verifiedCleanup,
     modelOptions: bound.modelOptions,
     async run(
@@ -115,3 +116,4 @@ export async function createClaudeCodeJourneySender(bindJourney = bindClaudeCode
 }
 
 export const bindClaudeCodeJourneySender = createClaudeCodeJourneySender
+export const bindClaudeCodeChatSender = () => createClaudeCodeJourneySender(() => bindClaudeCodeJourney(true))

@@ -164,3 +164,41 @@ it('does not execute additional operations after a tool is unavailable', async (
   expect(continuation.mock.calls[0]?.[1]).toBe(false)
   expect(execute).toHaveBeenCalledTimes(1)
 })
+
+it('batches only independent, verified empty reads and preserves call order across providers', async () => {
+  const { nativeProjectRead } = await import('./native-project-read')
+  const names = ['saved_scenario_inventory', 'latest_saved_report']
+  const execute = vi.fn<ProjectChatTools['execute']>()
+  const tools: ProjectChatTools = {
+    execute,
+    capabilities: names.map(name => ({ name, kind: 'read', output: 'local only' })),
+    definitions: names.map(name => ({
+      type: 'function',
+      name,
+      description: name,
+      strict: true,
+      parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    })),
+  }
+  const continuation = vi.fn(async () => [message('done')])
+  const signal = new AbortController().signal
+  const ask = (output: unknown[]) => settleProjectChat(output, [], tools, async () => true, signal, continuation)
+  const native = nativeProjectRead(tools, 'counts and report')
+  const calls = names.map((name, index) => call(String(index), name))
+  for (const bad of [call('2', 'draft_test_suite'), call('2', names[1], '{"project":"other"}'), calls[0]]) {
+    expect((await ask([calls[0], bad])).status).toBe('invalid_tool')
+  }
+  expect(await native.resolve('APPRAISE_READ:saved_scenario_inventory,draft_test_suite', signal)).toContain(
+    'No lookup ran',
+  )
+  expect(execute).not.toHaveBeenCalled()
+  for (const kind of ['native', 'chatgpt']) {
+    const pending = Promise.withResolvers<ReturnType<typeof reply>>()
+    execute.mockClear().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(reply('second'))
+    const result = kind === 'native' ? native.resolve('APPRAISE_READ:' + names.join(','), signal) : ask(calls)
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(2))
+    pending.resolve(reply('first'))
+    if (kind === 'native') expect(await result).toBe('first\n\nsecond')
+    else expect(await result).toMatchObject({ status: 'grounded', text: 'first\n\nsecond' })
+  }
+})

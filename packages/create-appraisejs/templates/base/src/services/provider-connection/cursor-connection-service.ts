@@ -1,3 +1,4 @@
+import { markChat } from '@/services/conversation/chat-reply-progress'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -7,6 +8,7 @@ import { ServiceError } from '@/services/shared/errors'
 
 import { requestCursorJourney, requestCursorModelOptions } from './cursor-acp'
 import { cursorCanConnectWithoutProfile, type CursorCli, resolveCursorCli } from './cursor-cli'
+import { createCursorChatTransport } from './cursor-chat-transport'
 import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
 
@@ -69,6 +71,16 @@ export function createCursorConnection(
   let revision = 0
   let activeReads = 0
   const catalog = createNativeModelCatalog()
+  const chatTransport = createCursorChatTransport()
+  let lastChat: { scope: string; key: string; account: string } | undefined
+  let discoveryAccount: string | undefined
+  let rotation: AbortController | undefined
+  async function retireChat() {
+    rotation?.abort()
+    discoveryAccount = undefined
+    lastChat = undefined
+    await chatTransport.clear()
+  }
 
   async function status(): Promise<CursorConnectionStatus> {
     if (operation) return { state: 'authorizing' }
@@ -80,7 +92,10 @@ export function createCursorConnection(
     if (startedAt !== revision) return status()
     if (!cli) return unavailable
     const observed = await observedAccount(cli)
-    if (observed !== 'connected') catalog.clear()
+    if (observed !== 'connected') {
+      catalog.clear()
+      await retireChat()
+    }
     if (startedAt !== revision) return status()
     if (observed === 'connected') {
       failure = undefined
@@ -96,6 +111,7 @@ export function createCursorConnection(
     revision += 1
     failure = undefined
     catalog.clear()
+    await retireChat()
 
     async function finish(cli: CursorCli) {
       try {
@@ -155,14 +171,21 @@ export function createCursorConnection(
     })
   }
 
+  function discoveryKey(digest: string, account: string, epoch: number) {
+    return JSON.stringify(['catalog', digest, createHash('sha256').update(account).digest('hex'), epoch])
+  }
+
   async function readVerifiedModels(cli: CursorCli, account: string, startedAt: number) {
     const digest = cli.bundleSha256
     if (operation || startedAt !== revision) return
-    return catalog.read(account, digest, async () => {
+    return catalog.read(account, digest, async background => {
       const signal = AbortSignal.timeout(30_000)
       activeReads += 1
       try {
-        const options = await cli.lookup((child, cwd) => requestCursorModelOptions(child, cwd, signal), signal)
+        const options =
+          !background && digest
+            ? await chatTransport.discover(cli, discoveryKey(digest, account, startedAt), signal)
+            : await cli.lookup((child, cwd) => requestCursorModelOptions(child, cwd, signal), signal)
         if (operation || startedAt !== revision) return
 
         return options
@@ -184,21 +207,109 @@ export function createCursorConnection(
         catalog.clear()
         return
       }
-      return await readVerifiedModels(cli, account, startedAt)
+      const models = await readVerifiedModels(cli, account, startedAt)
+      if (
+        models?.length &&
+        cli.bundleSha256 &&
+        chatTransport.reusable(discoveryKey(cli.bundleSha256, account, startedAt))
+      )
+        discoveryAccount = account
+      return models
     } finally {
       activeReads -= 1
     }
   }
 
-  async function bindJourney() {
+  async function prepareChatModels(project: string, model: string, secondaryModel?: string) {
+    if (operation || !project || !model) return false
+    const epoch = revision
+    const cli = await resolveCli()
+    if (!cli?.bundleSha256 || operation || revision !== epoch) return false
+    const controller = new AbortController()
+    // The catalogue and first model session may each need a cold handshake.
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(70_000)])
+    activeReads += 1
+    try {
+      const account = await readAccount(cli, signal)
+      if (!account || operation || revision !== epoch) return false
+      const models = [...new Set([model, secondaryModel].filter((value): value is string => !!value))].sort()
+      const scope = JSON.stringify([project, models, cli.bundleSha256, epoch])
+      const key = JSON.stringify([
+        scope,
+        createHash('sha256').update('appraise.cursor.account.v1\0').update(account).digest('hex'),
+      ])
+      const catalogKey = discoveryKey(cli.bundleSha256, account, epoch)
+      if (!chatTransport.canPrewarm(key, catalogKey)) return false
+      const available = await readVerifiedModels(cli, account, epoch)
+      if (!available || models.some(value => !available.some(option => option.value === value))) return false
+      if (operation || revision !== epoch || signal.aborted) return false
+      const ready = await chatTransport.prewarm(
+        cli,
+        key,
+        catalogKey,
+        [model, ...models.filter(value => value !== model)],
+        signal,
+      )
+      if (ready && !operation && revision === epoch) lastChat = { scope, key, account }
+      return ready
+    } catch {
+      return false
+    } finally {
+      controller.abort()
+      activeReads -= 1
+    }
+  }
+
+  async function presence(tab: string, event: 'open' | 'close' | 'resume') {
+    const epoch = revision
+    const replace = await chatTransport.presence(tab, event)
+    if (!replace || operation || epoch !== revision || rotation || activeReads) return
+
+    // Only replace a previously warmed process. Never send a keepalive prompt
+    // or let an old sign-in repopulate the idle slot after logout.
+    lastChat = undefined
+    const controller = new AbortController()
+    rotation = controller
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])
+    try {
+      const cli = await resolveCli()
+      if (!cli?.bundleSha256 || signal.aborted) return
+      const account = await readAccount(cli, signal)
+      if (!account || signal.aborted || operation || epoch !== revision || activeReads) return
+      const key = discoveryKey(cli.bundleSha256, account, epoch)
+      await chatTransport.discover(cli, key, signal)
+      if (!signal.aborted && chatTransport.reusable(key)) discoveryAccount = account
+    } catch {
+      // A failed warm-up leaves the next user send on the ordinary cold path.
+    } finally {
+      rotation = undefined
+    }
+  }
+
+  async function bindJourney(chat?: { project: string; model: string; secondaryModel?: string }) {
     const disconnected = () =>
       new ServiceError('Connect Grok Build in AI providers before starting a Journey role.', 'CONFLICT')
     const boundRevision = revision
     if (operation) throw disconnected()
     const cli = await resolveCli()
     if (!cli?.bundleSha256 || !/^[a-f0-9]{64}$/.test(cli.bundleSha256)) throw disconnected()
-    const account = await readAccount(cli).catch(() => undefined)
-    if (!account || operation || revision !== boundRevision) throw disconnected()
+    const models =
+      chat && [...new Set([chat.model, chat.secondaryModel].filter((value): value is string => !!value))].sort()
+    const scope = chat && JSON.stringify([chat.project, models, cli.bundleSha256, boundRevision])
+    // A warm binding may reuse catalogue identity, but run() still verifies
+    // the live account and runtime before any prompt leaves the app.
+    const warm = scope && lastChat?.scope === scope && chatTransport.reusable(lastChat.key) ? lastChat : undefined
+    const discovered =
+      scope &&
+      discoveryAccount &&
+      chatTransport.reusable(discoveryKey(cli.bundleSha256, discoveryAccount, boundRevision))
+        ? discoveryAccount
+        : undefined
+    const account = warm?.account ?? discovered ?? (await readAccount(cli).catch(() => undefined))
+    if (!account || operation || revision !== boundRevision) {
+      if (chat) await retireChat()
+      throw disconnected()
+    }
     const identity = {
       bundleSha256: cli.bundleSha256,
       accountFingerprint: createHash('sha256').update('appraise.cursor.account.v1\0').update(account).digest('hex'),
@@ -226,13 +337,56 @@ export function createCursorConnection(
         consumed = true
         activeReads += 1
         try {
-          const current = await resolveCli()
-          if (!current || current.bundleSha256 !== identity.bundleSha256) throw disconnected()
-          const currentAccount = await readAccount(current, dispatchSignal).catch(() => undefined)
-          if (currentAccount !== account || operation || revision !== boundRevision) throw disconnected()
+          markChat('verifyStart')
+          // The bound CLI owns a verified, leased bundle. Verify its account
+          // while resolving the current bundle, then require both identities.
+          const runtime = resolveCli()
+            .then(value => {
+              markChat('runtimeReady')
+              return value
+            })
+            .catch(() => undefined)
+          const [current, currentAccount] = await Promise.all([
+            runtime,
+            (chat ? Promise.resolve(cli) : runtime)
+              .then(value =>
+                value?.bundleSha256 === identity.bundleSha256 && value ? readAccount(value, dispatchSignal) : undefined,
+              )
+              .catch(() => undefined),
+          ])
+          if (
+            !current ||
+            current.bundleSha256 !== identity.bundleSha256 ||
+            currentAccount !== account ||
+            operation ||
+            revision !== boundRevision
+          ) {
+            if (chat) await retireChat()
+            throw disconnected()
+          }
+          markChat('verified')
           const deadline = AbortSignal.timeout(180_000)
           const signal = dispatchSignal ? AbortSignal.any([dispatchSignal, deadline]) : deadline
           signal.throwIfAborted()
+          if (
+            chat &&
+            scope &&
+            onChatText &&
+            !outputSchema &&
+            !reportProgress &&
+            preferences.managedWorkerModel === chat.model
+          ) {
+            const key = JSON.stringify([scope, identity.accountFingerprint])
+            const answer = await chatTransport.send(
+              current,
+              key,
+              signal,
+              { prompt, model: chat.model, secondaryModel: chat.secondaryModel, onChatText },
+              discoveryKey(identity.bundleSha256, account, boundRevision),
+            )
+            if (chatTransport.reusable(key)) lastChat = { scope, key, account }
+            return answer
+          }
           return await current.lookup(
             (child, cwd) =>
               requestCursorJourney(child, cwd, signal, {
@@ -258,7 +412,9 @@ export function createCursorConnection(
     signOut: () => changeSession('logout'),
     bindLookup: () => bindRead<boolean, false>(false),
     modelOptions,
+    prepareChatModels,
     bindJourney,
+    presence,
   }
 }
 
@@ -270,9 +426,11 @@ const connection = (processState.appraiseCursorConnection ??= createCursorConnec
   cursorCanConnectWithoutProfile,
 ))
 
+export const updateCursorChatPresence = connection.presence
 export const getCursorConnection = connection.status
 export const startCursorSignIn = connection.signIn
 export const disconnectCursor = connection.signOut
 export const bindCursorLookup = connection.bindLookup
 export const getCursorModelOptions = connection.modelOptions
 export const bindCursorJourney = connection.bindJourney
+export const prepareCursorChatModels = connection.prepareChatModels

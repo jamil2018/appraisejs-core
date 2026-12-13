@@ -145,3 +145,264 @@ describe('Claude Code connection', () => {
     },
   )
 })
+
+it('avoids duplicate warm Chat status probes but checks the current Claude account before each write', async () => {
+  let email = 'first@example.test'
+  const run = vi.fn<ClaudeCodeCli['run']>(async command =>
+    command === 'status' ? statusReply(email) : { exitCode: 0, output: '' },
+  )
+  const connection = createClaudeCodeConnection(async () => ({ executableSha256: 'a'.repeat(64), run }))
+  const send = async () =>
+    (await connection.bindJourney(true)).run('hello', undefined, {}, undefined, undefined, vi.fn())
+  await send()
+  await send()
+  expect(run.mock.calls.map(([cmd]) => cmd)).toEqual(['status', 'status', 'journey', 'status', 'journey'])
+  email = 'second@example.test'
+  await expect(send()).rejects.toThrow('Connect Claude Code')
+  expect(run.mock.calls.filter(([cmd]) => cmd === 'journey')).toHaveLength(2)
+})
+
+it('prepares only ordinary Chat image bytes and uses them after the final account check', async () => {
+  let email = 'first@example.test'
+  const calls: string[] = []
+  const dispose = vi.fn(async () => {
+    calls.push('dispose')
+  })
+  const preparedRun = vi.fn(async () => {
+    calls.push('prepared reply')
+    return { exitCode: 0, output: 'ready' }
+  })
+  const run = vi.fn<ClaudeCodeCli['run']>(async command => {
+    calls.push(command)
+    return command === 'status' ? statusReply(email) : { exitCode: 0, output: '' }
+  })
+  const prepareChat = vi.fn(async () => {
+    calls.push('prepare image')
+    return { run: preparedRun, dispose }
+  })
+  const connection = createClaudeCodeConnection(async () => ({
+    executableSha256: 'a'.repeat(64),
+    run,
+    prepareChat,
+  }))
+  const sender = await connection.bindJourney(true)
+  expect(calls).toEqual(['prepare image', 'status'])
+  await sender.run('hello', undefined, {}, undefined, undefined, vi.fn())
+  expect(calls).toEqual(['prepare image', 'status', 'status', 'prepared reply', 'dispose'])
+  expect(run.mock.calls.some(([command]) => command === 'journey')).toBe(false)
+
+  email = 'different@example.test'
+  const changed = await connection.bindJourney(true)
+  await expect(changed.run('hello', undefined, {}, undefined, undefined, vi.fn())).rejects.toThrow(
+    'Connect Claude Code',
+  )
+  expect(preparedRun).toHaveBeenCalledTimes(1)
+  expect(dispose).toHaveBeenCalledTimes(2)
+  await connection.bindJourney()
+  expect(prepareChat).toHaveBeenCalledTimes(2)
+})
+
+it('overlaps image staging with account verification and disposes an unauthorised image', async () => {
+  const status = Promise.withResolvers<ClaudeCodeReply>()
+  const prepared = Promise.withResolvers<NonNullable<Awaited<ReturnType<NonNullable<ClaudeCodeCli['prepareChat']>>>>>()
+  const dispose = vi.fn(async () => undefined)
+  const run = vi.fn<ClaudeCodeCli['run']>(async command =>
+    command === 'status' ? status.promise : { exitCode: 0, output: '' },
+  )
+  const prepareChat = vi.fn(() => prepared.promise)
+  const connection = createClaudeCodeConnection(async () => ({ executableSha256: 'a'.repeat(64), run, prepareChat }))
+  const binding = connection.bindJourney(true)
+  await vi.waitFor(() => expect(run).toHaveBeenCalledWith('status', { signal: undefined }))
+  expect(prepareChat).toHaveBeenCalledOnce()
+  prepared.resolve({ run: async () => ({ exitCode: 0, output: '' }), dispose })
+  status.resolve({ exitCode: 0, output: JSON.stringify({ loggedIn: false }) })
+  await expect(binding).rejects.toThrow('Connect Claude Code')
+  expect(dispose).toHaveBeenCalledOnce()
+})
+
+it('reuses picker verification for binding and disposes unused Chat preparation immediately', async () => {
+  const dispose = vi.fn(async () => {})
+  const run = vi.fn<ClaudeCodeCli['run']>(async command =>
+    command === 'status' ? statusReply('first@example.test') : { exitCode: 0, output: '' },
+  )
+  const connection = createClaudeCodeConnection(async () => ({
+    executableSha256: 'a'.repeat(64),
+    run,
+    prepareChat: async () => ({ dispose, run: async () => ({ exitCode: 0, output: '' }) }),
+  }))
+  await connection.modelOptions()
+  const unused = await connection.bindJourney(true)
+  await unused.dispose()
+  await unused.dispose()
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(run.mock.calls.filter(([cmd]) => cmd === 'status')).toHaveLength(1)
+  await (await connection.bindJourney(true)).run('hello')
+  expect(run.mock.calls.filter(([cmd]) => cmd === 'status')).toHaveLength(2)
+})
+
+it('checks the account on the prepared image and still hashes the current runtime before dispatch', async () => {
+  let email = 'first@example.test'
+  const status = vi.fn(async () => statusReply(email))
+  const preparedRun = vi.fn(async () => ({ exitCode: 0, output: 'ready' }))
+  const dispose = vi.fn(async () => {})
+  const run = vi.fn<ClaudeCodeCli['run']>(async command =>
+    command === 'status' ? statusReply('first@example.test') : { exitCode: 0, output: '' },
+  )
+  const resolveCli = vi.fn(async () => ({
+    executableSha256: 'a'.repeat(64),
+    run,
+    prepareChat: async () => ({ status, run: preparedRun, dispose }),
+  }))
+  const connection = createClaudeCodeConnection(resolveCli)
+  await connection.modelOptions()
+  await (await connection.bindJourney(true)).run('first', undefined, {}, undefined, undefined, vi.fn())
+  expect(status).toHaveBeenCalledOnce()
+  expect(preparedRun).toHaveBeenCalledOnce()
+  expect(run.mock.calls.filter(([command]) => command === 'status')).toHaveLength(1)
+  expect(resolveCli).toHaveBeenCalledTimes(3)
+
+  email = 'different@example.test'
+  await expect(
+    (await connection.bindJourney(true)).run('second', undefined, {}, undefined, undefined, vi.fn()),
+  ).rejects.toThrow('Connect Claude Code')
+  expect(preparedRun).toHaveBeenCalledOnce()
+  expect(dispose).toHaveBeenCalledTimes(2)
+})
+
+it('prepares one idle Chat image, claims it once, and still verifies the live account at dispatch', async () => {
+  let email = 'first@example.test'
+  const preparedRun = vi.fn(async () => ({ exitCode: 0, output: 'ready' }))
+  const dispose = vi.fn(async () => undefined)
+  const prepareChat = vi.fn(async () => ({ run: preparedRun, dispose }))
+  const run = vi.fn<ClaudeCodeCli['run']>(async command =>
+    command === 'status' ? statusReply(email) : { exitCode: 0, output: '' },
+  )
+  const connection = createClaudeCodeConnection(async () => ({ executableSha256: 'a'.repeat(64), run, prepareChat }))
+  await connection.prepareChat()
+  await connection.prepareChat()
+  expect(prepareChat).toHaveBeenCalledOnce()
+  await (await connection.bindJourney(true)).run('first', undefined, {}, undefined, undefined, vi.fn())
+  expect(preparedRun).toHaveBeenCalledOnce()
+  expect(run.mock.calls.filter(([command]) => command === 'status')).toHaveLength(2)
+
+  await connection.prepareChat()
+  expect(prepareChat).toHaveBeenCalledTimes(2)
+  email = 'second@example.test'
+  await expect(
+    (await connection.bindJourney(true)).run('second', undefined, {}, undefined, undefined, vi.fn()),
+  ).rejects.toThrow('Connect Claude Code')
+  expect(preparedRun).toHaveBeenCalledOnce()
+  // Both consumed copies and the replenished spare are released on mismatch.
+  expect(prepareChat).toHaveBeenCalledTimes(3)
+  expect(dispose).toHaveBeenCalledTimes(3)
+})
+
+it('releases an unused background image and prevents a late probe from restoring readiness', async () => {
+  const status = Promise.withResolvers<ClaudeCodeReply>()
+  const dispose = vi.fn(async () => undefined)
+  const prepareChat = vi.fn(async () => ({ run: async () => ({ exitCode: 0, output: '' }), dispose }))
+  const run = vi.fn<ClaudeCodeCli['run']>(async command =>
+    command === 'status' ? status.promise : { exitCode: 0, output: '' },
+  )
+  const connection = createClaudeCodeConnection(async () => ({ executableSha256: 'a'.repeat(64), run, prepareChat }))
+  const warming = connection.prepareChat()
+  await vi.waitFor(() => expect(run).toHaveBeenCalledWith('status', { signal: undefined }))
+  connection.releaseChat()
+  status.resolve(statusReply('first@example.test'))
+  await warming
+  await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce())
+  await connection.bindJourney(true)
+  expect(run.mock.calls.filter(([command]) => command === 'status')).toHaveLength(2)
+  expect(prepareChat).toHaveBeenCalledTimes(2)
+})
+
+it('refreshes background identity within two minutes and discards the old idle image after an account change', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    let email = 'first@example.test'
+    const disposed = vi.fn(async () => undefined)
+    const prepareChat = vi.fn(async () => ({ run: async () => ({ exitCode: 0, output: '' }), dispose: disposed }))
+    const run = vi.fn<ClaudeCodeCli['run']>(async command =>
+      command === 'status' ? statusReply(email) : { exitCode: 0, output: '' },
+    )
+    const connection = createClaudeCodeConnection(async () => ({ executableSha256: 'a'.repeat(64), run, prepareChat }))
+    await connection.prepareChat()
+    const firstStatusCount = run.mock.calls.filter(([command]) => command === 'status').length
+    email = 'second@example.test'
+    vi.setSystemTime(Date.now() + 61_000)
+    await connection.prepareChat()
+    expect(run.mock.calls.filter(([command]) => command === 'status')).toHaveLength(firstStatusCount + 1)
+    expect(disposed).toHaveBeenCalledTimes(2)
+    expect(prepareChat).toHaveBeenCalledTimes(2)
+    connection.releaseChat()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('checks standby bytes during binding, reserves one replacement and rejects an upgraded runtime before sending', async () => {
+  let digest = 'a'.repeat(64)
+  const beginStatusVerification = vi.fn()
+  const run = vi.fn(async () => statusReply('first@example.test'))
+  const status = vi.fn(async () => statusReply('first@example.test'))
+  const reply = vi.fn(async () => ({ exitCode: 0, output: 'answer' }))
+  const dispose = vi.fn(async () => {})
+  const prepareChat = vi.fn(async () => ({ status, beginStatusVerification, run: reply, dispose }))
+  const resolve = vi.fn(async () => ({ executableSha256: digest, run, prepareChat }))
+  const connection = createClaudeCodeConnection(resolve)
+  await connection.prepareChat()
+  const binding = await connection.bindJourney(true)
+  expect(resolve).toHaveBeenCalledOnce()
+  expect(beginStatusVerification).toHaveBeenCalledOnce()
+  expect(prepareChat).toHaveBeenCalledTimes(2)
+  expect(prepareChat).toHaveBeenLastCalledWith(true)
+  expect(status).not.toHaveBeenCalled()
+  digest = 'b'.repeat(64)
+  await expect(binding.run('private')).rejects.toThrow('Connect Claude Code')
+  expect(status).toHaveBeenCalledOnce()
+  expect(reply).not.toHaveBeenCalled()
+  expect(dispose).toHaveBeenCalledTimes(2)
+})
+
+it('retires pending replenishment when Chat closes and never issues a speculative account command', async () => {
+  const dispose = vi.fn(async () => {})
+  const status = vi.fn(async () => statusReply('first@example.test'))
+  const image = { status, run: vi.fn(async () => ({ exitCode: 0, output: 'ok' })), dispose }
+  const replacement = Promise.withResolvers<typeof image>()
+  const prepareChat = vi
+    .fn(async () => image)
+    .mockResolvedValueOnce(image)
+    .mockImplementationOnce(() => replacement.promise)
+  const connection = createClaudeCodeConnection(async () => ({
+    executableSha256: 'a'.repeat(64),
+    run: status,
+    prepareChat,
+  }))
+  await connection.prepareChat()
+  const binding = await connection.bindJourney(true)
+  await binding.dispose()
+  connection.releaseChat()
+  replacement.resolve(image)
+  await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(2))
+  expect(status).toHaveBeenCalledOnce()
+  expect(image.run).not.toHaveBeenCalled()
+  expect(prepareChat).toHaveBeenCalledTimes(2)
+})
+
+it('starts new standby preparation when Chat reopens before the previous refresh completes', async () => {
+  const late = Promise.withResolvers<ClaudeCodeReply>()
+  const run = vi.fn(async () => statusReply('active@example.test')).mockImplementationOnce(() => late.promise)
+  const dispose = vi.fn(async () => {})
+  const prepareChat = vi.fn(async () => ({ run, dispose }))
+  const connection = createClaudeCodeConnection(async () => ({ executableSha256: 'a'.repeat(64), run, prepareChat }))
+  const old = connection.prepareChat()
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce())
+  connection.releaseChat()
+  await connection.prepareChat()
+  expect(prepareChat).toHaveBeenCalledTimes(2)
+  late.resolve(statusReply('stale@example.test'))
+  await old
+  expect(dispose).toHaveBeenCalledOnce()
+  await (await connection.bindJourney(true)).run('active')
+  connection.releaseChat()
+})

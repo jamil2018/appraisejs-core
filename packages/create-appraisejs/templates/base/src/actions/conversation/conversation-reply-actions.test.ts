@@ -5,11 +5,13 @@ import {
   chatReplyProgress,
   type ChatReplyProgress,
 } from '@/services/conversation/chat-reply-progress'
-import type { ConversationTurn } from '@/services/conversation/conversation-service'
 
-import { isRetryableConversationReply, replyToPlainConversationMessage } from './conversation-reply-actions'
+import { replyToPlainConversationMessage } from './conversation-reply-actions'
 
 const mocks = vi.hoisted(() => ({
+  dispatch: vi.fn(),
+  lost: vi.fn(),
+  stopped: vi.fn(),
   profile: vi.fn(),
   reviewMode: vi.fn(),
   append: vi.fn(),
@@ -21,11 +23,22 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/services/conversation/native-chat-reply-provider', () => ({
   bindNativeChatReply: async (_provider: string, _model: string, ready: () => void) => {
     ready()
-    return mocks.ask
+    return Object.assign(mocks.ask, { identity: { accountFingerprint: 'fixture', bundleSha256: 'bundle' } })
   },
 }))
+vi.mock('@/services/conversation/chat-journal', () => ({
+  chatJournal: () => ({
+    dispatch: mocks.dispatch,
+    complete: mocks.complete,
+    lost: mocks.lost,
+    requestStop: async () => true,
+    stopped: mocks.stopped,
+  }),
+}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
-vi.mock('@/config/db-config', () => ({ default: { projectConversationMessage: { updateMany: mocks.complete } } }))
+vi.mock('@/config/db-config', () => ({
+  default: { projectConversation: { findFirst: async () => ({ id: 'scoped' }) } },
+}))
 vi.mock('@/services/conversation/conversation-service', () => ({
   appendConversationTurn: mocks.append,
 }))
@@ -45,6 +58,8 @@ const input = {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.dispatch.mockResolvedValue(true)
+  mocks.complete.mockResolvedValue(true)
   mocks.bind.mockResolvedValue({ status: 'ready', send: mocks.ask })
 })
 
@@ -74,15 +89,13 @@ it('keeps disconnected drafts unsaved and dispatches only the typed message and 
   expect(mocks.ask).toHaveBeenCalledWith(
     input.content,
     expect.any(AbortSignal),
-    undefined,
+    expect.any(Function),
     expect.any(Object),
     expect.any(Function),
   )
   expect(mocks.complete).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: expect.objectContaining({ id: 'reserved-reply', conversationId: input.conversationId }),
-      data: { content: 'ChatGPT reply\n\nCheck the visible receipt identifier.' },
-    }),
+    'ChatGPT reply · gpt-6.1-sol\n\nCheck the visible receipt identifier.',
+    [],
   )
 })
 
@@ -101,12 +114,8 @@ it('reports unconfirmed receipt and does not dispatch a replayed saved request',
   await replyToPlainConversationMessage(input, selection)
   await replyToPlainConversationMessage(input, selection)
   expect(mocks.ask).toHaveBeenCalledOnce()
-  expect(mocks.complete).toHaveBeenCalledOnce()
-  expect(mocks.complete).toHaveBeenCalledWith(
-    expect.objectContaining({
-      data: { content: expect.stringMatching(/did not confirm.*saved/) },
-    }),
-  )
+  expect(mocks.lost).toHaveBeenCalledOnce()
+  expect(mocks.complete).not.toHaveBeenCalled()
 })
 
 it('preserves the draft when the selected model cannot be dispatched', async () => {
@@ -117,57 +126,30 @@ it('preserves the draft when the selected model cannot be dispatched', async () 
   expect(mocks.ask).not.toHaveBeenCalled()
 })
 
-it('reuses the saved reply slot when the user retries after a known connection rejection', async () => {
-  const sameTurn = {
-    ...saved,
-    replayed: true,
-    messages: [
-      {
-        id: 'reserved-reply',
-        role: 'APPRAISE' as const,
-        content:
-          'ChatGPT disconnected while sending. This message is saved. Reconnect in Integrations → AI providers and retry.',
-      },
-    ],
-  } as ConversationTurn
+it('settles a disconnected ChatGPT turn without redispatching the saved key', async () => {
+  mocks.profile.mockResolvedValue({ key: 'fixture' })
+  mocks.append.mockResolvedValueOnce(saved).mockResolvedValueOnce({ ...saved, replayed: true })
+  mocks.ask.mockResolvedValue({ status: 'connect' })
+  await replyToPlainConversationMessage(input, selection)
+  await replyToPlainConversationMessage(input, selection)
+  expect(mocks.lost).toHaveBeenCalledWith(expect.stringMatching(/ChatGPT disconnected/))
+  expect(mocks.dispatch).toHaveBeenCalledOnce()
+  expect(mocks.ask).toHaveBeenCalledOnce()
+})
+
+it('commits grounded ChatGPT cards with their verified local source', async () => {
   mocks.profile.mockResolvedValue({ key: 'fixture' })
   mocks.append.mockResolvedValue(saved)
-  mocks.ask
-    .mockResolvedValueOnce({ status: 'connect' })
-    .mockResolvedValueOnce({ status: 'completed', text: 'Recovered' })
-  mocks.complete.mockResolvedValue({ count: 1 })
-  await expect(replyToPlainConversationMessage(input, selection)).rejects.toThrow(/retry this saved message/)
-  await replyToPlainConversationMessage(input, selection, sameTurn)
-  expect(mocks.append).toHaveBeenCalledOnce()
-  expect(mocks.ask).toHaveBeenCalledTimes(2)
-  expect(mocks.complete).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      where: expect.objectContaining({ id: 'reserved-reply' }),
-      data: { content: 'ChatGPT reply\n\nRecovered' },
-    }),
-  )
+  const records = [{ kind: 'TEST_CASE', id: 'case', title: 'Test' }]
+  mocks.ask.mockResolvedValue({ status: 'grounded', text: 'Local result', records })
+  await replyToPlainConversationMessage(input, selection)
+  expect(mocks.complete).toHaveBeenCalledWith('Local result', records)
 })
 
-it.each(['Cursor', 'Grok Build'])('recognizes saved %s connection failures only for Grok Build', name => {
-  const turn = {
-    ...saved,
-    messages: [
-      {
-        id: 'reserved-reply',
-        role: 'APPRAISE',
-        content:
-          name +
-          ' disconnected while sending. This message is saved. Reconnect in Integrations → AI providers and retry.',
-      },
-    ],
-  } as ConversationTurn
-  expect(isRetryableConversationReply(turn, { provider: 'CURSOR', model: 'default[]' })).toBe(true)
-  expect(isRetryableConversationReply(turn, selection)).toBe(false)
-})
-
-it.each(['CLAUDE_CODE', 'CURSOR'] as const)(
+it.each(['CHATGPT', 'CLAUDE_CODE', 'CURSOR'] as const)(
   'streams %s previews before saving only the terminal answer',
   async provider => {
+    mocks.profile.mockResolvedValue({ key: 'fixture' })
     const events: ChatReplyProgress[] = []
     mocks.append.mockResolvedValue(saved)
     mocks.ask.mockImplementation(async (_content, _signal, emit) => {
@@ -181,20 +163,25 @@ it.each(['CLAUDE_CODE', 'CURSOR'] as const)(
       event => events.push(event),
       () => replyToPlainConversationMessage(input, { provider, model: 'test' }),
     )
-    expect(events.map(e => e.kind)).toEqual(['preparing', 'preparing', 'waiting', 'delta', 'delta', 'settled'])
+    expect(events.map(e => e.kind)).toEqual(['waiting', 'delta', 'delta', 'settled'])
+    expect(mocks.append).toHaveBeenCalledWith(expect.objectContaining({ chatGeneration: expect.any(String) }))
+    expect(mocks.dispatch).toHaveBeenCalledOnce()
     expect(mocks.complete).toHaveBeenCalledOnce()
-    expect(mocks.complete.mock.calls[0][0].data.content).toMatch(/reply\n\nFirst second$/)
+    expect(mocks.complete.mock.calls[0][0]).toMatch(/reply · test\n\nFirst second$/)
   },
 )
 
-it.each(['CLAUDE_CODE', 'CURSOR'] as const)('discards partial and late %s text on Stop', async provider => {
+it.each(['CHATGPT', 'CLAUDE_CODE', 'CURSOR'] as const)('discards partial and late %s text on Stop', async provider => {
+  mocks.profile.mockResolvedValue({ key: 'fixture' })
   const events: ChatReplyProgress[] = []
   const stop = new AbortController()
   mocks.append.mockResolvedValue(saved)
   mocks.ask.mockImplementation(async (_content, signal, emit) => {
     emit('preview')
     stop.abort()
-    expect(signal.aborted).toBe(true)
+    await new Promise<void>(resolve =>
+      signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve(), { once: true }),
+    )
     emit('late')
     return { status: 'completed', text: 'late' }
   })
@@ -208,5 +195,7 @@ it.each(['CLAUDE_CODE', 'CURSOR'] as const)('discards partial and late %s text o
     { kind: 'delta', text: 'preview' },
     { kind: 'settled', failed: true },
   ])
-  expect(mocks.complete.mock.calls[0][0].data.content).toMatch(/^Appraise stopped/)
+  expect(mocks.ask.mock.calls[0][1].aborted).toBe(true)
+  expect(mocks.stopped).toHaveBeenCalledWith('unknown')
+  expect(mocks.complete).not.toHaveBeenCalled()
 })
