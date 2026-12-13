@@ -1122,10 +1122,17 @@ describe('local managed Analysis dispatch', () => {
   it('times out a hung sender, discards its late proposal and releases capacity only after it returns', async () => {
     const f = await ready()
     const pending = Promise.withResolvers<string>()
-    sender.run.mockReturnValueOnce(pending.promise)
+    const started = Promise.withResolvers<void>()
+    sender.run.mockImplementationOnce(() => {
+      started.resolve()
+      return pending.promise
+    })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const dispatched = expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
-    await vi.waitFor(() => expect(sender.run).toHaveBeenCalledOnce())
+    const dispatch = startAppManagedAnalysis(f.input, f.client)
+    // Wait for real SQLite setup without advancing fake time. Surface early dispatch errors directly.
+    await Promise.race([started.promise, dispatch])
+    expect(sender.run).toHaveBeenCalledOnce()
+    const dispatched = expect(dispatch).rejects.toThrow('UNKNOWN')
     await vi.advanceTimersByTimeAsync(210_000)
     await dispatched
     expect(sender.run.mock.calls[0]![2].signal.aborted).toBe(true)
