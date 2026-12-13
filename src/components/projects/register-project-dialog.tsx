@@ -37,7 +37,7 @@ export default function RegisterProjectDialog(
     onRegistered?: (targetProjectId: string) => void
   } = {},
 ) {
-  const router = useRouter()
+  const { replace } = useRouter()
   const [internalOpen, setInternalOpen] = useState(props.defaultOpen ?? false)
   const open = props.open ?? internalOpen
   const setOpen = props.onOpenChange ?? setInternalOpen
@@ -98,7 +98,7 @@ export default function RegisterProjectDialog(
       if (props.onRegistered) {
         props.onRegistered(response.data.targetProjectId)
       } else {
-        router.replace(withProjectScope('/projects', response.data.targetProjectId))
+        replace(withProjectScope('/projects', response.data.targetProjectId))
       }
     })
   }

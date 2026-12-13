@@ -1,3 +1,5 @@
+'use client'
+
 import FlowDiagram from '@/components/diagram/flow-diagram'
 import { LinearStepEditor } from '@/components/diagram/linear-step-editor'
 import type { FlowBlock, TemplateTestCaseNodeOrderMap } from '@/types/diagram/diagram'

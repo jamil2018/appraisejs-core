@@ -70,8 +70,11 @@ const ModifyTestCase = async ({
   params: Promise<{ id: string }>
   searchParams?: Promise<{ back?: string }>
 }) => {
-  const [{ id }, query] = await Promise.all([params, searchParams])
-  const testCaseResponse = await getTestCaseByIdAction(id)
+  const [{ id }, query, testCaseResponse] = await Promise.all([
+    params,
+    searchParams,
+    params.then(({ id }) => getTestCaseByIdAction(id)),
+  ])
   if (testCaseResponse.error) {
     return (
       <AuthoringLoadError

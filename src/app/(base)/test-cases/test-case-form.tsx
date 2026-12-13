@@ -10,7 +10,7 @@ import {
 } from './create-from-template/create-from-template-helpers'
 import { InlineTagCreationDialog } from './inline-tag-creation-dialog'
 import { InlineTestSuiteCreationDialog } from './inline-test-suite-creation-dialog'
-import TestCaseFlow from './test-case-flow'
+import dynamic from 'next/dynamic'
 import type { TagFormSubmitAction } from '@/app/(base)/tags/tag-form-helpers'
 import type { TestSuiteFormSubmitAction } from '@/app/(base)/test-suites/test-suite-helpers'
 import type { FlowBlock, NodeOrderMap } from '@/types/diagram/diagram'
@@ -81,6 +81,11 @@ import {
   type AuthoringView,
   type TestCaseFormErrors,
 } from './test-case-form-reducer'
+
+const TestCaseFlow = dynamic(() => import('./test-case-flow'), {
+  ssr: false,
+  loading: () => <div className="h-full min-h-64 animate-pulse rounded-lg bg-muted" />,
+})
 
 type DraftEditing = { projectId: string; moduleId?: string; suiteId?: string; record?: { id: string; version: number } }
 

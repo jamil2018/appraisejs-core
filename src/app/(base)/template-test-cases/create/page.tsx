@@ -17,14 +17,14 @@ export const metadata: Metadata = {
 }
 
 const CreateTemplateTestCase = async () => {
-  const [project, pageData] = await Promise.all([
-    requireActiveProjectForMutation(),
-    loadCreateTemplateTestCasePageData(),
-  ])
+  const projectPromise = requireActiveProjectForMutation()
+  const pageData = await loadCreateTemplateTestCasePageData()
 
   if (pageData.status === 'error') {
     return <div>Error: {pageData.message}</div>
   }
+
+  const project = await projectPromise
 
   return (
     <>

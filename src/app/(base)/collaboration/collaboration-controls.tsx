@@ -32,7 +32,7 @@ type ActiveOperation = CollaborationOperationReview
 type Mutation = ReturnType<typeof useCollaborationMutation>
 
 function useCollaborationMutation() {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [message, setMessage] = useState<string>()
   const [pending, startTransition] = useTransition()
   const run = (operation: () => Promise<ActionResponse>, onSuccess?: (data: ActionResponse['data']) => void) => {
@@ -41,7 +41,7 @@ function useCollaborationMutation() {
       setMessage(response.success ? 'Saved.' : (response.error ?? 'The operation failed.'))
       if (response.success) {
         onSuccess?.(response.data)
-        router.refresh()
+        refresh()
       }
     })
   }

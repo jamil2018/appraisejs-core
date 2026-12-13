@@ -15,7 +15,7 @@ export function ScenarioHelpers({
   projectId: string
   view: 'staged' | 'working'
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [open, setOpen] = useState(false)
   const [preview, setPreview] = useState(false)
   const [pending, setPending] = useState(false)
@@ -50,7 +50,7 @@ export function ScenarioHelpers({
       const result = await response.json()
       if (result.status === 'local') {
         setSaved(true)
-        router.refresh()
+        refresh()
       } else
         setError(
           result.status === 'stale'

@@ -30,14 +30,14 @@ export function HistoricalRerunControl({
   const [expanded, setExpanded] = useState(false)
   const [result, setResult] = useState<Result>()
   const hydrated = useHydrated()
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [pending, startTransition] = useTransition()
   const started = review.status === 'started' ? review : result?.status === 'started' ? result : undefined
   if (started && chat)
     return (
       <div role="status" className="space-y-2 text-sm">
         <p>Rerun recorded. Checking the successor run.</p>
-        <Button variant="outline" size="sm" onClick={() => router.refresh()}>
+        <Button variant="outline" size="sm" onClick={() => refresh()}>
           Refresh rerun status
         </Button>
       </div>
@@ -71,7 +71,7 @@ export function HistoricalRerunControl({
           ...(permission ? { permission: permission.permission } : {}),
         })
         setResult(next)
-        if (chat && next.status === 'started') router.refresh()
+        if (chat && next.status === 'started') refresh()
       } catch {
         setResult({
           status: 'error',
@@ -135,7 +135,7 @@ export function HistoricalRerunControl({
       )}
       {result?.status === 'error' && <p role="alert">{result.message}</p>}
       {chat && result?.status === 'error' && (
-        <Button size="sm" variant="outline" onClick={() => router.refresh()}>
+        <Button size="sm" variant="outline" onClick={() => refresh()}>
           Refresh saved review
         </Button>
       )}

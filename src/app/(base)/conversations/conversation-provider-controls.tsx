@@ -32,7 +32,7 @@ function ReadAction({
   disabled?: boolean
   variant?: 'outline' | 'default'
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState('')
 
@@ -45,7 +45,7 @@ function ReadAction({
       } catch {
         setError('Could not confirm the update. Refresh this chat for the latest status.')
       } finally {
-        router.refresh()
+        refresh()
       }
     })
   }

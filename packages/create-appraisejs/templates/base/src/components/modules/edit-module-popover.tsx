@@ -25,11 +25,11 @@ export function EditModulePopover({
   onSaved?: () => void
   returnTo?: string
 }) {
-  const router = useRouter()
+  const { replace, refresh } = useRouter()
   const [draft, setDraft] = useState(returnTo ? item : null)
   function close() {
     setDraft(null)
-    if (returnTo) router.replace(returnTo)
+    if (returnTo) replace(returnTo)
   }
   return (
     <Popover open={!!draft} onOpenChange={open => (open ? setDraft(item) : close())}>
@@ -54,7 +54,7 @@ export function EditModulePopover({
             onSaved={() => {
               close()
               onSaved?.()
-              if (!returnTo) router.refresh()
+              if (!returnTo) refresh()
             }}
           />
         </PopoverContent>

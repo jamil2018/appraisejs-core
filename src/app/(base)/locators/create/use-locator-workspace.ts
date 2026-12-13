@@ -41,7 +41,7 @@ export function useLocatorWorkspace({
   onSaveSuccess,
   onClose,
 }: CreateLocatorWorkspaceProps) {
-  const router = useRouter()
+  const { push, refresh } = useRouter()
   const payloadSignatureRef = useRef('')
   const isModifyMode = mode === 'modify'
   const isInlineMode = displayMode === 'inline'
@@ -158,7 +158,7 @@ export function useLocatorWorkspace({
     if (!returnToChat) return
     setIsReturning(true)
     try {
-      if (await closePicker()) router.push(returnToChat)
+      if (await closePicker()) push(returnToChat)
     } finally {
       setIsReturning(false)
     }
@@ -194,8 +194,8 @@ export function useLocatorWorkspace({
       } else if (returnToChat) {
         await handleReturnToChat()
       } else {
-        router.push(authoringReturn ?? (projectId ? withProjectScope('/locators', projectId) : '/locators'))
-        router.refresh()
+        push(authoringReturn ?? (projectId ? withProjectScope('/locators', projectId) : '/locators'))
+        refresh()
       }
       return
     }

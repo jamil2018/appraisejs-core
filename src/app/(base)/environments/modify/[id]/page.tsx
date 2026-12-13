@@ -23,14 +23,15 @@ const ModifyEnvironment = async ({
   searchParams?: Promise<{ project?: string }>
 }) => {
   const [{ id }, query] = await Promise.all([params, searchParams])
-  const [project, { data: environmentToBeEditedData, error: environmentToBeEditedError }] = await Promise.all([
-    requireActiveProject(query?.project),
-    getEnvironmentByIdAction(id),
-  ])
+  const environmentPromise = getEnvironmentByIdAction(id)
+  const projectPromise = requireActiveProject(query?.project)
+  const { data: environmentToBeEditedData, error: environmentToBeEditedError } = await environmentPromise
 
   if (environmentToBeEditedError) {
     return <div>Error: {environmentToBeEditedError}</div>
   }
+
+  const project = await projectPromise
 
   const [environmentData] = getEnvironmentTableRows([environmentToBeEditedData])
   if (!environmentData) {

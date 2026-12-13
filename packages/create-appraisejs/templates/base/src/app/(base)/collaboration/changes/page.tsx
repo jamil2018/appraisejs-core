@@ -57,18 +57,16 @@ async function pullReviewLink(project: ActiveProjectContext, number: number, rep
 }
 
 async function GitHubBranchReview({ project }: { project: ActiveProjectContext }) {
-  const [{ card: branch, fingerprint }, land] = await Promise.all([
-    reviewBranchChanges(
-      project,
-      landRehearsalEnabled()
-        ? async (path, head) => {
-            await verifyLandCheckout(path, head)
-          }
-        : undefined,
-    ),
-    reviewLandRehearsal(project),
-  ])
-  const pullLink = await branchPullLink(project, branch)
+  const landPromise = reviewLandRehearsal(project)
+  const { card: branch, fingerprint } = await reviewBranchChanges(
+    project,
+    landRehearsalEnabled()
+      ? async (path, head) => {
+          await verifyLandCheckout(path, head)
+        }
+      : undefined,
+  )
+  const [pullLink, land] = await Promise.all([branchPullLink(project, branch), landPromise])
   async function apply(form: FormData): Promise<BranchActionResult> {
     'use server'
     if (!branch.next || JSON.stringify(form.getAll('confirmation')) !== JSON.stringify([branch.next]))

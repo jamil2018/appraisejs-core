@@ -91,7 +91,7 @@ export function TemplateEditor({
   stages: Stage[]
   selectedVersionId?: string
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const selectedTemplate = templates.find(template => template.id === selectedVersionId)
   const orderedTemplates = selectedTemplate
     ? [selectedTemplate, ...templates.filter(template => template.id !== selectedVersionId)]
@@ -168,7 +168,7 @@ export function TemplateEditor({
       const result = await saveJourneyTemplateAction(projectId, { ...value, archived })
       if (result.ok) {
         if (!archived) update()
-        router.refresh()
+        refresh()
       }
       setNotice(result.ok ? (archived ? 'Template archived.' : 'Template version saved.') : result.error)
     })

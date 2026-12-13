@@ -15,8 +15,9 @@ export const metadata: Metadata = {
 }
 
 const CreateLocatorGroup = async ({ searchParams }: { searchParams?: Promise<{ project?: string }> }) => {
+  const query = await searchParams
   const [project, { data: moduleList, error: moduleListError }] = await Promise.all([
-    requireActiveProject((await searchParams)?.project),
+    requireActiveProject(query?.project),
     getAllModulesAction(),
   ])
 

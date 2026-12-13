@@ -35,8 +35,12 @@ import { OperatorTriageControl } from './operator-triage-control'
 import { ChatAnalysisReviewCard } from './proposed-checks-card'
 import { analysisReviewEvent } from './proposed-checks-event'
 import { toAnalysisRevisionView } from './quality-journey-view-model'
-import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { TriageReportPanel } from './triage-report-panel'
+import dynamic from 'next/dynamic'
+
+const ScenarioPortfolioReview = dynamic(() =>
+  import('./scenario-portfolio-review').then(module => module.ScenarioPortfolioReview),
+)
 
 type JourneyChatFocusView = {
   observation: {

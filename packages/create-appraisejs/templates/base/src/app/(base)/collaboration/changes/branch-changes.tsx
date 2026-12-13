@@ -133,10 +133,10 @@ export function BranchChanges({
   children?: ReactNode
   apply: (form: FormData) => Promise<BranchActionResult>
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [result, submit, pending] = useActionState(async (_: BranchActionResult | null, form: FormData) => {
     const response = await apply(form)
-    router.refresh()
+    refresh()
     return response
   }, null)
   return (

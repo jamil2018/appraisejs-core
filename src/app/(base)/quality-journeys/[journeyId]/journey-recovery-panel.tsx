@@ -29,7 +29,7 @@ function useRecoverySubmission(props: Props, operation: Operation, reason: strin
   const [observation, setObservation] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
   const request = useRef<PendingRequest | null>(null)
-  const router = useRouter()
+  const { refresh } = useRouter()
 
   function submit() {
     if (pending) return
@@ -55,7 +55,7 @@ function useRecoverySubmission(props: Props, operation: Operation, reason: strin
         }
         setObservation(cleanupSummary(result.data))
         request.current = null
-        router.refresh()
+        refresh()
       } catch {
         setError('Connection interrupted. Try again to check the same request.')
       }

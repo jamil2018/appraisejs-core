@@ -30,7 +30,7 @@ function ManagedScenarioAutomationControlContent({
   recovery?: { attemptId: string; candidateHash: string; detail: string } | null
   correction?: { attemptId: string; failureHash: string; detail: string } | null
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [pending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const consumed = useRef(false)
@@ -79,7 +79,7 @@ function ManagedScenarioAutomationControlContent({
                 'The preparation response was interrupted. Reload to inspect its current state before taking further action.',
               )
             }
-            router.refresh()
+            refresh()
           })
         }}
       >
