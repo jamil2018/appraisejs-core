@@ -20,6 +20,8 @@ import { ExactAnalysisReview } from './exact-analysis-review'
 import { useJourneyStatusFreshness } from './journey-status-observation'
 import type { AnalysisRevisionView } from './quality-journey-view-model'
 
+const EMPTY_ANALYSIS_REVISIONS: AnalysisRevisionView[] = []
+
 const storedDraftSchema = z.object({
   answers: z.record(z.string()),
   feedback: z.record(z.object({ general: z.string(), criteria: z.record(z.string()) })),
@@ -164,7 +166,7 @@ export function AnalysisReviewControls({
   needsTargetUrl,
   suggestedTargetUrl,
   targetProjectId,
-  previousAnalyses = [],
+  previousAnalyses = EMPTY_ANALYSIS_REVISIONS,
 }: {
   journeyId: string
   stage: string

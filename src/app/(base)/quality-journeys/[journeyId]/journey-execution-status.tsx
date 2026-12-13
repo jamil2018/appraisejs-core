@@ -10,6 +10,7 @@ import {
 } from './journey-execution-controls'
 
 type Execution = Awaited<ReturnType<typeof getQualityJourneyExecution>>
+const EMPTY_SCENARIO_TITLES: Record<string, string> = {}
 
 function readable(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replaceAll('_', ' ')
@@ -30,7 +31,7 @@ export function JourneyExecutionStatus({
   stage,
   capsuleIds,
   environments,
-  scenarioTitles = {},
+  scenarioTitles = EMPTY_SCENARIO_TITLES,
 }: {
   execution: Execution
   journeyId: string

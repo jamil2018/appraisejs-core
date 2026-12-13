@@ -133,8 +133,10 @@ export default async function ScenarioDraftPage({
   }
   const steps = details?.steps ?? []
   const defaultNodesOrder: NodeOrderMap = Object.fromEntries(steps.map(step => [step.nodeId, step]))
-  const responses = await loadTestCaseFormResourceResponses()
-  const definitions = await listReferencedStepDefinitionOptionsAction(steps.map(step => step.invocation.step))
+  const [responses, definitions] = await Promise.all([
+    loadTestCaseFormResourceResponses(),
+    listReferencedStepDefinitionOptionsAction(steps.map(step => step.invocation.step)),
+  ])
   const resources = getTestCaseFormRouteResources({ ...responses, editorDefinitionsResponse: definitions })
   const loadError = getTestCaseRouteLoadError([...Object.values(responses), definitions])
   const moduleNames = new Map(modules.map(module => [module.id, module.label]))

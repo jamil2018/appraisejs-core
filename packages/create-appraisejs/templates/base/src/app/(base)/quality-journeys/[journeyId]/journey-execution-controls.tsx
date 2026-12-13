@@ -9,6 +9,7 @@ import { qualityJourneyExecutionAction } from '../quality-journey-execution-acti
 import { JourneyEnvironmentSelect } from './journey-environment-select'
 
 type Action = Parameters<typeof qualityJourneyExecutionAction>[0]
+const EMPTY_SCENARIO_TITLES: Record<string, string> = {}
 
 export function JourneyExecutionCommand({
   action,
@@ -146,7 +147,7 @@ export function JourneyRerunProposalForm({
   cycleId,
   evidenceIds,
   scenarioRevisionIds,
-  scenarioTitles = {},
+  scenarioTitles = EMPTY_SCENARIO_TITLES,
 }: {
   journeyId: string
   cycleId: string

@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   ...(disableDevtools && {
     devIndicators: false,
   }),
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'recharts', '@xyflow/react', 'motion'],
+  },
   allowedDevOrigins: ['127.0.0.1'],
   // Suppress Turbopack NFT false positive when tracing cwd-based path helpers (import trace lists next.config).
   turbopack: {

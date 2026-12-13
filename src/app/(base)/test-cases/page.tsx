@@ -15,8 +15,10 @@ export const metadata: Metadata = {
 }
 
 export default async function TestCases() {
-  const project = await requireActiveProjectForMutation()
-  const { data, success, error, message } = await getAllTestCasesAction()
+  const [project, { data, success, error, message }] = await Promise.all([
+    requireActiveProjectForMutation(),
+    getAllTestCasesAction(),
+  ])
   const rows = getTestCaseRows(data)
 
   return (

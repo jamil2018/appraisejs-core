@@ -23,8 +23,10 @@ export const metadata: Metadata = {
 }
 
 const CreateTestCase = async () => {
-  const project = await requireActiveProjectForMutation()
-  const resourceResponses = await loadTestCaseFormResourceResponses()
+  const [project, resourceResponses] = await Promise.all([
+    requireActiveProjectForMutation(),
+    loadTestCaseFormResourceResponses(),
+  ])
   const loadError = getTestCaseRouteLoadError(Object.values(resourceResponses))
 
   if (loadError) {

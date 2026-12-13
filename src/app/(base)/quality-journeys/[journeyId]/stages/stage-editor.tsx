@@ -21,6 +21,7 @@ import { StageFinding } from './stage-finding'
 import { StageAgentReview } from './stage-agent-review'
 
 type Versions = Awaited<ReturnType<typeof listJourneyStageVersions>>
+const EMPTY_STAGE_PINS: Versions = []
 const initial: JourneyStageDefinition = {
   title: '',
   insertionPoint: 'AFTER_RESULTS',
@@ -86,7 +87,7 @@ export function StageEditor({
   mutable = false,
   canPinBefore = false,
   versions,
-  pins = [],
+  pins = EMPTY_STAGE_PINS,
   initialVersion,
 }: {
   projectId: string

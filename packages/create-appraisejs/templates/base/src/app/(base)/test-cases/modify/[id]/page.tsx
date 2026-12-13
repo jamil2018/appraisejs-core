@@ -116,11 +116,11 @@ const ModifyTestCase = async ({
     )
   }
 
-  const resourceResponses = await loadTestCaseFormResourceResponses()
   const defaultNodesOrder = buildNodeOrderFromTestCaseSteps(testCase.steps)
-  const editorDefinitionsResponse = await listReferencedStepDefinitionOptionsAction(
-    Object.values(defaultNodesOrder).map(node => node.invocation.step),
-  )
+  const [resourceResponses, editorDefinitionsResponse] = await Promise.all([
+    loadTestCaseFormResourceResponses(),
+    listReferencedStepDefinitionOptionsAction(Object.values(defaultNodesOrder).map(node => node.invocation.step)),
+  ])
   const loadError = getTestCaseRouteLoadError([
     testCaseResponse,
     ...Object.values(resourceResponses),

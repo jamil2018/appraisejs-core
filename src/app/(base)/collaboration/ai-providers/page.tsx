@@ -59,13 +59,16 @@ export default async function AiProvidersPage({ searchParams }: { searchParams: 
   const requested = providers.find(provider => provider.id === query.provider)
   const selected = requested ?? providers[0]
   const explicitProject = typeof query.project === 'string' ? query.project : undefined
+  const [cookieProjectId, savedWork, controls] = await Promise.all([
+    readActiveProjectCookie(),
+    resolveSavedWorkReturn(query.returnTo, explicitProject),
+    providerControls(selected.id),
+  ])
   const project = await resolveActiveProject({
     urlProjectId: explicitProject,
-    cookieProjectId: await readActiveProjectCookie(),
+    cookieProjectId,
   })
-  const savedWork = await resolveSavedWorkReturn(query.returnTo, explicitProject)
   const projectId = project?.id
-  const controls = await providerControls(selected.id)
   return (
     <div className="min-w-0 max-w-5xl space-y-4">
       <ReturnToWork savedWork={savedWork} />

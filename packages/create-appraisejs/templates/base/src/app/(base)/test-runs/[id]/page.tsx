@@ -35,12 +35,14 @@ interface TestRunDetailPageProps {
 }
 
 export default async function TestRunDetailPage({ params, searchParams }: TestRunDetailPageProps) {
-  const { id } = await params
-  const { project, view, back: returnTo, module: moduleId, filter, q, cursor } = await searchParams
+  const [{ id }, query] = await Promise.all([params, searchParams])
+  const { project, view, back: returnTo, module: moduleId, filter, q, cursor } = query
   const activeProject = await requireActiveProject(project)
-  const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
+  const [selectedModule, response] = await Promise.all([
+    requireExecutionModule(activeProject.id, moduleId),
+    getTestRunByIdAction(id, activeProject.id),
+  ])
   if (selectedModule) await requireModuleRun(activeProject.id, selectedModule.id, id)
-  const response = await getTestRunByIdAction(id, activeProject.id)
 
   const testRun = getTestRunDetailsData(response.data)
   if (response.error || !testRun) {

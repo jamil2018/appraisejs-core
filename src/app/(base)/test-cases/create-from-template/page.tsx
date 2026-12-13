@@ -28,10 +28,12 @@ const CreateTestCaseFromTemplate = async ({
 }) => {
   const resolvedSearchParams = searchParams ? await searchParams : {}
   const selectedTemplateTestCaseId = resolvedSearchParams.templateTestCaseId ?? ''
-  const project = await requireActiveProjectForMutation()
+  const [project, { templateTestCasesResponse, resourceResponses }] = await Promise.all([
+    requireActiveProjectForMutation(),
+    loadCreateFromTemplateRouteResources(),
+  ])
 
   const back = authoringReturnTo(resolvedSearchParams.back, project.id)
-  const { templateTestCasesResponse, resourceResponses } = await loadCreateFromTemplateRouteResources()
   const templateTestCases = getTemplateTestCasesWithSteps(templateTestCasesResponse.data)
   const editorDefinitionsResponse = await listReferencedStepDefinitionOptionsAction(
     collectTemplateStepReferences(templateTestCases),

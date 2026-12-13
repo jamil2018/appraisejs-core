@@ -10,7 +10,7 @@ import {
 
 export { workspaceHistoryPageSize }
 
-export type WorkspaceHistoryItem = {
+type WorkspaceHistoryItem = {
   id: string
   kind: 'chat' | 'journey'
   title: string

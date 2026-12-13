@@ -27,8 +27,10 @@ export const metadata: Metadata = {
 }
 
 export default async function TemplateTestCasesPage() {
-  const project = await requireActiveProjectForMutation()
-  const { data, error } = await getAllTemplateTestCasesAction()
+  const [project, { data, error }] = await Promise.all([
+    requireActiveProjectForMutation(),
+    getAllTemplateTestCasesAction(),
+  ])
   const rows = Array.isArray(data) ? data.filter(isTemplateTestCaseWithSteps) : []
 
   if (error) return <div role="alert">Error: {error}</div>

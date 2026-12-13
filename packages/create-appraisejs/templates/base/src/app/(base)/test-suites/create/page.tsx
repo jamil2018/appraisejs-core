@@ -28,8 +28,9 @@ const CreateTestSuite = async ({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) => {
-  const project = await requireActiveProjectForMutation()
-  const { fromChat, offer, module: moduleId } = await searchParams
+  const [project, query] = await Promise.all([requireActiveProjectForMutation(), searchParams])
+  const { fromChat, offer, module: moduleId } = query
+  const formResources = Promise.all([getAllTestCasesAction(), getAllModulesAction(), getAllTagsAction()])
   if (
     (fromChat !== undefined || offer !== undefined) &&
     (typeof fromChat !== 'string' || !fromChat || typeof offer !== 'string' || !offer)
@@ -53,11 +54,7 @@ const CreateTestSuite = async ({
           project.id,
         )
   if (saved?.receipt) redirect(redirectPath)
-  const [testCasesResponse, moduleListResponse, tagsResponse] = await Promise.all([
-    getAllTestCasesAction(),
-    getAllModulesAction(),
-    getAllTagsAction(),
-  ])
+  const [testCasesResponse, moduleListResponse, tagsResponse] = await formResources
 
   const loadError = testCasesResponse.error || moduleListResponse.error || tagsResponse.error
   if (loadError) {

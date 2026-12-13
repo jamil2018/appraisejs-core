@@ -68,7 +68,7 @@ export function getAutomationRunLogPath(runId: string, projectRoot?: string): st
   return path.join(getAutomationReportLogsDir(runId, projectRoot), 'run.log')
 }
 
-export function toProjectRelativePath(targetPath: string, projectRoot?: string): string {
+function toProjectRelativePath(targetPath: string, projectRoot?: string): string {
   const normalizedTargetPath = targetPath.replace(/\\/g, '/')
   const normalizedRepoRoot = getPathRoot(projectRoot).replace(/\\/g, '/')
   const normalizedPath = path.isAbsolute(targetPath)

@@ -7,7 +7,6 @@ import { Prisma, type PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
-import { assertCurrentCoordinatorSession, type CoordinatorSessionBinding } from './quality-journey-coordinator-session'
 import { replaceQualityJourneyWorkAuthorizationForTakeoverInTransaction } from './quality-journey-service'
 import { assertQualityJourneyMutable } from './quality-journey-terminal'
 
@@ -408,8 +407,6 @@ function sameSnapshot(left: HandoffSnapshot, right: HandoffSnapshot) {
  * ingress to the effective coordinator session after an approved takeover so
  * a fenced task cannot create or dispatch new work through an old generation.
  */
-export { assertCurrentCoordinatorSession, type CoordinatorSessionBinding }
-
 async function assertHandoffSnapshotCurrent(
   handoff: {
     journeyId: string

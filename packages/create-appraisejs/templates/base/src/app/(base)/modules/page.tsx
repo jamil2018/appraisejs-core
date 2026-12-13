@@ -26,15 +26,19 @@ export default async function Modules({
   searchParams?: Promise<{ edit?: string; create?: string; back?: string; fromChat?: string; offer?: string }>
 } = {}) {
   const query = await searchParams
-  const project = await requireActiveProjectForMutation()
+  const projectPromise = requireActiveProjectForMutation()
+  const modulesPromise = getAllModulesAction()
+  const project = await projectPromise
   const open = !query?.edit && query?.create === 'module'
-  const suggestion = open
-    ? await readEditorHandoff(project.id, 'module', query.fromChat, query.offer).catch(error => {
-        if (error instanceof ServiceError && error.code === 'NOT_FOUND') notFound()
-        throw error
-      })
-    : undefined
-  const { data, error } = await getAllModulesAction()
+  const [suggestion, { data, error }] = await Promise.all([
+    open
+      ? readEditorHandoff(project.id, 'module', query.fromChat, query.offer).catch(error => {
+          if (error instanceof ServiceError && error.code === 'NOT_FOUND') notFound()
+          throw error
+        })
+      : Promise.resolve(undefined),
+    modulesPromise,
+  ])
   const rows = getModuleTableRows(data)
 
   if (error) return <div role="alert">Error: {error}</div>

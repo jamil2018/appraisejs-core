@@ -25,6 +25,8 @@ import {
   useProjectNavigationState,
 } from './project-navigation-helpers'
 
+const EMPTY_RECENT_ITEMS: Record<string, RecentWorkspaceItem[]> = {}
+
 const mobileLinkClass =
   'app-nav-item app-focus flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted'
 
@@ -33,7 +35,7 @@ export default function MobileNavigation({
   providerRunsEnabled = false,
   projects = emptyNavigationProjects,
   cookieProjectId,
-  recentItems = {},
+  recentItems = EMPTY_RECENT_ITEMS,
 }: ProjectNavigationProps & { recentItems?: Record<string, RecentWorkspaceItem[]> }) {
   const { pathname, projectId, sections } = useProjectNavigationState({
     providerRunsEnabled,

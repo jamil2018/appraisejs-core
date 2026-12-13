@@ -17,7 +17,7 @@ function errorMessage(error: unknown): string {
   return String(error)
 }
 
-export function FormFieldErrors({ errors, isTouched }: { errors: unknown[]; isTouched: boolean }) {
+function FormFieldErrors({ errors, isTouched }: { errors: unknown[]; isTouched: boolean }) {
   if (!isTouched) return null
   return (
     <div className="flex flex-col gap-1" aria-live="polite">

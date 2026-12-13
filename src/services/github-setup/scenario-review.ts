@@ -202,16 +202,6 @@ export function bindScenarioReview(
 
 export type ScenarioReview = NonNullable<ReturnType<typeof bindScenarioReview>>
 
-export async function readScenarioReview(
-  projectId: string,
-  snapshot: ReviewSnapshot,
-  observation: LocalExportObservation,
-) {
-  if (!observation.manifest.some(Boolean)) return null
-  const exported = await previewPlaywrightProject(projectId).catch(() => null)
-  return exported ? bindScenarioReview(snapshot, observation, exported) : null
-}
-
 export function scenarioReferences(review: ScenarioReview, scenario: ScenarioReview['scenarios'][number]) {
   const sources = [{ path: scenario.path, code: scenario.steps.flatMap(step => step.code) }]
   const runner = scenarioRunner(review, scenario.id)

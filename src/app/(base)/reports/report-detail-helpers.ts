@@ -2,7 +2,7 @@ import { BrowserEngine, StepStatus, TestRunResult } from '@prisma/client'
 import { Compass, Flame } from 'lucide-react'
 import { createElement } from 'react'
 
-import type { ChartConfig } from '@/components/ui/chart'
+import type { ChartConfig } from '@/components/ui/chart-config'
 export type { ReportDetailWithRelations } from '@/types/report'
 import type { ReportDetailWithRelations, ReportWithRelations } from '@/types/report'
 

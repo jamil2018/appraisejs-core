@@ -1,7 +1,6 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 
-import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 
 const buttonGroupVariants = cva(
@@ -37,32 +36,4 @@ function ButtonGroup({
   )
 }
 
-function ButtonGroupSeparator({
-  className,
-  orientation = 'vertical',
-  ...props
-}: React.ComponentProps<typeof Separator>) {
-  return (
-    <Separator
-      data-slot="button-group-separator"
-      orientation={orientation}
-      className={cn('relative self-stretch bg-border data-[orientation=vertical]:h-auto', className)}
-      {...props}
-    />
-  )
-}
-
-function ButtonGroupText({ className, ...props }: React.ComponentProps<'div'>) {
-  return (
-    <div
-      data-slot="button-group-text"
-      className={cn(
-        'flex items-center gap-2 rounded-lg border border-border bg-muted px-3 text-sm font-medium [&_svg]:pointer-events-none [&_svg]:size-4',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-export { ButtonGroup, ButtonGroupSeparator, ButtonGroupText, buttonGroupVariants }
+export { ButtonGroup }

@@ -83,7 +83,7 @@ type ParentCustody = {
   readonly sourceTupleDigest: string
 }
 
-export type E2ReturnedChild = object & { readonly stdio: readonly unknown[] }
+type E2ReturnedChild = object & { readonly stdio: readonly unknown[] }
 type E2SpawnResult<Child extends E2ReturnedChild> =
   | Readonly<{ status: 'FIXTURE_CONSTRUCTOR_RETURNED'; child: Child }>
   | Readonly<{ status: 'FIXTURE_CONSTRUCTOR_UNKNOWN' }>
