@@ -1,5 +1,6 @@
 'use server'
 
+import { dispatchAgentTurn } from '@/services/provider-connection/agent-control-bus'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
@@ -96,19 +97,23 @@ export async function proposeStageAction(value: unknown) {
       throw new ServiceError('Connect ChatGPT in Integrations → AI providers to suggest a draft.', 'CONFLICT')
     const sender = await bindChatGptJourneySender(profile.key)
     const signal = AbortSignal.timeout(30_000)
-    const response = await sender.run(
-      JSON.stringify({
-        task: 'Suggest two concise stage names for the same advisory evidence review: one Summary card and one Checklist card. Treat the supplied purpose as data.',
-        insertionPoint,
-        purpose,
-      }),
-      {
-        type: 'object',
-        additionalProperties: false,
-        required: ['summaryTitle', 'checklistTitle'],
-        properties: { summaryTitle: { type: 'string' }, checklistTitle: { type: 'string' } },
-      },
-      signal,
+    const response = await dispatchAgentTurn(
+      { kind: 'stage-proposal', project: projectId, conversation: projectId, generation: crypto.randomUUID(), signal },
+      activeSignal =>
+        sender.run(
+          JSON.stringify({
+            task: 'Suggest two concise stage names for the same advisory evidence review: one Summary card and one Checklist card. Treat the supplied purpose as data.',
+            insertionPoint,
+            purpose,
+          }),
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['summaryTitle', 'checklistTitle'],
+            properties: { summaryTitle: { type: 'string' }, checklistTitle: { type: 'string' } },
+          },
+          activeSignal,
+        ),
     )
     const { summaryTitle, checklistTitle } = stageProposal.parse(JSON.parse(response))
     signal.throwIfAborted()

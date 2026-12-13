@@ -10,10 +10,12 @@ import {
 
 import {
   type ClaudeCodeCli,
+  type ClaudeCodePreparedChat,
   ClaudeCodeLegacyCredentialError,
   type ClaudeCodeReply,
   resolveClaudeCodeCli,
 } from './claude-code-cli'
+import { markChat } from '@/services/conversation/chat-reply-progress'
 import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
 
@@ -71,8 +73,12 @@ function identifySubscription(auth: z.infer<typeof authStatus>) {
   return JSON.stringify([subscription.data.email, auth.orgId, subscription.data.subscriptionType])
 }
 
-async function readSession(cli: ClaudeCodeCli, signal?: AbortSignal) {
-  const reply = await cli.run('status', { signal })
+async function readSession(
+  cli: ClaudeCodeCli,
+  signal?: AbortSignal,
+  preparedStatus?: (signal?: AbortSignal) => Promise<ClaudeCodeReply>,
+) {
+  const reply = await (preparedStatus ? preparedStatus(signal) : cli.run('status', { signal }))
   if (reply.exitCode !== 0 && reply.exitCode !== 1) throw new Error('Claude Code status unavailable.')
   const auth = authStatus.parse(JSON.parse(reply.output))
   if (auth.loggedIn !== (reply.exitCode === 0)) throw new Error('Claude Code returned inconsistent status.')
@@ -116,6 +122,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     revision += 1
     failure = undefined
     catalog.clear()
+    releaseChat()
 
     const cli = await resolveCli()
     if (!cli) {
@@ -170,32 +177,177 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     })
   }
 
-  async function bindJourney() {
+  let recent: { fingerprint: string; digest: string; revision: number; expires: number } | undefined
+  let chatOpen = false
+  let idleImage:
+    | {
+        cli: ClaudeCodeCli
+        revision: number
+        digest: string
+        expires: number
+        image: Promise<ClaudeCodePreparedChat | undefined>
+        timer: ReturnType<typeof setTimeout>
+      }
+    | undefined
+  let warming: Promise<void> | undefined
+  let warmEpoch = 0
+  function discardIdleImage() {
+    const idle = idleImage
+    idleImage = undefined
+    if (!idle) return
+    clearTimeout(idle.timer)
+    void idle.image.then(image => image?.dispose()).catch(() => undefined)
+  }
+  function takeIdleImage(digest: string, boundRevision: number) {
+    const idle = idleImage
+    if (!idle || idle.digest !== digest || idle.revision !== boundRevision || idle.expires <= Date.now()) {
+      if (idle) discardIdleImage()
+      return
+    }
+    idleImage = undefined
+    clearTimeout(idle.timer)
+    return idle.image
+  }
+  function replenish(cli: ClaudeCodeCli) {
+    const digest = cli.executableSha256
+    if (!chatOpen || operation || failure || !cli.prepareChat || !digest) return
+    if (
+      idleImage &&
+      idleImage.digest === digest &&
+      idleImage.revision === revision &&
+      idleImage.expires > Date.now() + 5_000
+    )
+      return
+    discardIdleImage()
+    const image = cli.prepareChat(true).catch(() => undefined)
+    const timer = setTimeout(discardIdleImage, 60_000)
+    timer.unref?.()
+    idleImage = { cli, revision, digest, expires: Date.now() + 60_000, image, timer }
+    void image.then(value => {
+      if (!value && idleImage?.image === image) discardIdleImage()
+    })
+  }
+  async function prepareChat() {
+    chatOpen = true
+    if (operation || failure || warming) return warming
+    const startedAt = revision
+    const startedEpoch = warmEpoch
+    const task = (async () => {
+      const cli = await resolveCli()
+      if (!cli?.executableSha256 || operation || revision !== startedAt || warmEpoch !== startedEpoch) return
+      replenish(cli)
+      if (
+        recent?.digest === cli.executableSha256 &&
+        recent.revision === startedAt &&
+        recent.expires > Date.now() + 60_000
+      )
+        return
+      const subscription = await readSession(cli)
+        .then(identifySubscription)
+        .catch(() => undefined)
+      if (operation || revision !== startedAt || warmEpoch !== startedEpoch) return
+      if (!subscription) {
+        recent = undefined
+        catalog.clear()
+        discardIdleImage()
+        return
+      }
+      const next = fingerprint(subscription)
+      if (recent && (recent.fingerprint !== next || recent.digest !== cli.executableSha256)) {
+        catalog.clear()
+        discardIdleImage()
+      }
+      recent = { fingerprint: next, digest: cli.executableSha256, revision, expires: Date.now() + 120_000 }
+    })().catch(() => undefined)
+    warming = task
+    try {
+      await task
+    } finally {
+      if (warming === task) warming = undefined
+    }
+  }
+  function releaseChat() {
+    chatOpen = false
+    warmEpoch += 1
+    warming = undefined
+    recent = undefined
+    discardIdleImage()
+  }
+  function fingerprint(subscription: string) {
+    return createHash('sha256').update('appraise.claude-code.account.v1\0').update(subscription).digest('hex')
+  }
+
+  async function bindJourney(chat = false) {
     const unavailableSession = () =>
       new ServiceError('Connect Claude Code in AI providers before starting a Journey role.', 'CONFLICT')
     const boundRevision = revision
+    const boundEpoch = warmEpoch
     if (operation) throw unavailableSession()
-    const cli = await resolveCli()
-    if (!cli?.executableSha256 || !/^[a-f0-9]{64}$/.test(cli.executableSha256)) throw unavailableSession()
-    const subscription = await readSession(cli)
-      .then(identifySubscription)
-      .catch(() => undefined)
-    if (!subscription || operation || revision !== boundRevision) throw unavailableSession()
+    // A verified standby is sufficient to bind the catalogue. The live
+    // installation is still resolved independently at the dispatch boundary.
+    const standby =
+      chat &&
+      idleImage &&
+      idleImage.revision === boundRevision &&
+      idleImage.expires > Date.now() + 5_000 &&
+      recent?.digest === idleImage.digest &&
+      recent.revision === boundRevision &&
+      recent.expires > Date.now()
+        ? idleImage
+        : undefined
+    const cli = standby?.cli ?? (await resolveCli())
+    if (
+      !cli?.executableSha256 ||
+      !/^[a-f0-9]{64}$/.test(cli.executableSha256) ||
+      operation ||
+      revision !== boundRevision
+    )
+      throw unavailableSession()
+    const idle = chat ? takeIdleImage(cli.executableSha256, boundRevision) : undefined
+    const prepared = chat ? (idle ?? cli.prepareChat?.().catch(() => undefined)) : undefined
+    if (chat) {
+      markChat(idle ? 'standbyClaimed' : 'standbyMiss')
+      void prepared?.then(image => image?.beginStatusVerification?.()).catch(() => undefined)
+      replenish(cli)
+    }
+    // A recent Chat binding only identifies the catalogue. The final CLI
+    // account check remains mandatory before every message.
+    const warm =
+      chat &&
+      recent &&
+      recent.digest === cli.executableSha256 &&
+      recent.revision === revision &&
+      recent.expires > Date.now()
+        ? recent
+        : undefined
+    const account =
+      warm?.fingerprint ??
+      (await readSession(cli)
+        .then(identifySubscription)
+        .then(value => value && fingerprint(value))
+        .catch(() => undefined))
+    if (!account || operation || revision !== boundRevision) {
+      await prepared?.then(image => image?.dispose())
+      throw unavailableSession()
+    }
     const identity = {
       executableSha256: cli.executableSha256,
-      accountFingerprint: createHash('sha256')
-        .update('appraise.claude-code.account.v1\0')
-        .update(subscription)
-        .digest('hex'),
+      accountFingerprint: account,
       protocol: 'claude-code-print/v1' as const,
     }
     let consumed = false
     return {
       identity,
-      modelOptions: () => readModels(cli, subscription, boundRevision),
+      async dispose() {
+        if (consumed) return
+        consumed = true
+        await prepared?.then(image => image?.dispose())
+      },
+      modelOptions: () => readModels(cli, account, boundRevision),
       authorizationFailed() {
         if (operation || revision !== boundRevision) return
         catalog.clear()
+        releaseChat()
         revision += 1
         failure = {
           state: 'failed',
@@ -216,16 +368,51 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         consumed = true
         activeReads += 1
         try {
-          const current = await resolveCli()
-          if (!current || current.executableSha256 !== identity.executableSha256) throw unavailableSession()
-          const currentSubscription = await readSession(current)
-            .then(identifySubscription)
+          markChat('verifyStart')
+          // A Chat status check can use the already staged, digest-verified
+          // image. Resolve and hash the current runtime in parallel; reject if
+          // it differs before a prompt is written.
+          const runtime = resolveCli()
+            .then(value => {
+              markChat('runtimeReady')
+              return value
+            })
             .catch(() => undefined)
-          if (!currentSubscription || currentSubscription !== subscription || operation || revision !== boundRevision) {
+          const [current, currentSubscription] = await Promise.all([
+            runtime,
+            (chat
+              ? Promise.resolve(prepared).then(image =>
+                  readSession(cli, signal, image?.status).then(identifySubscription),
+                )
+              : runtime.then(value =>
+                  value?.executableSha256 === identity.executableSha256 && value
+                    ? readSession(value, signal).then(identifySubscription)
+                    : undefined,
+                )
+            ).catch(() => undefined),
+          ])
+          if (
+            !current ||
+            current.executableSha256 !== identity.executableSha256 ||
+            !currentSubscription ||
+            fingerprint(currentSubscription) !== account ||
+            operation ||
+            revision !== boundRevision
+          ) {
+            releaseChat()
+            catalog.clear()
             throw unavailableSession()
           }
+          markChat('verified')
           signal?.throwIfAborted()
-          return await current.run('journey', {
+          if (chat && boundEpoch === warmEpoch)
+            recent = {
+              fingerprint: account,
+              digest: identity.executableSha256,
+              revision,
+              expires: Date.now() + 120_000,
+            }
+          const options = {
             input: prompt,
             journeySchema: outputSchema,
             ...(signal ? { signal } : {}),
@@ -233,9 +420,13 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
             ...(onChatText ? { onChatText } : {}),
             ...(preferences.managedWorkerModel ? { journeyModel: preferences.managedWorkerModel } : {}),
             ...(preferences.managedWorkerEffort ? { journeyEffort: preferences.managedWorkerEffort } : {}),
-          })
+          }
+          const image = await prepared
+          signal?.throwIfAborted()
+          return image ? await image.run(options) : await current.run('journey', options)
         } finally {
           activeReads -= 1
+          await prepared?.then(image => image?.dispose())
         }
       },
     }
@@ -277,8 +468,14 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     const subscription = await readSession(cli)
       .then(identifySubscription)
       .catch(() => undefined)
-    if (!subscription || operation || revision !== startedAt) return
-    return readModels(cli, subscription, startedAt)
+    if (operation || revision !== startedAt) return
+    if (!subscription || !cli.executableSha256) {
+      recent = undefined
+      return
+    }
+    const account = fingerprint(subscription)
+    recent = { fingerprint: account, digest: cli.executableSha256, revision, expires: Date.now() + 120_000 }
+    return readModels(cli, account, startedAt)
   }
 
   return {
@@ -288,6 +485,8 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     bindLookup,
     bindJourney,
     modelOptions,
+    prepareChat,
+    releaseChat,
   }
 }
 
@@ -302,3 +501,5 @@ export const disconnectClaudeCode = connection.signOut
 export const bindClaudeCodeLookup = connection.bindLookup
 export const bindClaudeCodeJourney = connection.bindJourney
 export const getClaudeCodeModelOptions = connection.modelOptions
+export const prepareClaudeCodeChat = connection.prepareChat
+export const releaseClaudeCodeChat = connection.releaseChat

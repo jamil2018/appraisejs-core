@@ -1,9 +1,9 @@
+import { markChat } from '@/services/conversation/chat-reply-progress'
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { constants, createReadStream } from 'node:fs'
+import { constants } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, mkdtemp, realpath, rm, stat, unlink } from 'node:fs/promises'
-import { homedir, platform, tmpdir } from 'node:os'
+import { homedir, platform, tmpdir, userInfo } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
@@ -16,6 +16,7 @@ import {
   openClaudeCodeJourneyEgress,
   openClaudeCodeLookupEgress,
 } from './claude-code-egress'
+import { hashClaudeExecutable, checkClaudeExecutable } from './claude-executable-digest'
 import { createClaudeCodeChatStream, createClaudeCodeJourneyStream } from './claude-code-journey-stream'
 import { journeyCommentaryInstruction } from './journey-commentary'
 
@@ -117,9 +118,16 @@ export type ClaudeCodeRunOptions = {
   journeyEffort?: ManagedWorkerEffort
 }
 export type ClaudeCodeReply = { exitCode: number; output: string }
+export type ClaudeCodePreparedChat = {
+  run: (options: ClaudeCodeRunOptions) => Promise<ClaudeCodeReply>
+  beginStatusVerification?: () => void
+  status?: (signal?: AbortSignal) => Promise<ClaudeCodeReply>
+  dispose: () => Promise<void>
+}
 export type ClaudeCodeCli = {
   executableSha256?: string
   run: (command: ClaudeCodeCommand, options?: ClaudeCodeRunOptions) => Promise<ClaudeCodeReply>
+  prepareChat?: (standby?: boolean) => Promise<ClaudeCodePreparedChat>
 }
 
 const journeyTimeoutMs = claudeCodeJourneyDeadlineMs
@@ -251,6 +259,7 @@ export async function runOwnedJourneyCommand(
   child.stderr.on('error', () => stop('CHILD_IO_FAILED'))
   child.stdin.on('error', () => stop('CHILD_IO_FAILED'))
   child.stdin.end(input)
+  if (options.onChatText) markChat('promptWritten')
   const result = await new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
     const cleanupDeadline = setTimeout(() => {
       stop('CHILD_CLEANUP_UNPROVEN')
@@ -318,18 +327,56 @@ async function resolveImageSource(): Promise<ClaudeImageSource | undefined> {
   }
 }
 
+async function executableDigest(executable: string) {
+  return checkClaudeExecutable(executable, await hashClaudeExecutable(executable, maxImageBytes))
+}
+
 async function stageExecutable(source: string, scratch: string) {
   const executable = path.join(scratch, 'claude')
   await copyFile(source, executable, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
   const metadata = await stat(executable)
   if (metadata.size <= 0 || metadata.size > maxImageBytes) throw new Error('Invalid Claude Code executable size.')
   await chmod(executable, 0o500)
-  const digest = createHash('sha256')
-  for await (const chunk of createReadStream(executable)) digest.update(chunk)
-  return { executable, digest: digest.digest('hex') }
+  return { executable, digest: await executableDigest(executable) }
 }
 
-async function validateClaudeImage(executable: string, scratch: string) {
+async function assertStagedMetadata(executable: string) {
+  const metadata = await lstat(executable)
+  if (
+    !isExecutableImage(metadata) ||
+    metadata.nlink !== 1 ||
+    metadata.uid !== process.getuid?.() ||
+    (metadata.mode & 0o777) !== 0o500
+  )
+    throw new Error('Claude Code staged executable changed before dispatch.')
+}
+
+async function verifyStagedExecutable(executable: string) {
+  await assertStagedMetadata(executable)
+  const digest = await executableDigest(executable)
+  await assertStagedMetadata(executable)
+  return digest
+}
+
+async function verifyPreparedDispatch(executable: string, image: ClaudeImageSource, expected: string) {
+  await assertStagedMetadata(executable)
+  const source = await resolveImageSource()
+  if (!source || source.executable !== image.executable || source.pin !== image.pin)
+    throw new Error('Claude Code Journey executable changed before dispatch.')
+  const [staged, installed] = await Promise.allSettled([
+    hashClaudeExecutable(executable, maxImageBytes),
+    hashClaudeExecutable(image.executable, maxImageBytes),
+  ])
+  if (staged.status === 'rejected' || staged.value.digest !== expected)
+    throw new Error('Claude Code executable verification failed.')
+  if (installed.status === 'rejected' || installed.value.digest !== expected)
+    throw new Error('Claude Code Journey executable changed before dispatch.')
+  await assertStagedMetadata(executable)
+  await checkClaudeExecutable(image.executable, installed.value)
+  return checkClaudeExecutable(executable, staged.value)
+}
+
+async function probeImage(executable: string, scratch: string, flag: '--help' | '--version') {
   const env = {
     NODE_ENV: 'production' as const,
     PATH: '/usr/bin:/bin',
@@ -342,7 +389,8 @@ async function validateClaudeImage(executable: string, scratch: string) {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
   }
   const options = { env, cwd: scratch, timeout: 8_000, maxBuffer: maxOutputBytes, killSignal: 'SIGKILL' as const }
-  await execute('/usr/bin/codesign', ['--verify', '--strict', `-R=${signingRequirement}`, executable], options)
+  if (flag === '--help')
+    await execute('/usr/bin/codesign', ['--verify', '--strict', `-R=${signingRequirement}`, executable], options)
   const { stdout } = await execute(
     sandboxExecutable,
     [
@@ -359,10 +407,15 @@ async function validateClaudeImage(executable: string, scratch: string) {
       (deny file-write* (literal (param "CLI")))
       ${keychainOnly}`,
       executable,
-      '--help',
+      flag,
     ],
     options,
   )
+  return stdout
+}
+
+async function validateClaudeImage(executable: string, scratch: string) {
+  const stdout = await probeImage(executable, scratch, '--help')
   const optionsInHelp = new Set([...stdout.matchAll(/^\s+(?:-[\w],\s+)?(--[\w-]+)(?=[\s,])/gm)].map(match => match[1]))
   if (!requiredOptions.every(option => optionsInHelp.has(option))) {
     throw new Error('Claude Code lacks required managed command options.')
@@ -372,10 +425,11 @@ async function validateClaudeImage(executable: string, scratch: string) {
 let lastVerifiedDigest: string | undefined
 
 async function resolveExecutableDigest(image: ClaudeImageSource) {
-  if (image.pin) return image.pin
   const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-claude-verify-'))
   try {
     const staged = await stageExecutable(image.executable, scratch)
+    // A pin is the expected digest, never evidence of the current installation.
+    if (image.pin) return staged.digest === image.pin ? staged.digest : undefined
     if (staged.digest !== lastVerifiedDigest) {
       await validateClaudeImage(staged.executable, scratch)
       lastVerifiedDigest = staged.digest
@@ -383,6 +437,17 @@ async function resolveExecutableDigest(image: ClaudeImageSource) {
     return staged.digest
   } finally {
     await rm(scratch, { recursive: true, force: true })
+  }
+}
+
+// An isolated Appraise HOME is a configuration root, not the macOS login
+// directory. Only opt in on a local Mac running as the signed-in OS user.
+export function claudeCodeRuntimePaths(profile: string) {
+  const home = process.env.APPRAISE_CLAUDE_USE_LOGIN_HOME === '1' ? userInfo().homedir : homedir()
+  if (!path.isAbsolute(home)) throw new Error('Invalid Claude Code home directory.')
+  return {
+    environment: { HOME: home, CLAUDE_CONFIG_DIR: profile },
+    loginKeychain: path.join(home, 'Library', 'Keychains', 'login.keychain-db'),
   }
 }
 
@@ -403,6 +468,7 @@ function runCommand(
   args: string[],
   options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number; signal?: AbortSignal },
   input: string | undefined,
+  timeStatus = false,
 ): Promise<ClaudeCodeReply> {
   return new Promise((resolve, reject) => {
     const child = execFile(
@@ -415,6 +481,11 @@ function runCommand(
         else reject(new Error('The Claude Code process did not return a complete reply.'))
       },
     )
+    if (timeStatus) {
+      child.once('spawn', () => markChat('accountSpawned'))
+      child.stdout?.once('data', () => markChat('accountOutput'))
+      child.once('exit', () => markChat('accountExit'))
+    }
     child.stdin?.on('error', () => undefined)
     child.stdin?.end(input)
   })
@@ -423,122 +494,213 @@ function runCommand(
 export async function resolveClaudeCodeCli(): Promise<ClaudeCodeCli | undefined> {
   const image = await resolveImageSource()
   if (!image) return undefined
+  const verifiedImage: ClaudeImageSource = image
   const executableSha256 = await resolveExecutableDigest(image).catch(() => undefined)
   if (!executableSha256) return undefined
 
-  return {
-    executableSha256,
-    async run(command, options = {}) {
+  async function run(
+    command: ClaudeCodeCommand,
+    options: ClaudeCodeRunOptions = {},
+    preparedScratch?: string,
+    commandScratch?: string,
+    statusDigest?: Promise<string>,
+  ) {
+    const scratch =
+      commandScratch ?? preparedScratch ?? (await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-claude-')))
+    try {
       options.signal?.throwIfAborted()
       if (command === 'journey') assertClaudeCodeJourneyRequest(options.input, options.journeySchema)
-      const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-claude-'))
-      try {
-        const { executable, digest } = await stageExecutable(image.executable, scratch)
-        if (digest !== executableSha256) throw new Error('Claude Code executable verification failed.')
-        options.signal?.throwIfAborted()
-        const profile = await profileDirectory()
-        await rejectPlaintextCredentials(profile, command)
-        const environment = {
-          HOME: homedir(),
-          NODE_ENV: process.env.NODE_ENV,
-          USER: process.env.USER,
-          LOGNAME: process.env.LOGNAME,
-          LANG: 'en_US.UTF-8',
-          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-          TMPDIR: scratch,
-          CLAUDE_CODE_TMPDIR: scratch,
-          CLAUDE_CONFIG_DIR: profile,
-          DISABLE_AUTOUPDATER: '1',
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      const { executable, digest } = preparedScratch
+        ? {
+            executable: path.join(preparedScratch, 'claude'),
+            digest:
+              command === 'journey'
+                ? await verifyPreparedDispatch(path.join(preparedScratch, 'claude'), verifiedImage, executableSha256!)
+                : await (statusDigest ?? verifyStagedExecutable(path.join(preparedScratch, 'claude'))),
+          }
+        : await stageExecutable(verifiedImage.executable, scratch)
+      if (digest !== executableSha256) throw new Error('Claude Code executable verification failed.')
+      options.signal?.throwIfAborted()
+      if (command === 'journey') {
+        const currentImage = await resolveImageSource()
+        if (
+          !currentImage ||
+          currentImage.executable !== verifiedImage.executable ||
+          currentImage.pin !== verifiedImage.pin
+        ) {
+          throw new Error('Claude Code Journey executable changed before dispatch.')
         }
-        const common = { cwd: scratch, env: environment, signal: options.signal }
-        if (command === 'status' || command === 'login' || command === 'logout') {
+      }
+      const profile = await profileDirectory()
+      await rejectPlaintextCredentials(profile, command)
+      const paths = claudeCodeRuntimePaths(profile)
+      const environment = {
+        ...paths.environment,
+        NODE_ENV: process.env.NODE_ENV,
+        USER: process.env.USER,
+        LOGNAME: process.env.LOGNAME,
+        LANG: 'en_US.UTF-8',
+        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+        TMPDIR: scratch,
+        CLAUDE_CODE_TMPDIR: scratch,
+        DISABLE_AUTOUPDATER: '1',
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      }
+      const common = { cwd: scratch, env: environment, signal: options.signal }
+      if (command === 'status' || command === 'login' || command === 'logout') {
+        if (command === 'status') markChat('accountCheckStart')
+        try {
           const reply = await runCommand(
             sandboxExecutable,
             ['-p', authSandbox, executable, 'auth', command],
             { ...common, timeout: command === 'login' ? 5 * 60_000 : 5_000 },
             undefined,
+            command === 'status',
           )
           if (command === 'status' && JSON.parse(reply.output).configDirectory !== profile) {
             throw new Error('Claude Code did not use the private Appraise profile.')
           }
           return reply
+        } finally {
+          if (command === 'status') markChat('accountCheckEnd')
+        }
+      }
+      const egress = await (command === 'journey' ? openClaudeCodeJourneyEgress() : openClaudeCodeLookupEgress())
+      try {
+        const args =
+          command === 'journey'
+            ? journeyArguments(options.journeySchema, options)
+            : command === 'models'
+              ? [
+                  '--print',
+                  '--verbose',
+                  '--input-format',
+                  'stream-json',
+                  '--output-format',
+                  'stream-json',
+                  ...printIsolation,
+                ]
+              : (options.lookupArgs ?? [])
+        const sandboxArgs = [
+          '-D',
+          `EXECUTABLE=${executable}`,
+          '-D',
+          `PROFILE=${profile}`,
+          '-D',
+          `LOGIN_KEYCHAIN=${paths.loginKeychain}`,
+          '-D',
+          `SCRATCH=${scratch}`,
+          '-D',
+          `EGRESS=localhost:${egress.port}`,
+          '-p',
+          lookupSandbox,
+          executable,
+          ...args,
+        ]
+        const runtime = {
+          ...common,
+          env: { ...environment, HTTPS_PROXY: egress.proxy, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' },
         }
         if (command === 'journey') {
-          const currentImage = await resolveImageSource()
-          if (!currentImage || currentImage.executable !== image.executable || currentImage.pin !== image.pin) {
-            throw new Error('Claude Code Journey executable changed before dispatch.')
-          }
-        }
-        const egress = await (command === 'journey' ? openClaudeCodeJourneyEgress() : openClaudeCodeLookupEgress())
-        try {
-          const args =
-            command === 'journey'
-              ? journeyArguments(options.journeySchema, options)
-              : command === 'models'
-                ? [
-                    '--print',
-                    '--verbose',
-                    '--input-format',
-                    'stream-json',
-                    '--output-format',
-                    'stream-json',
-                    ...printIsolation,
-                  ]
-                : (options.lookupArgs ?? [])
-          const sandboxArgs = [
-            '-D',
-            `EXECUTABLE=${executable}`,
-            '-D',
-            `PROFILE=${profile}`,
-            '-D',
-            `LOGIN_KEYCHAIN=${path.join(path.dirname(profile), 'Library', 'Keychains', 'login.keychain-db')}`,
-            '-D',
-            `SCRATCH=${scratch}`,
-            '-D',
-            `EGRESS=localhost:${egress.port}`,
-            '-p',
-            lookupSandbox,
-            executable,
-            ...args,
-          ]
-          const runtime = {
-            ...common,
-            env: { ...environment, HTTPS_PROXY: egress.proxy, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' },
-          }
-          if (command === 'journey') {
-            const reply = await runOwnedJourneyCommand(
-              sandboxExecutable,
-              sandboxArgs,
-              { ...runtime, reportJourneyProgress: options.reportJourneyProgress, onChatText: options.onChatText },
-              options.input!,
-            )
-            if (egress.idleTimedOut) throw new ClaudeCodeJourneyFailure('PROXY_IDLE_TIMEOUT')
-            return reply
-          }
-          return await runCommand(
+          const reply = await runOwnedJourneyCommand(
             sandboxExecutable,
             sandboxArgs,
-            {
-              ...runtime,
-              timeout: command === 'models' ? 8_000 : 40_000,
-            },
-            command === 'models' ? modelListRequest : options.input,
+            { ...runtime, reportJourneyProgress: options.reportJourneyProgress, onChatText: options.onChatText },
+            options.input!,
           )
-        } catch (error) {
-          if (command === 'journey' && egress.idleTimedOut) {
-            throw new ClaudeCodeJourneyFailure('PROXY_IDLE_TIMEOUT')
-          }
-          throw error
-        } finally {
-          egress.close()
+          if (egress.idleTimedOut) throw new ClaudeCodeJourneyFailure('PROXY_IDLE_TIMEOUT')
+          return reply
         }
+        return await runCommand(
+          sandboxExecutable,
+          sandboxArgs,
+          {
+            ...runtime,
+            timeout: command === 'models' ? 8_000 : 40_000,
+          },
+          command === 'models' ? modelListRequest : options.input,
+        )
+      } catch (error) {
+        if (command === 'journey' && egress.idleTimedOut) {
+          throw new ClaudeCodeJourneyFailure('PROXY_IDLE_TIMEOUT')
+        }
+        throw error
       } finally {
-        if (command === 'journey') {
-          await rm(scratch, { recursive: true, force: true }).catch(() => {
-            throw new ClaudeCodeJourneyFailure('CHILD_CLEANUP_UNPROVEN')
-          })
-        } else await rm(scratch, { recursive: true, force: true }).catch(() => undefined)
+        egress.close()
+      }
+    } finally {
+      if (command === 'journey') {
+        await rm(scratch, { recursive: true, force: true }).catch(() => {
+          throw new ClaudeCodeJourneyFailure('CHILD_CLEANUP_UNPROVEN')
+        })
+      } else if (!preparedScratch || commandScratch)
+        await rm(scratch, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  return {
+    executableSha256,
+    run: (command, options) => run(command, options),
+    async prepareChat(standby = false) {
+      const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-claude-chat-'))
+      try {
+        const staged = await stageExecutable(verifiedImage.executable, scratch)
+        if (staged.digest !== executableSha256) throw new Error('Claude Code executable verification failed.')
+        if (standby) {
+          // Pay macOS first-launch cost before Send. Never use the account profile
+          // or inference workspace for the network-disabled version command.
+          const empty = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-claude-preflight-'))
+          try {
+            await probeImage(staged.executable, empty, '--version')
+          } finally {
+            await rm(empty, { recursive: true, force: true })
+          }
+        }
+      } catch (error) {
+        await rm(scratch, { recursive: true, force: true })
+        throw error
+      }
+      let checking: Promise<string> | undefined
+      let claimed = false
+      let expired = false
+      const timer = setTimeout(() => {
+        if (claimed) return
+        expired = true
+        void rm(scratch, { recursive: true, force: true }).catch(() => undefined)
+      }, 60_000)
+      timer.unref?.()
+      return {
+        beginStatusVerification() {
+          if (expired || claimed || checking) return
+          // Only overlap work still in flight. Never use a digest that
+          // completed before dispatch or start an account command speculatively.
+          const pending = verifyStagedExecutable(path.join(scratch, 'claude'))
+          checking = pending
+          const forget = () => {
+            if (checking === pending) checking = undefined
+          }
+          void pending.then(forget, forget)
+        },
+        async status(signal?: AbortSignal) {
+          if (claimed || expired) throw new Error('Claude Code prepared image expired.')
+          // Keep auth-status scratch files out of the later inference workspace.
+          const statusScratch = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-claude-status-'))
+          const digest = checking
+          checking = undefined
+          return run('status', { signal }, scratch, statusScratch, digest)
+        },
+        async run(options: ClaudeCodeRunOptions) {
+          if (claimed || expired) throw new Error('Claude Code prepared image expired.')
+          claimed = true
+          clearTimeout(timer)
+          return run('journey', options, scratch)
+        },
+        async dispose() {
+          if (claimed) return
+          expired = true
+          clearTimeout(timer)
+          await rm(scratch, { recursive: true, force: true })
+        },
       }
     },
   }

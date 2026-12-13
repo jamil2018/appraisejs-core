@@ -70,6 +70,7 @@ const journeyDraftMigration = path.join(
   process.cwd(),
   'prisma/migrations/20261201010000_link_conversation_journey_draft/migration.sql',
 )
+const chatMigration = path.join(process.cwd(), 'prisma/migrations/20261212010000_chat_turn/migration.sql')
 const replySelectionMigration = path.join(
   process.cwd(),
   'prisma/migrations/20261208010000_add_conversation_reply_selection/migration.sql',
@@ -121,6 +122,7 @@ beforeEach(() => {
   execFileSync('sqlite3', [file, readFileSync(caseDeletionMigration, 'utf8')])
   execFileSync('sqlite3', [file, readFileSync(journeyDraftMigration, 'utf8')])
   execFileSync('sqlite3', [file, readFileSync(replySelectionMigration, 'utf8')])
+  execFileSync('sqlite3', [file, readFileSync(chatMigration, 'utf8')])
   execFileSync('sqlite3', [file, `INSERT INTO "TargetProject" ("id") VALUES ('${projectA}'), ('${projectB}');`])
   client = new PrismaClient({ datasources: { db: { url: `file:${file}` } } })
 })
@@ -1349,6 +1351,7 @@ describe('durable provider reads', () => {
     execFileSync('sqlite3', [file, readFileSync(caseDeletionMigration, 'utf8')])
     execFileSync('sqlite3', [file, readFileSync(journeyDraftMigration, 'utf8')])
     execFileSync('sqlite3', [file, readFileSync(replySelectionMigration, 'utf8')])
+    execFileSync('sqlite3', [file, readFileSync(chatMigration, 'utf8')])
     const upgraded = new PrismaClient({ datasources: { db: { url: `file:${file}` } } })
     try {
       const scope = { targetProjectId: projectA, conversationId: 'legacy' }

@@ -1099,7 +1099,14 @@ export async function appendConversationTurn(
           },
           select: { id: true },
         })
-        if (context || file || conversation.journeyDraftId || linkedRecord)
+        // An unconfirmed brief is an offer. It is never included in provider input.
+        const pendingDraft =
+          conversation.journeyDraftId &&
+          (await tx.qualityJourneyDraft.findFirst({
+            where: { id: conversation.journeyDraftId, targetProjectId, confirmedJourneyId: null },
+            select: { id: true },
+          }))
+        if (context || file || (conversation.journeyDraftId && !pendingDraft) || linkedRecord)
           return conflict('Start a new Chat to send a plain message to your provider.')
       }
       if (file && (await getLatestConversationJourney(scope, tx)) !== context?.id)
@@ -1425,8 +1432,10 @@ export async function appendConversationTurn(
           }),
         )
       }
-      if (input.chatGeneration && input.plainProviderReply && rows[1])
+      if (input.plainProviderReply) {
+        if (!input.chatGeneration || !rows[1]) return conflict('Missing Chat reservation.')
         await reserveChat(tx, targetProjectId, conversation.id, rows[1].id, input.chatGeneration)
+      }
       return {
         conversation: summary(allocated),
         messages: rows.map(message),
@@ -1489,8 +1498,7 @@ export async function getProjectConversation(
     return bad('Conversation history cursor is invalid.')
   const row = await client.projectConversation.findFirst({ where: { id: conversationId, targetProjectId } })
   if (!row) throw new ServiceError('Conversation not found.', 'NOT_FOUND', 404)
-  if (process.env.APPRAISE_CHAT_CONTROL === '1')
-    await client.$transaction(tx => reconcileChat(tx, targetProjectId, conversationId))
+  await client.$transaction(tx => reconcileChat(tx, targetProjectId, conversationId))
   const rows = await client.projectConversationMessage.findMany({
     where: { conversationId, ...(input.beforeOrdinal ? { ordinal: { lt: input.beforeOrdinal } } : {}) },
     orderBy: [{ ordinal: 'desc' }, { id: 'desc' }],

@@ -1,4 +1,6 @@
+import { reserveAgentTurn } from './agent-control-bus'
 import type { chatJournal } from '../conversation/chat-journal'
+import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import type { ChatLeases, ChatScope, TextAgent } from './chat-leases'
 
 type Turn = {
@@ -11,6 +13,8 @@ type Turn = {
   verify: () => Promise<boolean>
   open: () => Promise<TextAgent>
   delta: (chunk: string) => void
+  failure?: () => string | undefined
+  records?: () => readonly ConversationRecord[]
 }
 
 async function cancel(agent: TextAgent) {
@@ -29,7 +33,7 @@ async function cancel(agent: TextAgent) {
   }
 }
 
-async function send(turn: Turn, agent: TextAgent, signal: AbortSignal) {
+async function send(turn: Turn, agent: TextAgent, signal: AbortSignal, admission: ReturnType<typeof reserveAgentTurn>) {
   const { journal } = turn
   if (!(await journal.dispatch())) return
   let live = true
@@ -49,21 +53,23 @@ async function send(turn: Turn, agent: TextAgent, signal: AbortSignal) {
     const answer = await Promise.race([
       aborted.promise,
       live
-        ? agent
-            .send(turn.prompt, chunk => {
-              if (live) turn.delta(chunk)
-            })
+        ? admission
+            .dispatch(signal, () =>
+              agent.send(turn.prompt, chunk => {
+                if (live) turn.delta(chunk)
+              }),
+            )
             .catch(() => undefined)
         : undefined,
     ])
     live = false
     if (signal.aborted) return
     if (!answer?.trim()) {
-      await journal.lost()
+      await journal.lost(turn.failure?.())
       return
     }
     const text = answer.trim().slice(0, 7900)
-    if (await journal.complete(turn.prefix + text)) return text
+    if (await journal.complete(turn.prefix + text, turn.records?.())) return text
   } finally {
     live = false
     signal.removeEventListener('abort', stop)
@@ -74,6 +80,26 @@ async function send(turn: Turn, agent: TextAgent, signal: AbortSignal) {
 
 /** A dispatch is a conservative acceptance boundary. Only an explicit adapter receipt proves cancellation. */
 export async function runChatTurn(pool: ChatLeases, turn: Turn) {
+  let admission: ReturnType<typeof reserveAgentTurn>
+  try {
+    admission = reserveAgentTurn({
+      kind: 'chat',
+      project: turn.scope.project,
+      conversation: turn.scope.conversation,
+      generation: turn.generation,
+    })
+  } catch {
+    await turn.journal.unsent(turn.signal.aborted)
+    return
+  }
+  try {
+    return await runReservedChat(pool, turn, admission)
+  } finally {
+    admission.release()
+  }
+}
+
+async function runReservedChat(pool: ChatLeases, turn: Turn, admission: ReturnType<typeof reserveAgentTurn>) {
   const lease = await pool
     .acquire(turn.scope, turn.open)
     .then(h => h.claim(turn.generation))
@@ -88,7 +114,7 @@ export async function runChatTurn(pool: ChatLeases, turn: Turn) {
       await turn.journal.unsent(signal.aborted)
       return
     }
-    return await send(turn, lease.agent, signal)
+    return await send(turn, lease.agent, signal, admission)
   } finally {
     await lease.release()
   }

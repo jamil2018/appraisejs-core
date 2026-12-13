@@ -140,3 +140,7 @@ The M03 host-session backfill rehearsal is repository-only because it invokes `s
 M05 process smoke and its owned-child fixture are repository-only, as are the real-child tests that depend on it. Preparation retains the internal supervisor/transport runtime and self-contained transport tests, and does not seed process or provider state.
 
 M06 Analysis fixture delivery, its owned child and smoke remain repository-only. The internal canonical Analysis continuation observer is synchronized normally; it cannot dispatch or reconcile a provider. Fixture exclusion does not change the production dispatch refusal.
+
+## Chat control
+
+Generated projects inherit the shared agent control bus and ChatTurn migration. The offline Claude worker prototype and its repository-only test stay outside the scaffold. Production uses fresh Claude processes with executable verification.

@@ -4,7 +4,7 @@ import { Paperclip, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react'
 
-import { readChatReplyCatalog } from '@/actions/conversation/chat-reply-catalog-actions'
+import { prepareChatReplySelection, readChatReplyCatalog } from '@/actions/conversation/chat-reply-catalog-actions'
 import { recoverSavedChat, submitConversationMessage } from '@/actions/conversation/conversation-actions'
 import { CollaborationReviewCard } from '@/components/collaboration/collaboration-review-card'
 import { Button } from '@/components/ui/button'
@@ -12,12 +12,14 @@ import { ComposerSendButton } from '@/components/ui/composer-send-button'
 import { useAutoResizeTextarea } from '@/components/ui/use-auto-resize-textarea'
 import { useHydrated } from '@/hooks/use-hydrated'
 import type { ChatAnalysisQuestion, ChatAnalysisReview } from '@/lib/conversation/analysis-review'
+import { chatCommandSuggestions, parseChatCommand } from '@/lib/conversation/chat-commands'
 import { chatGptModelLabel } from '@/lib/conversation/reply-selection-models'
 import type { ChatContext } from '@/lib/conversation/chat-context'
 import {
   chatReplyProviderNames,
   chatReplyProviderRoutes,
   chatReplySelectionSchema,
+  resolveChatSelection,
   type ChatReplyCatalog,
   type ChatReplySelection,
 } from '@/lib/conversation/reply-selection'
@@ -46,6 +48,7 @@ import { cn } from '@/lib/utils'
 import { defaultManagedWorkerModel, type ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker-preferences'
 
 import { streamChatSend, useChatLiveTurn } from './chat-live-turn'
+import { ChatRoutingControls } from './chat-routing-controls'
 
 import { JourneyComposerSettings } from '../quality-journeys/journey-composer-settings'
 import { useJourneyStatusFreshness } from '../quality-journeys/[journeyId]/journey-status-observation'
@@ -149,6 +152,7 @@ export function ConversationComposer({
   const [replySelection, setReplySelection] = useState<ChatReplySelection>(
     initialReplySelection ?? { provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT },
   )
+  const [primaryOnly, setPrimaryOnly] = useState(false)
   const [catalog, setCatalog] = useState<ChatReplyCatalog>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [loadingCatalog, setLoadingCatalog] = useState(false)
@@ -199,6 +203,20 @@ export function ConversationComposer({
   const messageRef = useAutoResizeTextarea(visibleContent, 144)
   const hasDraft = Boolean(content.trim() || attachedFile)
   const canSendPlainReply = allowProviderReply && !context && !journey && !collaborationReview
+  useEffect(() => {
+    if (!canSendPlainReply || replySelection.provider !== 'CURSOR') return
+    const timer = window.setTimeout(() => {
+      void prepareChatReplySelection(projectId, replySelection).catch(() => {
+        // Preparation is optional. Send always revalidates the account and model.
+      })
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [canSendPlainReply, projectId, replySelection])
+  const command = parseChatCommand(content)
+  const commandPrefix = canSendPlainReply && /^\/[^\s]*$/.test(content) ? content.toLowerCase() : ''
+  const suggestedCommands = commandPrefix
+    ? chatCommandSuggestions.filter(item => item.command.startsWith(commandPrefix))
+    : []
   const chatPath = withProjectScope(
     conversationId ? `/conversations/${conversationId}` : '/conversations/new',
     projectId,
@@ -245,7 +263,16 @@ export function ConversationComposer({
       ...(context.reportStepId === undefined ? {} : { reportStepId: context.reportStepId }),
     }
     const file = source === 'typed' ? attachedFile : null
-    const selected = canSendPlainReply && source === 'typed' && !file ? replySelection : undefined
+    const bareCommand = parseChatCommand(submittedMessage)?.question === ''
+    const selected =
+      canSendPlainReply && source === 'typed' && !file
+        ? {
+            ...replySelection,
+            ...(replySelection.routing && primaryOnly
+              ? { routing: { ...replySelection.routing, primaryOnly: true } }
+              : {}),
+          }
+        : undefined
     const request = JSON.stringify({ message: submittedMessage, attachment, source, file, selected })
     const original = retry.current?.request === request ? retry.current : null
     const review = isAnalysisApprovalRequest(submittedMessage)
@@ -281,11 +308,18 @@ export function ConversationComposer({
     setError('')
     setShowProviderSetup(false)
 
-    const stream = selected && setLiveTurn
+    const stream = !bareCommand && selected && setLiveTurn
     const cancellation = stream ? new AbortController() : null
     replyAbort.current = cancellation
     if (stream)
-      setLiveTurn({ prompt: submittedMessage, status: 'waiting', provider: chatReplyProviderNames[selected.provider] })
+      setLiveTurn({
+        prompt: submittedMessage,
+        status: 'sending',
+        provider: chatReplyProviderNames[selected.provider],
+        providerId: selected.provider,
+        model: resolveChatSelection(selected, submittedMessage).model,
+        startedAt: Date.now(),
+      })
     startTransition(async () => {
       try {
         if (journey && !journeyConversationId.current) {
@@ -339,7 +373,7 @@ export function ConversationComposer({
                 }
                 setLiveTurn(turn => {
                   if (!turn) return turn
-                  if (event.kind === 'preparing') return { ...turn, status: event.stage }
+                  if (event.kind === 'preparing' || event.kind === 'activity') return { ...turn, status: event.stage }
                   if (event.kind === 'waiting') return { ...turn, status: 'waiting' }
                   if (event.kind === 'settled') {
                     return {
@@ -388,6 +422,7 @@ export function ConversationComposer({
           setLiveTurn(null)
         }
         retry.current = null
+        if (selected && !bareCommand) setPrimaryOnly(false)
         if (source === 'typed') {
           if (switchOrigin && (!mounted.current || window.location.href !== switchOrigin)) return
           setContent('')
@@ -461,6 +496,36 @@ export function ConversationComposer({
           pending={pending}
           onDecision={decision => submit(collaborationDecisionText[decision], 'collaboration')}
         />
+      )}
+      {suggestedCommands.length > 0 && (
+        <div aria-label="Chat commands" className="rounded-xl border border-border bg-card p-1.5">
+          {suggestedCommands.map(item => (
+            <div key={item.command} className="flex items-center justify-between gap-2">
+              <button
+                className="app-focus min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted"
+                type="button"
+                onClick={() => {
+                  setContent(item.command)
+                  messageRef.current?.focus()
+                }}
+              >
+                <span className="font-medium">{item.command}</span>{' '}
+                <span className="text-muted-foreground">{item.label}</span>
+              </button>
+              <button
+                className="app-focus rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted"
+                type="button"
+                aria-label={`Ask agent about ${item.command}`}
+                onClick={() => {
+                  setContent(`${item.command} `)
+                  messageRef.current?.focus()
+                }}
+              >
+                Ask agent
+              </button>
+            </div>
+          ))}
+        </div>
       )}
       <form
         id={chatComposerFormId}
@@ -584,13 +649,42 @@ export function ConversationComposer({
               onProviderChange={(provider: ManagedWorkerProvider) => {
                 if (provider !== 'CODEX') {
                   const options = catalog?.[provider].models ?? []
-                  if (options[0]) setReplySelection({ provider, model: options[0].value })
+                  if (options[0]) {
+                    setReplySelection({ provider, model: options[0].value })
+                    setPrimaryOnly(false)
+                  }
                 }
               }}
               onModelChange={model => {
-                const next = chatReplySelectionSchema.safeParse({ provider: replySelection.provider, model })
+                const routing = replySelection.routing
+                const validRouting =
+                  routing && routing.secondaryModel !== model ? { routing: { ...routing, primaryOnly: undefined } } : {}
+                const next = chatReplySelectionSchema.safeParse({
+                  provider: replySelection.provider,
+                  model,
+                  ...validRouting,
+                })
                 if (next.success) setReplySelection(next.data)
+                setPrimaryOnly(false)
               }}
+              chatSettings={
+                <ChatRoutingControls
+                  primaryModel={replySelection.model}
+                  models={replyModels}
+                  routing={replySelection.routing}
+                  disabled={!hydrated || pending}
+                  primaryOnly={primaryOnly}
+                  onPrimaryOnlyChange={setPrimaryOnly}
+                  onRoutingChange={routing => {
+                    const next = chatReplySelectionSchema.safeParse({
+                      provider: replySelection.provider,
+                      model: replySelection.model,
+                      ...(routing ? { routing } : {}),
+                    })
+                    if (next.success) setReplySelection(next.data)
+                  }}
+                />
+              }
               onOpenChange={open => {
                 setSettingsOpen(open)
                 if (open) setLoadingCatalog(true)
@@ -605,9 +699,13 @@ export function ConversationComposer({
         <>
           {errorMessage}
           <p className="px-2 text-xs text-muted-foreground">
-            {replySelection.provider === 'CHATGPT'
-              ? 'ChatGPT receives this message and limited results from tools it uses in the selected project.'
-              : `${chatReplyProviderNames[replySelection.provider]} receives this message for a reply.`}{' '}
+            {command
+              ? command.question
+                ? `${chatReplyProviderNames[replySelection.provider]} receives your question and a limited summary of this lookup.`
+                : 'Appraise runs this lookup locally. Add a question to share a limited summary with your selected agent.'
+              : replySelection.provider === 'CHATGPT'
+                ? 'ChatGPT receives this message and limited results from tools it uses in the selected project.'
+                : `${chatReplyProviderNames[replySelection.provider]} receives this message for a reply.`}{' '}
             Workspace changes and approvals are handled in Appraise.
             {showProviderSetup && (
               <a

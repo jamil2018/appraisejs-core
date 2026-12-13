@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { chatGptModelLabel } from '@/lib/conversation/reply-selection-models'
 import { defaultManagedWorkerModel, managedWorkerModelOptions } from '@/lib/quality-journey/managed-worker-preferences'
+import { primeChatGptChatModels } from '@/services/conversation/chatgpt-reply-provider'
 import { readChatGptResponseTerminal, readListedChatGptModels } from '@/services/conversation/chatgpt-read-provider'
 import {
   chatGptConnection,
@@ -51,6 +52,7 @@ async function readAccountModels(key: string) {
       'CONFLICT',
     )
   if ((await chatGptConnection.readLookupAccessToken(key)) !== token) throw changed()
+  primeChatGptChatModels(token, listed)
   return {
     token,
     authorization,

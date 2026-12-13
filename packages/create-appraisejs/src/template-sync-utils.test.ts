@@ -7,6 +7,14 @@ import {
 import { describe, expect, it } from 'vitest'
 
 describe('shouldExcludeTemplatePath', () => {
+  it('keeps the offline Claude worker experiment out of generated apps', () => {
+    for (const prefix of ['', 'src/']) {
+      expect(shouldExcludeTemplatePath(prefix + 'services/provider-connection/claude-worker-prototype.test.ts')).toBe(
+        true,
+      )
+      expect(shouldExcludeTemplatePath(prefix + 'services/provider-connection/claude-executable-digest.ts')).toBe(false)
+    }
+  })
   it.each([
     'src/lib/native-compiler/read-only-search-capsule.integration.test.ts',
     'src/lib/native-compiler/read-only-search.integration.test.ts',

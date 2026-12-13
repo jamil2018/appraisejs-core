@@ -16,7 +16,8 @@ import { ChatSuiteOffer } from './chat-suite-offer'
 import { JourneyBriefOffer } from './journey-brief-offer'
 import { CaseDeletionReviewCard } from './case-deletion-review-card'
 
-import { assistantMessageClass, userMessageClass } from './conversation-message-styles'
+import { ProviderLabel, UserMessage } from './chat-message-labels'
+import { assistantMessageClass } from './conversation-message-styles'
 
 function MessageRecord({
   projectId,
@@ -97,18 +98,24 @@ export function ConversationMessageItem({
         /^Cursor (?=reply\n\n|reply pending\.|disconnected while sending\.|did not confirm a reply\.)/,
         'Grok Build ',
       )
-  const reply = !fromUser && /^(ChatGPT|Claude Code|Grok Build) reply\n\n([\s\S]+)$/.exec(content)
+  const reply =
+    !fromUser && /^(ChatGPT|Claude Code|Grok Build) reply(?: · ([^\r\n]{1,540}))?\n\n([\s\S]+)$/.exec(content)
   return (
     <li data-role={message.role} className="flex min-w-0 flex-col gap-2 data-[role=USER]:items-end">
-      <span className="sr-only">{fromUser ? 'You' : 'Appraise'}</span>
+      {!fromUser && !reply && <span className="sr-only">Appraise</span>}
       <div className="min-w-0 max-w-full space-y-2">
         {reply ? (
           <>
-            <p className="text-xs text-muted-foreground">{reply[1]} reply</p>
-            <ChatReplyMarkdown text={reply[2]} />
+            <ProviderLabel
+              model={reply[2]}
+              provider={reply[1] === 'Grok Build' ? 'CURSOR' : reply[1] === 'Claude Code' ? 'CLAUDE_CODE' : 'CHATGPT'}
+            />
+            <ChatReplyMarkdown text={reply[3]} />
           </>
+        ) : fromUser ? (
+          <UserMessage text={content} />
         ) : (
-          <p className={fromUser ? userMessageClass : assistantMessageClass}>{content}</p>
+          <p className={assistantMessageClass}>{content}</p>
         )}
         {message.file && (
           <details className="rounded-xl border border-border bg-card text-sm">

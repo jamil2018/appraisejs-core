@@ -1,8 +1,8 @@
 import { markChat } from '@/services/conversation/chat-reply-progress'
 import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants, createReadStream, rmSync } from 'node:fs'
-import { copyFile, lstat, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdtemp, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { arch, homedir, platform, tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
@@ -90,7 +90,7 @@ async function verifyArchive(archive: string, expectedDigest: string) {
     throw new Error('Invalid Grok Build CLI archive.')
   }
   const digest = createHash('sha256')
-  for await (const chunk of createReadStream(archive)) digest.update(chunk)
+  for await (const chunk of createReadStream(archive, { highWaterMark: 1024 * 1024 })) digest.update(chunk)
   if (digest.digest('hex') !== expectedDigest) throw new Error('Grok Build CLI archive verification failed.')
 }
 
@@ -100,6 +100,36 @@ async function copyPinnedArchive(source: string, archive: string) {
     throw new Error('Invalid Grok Build CLI archive.')
   }
   await copyFile(source, archive, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE)
+}
+
+// Cache only compressed public release bytes. The digest always comes from
+// current vendor metadata, and only a verified private copy reaches tar.
+export async function stageCursorRelease(url: string, digest: string, archive: string, home: string) {
+  const directory = await cursorPrivateDirectory(path.join(home, '.appraise-cursor-cli-cache')).catch(() => undefined)
+  const cached = directory && path.join(directory, 'release.tar.gz')
+  if (cached) {
+    try {
+      const info = await lstat(cached)
+      if (info.isFile() && info.nlink === 1 && info.uid === process.getuid?.() && !(info.mode & 0o077)) {
+        await copyPinnedArchive(cached, archive)
+        await verifyArchive(archive, digest)
+        return
+      }
+    } catch {
+      // A missing, stale or incomplete cache cannot authorize an executable.
+      await rm(archive, { force: true })
+    }
+  }
+  await downloadCursorRelease(url, archive)
+  await verifyArchive(archive, digest)
+  if (!cached) return
+  const staged = cached + '.' + randomUUID()
+  try {
+    await copyPinnedArchive(archive, staged)
+    await rename(staged, cached)
+  } catch {
+    await rm(staged, { force: true }).catch(() => undefined)
+  }
 }
 
 function verifyTarEntries(output: string) {
@@ -190,12 +220,18 @@ async function probeCursorAcp(bundle: string, node: string, entry: string) {
   }
 }
 
-async function stageBundle(writeArchive: (archive: string) => Promise<void>, expectedDigest: string, probe: boolean) {
+async function stageBundle(
+  image: { kind: 'pinned'; source: string; digest: string } | { kind: 'release'; url: string; digest: string },
+) {
   const bundle = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-cursor-bundle-'))
   const archive = path.join(bundle, 'cursor.tar.gz')
   try {
-    await writeArchive(archive)
-    await verifyArchive(archive, expectedDigest)
+    if (image.kind === 'release') {
+      await stageCursorRelease(image.url, image.digest, archive, homedir())
+    } else {
+      await copyPinnedArchive(image.source, archive)
+      await verifyArchive(archive, image.digest)
+    }
 
     const tarOptions = {
       maxBuffer: 1024 * 1024,
@@ -214,7 +250,7 @@ async function stageBundle(writeArchive: (archive: string) => Promise<void>, exp
     const entry = await lstat(entryPath)
     if (!node.isFile() || !entry.isFile() || !(node.mode & 0o100))
       throw new Error('Invalid Grok Build CLI entry point.')
-    if (probe) await probeCursorAcp(bundle, nodePath, entryPath)
+    if (image.kind === 'release') await probeCursorAcp(bundle, nodePath, entryPath)
     return bundle
   } catch (error) {
     await rm(bundle, { recursive: true, force: true })
@@ -288,10 +324,7 @@ function createBundleResolver() {
         source.kind === 'release' ? { kind: source.kind, ...(await resolveCursorRelease(source.architecture)) } : source
       const key = JSON.stringify(image)
       if (current?.key === key) return current
-      const directory =
-        image.kind === 'pinned'
-          ? await stageBundle(archive => copyPinnedArchive(image.source, archive), image.digest, false)
-          : await stageBundle(archive => downloadCursorRelease(image.url, archive), image.digest, true)
+      const directory = await stageBundle(image)
       directories.add(directory)
       const previous = current
       current = { directory, key, digest: image.digest, active: 0, retired: false }

@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { assertClaudeCodeJourneyRequest, journeyArguments, runOwnedJourneyCommand } from './claude-code-cli'
+import {
+  claudeCodeRuntimePaths,
+  assertClaudeCodeJourneyRequest,
+  journeyArguments,
+  runOwnedJourneyCommand,
+} from './claude-code-cli'
 
 const options = { cwd: tmpdir(), env: { NODE_ENV: 'test' as const, PATH: '/usr/bin:/bin' } }
 
@@ -182,4 +187,22 @@ describe('owned Claude Code Journey child', () => {
       ),
     ).rejects.toThrow('Claude Code Journey outcome is unknown.')
   }, 15_000)
+})
+
+it('keeps Claude configuration isolated when using the macOS login home', () => {
+  const isolated = path.join(tmpdir(), 'review-home')
+  const profile = path.join(isolated, '.appraise-claude-code')
+  vi.stubEnv('HOME', isolated)
+  try {
+    vi.stubEnv('APPRAISE_CLAUDE_USE_LOGIN_HOME', '0')
+    expect(claudeCodeRuntimePaths(profile).environment).toEqual({ HOME: isolated, CLAUDE_CONFIG_DIR: profile })
+    vi.stubEnv('APPRAISE_CLAUDE_USE_LOGIN_HOME', '1')
+    const login = userInfo().homedir
+    expect(claudeCodeRuntimePaths(profile)).toEqual({
+      environment: { HOME: login, CLAUDE_CONFIG_DIR: profile },
+      loginKeychain: path.join(login, 'Library', 'Keychains', 'login.keychain-db'),
+    })
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

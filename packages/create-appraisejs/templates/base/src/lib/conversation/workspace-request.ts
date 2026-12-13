@@ -102,10 +102,9 @@ export function parseJourneyTestRequest(
   if (author && /^(?:test|check|verify)$/i.test(author[1])) {
     const existing = existingCheckRequest(target, false)
     if (existing) return existing
-    // An unresolved conditional can ask about existing evidence or propose a new check.
-    // Give the connected agent its typed project tools before offering a new Journey.
-    if (preferProjectTools && /^(?:check|verify)$/i.test(author[1]) && /^(?:whether|if)\b/i.test(target))
-      return undefined
+    // Checking something is ambiguous. Only an explicit assertion can become a
+    // brief without a provider. Never recover a lookup as a brief on a later turn.
+    if (/^(?:check|verify)$/i.test(author[1]) && (preferProjectTools || !/^that\b/i.test(target))) return undefined
     if (/^how to (?:test|verify|check)\b/i.test(target)) return 'advice'
     if (/^(?:how many\b|how much\b|out\b|(?:the )?(?:status|results?|statistics|stats|coverage)\b)/i.test(target))
       return undefined

@@ -68,9 +68,11 @@ For a deployment that requires an exact release, set both `APPRAISE_CLAUDE_CODE_
 enable signature-based updates. An invalid explicit pin prevents startup of the provider. Signature-based
 selection trusts Anthropic's future signed releases to perform Claude Code's account commands.
 
-In **Settings → Agent setup**, select **Connect Claude Code** and complete Anthropic's sign-in as prompted.
+In **Integrations → AI providers → Claude Code**, select **Connect Claude Code** and complete Anthropic's sign-in as prompted.
 Claude Code manages sign-in and sign-out through its own commands, using a private `CLAUDE_CONFIG_DIR` under the
-current OS user's home. Appraise requires macOS Keychain and blocks Claude Code's plaintext credential-file
+Appraise server's home. If a local review server overrides `HOME`, set `APPRAISE_CLAUDE_USE_LOGIN_HOME=1`
+to let Claude use the macOS account home for Keychain resolution while retaining the isolated configuration.
+Point `APPRAISE_CLAUDE_CODE_EXECUTABLE` to the installed CLI in that case. Appraise requires macOS Keychain and blocks Claude Code's plaintext credential-file
 fallback during sign-in and lookups. If Settings identifies a legacy plaintext profile, use **Disconnect locally**
 to clear that sign-in before reconnecting. The local Appraise
 installation should run on loopback and under that user account.

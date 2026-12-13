@@ -155,6 +155,23 @@ const modelsSession = newSession.extend({
     .nullish(),
 })
 
+// Classify provider failures without recording packet bodies, model names, or CLI diagnostics.
+function parseAcp<T>(parse: () => T): T {
+  try {
+    return parse()
+  } catch (error) {
+    markChat('acpProtocolError')
+    throw error
+  }
+}
+
+function markAcpRequestError(method: string, error: unknown) {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+  if (code === -32602) markChat('acpInvalidParams')
+  else if (method.startsWith('session/')) markChat('acpSessionError')
+  else markChat('acpProtocolError')
+}
+
 type JourneyRequest = {
   reportProgress?: ReportManagedProviderProgress
   onChatText?: (text: string) => void
@@ -174,6 +191,104 @@ export function assertCursorJourneyRequest(prompt: string, schema?: object) {
   return serialized
 }
 
+// One decoder and monotonically increasing request IDs per subprocess.
+// Every turn gets a distinct ACP session and its own response budget.
+function openAcp(child: ChildProcessWithoutNullStreams) {
+  const state = { bytes: 0, requestId: 0, sessions: new Set<string>(), discovery: new Set<string>() }
+  child.on('error', error => child.stdout.destroy(error))
+  child.stdin.on('error', error => child.stdout.destroy(error))
+  child.stdout.on('data', (chunk: Buffer) => {
+    state.bytes += chunk.length
+    if (state.bytes > journeyResponseBytes)
+      child.stdout.destroy(new Error('Grok Build ACP exceeded its response budget.'))
+  })
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
+  const replies = lines[Symbol.asyncIterator]()
+
+  return { state, replies }
+}
+const channels = new WeakMap<ChildProcessWithoutNullStreams, ReturnType<typeof openAcp>>()
+
+async function configureSession(
+  session: z.infer<typeof modelsSession>,
+  request: (method: string, params: object) => Promise<unknown>,
+  model?: string,
+) {
+  if (session.modes.currentModeId !== 'ask') {
+    if (!session.modes.availableModes.some(mode => mode.id === 'ask')) {
+      throw new Error('Grok Build ACP Ask mode is unavailable.')
+    }
+    z.object({}).parse(await request('session/set_mode', { sessionId: session.sessionId, modeId: 'ask' }))
+    session.modes.currentModeId = 'ask'
+  }
+  markChat('mode')
+  if (model && model !== session.models?.currentModelId) {
+    if (!session.models?.availableModels.some(option => option.modelId === model)) {
+      throw new Error('The selected Grok Build model is unavailable.')
+    }
+    z.object({}).parse(await request('session/set_model', { sessionId: session.sessionId, modelId: model }))
+    if (session.models) session.models.currentModelId = model
+  }
+  markChat('model')
+}
+
+// Only empty sessions are parked. Consume once, on this exact subprocess.
+const preparedSessionLifetimeMs = 30_000
+type PreparedSession = { value: z.infer<typeof modelsSession>; createdAt: number }
+const prepared = new WeakMap<ChildProcessWithoutNullStreams, Map<string, PreparedSession>>()
+const preparedKey = (model?: string) => model ?? ''
+export function retainPreparedCursorChatModels(
+  child: ChildProcessWithoutNullStreams,
+  models: readonly (string | undefined)[],
+) {
+  const sessions = prepared.get(child)
+  if (!sessions) return
+  const requested = new Set(models.map(preparedKey))
+  for (const key of sessions.keys()) {
+    if (!requested.has(key) && !(key === '' && sessions.size === 1)) sessions.delete(key)
+  }
+}
+function freshSession(sessions: Map<string, PreparedSession> | undefined, key: string) {
+  const entry = sessions?.get(key)
+  if (!entry) return undefined
+  if (Date.now() - entry.createdAt < preparedSessionLifetimeMs) return entry.value
+  sessions?.delete(key)
+}
+
+export async function prepareCursorChatSession(
+  child: ChildProcessWithoutNullStreams,
+  cwd: string,
+  signal: AbortSignal,
+  model?: string,
+) {
+  if (freshSession(prepared.get(child), preparedKey(model))) return
+  await withCursorSession(
+    child,
+    cwd,
+    signal,
+    async (session, request) => {
+      await configureSession(session, request, model)
+      signal.throwIfAborted()
+      let sessions = prepared.get(child)
+      if (!sessions) {
+        sessions = new Map()
+        prepared.set(child, sessions)
+      }
+      sessions.set(preparedKey(model), { value: session, createdAt: Date.now() })
+    },
+    packet => {
+      if (packet.method === 'session/update') {
+        const update = parseAcp(() => updateSchema.parse(packet.params))
+        if (['tool_call', 'tool_call_update', 'agent_message_chunk'].includes(update.update.sessionUpdate)) {
+          markChat(update.update.sessionUpdate.startsWith('tool_') ? 'acpToolRejected' : 'acpProtocolError')
+          throw new Error('Unexpected output during empty session preparation.')
+        }
+      }
+    },
+    model,
+  )
+}
+
 async function withCursorSession<T>(
   child: ChildProcessWithoutNullStreams,
   cwd: string,
@@ -183,37 +298,36 @@ async function withCursorSession<T>(
     request: (method: string, params: object) => Promise<unknown>,
   ) => Promise<T>,
   collect?: (packet: z.infer<typeof envelope>, rejectTool: () => void, toolRejected: () => boolean) => void,
+  model?: string,
 ): Promise<T> {
-  let receivedBytes = 0
-  let requestId = 0
+  let channel = channels.get(child)
+  if (!channel) {
+    channel = openAcp(child)
+    channels.set(child, channel)
+  }
+  const { state, replies } = channel
+  state.bytes = 0
   let requestedTool = false
   const rejectTool = () => {
     requestedTool = true
   }
-  child.on('error', error => child.stdout.destroy(error))
-  child.stdin.on('error', error => child.stdout.destroy(error))
-  child.stdout.on('data', (chunk: Buffer) => {
-    receivedBytes += chunk.length
-    if (receivedBytes > journeyResponseBytes)
-      child.stdout.destroy(new Error('Grok Build ACP exceeded its response budget.'))
-  })
-  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
-  const replies = lines[Symbol.asyncIterator]()
-
   function send(packet: Record<string, unknown>) {
     signal.throwIfAborted()
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...packet })}\n`)
   }
 
   async function request(method: string, params: object): Promise<unknown> {
-    const id = ++requestId
+    const id = ++state.requestId
     send({ id, method, params })
     if (method === 'session/prompt') markChat('promptWritten')
     for (;;) {
       signal.throwIfAborted()
       const next = await replies.next()
-      if (next.done) throw new Error('Grok Build ACP closed before replying.')
-      const packet = envelope.parse(JSON.parse(next.value))
+      if (next.done) {
+        markChat('acpClosed')
+        throw new Error('Grok Build ACP closed before replying.')
+      }
+      const packet = parseAcp(() => envelope.parse(JSON.parse(next.value)))
       if (packet.method && packet.id != null) {
         rejectTool()
         if (packet.method === 'session/request_permission') {
@@ -225,21 +339,41 @@ async function withCursorSession<T>(
       }
       collect?.(packet, rejectTool, () => requestedTool)
       if (packet.id !== id) continue
-      if (packet.error !== undefined) throw new Error(`Grok Build ACP could not complete ${method}.`)
-      if (requestedTool) throw new Error('Grok Build ACP requested a tool.')
+      if (packet.error !== undefined) {
+        markAcpRequestError(method, packet.error)
+        throw new Error(`Grok Build ACP could not complete ${method}.`)
+      }
+      if (requestedTool) {
+        markChat('acpToolRejected')
+        throw new Error('Grok Build ACP requested a tool.')
+      }
       return packet.result
     }
   }
 
-  try {
+  if (!state.requestId) {
     await initializeAcp(request)
     markChat('initialize')
-    const session = modelsSession.parse(await request('session/new', { cwd, mcpServers: [] }))
-    markChat('session')
-    return await handle(session, request)
-  } finally {
-    lines.close()
   }
+  const sessions = prepared.get(child)
+  const selectedKey = preparedKey(model)
+  const selected = freshSession(sessions, selectedKey)
+  const emptyKey = selected ? selectedKey : model && freshSession(sessions, '') ? '' : selectedKey
+  const empty = selected ?? freshSession(sessions, emptyKey)
+  if (empty) {
+    sessions?.delete(emptyKey)
+    markChat('prepared')
+    return handle(empty, request)
+  }
+  const sessionResult = await request('session/new', { cwd, mcpServers: [] })
+  const session = parseAcp(() => modelsSession.parse(sessionResult))
+  if (state.sessions.has(session.sessionId)) {
+    markChat('acpSessionMismatch')
+    throw new Error('Grok Build reused a previous Chat session.')
+  }
+  state.sessions.add(session.sessionId)
+  markChat('session')
+  return handle(session, request)
 }
 
 export async function requestCursorModelOptions(
@@ -248,6 +382,8 @@ export async function requestCursorModelOptions(
   signal: AbortSignal,
 ): Promise<ManagedWorkerModelOption[]> {
   return withCursorSession(child, cwd, signal, async session => {
+    // This session was consumed by catalogue discovery and can never receive a prompt.
+    channels.get(child)?.state.discovery.add(session.sessionId)
     if (!session.models) throw new Error('Grok Build ACP did not report model options.')
     return managedWorkerModelOptions(
       'CURSOR',
@@ -255,6 +391,14 @@ export async function requestCursorModelOptions(
     )
   })
 }
+
+const discoveryNotifications = new Set([
+  'available_commands_update',
+  'session_info_update',
+  'current_mode_update',
+  'config_option_update',
+  'usage_update',
+])
 
 function promptInstructions(input: JourneyRequest, serializedSchema?: string) {
   return input.onChatText
@@ -281,41 +425,47 @@ export async function requestCursorJourney(
     cwd,
     signal,
     async (session, request) => {
-      if (session.modes.currentModeId !== 'ask') {
-        if (!session.modes.availableModes.some(mode => mode.id === 'ask')) {
-          throw new Error('Grok Build ACP Ask mode is unavailable.')
-        }
-        z.object({}).parse(await request('session/set_mode', { sessionId: session.sessionId, modeId: 'ask' }))
-      }
-      markChat('mode')
-      if (input.model && input.model !== session.models?.currentModelId) {
-        if (!session.models?.availableModels.some(model => model.modelId === input.model)) {
-          throw new Error('The selected Grok Build model is unavailable.')
-        }
-        z.object({}).parse(await request('session/set_model', { sessionId: session.sessionId, modelId: input.model }))
-      }
-      markChat('model')
+      await configureSession(session, request, input.model)
       const instructions = promptInstructions(input, serializedSchema)
       activeSession = session.sessionId
-      return z.object({ stopReason: z.literal('end_turn') }).parse(
-        await request('session/prompt', {
-          sessionId: session.sessionId,
-          prompt: [
-            { type: 'text', text: commentary ? `${instructions}\n\n${journeyCommentaryInstruction}` : instructions },
-          ],
-        }),
-      )
+      const promptResult = await request('session/prompt', {
+        sessionId: session.sessionId,
+        prompt: [
+          { type: 'text', text: commentary ? `${instructions}\n\n${journeyCommentaryInstruction}` : instructions },
+        ],
+      })
+      const stopped = z.object({ stopReason: z.literal('end_turn') }).safeParse(promptResult)
+      if (!stopped.success) {
+        markChat('acpUnexpectedStop')
+        throw stopped.error
+      }
+      return stopped.data
     },
     (packet, rejectTool, toolRejected) => {
       if (packet.method !== 'session/update') return
-      const update = updateSchema.parse(packet.params)
+      const update = parseAcp(() => updateSchema.parse(packet.params))
       if (update.update.sessionUpdate === 'tool_call' || update.update.sessionUpdate === 'tool_call_update') {
         rejectTool()
         return
       }
       if (toolRejected()) return
       if (!activeSession) return
-      if (update.sessionId !== activeSession) throw new Error('Grok Build ACP sent an update for a different session.')
+      if (update.sessionId !== activeSession) {
+        // Model discovery and the prompt have distinct session IDs. Late
+        // metadata from the former is never an answer or a permission grant.
+        if (
+          input.onChatText &&
+          packet.id == null &&
+          channels.get(child)?.state.discovery.has(update.sessionId) &&
+          !update.update.content &&
+          discoveryNotifications.has(update.update.sessionUpdate)
+        ) {
+          markChat('discoveryNoticeIgnored')
+          return
+        }
+        markChat('acpSessionMismatch')
+        throw new Error('Grok Build ACP sent an update for a different session.')
+      }
       if (update.update.sessionUpdate !== 'agent_message_chunk' || update.update.content?.type !== 'text') return
       const chunk = update.update.content.text ?? ''
       const firstText = messageBytes === 0 && chunk.length > 0
@@ -330,11 +480,15 @@ export async function requestCursorJourney(
       message += commentary ? commentary.push(chunk) : chunk
       if (input.onChatText && chunk) input.onChatText(chunk)
     },
+    input.model,
   )
   void result
   if (commentary) message += commentary.finish()
   if (input.onChatText) {
-    if (!message.trim()) throw new Error('Grok Build Chat response was empty.')
+    if (!message.trim()) {
+      markChat('acpEmptyResponse')
+      throw new Error('Grok Build Chat response was empty.')
+    }
     return message
   }
   let proposal: unknown
@@ -355,5 +509,5 @@ async function initializeAcp(request: (method: string, params: Record<string, un
     clientCapabilities: {},
     clientInfo: { name: 'appraisejs', version: '0.5' },
   })
-  z.object({ protocolVersion: z.literal(1) }).parse(initialized)
+  parseAcp(() => z.object({ protocolVersion: z.literal(1) }).parse(initialized))
 }

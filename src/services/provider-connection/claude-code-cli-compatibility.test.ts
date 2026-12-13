@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -101,10 +101,109 @@ it('preserves an explicit exact pin and rejects bytes that no longer match it', 
   const cli = await resolveClaudeCodeCli()
   expect(cli?.executableSha256).toBe(pinned)
 
+  const standby = await cli?.prepareChat?.()
   await writeBuild('replacement build')
+  await expect(standby?.run({ input: 'never sent' })).rejects.toThrow('executable changed before dispatch')
+  await expect(resolveClaudeCodeCli()).resolves.toBeUndefined()
+  await standby?.dispose()
   await expect(cli?.run('status')).rejects.toThrow('executable verification failed')
   expect(execute).not.toHaveBeenCalled()
 
   vi.stubEnv('APPRAISE_CLAUDE_CODE_SHA256', 'malformed digest')
   await expect(resolveClaudeCodeCli()).resolves.toBeUndefined()
 })
+
+it('expires an unused staged Chat image and rejects a source switch before dispatch', async () => {
+  await writeBuild('signed image for Chat')
+  const cli = await resolveClaudeCodeCli()
+  vi.useFakeTimers()
+  const unused = await cli?.prepareChat?.()
+  expect(unused).toBeDefined()
+  try {
+    await vi.advanceTimersByTimeAsync(60_001)
+    await expect(unused?.run({ input: 'hello' })).rejects.toThrow('prepared image expired')
+  } finally {
+    vi.useRealTimers()
+    await unused?.dispose()
+  }
+
+  const ready = await cli?.prepareChat?.()
+  expect(ready).toBeDefined()
+  const replacement = path.join(directory, 'replacement-claude')
+  await writeFile(replacement, 'different image')
+  await chmod(replacement, 0o700)
+  vi.stubEnv('APPRAISE_CLAUDE_CODE_EXECUTABLE', replacement)
+  await expect(ready?.run({ input: 'hello' })).rejects.toThrow('executable changed before dispatch')
+  await ready?.dispose()
+})
+
+it('removes a prepared image when the send is cancelled before dispatch', async () => {
+  await writeBuild('signed image for cancellation')
+  const cli = await resolveClaudeCodeCli()
+  const before = new Set(
+    (await readdir(await realpath(tmpdir()))).filter(name => name.startsWith('appraise-claude-chat-')),
+  )
+  const prepared = await cli?.prepareChat?.()
+  expect(prepared).toBeDefined()
+  const signal = AbortSignal.abort(new Error('cancelled'))
+  await expect(prepared?.run({ input: 'hello', signal })).rejects.toThrow('cancelled')
+  const after = (await readdir(await realpath(tmpdir()))).filter(name => name.startsWith('appraise-claude-chat-'))
+  expect(after.filter(name => !before.has(name))).toEqual([])
+})
+
+it('primes only verified standby images with an offline version check outside the profile and prompt directory', async () => {
+  await writeBuild('standby copy')
+  const cli = await resolveClaudeCodeCli()
+  execute.mockClear()
+  const cold = await cli?.prepareChat?.()
+  await cold?.dispose()
+  expect(execute).not.toHaveBeenCalled()
+  const ready = await cli?.prepareChat?.(true)
+  try {
+    expect(execute).toHaveBeenCalledOnce()
+    const [program, args, options] = execute.mock.calls[0]
+    expect(program).toBe('/usr/bin/sandbox-exec')
+    expect(args.at(-1)).toBe('--version')
+    expect(args.at(-3)).toContain('(deny network* process-exec file-write*)')
+    expect(options.env.HOME).toBe(options.cwd)
+    expect(options.env.CLAUDE_CONFIG_DIR).toBe(options.cwd)
+    expect(path.dirname(args.at(-2))).not.toBe(options.cwd)
+    await expect(readdir(options.cwd)).rejects.toMatchObject({ code: 'ENOENT' })
+    await chmod(args.at(-2), 0o700)
+    await expect(ready?.status?.()).rejects.toThrow('changed before dispatch')
+    expect(execute).toHaveBeenCalledOnce()
+  } finally {
+    await ready?.dispose()
+  }
+})
+
+it.each(['staged', 'installed'])(
+  'requires fresh %s bytes at inference even after a successful account check',
+  async target => {
+    vi.stubEnv('HOME', directory)
+    await writeBuild('approved image')
+    const cli = await resolveClaudeCodeCli()
+    const ready = await cli?.prepareChat?.(true)
+    const staged = execute.mock.calls.at(-1)?.[1].at(-2)
+    try {
+      execute.mockImplementationOnce((_cmd, _args, options, callback) =>
+        callback(null, JSON.stringify({ configDirectory: options.env.CLAUDE_CONFIG_DIR })),
+      )
+      await ready?.status?.()
+      execute.mockClear()
+      if (target === 'staged') {
+        await chmod(staged, 0o700)
+        await writeFile(staged, 'modified image')
+        await chmod(staged, 0o500)
+      } else {
+        await writeBuild('modified image')
+      }
+      await expect(ready?.run({ input: 'never sent' })).rejects.toThrow(
+        target === 'staged' ? 'executable verification failed' : 'executable changed before dispatch',
+      )
+      expect(execute).not.toHaveBeenCalled()
+    } finally {
+      await ready?.dispose()
+    }
+  },
+)

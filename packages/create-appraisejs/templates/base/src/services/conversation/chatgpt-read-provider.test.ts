@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { createChatGptReadProvider } from './chatgpt-read-provider'
+import { createChatGptReadProvider, readChatGptResponseTerminal } from './chatgpt-read-provider'
 
 const call = {
   type: 'function_call',
@@ -50,6 +50,31 @@ function fixture(
     })
   return { fetchProvider, lookup, run, readToken }
 }
+
+it('returns a complete terminal frame while transport cancellation finishes separately', async () => {
+  const release = Promise.withResolvers<void>()
+  const cancel = vi.fn(() => release.promise)
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(completed([]))}\n\n`))
+    },
+    cancel,
+  })
+  let settled = false
+  try {
+    const reading = readChatGptResponseTerminal(
+      new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }),
+    )
+    void reading.then(() => {
+      settled = true
+    })
+    await vi.waitFor(() => expect(settled).toBe(true))
+    expect(cancel).toHaveBeenCalledOnce()
+    expect((await reading)?.type).toBe('response.completed')
+  } finally {
+    release.resolve()
+  }
+})
 
 describe('ChatGPT plan record lookup', () => {
   it('emits one bounded namespaced function request and reads only on the exact terminal event', async () => {

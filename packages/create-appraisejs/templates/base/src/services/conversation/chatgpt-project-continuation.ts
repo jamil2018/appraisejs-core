@@ -1,8 +1,10 @@
+import type { createChatCatalogue } from './chat-catalogue'
 import { z } from 'zod'
 
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 
+import { independentProjectReads } from './independent-project-reads'
 import { chatGptFunctionCall, readChatGptResponseTerminal } from './chatgpt-read-provider'
 import type { ProjectChatTools } from './project-chat-tools'
 
@@ -71,6 +73,7 @@ export async function settleProjectChat(
   signal: AbortSignal,
   requestContinuation: (input: unknown[], allowTools: boolean) => Promise<unknown[] | undefined>,
   onObserved?: (text: string) => void,
+  catalogue?: ReturnType<typeof createChatCatalogue>,
 ) {
   const history: unknown[] = [...input]
   const observations: string[] = []
@@ -107,53 +110,86 @@ export async function settleProjectChat(
       }
       if (calls.size === projectChatToolLimit)
         return settle('The per-message tool limit was reached. Send a follow-up to continue.')
-      const call = actions.length === 1 ? chatGptFunctionCall.safeParse(actions[0]) : null
-      if (!call?.success)
-        return observations.length
+      const batch = z
+        .array(chatGptFunctionCall)
+        .max(projectChatToolLimit - calls.size)
+        .safeParse(actions)
+      const invalid = () =>
+        observations.length
           ? settle('Appraise rejected an invalid follow-up tool request.')
           : { status: 'invalid_tool' as const }
+      if (!batch.success) return invalid()
+      const parallel = batch.data.length > 1
+      const allowed = parallel ? independentProjectReads(projectTools) : []
+      for (const call of batch.data) {
+        let key: string
+        try {
+          key = canonicalContractJson(JSON.parse(call.arguments))
+        } catch {
+          return invalid()
+        }
+        if (parallel && (key !== '{}' || !allowed.some(item => item.name === call.name))) return invalid()
+        const operation = call.name + ':' + key
+        if (calls.has(call.call_id) || operations.has(operation))
+          return observations.length
+            ? settle('Appraise stopped a repeated tool request. Send a follow-up to continue.')
+            : invalid()
+        calls.add(call.call_id)
+        operations.add(operation)
+      }
       if (!(await untilAborted(signal, accountIsCurrent)))
         return observations.length
           ? settle('The ChatGPT connection changed. Send a new message after reconnecting.')
           : { status: 'connect' as const }
 
-      let argumentsKey: string
-      try {
-        argumentsKey = canonicalContractJson(JSON.parse(call.data.arguments))
-      } catch {
-        return observations.length
-          ? settle('Appraise rejected invalid follow-up tool arguments.')
-          : { status: 'invalid_tool' as const }
+      const discovery = batch.data.find(call => call.name === 'discover_tools')
+      if (discovery) {
+        if (!catalogue || parallel || calls.size >= projectChatToolLimit) return invalid()
+        const parsed = z
+          .object({ categories: z.array(z.string()).min(1).max(2) })
+          .strict()
+          .safeParse(JSON.parse(discovery.arguments))
+        const selected = parsed.success && catalogue.discover(parsed.data.categories)
+        if (!selected) return invalid()
+        const opaque = output.flatMap(item => {
+          const reasoning = encryptedReasoning.safeParse(item)
+          return reasoning.success ? [{ ...reasoning.data, summary: [] }] : []
+        })
+        history.push(...opaque, discovery, {
+          type: 'function_call_output',
+          call_id: discovery.call_id,
+          output: JSON.stringify({ available: selected.map(tool => tool.name) }),
+        })
+        output = await untilAborted(signal, () => requestContinuation(history.slice(), true))
+        continue
       }
-      const operation = call.data.name + ':' + argumentsKey
-      if (calls.has(call.data.call_id) || operations.has(operation))
-        return settle('Appraise stopped a repeated tool request. Send a follow-up to continue.')
-      calls.add(call.data.call_id)
-      operations.add(operation)
-
-      const execution = await untilAborted<ToolExecution>(signal, () =>
-        projectTools.execute(call.data.name, call.data.arguments),
+      if (catalogue && batch.data.some(call => !catalogue.allowed(call.name))) return invalid()
+      const executions = await untilAborted<ToolExecution[]>(signal, () =>
+        Promise.all(batch.data.map(call => projectTools.execute(call.name, call.arguments))),
       )
-      if (execution.status === 'invalid')
-        return observations.length
-          ? settle('Appraise rejected an invalid follow-up tool request.')
-          : { status: 'invalid_tool' as const }
-      if (execution.status === 'scope_unavailable')
-        return observations.length
-          ? settle('The selected project is no longer available.')
-          : { status: 'scope_unavailable' as const }
-      if (execution.status === 'ok') {
-        observations.push(execution.result.text.slice(0, maxObservationLength))
-        if (execution.requiresReview) {
-          reviewRecords = [...new Map(execution.result.records.map(record => [recordKey(record), record])).values()]
-          return settle(permission)
+      signal.throwIfAborted()
+      for (const execution of executions) {
+        if (execution.status === 'invalid')
+          return observations.length
+            ? settle('Appraise rejected an invalid follow-up tool request.')
+            : { status: 'invalid_tool' as const }
+        if (execution.status === 'scope_unavailable')
+          return observations.length
+            ? settle('The selected project is no longer available.')
+            : { status: 'scope_unavailable' as const }
+        if (execution.status === 'ok') {
+          observations.push(execution.result.text.slice(0, maxObservationLength))
+          if (execution.requiresReview) {
+            reviewRecords = [...new Map(execution.result.records.map(record => [recordKey(record), record])).values()]
+            return settle(permission)
+          }
+          for (const record of execution.result.records) {
+            const key = recordKey(record)
+            if (!records.has(key)) records.set(key, record)
+          }
+        } else {
+          observations.push('Appraise could not read this project right now. Try again.')
         }
-        for (const record of execution.result.records) {
-          const key = recordKey(record)
-          if (!records.has(key)) records.set(key, record)
-        }
-      } else {
-        observations.push('Appraise could not read this project right now. Try again.')
       }
       onObserved?.(observations.join('\n\n'))
       if (!(await untilAborted(signal, accountIsCurrent)))
@@ -163,14 +199,18 @@ export async function settleProjectChat(
         return parsed.success ? [{ ...parsed.data, summary: [] }] : []
       })
       // Only the current request, validated calls, opaque reasoning and bounded projections re-enter the model.
-      history.push(...opaque, call.data, {
-        type: 'function_call_output',
-        call_id: call.data.call_id,
-        output: JSON.stringify(execution.status === 'ok' ? execution.projection : { status: 'unavailable' }),
-      })
-      const allowTools: boolean = execution.status === 'ok' && calls.size < projectChatToolLimit
+      history.push(...opaque, ...batch.data)
+      for (const [index, execution] of executions.entries()) {
+        history.push({
+          type: 'function_call_output',
+          call_id: batch.data[index].call_id,
+          output: JSON.stringify(execution.status === 'ok' ? execution.projection : { status: 'unavailable' }),
+        })
+      }
+      const successful = executions.every(execution => execution.status === 'ok')
+      const allowTools: boolean = successful && calls.size < projectChatToolLimit
       output = await untilAborted<unknown[] | undefined>(signal, () => requestContinuation(history.slice(), allowTools))
-      if (execution.status !== 'ok') return settle()
+      if (!successful) return settle()
     }
   } catch {
     if (!observations.length)

@@ -1,5 +1,6 @@
 import type { PrismaClient, Prisma } from '@prisma/client'
 import { ServiceError } from '@/services/shared/errors'
+import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 
 type Owner = { project: string; conversation: string; messageId: string; generation: string }
 type Pending = 'reserved' | 'dispatched' | 'stopping'
@@ -27,13 +28,17 @@ async function finish(
   content: string,
   expiredAt?: Date,
   stopRequested?: boolean,
+  records?: readonly ConversationRecord[],
 ) {
   const updated = await tx.chatTurn.updateMany({
     where: { ...where(owner), state: from, expiresAt: expiredAt ? { lte: expiredAt } : { gt: new Date() } },
     data: { state, active: null, stopRequested },
   })
   if (!updated.count) return false
-  await tx.projectConversationMessage.update({ where: { id: owner.messageId }, data: { content } })
+  await tx.projectConversationMessage.update({
+    where: { id: owner.messageId },
+    data: { content, ...(records?.length ? { recordsJson: JSON.stringify(records.slice(0, 8)) } : {}) },
+  })
   return true
 }
 
@@ -50,8 +55,10 @@ export function chatJournal(client: PrismaClient, owner: Owner) {
     requestStop: () => transition('dispatched', 'stopping', true),
     unsent: (stopRequested: boolean) =>
       client.$transaction(tx => finish(tx, owner, 'reserved', 'unsent', messages.unsent, undefined, stopRequested)),
-    complete: (content: string) => client.$transaction(tx => finish(tx, owner, 'dispatched', 'completed', content)),
-    lost: () => client.$transaction(tx => finish(tx, owner, 'dispatched', 'unknown', messages.unknown)),
+    complete: (content: string, records?: readonly ConversationRecord[]) =>
+      client.$transaction(tx => finish(tx, owner, 'dispatched', 'completed', content, undefined, undefined, records)),
+    lost: (reason?: string) =>
+      client.$transaction(tx => finish(tx, owner, 'dispatched', 'unknown', reason ?? messages.unknown)),
     stopped: (ack: 'confirmed' | 'unknown') =>
       client.$transaction(tx =>
         ack === 'confirmed'

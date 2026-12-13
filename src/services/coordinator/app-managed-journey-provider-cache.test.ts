@@ -107,3 +107,19 @@ it('backs off after a failed catalog refresh and clears stale options when disco
   expect(cache.read(scope)).toMatchObject({ readiness: { CURSOR: { ready: false } }, availableModels: {} })
   expect(fetchModels).toHaveBeenCalledTimes(2)
 })
+
+it('shares startup work with active Chat and keeps the chat refresh independent of Codex', async () => {
+  let now = 1
+  const probe = vi.fn<(provider: ManagedWorkerProvider) => Promise<typeof ready>>(async () => ready)
+  const fetchModels = vi.fn(async () => models)
+  const cache = createManagedJourneyProviderCache({ probe, fetchModels, now: () => now })
+  cache.warm()
+  expect(await cache.warmChat()).toBe(true)
+  await flush()
+  expect(probe).toHaveBeenCalledTimes(4)
+  now += 60_000
+  await cache.warmChat()
+  await flush()
+  expect(probe.mock.calls.slice(4).map(([provider]) => provider)).toEqual(['CHATGPT', 'CURSOR'])
+  expect(fetchModels).toHaveBeenCalledTimes(4)
+})

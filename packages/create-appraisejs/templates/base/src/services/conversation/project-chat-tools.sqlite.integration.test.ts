@@ -1,3 +1,6 @@
+import { createChatCatalogue } from './chat-catalogue'
+import { prepareCommandEvidence, withCommandEvidence } from './chat-command-evidence'
+import { buildCaseDeletionReview, decideConversationCaseDeletion } from './conversation-case-deletion-service'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -19,6 +22,8 @@ vi.mock('@/config/db-config', () => ({
 }))
 import { appendConversationTurn } from './conversation-service'
 import { bindProjectChatTools } from './project-chat-tools'
+import { chatReplyProgress, chatReplyCancellation } from './chat-reply-progress'
+import { nativeProjectRead } from './native-project-read'
 import { confirmSuiteOffer } from './suite-creation'
 
 it('returns exact, isolated read evidence and offers a real suite editor before an explicit human save', async () => {
@@ -60,6 +65,114 @@ it('returns exact, isolated read evidence and offers a real suite editor before 
     const beta = bindProjectChatTools('tool-beta')
     expect(alpha.definitions.every(tool => tool.strict && Object.keys(tool.parameters).length > 0)).toBe(true)
     expect(alpha.definitions.map(tool => tool.name)).toContain('preview_published_stage')
+    const catalogue = createChatCatalogue(alpha)
+    expect(catalogue.definitions()).toHaveLength(5)
+    expect(catalogue.allowed('draft_test_suite')).toBe(false)
+    for (const invalid of [
+      ['__proto__'],
+      ['authoring', 'authoring'],
+      ['workspace', 'reports', 'execution'],
+      ['unknown'],
+    ])
+      expect(catalogue.discover(invalid)).toBeUndefined()
+    for (const group of ['scenarios', 'authoring', 'workspace', 'execution', 'reports', 'journeys', 'changes'])
+      expect(catalogue.discover([group])?.length).toBeGreaterThan(0)
+    expect(catalogue.discover(['reports'])).toBeUndefined()
+    expect(catalogue.definitions()).toHaveLength(alpha.definitions.length + 1)
+    expect(catalogue.allowed('delete_cases')).toBe(false)
+    expect(createChatCatalogue(alpha).allowed('draft_test_suite')).toBe(false)
+    const commandSignal = new AbortController().signal
+    for (const cmd of ['scenarios', 'report', 'runs', 'inventory']) {
+      const content = '/' + cmd + ' explain this'
+      const observed = vi.fn()
+      const answer = await chatReplyProgress.run(observed, () =>
+        withCommandEvidence(
+          content,
+          'tool-alpha',
+          async () => true,
+          () => prepareCommandEvidence(content, 'tool-alpha', commandSignal),
+        ),
+      )
+      expect(answer?.prompt).toContain('explain this')
+      expect(answer?.prompt).not.toMatch(/tool-alpha|Scenario 0|Open Test|targetProjectId/)
+      expect(observed.mock.calls.filter(([event]) => event.kind === 'tool_result')).toHaveLength(1)
+      if (cmd === 'scenarios') expect(answer?.prompt).toContain('"savedScenarioCount":12')
+    }
+    const deletionScope = { targetProjectId: 'tool-alpha', conversationId: randomUUID(), messageId: randomUUID() }
+    const review = buildCaseDeletionReview(deletionScope, [
+      { id: 'scenario-0', title: 'Scenario 0', updatedAt: new Date().toISOString(), guardEpoch: 0 },
+    ])
+    await db.projectConversation.create({
+      data: {
+        id: deletionScope.conversationId,
+        targetProjectId: deletionScope.targetProjectId,
+        title: 'Expiry check',
+        messages: {
+          create: {
+            id: deletionScope.messageId,
+            ordinal: 1,
+            role: 'APPRAISE',
+            turnId: randomUUID(),
+            content: 'review',
+            createdAt: new Date(Date.now() - 16 * 60_000),
+            caseDeletionReviewJson: JSON.stringify(review),
+          },
+        },
+      },
+    })
+    const decision = { ...deletionScope, reviewHash: review.hash, decision: 'DELETE' as const }
+    await expect(decideConversationCaseDeletion({ ...decision, targetProjectId: 'tool-beta' }, db)).rejects.toThrow(
+      /current case deletion/,
+    )
+    await expect(decideConversationCaseDeletion(decision, db)).rejects.toThrow(/expired/)
+    await expect(decideConversationCaseDeletion({ ...decision, decision: 'KEEP' }, db)).resolves.toEqual({
+      replayed: false,
+    })
+    await expect(decideConversationCaseDeletion({ ...decision, decision: 'KEEP' }, db)).resolves.toEqual({
+      replayed: true,
+    })
+    await expect(decideConversationCaseDeletion(decision, db)).rejects.toThrow(/already has/)
+    const previewText = vi.fn()
+    const nativeRead = nativeProjectRead(
+      alpha,
+      'can you check the number of test scenarios available in this project?',
+      previewText,
+    )
+    const signal = new AbortController().signal
+    nativeRead.delta('APPRAISE_')
+    nativeRead.delta('READ:saved_scenario_inventory')
+    expect(previewText).not.toHaveBeenCalled()
+    const activity = vi.fn()
+    await chatReplyProgress.run(activity, async () => {
+      await alpha.execute('saved_scenario_inventory', '{"projectId":"other"}')
+      expect(activity).not.toHaveBeenCalled()
+      expect(await nativeRead.resolve('APPRAISE_READ:saved_scenario_inventory', signal)).toContain(
+        '12 saved test scenarios',
+      )
+      expect(await nativeRead.resolve('APPRAISE_READ:latest_saved_report', signal)).toContain('no saved reports')
+      await chatReplyCancellation.run(AbortSignal.abort(), () => alpha.execute('saved_scenario_inventory', '{}'))
+    })
+    expect(activity.mock.calls).toEqual([
+      [{ kind: 'activity', stage: 'counting' }],
+      [{ kind: 'tool_result', text: expect.stringContaining('12 saved test scenarios') }],
+      [{ kind: 'activity', stage: 'reports' }],
+      [{ kind: 'tool_result', text: expect.stringContaining('no saved reports') }],
+    ])
+    const execute = vi.spyOn(alpha, 'execute')
+    for (const invalid of [
+      'draft_test_suite',
+      'latest_saved_report tool-beta',
+      'saved_scenario_inventory\nAPPRAISE_READ:recent_run_outcomes',
+    ]) {
+      expect(await nativeRead.resolve('APPRAISE_READ:' + invalid, signal)).toContain('No lookup ran')
+    }
+    await expect(nativeRead.resolve('APPRAISE_READ:latest_saved_report', AbortSignal.abort())).rejects.toThrow()
+    expect(execute).not.toHaveBeenCalled()
+    execute.mockRestore()
+    const plain = nativeProjectRead(alpha, 'hello', previewText)
+    plain.delta('A')
+    plain.delta('nswer')
+    expect(previewText).toHaveBeenCalledWith('Answer')
     const count = await alpha.execute('saved_scenario_inventory', '{}')
     expect(count).toMatchObject({
       status: 'ok',
@@ -222,6 +335,36 @@ it('returns exact, isolated read evidence and offers a real suite editor before 
     expect(await db.journeyStagePin.count()).toBe(0)
     expect(await db.qualityJourneyExecutionConsent.count()).toBe(0)
     expect(await db.testRun.count()).toBe(0)
+    const targetProjectId = 'tool-alpha'
+    const env = await db.environment.create({ data: { targetProjectId, name: 'Fixture', baseUrl: 'http://127.0.0.1' } })
+    const run = await db.testRun.create({
+      data: {
+        targetProjectId,
+        environmentId: env.id,
+        name: 'Checkout',
+        status: 'COMPLETED',
+        result: 'FAILED',
+        evidenceHealth: 'valid',
+      },
+    })
+    for (const day of [2, 1])
+      await db.report.create({
+        data: {
+          targetProjectId,
+          testRunId: run.id,
+          id: 'report-' + day,
+          name: 'Report',
+          createdAt: new Date(Date.UTC(2026, 1, day)),
+        },
+      })
+    expect(await alpha.execute('latest_saved_report', '{}')).toMatchObject({
+      status: 'ok',
+      result: { text: expect.stringContaining('FAILED'), records: [{ id: 'report-2' }] },
+      projection: { status: 'local_only' },
+    })
+    expect(await beta.execute('latest_saved_report', '{}')).toMatchObject({
+      result: { text: expect.stringContaining('no saved reports') },
+    })
   } finally {
     await db.$disconnect()
     await rm(workspace, { recursive: true, force: true })

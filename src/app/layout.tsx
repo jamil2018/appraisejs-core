@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import './globals.css'
+import { ChatPresence } from './chat-presence'
 import { ThemeProvider } from '@/components/theme/theme-provider'
 import { Toaster } from '@/components/ui/toaster'
 import AppSidebar, { type RecentWorkspaceItem } from '@/components/navigation/app-sidebar'
@@ -143,6 +144,7 @@ export default async function RootLayout({
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
       <body className="min-h-screen antialiased">
+        <ChatPresence />
         <ThemeProvider>
           <div className="isolate min-h-screen bg-background lg:flex">
             <a

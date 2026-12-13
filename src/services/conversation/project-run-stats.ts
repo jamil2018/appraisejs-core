@@ -14,8 +14,9 @@ export async function answerProjectRunStats(
   const from = new Date(through)
   from.setUTCDate(from.getUTCDate() - RECENT_PERIOD_DAYS)
   const { projectName, total, counts, recent } = await getProjectRunOutcomes({ targetProjectId, from, through }, client)
+  const outcomes = { days: RECENT_PERIOD_DAYS, total, counts }
   const summary = `In ${projectName}, ${total} ${total === 1 ? 'run' : 'runs'} completed in the past ${RECENT_PERIOD_DAYS} days (${from.toISOString()} through ${through.toISOString()}).`
-  if (!total) return { content: summary, records: [] }
+  if (!total) return { outcomes, content: summary, records: [] }
 
   const records: ConversationRecord[] = recent.map(run => ({
     kind: 'TEST_RUN',
@@ -26,5 +27,5 @@ export async function answerProjectRunStats(
     .map(([result, count]) => `${count} ${result.toLowerCase()}`)
     .join(', ')
   const limited = recent.length < total ? ` The ${recent.length} most recent runs are linked below.` : ''
-  return { content: `${summary} ${breakdown}.${limited}`, records }
+  return { outcomes, content: `${summary} ${breakdown}.${limited}`, records }
 }

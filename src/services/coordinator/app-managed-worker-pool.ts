@@ -1,3 +1,4 @@
+import { reserveAgentTurn } from '@/services/provider-connection/agent-control-bus'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Prisma, type PrismaClient } from '@prisma/client'
@@ -137,6 +138,8 @@ export async function withAppManagedWorker<T>(
       }
     }
   }
+  let admission: ReturnType<typeof reserveAgentTurn> | undefined
+  let dispatched = false
   const setup = () => ({
     reservationId,
     journeyId: scope.journeyId,
@@ -157,11 +160,21 @@ export async function withAppManagedWorker<T>(
           data: { attemptId, setupExpiresAt: null },
         })
         if (updated.count !== 1) conflict('The managed worker setup reservation is no longer current.')
+        admission = reserveAgentTurn({
+          kind: 'journey',
+          project: scope.targetProjectId,
+          conversation: scope.journeyId,
+          generation: attemptId,
+        })
         armedAttemptId = attemptId
       },
       async run(send, cleanupVerified) {
-        const attemptScope = armedAttemptId ? { ...scope, attemptId: armedAttemptId } : null
-        if (attemptScope) recordAppManagedWorkerProgress(attemptScope, 'DISPATCHING')
+        if (!armedAttemptId || !admission || dispatched)
+          conflict('Managed dispatch requires an unused armed Journey attempt.')
+        const permit = admission
+        dispatched = true
+        const attemptScope = { ...scope, attemptId: armedAttemptId }
+        recordAppManagedWorkerProgress(attemptScope, 'DISPATCHING')
         canRelease = false
         const controller = new AbortController()
         let deadline: ReturnType<typeof setTimeout> | undefined
@@ -174,18 +187,20 @@ export async function withAppManagedWorker<T>(
         }
         const native = (async () => {
           try {
-            const outcome = await send(controller.signal, kind => {
-              if (!attemptScope || controller.signal.aborted) return
-              const message = recordAppManagedWorkerProgress(attemptScope, kind)
-              if (message) {
-                pendingMessages = pendingMessages
-                  .then(() => appendJourneyAgentMessage(attemptScope, message, client))
-                  .catch(() => console.error('Could not save scoped Journey agent commentary.'))
-              }
+            const outcome = await permit.dispatch(controller.signal, async signal => {
+              const response = await send(signal, kind => {
+                if (signal.aborted) return
+                const message = recordAppManagedWorkerProgress(attemptScope, kind)
+                if (message) {
+                  pendingMessages = pendingMessages
+                    .then(() => appendJourneyAgentMessage(attemptScope, message, client))
+                    .catch(() => console.error('Could not save scoped Journey agent commentary.'))
+                }
+              })
+              recordCleanup(true)
+              return response
             })
-            if (attemptScope && !controller.signal.aborted)
-              recordAppManagedWorkerProgress(attemptScope, 'CHECKING_RESPONSE')
-            recordCleanup(true)
+            if (!controller.signal.aborted) recordAppManagedWorkerProgress(attemptScope, 'CHECKING_RESPONSE')
             return outcome
           } catch (error) {
             recordCleanup(cleanupVerified())
@@ -210,6 +225,7 @@ export async function withAppManagedWorker<T>(
       },
     })
   } finally {
+    admission?.release()
     // An ambiguous send keeps only its own slot. Exact recovery may release it later.
     if (canRelease) await release()
   }

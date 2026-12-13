@@ -144,6 +144,20 @@ it('completion wins over later Stop and stale generations cannot finish or cance
   })
 })
 
+it('commits native tool records with the completed answer', async () => {
+  const f = await setup()
+  const record = { kind: 'REPORT' as const, id: 'local-report', title: 'Open report' }
+  const running = runChatTurn(f.pool, { ...f.turn, records: () => [record] })
+  await f.accepted.promise
+  f.release.resolve('report found')
+  await running
+  const row = await db.projectConversationMessage.findUnique({
+    where: { id: f.owner.messageId },
+    select: { content: true, recordsJson: true },
+  })
+  expect(row).toEqual({ content: 'Reply: report found', recordsJson: JSON.stringify([record]) })
+})
+
 it.each(['stop', 'replacement', 'signout'])('prevents dispatch on %s before verification', async mode => {
   const f = await setup()
   f.turn.verify = async () => {
@@ -249,4 +263,55 @@ it('retires a silent provider after the acknowledgment deadline and ignores late
   f.release.resolve('late')
   expect(await f.read()).toMatchObject({ state: 'unknown', stopRequested: true })
   expect(f.agent.close).toHaveBeenCalledOnce()
+})
+
+it('accepts a controlled provider turn alongside a pending brief without starting or replacing it', async () => {
+  const offer = await appendConversationTurn(
+    {
+      targetProjectId: project,
+      content: 'Test guest checkout',
+      idempotencyKey: crypto.randomUUID(),
+      reply: { content: 'Review the brief.', offerJourneyBrief: true },
+    },
+    db,
+  )
+  const conversationId = offer.conversation.id
+  const question = { ...input, conversationId, content: 'what is the latest report' }
+  const saved = await appendConversationTurn(question, db)
+  expect(saved.messages[0].content).toBe(question.content)
+  expect((await appendConversationTurn(question, db)).replayed).toBe(true)
+  expect(await db.chatTurn.count()).toBe(1)
+  expect(await db.qualityJourney.count()).toBe(0)
+  expect((await db.projectConversation.findUniqueOrThrow({ where: { id: conversationId } })).journeyDraftId).toBe(
+    offer.messages[1].records[0].journeyDraftId,
+  )
+})
+
+it('keeps a new prompt unsent while the previous stopped provider is still draining', async () => {
+  const f = await setup()
+  const running = f.run()
+  await f.accepted.promise
+  f.stop.abort()
+  await running
+  try {
+    const generation = crypto.randomUUID()
+    const saved = await appendConversationTurn(
+      {
+        ...input,
+        conversationId: f.owner.conversation,
+        idempotencyKey: crypto.randomUUID(),
+        chatGeneration: generation,
+      },
+      db,
+    )
+    const owner = { ...f.owner, generation, messageId: saved.messages[1].id }
+    const journal = chatJournal(db, owner)
+    const dispatch = vi.spyOn(journal, 'dispatch')
+    await runChatTurn(f.pool, { ...f.turn, generation, journal, signal: new AbortController().signal })
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(f.agent.send).toHaveBeenCalledOnce()
+    expect(await recoverChat(db, project, owner.conversation, owner.messageId)).toMatchObject({ state: 'unsent' })
+  } finally {
+    f.release.resolve('late')
+  }
 })

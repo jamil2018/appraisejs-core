@@ -150,6 +150,7 @@ const REPOSITORY_ONLY_TEMPLATE_PATHS = new Set([
   'src/services/coordinator/quality-journey-process-supervisor.sqlite.integration.test.ts',
   'src/lib/quality-journey/automation-contracts.mcp-parity.test.ts',
   'src/lib/quality-journey/scenario-contracts.mcp-parity.test.ts',
+  'src/services/provider-connection/claude-worker-prototype.test.ts',
 ])
 const EXCLUDED_FILENAMES = new Set(['.DS_Store'])
 

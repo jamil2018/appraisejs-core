@@ -90,6 +90,18 @@ it('recovers the same edited Journey and original chat across confirmation, repl
     const journey = { targetProjectId, journeyId: result.journeyId }
     expect(await confirmQualityJourneyDraft(start, client)).toEqual({ ...result, replayed: true })
     expect((await replayConversationTurn(turn, client))?.conversation.id).toBe(conversation.id)
+    await expect(
+      appendConversationTurn(
+        {
+          ...scope,
+          content: 'What is the latest report?',
+          idempotencyKey: randomUUID(),
+          plainProviderReply: true,
+          reply: { content: 'pending' },
+        },
+        client,
+      ),
+    ).rejects.toThrow('Start a new Chat')
     expect(await getLatestConversationJourney(scope, client)).toBe(journey.journeyId)
     expect(await getLatestConversationJourney({ ...scope, targetProjectId: 'other' }, client)).toBeUndefined()
     expect(await openJourneyConversation(journey, client)).toBe(conversation.id)

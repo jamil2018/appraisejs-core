@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import { ChevronDown, RotateCcw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -17,11 +18,11 @@ import {
 } from '@/lib/quality-journey/managed-worker-preferences'
 
 const providers = managedWorkerProviders.map(value => ({ value, label: managedWorkerProviderLabels[value] }))
-const providerIcons = { CHATGPT: 'openai', CODEX: 'openai', CLAUDE_CODE: 'claude', CURSOR: 'cursor' }
+const providerIcons = { CHATGPT: 'openai', CODEX: 'openai', CLAUDE_CODE: 'claude', CURSOR: 'grok' }
 const effortLabels = { low: 'Low', medium: 'Medium', high: 'High' }
 const efforts = [null, ...managedWorkerEfforts] as const
 
-function ProviderIcon({ provider }: { provider: ManagedWorkerProvider }) {
+export function ProviderIcon({ provider }: { provider: ManagedWorkerProvider }) {
   return (
     <span
       aria-hidden="true"
@@ -54,6 +55,7 @@ type JourneyComposerSettingsProps = {
   mode?: 'chat'
   unavailableProviders?: Partial<Record<ManagedWorkerProvider, string>>
   onOpenChange?: (open: boolean) => void
+  chatSettings?: ReactNode
 }
 
 function EffortControl({
@@ -105,6 +107,7 @@ export function JourneyComposerSettings({
   loadingModels,
   unavailableProviders,
   onOpenChange,
+  chatSettings,
 }: JourneyComposerSettingsProps) {
   const supportsEffort = mode !== 'chat' && provider !== 'CURSOR' && provider !== 'CHATGPT'
   if (provider === 'CURSOR') {
@@ -241,6 +244,7 @@ export function JourneyComposerSettings({
             </SelectContent>
           </Select>
         </div>
+        {mode === 'chat' && chatSettings}
       </PopoverContent>
     </Popover>
   )

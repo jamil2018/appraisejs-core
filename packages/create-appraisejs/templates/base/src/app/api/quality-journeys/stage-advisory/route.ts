@@ -1,3 +1,4 @@
+import { dispatchAgentTurn } from '@/services/provider-connection/agent-control-bus'
 import { z } from 'zod'
 import { requireActiveProject } from '@/lib/active-project'
 import { readCoordinatorJson } from '@/lib/coordinator-api/request-guard'
@@ -60,14 +61,18 @@ export async function POST(request: Request) {
         followUp: { type: 'array', items: { type: 'string' } },
       },
     }
-    const response = await sender.run(
-      JSON.stringify({
-        task: 'Offer a short human follow-up for this recorded aggregate. Do not make an approval, verdict, or claim about unavailable evidence.',
-        context: snapshot.context,
-        evidence: snapshot.aggregate,
-      }),
-      schema,
-      signal,
+    const response = await dispatchAgentTurn(
+      { kind: 'stage-review', project: project.id, conversation: journeyId, generation: snapshot.context, signal },
+      activeSignal =>
+        sender.run(
+          JSON.stringify({
+            task: 'Offer a short human follow-up for this recorded aggregate. Do not make an approval, verdict, or claim about unavailable evidence.',
+            context: snapshot.context,
+            evidence: snapshot.aggregate,
+          }),
+          schema,
+          activeSignal,
+        ),
     )
     const result = advisory.safeParse(JSON.parse(response))
     if (!result.success || result.data.context !== snapshot.context)

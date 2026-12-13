@@ -37,9 +37,10 @@ export function createManagedJourneyProviderCache({
 }) {
   const entries = new Map<ManagedWorkerProvider, Entry>()
 
-  function refresh(provider: ManagedWorkerProvider, entry: Entry) {
+  function refresh(provider: ManagedWorkerProvider, entry: Entry, lookAhead = 0) {
     if (entry.pending) return
-    const checkConnection = entry.checkAfter <= now()
+    const started = now()
+    const checkConnection = entry.checkAfter <= started + lookAhead
     if (!checkConnection && !(entry.observation?.ready && entry.modelsAfter <= now())) return
 
     entry.pending = Promise.resolve()
@@ -48,7 +49,8 @@ export function createManagedJourneyProviderCache({
           const observation = await probe(provider)
           if (entries.get(provider) !== entry) return
           entry.observation = observation
-          entry.checkAfter = now() + (observation.state === 'check_connection' ? retryAfterMs : connectionLifetimeMs)
+          entry.checkAfter =
+            observation.state === 'check_connection' ? now() + retryAfterMs : started + connectionLifetimeMs
           if (!observation.ready) {
             entry.models = undefined
             entry.modelsAfter = 0
@@ -69,13 +71,13 @@ export function createManagedJourneyProviderCache({
       })
   }
 
-  function ensure(provider: ManagedWorkerProvider) {
+  function ensure(provider: ManagedWorkerProvider, lookAhead = 0) {
     let entry = entries.get(provider)
     if (!entry) {
       entry = { checkAfter: 0, modelsAfter: 0 }
       entries.set(provider, entry)
     }
-    refresh(provider, entry)
+    refresh(provider, entry, lookAhead)
     return entry
   }
 
@@ -116,6 +118,15 @@ export function createManagedJourneyProviderCache({
     read,
     warm() {
       for (const provider of managedWorkerProviders) ensure(provider)
+    },
+    // Reuse startup discovery and its in-flight checks. Never wait for a
+    // different provider before preparing the Claude image.
+    async warmChat() {
+      ensure('CHATGPT', 60_000)
+      ensure('CURSOR', 60_000)
+      const claude = ensure('CLAUDE_CODE')
+      await claude.pending
+      return entries.get('CLAUDE_CODE') === claude && claude.observation?.ready === true
     },
     invalidate(provider: ManagedWorkerProvider) {
       entries.delete(provider)
@@ -169,3 +180,5 @@ export function startManagedJourneyProviderRefresh() {
 }
 export const invalidateManagedJourneyProviderChoices = cache.invalidate
 export const observeManagedJourneyProviderChoice = cache.observe
+
+export const refreshChatProviders = cache.warmChat

@@ -1,4 +1,5 @@
-import { CollaborationOperationState, TestRunStatus, TestRunResult } from '@prisma/client'
+import { markChat, reportChatActivity, type ChatActivity } from '@/services/conversation/chat-reply-progress'
+import { CollaborationOperationState, TestRunEvidenceHealth, TestRunStatus, TestRunResult } from '@prisma/client'
 import { z } from 'zod'
 
 import prisma from '@/config/db-config'
@@ -29,10 +30,29 @@ import { countSavedScenarios, getTestCaseByIdOrThrow } from '@/services/test-cas
 import { answerEntityLookup, answerWorkspaceRequest } from '@/services/workspace-search/workspace-record-search'
 
 import { locatorEditorPrefill, moduleEditorPrefill, scenarioEditorPrefill, stepEditorPrefill } from './editor-handoff'
+import { answerConversationReportRequest } from './conversation-report-requests'
+import { answerProjectRunStats } from './project-run-stats'
 import { answerHistoricalRerun } from './historical-rerun-request'
 import { answerRunStatus } from './run-status-request'
 import { answerSuiteCreation } from './suite-creation'
 import { suitePrefillSchema } from './suite-prefill'
+
+const toolActivity = new Map<string, ChatActivity>([
+  ['saved_scenario_inventory', 'counting'],
+  ['latest_saved_report', 'reports'],
+  ['recent_run_outcomes', 'outcomes'],
+  ['read_studio_inventory', 'studio'],
+  ['find_saved_workspace_records', 'searching'],
+  ['find_editable_workspace_records', 'searching'],
+  ['read_saved_scenario_outline', 'scenario'],
+  ['read_saved_report_summary', 'reports'],
+  ['find_saved_report_steps', 'reports'],
+  ['read_saved_report_assertion', 'reports'],
+  ['read_saved_run_status', 'run'],
+  ['read_saved_run_evidence', 'run'],
+  ['read_saved_journey_progress', 'journey'],
+  ['find_saved_changes_reviews', 'review'],
+])
 
 type AppResult = {
   text: string
@@ -42,6 +62,9 @@ type AppResult = {
 }
 type CapabilityKind = 'read' | 'navigation' | 'editable draft' | 'human handoff'
 type MinimalTool =
+  | 'latest_saved_report'
+  | 'recent_run_outcomes'
+  | 'read_studio_inventory'
   | 'saved_scenario_inventory'
   | 'open_workspace_collection'
   | 'find_saved_workspace_records'
@@ -55,6 +78,26 @@ type MinimalTool =
   | 'find_saved_report_steps'
   | 'read_saved_report_assertion'
 
+const count = z.number().int().nonnegative()
+const latestOutput = z.union([
+  z.object({ available: z.literal(false) }).strict(),
+  z
+    .object({
+      available: z.literal(true),
+      status: z.nativeEnum(TestRunStatus),
+      result: z.nativeEnum(TestRunResult),
+      health: z.nativeEnum(TestRunEvidenceHealth),
+    })
+    .strict(),
+])
+const outcomesOutput = z
+  .object({
+    days: count,
+    total: count,
+    counts: z.object({ PASSED: count, FAILED: count, BLOCKED: count, CANCELLED: count, PENDING: count }).strict(),
+  })
+  .strict()
+const studioOutput = z.object({ stages: count, templates: count }).strict()
 const scopeUnavailable = { status: 'scope_unavailable' } as const
 const invalid = { status: 'invalid' } as const
 const unavailable = { status: 'unavailable' } as const
@@ -251,6 +294,37 @@ export function bindProjectChatTools(
           text: `This project has ${count} saved test scenario${count === 1 ? '' : 's'}.`,
           records: [{ kind: 'TEST_CASE', id: targetProjectId, destination: 'list', title: 'Open Test scenarios' }],
         }
+      },
+    }),
+    defineTool({
+      name: 'latest_saved_report',
+      projection: latestOutput,
+      kind: 'read',
+      description: 'Read the newest saved report in this project, including its run result and evidence health.',
+      schema: z.object({}).strict(),
+      parameters: strictObject(),
+      async run() {
+        const { items } = await answerConversationReportRequest(targetProjectId, { kind: 'RECENT' })
+        const latest = items[0]
+        if (!latest)
+          return { evidence: { available: false }, text: 'This project has no saved reports yet.', records: [] }
+        return {
+          evidence: { available: true, status: latest.status, result: latest.result, health: latest.evidenceHealth },
+          text: `Latest saved report for “${latest.name.slice(0, 200)}” (${latest.createdAt.toISOString()}). Run status: ${latest.status}. Result: ${latest.result}. Evidence: ${latest.evidenceHealth}.`,
+          records: [{ kind: 'REPORT', id: latest.id, title: 'Open latest report' }],
+        }
+      },
+    }),
+    defineTool({
+      name: 'recent_run_outcomes',
+      projection: outcomesOutput,
+      kind: 'read',
+      description: 'Summarize recent completed test runs and outcomes for this project.',
+      schema: z.object({}).strict(),
+      parameters: strictObject(),
+      async run() {
+        const { content, records, outcomes } = await answerProjectRunStats(targetProjectId)
+        return { text: content, records, evidence: outcomes }
       },
     }),
     defineTool({
@@ -690,6 +764,7 @@ export function bindProjectChatTools(
     }),
     defineTool({
       name: 'read_studio_inventory',
+      projection: studioOutput,
       kind: 'read',
       description:
         'Read the number of published stage versions and current saved Journey templates for this project. Opens Studio for authoring.',
@@ -701,6 +776,7 @@ export function bindProjectChatTools(
           listJourneyTemplates(targetProjectId),
         ])
         return {
+          evidence: { stages: stages.length, templates: templates.length },
           text: `Studio has ${stages.length} published stage versions and ${templates.length} current saved templates.`,
           records: [{ kind: 'STUDIO', id: targetProjectId, destination: 'list', title: 'Open Studio' }],
         }
@@ -912,8 +988,11 @@ export function bindProjectChatTools(
         })
         if (!project) return scopeUnavailable
 
+        const activity = toolActivity.get(tool.name)
+        if (activity) reportChatActivity(activity)
         const result = await tool.dispatch(args)
         if (!result) return invalid
+        markChat('observation')
         const { text, records } = result
         // Construct a separate egress-shaped receipt. Never spread app records, text, or arguments into it.
         const projected = approved.has(tool.name as MinimalTool)

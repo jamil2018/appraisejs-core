@@ -10,6 +10,7 @@ import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { chatAnalysisQuestionSchema, chatAnalysisReviewSchema } from '@/lib/conversation/analysis-review'
 import { isCaseDeletionRequest, parseCaseDeletionRequest } from '@/lib/conversation/case-deletion-review'
 import { chatContextKinds } from '@/lib/conversation/chat-context'
+import { parseChatCommand } from '@/lib/conversation/chat-commands'
 import {
   conversationCollaborationReviewSchema,
   parseConversationCollaborationRequest,
@@ -80,6 +81,7 @@ import {
   parseConversationReportRequest,
 } from '@/services/conversation/conversation-report-requests'
 import { answerProjectWorkspaceRequest } from '@/services/conversation/project-workspace-requests'
+import { bindProjectChatTools } from '@/services/conversation/project-chat-tools'
 import {
   appendConversationTurn,
   getLatestConversationCollaborationOperation,
@@ -99,9 +101,9 @@ import { answerWorkspaceRequest } from '@/services/workspace-search/workspace-re
 
 import { chatReplySelectionSchema } from '@/lib/conversation/reply-selection'
 
-import { chatReplyProgress } from '@/services/conversation/chat-reply-progress'
+import { chatReplyProgress, reportChatActivity } from '@/services/conversation/chat-reply-progress'
 import { isChatGptReviewMode } from '@/services/provider-connection/chatgpt-connection-service'
-import { isRetryableConversationReply, replyToPlainConversationMessage } from './conversation-reply-actions'
+import { replyToPlainConversationMessage } from './conversation-reply-actions'
 
 const order = z
   .object({
@@ -345,6 +347,7 @@ async function answerLocalWorkspaceRequest(
         action.parameters.status,
       )
     case 'COUNT_SCENARIOS': {
+      reportChatActivity('counting')
       const count = await countSavedScenarios(targetProjectId)
       return {
         content: `This project has ${count} saved test scenario${count === 1 ? '' : 's'}.`,
@@ -445,6 +448,48 @@ export async function submitConversationMessage(input: unknown) {
   try {
     const project = await requireActiveProjectForMutation()
     if (project.id !== projectId) throw new ServiceError('This chat belongs to a different project.', 'CONFLICT')
+    if (content.startsWith('/')) {
+      const command = parseChatCommand(content)
+      if (!command)
+        throw new ServiceError('Unknown chat command. Try /scenarios, /report, /runs or /inventory.', 'VALIDATION', 400)
+      if (
+        file ||
+        result.data.context ||
+        result.data.analysisReview ||
+        result.data.analysisQuestion ||
+        result.data.scenarioReview ||
+        result.data.collaborationReview ||
+        result.data.runPermissionReview ||
+        result.data.runStopReview
+      )
+        throw new ServiceError('Send the command without an attachment or review action.', 'VALIDATION', 400)
+      const commandTurn = {
+        targetProjectId: project.id,
+        conversationId,
+        idempotencyKey,
+        content,
+        ...(replySelection ? { replySelection } : {}),
+      }
+      const existingCommand = await replayConversationTurn(commandTurn)
+      if (existingCommand) {
+        return savedTurnResponse(existingCommand, false)
+      }
+      if (command.question) {
+        if (!replySelection) throw new ServiceError('Select a provider to ask about this command.', 'VALIDATION', 400)
+        const saved = await replyToPlainConversationMessage(commandTurn, replySelection)
+        return savedTurnResponse(saved, false)
+      }
+      const lookup = await bindProjectChatTools(project.id).execute(command.tool, '{}')
+      if (lookup.status !== 'ok' || lookup.requiresReview)
+        throw new ServiceError('This project lookup is unavailable. Try again.', 'CONFLICT')
+      const saved = await appendConversationTurn({
+        ...commandTurn,
+        reply: { content: lookup.result.text, records: [...lookup.result.records] },
+      })
+      revalidatePath('/conversations')
+      revalidatePath(`/conversations/${saved.conversation.id}`)
+      return savedTurnResponse(saved, false)
+    }
     const previewCaseDeletion = Boolean(parseCaseDeletionRequest(content))
     if (isCaseDeletionRequest(content) && !previewCaseDeletion)
       throw new ServiceError(
@@ -462,8 +507,7 @@ export async function submitConversationMessage(input: unknown) {
     const renameExactEnvironment = parseExactEnvironmentRename(content)
     if (isEnvironmentRenameRequest(content) && !renameExactEnvironment)
       throw new ServiceError('Quote the current environment name, its exact URL, and the new name.', 'VALIDATION', 400)
-    const toolEnabledChat =
-      replySelection?.provider === 'CHATGPT' && !result.data.context && !file && !isChatGptReviewMode()
+    const toolEnabledChat = Boolean(replySelection) && !result.data.context && !file && !isChatGptReviewMode()
     const workspaceAction = recognizeWorkspaceAction(content, { providerScenarioInventory: toolEnabledChat })
     const createExactSuite = workspaceAction?.id === 'CREATE_EXACT_SUITE' ? workspaceAction.parameters : undefined
     if (isSuiteCreateRequest(content) && !createExactSuite)
@@ -514,10 +558,6 @@ export async function submitConversationMessage(input: unknown) {
     }
     const existing = await replayConversationTurn({ ...turn, context: result.data.context })
     if (existing) {
-      if (replySelection && isRetryableConversationReply(existing, replySelection)) {
-        const retried = await replyToPlainConversationMessage(turn, replySelection, existing)
-        return savedTurnResponse(retried, false)
-      }
       return savedTurnResponse(existing, evidenceRequest)
     }
     const context = await verifyContext(project.id, result.data.context)
