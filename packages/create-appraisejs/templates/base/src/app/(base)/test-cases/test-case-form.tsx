@@ -1338,6 +1338,7 @@ const TestCaseForm = ({
     selectedTemplateId,
     appliedTemplateId,
     currentStep,
+    stepDirection,
     isCreateSuiteDialogOpen,
     isCreateTagDialogOpen,
     isFlowImmersive,
@@ -1345,10 +1346,6 @@ const TestCaseForm = ({
     errors,
   } = formState
   const shouldReduceMotion = useReducedMotion()
-  const previousStepRef = useRef(currentStep)
-  const previousStep = previousStepRef.current
-  if (previousStepRef.current !== currentStep) previousStepRef.current = currentStep
-  const stepDirection = currentStep >= previousStep ? 1 : -1
   const selectedTemplateTestCase = useMemo(
     () => templateTestCases?.find(templateTestCase => templateTestCase.id === selectedTemplateId) ?? null,
     [selectedTemplateId, templateTestCases],
