@@ -13,6 +13,7 @@ import {
 } from '@/lib/quality-journey/record-context'
 
 export type IntakeState = {
+  routedHref?: string
   objective: string
   managedWorkerProvider: ManagedWorkerProvider
   managedWorkerModel?: ManagedWorkerModel | null

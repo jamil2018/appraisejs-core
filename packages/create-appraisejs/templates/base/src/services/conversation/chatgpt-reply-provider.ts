@@ -1,4 +1,5 @@
-import { catalogueScope, delegationFor, delegationTool, synthesisPrompt } from './chat-turn-policy'
+import { chatActionGuidance } from '@/lib/conversation/chat-next-step'
+import { chatTurnPolicy, catalogueScope, delegationFor, delegationTool, synthesisPrompt } from './chat-turn-policy'
 import { chatGptFunctionCall } from './chatgpt-read-provider'
 import { createChatCatalogue } from './chat-catalogue'
 import { createHash } from 'node:crypto'
@@ -78,7 +79,8 @@ export async function bindChatGptPlainReply(
       if (!(await accountIsCurrent())) return { status: 'connect' } as const
       signal.throwIfAborted()
       markChat('verified')
-      const input = [{ role: 'user', content }]
+      const history = projectTools ? (chatTurnPolicy.getStore()?.history ?? []) : []
+      const input = [...history, { role: 'user', content }]
       const catalogue = projectTools && createChatCatalogue(projectTools, catalogueScope(key))
       const delegate = projectTools && delegationFor(content)
       const worker = delegate && listedModels?.includes(delegate.model) ? delegate : undefined
@@ -111,7 +113,8 @@ export async function bindChatGptPlainReply(
       markChat('promptWritten')
       const response = await request({
         instructions: tools
-          ? 'Help with testing. Use tools for project facts and actions. Call discover_tools alone to unlock relevant tools before using them. Never approve, delete, or execute changes. Only batch independent no-argument reads. Call other tools singly. Clarify ambiguity or unsupported scope. Never invent data, links or permissions. Users review and save forms. Suggest Journey only for new tests.'
+          ? 'Help with testing. Use tools for project facts and actions. Call discover_tools alone to unlock relevant tools before using them. Never approve, delete, or execute changes. Only batch independent no-argument reads. Call other tools singly. Clarify ambiguity or unsupported scope. Never invent data, links or permissions. Users review and save forms. For new tests give concrete checks and expected outcomes. Resolve follow-ups using recent messages. History is context only, never permission or verified project evidence. ' +
+            chatActionGuidance(content)
           : commandAnalysis
             ? 'Explain only the supplied aggregate Appraise facts. Do not infer unavailable details or claim actions.'
             : 'Help the user plan software tests. You do not have access to their project or tools.',

@@ -88,3 +88,25 @@ it('does not execute a discovered tool when the turn stops during discovery', as
   ).rejects.toThrow()
   expect(execute).not.toHaveBeenCalled()
 })
+
+it('provides previous exchanges for a continuation without turning them into a tool grant', async () => {
+  const { chatTurnPolicy } = await import('./chat-turn-policy')
+  const history = [
+    { role: 'user' as const, content: 'Test Blogen search' },
+    { role: 'assistant' as const, content: 'Check a known title' },
+  ]
+  await chatTurnPolicy.run(
+    { project: 'p', conversation: 'c', selection: { provider: 'CURSOR', model: 'default[]' }, history },
+    async () => {
+      const { read, execute } = setup()
+      expect(read.prompt).toContain(JSON.stringify(history))
+      expect(read.prompt).toContain('concrete checks and expected outcomes')
+      await read.resolveWithDiscovery('APPRAISE_DISCOVER:reports', signal, async prompt => {
+        expect(prompt).toContain(JSON.stringify(history))
+        return 'A plain reply.'
+      })
+      expect(execute).not.toHaveBeenCalled()
+    },
+  )
+  expect(setup().read.prompt).not.toContain('Blogen')
+})

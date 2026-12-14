@@ -121,13 +121,26 @@ describe('both immutable follow-up attempt ceilings', () => {
     authorizationAttempts: 0,
     authorizationMaxAttempts: 3,
     lifetimeAttempts: 2,
+    lastClarificationAttempt: 0,
     currentAttempt: 2,
     maxAttempts: 3,
   }
   it('permits only the last lifetime attempt under a fresh authorization', () => {
     expect(() => assertAnalysisFollowupAttemptBudget(budget)).not.toThrow()
   })
+  it('does not count completed clarification rounds as retries', () => {
+    expect(() =>
+      assertAnalysisFollowupAttemptBudget({
+        ...budget,
+        lifetimeAttempts: 10,
+        currentAttempt: 10,
+        lastClarificationAttempt: 10,
+      }),
+    ).not.toThrow()
+  })
   it.each([
+    { lastClarificationAttempt: 3 },
+    { lifetimeAttempts: 6, currentAttempt: 6, lastClarificationAttempt: 3 },
     { lifetimeAttempts: 3, currentAttempt: 3 },
     { authorizationAttempts: 1, authorizationMaxAttempts: 1 },
     { currentAttempt: 3 },

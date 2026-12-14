@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client'
+import { logManagedJourney } from './app-managed-journey-log'
 import { after } from 'next/server'
 import { registerAppManagedRuntimeWake } from './app-managed-runtime-wake'
 import prisma from '@/config/db-config'
@@ -38,7 +39,11 @@ type Role =
   | 'TRIAGER'
   | 'VERIFIED_AUTOMATION_REPAIR'
 
-async function readContinuationCandidate(input: Input, client: PrismaClient) {
+async function readContinuationCandidate(input: Input, client: PrismaClient, trace = false) {
+  const pause = (reason: string) => {
+    if (trace) logManagedJourney('continuation.paused', { journeyId: input.journeyId, reason })
+    return null
+  }
   return client.$transaction(async tx => {
     const journey = await tx.qualityJourney.findFirst({
       where: { id: input.journeyId, targetProjectId: input.targetProjectId },
@@ -46,27 +51,29 @@ async function readContinuationCandidate(input: Input, client: PrismaClient) {
     })
     if (!journey) throw new ServiceError('Quality Journey was not found in the active project.', 'NOT_FOUND')
     const provider = managedJourneyProvider(journey)
-    if (
-      journey.hostingMode !== 'APP_SERVER_LOCAL_V1' ||
-      journey.status !== 'ACTIVE' ||
-      journey.stateHash !== input.expectedStateHash ||
-      JSON.parse(journey.blockerIdsJson).length ||
-      JSON.parse(journey.unresolvedQuestionIdsJson).length
-    )
-      return null
-    if (!managedJourneyProviderEnabled(provider)) return null
+    if (journey.hostingMode !== 'APP_SERVER_LOCAL_V1' || journey.status !== 'ACTIVE') return pause('INACTIVE')
+    if (journey.stateHash !== input.expectedStateHash) return pause('STALE_STATE')
+    if (JSON.parse(journey.blockerIdsJson).length) return pause('BLOCKERS')
+    if (JSON.parse(journey.unresolvedQuestionIdsJson).length) return pause('QUESTIONS')
+    if (!managedJourneyProviderEnabled(provider)) return pause('PROVIDER_DISABLED')
     const session = journey.currentCoordinatorSession
     if (
       session &&
       (session.status !== 'ACTIVE' || session.ownerPrincipalId !== `appraise-local:${input.targetProjectId}`)
     )
-      return null
+      return pause('SESSION')
     const activeIds = JSON.parse(journey.activeWorkItemIdsJson) as string[]
     const work = journey.workItems.filter(item => item.cycleId === journey.activeCycleId && activeIds.includes(item.id))
     // Neither an interrupted request nor reconnect authorizes replaying an already claimed assignment.
     const eligible = (role: Role) =>
-      work.find(item => item.role === role && item.status === 'ELIGIBLE' && item.currentAttempt === 0)
+      work.find(
+        item =>
+          item.role === role &&
+          item.status === 'ELIGIBLE' &&
+          (item.currentAttempt === 0 || role === 'RESOURCE_EXPLORER'),
+      )
     let role: Role | null = null
+    let reason = 'NO_ELIGIBLE_WORK'
     let reconcilingRejectedAttemptId: string | undefined
     if (journey.stage === 'ANALYSIS') {
       if (eligible('REQUIREMENT_ANALYZER')) role = 'REQUIREMENT_ANALYZER'
@@ -83,6 +90,7 @@ async function readContinuationCandidate(input: Input, client: PrismaClient) {
       if (discovery?.status === 'COMPLETED') role = 'TEST_SCENARIO_DESIGNER'
       else {
         const capture = await readAppManagedAnonymousDiscoveryCapture(input, tx)
+        if (['INSPECTING', 'RECOVERY_REQUIRED', 'MANUAL_REQUIRED'].includes(capture.status)) reason = capture.status
         if (capture.status === 'READY') role = 'DISCOVERY_CAPTURE'
         // Authenticated access and ambiguous targets still wait for human input.
         for (const candidate of ['SCOUT', 'RESOURCE_EXPLORER'] as const) {
@@ -133,7 +141,7 @@ async function readContinuationCandidate(input: Input, client: PrismaClient) {
       !work.some(item => item.role === 'TRIAGER' && item.currentAttempt > 0)
     )
       role = 'TRIAGER'
-    if (!role) return null
+    if (!role) return pause(reason)
     const availability =
       role === 'DISCOVERY_CAPTURE'
         ? 'READY'
@@ -212,21 +220,37 @@ async function dispatchNext(next: Input & { role: Role }, client: PrismaClient) 
 
 /** Bounded local continuation. Review, authenticated access, consent and recovery remain explicit human gates. */
 export async function continueAppManagedJourney(input: Input, client: PrismaClient = prisma) {
+  logManagedJourney('continuation.started', input)
   let current = input
   const completed: Role[] = []
   for (let remaining = 6; remaining > 0; remaining--) {
-    const candidate = await readContinuationCandidate(current, client)
+    const candidate = await readContinuationCandidate(current, client, true)
     if (candidate?.availability === 'CAPACITY') {
       await queueWorker(current, client)
+      logManagedJourney('queue.waiting', candidate.input)
       return { completed, waitingForWorker: true as const }
     }
-    if (candidate?.availability !== 'READY') break
+    if (!candidate) break
     const next = candidate.input
+    if (candidate.availability !== 'READY') {
+      logManagedJourney('continuation.paused', { ...next, reason: candidate.availability })
+      break
+    }
+    const started = Date.now()
+    logManagedJourney('role.started', next)
     try {
-      if (!(await dispatchNext(next, client))) break
+      if (!(await dispatchNext(next, client))) {
+        logManagedJourney('role.paused', { ...next, elapsedMs: Date.now() - started })
+        break
+      }
+      logManagedJourney('role.returned', { ...next, elapsedMs: Date.now() - started })
     } catch (error) {
-      if (!(error instanceof AppManagedWorkerCapacityError)) throw error
+      if (!(error instanceof AppManagedWorkerCapacityError)) {
+        logManagedJourney('role.failed', { ...next, elapsedMs: Date.now() - started, error })
+        throw error
+      }
       await queueWorker(current, client)
+      logManagedJourney('queue.waiting', candidate.input)
       return { completed, waitingForWorker: true as const }
     }
     completed.push(next.role)
@@ -236,6 +260,7 @@ export async function continueAppManagedJourney(input: Input, client: PrismaClie
     })
     current = { ...input, expectedStateHash: journey.stateHash }
   }
+  if (completed.length === 6) logManagedJourney('continuation.limit', input)
   return { completed }
 }
 
@@ -275,6 +300,7 @@ export async function drainAppManagedWorkerQueue(client: PrismaClient = prisma) 
         continue
       }
       if (candidate.availability !== 'READY') continue
+      logManagedJourney('queue.resumed', { ...candidate.input, elapsedMs: Date.now() - request.queuedAt.getTime() })
       inFlight.add(request.journeyId)
       void continueAppManagedJourney(request, client)
         .then(async result => {
@@ -285,9 +311,7 @@ export async function drainAppManagedWorkerQueue(client: PrismaClient = prisma) 
           const latest = await readContinuationCandidate(request, client)
           if (latest?.availability !== 'ACTIVE' && latest?.availability !== 'CAPACITY') {
             await removeQueuedWorker(request, client)
-            console.error('Managed Journey queue stopped', {
-              code: error instanceof ServiceError ? error.code : 'UNEXPECTED',
-            })
+            logManagedJourney('queue.failed', { journeyId: request.journeyId, error })
           }
         })
         .catch(() => undefined)
@@ -309,10 +333,7 @@ export function startAppManagedWorkerQueue() {
 /** Process-owned completion callbacks have no Next request context. Their wake still uses durable eligibility. */
 function wakeAppManagedJourneyContinuation(input: Input, client: PrismaClient = prisma) {
   void continueAppManagedJourney(input, client).catch(error => {
-    console.error('Managed Journey terminal continuation stopped', {
-      journeyId: input.journeyId,
-      code: error instanceof ServiceError ? error.code : 'UNEXPECTED',
-    })
+    logManagedJourney('continuation.failed', { journeyId: input.journeyId, error })
   })
 }
 
@@ -329,10 +350,7 @@ export function scheduleAppManagedJourneyContinuation(input: Input) {
     try {
       await continueAppManagedJourney(input)
     } catch (error) {
-      console.error('Managed Journey continuation stopped', {
-        journeyId: input.journeyId,
-        code: error instanceof ServiceError ? error.code : 'UNEXPECTED',
-      })
+      logManagedJourney('continuation.failed', { journeyId: input.journeyId, error })
     }
   })
 }

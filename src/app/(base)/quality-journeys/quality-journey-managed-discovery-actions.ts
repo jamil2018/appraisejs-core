@@ -1,5 +1,8 @@
 'use server'
 
+import prisma from '@/config/db-config'
+import { readScopedQualityJourney } from '@/services/coordinator/quality-journey-coordinator-session'
+import { scheduleAppManagedJourneyContinuation } from '@/services/coordinator/app-managed-progression-service'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
@@ -9,6 +12,8 @@ import {
   requestAppManagedExplorerCorrection,
   requestAppManagedScoutCorrection,
   createAppManagedDiscoveryCorrection,
+  retryAppManagedInspection,
+  retryResourceSelection,
 } from '@/services/coordinator/app-managed-discovery-correction'
 import { ServiceError, serviceErrorToActionResponse } from '@/services/shared/errors'
 import type { ActionResponse } from '@/types/form/actionHandler'
@@ -58,9 +63,26 @@ export async function requestQualityJourneyExplorerCorrectionAction(input: unkno
 
 export async function createQualityJourneyDiscoveryCorrectionAction(input: unknown): Promise<ActionResponse> {
   try {
-    const value = request.omit({ role: true }).parse(input)
+    const value = request
+      .extend({ role: managedDiscoveryRoleSchema.optional(), resourceAttemptId: z.string().min(1).max(160).optional() })
+      .strict()
+      .refine(v => !v.resourceAttemptId || v.role === 'RESOURCE_EXPLORER')
+      .parse(input)
     const project = await requireActiveProjectForMutation()
-    const result = await createAppManagedDiscoveryCorrection({ ...value, targetProjectId: project.id })
+    const scope = { journeyId: value.journeyId, targetProjectId: project.id }
+    const binding = { ...scope, expectedStateHash: value.expectedStateHash }
+    const result = value.resourceAttemptId
+      ? await retryResourceSelection(binding, value.resourceAttemptId, false)
+      : value.role
+        ? await retryAppManagedInspection(binding, value.role)
+        : await createAppManagedDiscoveryCorrection(binding)
+    const journey = await readScopedQualityJourney(scope, prisma)
+    if (
+      !result.replayed &&
+      journey.stage === 'DISCOVERY' &&
+      journey.activeDiscoveryRevisionId === result.discoveryRevision.id
+    )
+      scheduleAppManagedJourneyContinuation({ ...scope, expectedStateHash: journey.stateHash })
     revalidatePath('/quality-journeys')
     revalidatePath(`/quality-journeys/${value.journeyId}`)
     return { success: true, status: 200, data: { discoveryRevisionId: result.discoveryRevision.id } }

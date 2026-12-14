@@ -1,4 +1,5 @@
-import { delegateMarker, delegationFor } from './chat-turn-policy'
+import { chatActionGuidance } from '@/lib/conversation/chat-next-step'
+import { delegateMarker, delegationFor, priorChatContext } from './chat-turn-policy'
 import { z } from 'zod'
 
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
@@ -29,6 +30,7 @@ export function nativeProjectRead(
   scope?: string,
   canDelegate = true,
 ) {
+  let localOutput = false
   const allowed = independentProjectReads(tools)
   const catalogue = createChatCatalogue(tools, scope)
   const delegation = canDelegate && delegationFor(message)
@@ -44,7 +46,9 @@ export function nativeProjectRead(
         ]
       : []),
     ...(delegation ? [delegation.instructions] : []),
-    'Never invent data or claim changes. Clarify unsupported requests. Only for new testing work suggest “Test <feature>” for Journey review.',
+    'Never invent data or claim changes. Clarify unsupported requests. For new testing work, give concrete checks and expected outcomes. Never reply with just a title or a restatement. Continue the last unfinished task when asked to continue.',
+    chatActionGuidance(message),
+    ...priorChatContext(),
     'User message: ' + JSON.stringify(message),
   ].join('\n')
   let pending = ''
@@ -69,6 +73,7 @@ export function nativeProjectRead(
       !names.every(name => allowed.some(tool => tool.name === name))
     )
       return { text: 'Appraise could not verify the requested lookup. No lookup ran.', records: [] }
+    localOutput = true
     const results = await Promise.all(names.map(name => tools.execute(name, '{}')))
     signal.throwIfAborted()
     const resolved = results.map(resultText)
@@ -85,6 +90,9 @@ export function nativeProjectRead(
   }
   return {
     prompt,
+    get localOutput() {
+      return localOutput
+    },
     delta,
     async resolve(answer: string, signal: AbortSignal) {
       return (await direct(answer, signal)).text
@@ -108,6 +116,7 @@ export function nativeProjectRead(
         'Appraise testing assistant. Choose one tool from this exact discovered list. Return only APPRAISE_TOOL:{"name":"tool_name","arguments":{...}} with valid JSON and no other text. If no tool applies, answer in plain text.',
         'Each tool runs inside Appraise. It may return a read result or a human review card. You cannot confirm or apply a review.',
         'Tools: ' + JSON.stringify(discovered),
+        ...priorChatContext(),
         'User message: ' + JSON.stringify(message),
       ].join('\n')
       const next = reuse ? answer : (await send(followup, delta)).trim()
@@ -126,6 +135,7 @@ export function nativeProjectRead(
       }
       if (!names.has(parsed.name) || !catalogue.allowed(parsed.name))
         return { text: 'Appraise rejected an unavailable tool.', records: [] }
+      localOutput = true
       const executed = await tools.execute(parsed.name, JSON.stringify(parsed.arguments))
       signal.throwIfAborted()
       const result = resultText(executed)

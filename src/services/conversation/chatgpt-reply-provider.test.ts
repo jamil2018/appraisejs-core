@@ -238,11 +238,18 @@ it('delegates once to a listed model with no tools and synthesizes on the primar
   const bound = await bindChatGptPlainReply(async () => 'fixture', signal, selection.model, transport)
   if (bound.status !== 'ready') throw Error('no binding')
   const execute = vi.fn()
-  await chatTurnPolicy.run({ project: 'private-id', conversation: 'chat', selection }, async () => {
+  const history = [
+    { role: 'user' as const, content: 'Blogen search' },
+    { role: 'assistant' as const, content: 'Check a known title' },
+  ]
+  await chatTurnPolicy.run({ project: 'private-id', conversation: 'chat', selection, history }, async () => {
     const result = await bound.send('Identify risks', signal, undefined, { definitions: [], capabilities: [], execute })
     expect(result.status).toBe('completed')
   })
   const bodies = transport.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init?.body)))
+  expect(bodies[0].input).toEqual([...history, { role: 'user', content: 'Identify risks' }])
+  expect(JSON.stringify(bodies[1])).not.toContain('Blogen search')
+  expect(JSON.stringify(bodies[2])).toContain('Blogen search')
   expect(bodies.map(body => body.model)).toEqual([selection.model, selection.routing.secondaryModel, selection.model])
   for (const body of bodies.slice(1)) {
     expect(body).not.toHaveProperty('tools')

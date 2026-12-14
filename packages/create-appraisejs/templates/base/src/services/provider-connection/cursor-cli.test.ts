@@ -13,6 +13,21 @@ vi.mock('node:os', async importOriginal => ({
   arch: () => 'arm64',
 }))
 
+vi.mock('./cursor-profile', async original => ({
+  ...(await original<typeof import('./cursor-profile')>()),
+  withEncryptedCursorProfile: async (run: (profile: string) => Promise<unknown>) => {
+    const profile = await mkdtemp(path.join(tmpdir(), 'appraise-test-profile-'))
+    try {
+      return await run(profile)
+    } finally {
+      await rm(profile, { recursive: true, force: true })
+    }
+  },
+}))
+vi.mock('./claude-code-egress', () => ({
+  openProviderLookupEgress: async () => ({ port: 12345, proxy: 'http://localhost:12345', close: vi.fn() }),
+}))
+
 vi.mock('./cursor-process', () => ({
   startCursorCommand: vi.fn(() => {
     const child = Object.assign(new EventEmitter(), {
@@ -87,6 +102,32 @@ it('verifies once for concurrent callers, rejects a bad update, and adopts a com
     await expect(resolveCursorCli()).resolves.toBeDefined()
     expect(startCursorCommand).toHaveBeenCalledTimes(2)
     await expect(first?.auth('status')).rejects.toThrow('CLI changed before the operation started')
+    const current = await resolveCursorCli()
+    const folders = new Set<string>()
+    for (const options of [undefined, { journey: true as const }]) {
+      await current!.lookup(
+        async (_child, cwd) => {
+          const [, exe, args, launch] = vi.mocked(startCursorCommand).mock.calls.at(-1)!
+          expect(exe).toBe('/usr/bin/sandbox-exec')
+          expect(launch.cwd).toBe(cwd)
+          expect(path.basename(cwd)).toMatch(/^appraise-cursor-/)
+          expect(cwd).not.toBe(process.cwd())
+          folders.add(cwd)
+          expect(args).toContain('SCRATCH=' + cwd)
+          expect(args.slice(-4)).toEqual(['--trust', '--mode', 'ask', 'acp'])
+          const policy = JSON.parse(await readFile(path.join(cwd, '.cursor', 'cli.json'), 'utf8'))
+          expect(policy.permissions.allow).toEqual([])
+          expect(policy.permissions.deny).toEqual(
+            expect.arrayContaining(['Shell(*)', 'Read(**)', 'Write(**)', 'Mcp(*:*)']),
+          )
+        },
+        new AbortController().signal,
+        options,
+      )
+    }
+    expect(folders.size).toBe(2)
+    for (const folder of folders)
+      await expect(readFile(path.join(folder, '.cursor', 'cli.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   } finally {
     clock.mockRestore()
     vi.unstubAllGlobals()

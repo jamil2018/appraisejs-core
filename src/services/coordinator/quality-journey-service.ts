@@ -589,6 +589,36 @@ async function createWorkAuthorization(
   })
 }
 
+/** An explicit retry of the exact rejected selection can renew only that exhausted resource assignment. */
+export async function renewRejectedResourceAuthorization(
+  item: QualityJourneyWorkItem,
+  attemptId: string,
+  tx: Prisma.TransactionClient,
+) {
+  const previous = await currentWorkAuthorization(item.id, tx)
+  const failed = await tx.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: attemptId } })
+  if (
+    !previous ||
+    previous.revokedAt ||
+    previous.cancelledAt ||
+    item.role !== 'RESOURCE_EXPLORER' ||
+    failed.status !== 'FAILED' ||
+    failed.attempt !== item.currentAttempt ||
+    failed.authorizationId !== previous.id ||
+    !(await isClaimBudgetExhausted(previous, tx))
+  )
+    throw new ServiceError('Resource retry authority changed.', 'CONFLICT')
+  await tx.qualityJourneyWorkAuthorization.update({
+    where: { id: previous.id },
+    data: {
+      revokedAt: new Date(),
+      revokedBy: 'RUNNER',
+      revocationReason: 'Explicit resource review retry after validation exhaustion.',
+    },
+  })
+  await createWorkAuthorization({ id: item.journeyId, targetProjectId: item.targetProjectId }, item, tx, 3, previous.id)
+}
+
 async function currentWorkAuthorization(workItemId: string, db: Db) {
   return db.qualityJourneyWorkAuthorization.findFirst({
     where: { workItemId, successorAuthorization: { is: null } },
@@ -1122,7 +1152,14 @@ export async function ensureQualityJourneyAnalysisFollowupWithBusinessJoinInTran
     return { status: 'AUTHORITY_BLOCKED' as const, expected: null }
   const budget = await readAnalysisFollowupAttemptBudget(item, authorization, tx)
   try {
-    if (await isNewHumanCauseAfterCompletedCorrection(snapshot, authorization, tx)) {
+    const answeredLocalRound =
+      authorization.maxAttempts === providerIntentPolicy.maxAttempts &&
+      snapshot.predecessor.submittedAttempt.authorizationId === authorization.id &&
+      budget.lastClarificationAttempt === item.currentAttempt &&
+      item.currentAttempt > 0 &&
+      !descriptor.feedback &&
+      descriptor.questions.some(question => question.answer)
+    if (answeredLocalRound || (await isNewHumanCauseAfterCompletedCorrection(snapshot, authorization, tx))) {
       // Eligibility for a NEW cause-specific authorization: never reuse or extend the consumed one-send grant.
       assertAnalysisFollowupAttemptBudget({
         ...budget,

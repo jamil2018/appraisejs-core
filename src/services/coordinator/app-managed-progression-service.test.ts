@@ -78,6 +78,22 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('managed continuation', () => {
+  it('diagnoses a reconciliation pause without dispatch or identifiers', async () => {
+    vi.stubEnv('APPRAISE_JOURNEY_DEBUG', 'true')
+    const output = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    try {
+      mocks.workerAvailability.mockResolvedValue('RECONCILIATION')
+      expect(await continueAppManagedJourney(input, client)).toEqual({ completed: [] })
+      expect(output.mock.calls.map(([line]) => JSON.parse(line))).toMatchObject([
+        { event: 'continuation.started' },
+        { event: 'continuation.paused', reason: 'RECONCILIATION', role: 'REQUIREMENT_ANALYZER' },
+      ])
+      expect(mocks.analysis).not.toHaveBeenCalled()
+    } finally {
+      output.mockRestore()
+    }
+  })
+
   it.each([
     { status: 'PAUSED' },
     { hostingMode: 'EXTERNAL_LEGACY' },

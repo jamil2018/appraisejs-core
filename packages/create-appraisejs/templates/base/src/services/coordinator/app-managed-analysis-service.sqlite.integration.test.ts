@@ -1,3 +1,4 @@
+import { getAppManagedAnalysisCorrection, issueAppManagedAnalysisCorrection } from './app-managed-analysis-correction'
 import { reserveAgentTurn } from '@/services/provider-connection/agent-control-bus'
 import { randomUUID } from 'node:crypto'
 
@@ -77,6 +78,7 @@ vi.mock('@/services/provider-connection/chatgpt-connection-service', async origi
 }))
 const sender = vi.hoisted(() => ({
   run: vi.fn(),
+  grok: vi.fn(),
   claudeRun: vi.fn(),
   claudeBind: vi.fn(),
   handoffFault: '' as '' | 'BEFORE' | 'AFTER',
@@ -84,6 +86,14 @@ const sender = vi.hoisted(() => ({
   holdSubmission: false,
   submissionBlocked: false,
   releaseSubmission: undefined as (() => void) | undefined,
+}))
+vi.mock('@/services/provider-connection/cursor-connection-service', async original => ({
+  ...(await original<typeof import('@/services/provider-connection/cursor-connection-service')>()),
+  bindCursorJourney: async () => ({
+    identity: { bundleSha256: 'a'.repeat(64), accountFingerprint: 'b'.repeat(64), protocol: 'cursor-acp/v1' },
+    run: sender.grok,
+    cleanupVerified: () => true,
+  }),
 }))
 vi.mock('./quality-journey-managed-role-delivery', async importOriginal => {
   const actual = await importOriginal<typeof import('./quality-journey-managed-role-delivery')>()
@@ -384,6 +394,25 @@ describe('local managed Analysis dispatch', () => {
       expect(await f.client.qualityJourneyExecutionConsent.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
     },
   )
+
+  it('retries a closed Grok analyzer in place only after explicit correction', async () => {
+    const f = await ready()
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: { managedWorkerProvider: 'CURSOR' },
+    })
+    sender.grok
+      .mockRejectedValueOnce(new Error('invalid native response'))
+      .mockImplementationOnce((prompt: string) => output(prompt))
+    await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    const recovery = await getAppManagedAnalysisCorrection(f.scope, f.client)
+    expect(recovery).not.toBeNull()
+    expect(sender.grok).toHaveBeenCalledTimes(1)
+    const issuance = await issueAppManagedAnalysisCorrection({ ...f.input, ...recovery! }, f.client)
+    await continueAppManagedJourney({ ...f.scope, expectedStateHash: issuance.expectedStateHash }, f.client)
+    expect((await getQualityJourney(f.scope, f.client)).journey.stage).toBe('ANALYSIS_REVIEW')
+    expect(sender.grok).toHaveBeenCalledTimes(2)
+  })
 
   it('binds Claude before claim and records its immutable sender identity with the role marker', async () => {
     const f = await ready()
@@ -696,8 +725,13 @@ describe('local managed Analysis dispatch', () => {
       if (Object.keys(body).some(key => !allowed.includes(key)) || body.store !== false || body.stream !== true)
         return Response.json({ error: { code: 'subscription_sharing_unsupported_capability' } }, { status: 400 })
       expect(body.model).toBe(model)
-      expect(body.input).toHaveLength(1)
-      const message = body.input[0].content
+      if (posts.length === 1)
+        expect(body.input.slice(0, -1)).toMatchObject([
+          { role: 'user', content: 'hi' },
+          { role: 'assistant', content: 'Reply to hi' },
+        ])
+      else expect(body.input).toHaveLength(1)
+      const message = body.input.at(-1).content
       const analysis = message.includes('TRANSPORT OUTPUT CONTRACT')
       posts.push(analysis ? 'analysis' : message)
       const event = {
@@ -906,9 +940,11 @@ describe('local managed Analysis dispatch', () => {
     expect(sender.run).toHaveBeenCalledTimes(2)
   })
 
-  it.each([false, true])(
-    'enforces immediate answer lineage across three actual managed Q&A rounds (include historical IDs: %s)',
-    async includeHistoricalIds => {
+  it.each(['valid', 'historical IDs', 'final question'])(
+    'enforces immediate answer lineage across three actual managed Q&A rounds (%s)',
+    async mode => {
+      const includeHistoricalIds = mode === 'historical IDs'
+      const finalQuestion = mode === 'final question'
       const f = await ready()
       const submit = vi.spyOn(analysisService, 'submitExternalQualityJourneyAnalysisSuccessor')
       const prompts: Array<{
@@ -929,6 +965,15 @@ describe('local managed Analysis dispatch', () => {
             },
           ]
         if (prompts.length === 3) {
+          if (finalQuestion)
+            call.arguments.charter.questions = [
+              {
+                questionId: 'QUESTION-RECEIPT',
+                prompt: 'Is a receipt required?',
+                rationale: 'Check the final outcome.',
+                required: true,
+              },
+            ]
           call.arguments.charter.charterId = 'real-analysis-charter-3'
           call.arguments.charter.analysisRevisionId = 'real-analysis-revision-3'
           call.arguments.charter.constraints = [
@@ -939,6 +984,12 @@ describe('local managed Analysis dispatch', () => {
           call.arguments.charter.resolvedQuestionAnswerIds = includeHistoricalIds
             ? ['round-one-answer', 'round-two-answer']
             : ['round-two-answer']
+        }
+        if (prompts.length === 4) {
+          expect(prompt).toContain('round-three-answer')
+          call.arguments.charter.charterId = 'real-analysis-charter-4'
+          call.arguments.charter.analysisRevisionId = 'real-analysis-revision-4'
+          call.arguments.charter.constraints = [...context.followup.predecessor.data.constraints, 'Receipt required.']
         }
         return JSON.stringify(call)
       })
@@ -983,9 +1034,32 @@ describe('local managed Analysis dispatch', () => {
       } else {
         await expect(next()).resolves.toEqual({
           analysisRevisionId: 'real-analysis-revision-3',
-          awaitingAnswers: false,
+          awaitingAnswers: finalQuestion,
         })
+        if (finalQuestion) {
+          const state = async () => ({
+            ...f.scope,
+            expectedStateHash: (await getQualityJourney(f.scope, f.client)).journey.stateHash,
+          })
+          const unanswered = await state()
+          expect(await continueAppManagedJourney(unanswered, f.client)).toEqual({ completed: [] })
+          await answer('real-analysis-revision-3', 'QUESTION-RECEIPT', 'round-three-answer', 'Yes.')
+          expect(await continueAppManagedJourney(unanswered, f.client)).toEqual({ completed: [] })
+          expect(await continueAppManagedJourney(await state(), f.client)).toEqual({
+            completed: ['REQUIREMENT_ANALYZER'],
+          })
+          expect(await continueAppManagedJourney(await state(), f.client)).toEqual({ completed: [] })
+          expect(
+            await f.client.qualityJourneyAnalysisPublication.count({ where: { journeyId: f.scope.journeyId } }),
+          ).toBe(1)
+        }
         const revisions = await getQualityJourneyAnalysis(f.scope, f.client)
+        if (finalQuestion) {
+          const revised = JSON.parse(revisions.revisions[3].artifact.artifactJson)
+          expect(revised.resolvedQuestionAnswerIds).toEqual(['round-three-answer'])
+          expect(revised.constraints).toContain('Receipt required.')
+          expect(revisions.revisions[2].publication).toBeNull()
+        }
         const last = JSON.parse(revisions.revisions[2].artifact.artifactJson)
         expect(last.resolvedQuestionAnswerIds).toEqual(['round-two-answer'])
         expect(last.constraints).toContain('USD only.')
@@ -997,7 +1071,7 @@ describe('local managed Analysis dispatch', () => {
         inheritedAnswerIdsNotEligibleForResolution: ['round-one-answer'],
       })
       expect(prompts[2].followup.predecessor.data.resolvedQuestionAnswerIds).toEqual(['round-one-answer'])
-      expect(sender.run).toHaveBeenCalledTimes(3)
+      expect(sender.run).toHaveBeenCalledTimes(finalQuestion ? 4 : 3)
     },
   )
 
@@ -1123,6 +1197,8 @@ describe('local managed Analysis dispatch', () => {
     const f = await ready()
     const pending = Promise.withResolvers<string>()
     const started = Promise.withResolvers<void>()
+    vi.stubEnv('APPRAISE_JOURNEY_DEBUG', 'true')
+    const trace = vi.spyOn(console, 'info').mockImplementation(() => undefined)
     sender.run.mockImplementationOnce(() => {
       started.resolve()
       return pending.promise
@@ -1135,6 +1211,11 @@ describe('local managed Analysis dispatch', () => {
     const dispatched = expect(dispatch).rejects.toThrow('UNKNOWN')
     await vi.advanceTimersByTimeAsync(210_000)
     await dispatched
+    const dispatchEvents = trace.mock.calls
+      .map(([line]) => JSON.parse(line))
+      .filter(row => row.event.startsWith('dispatch.'))
+    expect(dispatchEvents.map(row => row.event)).toEqual(['dispatch.started', 'dispatch.pending', 'dispatch.timeout'])
+    expect(new Set(dispatchEvents.map(row => row.attempt)).size).toBe(1)
     expect(sender.run.mock.calls[0]![2].signal.aborted).toBe(true)
     expect(await f.client.qualityJourneyManagedWorkerSlot.findFirst({ where: f.scope })).toMatchObject({
       attemptId: expect.any(String),

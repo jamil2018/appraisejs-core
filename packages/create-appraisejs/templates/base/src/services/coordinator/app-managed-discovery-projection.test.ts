@@ -55,6 +55,7 @@ function fixture() {
     selection: {
       destinationResourceIndex: 0,
       classifications: [
+        { resourceIndex: 0, requirementIndex: 0, classification: 'COMPATIBLE', rationale: 'Target module.' },
         {
           resourceIndex: 1,
           requirementIndex: 0,
@@ -68,11 +69,30 @@ function fixture() {
 }
 
 describe('managed Discovery pinned executable resources', () => {
+  it('reports exact bad fields and allowed choices without reflecting untrusted text', () => {
+    const { task, selection } = fixture()
+    const project = (overrides: Record<string, unknown>) => () =>
+      projectAppManagedDiscoverySelection(task, { ...selection, ...overrides })
+    expect(project({ destinationResourceIndex: 2 })).toThrow('destinationResourceIndex=2 is not a target MODULE')
+    expect(project({ classifications: selection.classifications.slice(1) })).toThrow(
+      'Classify destination resourceIndex=0 as COMPATIBLE',
+    )
+    expect(project({ missing: [{ requirementIndex: 8, rationale: 'gap' }] })).toThrow(
+      'missing[0].requirementIndex=8 is outside 0..0',
+    )
+    expect(project({ classifications: [{ ...selection.classifications[0], classification: 'CROSS_TARGET' }] })).toThrow(
+      'classifications[0].classification cannot be CROSS_TARGET',
+    )
+    expect(project({ classifications: [{ ...selection.classifications[0], classification: 'private text' }] })).toThrow(
+      /^classifications.0.classification .*expected COMPATIBLE, INCOMPATIBLE, STALE or CROSS_TARGET$/,
+    )
+  })
   it('makes the selected READY step operation explicit before normal Automator issuance', () => {
     const f = fixture()
     const call = projectAppManagedDiscoverySelection(f.task, f.selection)
     expect(call.arguments.bundle).toMatchObject({
       reusable: [
+        { resourceKind: 'MODULE' },
         { resourceId: 'step:browser.navigation.goto:1', resourceKind: 'STEP_DEFINITION' },
         { resourceId: 'operation:browser.navigation.goto:1', resourceKind: 'OPERATION' },
       ],

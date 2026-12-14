@@ -32,7 +32,7 @@ function deny(message: string): never {
   throw new ServiceError(message, 'CONFLICT')
 }
 
-function postReturnFailure(value: unknown, expired: boolean) {
+function postReturnFailure(value: unknown, expired: boolean, grok: boolean) {
   const marker = z.record(z.unknown()).parse(value)
   const interrupted =
     marker.stage === undefined &&
@@ -46,7 +46,7 @@ function postReturnFailure(value: unknown, expired: boolean) {
     : marker
   const failure = z
     .object({
-      stage: z.enum(['OUTPUT_VALIDATION', 'CANONICAL_SUBMISSION']),
+      stage: z.enum(['NATIVE_SEND', 'OUTPUT_VALIDATION', 'CANONICAL_SUBMISSION']),
       reason: z.string(),
       state: z.literal('UNKNOWN'),
       senderCleanupVerified: z.boolean().optional(),
@@ -73,6 +73,16 @@ function postReturnFailure(value: unknown, expired: boolean) {
   if (failure.reason !== `${failure.stage}_DID_NOT_COMPLETE` || (failure.canonicalRecoveryUsed && !rejectedRecovery))
     deny('Analysis correction requires the exact unrecovered post-return failure.')
   const explicit = failure.senderCleanupVerified === true && failure.nativeSendStarted === true
+  if (
+    failure.stage === 'NATIVE_SEND' &&
+    (!grok ||
+      !explicit ||
+      failure.cleanupEvidence !== 'CURSOR_ACP_CHILD_CLOSED' ||
+      failure.recoveryEligible !== false ||
+      failure.candidate !== undefined ||
+      failure.canonicalRecoveryUsed !== undefined)
+  )
+    deny('Analysis requires confirmed sender cleanup and no pending proposal.')
   // Legacy owning source advances these exact stages only after runManagedAnalysis returned with owned-child cleanup.
   // This proof never applies to PAGE_EVIDENCE/NATIVE_SEND, provider rows, or caller-supplied cleanup assertions.
   const legacy =
@@ -165,7 +175,13 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
   )
     deny('The current Analysis attempt is not a stranded local post-return assignment.')
   await assertCoordinatorAttemptSession({ ...owner, attemptId: attempt.id }, tx)
-  const failure = postReturnFailure(JSON.parse(attempt.failureJson), attempt.leaseExpiresAt <= new Date())
+  const failure = postReturnFailure(
+    JSON.parse(attempt.failureJson),
+    attempt.leaseExpiresAt <= new Date(),
+    journey.managedWorkerProvider === 'CURSOR' &&
+      attempt.managedWorkerPoolDispatch &&
+      JSON.parse(attempt.managedDispatchIdentityJson ?? '{}')?.provider === 'CURSOR',
+  )
   const manifest = assignmentManifestSchema.parse(JSON.parse(attempt.assignmentJson))
   if (
     hash(manifest) !== attempt.assignmentHash ||

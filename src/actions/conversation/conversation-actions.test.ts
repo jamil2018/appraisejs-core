@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ServiceError } from '@/services/shared/errors'
 
-import { submitConversationMessage } from './conversation-actions'
+import { prepareChatJourney, submitConversationMessage } from './conversation-actions'
 
 const mocks = vi.hoisted(() => ({
   activeProject: vi.fn(),
@@ -78,6 +78,28 @@ describe('conversation action boundaries', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.activeProject.mockResolvedValue({ id: order.projectId })
+  })
+
+  it('accepts only a scoped saved reply to review a brief without dispatch', async () => {
+    const source = { projectId: order.projectId, conversationId: crypto.randomUUID(), messageId: crypto.randomUUID() }
+    expect((await prepareChatJourney({ ...source, objective: 'injected' })).success).toBe(false)
+    expect((await prepareChatJourney({ ...source, projectId: 'other' })).success).toBe(false)
+    expect(mocks.append).not.toHaveBeenCalled()
+    mocks.append.mockResolvedValue({
+      messages: [
+        { role: 'APPRAISE', records: [{ kind: 'QUALITY_JOURNEY', destination: 'create', journeyDraftId: 'draft-1' }] },
+      ],
+    })
+    expect(await prepareChatJourney(source)).toEqual({ success: true, draftId: 'draft-1' })
+    expect(mocks.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        journeyOfferMessageId: source.messageId,
+        conversationId: source.conversationId,
+        targetProjectId: source.projectId,
+      }),
+    )
+    expect(mocks.sendPlain).not.toHaveBeenCalled()
+    expect(mocks.schedule).not.toHaveBeenCalled()
   })
 
   it('turns a previously silent plain Send into first and second provider replies with the same explicit model', async () => {

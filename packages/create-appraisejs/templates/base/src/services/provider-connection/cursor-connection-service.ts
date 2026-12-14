@@ -316,8 +316,10 @@ export function createCursorConnection(
       protocol: 'cursor-acp/v1' as const,
     }
     let consumed = false
+    let closed = false
     return {
       identity,
+      cleanupVerified: () => closed,
       async modelOptions() {
         if (operation || revision !== boundRevision) throw disconnected()
         const options = await readVerifiedModels(cli, account, boundRevision)
@@ -388,14 +390,18 @@ export function createCursorConnection(
             return answer
           }
           return await current.lookup(
-            (child, cwd) =>
-              requestCursorJourney(child, cwd, signal, {
+            (child, cwd) => {
+              child.once('close', () => {
+                closed = true
+              })
+              return requestCursorJourney(child, cwd, signal, {
                 prompt,
                 outputSchema,
                 model: preferences.managedWorkerModel ?? undefined,
                 ...(reportProgress ? { reportProgress } : {}),
                 ...(onChatText ? { onChatText } : {}),
-              }),
+              })
+            },
             signal,
             { journey: true },
           )

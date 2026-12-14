@@ -688,6 +688,7 @@ model ProjectConversationMessage {
 
 /// Only Appraise owns transitions. Active is the conversation ID until the terminal commit.
 model ChatTurn {
+  historyScope String?
   messageId      String @id
   conversationId String
   message        ProjectConversationMessage @relation(fields: [conversationId, messageId], references: [conversationId, id], onDelete: Cascade)

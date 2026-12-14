@@ -11,6 +11,25 @@ until you choose **Start journey**. Leaving the composer, including to set up a 
 changes. Set up the provider before entering the brief. On the Journey page, answer the current question or
 review the suggested tests.
 
+## Diagnose a stalled managed Journey
+
+From the local server's working directory, run `tail -n 50 .appraisejs/journey.jsonl`. The file appears after
+a failure, rejected proposal, retained worker or dispatch still pending after 30 seconds. A pending dispatch can
+still finish normally. A timeout at 210 seconds leaves the outcome uncertain. Inspect the original Journey in
+Appraise and use its recovery controls before doing further work. A log entry never authorizes a new send.
+
+For a fuller trace, start the server with `APPRAISE_JOURNEY_DEBUG=true` in its environment. Follow the file
+with `tail -f .appraisejs/journey.jsonl` or filter the server console for `appraise.journey`. Disable the flag after
+diagnosis. Match the Journey ID from its URL with `printf '%s' 'JOURNEY_ID' | shasum -a 256 | cut -c1-16`.
+Group rows by `journey` and `attempt` to separate overlapping work. A queue wait indicates occupied slots.
+Check `continuation.paused` for gates, `dispatch.progress` for the last provider milestone and `validation.failed`
+or `validation.rejected` for the processing stage and any available issue category.
+
+The local file contains UTC timestamps, hashed identifiers, fixed categories, counts and timing. It excludes
+prompts, response text, URLs, credentials and error messages. File output is best effort on systems supporting
+private POSIX files and no-follow opens. Appraise skips unsafe paths, drops excess pending writes and resets
+the file at 2 MiB. Keep the trace local. If sharing diagnostics, select only the relevant rows from this file.
+
 ## Reopen a chat or Journey
 
 In **Chats**, choose a recent item under its project. Use **Search chats and Journeys** to find older titles.
@@ -110,6 +129,17 @@ to check the wording. Start a new Journey to review different intent or prepare 
 be verified. Existing approval and preparation records remain available for inspection.
 
 Appraise distinguishes queued work, observed dispatch, human review, and interrupted activity. The stage bar shows the last recorded activity when the page opens and refreshes it while visible. A stalled criteria submission explains why approval is unavailable. A lost connection shows that current activity is unknown. If a reviewed revision changes, load the update before making a decision. Opening a legacy Journey offers in-place transfer after reconciliation.
+
+When Appraise rejects a resource selection before submission, the agent receives the validation rule and
+affected indices and can correct the selection automatically within the three-attempt authorization.
+Each correction uses a separate worker and attempt on the same Inspection revision. **Retry resource review**
+resumes a rejected selection with saved page evidence and approved criteria. Only an explicit retry can
+renew an exhausted resource authorization. Older failures may lack the original field-level diagnostic.
+
+If Inspection stalls, select **Retry inspection** in that stage. Appraise verifies that the previous worker
+stopped without submitting a result and starts a fresh inspection with the same approved criteria. Your
+answers, earlier approvals, and chat stay in the Journey. If the prior result is uncertain, Appraise stops
+before sending another request.
 
 If criteria submission stalls, Appraise checks the original assignment before offering a recovery action. **Finish saving criteria** uses the saved proposal once, under the original assignment. If the assignment has expired, Appraise can still finish publication when it has a matching acceptance record. **Resume criteria revision** requests a fresh revision using the original brief and recorded answers when Appraise has verified that the previous worker finished without an accepted revision. Appraise preserves the failed attempt. Approval is available after Appraise publishes the revised criteria.
 

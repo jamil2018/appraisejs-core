@@ -139,7 +139,9 @@ export async function productionFixtureServers() {
       response.writeHead(302, { location: '/image-final-b' }).end()
     } else if (['/image-final-a', '/image-final-b', '/image-independent'].includes(request.url ?? '')) {
       response.writeHead(200, { 'content-type': 'image/gif' }).end('GIF89a')
-    } else if (request.url === '/cache.css') {
+    } else if (request.url === '/_next/static/chunks/page.js') {
+      response.writeHead(200, { 'content-type': 'application/javascript' }).end('window.pageReady=true')
+    } else if (request.url === '/cache.css' || request.url === '/_next/static/chunks/page.css') {
       const headers = { etag: '"synthetic-cache"', 'cache-control': 'max-age=0', 'content-type': 'text/css' }
       response
         .writeHead(request.headers['if-none-match'] === headers.etag ? 304 : 200, headers)

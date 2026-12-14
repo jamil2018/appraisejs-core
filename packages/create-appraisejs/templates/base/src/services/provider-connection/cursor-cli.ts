@@ -527,6 +527,9 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
                 node,
                 entry,
                 '--disable-auto-update',
+                // ACP requires a trust decision before session/new. cwd is the fresh
+                // Appraise scratch directory above, never the user's project.
+                '--trust',
                 '--mode',
                 'ask',
                 'acp',

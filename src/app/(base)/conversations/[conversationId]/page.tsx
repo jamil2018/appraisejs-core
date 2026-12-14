@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { z } from 'zod'
 
 import { requireActiveProject } from '@/lib/active-project'
@@ -67,7 +67,7 @@ export default async function ConversationPage({
   const parsed = location.safeParse({ conversationId, before })
   if (!parsed.success) notFound()
   const scope = await requireActiveProject(project)
-  const { conversation, messages } = await getProjectConversation({
+  const { conversation, messages, confirmedJourneyId } = await getProjectConversation({
     targetProjectId: scope.id,
     conversationId,
     beforeOrdinal: parsed.data.before,
@@ -75,6 +75,10 @@ export default async function ConversationPage({
     if (error instanceof ServiceError && error.code === 'NOT_FOUND') notFound()
     throw error
   })
+  if (confirmedJourneyId && !query.kind && !query.record && !query.step) {
+    const destination = withProjectScope('/quality-journeys/' + encodeURIComponent(confirmedJourneyId), scope.id)
+    redirect(before ? destination + '&before=' + parsed.data.before : destination)
+  }
   const providerScope = { projectId: scope.id, conversationId }
   const serverScope = { targetProjectId: scope.id, conversationId }
   const [context, readState, savedJourney, collaborationReview] = await Promise.all([
@@ -183,10 +187,26 @@ export default async function ConversationPage({
             </Link>
           )}
           <ol className="flex w-full min-w-0 flex-col gap-5 text-foreground" aria-label="Messages">
-            {messages.map(message => (
+            {messages.map((message, index) => (
               <ConversationMessageItem
                 key={message.id}
                 message={message}
+                replySelection={conversation.replySelection}
+                activeOffer={
+                  !before &&
+                  !context &&
+                  !journeyId &&
+                  !collaborationReview &&
+                  !conversation.hasJourneyDraft &&
+                  index === messages.length - 1
+                }
+                nextStepRequest={
+                  messages[index - 1]?.role === 'USER' &&
+                  !messages[index - 1].context &&
+                  messages[index - 1].ordinal === message.ordinal - 1
+                    ? messages[index - 1].content
+                    : undefined
+                }
                 projectId={scope.id}
                 conversationPath={path}
                 providerRead={

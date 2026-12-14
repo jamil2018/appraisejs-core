@@ -1,3 +1,4 @@
+import { logManagedJourney } from './app-managed-journey-log'
 import type { PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
@@ -83,7 +84,9 @@ async function localOwnerBinding(input: Input, client: PrismaClient) {
 
 /** One explicit local UI request. The adapter marker is permanently consumed before native effects. */
 export async function startAppManagedAnalysis(input: Input, client: PrismaClient = prisma) {
-  return withAppManagedWorker(input, client, worker => runAppManagedAnalysis(input, client, worker))
+  return withAppManagedWorker({ ...input, role: 'REQUIREMENT_ANALYZER' }, client, worker =>
+    runAppManagedAnalysis(input, client, worker),
+  )
 }
 
 async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker: AppManagedWorkerReservation) {
@@ -165,6 +168,12 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
   let candidate: ReturnType<typeof appManagedAnalysisOutputSchema.parse> | undefined
   let senderCleanupVerified = false
   let nativeSendStarted = false
+  const validation = {
+    journeyId: input.journeyId,
+    attemptId: task.binding.attemptId,
+    provider,
+    role: 'REQUIREMENT_ANALYZER',
+  }
   let stage = 'PAGE_EVIDENCE'
   try {
     const recordActivity = (activity: { kind: 'INSPECTING'; path: string } | { kind: 'WRITING' }) =>
@@ -209,6 +218,7 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
     )
     senderCleanupVerified = true
     stage = 'OUTPUT_VALIDATION'
+    logManagedJourney('validation.started', validation)
     if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Analysis output exceeds the allowed bound.')
     const call = appManagedAnalysisOutputSchema.parse(JSON.parse(raw))
     if (call.arguments.idempotencyKey !== task.submissionIdempotencyKey)
@@ -234,6 +244,7 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
     if (retained.count !== 1) conflict('The exact Analysis proposal could not be retained before submission.')
     const accepted = await task.delivery.invoke({ ...call, callId: task.submissionIdempotencyKey })
     if (!accepted.receipt.accepted) throw new Error('Analysis did not receive canonical acceptance.')
+    logManagedJourney('validation.accepted', validation)
     // Successful sender completion includes its owned-child cleanup. Keep the adapter marker as no-replay proof.
     await client.qualityJourneyWorkAttempt.updateMany({
       where: { id: task.binding.attemptId, dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS' },
@@ -247,6 +258,14 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
     })
     return publication
   } catch (error) {
+    const grokClosed =
+      stage === 'NATIVE_SEND' && provider === 'CURSOR' && sender.cleanupVerified(task.binding.attemptId)
+    if (stage !== 'NATIVE_SEND' && stage !== 'PAGE_EVIDENCE')
+      logManagedJourney(stage === 'REVIEW_PUBLICATION' ? 'worker.failed' : 'validation.failed', {
+        ...validation,
+        stage,
+        error,
+      })
     await client.qualityJourneyWorkAttempt.updateMany({
       where: { id: task.binding.attemptId, dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS' },
       data: {
@@ -255,7 +274,8 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
           state: stage === 'REVIEW_PUBLICATION' ? 'HANDOFF_REQUIRED' : 'UNKNOWN',
           stage,
           reason: `${stage}_DID_NOT_COMPLETE`,
-          senderCleanupVerified,
+          senderCleanupVerified: senderCleanupVerified || grokClosed,
+          ...(grokClosed ? { cleanupEvidence: 'CURSOR_ACP_CHILD_CLOSED' } : {}),
           nativeSendStarted,
           recoveryEligible: Boolean(candidate),
           ...(candidate

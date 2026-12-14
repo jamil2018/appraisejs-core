@@ -9,6 +9,8 @@ import {
 import { replyToPlainConversationMessage } from './conversation-reply-actions'
 
 const mocks = vi.hoisted(() => ({
+  currentTurn: vi.fn(),
+  unsent: vi.fn(),
   dispatch: vi.fn(),
   lost: vi.fn(),
   stopped: vi.fn(),
@@ -28,6 +30,7 @@ vi.mock('@/services/conversation/native-chat-reply-provider', () => ({
 }))
 vi.mock('@/services/conversation/chat-journal', () => ({
   chatJournal: () => ({
+    unsent: mocks.unsent,
     dispatch: mocks.dispatch,
     complete: mocks.complete,
     lost: mocks.lost,
@@ -37,7 +40,10 @@ vi.mock('@/services/conversation/chat-journal', () => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/config/db-config', () => ({
-  default: { projectConversation: { findFirst: async () => ({ id: 'scoped' }) } },
+  default: {
+    projectConversation: { findFirst: async () => ({ id: 'scoped' }) },
+    chatTurn: { findFirst: mocks.currentTurn },
+  },
 }))
 vi.mock('@/services/conversation/conversation-service', () => ({
   appendConversationTurn: mocks.append,
@@ -58,6 +64,8 @@ const input = {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.currentTurn.mockResolvedValue({ message: { ordinal: 2 } })
+  mocks.unsent.mockResolvedValue(true)
   mocks.dispatch.mockResolvedValue(true)
   mocks.complete.mockResolvedValue(true)
   mocks.bind.mockResolvedValue({ status: 'ready', send: mocks.ask })
@@ -97,6 +105,16 @@ it('keeps disconnected drafts unsaved and dispatches only the typed message and 
     'ChatGPT reply · gpt-6.1-sol\n\nCheck the visible receipt identifier.',
     [],
   )
+})
+
+it('marks the saved turn unsent without dispatch when history cannot be read', async () => {
+  mocks.profile.mockResolvedValue({ key: 'fixture' })
+  mocks.append.mockResolvedValue(saved)
+  mocks.currentTurn.mockRejectedValueOnce(new Error('History unavailable'))
+  await expect(replyToPlainConversationMessage(input, selection)).resolves.toEqual(saved)
+  expect(mocks.unsent).toHaveBeenCalledWith(false)
+  expect(mocks.dispatch).not.toHaveBeenCalled()
+  expect(mocks.ask).not.toHaveBeenCalled()
 })
 
 it('reports review unavailability before reading the account or dispatching', async () => {

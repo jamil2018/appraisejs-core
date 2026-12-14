@@ -12,12 +12,18 @@ export function UserMessage({ text }: { text: string }) {
   )
 }
 
+export function displayChatModel(provider: ChatReplySelection['provider'], model: string) {
+  return provider === 'CURSOR'
+    ? model.replace(/^default\[\](?= · |$)/, 'Auto').replace(/( × )default\[\]$/, '$1Auto')
+    : model
+}
+
 export function ProviderLabel({ provider, model }: { provider: ChatReplySelection['provider']; model?: string }) {
   return (
     <span className="flex items-center gap-2 text-xs text-muted-foreground">
       <ProviderIcon provider={provider} />
       {chatReplyProviderNames[provider]}
-      {model && <span className="truncate">{model}</span>}
+      {model && <span className="truncate">{displayChatModel(provider, model)}</span>}
     </span>
   )
 }

@@ -155,7 +155,10 @@ function fixture(requiredAnswered = true) {
         return { count: 1 }
       }),
     },
-    qualityJourneyAnalysisRevision: { findMany: vi.fn(async () => [predecessor]) },
+    qualityJourneyAnalysisRevision: {
+      findMany: vi.fn(async () => [predecessor]),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
     qualityJourneyRevision: {
       findFirst: vi.fn(async () => ({
         id: 'requirement',

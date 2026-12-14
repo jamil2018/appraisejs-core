@@ -17,7 +17,7 @@ import { ProviderIcon } from '../quality-journeys/journey-composer-settings'
 import type { ChatActivity, ChatReplyProgress } from '@/services/conversation/chat-reply-progress'
 
 import { ChatReplyMarkdown } from './chat-reply-markdown'
-import { ProviderLabel, UserMessage } from './chat-message-labels'
+import { displayChatModel, ProviderLabel, UserMessage } from './chat-message-labels'
 import { assistantMessageClass } from './conversation-message-styles'
 
 export type LiveChatTurn = {
@@ -121,7 +121,7 @@ function ChatActivityRow({ turn, stage }: { turn: LiveChatTurn; stage: ActiveSta
       <div className="flex items-center gap-2 text-xs">
         <ProviderIcon provider={turn.providerId} />
         <span className="font-medium text-foreground">{turn.provider}</span>
-        {turn.model && <span className="truncate">{turn.model}</span>}
+        {turn.model && <span className="truncate">{displayChatModel(turn.providerId, turn.model)}</span>}
         {seconds > 0 && (
           <span aria-hidden="true" className="tabular-nums">
             · {seconds}s

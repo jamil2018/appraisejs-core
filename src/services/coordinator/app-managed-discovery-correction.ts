@@ -1,9 +1,12 @@
-import type { PrismaClient } from '@prisma/client'
+import type { PrismaClient, QualityJourneyWorkAttempt } from '@prisma/client'
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { ServiceError } from '@/services/shared/errors'
-import { setQualityJourneyActiveWorkItemsWithBusinessJoinInTransaction } from './quality-journey-service'
+import {
+  renewRejectedResourceAuthorization,
+  setQualityJourneyActiveWorkItemsWithBusinessJoinInTransaction,
+} from './quality-journey-service'
 import { assertCoordinatorAttemptSession, assertCurrentCoordinatorSession } from './quality-journey-coordinator-session'
 import {
   assertJourneyBusinessGroupSupportsNoInvalidationInTransaction,
@@ -38,6 +41,39 @@ function isPreModelExecutableRefusal(failure: Record<string, unknown>) {
   )
 }
 
+// Legacy Grok used a supervised, single-use ACP process. lookup() awaits child close
+// before returning or throwing. The only early exit from worker.run is its deadline,
+// a ServiceError recorded as CANONICAL_CONFLICT, never UNCLASSIFIED_REFUSAL.
+// Restrict this migration to the exact historical diagnostic and scoped dispatch.
+function isSettledLegacyGrokFailure(attempt: QualityJourneyWorkAttempt, failure: Record<string, unknown>) {
+  if (
+    !attempt.managedWorkerPoolDispatch ||
+    !attempt.managedDispatchIdentityJson ||
+    attempt.leaseExpiresAt > new Date() ||
+    attempt.spawnReceiptJson ||
+    attempt.spawnRequestJson ||
+    attempt.dispatchKey
+  )
+    return false
+  const identity = JSON.parse(attempt.managedDispatchIdentityJson)
+  return (
+    identity?.provider === 'CURSOR' &&
+    identity.protocol === 'cursor-acp/v1' &&
+    /^[a-f0-9]{64}$/.test(identity.accountFingerprint) &&
+    /^[a-f0-9]{64}$/.test(identity.bundleSha256) &&
+    canonicalContractJson(failure) ===
+      canonicalContractJson({
+        state: 'UNKNOWN',
+        stage: 'NATIVE_SEND',
+        reason: 'NATIVE_SEND_DID_NOT_COMPLETE',
+        senderCleanupVerified: false,
+        canonicalSubmissionStarted: false,
+        refusalCategory: 'UNCLASSIFIED_REFUSAL',
+        detail: 'Grok Build sender did not complete; the original outcome may be unknown.',
+      })
+  )
+}
+
 /** A new canonical assignment after proven absence of native effects or completed cleanup, and no original commit.
  * Never resends, replaces a candidate, erases the original failure, or adopts uncertain native work.
  * Mixed invalidation is deliberately limited to the existing legacy enrollment boundary.
@@ -46,6 +82,7 @@ async function reconcileAppManagedDiscoveryRole(
   input: Input,
   role: 'SCOUT' | 'RESOURCE_EXPLORER',
   client: PrismaClient,
+  retry?: { attemptId: string; automatic: boolean },
 ) {
   return client.$transaction(async tx => {
     const journey = await tx.qualityJourney.findFirst({
@@ -68,7 +105,9 @@ async function reconcileAppManagedDiscoveryRole(
       coordinatorPrincipalId: session.ownerPrincipalId,
     }
     await assertCurrentCoordinatorSession(binding, tx)
-    const eventId = `app_explorer_correction_${hashCanonical({ ...input, role }).slice(7)}`
+    const eventId = retry
+      ? `resource_selection_retry_${retry.attemptId}`
+      : `app_explorer_correction_${hashCanonical({ ...input, role }).slice(7)}`
     const prior = await tx.qualityJourneyEvent.findUnique({ where: { id: eventId } })
     if (prior) {
       const recorded = JSON.parse(prior.payloadJson)
@@ -80,6 +119,7 @@ async function reconcileAppManagedDiscoveryRole(
       )
         conflict('Explorer correction belongs to another ownership generation.')
       return {
+        expectedStateHash: prior.successorStateHash,
         replayed: true,
         workItemId: recorded.originalWorkItemId as string,
         originalAttemptId: recorded.originalAttemptId as string,
@@ -140,9 +180,20 @@ async function reconcileAppManagedDiscoveryRole(
       conflict('Explorer correction has no exact failed post-sender assignment to reconcile.')
     const failure = JSON.parse(attempt.failureJson)
     const preModelExecutableRefusal = isPreModelExecutableRefusal(failure)
+    const closedGrok =
+      failure.state === 'UNKNOWN' &&
+      failure.stage === 'NATIVE_SEND' &&
+      failure.reason === 'NATIVE_SEND_DID_NOT_COMPLETE' &&
+      failure.senderCleanupVerified === true &&
+      failure.cleanupEvidence === 'CURSOR_ACP_CHILD_CLOSED' &&
+      failure.canonicalSubmissionStarted === false &&
+      JSON.parse(attempt.managedDispatchIdentityJson ?? '{}').provider === 'CURSOR'
+    const legacyGrok = journey.managedWorkerProvider === 'CURSOR' && isSettledLegacyGrokFailure(attempt, failure)
     const postSenderStages = ['OUTPUT_VALIDATION', 'APP_INJECTION', 'CONTRACT_PREFLIGHT', 'CANONICAL_SUBMISSION']
     if (
       !preModelExecutableRefusal &&
+      !closedGrok &&
+      !legacyGrok &&
       (failure.state !== 'UNKNOWN' ||
         !postSenderStages.includes(failure.stage) ||
         failure.reason !== `${failure.stage}_DID_NOT_COMPLETE` ||
@@ -161,6 +212,23 @@ async function reconcileAppManagedDiscoveryRole(
     })
     if (!authorization || authorization.workItemId !== item.id || authorization.revokedAt || authorization.cancelledAt)
       conflict('The original Explorer authority changed.')
+    let exhausted = false
+    if (retry) {
+      if (
+        role !== 'RESOURCE_EXPLORER' ||
+        retry.attemptId !== attempt.id ||
+        !['CONTRACT_PREFLIGHT', 'OUTPUT_VALIDATION'].includes(failure.stage) ||
+        failure.senderCleanupVerified !== true ||
+        failure.canonicalSubmissionStarted !== false ||
+        (retry.automatic && !failure.resourceFeedback)
+      )
+        conflict('Resource selection cannot be retried for this attempt.')
+      exhausted =
+        (await tx.qualityJourneyWorkAttempt.count({ where: { authorizationId: authorization.id } })) >=
+        authorization.maxAttempts
+      if (exhausted && retry.automatic)
+        conflict('Resource selection still failed validation. Retry resource review in this Journey.')
+    }
     // Revalidates approved Analysis, frozen registries, revision identity and role-specific input hash.
     await readInternalDiscoveryAssignment(journey, { ...item, role }, tx)
     await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, input)
@@ -186,10 +254,15 @@ async function reconcileAppManagedDiscoveryRole(
         ...(preModelExecutableRefusal
           ? { reconciliationBasis: 'PRE_MODEL_EXECUTABLE_REFUSAL', nativeSendStarted: false }
           : {}),
-        evidence: preModelExecutableRefusal
-          ? 'Exact executable-verification refusal occurred before credential access, private-root creation or native spawn; same-transaction canonical receipt, role output and original result are absent.'
-          : 'Awaited native sender returned after cleanup; settled failure recorded; same-transaction canonical receipt, Resource output and original result are absent.',
-        requestedBy: 'LOCAL_UI',
+        ...(legacyGrok ? { reconciliationBasis: 'SETTLED_LEGACY_CURSOR_ACP' } : {}),
+        evidence: legacyGrok
+          ? 'The supervised Grok lookup settled without a deadline race or submission. Original diagnostic preserved.'
+          : closedGrok
+            ? 'The Grok ACP process closed before any submission. No accepted output or provider run exists.'
+            : preModelExecutableRefusal
+              ? 'Exact executable-verification refusal occurred before credential access, private-root creation or native spawn; same-transaction canonical receipt, role output and original result are absent.'
+              : 'Awaited native sender returned after cleanup; settled failure recorded; same-transaction canonical receipt, Resource output and original result are absent.',
+        requestedBy: retry?.automatic ? 'AUTOMATIC_VALIDATION' : 'LOCAL_UI',
       }
       const reconciled = await tx.qualityJourneyWorkAttempt.updateMany({
         where: {
@@ -205,33 +278,43 @@ async function reconcileAppManagedDiscoveryRole(
         data: { status: 'FAILED', completedAt: now, dispatchReservedAt: null, dispatchStartedAt: null },
       })
       if (reconciled.count !== 1) conflict('The original Explorer attempt changed during reconciliation.')
-      await tx.qualityJourneyWorkItem.update({
-        where: { id: item.id },
-        data: { status: 'SUPERSEDED', version: { increment: 1 } },
-      })
-      await tx.qualityJourneyWorkAuthorization.update({
-        where: { id: authorization.id },
-        data: {
-          revokedAt: now,
-          revokedBy: 'RUNNER',
-          revocationReason: preModelExecutableRefusal
-            ? 'Pre-model executable refusal with no native send or canonical commit; distinct Discovery correction requested by local UI.'
-            : 'Post-sender no-commit reconciliation; distinct Explorer correction requested by local UI.',
-        },
-      })
-      await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
-      await assertManagedJourneyProviderQuiescent(input, tx)
-      await tx.qualityJourneyDiscoveryRevision.update({
-        where: { id: revision.id },
-        data: { status: 'INVALIDATED', invalidatedAt: now, rowVersion: { increment: 1 } },
-      })
-      const activeIds = JSON.parse(journey.activeWorkItemIdsJson) as string[]
-      await setQualityJourneyActiveWorkItemsWithBusinessJoinInTransaction(
-        journey.id,
-        activeIds.filter(id => id !== item.id),
-        tx,
-        beforeWrite,
-      )
+      if (retry) {
+        if (exhausted) await renewRejectedResourceAuthorization(item, attempt.id, tx)
+        await tx.qualityJourneyWorkItem.update({
+          where: { id: item.id, version: item.version, currentAttempt: attempt.attempt },
+          data: { status: 'ELIGIBLE', version: { increment: 1 } },
+        })
+        await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
+        await assertManagedJourneyProviderQuiescent(input, tx)
+      } else {
+        await tx.qualityJourneyWorkItem.update({
+          where: { id: item.id },
+          data: { status: 'SUPERSEDED', version: { increment: 1 } },
+        })
+        await tx.qualityJourneyWorkAuthorization.update({
+          where: { id: authorization.id },
+          data: {
+            revokedAt: now,
+            revokedBy: 'RUNNER',
+            revocationReason: preModelExecutableRefusal
+              ? 'Pre-model executable refusal with no native send or canonical commit; distinct Discovery correction requested by local UI.'
+              : 'Post-sender no-commit reconciliation; distinct Explorer correction requested by local UI.',
+          },
+        })
+        await releaseAppManagedWorkerAfterCleanup(input, attempt.id, tx)
+        await assertManagedJourneyProviderQuiescent(input, tx)
+        await tx.qualityJourneyDiscoveryRevision.update({
+          where: { id: revision.id },
+          data: { status: 'INVALIDATED', invalidatedAt: now, rowVersion: { increment: 1 } },
+        })
+        const activeIds = JSON.parse(journey.activeWorkItemIdsJson) as string[]
+        await setQualityJourneyActiveWorkItemsWithBusinessJoinInTransaction(
+          journey.id,
+          activeIds.filter(id => id !== item.id),
+          tx,
+          beforeWrite,
+        )
+      }
       const current = await tx.qualityJourney.findUniqueOrThrow({ where: { id: journey.id } })
       await tx.qualityJourneyEvent.create({
         data: {
@@ -239,13 +322,14 @@ async function reconcileAppManagedDiscoveryRole(
           journeyId: journey.id,
           targetProjectId: journey.targetProjectId,
           sequence: (await tx.qualityJourneyEvent.count({ where: { journeyId: journey.id } })) + 1,
-          eventType: `${role}_RECONCILED_WITHOUT_COMMIT`,
+          eventType: retry ? 'RESOURCE_SELECTION_RETRY' : `${role}_RECONCILED_WITHOUT_COMMIT`,
           predecessorStateHash: journey.stateHash,
           successorStateHash: current.stateHash,
           payloadJson: canonicalContractJson(causalRecord),
         },
       })
       return {
+        expectedStateHash: current.stateHash,
         replayed: false,
         workItemId: item.id,
         originalAttemptId: attempt.id,
@@ -349,4 +433,26 @@ export async function requestAppManagedExplorerCorrection(input: Input, client: 
 }
 export async function requestAppManagedScoutCorrection(input: Input, client: PrismaClient = prisma) {
   return reconcileAppManagedDiscoveryRole(input, 'SCOUT', client)
+}
+
+/** Only an explicit user retry may replace failed inspection work. Each step is replayable
+ * against the original state so a lost response cannot select a later failure. */
+export async function retryAppManagedInspection(
+  input: Input,
+  role: 'SCOUT' | 'RESOURCE_EXPLORER',
+  client: PrismaClient = prisma,
+) {
+  const { expectedStateHash } = await reconcileAppManagedDiscoveryRole(input, role, client)
+  if (!expectedStateHash) conflict('The failed inspection has no matching recovery state.')
+  return createAppManagedDiscoveryCorrection({ ...input, expectedStateHash }, client)
+}
+
+export async function retryResourceSelection(
+  input: Input,
+  attemptId: string,
+  automatic: boolean,
+  client: PrismaClient = prisma,
+) {
+  const result = await reconcileAppManagedDiscoveryRole(input, 'RESOURCE_EXPLORER', client, { attemptId, automatic })
+  return { replayed: result.replayed, discoveryRevision: { id: result.discoveryRevisionId } }
 }

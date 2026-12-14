@@ -260,11 +260,15 @@ it(
     const f = await fixture(
       true,
       servers =>
-        servers.setHtml('<link rel="stylesheet" href="/cache.css"><h1>Public form</h1><input type="password">'),
+        servers.setHtml(
+          '<link rel="stylesheet" href="/cache.css"><link rel="stylesheet" href="/_next/static/chunks/page.css"><script src="/_next/static/chunks/page.js"></script><h1>Public form</h1><input type="password">',
+        ),
       false,
       true,
     )
     expect(f.trace).toContain('Page.captureScreenshot')
+    expect(await f.evaluate('window.pageReady')).toBe(true)
+    expect(await f.evaluate('getComputedStyle(document.body).color')).toBe('rgb(1, 2, 3)')
     const image = readAnonymousDiscoveryBrowserPreview(productionScope)
     expect(image?.length).toBeGreaterThan(100)
     expect(image?.length).toBeLessThanOrEqual(256_000)

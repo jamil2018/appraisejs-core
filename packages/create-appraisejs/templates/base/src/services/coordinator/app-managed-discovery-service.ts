@@ -13,13 +13,16 @@ import {
 } from './app-managed-provider-sender'
 import { managedDiscoveryRoleSchema } from './app-managed-discovery-contract'
 import {
+  ResourceSelectionError,
+  resourceChoiceSummary,
   projectAppManagedDiscoverySelection,
   managedDiscoveryNativeOutputSchema,
 } from './app-managed-discovery-projection'
+import { logManagedJourney } from './app-managed-journey-log'
+import { retryResourceSelection } from './app-managed-discovery-correction'
 import { prepareAppManagedDiscoveryTask } from './app-managed-discovery-task'
 import { readScopedQualityJourney } from './quality-journey-coordinator-session'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
-import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
 import { withAppManagedWorker, type AppManagedWorkerReservation } from './app-managed-worker-pool'
 
 function sanitizedDiscoveryRefusal(error: unknown): string {
@@ -46,7 +49,20 @@ type DiscoveryInput = {
 }
 
 export async function startAppManagedDiscovery(input: DiscoveryInput, client: PrismaClient = prisma) {
-  return withAppManagedWorker(input, client, worker => runAppManagedDiscovery(input, client, worker))
+  // Release the single-use worker before reconciling. Each correction has its own
+  // canonical claim, bounded by the original authorization and frozen assignment.
+  for (;;) {
+    const result = await withAppManagedWorker(input, client, worker => runAppManagedDiscovery(input, client, worker))
+    if (result.accepted) return result
+    const correction = await retryResourceSelection(input, result.attemptId, true, client)
+    if (!correction.replayed)
+      logManagedJourney('validation.retry', {
+        journeyId: input.journeyId,
+        attemptId: result.attemptId,
+        role: input.role,
+      })
+    if (correction.replayed) throw new ServiceError('Resource correction is already in progress.', 'CONFLICT')
+  }
 }
 
 async function runAppManagedDiscovery(
@@ -88,6 +104,9 @@ async function runAppManagedDiscovery(
     worker,
   )
   const adapter = `APP_SERVER_LOCAL_V1_DISCOVERY_${input.role}`
+  let selection: unknown
+  const started = Date.now()
+  const trace = { journeyId: input.journeyId, attemptId: task.binding.attemptId, provider, role: input.role }
   let consumed = false
   let stage = 'RESERVATION'
   try {
@@ -136,8 +155,25 @@ async function runAppManagedDiscovery(
       () => sender.cleanupVerified(task.binding.attemptId),
     )
     stage = 'OUTPUT_VALIDATION'
-    if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Discovery output exceeds the allowed bound.')
-    const selection = JSON.parse(raw)
+    if (Buffer.byteLength(raw, 'utf8') > 1_000_000) {
+      if (input.role === 'RESOURCE_EXPLORER')
+        throw new ResourceSelectionError(
+          'INVALID_SHAPE',
+          'Resource selection exceeds 1,000,000 UTF-8 bytes. Shorten rationales and return only the required JSON.',
+        )
+      throw new Error('Discovery output exceeds the allowed bound.')
+    }
+    logManagedJourney('validation.started', { ...trace, stage })
+    try {
+      selection = JSON.parse(raw)
+    } catch (error) {
+      if (input.role !== 'RESOURCE_EXPLORER' || !(error instanceof SyntaxError)) throw error
+      const position = error.message.match(/at position (\d+)/)?.[1]
+      throw new ResourceSelectionError(
+        'INVALID_SHAPE',
+        `Invalid JSON${position ? ' at position ' + position : ''}. Return one complete JSON object without Markdown or commentary.`,
+      )
+    }
     stage = 'CONTRACT_PREFLIGHT'
     const call = projectAppManagedDiscoverySelection(task, selection)
     stage = 'CANONICAL_SUBMISSION'
@@ -147,9 +183,27 @@ async function runAppManagedDiscovery(
       where: { id: task.binding.attemptId, dispatchAdapterId: adapter },
       data: { dispatchReservedAt: null, dispatchStartedAt: null, failureJson: null },
     })
-    return { discoveryRevisionId: task.discoveryRevisionId, role: input.role, accepted: true }
+    logManagedJourney('validation.accepted', { ...trace, stage, elapsedMs: Date.now() - started })
+    return { discoveryRevisionId: task.discoveryRevisionId, role: input.role, accepted: true as const }
   } catch (error) {
     if (!consumed) throw error
+    const rejection =
+      input.role === 'RESOURCE_EXPLORER' &&
+      ['OUTPUT_VALIDATION', 'CONTRACT_PREFLIGHT'].includes(stage) &&
+      error instanceof ResourceSelectionError
+        ? error
+        : null
+    if (stage !== 'NATIVE_SEND')
+      logManagedJourney(rejection ? 'validation.rejected' : 'validation.failed', {
+        ...trace,
+        stage,
+        error: rejection ? undefined : error,
+        issueCode: rejection?.issueCode,
+        elapsedMs: Date.now() - started,
+      })
+    const grokClosed =
+      stage === 'NATIVE_SEND' && provider === 'CURSOR' && sender.cleanupVerified(task.binding.attemptId)
+    const choices = rejection && resourceChoiceSummary(selection)
     await client.qualityJourneyWorkAttempt.updateMany({
       where: { id: task.binding.attemptId, dispatchAdapterId: adapter },
       data: {
@@ -157,11 +211,16 @@ async function runAppManagedDiscovery(
           state: 'UNKNOWN',
           stage,
           reason: `${stage}_DID_NOT_COMPLETE`,
-          senderCleanupVerified: stage !== 'NATIVE_SEND',
+          senderCleanupVerified: stage !== 'NATIVE_SEND' || grokClosed,
+          ...(stage === 'NATIVE_SEND' && provider === 'CURSOR'
+            ? { cleanupEvidence: grokClosed ? 'CURSOR_ACP_CHILD_CLOSED' : 'UNCONFIRMED' }
+            : {}),
           canonicalSubmissionStarted: stage === 'CANONICAL_SUBMISSION',
-          refusalCategory: sanitizedDiscoveryRefusal(error),
-          detail:
-            stage === 'NATIVE_SEND'
+          refusalCategory: rejection?.issueCode ?? sanitizedDiscoveryRefusal(error),
+          ...(rejection ? { resourceFeedback: rejection.message, ...(choices ? { choices } : {}) } : {}),
+          detail: rejection
+            ? rejection.message
+            : stage === 'NATIVE_SEND'
               ? sender.failureDetail(error)
               : stage === 'OUTPUT_VALIDATION'
                 ? 'Model output did not satisfy the exact Discovery contract.'
@@ -172,6 +231,7 @@ async function runAppManagedDiscovery(
         }),
       },
     })
+    if (rejection) return { accepted: false as const, attemptId: task.binding.attemptId }
     throw new ServiceError(
       'Discovery did not finish. The dispatch is consumed and may be UNKNOWN. Reload to inspect accepted work and use recovery; do not restart it.',
       'CONFLICT',

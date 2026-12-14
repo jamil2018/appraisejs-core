@@ -433,6 +433,40 @@ async function answerLocalWorkspaceRequest(
   return { content: journeyOfferPrompt, offerJourneyBrief: true }
 }
 
+export async function prepareChatJourney(input: unknown) {
+  const parsed = z
+    .object({
+      projectId: qualityJourneyIdentifierSchema,
+      conversationId: z.string().uuid(),
+      messageId: z.string().uuid(),
+    })
+    .strict()
+    .safeParse(input)
+  if (!parsed.success) return { success: false as const, error: 'Reopen the saved chat to review this offer.' }
+  const { projectId, conversationId, messageId } = parsed.data
+  try {
+    const project = await requireActiveProjectForMutation()
+    if (project.id !== projectId) throw new ServiceError('This chat belongs to a different project.', 'CONFLICT')
+    const turn = await appendConversationTurn({
+      targetProjectId: project.id,
+      conversationId,
+      journeyOfferMessageId: messageId,
+      idempotencyKey: 'chat-journey:' + messageId,
+      content: 'Start a Journey',
+      reply: { content: journeyTargetPrompt },
+    })
+    const draftId = turn.messages
+      .find(message => message.role === 'APPRAISE')
+      ?.records.find(record => record.kind === 'QUALITY_JOURNEY' && record.destination === 'create')?.journeyDraftId
+    if (!draftId) throw new ServiceError('This offer has changed. Reload the chat.', 'CONFLICT')
+    return { success: true as const, draftId }
+  } catch (error) {
+    const response =
+      error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
+    return { success: false as const, error: response.error ?? 'Could not prepare the brief. Refresh this chat.' }
+  }
+}
+
 export async function submitConversationMessage(input: unknown) {
   const result = order.safeParse(input)
   if (!result.success)

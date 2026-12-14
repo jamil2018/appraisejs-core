@@ -1,3 +1,5 @@
+import { chatNextStep, creationQuestion } from '@/lib/conversation/chat-next-step'
+import { ChatNextStep } from './chat-next-step'
 import { ArrowUpRight, Paperclip } from 'lucide-react'
 import Link from 'next/link'
 
@@ -84,11 +86,17 @@ export function ConversationMessageItem({
   projectId,
   conversationPath,
   providerRead,
+  nextStepRequest,
+  activeOffer = false,
+  replySelection,
 }: {
   message: ConversationMessage
   projectId: string
   conversationPath: string
   providerRead?: React.ReactNode
+  nextStepRequest?: string
+  activeOffer?: boolean
+  replySelection?: import('@/lib/conversation/reply-selection').ChatReplySelection
 }) {
   const fromUser = message.role === 'USER'
   // Only relabel Appraise's saved provider header. Never rewrite a user's text or the reply body.
@@ -100,6 +108,11 @@ export function ConversationMessageItem({
       )
   const reply =
     !fromUser && /^(ChatGPT|Claude Code|Grok Build) reply(?: · ([^\r\n]{1,540}))?\n\n([\s\S]+)$/.exec(content)
+  const step =
+    reply && nextStepRequest && !message.records.length && !message.caseDeletionReview
+      ? chatNextStep(nextStepRequest)
+      : undefined
+  const record = message.records.length === 1 ? message.records[0] : undefined
   return (
     <li data-role={message.role} className="flex min-w-0 flex-col gap-2 data-[role=USER]:items-end">
       {!fromUser && !reply && <span className="sr-only">Appraise</span>}
@@ -116,6 +129,25 @@ export function ConversationMessageItem({
           <UserMessage text={content} />
         ) : (
           <p className={assistantMessageClass}>{content}</p>
+        )}
+        {step && (
+          <ChatNextStep step={step} projectId={projectId} active={activeOffer} messageId={message.id}>
+            {activeOffer && step.kind === 'QUALITY_JOURNEY' && (
+              <JourneyBriefOffer
+                projectId={projectId}
+                conversationId={message.conversationId}
+                offer={{
+                  objective: step.objective,
+                  question: step.question,
+                  messageId: message.id,
+                  selection: replySelection,
+                }}
+              />
+            )}
+          </ChatNextStep>
+        )}
+        {!fromUser && record?.destination === 'create' && !record.journeyDraftId && !record.suitePrefill && (
+          <p className="text-sm font-medium">{creationQuestion(record.kind)}</p>
         )}
         {message.file && (
           <details className="rounded-xl border border-border bg-card text-sm">

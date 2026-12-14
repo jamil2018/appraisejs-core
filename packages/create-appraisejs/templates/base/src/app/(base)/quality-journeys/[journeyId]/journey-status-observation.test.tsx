@@ -82,3 +82,35 @@ it('refreshes the prepared view while an approval page still renders the previou
     view.unmount()
   }
 })
+
+it('loads the recovery control on a new stall even without a Journey version change', async () => {
+  refresh.mockClear()
+  read.mockResolvedValue({
+    success: true,
+    data: {
+      journeyId: 'journey',
+      targetProjectId: 'project',
+      closed: false,
+      observedAt: '2026-12-02T12:00:00Z',
+      lifecycle: { version: 2, stage: 'DISCOVERY', status: 'ACTIVE', stateHash: 'same' },
+      attention: { unresolvedQuestionCount: 0 },
+      activity: { id: 'stalled', needsRecovery: true },
+    },
+  })
+  const view = render(
+    <JourneyStatusObservationProvider
+      journeyId="journey"
+      projectId="project"
+      stage="DISCOVERY"
+      version={2}
+      stateHash="same"
+    >
+      <main>Inspection</main>
+    </JourneyStatusObservationProvider>,
+  )
+  try {
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
+  } finally {
+    view.unmount()
+  }
+})
