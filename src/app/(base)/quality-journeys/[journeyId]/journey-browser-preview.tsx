@@ -52,7 +52,9 @@ export function JourneyBrowserPreview({
             unoptimized
             className="h-auto w-full rounded-lg"
           />
-          <p className="text-xs text-muted-foreground">Stylesheets outside the approved page can be blocked.</p>
+          <p className="text-xs text-muted-foreground">
+            External assets and API calls may be blocked during inspection.
+          </p>
         </>
       ) : (
         <p role="status" className="text-sm text-muted-foreground">

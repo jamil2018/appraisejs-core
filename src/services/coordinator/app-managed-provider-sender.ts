@@ -107,7 +107,7 @@ export async function bindManagedJourneySender(
       },
       failureDetail: () =>
         'ChatGPT did not provide a confirmed usable result. Reconcile the original work before retrying.',
-      cleanupVerified: (_attemptId: string) => sender.cleanupVerified(),
+      cleanupVerified: () => sender.cleanupVerified(),
     }
   }
   if (provider === 'CLAUDE_CODE') {
@@ -142,7 +142,7 @@ export async function bindManagedJourneySender(
       run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) =>
         sender.run(prompt, outputSchema, preferences, custody?.signal, custody?.reportProgress),
       failureDetail: () => 'Grok Build sender did not complete; the original outcome may be unknown.',
-      cleanupVerified: () => false,
+      cleanupVerified: () => sender.cleanupVerified(),
     }
   }
   const prerequisites = await inspectManagedCodexPrerequisites()

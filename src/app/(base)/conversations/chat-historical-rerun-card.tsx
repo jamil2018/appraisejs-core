@@ -46,6 +46,7 @@ export async function ChatHistoricalRerunCard({
   }
   return (
     <div className="mt-2">
+      <p className="mb-2 text-sm font-medium">Would you like to review this run before rerunning it?</p>
       <HistoricalRerunControl
         review={review}
         projectId={projectId}

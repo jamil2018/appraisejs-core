@@ -7,11 +7,7 @@ import {
   managedWorkerProviderLabels,
   type ManagedWorkerProvider,
 } from '@/lib/quality-journey/managed-worker-preferences'
-import {
-  requestQualityJourneyExplorerCorrectionAction,
-  requestQualityJourneyScoutCorrectionAction,
-  createQualityJourneyDiscoveryCorrectionAction,
-} from '../quality-journey-managed-discovery-actions'
+import { createQualityJourneyDiscoveryCorrectionAction } from '../quality-journey-managed-discovery-actions'
 
 export function ManagedDiscoveryControl(props: {
   journeyId: string
@@ -20,6 +16,7 @@ export function ManagedDiscoveryControl(props: {
   provider?: ManagedWorkerProvider
   scoutAccepted?: boolean
   resourceAccepted?: boolean
+  resourceAttemptId?: string
   correctionReady?: boolean
 }) {
   return (
@@ -47,14 +44,17 @@ function DiscoveryCorrectionControl({
   stateHash,
   enabled,
   correctionReady,
+  resourceAttemptId,
   role = 'RESOURCE_EXPLORER',
 }: {
   journeyId: string
   stateHash: string
   enabled: boolean
+  resourceAttemptId?: string
   correctionReady?: boolean
   role?: 'SCOUT' | 'RESOURCE_EXPLORER'
 }) {
+  const resourcesOnly = role === 'RESOURCE_EXPLORER' && !correctionReady && resourceAttemptId
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
@@ -66,21 +66,16 @@ function DiscoveryCorrectionControl({
         onClick={() =>
           startTransition(async () => {
             try {
-              const action = correctionReady
-                ? createQualityJourneyDiscoveryCorrectionAction
-                : role === 'SCOUT'
-                  ? requestQualityJourneyScoutCorrectionAction
-                  : requestQualityJourneyExplorerCorrectionAction
-              const result = await action({
+              const result = await createQualityJourneyDiscoveryCorrectionAction({
                 journeyId,
                 expectedStateHash: stateHash,
+                ...(correctionReady ? {} : { role }),
+                ...(resourcesOnly ? { resourceAttemptId } : {}),
               })
               setMessage(
                 result.success
-                  ? correctionReady
-                    ? 'A new Discovery revision is ready. Capture fresh browser evidence, then start the new Discovery work.'
-                    : 'The original failed attempt and Scout evidence are preserved. Update the required environment and locator setup, then create a fresh Discovery revision.'
-                  : (result.error ?? 'The original attempt still requires reconciliation.'),
+                  ? 'Inspection is resuming in this Journey.'
+                  : (result.error ?? 'Inspection could not resume.'),
               )
             } catch {
               setMessage('The correction response was interrupted. Reload to inspect the assignment before continuing.')
@@ -89,17 +84,18 @@ function DiscoveryCorrectionControl({
           })
         }
       >
-        {pending
-          ? 'Checking Discovery state…'
-          : correctionReady
-            ? 'Create fresh Discovery revision'
-            : role === 'SCOUT'
-              ? 'Reconcile rejected Scout attempt'
-              : 'Reconcile rejected Explorer attempt'}
+        {resourcesOnly
+          ? pending
+            ? 'Retrying resource review…'
+            : 'Retry resource review'
+          : pending
+            ? 'Retrying inspection…'
+            : 'Retry inspection'}
       </Button>
       <p className="text-sm text-muted-foreground">
-        For a rejected Discovery attempt. Appraise verifies that the worker finished cleanup or never started, and that
-        no output was accepted, before issuing separate work.
+        {resourcesOnly
+          ? 'Review project resources again using the saved page evidence and approved criteria.'
+          : 'Collect fresh page evidence and retry this stage. Your answers and approved criteria stay in this Journey.'}
       </p>
       {message ? (
         <p role="status" className="text-sm">

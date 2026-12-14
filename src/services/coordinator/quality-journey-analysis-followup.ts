@@ -154,6 +154,7 @@ export function assertAnalysisFollowupAttemptBudget(input: {
   authorizationAttempts: number
   authorizationMaxAttempts: number
   lifetimeAttempts: number
+  lastClarificationAttempt: number
   currentAttempt: number
   maxAttempts: number
 }) {
@@ -162,8 +163,9 @@ export function assertAnalysisFollowupAttemptBudget(input: {
     input.lifetimeAttempts !== input.currentAttempt ||
     input.authorizationAttempts > input.lifetimeAttempts ||
     input.authorizationAttempts >= input.authorizationMaxAttempts ||
-    input.lifetimeAttempts >= input.maxAttempts ||
-    input.currentAttempt + 1 > input.maxAttempts
+    input.lastClarificationAttempt > input.lifetimeAttempts ||
+    input.lifetimeAttempts - input.lastClarificationAttempt >= input.maxAttempts ||
+    input.authorizationAttempts >= input.maxAttempts
   )
     throw new ServiceError('Analysis follow-up authority has exhausted or inconsistent attempt counters.', 'CONFLICT')
 }

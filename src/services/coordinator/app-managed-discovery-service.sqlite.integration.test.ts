@@ -1,3 +1,4 @@
+import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { normalizeDiscoveryAuthTransitPolicyJson } from '@/lib/quality-journey/discovery-auth-transit-policy'
 import {
   captureAppManagedAnonymousDiscovery,
@@ -17,6 +18,8 @@ import { startAppManagedDiscovery } from './app-managed-discovery-service'
 import { getManagedScoutEvidenceReview, sealManagedScoutEvidenceReview } from './app-managed-discovery-evidence'
 import { managedScoutSnapshotId } from '@/lib/quality-journey/managed-scout-snapshot'
 import {
+  retryAppManagedInspection,
+  retryResourceSelection,
   requestAppManagedScoutCorrection,
   requestAppManagedExplorerCorrection,
   createAppManagedDiscoveryCorrection,
@@ -798,7 +801,7 @@ describe('app-managed Discovery dispatch', () => {
       '{"toolName":"quality_journey_resource_resolution_submit","arguments":{"assignmentSecret":"injected"}}',
     )
     await expect(startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER' }, f.client)).rejects.toThrow(
-      'UNKNOWN',
+      'failed validation',
     )
     expect(
       (await f.client.qualityJourneyDiscoveryRevision.findUniqueOrThrow({ where: { id: f.discovery.id } }))
@@ -931,6 +934,87 @@ describe('proven Explorer rejection correction', () => {
     expect(sender.run).toHaveBeenCalledTimes(1)
   })
 
+  it('retries a settled legacy Grok inspection once without changing its Journey or approval', async () => {
+    const f = await executableRefused('SCOUT')
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: { managedWorkerProvider: 'CURSOR' },
+    })
+    const failure = {
+      ...pinnedExecutableFailure,
+      detail: 'Grok Build sender did not complete; the original outcome may be unknown.',
+    }
+    const update = (extra: object) =>
+      f.client.qualityJourneyWorkAttempt.update({
+        where: { id: f.original.id },
+        data: {
+          managedDispatchIdentityJson: canonicalContractJson({
+            provider: 'CURSOR',
+            protocol: 'cursor-acp/v1',
+            accountFingerprint: 'a'.repeat(64),
+            bundleSha256: 'b'.repeat(64),
+          }),
+          failureJson: canonicalContractJson({ ...failure, ...extra }),
+        },
+      })
+    await update({})
+    await expect(retryAppManagedInspection(f.input, 'SCOUT', f.client)).rejects.toThrow('uncertain')
+    await f.client.qualityJourneyWorkAttempt.update({
+      where: { id: f.original.id },
+      data: { leaseExpiresAt: new Date(0) },
+    })
+    for (const extra of [
+      { refusalCategory: 'CANONICAL_CONFLICT' },
+      { cleanupEvidence: 'UNCONFIRMED' },
+      { canonicalSubmissionStarted: true },
+    ]) {
+      await update(extra)
+      await expect(retryAppManagedInspection(f.input, 'SCOUT', f.client)).rejects.toThrow('uncertain')
+    }
+    await update({})
+    const result = await retryAppManagedInspection(f.input, 'SCOUT', f.client)
+    expect(result.discoveryRevision).toMatchObject({
+      journeyId: f.scope.journeyId,
+      cycleId: f.discovery.cycleId,
+      analysisDecisionId: f.discovery.analysisDecisionId,
+      predecessorRevisionId: f.discovery.id,
+    })
+    const replay = await retryAppManagedInspection(f.input, 'SCOUT', f.client)
+    expect(replay.replayed).toBe(true)
+    expect(replay.discoveryRevision.id).toBe(result.discoveryRevision.id)
+    expect(sender.run).toHaveBeenCalledTimes(1)
+  })
+
+  it('allows explicit inspection recovery only with evidence that the Grok child closed', async () => {
+    const f = await executableRefused('SCOUT')
+    const failure = {
+      ...pinnedExecutableFailure,
+      detail: 'Grok Build sender did not complete; the original outcome may be unknown.',
+      senderCleanupVerified: true,
+    }
+    const write = (closed: boolean) =>
+      f.client.qualityJourneyWorkAttempt.update({
+        where: { id: f.original.id },
+        data: {
+          managedDispatchIdentityJson: JSON.stringify({ provider: 'CURSOR', protocol: 'cursor-acp/v1' }),
+          failureJson: canonicalContractJson({
+            ...failure,
+            ...(closed ? { cleanupEvidence: 'CURSOR_ACP_CHILD_CLOSED' } : {}),
+          }),
+        },
+      })
+    await write(false)
+    await expect(requestAppManagedScoutCorrection(f.input, f.client)).rejects.toThrow('uncertain')
+    await write(true)
+    await requestAppManagedScoutCorrection(f.input, f.client)
+    const fresh = await createAppManagedDiscoveryCorrection(
+      { ...f.scope, expectedStateHash: (await getQualityJourney(f.scope, f.client)).journey.stateHash },
+      f.client,
+    )
+    expect(fresh.discoveryRevision.id).not.toBe(f.discovery.id)
+    expect(sender.run).toHaveBeenCalledTimes(1)
+  })
+
   it('uses one exact selected snapshot and safely reconciles returned Scout validation failure while preserving accepted resources', async () => {
     const f = await discoveryReady()
     await capture(f, 'older-captured-checkout')
@@ -967,6 +1051,26 @@ describe('proven Explorer rejection correction', () => {
     expect(fresh.discoveryRevision.id).not.toBe(f.discovery.id)
     expect(sender.run).toHaveBeenCalledTimes(2)
   })
+  it('corrects a rejected pair with exact feedback, keeping one Scout and the same revision', async () => {
+    const f = await discoveryReady()
+    await capture(f)
+    sender.run.mockImplementation(async (prompt: string) => discoveryOutput(prompt))
+    await startAppManagedDiscovery({ ...f.input, role: 'SCOUT' }, f.client)
+    const before = await f.client.qualityJourneyDiscoveryRevision.findUniqueOrThrow({ where: { id: f.discovery.id } })
+    sender.run.mockImplementationOnce(async (prompt: string) => {
+      const choice = JSON.parse(discoveryOutput(prompt))
+      choice.classifications.push(choice.classifications[0])
+      return JSON.stringify(choice)
+    })
+    await startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER' }, f.client)
+    expect(sender.run).toHaveBeenCalledTimes(3)
+    expect(sender.run.mock.calls[2]![0]).toContain('Previous selection data')
+    expect(sender.run.mock.calls[2]![0]).not.toContain('Use the frozen checkout module.')
+    expect(sender.run.mock.calls[2]![0]).toContain('classifications[1] duplicates classifications[0]')
+    expect(
+      await f.client.qualityJourneyDiscoveryRevision.findUniqueOrThrow({ where: { id: f.discovery.id } }),
+    ).toMatchObject({ status: 'COMPLETED', targetObservationHash: before.targetObservationHash })
+  })
   async function rejectedExplorer() {
     const f = await discoveryReady()
     await capture(f)
@@ -978,10 +1082,11 @@ describe('proven Explorer rejection correction', () => {
       return JSON.stringify(candidate)
     })
     await expect(startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER' }, f.client)).rejects.toThrow(
-      'UNKNOWN',
+      'failed validation',
     )
     const original = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
       where: { workItemId: f.discovery.resourceWorkItemId },
+      orderBy: { attempt: 'desc' },
     })
     expect(JSON.parse(original.failureJson!)).toMatchObject({
       stage: 'CONTRACT_PREFLIGHT',
@@ -990,6 +1095,20 @@ describe('proven Explorer rejection correction', () => {
     return { ...f, original }
   }
 
+  it('stops at the authorization limit and permits one explicit resource-only retry per rejection', async () => {
+    const f = await rejectedExplorer()
+    expect(f.original.attempt).toBe(3)
+    expect(sender.run.mock.calls[3]![0]).toContain('classifications[0].resourceIndex=999999 is outside')
+    const retry = () => retryResourceSelection(f.input, f.original.id, false, f.client)
+    expect((await retry()).replayed).toBe(false)
+    expect((await retry()).replayed).toBe(true)
+    sender.run.mockImplementation(async (prompt: string) => discoveryOutput(prompt))
+    await startAppManagedDiscovery({ ...f.input, role: 'RESOURCE_EXPLORER' }, f.client)
+    expect(sender.run).toHaveBeenCalledTimes(5)
+    expect(
+      (await f.client.qualityJourneyDiscoveryRevision.findUniqueOrThrow({ where: { id: f.discovery.id } })).status,
+    ).toBe('COMPLETED')
+  })
   it('reconciles after lease expiry, preserves Scout and failure, then freezes configured setup in a separate canonical retry', async () => {
     const f = await rejectedExplorer()
     const before = await f.client.qualityJourneyDiscoveryRevision.findUniqueOrThrow({ where: { id: f.discovery.id } })
@@ -1019,7 +1138,7 @@ describe('proven Explorer rejection correction', () => {
       analysisRevisionId: before.analysisRevisionId,
     })
     expect(await requestAppManagedExplorerCorrection(f.input, f.connect())).toEqual({ ...correction, replayed: true })
-    expect(sender.run).toHaveBeenCalledTimes(2)
+    expect(sender.run).toHaveBeenCalledTimes(4)
     const event = await f.client.qualityJourneyEvent.findFirstOrThrow({
       where: { journeyId: f.scope.journeyId, eventType: 'RESOURCE_EXPLORER_RECONCILED_WITHOUT_COMMIT' },
     })
@@ -1063,7 +1182,7 @@ describe('proven Explorer rejection correction', () => {
     await expect(startAppManagedDiscovery({ ...input, role: 'SCOUT' }, f.client)).resolves.toMatchObject({
       accepted: true,
     })
-    expect(sender.run).toHaveBeenCalledTimes(4)
+    expect(sender.run).toHaveBeenCalledTimes(6)
     expect((await f.client.qualityJourneyDiscoveryRevision.findUniqueOrThrow({ where: { id: next.id } })).status).toBe(
       'COMPLETED',
     )
@@ -1106,6 +1225,6 @@ describe('proven Explorer rejection correction', () => {
       data: { ownerPrincipalId: 'different-owner' },
     })
     await expect(requestAppManagedExplorerCorrection(f.input, f.client)).rejects.toThrow('original current')
-    expect(sender.run).toHaveBeenCalledTimes(2)
+    expect(sender.run).toHaveBeenCalledTimes(4)
   })
 })

@@ -1,17 +1,17 @@
 # Graph Report - prisma
 
 ## Corpus Check
-- 121 files from prisma/schema.prisma and migrations
+- 122 files from prisma/schema.prisma and migrations
 - Verdict: schema-aware graph generated because Graphify AST extraction does not currently produce Prisma/SQL nodes.
 
 ## Summary
-- 2948 nodes · 6934 edges · 397 communities
+- 2950 nodes · 6938 edges · 398 communities
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS
 - Token cost: 0 input · 0 output
 
 ## God Nodes (most connected - your core abstractions)
-1. `String` - 1259 edges
-2. `schema.prisma` - 320 edges
+1. `String` - 1260 edges
+2. `schema.prisma` - 321 edges
 3. `QualityJourney` - 311 edges
 4. `DateTime` - 286 edges
 5. `TargetProject` - 178 edges
@@ -42,7 +42,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (397 total)
+## Communities (398 total)
 ### Community 0 - "schema.prisma"
 Nodes (3): schema.prisma, datasource db (sqlite), Prisma client generator
 
@@ -179,7 +179,7 @@ Nodes (15): ProjectConversation, ProjectConversation.id, ProjectConversation.tar
 Nodes (16): ProjectConversationMessage, ProjectConversationMessage.id, ProjectConversationMessage.conversationId, ProjectConversationMessage.conversation, ProjectConversationMessage.ordinal, ProjectConversationMessage.role, ProjectConversationMessage.content, ProjectConversationMessage.contextJson (+more)
 
 ### Community 45 - "ChatTurn"
-Nodes (9): ChatTurn, ChatTurn.messageId, ChatTurn.conversationId, ChatTurn.message, ChatTurn.generation, ChatTurn.active, ChatTurn.state, ChatTurn.stopRequested (+more)
+Nodes (10): ChatTurn, ChatTurn.historyScope, ChatTurn.messageId, ChatTurn.conversationId, ChatTurn.message, ChatTurn.generation, ChatTurn.active, ChatTurn.state (+more)
 
 ### Community 46 - "ProjectConversationRead"
 Nodes (14): ProjectConversationRead, ProjectConversationRead.id, ProjectConversationRead.conversationId, ProjectConversationRead.messageId, ProjectConversationRead.message, ProjectConversationRead.provider, ProjectConversationRead.engine, ProjectConversationRead.state (+more)
@@ -1233,6 +1233,9 @@ Nodes (1): 20261211010000_add_journey_templates
 
 ### Community 396 - "20261212010000_chat_turn"
 Nodes (1): 20261212010000_chat_turn
+
+### Community 397 - "20261214010000_chat_context"
+Nodes (1): 20261214010000_chat_context
 
 ## Suggested Questions
 - Which models connect a Quality Journey to its execution and evidence records?

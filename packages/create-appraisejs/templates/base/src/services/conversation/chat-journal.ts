@@ -29,10 +29,11 @@ async function finish(
   expiredAt?: Date,
   stopRequested?: boolean,
   records?: readonly ConversationRecord[],
+  historyScope?: string,
 ) {
   const updated = await tx.chatTurn.updateMany({
     where: { ...where(owner), state: from, expiresAt: expiredAt ? { lte: expiredAt } : { gt: new Date() } },
-    data: { state, active: null, stopRequested },
+    data: { state, active: null, stopRequested, historyScope },
   })
   if (!updated.count) return false
   await tx.projectConversationMessage.update({
@@ -42,7 +43,7 @@ async function finish(
   return true
 }
 
-export function chatJournal(client: PrismaClient, owner: Owner) {
+export function chatJournal(client: PrismaClient, owner: Owner, scope?: () => string) {
   const transition = async (from: Pending, state: Pending, stop = false) => {
     const updated = await client.chatTurn.updateMany({
       where: { ...where(owner), state: from, expiresAt: { gt: new Date() } },
@@ -56,7 +57,9 @@ export function chatJournal(client: PrismaClient, owner: Owner) {
     unsent: (stopRequested: boolean) =>
       client.$transaction(tx => finish(tx, owner, 'reserved', 'unsent', messages.unsent, undefined, stopRequested)),
     complete: (content: string, records?: readonly ConversationRecord[]) =>
-      client.$transaction(tx => finish(tx, owner, 'dispatched', 'completed', content, undefined, undefined, records)),
+      client.$transaction(tx =>
+        finish(tx, owner, 'dispatched', 'completed', content, undefined, undefined, records, scope?.()),
+      ),
     lost: (reason?: string) =>
       client.$transaction(tx => finish(tx, owner, 'dispatched', 'unknown', reason ?? messages.unknown)),
     stopped: (ack: 'confirmed' | 'unknown') =>

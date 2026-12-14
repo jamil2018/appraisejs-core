@@ -39,6 +39,10 @@ export async function listWorkspaceHistory(
       FROM ProjectConversation c
       WHERE c.targetProjectId = ${projectId} AND ${filter} IN ('all', 'chats')
         AND substr(coalesce(c.initialIdempotencyKey, ''), 1, ${journeyConversationPrefix.length}) <> ${journeyConversationPrefix}
+        AND NOT EXISTS (
+          SELECT 1 FROM QualityJourneyDraft d WHERE d.id = c.journeyDraftId
+            AND d.targetProjectId = c.targetProjectId AND d.confirmedJourneyId IS NOT NULL
+        )
       UNION ALL
       SELECT id, 'journey', updatedAt,
         coalesce(nullif(trim(CASE WHEN json_valid(brief)

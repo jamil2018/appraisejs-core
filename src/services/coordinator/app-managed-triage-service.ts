@@ -1,3 +1,4 @@
+import { logManagedJourney } from './app-managed-journey-log'
 import type { PrismaClient } from '@prisma/client'
 import { parseManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
 import prisma from '@/config/db-config'
@@ -148,7 +149,9 @@ export async function operatorTriage(
 }
 
 export async function startAppManagedTriage(input: Input, client: PrismaClient = prisma) {
-  return withAppManagedWorker(input, client, worker => runAppManagedTriage(input, client, worker))
+  return withAppManagedWorker({ ...input, role: 'TRIAGER' }, client, worker =>
+    runAppManagedTriage(input, client, worker),
+  )
 }
 
 async function runAppManagedTriage(input: Input, client: PrismaClient, worker: AppManagedWorkerReservation) {
@@ -199,6 +202,7 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
     task.delivery.fence()
     throw error
   }
+  const validation = { journeyId: input.journeyId, attemptId: task.binding.attemptId, provider, role: 'TRIAGER' }
   let stage = 'NATIVE_SEND'
   let candidate: ReturnType<typeof compileAppManagedTriageOutput> | undefined
   try {
@@ -208,6 +212,7 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
       () => sender.cleanupVerified(task.binding.attemptId),
     )
     stage = 'OUTPUT_VALIDATION'
+    logManagedJourney('validation.started', validation)
     if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Triage output exceeds the local bound.')
     const call = compileAppManagedTriageOutput(JSON.parse(raw))
     if (call.arguments.idempotencyKey !== task.submissionIdempotencyKey)
@@ -234,12 +239,19 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
       callId: task.submissionIdempotencyKey,
     })
     if (!accepted.receipt.accepted) throw new Error('Triage has no canonical acceptance.')
+    logManagedJourney('validation.accepted', validation)
     await client.qualityJourneyWorkAttempt.updateMany({
       where: { id: task.binding.attemptId, dispatchAdapterId: marker },
       data: { dispatchReservedAt: null, dispatchStartedAt: null, failureJson: null },
     })
     return { accepted: true, reportRevisionId: task.reportIdentity.reportRevisionId }
   } catch (error) {
+    if (stage !== 'NATIVE_SEND' && stage !== 'PAGE_EVIDENCE')
+      logManagedJourney(stage === 'REVIEW_PUBLICATION' ? 'worker.failed' : 'validation.failed', {
+        ...validation,
+        stage,
+        error,
+      })
     await client.qualityJourneyWorkAttempt.updateMany({
       where: { id: task.binding.attemptId, dispatchAdapterId: marker },
       data: {

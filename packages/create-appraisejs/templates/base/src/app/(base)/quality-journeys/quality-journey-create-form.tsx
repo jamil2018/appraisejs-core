@@ -5,7 +5,8 @@ import { History, Paperclip } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useRef, useState, type ReactNode } from 'react'
+import { DeclineChatOffer, ChatChoiceReceipt } from '../conversations/chat-choice'
+import { useContext, useRef, useState, type ReactNode } from 'react'
 
 import { useHydrated } from '@/hooks/use-hydrated'
 import { Button } from '@/components/ui/button'
@@ -31,7 +32,7 @@ import { JourneyTemplatePicker, type JourneyTemplateOption } from './journey-tem
 import { JourneyComposerSettings } from './journey-composer-settings'
 import type { DraftSnapshot } from './quality-journey-create-form-shared'
 import { useJourneyProviderChoices } from './use-journey-provider-choices'
-import { useQualityJourneyCreateIntake } from './use-quality-journey-create-intake'
+import { useQualityJourneyCreateIntake, type ChatJourneyOffer } from './use-quality-journey-create-intake'
 
 const emptyProviderChoices: JourneyProviderChoices = { readiness: {}, availableModels: {}, refreshing: false }
 
@@ -57,6 +58,7 @@ function BriefContext({ draft, recordContext }: { draft?: DraftSnapshot; recordC
 }
 
 export function QualityJourneyCreateForm({
+  chatOffer,
   projectId,
   projectName,
   projectSelector,
@@ -71,6 +73,7 @@ export function QualityJourneyCreateForm({
   conversationHref,
   templateOptions,
 }: {
+  chatOffer?: ChatJourneyOffer
   projectId: string
   projectName?: string
   projectSelector?: ReactNode
@@ -85,8 +88,10 @@ export function QualityJourneyCreateForm({
   conversationHref?: string
   templateOptions?: JourneyTemplateOption[]
 }) {
-  const { push, refresh } = useRouter()
+  const { push, replace, refresh } = useRouter()
   const hydrated = useHydrated()
+  const decline = useContext(DeclineChatOffer)
+  const [dismissed, setDismissed] = useState(false)
   const providerChoices =
     useJourneyProviderChoices(initialProviderChoices, providerScope ?? { targetProjectId: projectId }, {
       keepFresh: true,
@@ -95,13 +100,14 @@ export function QualityJourneyCreateForm({
   const [templateVersionId, setTemplateVersionId] = useState<string>()
   const [readingFile, setReadingFile] = useState(false)
   const { actions, isPending, requirement, state, update, updateView } = useQualityJourneyCreateIntake({
+    chatOffer,
     draft,
     predecessorJourneyId,
     conversationHref,
     preferredProvider,
     defaultSelection,
     projectId,
-    push,
+    push: conversationHref ? replace : push,
     refresh,
     recordContext,
   })
@@ -146,6 +152,15 @@ export function QualityJourneyCreateForm({
     !modelUnavailable &&
     Boolean(requirement.objective) &&
     !(selectedReadiness && !selectedReadiness.ready)
+  if (chatOffer && (dismissed || state.routedHref))
+    return (
+      <ChatChoiceReceipt
+        question={chatOffer.question}
+        primary="Start journey"
+        selected={!!state.routedHref}
+        href={state.routedHref}
+      />
+    )
   if (draft?.status === 'ARCHIVED')
     return (
       <section className="app-surface p-6">
@@ -167,9 +182,26 @@ export function QualityJourneyCreateForm({
               {projectName} · Quality Journey brief
             </p>
           )}
-          <p className="mb-2 px-2 text-xs leading-5 text-muted-foreground" id="quality-journey-brief-help">
-            Describe what should happen and any risks to check.
-          </p>
+          {chatOffer ? (
+            <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3">
+              <p id="quality-journey-brief-help" className="text-sm font-medium [overflow-wrap:anywhere]">
+                {chatOffer.question}
+              </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isPending}
+                onClick={decline ?? (() => setDismissed(true))}
+              >
+                Not now
+              </Button>
+            </div>
+          ) : (
+            <p className="mb-2 px-2 text-xs leading-5 text-muted-foreground" id="quality-journey-brief-help">
+              Describe what should happen and any risks to check.
+            </p>
+          )}
         </>
       )}
       {state.managedWorkerProvider === 'CODEX' && (

@@ -164,7 +164,12 @@ export async function bindNativeChatReply(
         const answer = z.string().trim().min(1).parse(resolved.text)
         const text = [evidence?.text, answer].filter(Boolean).join('\n\n').slice(0, 7900)
         const records = [...(evidence?.records ?? []), ...resolved.records].slice(0, 8)
-        return { status: 'completed', text, ...(records.length ? { records } : {}) } as const
+        return {
+          status: 'completed',
+          text,
+          ...(read?.localOutput ? { localOutput: true } : {}),
+          ...(records.length ? { records } : {}),
+        } as const
       } catch (error) {
         if (error instanceof ClaudeCodeJourneyFailure && error.reason === 'TERMINAL_AUTHORIZATION')
           return { status: 'connect' } as const

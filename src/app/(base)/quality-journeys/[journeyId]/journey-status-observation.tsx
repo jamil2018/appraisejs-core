@@ -15,6 +15,14 @@ function preparationJustCompleted(scope: ObservationScope, snapshot: QualityJour
   return snapshot.lifecycle.stage === 'AUTOMATION' && snapshot.presentation?.preparationReady && !previous
 }
 
+function recoveryJustBecameAvailable(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
+  return (
+    snapshot.lifecycle.status === 'ACTIVE' &&
+    snapshot.activity?.needsRecovery &&
+    (!scope.initialSnapshot?.activity?.needsRecovery || scope.initialSnapshot.activity.id !== snapshot.activity.id)
+  )
+}
+
 function preparationJustStopped(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
   return (
     snapshot.lifecycle.stage === 'AUTOMATION' &&
@@ -32,7 +40,8 @@ function versionAvailable(scope: ObservationScope, snapshot: QualityJourneyStatu
     snapshot.lifecycle.version > scope.version ||
     snapshot.lifecycle.stateHash !== stateHash ||
     preparationJustCompleted(scope, snapshot) ||
-    preparationJustStopped(scope, snapshot)
+    preparationJustStopped(scope, snapshot) ||
+    recoveryJustBecameAvailable(scope, snapshot)
   )
 }
 
@@ -47,6 +56,7 @@ function hasNewInlineWork(scope: ObservationScope, snapshot: QualityJourneyStatu
   const stage = snapshot.lifecycle.stage
   if (scope.stage === 'EXECUTION' && stage === 'TRIAGE') return true
   if (stage !== scope.stage && inlineReviewStages.has(stage)) return true
+  if (recoveryJustBecameAvailable(scope, snapshot)) return true
   if (preparationJustCompleted(scope, snapshot) || preparationJustStopped(scope, snapshot)) return true
   return hasNewJourneyAttention(scope.initialSnapshot?.attention, snapshot.attention)
 }
@@ -304,6 +314,7 @@ function ScopedJourneyStatusObservation({ stateHash, children, refreshChatSnapsh
           observation.snapshot.lifecycle.stateHash,
           observation.snapshot.presentation?.preparationReady,
           preparationFailureAttempt(observation.snapshot),
+          observation.snapshot.activity?.needsRecovery ? observation.snapshot.activity.id : null,
         ])
       : null
     // A reviewer can still be comparing an exact revision or editing a response.

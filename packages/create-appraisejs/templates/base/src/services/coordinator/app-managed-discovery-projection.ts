@@ -53,6 +53,24 @@ export function pinnedDiscoveryOperation(resourceId: string, resources: Array<{ 
   return id
 }
 
+// Only server-authored rules and numeric positions may enter feedback or diagnostics.
+export class ResourceSelectionError extends Error {
+  constructor(
+    readonly issueCode:
+      | 'RESOURCE_INDEX'
+      | 'REQUIREMENT_INDEX'
+      | 'DUPLICATE_PAIR'
+      | 'DESTINATION'
+      | 'OWNERSHIP'
+      | 'PINNED_OPERATION'
+      | 'COVERAGE'
+      | 'INVALID_SHAPE',
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
 const index = z.number().int().nonnegative()
 const rationale = z.string().trim().min(1).max(8000)
 const scoutSelection = z.object({ factIndexes: z.array(index).min(1).max(512) }).strict()
@@ -74,6 +92,18 @@ const resourceSelection = z
     missing: z.array(z.object({ requirementIndex: index, rationale }).strict()).max(512),
   })
   .strict()
+
+/** Keep the prior choices useful across isolated workers without copying free text. */
+export function resourceChoiceSummary(value: unknown) {
+  const parsed = resourceSelection.safeParse(value)
+  if (!parsed.success) return undefined
+  const { destinationResourceIndex, classifications, missing } = parsed.data
+  return {
+    destinationResourceIndex,
+    pairs: classifications.map(c => [c.resourceIndex, c.requirementIndex, c.classification]),
+    missingRequirementIndices: missing.map(c => c.requirementIndex),
+  }
+}
 
 /** Simple closed JSON schema for native structured output: no references or principal fields. */
 export function managedDiscoveryNativeOutputSchema(role: ManagedDiscoveryRole) {
@@ -153,7 +183,27 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
       observations,
     }
   } else {
-    const selection = resourceSelection.parse(value)
+    const parsed = resourceSelection.safeParse(value)
+    if (!parsed.success) {
+      const issues = parsed.error.issues.slice(0, 8).map(issue => {
+        const path = issue.path.join('.') || 'selection'
+        const rule =
+          issue.code === 'unrecognized_keys'
+            ? 'remove extra fields'
+            : path.endsWith('rationale')
+              ? 'expected 1–8000 nonblank characters'
+              : path.endsWith('Index')
+                ? 'expected a nonnegative integer'
+                : path.endsWith('classification')
+                  ? 'expected COMPATIBLE, INCOMPATIBLE, STALE or CROSS_TARGET'
+                  : path === 'missing' || path === 'classifications'
+                    ? 'expected an array of up to 512 entries'
+                    : 'expected an object matching outputSchema'
+        return `${path} (${issue.code}): ${rule}`
+      })
+      throw new ResourceSelectionError('INVALID_SHAPE', issues.join('; '))
+    }
+    const selection = parsed.data
     if (!('resources' in data.scope)) throw new Error('No frozen resource inventory.')
     const resources = data.scope.resources
     const requirements = [...(data.analysisCharter.requirements as Array<{ requirementId: string }>)].sort((a, b) =>
@@ -165,12 +215,20 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
       destination.kind !== 'MODULE' ||
       destination.sourceTargetProjectId !== task.binding.targetProjectId
     )
-      throw new Error('Destination index is outside the frozen target modules.')
+      throw new ResourceSelectionError(
+        'DESTINATION',
+        `destinationResourceIndex=${selection.destinationResourceIndex} is not a target MODULE. Choose one of these resource indices: ${resources
+          .flatMap((r, i) =>
+            r.kind === 'MODULE' && r.sourceTargetProjectId === task.binding.targetProjectId ? [i] : [],
+          )
+          .slice(0, 20)
+          .join(', ')}.`,
+      )
     const evidenceReceipts = data.inputArtifacts
       .map(ref => ({ artifactId: ref.artifactId, contentHash: ref.contentHash }))
       .sort((a, b) => (a.artifactId < b.artifactId ? -1 : a.artifactId > b.artifactId ? 1 : 0))
     const evidenceReceiptIds = evidenceReceipts.map(ref => ref.artifactId)
-    const seen = new Set<string>()
+    const seen = new Map<string, number>()
     const ranks = new Map<string, number>()
     const categories: Record<string, Array<Record<string, unknown>>> = {
       reusable: [],
@@ -184,20 +242,36 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
       STALE: 'stale',
       CROSS_TARGET: 'crossTarget',
     }
-    for (const choice of selection.classifications) {
+    for (const [i, choice] of selection.classifications.entries()) {
       const resource = resources[choice.resourceIndex],
         requirement = requirements[choice.requirementIndex]
-      if (!resource || !requirement) throw new Error('Resource or requirement index is outside the exact assignment.')
+      if (!resource)
+        throw new ResourceSelectionError(
+          'RESOURCE_INDEX',
+          `classifications[${i}].resourceIndex=${choice.resourceIndex} is outside 0..${resources.length - 1}.`,
+        )
+      if (!requirement)
+        throw new ResourceSelectionError(
+          'REQUIREMENT_INDEX',
+          `classifications[${i}].requirementIndex=${choice.requirementIndex} is outside 0..${requirements.length - 1}.`,
+        )
       const identity = `${requirement.requirementId}:${resource.id}`
-      if (seen.has(identity)) throw new Error('Duplicate resource classification.')
-      seen.add(identity)
+      if (seen.has(identity))
+        throw new ResourceSelectionError(
+          'DUPLICATE_PAIR',
+          `classifications[${i}] duplicates classifications[${seen.get(identity)}] for resourceIndex=${choice.resourceIndex}, requirementIndex=${choice.requirementIndex}. Keep one classification for this pair.`,
+        )
+      seen.set(identity, i)
       const rank = (ranks.get(requirement.requirementId) ?? 0) + 1
       ranks.set(requirement.requirementId, rank)
       if (
         choice.classification === 'CROSS_TARGET' &&
         (!resource.sourceTargetProjectId || resource.sourceTargetProjectId === task.binding.targetProjectId)
       )
-        throw new Error('Cross-target choice does not match frozen ownership.')
+        throw new ResourceSelectionError(
+          'OWNERSHIP',
+          `classifications[${i}].classification cannot be CROSS_TARGET for resourceIndex=${choice.resourceIndex} because it has no external owner.`,
+        )
       categories[categoryNames[choice.classification]].push({
         resourceId: resource.id,
         resourceKind: resource.kind,
@@ -219,7 +293,10 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
           .map(row => ({ category, row })),
       )
       if (classified.some(row => row.category !== 'reusable'))
-        throw new Error('Selected READY step conflicts with its pinned operation classification.')
+        throw new ResourceSelectionError(
+          'PINNED_OPERATION',
+          `classifications[${seen.get(`${selected.requirementId}:${selected.resourceId}`)}] conflicts with its pinned operation at classifications[${seen.get(`${selected.requirementId}:${operationId}`)}]. Remove the conflicting operation entry or reconsider the step.`,
+        )
       if (classified.length) continue
       const requirementId = String(selected.requirementId)
       const rank = (ranks.get(requirementId) ?? 0) + 1
@@ -245,7 +322,11 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
     const missing = selection.missing
       .map((choice, ordinal) => {
         const requirement = requirements[choice.requirementIndex]
-        if (!requirement) throw new Error('Missing-capability requirement is outside the exact assignment.')
+        if (!requirement)
+          throw new ResourceSelectionError(
+            'REQUIREMENT_INDEX',
+            `missing[${ordinal}].requirementIndex=${choice.requirementIndex} is outside 0..${requirements.length - 1}.`,
+          )
         return {
           requirementId: requirement.requirementId,
           capabilityId: `missing-${ordinal.toString().padStart(4, '0')}`,
@@ -262,6 +343,30 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
             : a.capabilityId < b.capabilityId
               ? -1
               : 1,
+      )
+    if (!categories.reusable.some(entry => entry.resourceId === destination.id))
+      throw new ResourceSelectionError(
+        'DESTINATION',
+        `Classify destination resourceIndex=${selection.destinationResourceIndex} as COMPATIBLE for at least one requirement.`,
+      )
+    const uncovered = requirements.findIndex(
+      r => !ranks.has(r.requirementId) && !missing.some(m => m.requirementId === r.requirementId),
+    )
+    if (uncovered >= 0)
+      throw new ResourceSelectionError(
+        'COVERAGE',
+        `requirementIndex=${uncovered} has no classification or missing capability. Supply one.`,
+      )
+    const overLimit = requirements.findIndex(r => (ranks.get(r.requirementId) ?? 0) > 512)
+    if (overLimit >= 0)
+      throw new ResourceSelectionError(
+        'INVALID_SHAPE',
+        `requirementIndex=${overLimit} exceeds 512 ranked resources including pinned operations. Reduce the selection.`,
+      )
+    if (categories.reusable.length > 512)
+      throw new ResourceSelectionError(
+        'INVALID_SHAPE',
+        `Selected ${categories.reusable.length} compatible entries including pinned operations. Reduce to 512 or fewer.`,
       )
     bundle = {
       ...common,

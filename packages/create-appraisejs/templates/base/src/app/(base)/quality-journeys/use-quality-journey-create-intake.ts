@@ -56,7 +56,14 @@ type BriefRevision = {
   managedWorkerEffort: IntakeState['managedWorkerEffort']
 }
 
+export type ChatJourneyOffer = {
+  objective: string
+  question: string
+  prepareAction: () => Promise<{ success: true; draftId: string } | { success: false; error: string }>
+}
+
 export function useQualityJourneyCreateIntake({
+  chatOffer,
   draft,
   predecessorJourneyId,
   conversationHref,
@@ -67,6 +74,7 @@ export function useQualityJourneyCreateIntake({
   refresh,
   recordContext,
 }: {
+  chatOffer?: ChatJourneyOffer
   draft?: DraftSnapshot
   predecessorJourneyId?: string
   conversationHref?: string
@@ -82,6 +90,7 @@ export function useQualityJourneyCreateIntake({
     draft,
     initialDraft => {
       const initial = initialIntakeState(initialDraft)
+      if (!initialDraft && chatOffer) initial.objective = chatOffer.objective
       if (!initialDraft && !preferredProvider && defaultSelection) {
         return {
           ...initial,
@@ -152,7 +161,16 @@ export function useQualityJourneyCreateIntake({
     } = snapshot
     const requestedRevision = editRevision.current
     const draftRequirement = draftRequirementForSave(requirementToSave)
-    let activeDraft = draftRef.current
+    let activeDraft: Pick<DraftSnapshot, 'id' | 'version' | 'predecessorJourneyId'> | undefined = draftRef.current
+    if (!activeDraft && chatOffer) {
+      const result = await chatOffer.prepareAction()
+      if (!result.success) {
+        updateView({ error: result.error })
+        return false
+      }
+      // Only the original offer may be edited here. A newer revision belongs to the saved form.
+      activeDraft = { id: result.draftId, version: 1 }
+    }
     let response: Awaited<ReturnType<typeof createQualityJourneyDraftAction>>
     if (!activeDraft) {
       pendingCreate.current ??= {
@@ -278,12 +296,9 @@ export function useQualityJourneyCreateIntake({
           title: 'Journey started',
           description: continuationError ?? 'Appraise is preparing Analysis from your brief.',
         })
-        if (conversationHref) {
-          push(conversationHref)
-          refresh?.()
-        } else {
-          push(`/quality-journeys/${journeyId}?project=${encodeURIComponent(projectId)}`)
-        }
+        const href = `/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(projectId)}`
+        if (chatOffer) updateView({ routedHref: href })
+        push(href)
       } catch {
         updateView({ error: 'The start response was interrupted. Retry to recover the same Journey.' })
       }

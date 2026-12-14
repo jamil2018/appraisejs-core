@@ -1,3 +1,4 @@
+import { logManagedJourney } from './app-managed-journey-log'
 import { reserveAgentTurn } from '@/services/provider-connection/agent-control-bus'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -13,7 +14,7 @@ import {
 } from './quality-journey-provider-recovery'
 
 type Scope = { journeyId: string; targetProjectId: string }
-type Start = Scope & { expectedStateHash: string; reconcilingRejectedAttemptId?: string }
+type Start = Scope & { role?: string; expectedStateHash: string; reconcilingRejectedAttemptId?: string }
 type PoolState = 'READY' | 'CAPACITY' | 'ACTIVE' | 'RECONCILIATION'
 export const appManagedWorkerCapacity = 3
 const setupLeaseMs = 300_000
@@ -76,14 +77,15 @@ export async function withAppManagedWorker<T>(
   client: PrismaClient,
   operation: (reservation: AppManagedWorkerReservation) => Promise<T>,
 ): Promise<T> {
+  const started = Date.now()
   const reservationId = randomUUID()
-  await serializeWorkerPoolWrite(() =>
+  const provider = await serializeWorkerPoolWrite(() =>
     client.$transaction(async tx => {
       // SQLite serializes writers. Take the write lock before reading or allocating any slot.
       await tx.qualityJourneyManagedWorkerSlot.updateMany({ where: { id: 1 }, data: { id: 1 } })
       const journey = await tx.qualityJourney.findFirst({
         where: { id: scope.journeyId, targetProjectId: scope.targetProjectId },
-        select: { status: true, hostingMode: true, stateHash: true },
+        select: { status: true, hostingMode: true, stateHash: true, managedWorkerProvider: true },
       })
       if (!journey) throw new ServiceError('Quality Journey was not found in the active project.', 'NOT_FOUND')
       if (journey.stateHash !== scope.expectedStateHash) conflict('The Journey changed. Reload before dispatch.')
@@ -115,9 +117,11 @@ export async function withAppManagedWorker<T>(
         },
       })
       if (allocated.count !== 1) throw new AppManagedWorkerCapacityError()
+      return journey.managedWorkerProvider ?? 'CODEX'
     }),
   )
 
+  logManagedJourney('worker.reserved', { ...scope, provider, elapsedMs: Date.now() - started })
   let canRelease = true
   let armedAttemptId: string | undefined
   const release = async () => {
@@ -174,6 +178,10 @@ export async function withAppManagedWorker<T>(
         const permit = admission
         dispatched = true
         const attemptScope = { ...scope, attemptId: armedAttemptId }
+        const sentAt = Date.now()
+        let lastStage = 'NATIVE_SEND'
+        const dispatchContext = () => ({ ...attemptScope, provider, stage: lastStage, elapsedMs: Date.now() - sentAt })
+        logManagedJourney('dispatch.started', dispatchContext())
         recordAppManagedWorkerProgress(attemptScope, 'DISPATCHING')
         canRelease = false
         const controller = new AbortController()
@@ -182,7 +190,10 @@ export async function withAppManagedWorker<T>(
         let pendingMessages = Promise.resolve()
         const recordCleanup = (verified: boolean) => {
           if (!verified) return
-          if (timedOut) void release().catch(() => console.error('Could not release a cleaned managed Journey worker.'))
+          if (timedOut)
+            void release()
+              .then(() => logManagedJourney('dispatch.cleanup', dispatchContext()))
+              .catch(error => logManagedJourney('worker.failed', { ...dispatchContext(), error }))
           else canRelease = true
         }
         const native = (async () => {
@@ -190,6 +201,10 @@ export async function withAppManagedWorker<T>(
             const outcome = await permit.dispatch(controller.signal, async signal => {
               const response = await send(signal, kind => {
                 if (signal.aborted) return
+                if (typeof kind === 'string' && kind !== lastStage) {
+                  lastStage = kind
+                  logManagedJourney('dispatch.progress', dispatchContext())
+                }
                 const message = recordAppManagedWorkerProgress(attemptScope, kind)
                 if (message) {
                   pendingMessages = pendingMessages
@@ -207,18 +222,26 @@ export async function withAppManagedWorker<T>(
             throw error
           }
         })()
+        const pending = setTimeout(() => logManagedJourney('dispatch.pending', dispatchContext()), 30_000).unref()
         try {
-          return await Promise.race([
+          const result = await Promise.race([
             native,
             new Promise<never>((_, reject) => {
               deadline = setTimeout(() => {
                 timedOut = true
+                logManagedJourney('dispatch.timeout', dispatchContext())
                 reject(new ServiceError('Managed dispatch exceeded its deadline. The outcome is unknown.', 'CONFLICT'))
                 controller.abort()
               }, dispatchDeadlineMs).unref()
             }),
           ])
+          logManagedJourney('dispatch.returned', dispatchContext())
+          return result
+        } catch (error) {
+          if (!timedOut) logManagedJourney('dispatch.failed', { ...dispatchContext(), error })
+          throw error
         } finally {
+          clearTimeout(pending)
           clearTimeout(deadline)
           if (!timedOut) await pendingMessages
         }
@@ -228,6 +251,11 @@ export async function withAppManagedWorker<T>(
     admission?.release()
     // An ambiguous send keeps only its own slot. Exact recovery may release it later.
     if (canRelease) await release()
+    logManagedJourney(canRelease ? 'worker.released' : 'worker.retained', {
+      ...scope,
+      attemptId: armedAttemptId,
+      elapsedMs: Date.now() - started,
+    })
   }
 }
 

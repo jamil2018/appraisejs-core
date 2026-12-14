@@ -86,6 +86,23 @@ question and bind the displayed lifecycle state. Typed approval and the optional
 transactional Analysis decision used by the manual Journey, with the same publication and Discovery prerequisites.
 Appraise saves the chat turn atomically with each accepted answer or decision.
 
+A successful local clarification round starts a fresh retry budget. Attempt numbers remain sequential for audit.
+The Analyzer must incorporate every current answer from the preceding charter before the revised criteria can
+go to review. Earlier answers carry forward through the charter. Failed sends still consume the retry budget.
+
+When Appraise rejects a resource selection before submission, the agent receives the validation rule and
+affected indices and can correct the selection automatically within the three-attempt authorization.
+Each correction uses a separate worker and attempt on the same Inspection revision. **Retry resource review**
+resumes a rejected selection with saved page evidence and approved criteria. Only an explicit retry can
+renew an exhausted resource authorization. Older failures may lack the original field-level diagnostic.
+
+A stalled managed stage refreshes its recovery controls in place. **Retry inspection** verifies worker cleanup
+and absence of accepted output for the failed role, then starts a new Inspection revision in the same Journey.
+The original attempt and evidence remain available for audit. The approved criteria, answers, and chat are
+preserved. An uncertain dispatch is never replayed. Repeated clicks on the same failure issue one revision.
+Anonymous browser previews permit same-origin CSS, JavaScript and web fonts in static asset directories
+(`/_next/static/`, `/assets/` and `/static/`). This permission excludes redirects, API calls and navigation.
+
 After preparation, **Review run permission** records the exact execution scope for the saved Journey chat. The
 **Run permission** card shows the prepared tests, target environment, browser, and effects before the user selects
 **Allow and run these tests**. Appraise grants and consumes that exact consent through the Journey execution service

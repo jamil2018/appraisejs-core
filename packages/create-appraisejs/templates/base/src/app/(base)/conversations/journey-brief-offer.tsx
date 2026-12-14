@@ -1,3 +1,5 @@
+import { prepareChatJourney } from '@/actions/conversation/conversation-actions'
+import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import Link from 'next/link'
 
@@ -8,16 +10,22 @@ import { QualityJourneyCreateForm } from '../quality-journeys/quality-journey-cr
 
 export async function JourneyBriefOffer({
   draftId,
+  offer,
   projectId,
   conversationId,
 }: {
-  draftId: string
   projectId: string
   conversationId: string
-}) {
-  const draft = await getQualityJourneyDraft({ draftId, targetProjectId: projectId })
+} & (
+  | { draftId: string; offer?: never }
+  | {
+      draftId?: never
+      offer: { messageId: string; objective: string; question: string; selection?: ChatReplySelection }
+    }
+)) {
+  const draft = draftId ? await getQualityJourneyDraft({ draftId, targetProjectId: projectId }) : undefined
   const conversationHref = withProjectScope(`/conversations/${conversationId}`, projectId)
-  if (draft.confirmedJourneyId) {
+  if (draft?.confirmedJourneyId) {
     return (
       <Link
         className="app-focus inline-flex min-h-9 items-center rounded-lg px-2 text-sm text-selection hover:underline"
@@ -37,6 +45,16 @@ export async function JourneyBriefOffer({
       }))}
       projectId={projectId}
       draft={draft}
+      defaultSelection={offer?.selection}
+      chatOffer={
+        offer
+          ? {
+              objective: offer.objective,
+              question: offer.question,
+              prepareAction: prepareChatJourney.bind(null, { projectId, conversationId, messageId: offer.messageId }),
+            }
+          : undefined
+      }
       conversationHref={conversationHref}
       providerScope={providerScope}
       initialProviderChoices={readManagedJourneyProviderChoices(providerScope)}

@@ -86,6 +86,7 @@ import { readJourneyConversation } from '@/services/conversation/journey-convers
 import { readConversationJourneyEvidence } from '@/services/conversation/conversation-journey-evidence'
 import { withProjectScope } from '@/lib/project-scope'
 import { ConversationComposer } from '../../conversations/conversation-composer'
+import { ChatChoiceReceipt } from '../../conversations/chat-choice'
 import { ConversationMessageItem } from '../../conversations/conversation-message'
 import { userMessageClass } from '../../conversations/conversation-message-styles'
 import { ConversationViewport } from '../../conversations/conversation-viewport'
@@ -359,26 +360,30 @@ function detailPresentation(
     detail.automation.scenarioRevisionIds.every(id => readyScenarios.has(id)),
   )
   const discoveryFailure = (role: string) =>
-    detail.journey.workItems.some(
-      item =>
-        item.cycleId === detail.journey.journey.activeCycleId &&
-        item.status !== 'SUPERSEDED' &&
-        item.role === role &&
-        detail.attempts.some(
-          attempt =>
-            attempt.workItemId === item.id &&
-            attempt.attempt === item.currentAttempt &&
-            attempt.dispatchAdapterId &&
-            attempt.failureJson &&
-            attempt.failureJson.includes('"stage"'),
+    detail.attempts.find(
+      attempt =>
+        attempt.status === 'IN_PROGRESS' &&
+        attempt.dispatchAdapterId &&
+        attempt.failureJson?.includes('"stage"') &&
+        detail.journey.workItems.some(
+          item =>
+            item.cycleId === detail.journey.journey.activeCycleId &&
+            item.status === 'IN_PROGRESS' &&
+            item.role === role &&
+            item.id === attempt.workItemId &&
+            attempt.attempt === item.currentAttempt,
         ),
     )
+  const resourceFailure = discoveryFailure('RESOURCE_EXPLORER')
   return {
     portfolio,
     allPrepared,
     needsRepreparation,
-    scoutFailed: discoveryFailure('SCOUT'),
-    explorerFailed: discoveryFailure('RESOURCE_EXPLORER'),
+    scoutFailed: Boolean(discoveryFailure('SCOUT')),
+    explorerFailed: Boolean(resourceFailure),
+    resourceAttemptId: resourceFailure?.failureJson?.match(/"stage":"(?:CONTRACT_PREFLIGHT|OUTPUT_VALIDATION)"/)
+      ? resourceFailure.id
+      : undefined,
     requestedExecutionConsentCount: detail.execution.consents.filter(consent => consent.status === 'REQUESTED').length,
     hasClosureReceipt: Boolean(closure.receipt),
     discoveryCorrectionReady: activeDiscovery?.status === 'INVALIDATED',
@@ -536,6 +541,20 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
       const browser = discoveryBrowserView(discovery, environments)
       return (
         <section id="discovery" tabIndex={-1}>
+          {journey.journey.status === 'ACTIVE' &&
+          (presentation.scoutFailed || presentation.explorerFailed || presentation.discoveryCorrectionReady) ? (
+            <ManagedDiscoveryControl
+              key={stateHash}
+              correctionReady={presentation.discoveryCorrectionReady}
+              scoutAccepted={!presentation.scoutFailed}
+              resourceAccepted={!presentation.explorerFailed}
+              resourceAttemptId={presentation.resourceAttemptId}
+              journeyId={journeyId}
+              stateHash={stateHash}
+              enabled={workerEnabled}
+              provider={workerProvider}
+            />
+          ) : null}
           {browser ? (
             <JourneyBrowserPreview
               key={browser.id}
@@ -551,17 +570,6 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
             automaticStatus={detail.discoveryCaptureStatus ?? undefined}
             managedReview={detail.managedScoutEvidenceReview}
           />
-          {presentation.scoutFailed || presentation.explorerFailed || presentation.discoveryCorrectionReady ? (
-            <ManagedDiscoveryControl
-              correctionReady={presentation.discoveryCorrectionReady}
-              scoutAccepted={!presentation.scoutFailed}
-              resourceAccepted={!presentation.explorerFailed}
-              journeyId={journeyId}
-              stateHash={stateHash}
-              enabled={workerEnabled}
-              provider={workerProvider}
-            />
-          ) : null}
         </section>
       )
     }
@@ -1097,11 +1105,31 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
         )}
         <ol aria-label="Conversation messages" className="space-y-5">
           {thread ? (
-            thread.messages
-              .filter(message => legacy || !groupedMessageIds.has(message.id))
-              .map(message => (
+            thread.messages.map((message, index) => {
+              if (!legacy && groupedMessageIds.has(message.id)) return null
+              if (
+                message.records.some(
+                  record =>
+                    record.journeyDraftId && record.kind === 'QUALITY_JOURNEY' && record.destination === 'create',
+                )
+              ) {
+                if (thread.confirmedJourneyId !== journeyId) return null
+                return (
+                  <li key={message.id}>
+                    <ChatChoiceReceipt
+                      question={displayTitle}
+                      primary="Start journey"
+                      selected
+                      href={threadPath + '#current-work'}
+                    />
+                  </li>
+                )
+              }
+              const previous = thread.messages[index - 1]
+              return (
                 <ConversationMessageItem
                   key={message.id}
+                  nextStepRequest={previous?.role === 'USER' && !previous.context ? previous.content : undefined}
                   message={
                     message.context?.kind === 'QUALITY_JOURNEY' && message.context.id === journeyId
                       ? { ...message, context: null }
@@ -1110,7 +1138,8 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                   projectId={project.id}
                   conversationPath={conversationPath}
                 />
-              ))
+              )
+            })
           ) : (
             <li aria-label="Your original brief">
               <p className={userMessageClass}>{requirementSummary}</p>

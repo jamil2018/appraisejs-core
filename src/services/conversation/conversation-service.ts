@@ -1,3 +1,4 @@
+import { chatNextStep } from '@/lib/conversation/chat-next-step'
 import { reserveChat, reconcileChat } from './chat-journal'
 import { z } from 'zod'
 import { editorPrefill, editorRecordKinds } from './editor-handoff'
@@ -116,6 +117,7 @@ export type AppendConversationTurnInput = {
   replySelection?: ChatReplySelection
   plainProviderReply?: true
   chatGeneration?: string
+  journeyOfferMessageId?: string
   previewCaseDeletion?: boolean
   /** Exact attached TEST_CASE rename; mutually exclusive with a precomputed reply. */
   renameAttachedCaseTo?: string
@@ -160,6 +162,7 @@ export type ConversationSummary = {
   id: string
   targetProjectId: string
   title: string
+  hasJourneyDraft?: boolean
   replySelection?: ChatReplySelection
   createdAt: number
   updatedAt: number
@@ -330,6 +333,7 @@ const summary = (row: ProjectConversation): ConversationSummary => ({
   id: row.id,
   targetProjectId: row.targetProjectId,
   title: row.title,
+  ...(row.journeyDraftId ? { hasJourneyDraft: true } : {}),
   replySelection: readChatReplySelection(row.replySelectionJson),
   createdAt: row.createdAt.getTime(),
   updatedAt: row.updatedAt.getTime(),
@@ -1155,7 +1159,38 @@ export async function appendConversationTurn(
           : 1
       let briefObjective = input.reply?.offerJourneyBrief ? content : undefined
       const explicitJourney = !context && response?.content === journeyTargetPrompt && isExplicitJourneyRequest(content)
-      if (explicitJourney && !conversation.journeyDraftId) {
+      if (input.journeyOfferMessageId) {
+        const [answer, request] = await tx.projectConversationMessage.findMany({
+          where: { conversationId: conversation.id },
+          orderBy: { ordinal: 'desc' },
+          take: 2,
+          select: {
+            id: true,
+            role: true,
+            content: true,
+            turnId: true,
+            contextJson: true,
+            recordsJson: true,
+            chatTurn: { select: { state: true } },
+          },
+        })
+        const step = request && chatNextStep(request.content)
+        if (
+          !explicitJourney ||
+          conversation.journeyDraftId ||
+          answer?.id !== input.journeyOfferMessageId ||
+          answer.role !== 'APPRAISE' ||
+          answer.chatTurn?.state !== 'completed' ||
+          answer.recordsJson ||
+          answer.contextJson ||
+          request?.role !== 'USER' ||
+          request.turnId !== answer.turnId ||
+          request.contextJson ||
+          step?.kind !== 'QUALITY_JOURNEY'
+        )
+          return conflict('This offer has changed. Refresh the chat to review the latest reply.')
+        briefObjective = step.objective
+      } else if (explicitJourney && !conversation.journeyDraftId) {
         const previousRequests = await tx.projectConversationMessage.findMany({
           where: { conversationId: conversation.id, role: 'USER' },
           orderBy: { ordinal: 'desc' },
@@ -1212,13 +1247,23 @@ export async function appendConversationTurn(
         }
       } else if (briefObjective) {
         const { draft, replayed } = await prepareConversationJourneyDraft(
-          { targetProjectId, conversationId: conversation.id, idempotencyKey, objective: briefObjective },
+          {
+            targetProjectId,
+            conversationId: conversation.id,
+            idempotencyKey,
+            objective: briefObjective,
+            selection: input.journeyOfferMessageId
+              ? readChatReplySelection(conversation.replySelectionJson)
+              : input.replySelection,
+          },
           tx,
         )
         finalResponse = {
           content: replayed
             ? 'There’s already a brief earlier in this chat. Edit it there, or start a new chat for another check.'
-            : journeyOfferPrompt,
+            : input.journeyOfferMessageId
+              ? 'Journey brief'
+              : journeyOfferPrompt,
           records: replayed
             ? []
             : [
@@ -1489,14 +1534,17 @@ export async function listProjectConversations(
 export async function getProjectConversation(
   input: { targetProjectId: string; conversationId: string; limit?: number; beforeOrdinal?: number },
   client: PrismaClient = prisma,
-): Promise<{ conversation: ConversationSummary; messages: ConversationMessage[] }> {
+): Promise<{ conversation: ConversationSummary; messages: ConversationMessage[]; confirmedJourneyId?: string }> {
   const targetProjectId = validateProject(input.targetProjectId)
   const conversationId = validateUuid(input.conversationId)
   const limit = input.limit ?? 80
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) return bad('Conversation history limit is invalid.')
   if (input.beforeOrdinal !== undefined && (!Number.isInteger(input.beforeOrdinal) || input.beforeOrdinal < 1))
     return bad('Conversation history cursor is invalid.')
-  const row = await client.projectConversation.findFirst({ where: { id: conversationId, targetProjectId } })
+  const row = await client.projectConversation.findFirst({
+    where: { id: conversationId, targetProjectId },
+    include: { journeyDraft: { select: { targetProjectId: true, confirmedJourneyId: true } } },
+  })
   if (!row) throw new ServiceError('Conversation not found.', 'NOT_FOUND', 404)
   await client.$transaction(tx => reconcileChat(tx, targetProjectId, conversationId))
   const rows = await client.projectConversationMessage.findMany({
@@ -1504,7 +1552,13 @@ export async function getProjectConversation(
     orderBy: [{ ordinal: 'desc' }, { id: 'desc' }],
     take: limit,
   })
-  return { conversation: summary(row), messages: rows.reverse().map(message) }
+  return {
+    conversation: summary(row),
+    messages: rows.reverse().map(message),
+    ...(row.journeyDraft?.targetProjectId === targetProjectId && row.journeyDraft.confirmedJourneyId
+      ? { confirmedJourneyId: row.journeyDraft.confirmedJourneyId }
+      : {}),
+  }
 }
 
 export async function getLatestConversationJourney(
@@ -1569,6 +1623,7 @@ export async function listRecentProjectConversations(
         id: true,
         conversations: {
           where: {
+            NOT: { journeyDraft: { confirmedJourneyId: { not: null } } },
             OR: [
               { initialIdempotencyKey: null },
               { initialIdempotencyKey: { not: { startsWith: journeyConversationPrefix } } },

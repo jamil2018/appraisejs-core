@@ -1,3 +1,4 @@
+import { logManagedJourney } from './app-managed-journey-log'
 import { z } from 'zod'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import type { PrismaClient } from '@prisma/client'
@@ -180,6 +181,7 @@ async function runAppManagedScenarioAutomation(
     task.delivery.fence()
     throw error
   }
+  const validation = { journeyId: input.journeyId, attemptId: task.binding.attemptId, provider, role: input.role }
   let stage = 'NATIVE_SEND'
   let candidate: unknown
   let compiledCall: unknown
@@ -191,6 +193,7 @@ async function runAppManagedScenarioAutomation(
       () => sender.cleanupVerified(task.binding.attemptId),
     )
     stage = 'OUTPUT_VALIDATION'
+    logManagedJourney('validation.started', validation)
     if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new ManagedPreparationOutputError('OUTPUT_TOO_LARGE')
     let parsed: unknown
     try {
@@ -229,6 +232,7 @@ async function runAppManagedScenarioAutomation(
     stage = 'CANONICAL_SUBMISSION'
     const accepted = await task.delivery.invoke({ ...compiled, callId: task.submissionIdempotencyKey })
     if (!accepted.receipt.accepted) throw new Error('Preparation has no canonical acceptance.')
+    logManagedJourney('validation.accepted', validation)
     stage = 'REVIEW_PUBLICATION'
     if (input.role === 'TEST_SCENARIO_DESIGNER')
       await publishAppManagedScenarios(input, owner, task.binding.attemptId, client)
@@ -241,6 +245,12 @@ async function runAppManagedScenarioAutomation(
     if (cleared.count !== 1) conflict('Accepted preparation needs recovery-marker reconciliation.')
     return { role: input.role, accepted: true as const }
   } catch (error) {
+    if (stage !== 'NATIVE_SEND' && stage !== 'PAGE_EVIDENCE')
+      logManagedJourney(stage === 'REVIEW_PUBLICATION' ? 'worker.failed' : 'validation.failed', {
+        ...validation,
+        stage,
+        error,
+      })
     if (error instanceof ManagedScenarioCoverageError)
       return replaceIncompleteScenarioDraft(input, owner, task.binding.attemptId, error, client)
     await client.qualityJourneyWorkAttempt.updateMany({

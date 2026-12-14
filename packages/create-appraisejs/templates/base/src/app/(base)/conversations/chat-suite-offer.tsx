@@ -18,7 +18,9 @@ export async function ChatSuiteOffer({ scope }: { scope: SuiteOfferScope }) {
 
   return (
     <details className="rounded-lg border p-3">
-      <summary className="app-focus cursor-pointer rounded-md font-medium hover:underline">Review test suite</summary>
+      <summary className="app-focus cursor-pointer rounded-md font-medium hover:underline">
+        Would you like to review this new test suite?
+      </summary>
       <div className="mt-3">
         <TestSuiteForm
           defaultValues={{ ...testSuiteFormOpts.defaultValues, name: offer.prefill.name ?? '' }}

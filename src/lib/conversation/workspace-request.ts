@@ -31,7 +31,8 @@ export function isCheckoutOrderNumberRequest(text: string): boolean {
 
 export const journeyTargetPrompt =
   'Which feature or behavior in this project would you like to test? Reply with “Test” followed by the feature, or choose one of the alternatives you named.'
-export const journeyOfferPrompt = 'Review the brief and choose Start journey when you’re ready.'
+export const journeyOfferPrompt =
+  'Would you like to start a Journey for this? Review the brief and choose Start journey when you’re ready.'
 
 function existingCheckRequest(
   subject: string,

@@ -1,10 +1,17 @@
+import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import type { Prisma } from '@prisma/client'
 import { createQualityJourneyDraft, getQualityJourneyDraft } from '@/services/coordinator/quality-journey-draft-service'
 import { ServiceError } from '@/services/shared/errors'
 
 /** Allocate at most one canonical brief in the transaction that saves its offer. */
 export async function prepareConversationJourneyDraft(
-  input: { targetProjectId: string; conversationId: string; idempotencyKey: string; objective: string },
+  input: {
+    targetProjectId: string
+    conversationId: string
+    idempotencyKey: string
+    objective: string
+    selection?: ChatReplySelection
+  },
   tx: Prisma.TransactionClient,
 ) {
   const { targetProjectId, conversationId } = input
@@ -24,7 +31,8 @@ export async function prepareConversationJourneyDraft(
       targetProjectId,
       idempotencyKey: `chat-brief:${conversationId}:${input.idempotencyKey}`,
       requirement: { objective: input.objective },
-      managedWorkerProvider: 'CHATGPT',
+      managedWorkerProvider: input.selection?.provider ?? 'CHATGPT',
+      managedWorkerModel: input.selection?.model,
     },
     tx,
   )

@@ -14,6 +14,7 @@ import {
 } from '@/services/coordinator/quality-journey-draft-service'
 import {
   getLatestConversationJourney,
+  getProjectConversation,
   listRecentProjectConversations,
   listProjectConversations,
   replayConversationTurn,
@@ -110,15 +111,11 @@ it('recovers the same edited Journey and original chat across confirmation, repl
     ])
     expect((await readJourneyConversation(journey, undefined, client))?.messages[0].content).toBe(turn.content)
     expect(await readJourneyConversation({ ...journey, targetProjectId: 'other' }, undefined, client)).toBeNull()
-    expect((await listRecentProjectConversations([targetProjectId], client))[targetProjectId]).toMatchObject([
-      { id: conversation.id, title: conversation.title },
+    expect((await getProjectConversation(scope, client)).confirmedJourneyId).toBe(journey.journeyId)
+    expect((await listRecentProjectConversations([targetProjectId], client))[targetProjectId]).toEqual([])
+    expect((await listWorkspaceHistory(targetProjectId, 'guest checkout', 1, client)).items).toEqual([
+      { id: journey.journeyId, kind: 'journey', title: requirement.objective },
     ])
-    expect((await listWorkspaceHistory(targetProjectId, 'guest checkout', 1, client)).items).toEqual(
-      expect.arrayContaining([
-        { id: conversation.id, kind: 'chat', title: conversation.title },
-        { id: journey.journeyId, kind: 'journey', title: requirement.objective },
-      ]),
-    )
     await client.projectConversationMessage.create({
       data: {
         conversationId: conversation.id,

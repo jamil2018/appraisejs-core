@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
+  replace: vi.fn(),
   toast: vi.fn(),
   createDraft: vi.fn(),
   saveDraft: vi.fn(),
@@ -16,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   readChoices: vi.fn(),
 }))
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push, replace: mocks.replace }) }))
 vi.mock('@/hooks/use-toast', () => ({ toast: mocks.toast }))
 vi.mock('./use-journey-provider-choices', () => ({ useJourneyProviderChoices: mocks.readChoices }))
 vi.mock('./quality-journey-actions', () => ({
@@ -60,6 +61,61 @@ afterEach(() => {
 })
 
 describe('QualityJourneyCreateForm', () => {
+  it('starts the editable chat offer with one click and replaces Chat with the confirmed Journey', async () => {
+    const prepareAction = vi.fn().mockResolvedValue({ success: true, draftId: 'draft-1' })
+    render(
+      <QualityJourneyCreateForm
+        projectId="project-1"
+        conversationHref="/conversations/thread"
+        defaultSelection={{ provider: 'CURSOR', model: 'default[]' }}
+        chatOffer={{ objective: 'Test Blogen search', question: 'Start a Journey?', prepareAction }}
+      />,
+    )
+    expect(prepareAction).not.toHaveBeenCalled()
+    expect(screen.queryByText('Review brief')).toBeNull()
+    const objective = screen.getByLabelText('What do you want to validate?')
+    expect(objective).toHaveValue('Test Blogen search')
+    fireEvent.change(objective, { target: { value: 'Test Blogen search results' } })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Start journey' }))
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/quality-journeys/journey-1?project=project-1'))
+    expect(prepareAction).toHaveBeenCalledOnce()
+    expect(mocks.createDraft).not.toHaveBeenCalled()
+    expect(mocks.saveDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        draftId: 'draft-1',
+        expectedVersion: 1,
+        requirement: { objective: 'Test Blogen search results' },
+        managedWorkerProvider: 'CURSOR',
+        managedWorkerModel: 'default[]',
+      }),
+      'project-1',
+      true,
+    )
+    expect(screen.getByRole('button', { name: 'Start journey', pressed: true })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Not now', pressed: false })).toBeDisabled()
+    expect(screen.getByRole('link', { name: 'Open Journey chat' })).toHaveAttribute(
+      'href',
+      '/quality-journeys/journey-1?project=project-1',
+    )
+    expect(mocks.confirmDraft).toHaveBeenCalledOnce()
+    expect(mocks.push).not.toHaveBeenCalled()
+  })
+  it('leaves a stale chat offer unconfirmed', async () => {
+    const prepareAction = vi.fn().mockResolvedValue({ success: false, error: 'Offer changed' })
+    render(
+      <QualityJourneyCreateForm
+        projectId="project-1"
+        conversationHref="/conversations/thread"
+        chatOffer={{ objective: 'Test search', question: 'Start a Journey?', prepareAction }}
+      />,
+    )
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Start journey' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Offer changed')
+    expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled()
+    expect(screen.queryByRole('link', { name: 'Open Journey chat' })).toBeNull()
+    expect(mocks.confirmDraft).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
+  })
   it('does not declare a saved model unavailable before its catalog loads', () => {
     render(
       <QualityJourneyCreateForm

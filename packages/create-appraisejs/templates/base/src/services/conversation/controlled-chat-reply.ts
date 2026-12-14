@@ -1,4 +1,5 @@
-import { replyPrefix } from './chat-turn-policy'
+import { historyScope, recentChatHistory } from './chat-history'
+import { chatTurnPolicy, replyPrefix } from './chat-turn-policy'
 import prisma from '@/config/db-config'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
@@ -20,7 +21,13 @@ const rejectedReplies = {
 }
 
 type Reply =
-  | { status: 'completed' | 'grounded'; text: string; records?: readonly ConversationRecord[]; analysis?: boolean }
+  | {
+      status: 'completed' | 'grounded'
+      text: string
+      records?: readonly ConversationRecord[]
+      analysis?: boolean
+      localOutput?: boolean
+    }
   | { status: keyof typeof rejectedReplies | 'connect' | 'unconfirmed' }
 type Bound = ((content: string, signal: AbortSignal, onDelta: (text: string) => void) => Promise<Reply>) & {
   identity: { accountFingerprint: string } & (
@@ -60,6 +67,8 @@ export async function controlledChatReply(
   const cancellation = chatReplyCancellation.getStore()
   const timeout = AbortSignal.timeout(selection.provider === 'CHATGPT' ? 45_000 : 180_000)
   const identity = ask.identity
+  const scope = historyScope(selection.provider, identity.accountFingerprint)
+  let reusable = false
   let records: readonly ConversationRecord[] = []
   let grounded = false
   let local = false
@@ -84,7 +93,7 @@ export async function controlledChatReply(
       policy: 'project-catalogue-v1',
     },
     generation: owner.generation,
-    journal: chatJournal(prisma, owner),
+    journal: chatJournal(prisma, owner, () => (reusable ? scope : 'excluded')),
     prompt,
     get prefix() {
       return local ? '' : replyPrefix(name)
@@ -98,16 +107,25 @@ export async function controlledChatReply(
           select: { id: true },
         }),
       ),
-    open: async () =>
-      oneShot(ask, result => {
+    open: async () => {
+      const policy = chatTurnPolicy.getStore()
+      if (policy && !prompt.trimStart().startsWith('/'))
+        policy.history = await recentChatHistory(prisma, owner, selection.provider, scope)
+      return oneShot(ask, result => {
         if ('text' in result) {
           records = result.records ?? []
+          reusable =
+            result.status === 'completed' &&
+            !result.localOutput &&
+            !records.length &&
+            !prompt.trimStart().startsWith('/')
           grounded = result.status === 'grounded'
           local = grounded && !result.analysis
         } else if (result.status === 'connect') {
           failure = name + ' disconnected. Reconnect in Integrations → AI providers and send a new message.'
         } else if (result.status !== 'unconfirmed') failure = rejectedReplies[result.status]
-      }),
+      })
+    },
     failure: () => failure,
     records: () => records,
     delta: chunk => {

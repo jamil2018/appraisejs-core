@@ -556,6 +556,9 @@ async function validatedManagedAnalysisFollowupContext(
   const authorized = JSON.parse(authorization.authorizationJson)
   assertManagedAnalysisCurrentInputs(snapshot, issued, item)
   assertManagedAnalysisAssignmentBindings(issued, item, attempt, authorization, manifest, authorized)
+  const resolved = new Set(charter.resolvedQuestionAnswerIds)
+  if (issued.descriptor.questions.some(q => q.answer && !resolved.has(q.answer.artifactId)))
+    throw new ServiceError('The revised criteria must incorporate every current answer.', 'CONFLICT')
   assertManagedAnalysisSuccessorInputs(
     submission.predecessorAnalysisRevisionId,
     charter.requirementRevisionId,

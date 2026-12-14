@@ -20,7 +20,7 @@ Claude Chat reuses a successful model-picker or Chat account fingerprint for ini
 
 ChatGPT receives a typed `discover_tools` function alongside the four reads. The next request includes definitions from the selected groups. Discovery counts against the four-call, 45-second limit. Only the four independent reads may arrive in a batch. Appraise validates arguments, checks the account and project, and stops on a review handoff. Speculative prose accompanying tool calls stays hidden.
 
-ChatGPT receives the current message and small, per-tool views of results when needed to continue. The model cannot set the project. Local editor titles, comments, drafts, raw selectors, report artifacts, logs, credentials, and repository connection details do not enter a tool receipt. Treat any tool data as untrusted. The native editor or review page receives the saved project reference and independently applies its own permission and version checks.
+ChatGPT receives the current message, recent eligible turns and small, per-tool views of results when needed to continue. The model cannot set the project. Local editor titles, comments, drafts, raw selectors, report artifacts, logs, credentials, and repository connection details do not enter a tool receipt. Treat any tool data as untrusted. The native editor or review page receives the saved project reference and independently applies its own permission and version checks.
 
 ## Local commands and agent analysis
 
@@ -53,7 +53,9 @@ Open the Chat model picker, choose a different secondary model from the same pro
 
 In a connected Chat, questions like “Can you check the number of test scenarios available in this project?” and “What is the latest report?” go to the selected provider for lookup selection. Saved scenario counts exclude archived cases. The latest report uses the most recently created saved report linked to a run in the selected project. A project without reports returns an explicit empty result.
 
-Explicit authoring requests such as “Test guest checkout” still offer a Journey brief. An unconfirmed brief stays editable while you continue chatting. Only the current message goes to the provider. Confirmed Journeys, attached records, files and collaboration reviews retain their separate context restrictions. Workspace commands, approvals and execution permissions remain under Appraise control.
+For ordinary Chat, the assistant asks one relevant next-step question when an Appraise action would help. A recognizable feature request such as “We need test the search feature of Blogen” gets a Journey question under the latest reply. The editable objective, template and provider appear directly under the question. **Not now** and **Open editor** leave the choice highlighted and both controls disabled. These preferences are saved in this browser by project and reply, without storing message text or creating a draft. A separate link can reopen the editor. **Start journey** checks the saved project, thread and latest completed turn, saves the displayed brief and confirms its exact revision in one click. After confirmation the Journey chat takes over the original transcript. The saved brief displays the selected **Start journey** choice and a link to the Journey’s current work. The sidebar and history show the Journey once, and ordinary bookmarks to the earlier chat open its Journey. Unconfirmed offers remain ordinary chats. Provider readiness and later execution approvals still apply. Editor offers use project-scoped Appraise routes and keep Save in the editor. Existing action-specific reviews, permissions and exact commands still apply. Provider prose cannot supply an executable action or URL.
+
+Explicit authoring requests such as “Test guest checkout” still offer a Journey brief. An unconfirmed brief stays editable while you continue chatting. Ordinary follow-ups include up to 12 recent exchanges (24,000 characters) in the same project and conversation. Appraise matches the provider and account using a hash on the completed ChatTurn. Older exchanges without that hash stay in the local transcript and are excluded from follow-up requests. Command summaries, linked records, local tool output and incomplete turns stay out of history. Previous messages cannot authorize an action. Starting a new chat starts fresh. Confirmed Journeys, attached records, files and collaboration reviews retain their separate context restrictions. Workspace commands, approvals and execution permissions remain under Appraise control.
 
 Enter submits the message or starts an eligible Journey brief. Shift+Enter adds a line. A new Journey groups its brief, template, and provider controls under the centered heading. After it starts, the conversation stays above the composer at the bottom of the workspace.
 
@@ -82,6 +84,10 @@ Apply database migrations before starting the updated app. All app-managed agent
 - Provider-assisted workspace lookups retain their durable read reservation. Local commands without an agent and explicit review actions remain local. Catalogue discovery, delegated subcalls and synthesis stay inside their parent turn. Background readiness sends no user prompt.
 
 ### Grok Build connection reuse
+
+Appraise launches Grok Build ACP in Ask mode with `--trust` for its own disposable working directory.
+The CLI receives that directory for each new session. The project checkout is outside the sandbox.
+The read-only workspace policy denies file tools, shell commands, web fetches and MCP, and Appraise rejects tool requests.
 
 On macOS the server caches one compressed public Grok Build release archive in `~/.appraise-cursor-cli-cache`. Each cold start still reads the current release metadata and checksum. Appraise verifies a private copy before extraction and runs the compatibility probe. A missing or mismatched archive requires a verified download. A pinned CLI uses its original path. The cache contains no sign-in data.
 

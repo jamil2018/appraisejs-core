@@ -202,6 +202,10 @@ it.each([
     expect(screen.getByText('Checking selected model…')).toBeVisible()
     act(() => progress({ kind: 'delta', text: 'Partial answer' }))
     expect(screen.getByText('Partial answer')).toBeVisible()
+    if (selection.provider === 'CURSOR') {
+      expect(screen.getAllByText('Auto')).toHaveLength(2)
+      expect(screen.queryByText('default[]')).toBeNull()
+    }
     stop.focus()
     await user.keyboard('{Enter}')
     expect(await screen.findByRole('alert')).toHaveTextContent(

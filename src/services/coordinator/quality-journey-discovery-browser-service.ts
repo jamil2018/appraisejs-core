@@ -1252,12 +1252,45 @@ async function denyOrdinaryRoute(route: BrowserRoute) {
   await route.abort()
 }
 
+// Anonymous page rendering only. Never turn a static directory into a navigation or fetch grant.
+function isAnonymousPageAsset(session: Session, request: BrowserRequest, documentOrigin: string) {
+  if (
+    session.accessMode !== 'ANONYMOUS' ||
+    session.authPolicyHash ||
+    request.method() !== 'GET' ||
+    documentOrigin !== session.targetOrigin ||
+    request.frame() !== session.page.mainFrame()
+  )
+    return false
+  const url = new URL(request.url())
+  if (
+    url.origin !== session.targetOrigin ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !/^\/(?:_next\/static|assets|static)\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(url.pathname)
+  )
+    return false
+  switch (request.resourceType().toLowerCase()) {
+    case 'stylesheet':
+      return url.pathname.endsWith('.css')
+    case 'script':
+      return /\.m?js$/.test(url.pathname)
+    case 'font':
+      return /\.woff2?$/.test(url.pathname)
+    default:
+      return false
+  }
+}
+
 function isAllowedBrowserRoute(
   session: Session,
   request: BrowserRequest,
   kind: ReturnType<typeof requestKind>,
   location: Exclude<ReturnType<typeof mainFrameRequestOrigin>, null>,
 ) {
+  if (kind === 'SUBRESOURCE' && isAnonymousPageAsset(session, request, location.documentOrigin)) return true
   return allowedRequest(
     request.url(),
     request.method(),
@@ -1279,6 +1312,12 @@ async function fulfillAllowedBrowserRoute(
   if (!isActiveAtAuthorityEpoch(session, authorityEpoch)) return denyRouteNotActive(session, requestRoute)
   if (isRedirectResponse(response) && session.redirectInterception !== 'EVERY_HOP')
     return denyRedirectInterceptionUnavailable(session, requestRoute)
+  if (
+    isRedirectResponse(response) &&
+    kind === 'SUBRESOURCE' &&
+    isAnonymousPageAsset(session, request, location.documentOrigin)
+  )
+    return denyRedirect(session, requestRoute)
   const redirect = authorizedRedirect(response, request, session, kind)
   if (redirect === null) return denyRedirect(session, requestRoute)
   recordPendingMainFrameNavigation(session, request, location, authorityEpoch, redirect, response.status())

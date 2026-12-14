@@ -49,7 +49,7 @@ export function ChatRoutingControls({
           <option value="">Use primary model only</option>
           {alternatives.map(option => (
             <option key={option.value} value={option.value}>
-              {option.label}
+              {option.value === 'default[]' ? 'Auto' : option.label}
             </option>
           ))}
         </select>

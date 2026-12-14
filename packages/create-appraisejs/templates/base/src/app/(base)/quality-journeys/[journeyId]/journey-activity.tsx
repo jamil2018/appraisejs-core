@@ -51,6 +51,9 @@ function activityLabel(state: Activity, runtime?: string | null, role?: string, 
   if (state.stage === 'AUTOMATION' && state.awaitingTestPlan) return 'Waiting for a reviewed test plan'
   if (state.stage === 'TRIAGE' && state.awaitingReportReview) return 'Test run complete. Review the results.'
   if (runtime === 'RECOVERY') {
+    if (state.stage === 'DISCOVERY' && role === 'SCOUT') return 'Page captured. The agent couldn’t finish reviewing it.'
+    if (state.stage === 'DISCOVERY' && role === 'RESOURCE_EXPLORER')
+      return 'The agent couldn’t finish reviewing project resources.'
     if (state.stage === 'AUTOMATION') return 'Test preparation stopped before the checks were ready.'
     if (state.stage === 'TRIAGE') {
       if (state.runReport?.href) return availableRunReport

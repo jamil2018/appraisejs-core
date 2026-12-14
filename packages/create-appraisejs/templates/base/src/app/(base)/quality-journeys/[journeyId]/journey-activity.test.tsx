@@ -141,3 +141,32 @@ it('shows the earlier dispatch hold as queued work in the chat', () => {
     state.snapshot = original
   }
 })
+
+it('distinguishes agent review failure from browser capture failure', () => {
+  const original = state.snapshot
+  try {
+    state.snapshot = {
+      ...original,
+      lifecycle: { ...original.lifecycle, stage: 'DISCOVERY' },
+      runtimeStatus: 'RECOVERY',
+      activity: { running: false, role: 'SCOUT', criteriaSubmissionInterrupted: false },
+    }
+    render(
+      <JourneyActivity
+        stage="DISCOVERY"
+        status="ACTIVE"
+        reviewing={false}
+        question={false}
+        readyToRun={false}
+        revision={false}
+        analyzingEnabled
+        legacy={false}
+        blocked={false}
+        consent={false}
+      />,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Page captured. The agent couldn’t finish reviewing it.')
+  } finally {
+    state.snapshot = original
+  }
+})
