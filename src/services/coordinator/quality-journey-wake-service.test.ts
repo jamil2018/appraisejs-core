@@ -75,7 +75,12 @@ function fixture() {
       findFirst: vi.fn().mockResolvedValue({ sequence: 8 }),
       findMany: vi.fn().mockResolvedValue([{ payloadJson: JSON.stringify(issuance) }]),
     },
-    qualityJourneyWorkAttempt: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn().mockResolvedValue(1) },
+    qualityJourneyAnalysisRevision: { findFirst: vi.fn().mockResolvedValue(null) },
+    qualityJourneyWorkAttempt: {
+      findMany: vi.fn().mockResolvedValue([]),
+      // The first attempt was issued under auth-1, before the follow-up authorization.
+      count: vi.fn(async ({ where }) => (where.authorizationId ? item.currentAttempt - 1 : item.currentAttempt)),
+    },
     qualityJourneyWorkItem: { findMany: vi.fn().mockResolvedValue([item]) },
     qualityJourneyProviderDispatchIntent: { findMany: vi.fn().mockResolvedValue([]) },
     qualityJourneyWakeIntent: { findMany: vi.fn().mockResolvedValue([]) },
@@ -150,10 +155,18 @@ describe('canonical Analysis wake hints', () => {
   it('reports lifetime-exhausted eligible work as authority blocked without a dispatch hint', async () => {
     const f = fixture()
     f.item.currentAttempt = 3
-    f.tx.qualityJourneyWorkAttempt.count.mockResolvedValue(3)
     const result = await listQualityJourneyWakeWork(scope, f.client)
     expect(result.analysisFollowups).toEqual([])
     expect(result.analysisFollowupBlocks).toEqual([{ workItemId: 'work', reason: 'AUTHORITY_BLOCKED' }])
+  })
+
+  it('keeps an eligible wake after an answered local clarification resets the retry budget', async () => {
+    const f = fixture()
+    f.item.currentAttempt = 3
+    f.tx.qualityJourneyAnalysisRevision.findFirst.mockResolvedValue({ submittedAttempt: { attempt: 1 } })
+    const result = await listQualityJourneyWakeWork(scope, f.client)
+    expect(result.analysisFollowupBlocks).toEqual([])
+    expect(result.analysisFollowups).toMatchObject([{ phase: 'ELIGIBLE', expected: { workItemId: 'work' } }])
   })
 
   it('does not reinterpret unrecorded legacy/initial work as a follow-up', async () => {

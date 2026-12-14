@@ -1,3 +1,5 @@
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { bindManagedJourneySender } from '@/services/coordinator/app-managed-provider-sender'
@@ -141,7 +143,14 @@ it('uses one verified Grok Build account for selected-model Chat and Journey, fe
     request.onChatText('fixture')
     return 'Chat fixture'
   })
-  const lookup = (async task => task({} as never, '/synthetic')) satisfies CursorCli['lookup']
+  const lookup = (async task => {
+    const child = new EventEmitter() as ChildProcessWithoutNullStreams
+    try {
+      return await task(child, '/synthetic')
+    } finally {
+      child.emit('close', 0, null)
+    }
+  }) satisfies CursorCli['lookup']
   const resolve = async () => ({ bundleSha256: 'b'.repeat(64), auth, lookup })
   fixtures.cursor = createCursorConnection(resolve)
   await expect(bindNativeChatReply('CURSOR', model)).rejects.toThrow(/check grok build/i)
@@ -159,6 +168,7 @@ it('uses one verified Grok Build account for selected-model Chat and Journey, fe
   await expect(journey.run('Journey evidence', { type: 'object' })).resolves.toEqual('{"role":"analysis"}')
   expect(auth.mock.calls.filter(([command]) => command === 'login')).toHaveLength(1)
   expect(fixtures.cursorTurn.mock.calls.map(([, , , request]) => request.model)).toEqual([model, model])
+  expect(journey.cleanupVerified('attempt')).toBe(true)
   await expect(bindNativeChatReply('CURSOR', 'unlisted-model')).rejects.toThrow(/selected.*model is unavailable/i)
   const stale = await bindNativeChatReply('CURSOR', model)
   account = 456
