@@ -357,19 +357,19 @@ export function TriageReportPanel({
             </details>
           </section>
         ) : null}
-        {triage.reports
-          .filter(item => item.report.reportRevisionId === triage.activeReportRevisionId)
-          .map(item => (
+        {triage.reports.map(item =>
+          item.report.reportRevisionId === triage.activeReportRevisionId ? (
             <ReportRevision
               projectId={projectId}
-              active={item.report.reportRevisionId === triage.activeReportRevisionId}
+              active
               item={item}
               journeyId={journeyId}
               key={item.id}
               stage={stage}
               stateHash={stateHash}
             />
-          ))}
+          ) : null,
+        )}
         <AssignmentEvidence assignments={triage.assignments} />
       </CardContent>
     </Card>

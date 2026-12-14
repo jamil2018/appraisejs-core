@@ -35,8 +35,12 @@ import { OperatorTriageControl } from './operator-triage-control'
 import { ChatAnalysisReviewCard } from './proposed-checks-card'
 import { analysisReviewEvent } from './proposed-checks-event'
 import { toAnalysisRevisionView } from './quality-journey-view-model'
-import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { TriageReportPanel } from './triage-report-panel'
+import dynamic from 'next/dynamic'
+
+const ScenarioPortfolioReview = dynamic(() =>
+  import('./scenario-portfolio-review').then(module => module.ScenarioPortfolioReview),
+)
 
 type JourneyChatFocusView = {
   observation: {
@@ -253,18 +257,17 @@ export async function readJourneyChatFocus({
       qualityJourneyRemediationScope(journeyId, journey.journey.activeCycleId, prisma),
     ])
     const scenarioRevisionIds =
-      portfolio?.scenarios
-        .filter(
-          scenario =>
-            scenario.decisions.some(decision => decision.decision === 'APPROVED') &&
-            (!remediation || remediation.scenarioRevisionIds.includes(scenario.scenarioRevisionId)),
-        )
-        .map(scenario => scenario.scenarioRevisionId) ?? []
+      portfolio?.scenarios.flatMap(scenario =>
+        scenario.decisions.some(decision => decision.decision === 'APPROVED') &&
+        (!remediation || remediation.scenarioRevisionIds.includes(scenario.scenarioRevisionId))
+          ? [scenario.scenarioRevisionId]
+          : [],
+      ) ?? []
     const preparation = materializations.map(item => ({
       ...item,
       preparationVerified: hasVerifiedPreparedIntent(item),
     }))
-    const prepared = new Set(preparation.filter(item => item.preparationVerified).map(item => item.scenarioRevisionId))
+    const prepared = new Set(preparation.flatMap(item => (item.preparationVerified ? [item.scenarioRevisionId] : [])))
     const ready = scenarioRevisionIds.length > 0 && scenarioRevisionIds.every(id => prepared.has(id))
     const incompletePreparation = incompleteMaterializations.some(
       item => scenarioRevisionIds.includes(item.scenarioRevisionId) && !prepared.has(item.scenarioRevisionId),
@@ -326,9 +329,8 @@ export async function readJourneyChatFocus({
       reviewHash: portfolio.reviewHash,
       stateHash: observation.stateHash,
       pendingScenarioRevisionIds: portfolio.scenarios
-        .filter(scenario => !scenario.decisions.length)
-        .map(scenario => scenario.scenarioRevisionId)
-        .sort(),
+        .flatMap(scenario => (!scenario.decisions.length ? [scenario.scenarioRevisionId] : []))
+        .toSorted(),
     })
     return {
       observation,

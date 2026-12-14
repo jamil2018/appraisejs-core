@@ -222,10 +222,13 @@ export function recentWorkspaceItems(
   projectId?: string,
   archive: SidebarArchiveEntry[] = [],
 ) {
-  const hidden = new Set(archive.filter(entry => entry.projectId === projectId).map(archiveKey))
-  const recent = items
-    .filter(item => !projectId || !hidden.has(archiveKey({ ...item, projectId })))
-    .slice(0, recentItemLimit)
+  const hidden = new Set(archive.flatMap(entry => (entry.projectId === projectId ? [archiveKey(entry)] : [])))
+  const recent: RecentWorkspaceItem[] = []
+  for (const item of items) {
+    if (projectId && hidden.has(archiveKey({ ...item, projectId }))) continue
+    recent.push(item)
+    if (recent.length === recentItemLimit) break
+  }
   return sort === 'title' ? recent.toSorted((a, b) => a.title.localeCompare(b.title)) : recent
 }
 
@@ -241,9 +244,10 @@ export function SidebarArchive({
   onNavigate?: () => void
 }) {
   const { archive } = useSidebarPreferences()
-  const groups = projects
-    .map(project => ({ project, items: archive.filter(entry => entry.projectId === project.id) }))
-    .filter(group => group.items.length)
+  const groups = projects.flatMap(project => {
+    const items = archive.filter(entry => entry.projectId === project.id)
+    return items.length ? [{ project, items }] : []
+  })
   return (
     <details className="group/archive mt-3 border-t border-border/60 pt-2">
       <summary className="app-focus flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-xl px-2 text-[15px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground [&::-webkit-details-marker]:hidden">
@@ -574,16 +578,18 @@ function SidebarRail({
             projectId={projectId}
           />
         )}
-        {areas
-          .filter(item => item.id !== 'settings' && !(collapsed && projectId && item.id === 'chats'))
-          .map(item => (
-            <SidebarRailLink
-              key={item.id}
-              item={item}
-              current={area === item.id ? 'true' : undefined}
-              projectId={projectId}
-            />
-          ))}
+        {areas.flatMap(item =>
+          item.id !== 'settings' && !(collapsed && projectId && item.id === 'chats')
+            ? [
+                <SidebarRailLink
+                  key={item.id}
+                  item={item}
+                  current={area === item.id ? 'true' : undefined}
+                  projectId={projectId}
+                />,
+              ]
+            : [],
+        )}
         <div className="mt-auto flex flex-col items-center gap-1">
           {collapsed && projectId && (
             <WorkspaceHistorySearch

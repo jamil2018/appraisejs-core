@@ -64,7 +64,6 @@ import { readPreparationFailure } from '@/lib/quality-journey/preparation-failur
 import { AnalysisRecoveryControl } from './analysis-recovery-control'
 import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
 import { JourneyStatusObservationProvider } from './journey-status-observation'
-import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 import { DiscoveryBrowserPanel } from './discovery-browser-panel'
 import { JourneyBrowserPreview } from './journey-browser-preview'
 import { DiscoverySetupPanel } from './discovery-setup-panel'
@@ -74,7 +73,7 @@ import { TriageReportPanel } from './triage-report-panel'
 import { toAnalysisRevisionView } from './quality-journey-view-model'
 import { JourneyFocusCard } from './journey-focus-card'
 import { currentJourneyAnalysis, currentJourneyFocus } from './journey-focus-data'
-
+import dynamic from 'next/dynamic'
 import {
   analysisApprovalReceiptText,
   chatAnalysisQuestionSchema,
@@ -96,6 +95,10 @@ import { openJourneyConversationAction } from './journey-conversation-action'
 import { preparedExportEnvironments } from '@/services/coordinator/prepared-native-export'
 import { PreparedScenarioFlow } from './prepared-scenario-flow'
 import { readPreparedScenarioData } from './prepared-scenario-data'
+
+const ScenarioPortfolioReview = dynamic(() =>
+  import('./scenario-portfolio-review').then(module => module.ScenarioPortfolioReview),
+)
 
 type PageProps = {
   params: Promise<{ journeyId: string }>
@@ -777,13 +780,10 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const before = Number(parameters?.before)
   const beforeOrdinal = Number.isSafeInteger(before) && before > 0 ? before : undefined
   const scope = { journeyId, targetProjectId: project.id }
-  const [[detail, closure, initialSnapshot], thread] = await Promise.all([
-    (async () => {
-      const detail = await loadJourneyDetail(journeyId, project.id)
-      const closure = await getQualityJourneyClosure(scope)
-      const snapshot = await getQualityJourneyStatusSnapshot(scope)
-      return [detail, closure, snapshot] as const
-    })(),
+  const [detail, closure, initialSnapshot, thread] = await Promise.all([
+    loadJourneyDetail(journeyId, project.id),
+    getQualityJourneyClosure(scope),
+    getQualityJourneyStatusSnapshot(scope),
     readJourneyConversation(scope, beforeOrdinal),
   ]).catch(error => {
     if (error instanceof ServiceError && error.code === 'NOT_FOUND') return notFound()

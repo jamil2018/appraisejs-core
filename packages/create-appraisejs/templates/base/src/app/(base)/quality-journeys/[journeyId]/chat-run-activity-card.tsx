@@ -107,7 +107,7 @@ export function ChatRunActivityCard({
           evidenceIds={cycle.evidence.map(receipt => receipt.id)}
           scenarioRevisionIds={[
             ...new Set(cycle.testRuns.flatMap(run => (run.scenarioRevisionId ? [run.scenarioRevisionId] : []))),
-          ].sort()}
+          ].toSorted()}
         />
       )}
       <Link

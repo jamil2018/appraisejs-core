@@ -26,8 +26,8 @@ export default async function StepDefinitionsPage({
 } = {}) {
   const params = await searchParams
   const reviewing = params?.step !== undefined || params?.version !== undefined || params?.reference !== undefined
-  const project = reviewing ? await requireActiveProjectForMutation() : undefined
-  const [response, draftResponse] = await Promise.all([
+  const [project, response, draftResponse] = await Promise.all([
+    reviewing ? requireActiveProjectForMutation() : Promise.resolve(undefined),
     listReadyStepDefinitionOptionsAction(),
     listStepDefinitionDraftsAction(),
   ])

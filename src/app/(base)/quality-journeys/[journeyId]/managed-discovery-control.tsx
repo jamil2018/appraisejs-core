@@ -55,7 +55,7 @@ function DiscoveryCorrectionControl({
   correctionReady?: boolean
   role?: 'SCOUT' | 'RESOURCE_EXPLORER'
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [pending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   return (
@@ -85,7 +85,7 @@ function DiscoveryCorrectionControl({
             } catch {
               setMessage('The correction response was interrupted. Reload to inspect the assignment before continuing.')
             }
-            router.refresh()
+            refresh()
           })
         }
       >

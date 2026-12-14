@@ -91,7 +91,7 @@ export function TemplateEditor({
   stages: Stage[]
   selectedVersionId?: string
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const selectedTemplate = templates.find(template => template.id === selectedVersionId)
   const orderedTemplates = selectedTemplate
     ? [selectedTemplate, ...templates.filter(template => template.id !== selectedVersionId)]
@@ -168,7 +168,7 @@ export function TemplateEditor({
       const result = await saveJourneyTemplateAction(projectId, { ...value, archived })
       if (result.ok) {
         if (!archived) update()
-        router.refresh()
+        refresh()
       }
       setNotice(result.ok ? (archived ? 'Template archived.' : 'Template version saved.') : result.error)
     })
@@ -342,13 +342,15 @@ export function TemplateEditor({
                   </li>
                 )}
                 {draft.description !== (latest?.description ?? '') && <li>Description updated</li>}
-                {(Object.keys(slots) as Slot[])
-                  .filter(field => draft[field] !== (latest?.[field] ?? null))
-                  .map(field => (
-                    <li key={field}>
-                      {slots[field].label} · {label(latest?.[field] ?? null)} → {label(draft[field])}
-                    </li>
-                  ))}
+                {(Object.keys(slots) as Slot[]).flatMap(field =>
+                  draft[field] !== (latest?.[field] ?? null)
+                    ? [
+                        <li key={field}>
+                          {slots[field].label} · {label(latest?.[field] ?? null)} → {label(draft[field])}
+                        </li>,
+                      ]
+                    : [],
+                )}
               </ul>
               <Button disabled={pending || !!stale} onClick={() => save(draft)}>
                 {pending ? 'Saving…' : 'Save template'}

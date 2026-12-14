@@ -37,7 +37,7 @@ export function NewScenarioForm({
   suiteId?: string
   returnTo: string
 }) {
-  const router = useRouter()
+  const { push } = useRouter()
   const requestId = useRef<string | undefined>(undefined)
   const [choice, setChoice] = useState(suiteId ?? '')
   const [newSuiteModule, setNewSuiteModule] = useState('')
@@ -71,7 +71,7 @@ export function NewScenarioForm({
         content: { title: form.get('title'), description: form.get('description') },
       }).catch(() => ({ error: 'Could not confirm the save. Retry it from this form.' }))
       if ('error' in result) return setError(result.error ?? 'Could not save this scenario draft.')
-      router.push(scenarioDraftHref(projectId, result.id))
+      push(scenarioDraftHref(projectId, result.id))
     })
   }
 
@@ -130,7 +130,7 @@ export function NewScenarioForm({
         ) : (
           <p className="text-sm text-muted-foreground">
             {modules.flatMap(module =>
-              module.suites.filter(suite => suite.id === suiteId).map(suite => module.label + ' / ' + suite.name),
+              module.suites.flatMap(suite => (suite.id === suiteId ? [module.label + ' / ' + suite.name] : [])),
             )}
           </p>
         )}

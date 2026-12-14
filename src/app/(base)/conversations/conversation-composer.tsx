@@ -625,18 +625,22 @@ export function ConversationComposer({
               provider={replySelection.provider}
               loadingModels={loadingCatalog && !replyModels.length}
               unavailableProviders={Object.fromEntries(
-                (Object.keys(chatReplyProviderNames) as (keyof ChatReplyCatalog)[])
-                  .filter(provider => !catalog?.[provider].models.length)
-                  .map(provider => [
-                    provider,
-                    catalog?.[provider].state === 'sign_in'
-                      ? 'Sign in via Integrations'
-                      : catalog?.[provider].state === 'unsupported'
-                        ? 'Unavailable on this host'
-                        : loadingCatalog
-                          ? 'Loading models…'
-                          : 'Connection or model unavailable',
-                  ]),
+                (Object.keys(chatReplyProviderNames) as (keyof ChatReplyCatalog)[]).flatMap(provider =>
+                  catalog?.[provider].models.length
+                    ? []
+                    : [
+                        [
+                          provider,
+                          catalog?.[provider].state === 'sign_in'
+                            ? 'Sign in via Integrations'
+                            : catalog?.[provider].state === 'unsupported'
+                              ? 'Unavailable on this host'
+                              : loadingCatalog
+                                ? 'Loading models…'
+                                : 'Connection or model unavailable',
+                        ] as const,
+                      ],
+                ),
               )}
               models={
                 replyModels.some(option => option.value === replySelection.model)

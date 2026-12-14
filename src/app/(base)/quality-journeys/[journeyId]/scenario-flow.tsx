@@ -19,6 +19,8 @@ export type ScenarioOperation = {
   inputs: Array<{ name: string; type: string; value: string; source?: 'Test data' | 'Locator' }>
 }
 
+const EMPTY_OPERATIONS: ScenarioOperation[] = []
+
 type ScenarioFlowProps = {
   steps: ScenarioFlowStep[]
   operations?: ScenarioOperation[]
@@ -241,7 +243,7 @@ function scenarioFlowNodes(
       })
 }
 
-export function ScenarioFlow({ steps, operations = [] }: ScenarioFlowProps) {
+export function ScenarioFlow({ steps, operations = EMPTY_OPERATIONS }: ScenarioFlowProps) {
   const detailsId = useId()
   const semanticButton = useRef<HTMLButtonElement>(null)
   const detailedButton = useRef<HTMLButtonElement>(null)

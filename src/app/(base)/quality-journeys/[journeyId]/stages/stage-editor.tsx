@@ -21,6 +21,7 @@ import { StageFinding } from './stage-finding'
 import { StageAgentReview } from './stage-agent-review'
 
 type Versions = Awaited<ReturnType<typeof listJourneyStageVersions>>
+const EMPTY_STAGE_PINS: Versions = []
 const initial: JourneyStageDefinition = {
   title: '',
   insertionPoint: 'AFTER_RESULTS',
@@ -86,7 +87,7 @@ export function StageEditor({
   mutable = false,
   canPinBefore = false,
   versions,
-  pins = [],
+  pins = EMPTY_STAGE_PINS,
   initialVersion,
 }: {
   projectId: string
@@ -97,7 +98,7 @@ export function StageEditor({
   pins?: Versions
   initialVersion?: Versions[number]
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const hydrated = useHydrated()
   const [pending, start] = useTransition()
   const [key, setKey] = useState(initialVersion?.stageKey ?? '')
@@ -357,7 +358,7 @@ export function StageEditor({
                   setNotice(`Published ${result.version.definition.title} v${result.version.version}.`)
                   setBase(result.version.version)
                   setPreview(null)
-                  router.refresh()
+                  refresh()
                 } else setNotice(result.error)
               }, 'Publishing version…')
             }}
@@ -419,7 +420,7 @@ export function StageEditor({
                           })
                           if (r.ok) {
                             setNotice(`This Journey uses ${version.definition.title} v${version.version}.`)
-                            router.refresh()
+                            refresh()
                           } else setNotice(r.error)
                         })
                       }

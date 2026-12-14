@@ -16,8 +16,8 @@ export const metadata: Metadata = {
 }
 
 export default async function LocatorGroups({ searchParams }: { searchParams?: Promise<{ project?: string }> }) {
-  const project = await requireActiveProject((await searchParams)?.project)
-  const response = await getAllLocatorGroupsAction()
+  const query = await searchParams
+  const [project, response] = await Promise.all([requireActiveProject(query?.project), getAllLocatorGroupsAction()])
   const rows = Array.isArray(response.data) ? (response.data as (LocatorGroup & { module: Module })[]) : []
 
   return (

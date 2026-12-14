@@ -98,15 +98,9 @@ const frozenRemoteEnvironmentPacketSchema = z
 
 export type FrozenRemoteEnvironmentPacket = z.infer<typeof frozenRemoteEnvironmentPacketSchema>
 
-export function canonicalFrozenRemoteOrigin(value: string, label = 'Remote environment baseUrl') {
-  return canonicalOrigin(value, label)
-}
-
 /** Builds the exact strict packet shared by scope issuance, TestRun creation,
  * persistence checks, materialization, and runtime evidence sealing. */
-export function canonicalFrozenRemoteEnvironmentPacket(
-  environment: RemoteEnvironmentRow,
-): FrozenRemoteEnvironmentPacket {
+function canonicalFrozenRemoteEnvironmentPacket(environment: RemoteEnvironmentRow): FrozenRemoteEnvironmentPacket {
   const configured = environment.credentialState === 'REFERENCE_CONFIGURED'
   const reference = environment.passwordEnvironmentVariable?.trim() || null
   return frozenRemoteEnvironmentPacketSchema.parse({
@@ -136,7 +130,7 @@ export function frozenRemoteEnvironmentPacketSnapshot(environment: RemoteEnviron
   }
 }
 
-export function parseFrozenRemoteEnvironmentPacket(value: unknown): FrozenRemoteEnvironmentPacket {
+function parseFrozenRemoteEnvironmentPacket(value: unknown): FrozenRemoteEnvironmentPacket {
   return frozenRemoteEnvironmentPacketSchema.parse(value)
 }
 

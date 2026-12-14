@@ -325,8 +325,6 @@ if (!globalForTaskSpawner.taskSpawner) {
 export const spawnTask = (command: string, args: string[] = [], options: SpawnerOptions = {}) =>
   taskSpawner.spawn(command, args, options)
 
-export const killTask = (processName: string, signal?: NodeJS.Signals) => taskSpawner.killProcess(processName, signal)
-
 export const waitForTask = (processName: string) => taskSpawner.waitForProcess(processName)
 
 export const removeTask = (processName: string) => taskSpawner.removeProcess(processName)

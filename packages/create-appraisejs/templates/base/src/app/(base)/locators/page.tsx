@@ -16,8 +16,8 @@ export const metadata: Metadata = {
 }
 
 export default async function Locators({ searchParams }: { searchParams?: Promise<{ project?: string }> }) {
-  const project = await requireActiveProject((await searchParams)?.project)
-  const response = await getAllLocatorsAction()
+  const query = await searchParams
+  const [project, response] = await Promise.all([requireActiveProject(query?.project), getAllLocatorsAction()])
   const rows = getLocatorTableRows(response.data)
 
   return (

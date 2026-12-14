@@ -43,7 +43,7 @@ function RecoveryButton({
   const [message, setMessage] = useState('')
   const [request, setRequest] = useState(0)
   const [pending, startTransition] = useTransition()
-  const router = useRouter()
+  const { refresh } = useRouter()
   useEffect(() => {
     let active = true
 
@@ -71,7 +71,7 @@ function RecoveryButton({
       }
       setChoice(null)
       setRequest(n => n + 1)
-      router.refresh()
+      refresh()
     })
   return (
     <>

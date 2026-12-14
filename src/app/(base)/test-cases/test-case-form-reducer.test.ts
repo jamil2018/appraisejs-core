@@ -34,4 +34,26 @@ describe('testCaseFormReducer', () => {
     expect(Object.keys(next.nodesOrder)).toEqual(['first', 'second'])
     expect(next.flowBlocks).toBe(flowBlocks)
   })
+
+  it('records wizard step direction from the navigation updater, including going backward', () => {
+    const state = createTestCaseFormState({
+      defaultNodesOrder: {},
+      defaultFlowBlocks: [],
+      testSuites: [],
+      tags: [],
+      initialWizardStep: 1,
+    })
+    expect(state.stepDirection).toBe(1)
+
+    const forward = testCaseFormReducer(state, { type: 'setCurrentStep', step: 2 })
+    expect(forward.currentStep).toBe(2)
+    expect(forward.stepDirection).toBe(1)
+
+    const backward = testCaseFormReducer(forward, { type: 'setCurrentStep', step: 0 })
+    expect(backward.currentStep).toBe(0)
+    expect(backward.stepDirection).toBe(-1)
+
+    const replayed = testCaseFormReducer(backward, { type: 'setCurrentStep', step: 0 })
+    expect(replayed).toBe(backward)
+  })
 })

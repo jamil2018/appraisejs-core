@@ -21,9 +21,13 @@ const ModifyLocator = async ({
   params: Promise<{ id: string }>
   searchParams?: Promise<{ project?: string }>
 }) => {
-  const project = await requireActiveProject((await searchParams)?.project)
-  const { id } = await params
-  const { data, error } = await getLocatorGroupByIdAction(id)
+  const [{ id }, query] = await Promise.all([params, searchParams])
+  const [project, locatorGroupResponse, modulesResponse] = await Promise.all([
+    requireActiveProject(query?.project),
+    getLocatorGroupByIdAction(id),
+    getAllModulesAction(),
+  ])
+  const { data, error } = locatorGroupResponse
 
   if (error) {
     return <div>Error: {error}</div>
@@ -31,7 +35,7 @@ const ModifyLocator = async ({
 
   const locatorGroup = data as LocatorGroup
 
-  const { data: moduleList, error: moduleListError } = await getAllModulesAction()
+  const { data: moduleList, error: moduleListError } = modulesResponse
 
   if (moduleListError) {
     return <div>Error: {moduleListError}</div>

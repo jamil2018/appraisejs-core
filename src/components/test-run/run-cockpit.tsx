@@ -72,26 +72,28 @@ function TestProgressBar({ cases }: { cases: RunProgress['cases'] }) {
             className="flex h-2.5 overflow-hidden rounded-full bg-muted"
             role="progressbar"
           >
-            {counts
-              .filter(item => item.count > 0)
-              .map(item => (
-                <span className={cn('h-full', item.color)} key={item.label} style={{ flex: item.count }} />
-              ))}
+            {counts.flatMap(item =>
+              item.count > 0
+                ? [<span className={cn('h-full', item.color)} key={item.label} style={{ flex: item.count }} />]
+                : [],
+            )}
           </div>
           <ul aria-label="Test outcomes" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            {counts
-              .filter(item => item.count > 0)
-              .map(item => (
-                <li className="flex items-center gap-1.5" key={item.label}>
-                  <span
-                    aria-hidden="true"
-                    className={cn('size-2 rounded-full border border-foreground/20', item.color)}
-                  />
-                  <span>
-                    <b className="font-semibold text-foreground">{item.count}</b> {item.label.toLowerCase()}
-                  </span>
-                </li>
-              ))}
+            {counts.flatMap(item =>
+              item.count > 0
+                ? [
+                    <li className="flex items-center gap-1.5" key={item.label}>
+                      <span
+                        aria-hidden="true"
+                        className={cn('size-2 rounded-full border border-foreground/20', item.color)}
+                      />
+                      <span>
+                        <b className="font-semibold text-foreground">{item.count}</b> {item.label.toLowerCase()}
+                      </span>
+                    </li>,
+                  ]
+                : [],
+            )}
           </ul>
         </>
       ) : null}

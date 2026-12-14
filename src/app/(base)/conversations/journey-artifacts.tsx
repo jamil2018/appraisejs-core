@@ -348,9 +348,8 @@ function ArtifactSwitcher({ artifact }: { artifact: OpenArtifact }) {
           if (entry) view.openArtifact({ href: journeyArtifactViewerHref(entry.href), title: entry.title }, null)
         }}
       >
-        {groups
-          .filter(({ kind }) => data[kind].length)
-          .map(({ kind, label }) => (
+        {groups.map(({ kind, label }) =>
+          data[kind].length ? (
             <optgroup key={kind} label={label}>
               {data[kind].map(entry => (
                 <option key={entry.id} value={journeyArtifactViewerHref(entry.href)}>
@@ -358,7 +357,8 @@ function ArtifactSwitcher({ artifact }: { artifact: OpenArtifact }) {
                 </option>
               ))}
             </optgroup>
-          ))}
+          ) : null,
+        )}
       </select>
     </label>
   )

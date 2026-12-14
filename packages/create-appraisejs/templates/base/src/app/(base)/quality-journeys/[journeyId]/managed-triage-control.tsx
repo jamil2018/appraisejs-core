@@ -27,7 +27,7 @@ export function ManagedTriageControl({
   recovery,
   provider = 'CODEX',
 }: ManagedTriageControlProps) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [pending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const consumed = useRef(false)
@@ -59,7 +59,7 @@ export function ManagedTriageControl({
                 'The triage response was interrupted. Reload to inspect its current state before taking further action.',
               )
             }
-            router.refresh()
+            refresh()
           })
         }}
       >

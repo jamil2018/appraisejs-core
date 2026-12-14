@@ -49,7 +49,7 @@ const receipt = z.object({ conversationId: z.string().uuid(), messageId: z.strin
 export const stepDraftOfferSchema = receipt.extend({ projectId: z.string().min(1).max(200) })
 export type StepDraftOffer = z.infer<typeof stepDraftOfferSchema>
 
-export function stepDraftOfferId(value: StepDraftOffer) {
+function stepDraftOfferId(value: StepDraftOffer) {
   const bytes = createHash('sha256')
     .update(JSON.stringify(['appraise-step-draft-offer-v1', value.projectId, value.conversationId, value.messageId]))
     .digest()

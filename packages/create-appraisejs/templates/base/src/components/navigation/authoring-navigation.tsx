@@ -85,7 +85,7 @@ export default function AuthoringNavigation({
   onNavigate?: () => void
   seed?: AuthoringNavigationSeed
 }) {
-  const router = useRouter()
+  const { replace, refresh } = useRouter()
   const pathname = usePathname()
   const params = useSearchParams()
   const onAuthoring = pathname === '/authoring'
@@ -274,9 +274,9 @@ export default function AuthoringNavigation({
       (activeModule && !rows?.some(module => module.id === activeModule)) ||
       (suiteId && !rows?.some(module => module.suites.some(suite => suite.id === suiteId)))
     ) {
-      router.replace(home)
+      replace(home)
     } else {
-      router.refresh()
+      refresh()
     }
     onNavigate?.()
     return true

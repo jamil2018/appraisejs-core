@@ -1,7 +1,7 @@
 'use client'
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 
-import TemplateTestCaseFlow from './template-test-case-flow'
+import dynamic from 'next/dynamic'
 import type { FlowBlock, TemplateTestCaseNodeOrderMap } from '@/types/diagram/diagram'
 import type { StepDefinitionOption } from '@/types/step-definition-option'
 import { type Locator, type LocatorGroup, type Environment, type Module } from '@prisma/client'
@@ -31,6 +31,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { templateTestCaseSchema } from '@/constants/form-opts/template-test-case-form-opts'
 import { toast } from '@/hooks/use-toast'
 import type { ActionResponse } from '@/types/form/actionHandler'
+
+const TemplateTestCaseFlow = dynamic(() => import('./template-test-case-flow'), {
+  ssr: false,
+  loading: () => <div className="h-full min-h-64 animate-pulse rounded-lg bg-muted" />,
+})
 
 function TemplateTestCaseFormFieldError({ message }: { message?: string[] }) {
   return <ErrorMessage message={message?.[0] || ''} visible={!!message} />

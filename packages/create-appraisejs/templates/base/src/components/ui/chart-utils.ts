@@ -1,4 +1,4 @@
-import type { ChartConfig } from './chart'
+import type { ChartConfig } from './chart-config'
 
 export function getPayloadConfigFromPayload(config: ChartConfig, payload: unknown, key: string) {
   if (typeof payload !== 'object' || payload === null) {

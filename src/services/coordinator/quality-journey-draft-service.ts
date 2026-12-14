@@ -240,17 +240,6 @@ export async function getQualityJourneyDraft(input: { draftId: string; targetPro
   return projection(await scopedDraft(input, client))
 }
 
-export async function listQualityJourneyDrafts(
-  input: { targetProjectId: string; status?: 'ACTIVE' | 'ARCHIVED' | 'CONFIRMED' },
-  client: Db = prisma,
-) {
-  const rows = await client.qualityJourneyDraft.findMany({
-    where: { targetProjectId: input.targetProjectId, ...(input.status ? { status: input.status } : {}) },
-    orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-  })
-  return rows.map(projection)
-}
-
 export async function saveQualityJourneyDraft(
   input: {
     draftId: string

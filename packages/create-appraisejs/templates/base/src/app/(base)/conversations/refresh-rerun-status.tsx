@@ -5,10 +5,10 @@ import { useTransition } from 'react'
 import { Button } from '@/components/ui/button'
 
 export function RefreshRerunStatus() {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [pending, start] = useTransition()
   return (
-    <Button variant="outline" size="sm" disabled={pending} onClick={() => start(() => router.refresh())}>
+    <Button variant="outline" size="sm" disabled={pending} onClick={() => start(() => refresh())}>
       {pending ? 'Checking rerun status…' : 'Refresh rerun status'}
     </Button>
   )

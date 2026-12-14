@@ -24,6 +24,7 @@ export type TestCaseFormState = {
   selectedTemplateId: string
   appliedTemplateId: string
   currentStep: number
+  stepDirection: 1 | -1
   isCreateSuiteDialogOpen: boolean
   isCreateTagDialogOpen: boolean
   isFlowImmersive: boolean
@@ -78,7 +79,12 @@ export type TestCaseFormAction =
 export function testCaseFormReducer(state: TestCaseFormState, action: TestCaseFormAction): TestCaseFormState {
   switch (action.type) {
     case 'setCurrentStep':
-      return { ...state, currentStep: action.step }
+      if (action.step === state.currentStep) return state
+      return {
+        ...state,
+        currentStep: action.step,
+        stepDirection: action.step >= state.currentStep ? 1 : -1,
+      }
     case 'setNodesOrder':
       return {
         ...state,
@@ -201,6 +207,7 @@ export function createTestCaseFormState({
     selectedTemplateId: templateId,
     appliedTemplateId: templateId,
     currentStep: initialWizardStep,
+    stepDirection: 1,
     isCreateSuiteDialogOpen: false,
     isCreateTagDialogOpen: false,
     isFlowImmersive: false,

@@ -1,7 +1,7 @@
 import winston from 'winston'
 import path from 'path'
 import { promises as fs } from 'fs'
-import { getAutomationRunLogPath, toProjectRelativePath } from '@/lib/automation/automation-path-roots'
+import { getAutomationRunLogPath } from '@/lib/automation/automation-path-roots'
 import { ensureAutomationWorkspaceReady } from '@/lib/automation/automation-workspace'
 
 async function ensureLogsDirectory(testRunId: string, explicitPath?: string): Promise<void> {
@@ -62,8 +62,4 @@ export async function closeLogger(logger: winston.Logger): Promise<void> {
       }
     })
   })
-}
-
-export function getLogFilePath(testRunId: string): string {
-  return toProjectRelativePath(getAutomationRunLogPath(testRunId))
 }

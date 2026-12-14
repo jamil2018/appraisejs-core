@@ -70,8 +70,11 @@ const ModifyTestCase = async ({
   params: Promise<{ id: string }>
   searchParams?: Promise<{ back?: string }>
 }) => {
-  const [{ id }, query] = await Promise.all([params, searchParams])
-  const testCaseResponse = await getTestCaseByIdAction(id)
+  const [{ id }, query, testCaseResponse] = await Promise.all([
+    params,
+    searchParams,
+    params.then(({ id }) => getTestCaseByIdAction(id)),
+  ])
   if (testCaseResponse.error) {
     return (
       <AuthoringLoadError
@@ -116,11 +119,11 @@ const ModifyTestCase = async ({
     )
   }
 
-  const resourceResponses = await loadTestCaseFormResourceResponses()
   const defaultNodesOrder = buildNodeOrderFromTestCaseSteps(testCase.steps)
-  const editorDefinitionsResponse = await listReferencedStepDefinitionOptionsAction(
-    Object.values(defaultNodesOrder).map(node => node.invocation.step),
-  )
+  const [resourceResponses, editorDefinitionsResponse] = await Promise.all([
+    loadTestCaseFormResourceResponses(),
+    listReferencedStepDefinitionOptionsAction(Object.values(defaultNodesOrder).map(node => node.invocation.step)),
+  ])
   const loadError = getTestCaseRouteLoadError([
     testCaseResponse,
     ...Object.values(resourceResponses),

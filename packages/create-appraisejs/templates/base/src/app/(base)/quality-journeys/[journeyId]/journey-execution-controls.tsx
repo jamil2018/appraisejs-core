@@ -9,6 +9,7 @@ import { qualityJourneyExecutionAction } from '../quality-journey-execution-acti
 import { JourneyEnvironmentSelect } from './journey-environment-select'
 
 type Action = Parameters<typeof qualityJourneyExecutionAction>[0]
+const EMPTY_SCENARIO_TITLES: Record<string, string> = {}
 
 export function JourneyExecutionCommand({
   action,
@@ -19,7 +20,7 @@ export function JourneyExecutionCommand({
   input: Record<string, unknown>
   children: React.ReactNode
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const [requestKey] = useState(() => crypto.randomUUID())
@@ -38,7 +39,7 @@ export function JourneyExecutionCommand({
                 ...(['consent', 'revokeConsent', 'approve'].includes(action) ? {} : { idempotencyKey: requestKey }),
               })
               if (!result.success) setError(result.error ?? 'The request could not complete. Refresh and retry.')
-              router.refresh()
+              refresh()
             } catch {
               setError('Appraise could not confirm this request. Check the recorded run before retrying.')
             }
@@ -127,7 +128,7 @@ export function JourneyExecutionStartForm({
           input={{
             journeyId,
             expectedStateHash: stateHash,
-            ...(proposalId ? { proposalId } : { preparedRuntimeCapsuleIds: [...capsuleIds].sort() }),
+            ...(proposalId ? { proposalId } : { preparedRuntimeCapsuleIds: capsuleIds.toSorted() }),
             environmentId,
             browserEngine: 'CHROMIUM',
           }}
@@ -146,7 +147,7 @@ export function JourneyRerunProposalForm({
   cycleId,
   evidenceIds,
   scenarioRevisionIds,
-  scenarioTitles = {},
+  scenarioTitles = EMPTY_SCENARIO_TITLES,
 }: {
   journeyId: string
   cycleId: string
@@ -190,8 +191,8 @@ export function JourneyRerunProposalForm({
           input={{
             journeyId,
             sourceCycleId: cycleId,
-            sourceEvidenceReceiptIds: [...evidenceIds].sort(),
-            selectedScenarioRevisionIds: [...selected].sort(),
+            sourceEvidenceReceiptIds: evidenceIds.toSorted(),
+            selectedScenarioRevisionIds: selected.toSorted(),
             reason,
           }}
         >

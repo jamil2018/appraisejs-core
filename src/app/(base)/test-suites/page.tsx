@@ -19,8 +19,7 @@ export const metadata: Metadata = {
 }
 
 export default async function TestSuites() {
-  const project = await requireActiveProjectForMutation()
-  const { data, error } = await getAllTestSuitesAction()
+  const [project, { data, error }] = await Promise.all([requireActiveProjectForMutation(), getAllTestSuitesAction()])
   const rows = getTestSuiteTableRows(data)
 
   if (error) return <div role="alert">Error: {error}</div>

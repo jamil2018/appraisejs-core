@@ -78,24 +78,28 @@ function ProposalDiff({ proposal }: { proposal: ScenarioProposalResult }) {
       </p>
       <p className="text-muted-foreground [overflow-wrap:anywhere]">{proposal.path}</p>
       <ul className="space-y-2">
-        {proposal.changes
-          .filter(item => item.kind === 'assertion')
-          .map(item => (
-            <li key={item.line}>
-              <DiffReplacement path={proposal.path} {...item} />
-            </li>
-          ))}
+        {proposal.changes.flatMap(item =>
+          item.kind === 'assertion'
+            ? [
+                <li key={item.line}>
+                  <DiffReplacement path={proposal.path} {...item} />
+                </li>,
+              ]
+            : [],
+        )}
       </ul>
       <details>
         <summary className="app-focus cursor-pointer">Generated plan hash</summary>
         <ul className="pt-2">
-          {proposal.changes
-            .filter(item => item.kind === 'metadata')
-            .map(item => (
-              <li key={item.line}>
-                <DiffReplacement path={proposal.path} {...item} />
-              </li>
-            ))}
+          {proposal.changes.flatMap(item =>
+            item.kind === 'metadata'
+              ? [
+                  <li key={item.line}>
+                    <DiffReplacement path={proposal.path} {...item} />
+                  </li>,
+                ]
+              : [],
+          )}
         </ul>
       </details>
     </section>

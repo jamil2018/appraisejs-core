@@ -180,7 +180,7 @@ export function WorkspaceHistorySearch({
           placeholder="Search titles"
           maxLength={workspaceHistoryQueryLimit}
           value={search.query}
-          onChange={event => setSearch({ ...search, page: 1, query: event.target.value })}
+          onChange={event => setSearch(prev => ({ ...prev, page: 1, query: event.target.value }))}
           className="h-10 shrink-0 text-base"
         />
         <div role="group" aria-label="Filter history" className="flex shrink-0 flex-wrap gap-0.5">
@@ -189,7 +189,7 @@ export function WorkspaceHistorySearch({
               type="button"
               key={filter}
               aria-pressed={filter === search.filter}
-              onClick={() => setSearch({ ...search, filter, page: 1 })}
+              onClick={() => setSearch(prev => ({ ...prev, filter, page: 1 }))}
               className="app-focus min-h-10 flex-1 rounded-lg px-1 text-xs text-muted-foreground hover:bg-muted aria-pressed:bg-accent aria-pressed:text-foreground sm:min-h-8 sm:text-sm"
             >
               {filters[filter]}
@@ -202,7 +202,7 @@ export function WorkspaceHistorySearch({
             projectId={projectId}
             search={search}
             changePage={page => {
-              setSearch({ ...search, page })
+              setSearch(prev => ({ ...prev, page }))
               input.current?.focus()
             }}
             close={() => {

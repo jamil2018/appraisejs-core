@@ -24,8 +24,7 @@ function isTag(value: unknown): value is Tag {
 }
 
 export default async function Tags() {
-  const project = await requireActiveProjectForMutation()
-  const { data, error } = await getAllTagsAction()
+  const [project, { data, error }] = await Promise.all([requireActiveProjectForMutation(), getAllTagsAction()])
   const rows = Array.isArray(data) ? data.filter(isTag) : []
 
   if (error) return <div role="alert">Error: {error}</div>

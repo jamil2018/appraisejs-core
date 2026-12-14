@@ -12,6 +12,8 @@ import type { AnalysisRevisionView } from './quality-journey-view-model'
 export type CriteriaFeedback = Record<string, string>
 export { formatAnalysisFeedback } from '@/lib/quality-journey/analysis-feedback'
 
+const EMPTY_CRITERIA_FEEDBACK: CriteriaFeedback = {}
+
 function DocumentList({ title, items }: { title: string; items: string[] }) {
   if (!items.length) return null
   return (
@@ -33,7 +35,7 @@ function DocumentList({ title, items }: { title: string; items: string[] }) {
 export function AnalysisCriteriaReview({
   analysis,
   previous,
-  previousFeedback = {},
+  previousFeedback = EMPTY_CRITERIA_FEEDBACK,
   feedback,
   onFeedbackChange,
   onSendChange,

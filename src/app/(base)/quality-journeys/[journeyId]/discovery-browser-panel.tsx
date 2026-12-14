@@ -69,7 +69,7 @@ export function DiscoveryBrowserPanel({
     authFlows?: Array<{ environmentId: string; flowId: string }>
   } | null
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const [session, setSession] = useState<SessionView | null>(null)
   const [receipt, setReceipt] = useState<ReceiptView | null>(null)
   const [returnCommitted, setReturnCommitted] = useState(false)
@@ -104,7 +104,7 @@ export function DiscoveryBrowserPanel({
       setSession(null)
       setReceipt(null)
       setReturnCommitted(false)
-      router.refresh()
+      refresh()
     })
 
   const continueWithInspectedPages = () =>
@@ -115,7 +115,7 @@ export function DiscoveryBrowserPanel({
         discoveryRevisionId: managedReview.discoveryRevisionId,
         reviewHash: managedReview.reviewHash,
       })
-      if (response.success) router.refresh()
+      if (response.success) refresh()
       else
         toast({
           title: 'Inspected pages could not be continued',
@@ -388,7 +388,7 @@ export function DiscoveryBrowserPanel({
                           contentHash: value.contentHash,
                           observationFacts: (recorded as { observationFacts: string[] }).observationFacts,
                         })
-                        if (managedReview) router.refresh()
+                        if (managedReview) refresh()
                       } else
                         toast({
                           title: 'Receipt was not recorded',

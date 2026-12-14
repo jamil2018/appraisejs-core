@@ -1,10 +1,15 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
-import { Button } from '@/components/ui/button'
-import { ChartConfig } from '@/components/ui/chart'
-import FeatureChart from '../(base)/reports/feature-chart'
-import type { TestSuiteExecutionData } from '@/services/dashboard/dashboard-service'
 import { CheckCircle2, AlertCircle, PlayCircle } from 'lucide-react'
+
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import type { ChartConfig } from '@/components/ui/chart-config'
+import type { TestSuiteExecutionData } from '@/services/dashboard/dashboard-service'
+
+const FeatureChart = dynamic(() => import('../(base)/reports/feature-chart'), {
+  loading: () => <div className="h-[250px] animate-pulse rounded-lg bg-muted" />,
+})
 
 const colorMap = {
   passed: 'rgb(var(--success-rgb))',

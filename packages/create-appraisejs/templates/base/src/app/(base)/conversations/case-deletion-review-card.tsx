@@ -15,7 +15,7 @@ type CaseDeletionReviewCardProps = {
 }
 
 export function CaseDeletionReviewCard({ review, projectId, conversationId, messageId }: CaseDeletionReviewCardProps) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const inFlight = useRef(false)
   const [submitted, setSubmitted] = useState(false)
   const [canKeepReview, setCanKeepReview] = useState(false)
@@ -47,7 +47,7 @@ export function CaseDeletionReviewCard({ review, projectId, conversationId, mess
       } catch {
         setError('The decision outcome is unknown. Reload this chat to check its current status.')
       } finally {
-        router.refresh()
+        refresh()
       }
     })
   }

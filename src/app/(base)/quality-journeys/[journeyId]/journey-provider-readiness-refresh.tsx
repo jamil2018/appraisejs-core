@@ -19,7 +19,7 @@ export function JourneyProviderReadinessRefresh({
   provider: ManagedWorkerProvider
   checkAlternatives: boolean
 }) {
-  const router = useRouter()
+  const { refresh } = useRouter()
   const choices = useJourneyProviderChoices(initial, scope)
   const readinessChanged = choices?.readiness[provider]?.state !== initial.readiness[provider]?.state
   const alternativesChanged =
@@ -31,8 +31,8 @@ export function JourneyProviderReadinessRefresh({
     )
 
   useEffect(() => {
-    if (readinessChanged || alternativesChanged) router.refresh()
-  }, [router, readinessChanged, alternativesChanged])
+    if (readinessChanged || alternativesChanged) refresh()
+  }, [refresh, readinessChanged, alternativesChanged])
 
   return null
 }

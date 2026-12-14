@@ -25,7 +25,7 @@ export function CreateModulePopover({
   initialName?: string
   returnTo?: string
 }) {
-  const router = useRouter()
+  const { replace, refresh } = useRouter()
   const id = useId()
   const [open, setOpen] = useState(Boolean(returnTo))
   const [pending, startTransition] = useTransition()
@@ -34,7 +34,7 @@ export function CreateModulePopover({
 
   function close() {
     setOpen(false)
-    if (returnTo) router.replace(returnTo)
+    if (returnTo) replace(returnTo)
   }
 
   return (
@@ -89,7 +89,7 @@ export function CreateModulePopover({
                 typeof result.data.id === 'string'
               )
                 onCreated?.(result.data.id)
-              if (!returnTo) router.refresh()
+              if (!returnTo) refresh()
             })
           }}
         >

@@ -32,7 +32,7 @@ const setupItems = {
 type DiscoverySetupPanelProps = { prerequisites: DiscoveryPrerequisites; projectId: string }
 
 export function DiscoverySetupPanel({ prerequisites, projectId }: DiscoverySetupPanelProps) {
-  const router = useRouter()
+  const { push } = useRouter()
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
   if (prerequisites.ready) return null
@@ -48,7 +48,7 @@ export function DiscoverySetupPanel({ prerequisites, projectId }: DiscoverySetup
           setError(response.error ?? 'Unable to select this project for setup.')
           return
         }
-        router.push(`${href}?project=${encodeURIComponent(projectId)}`)
+        push(`${href}?project=${encodeURIComponent(projectId)}`)
       } catch {
         setError('Project selection was interrupted. Try opening setup again.')
       }
