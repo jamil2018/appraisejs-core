@@ -1,0 +1,323 @@
+import { designPinSchema as pinSchema } from '@/lib/quality-journey/designer-pin'
+import { z } from 'zod'
+import { canonicalContractJson as json } from '@/lib/catalog-contracts'
+import { defaultOperationDefinitions } from '@/lib/operation-catalog'
+import { hashCanonical as hash } from '@/lib/quality-journey/analysis-contracts'
+import {
+  automationScenarioMaterializationSchema,
+  operatorLocatorRequirementId,
+} from '@/lib/quality-journey/automation-contracts'
+import type { DesignProbe } from '@/lib/quality-journey/designer'
+import type { ScenarioPortfolio } from '@/lib/quality-journey/scenario-contracts'
+import { ServiceError } from '@/services/shared/errors'
+import {
+  builtInStepDefinitions,
+  computeStepReferenceHash,
+  validateStepInvocationInputs,
+} from '../../../packages/cucumber-runtime/src/step-definitions'
+import type { ObserverCheck } from './journey-observer-contract'
+
+const operation = {
+  goto: 'browser.navigation.goto',
+  route: 'browser.navigation.assertion.assert.url.route.equals',
+  fill: 'browser.forms.fill',
+  value: 'browser.assertions.value',
+  visible: 'browser.assertions.visible',
+  text: 'browser.text.assertion.assert.element.equals.text',
+  clear: 'browser.input.clear',
+  click: 'browser.mouse.click',
+  count: 'browser.element.property.assertion.assert.element.count',
+  enabled: 'browser.element.state.assertion.assert.element.enabled',
+  enter: 'browser.keyboard.press.key.on.element',
+  wait: 'browser.synchronization.wait.for.element.state',
+} as const
+export const designOperationIds = Object.values(operation)
+type Operation = (typeof designOperationIds)[number]
+type Scenario = ScenarioPortfolio['scenarios'][number]
+type Materialization = z.infer<typeof automationScenarioMaterializationSchema>
+type Step = Materialization['steps'][number]
+type Check = {
+  id: string
+  claimRevisionId: string
+  observationId: string
+  evidenceHash: string
+  probe: DesignProbe
+  bindings: ObserverCheck['bindings']
+}
+type Action = { id: Operation; css?: string; parameters?: Record<string, string | boolean | number> }
+const kind = pinSchema.shape.kind.value
+export class DesignFieldError extends ServiceError {
+  constructor(
+    readonly field: string,
+    reason: string,
+  ) {
+    super(`Scenario design needs a correction at ${field}. ${reason}`, 'CONFLICT', 409, { field })
+  }
+}
+function required(value: string | undefined, field: string) {
+  if (!value?.trim()) throw new DesignFieldError(field, 'Inspect this target again or provide an approved example.')
+  return value
+}
+function route(path: string): Action {
+  if (path.toLowerCase() !== path || !/^\/(?!\/)[a-z0-9_/-]*$/.test(path))
+    throw new DesignFieldError('route', 'The frozen route assertion cannot reproduce this path.')
+  return { id: operation.route, parameters: { route: path } }
+}
+function visible(css: string): Action[] {
+  return [
+    { id: operation.wait, css, parameters: { state: 'visible' } },
+    { id: operation.visible, css },
+  ]
+}
+function exact(css: string, text: string): Action[] {
+  return [...visible(css), { id: operation.text, css, parameters: { shouldEqual: true, elementText: text } }]
+}
+
+/** Only Appraise-owned transition evidence and approved public examples enter these templates. */
+function behavior(origin: string, { probe, bindings }: Check) {
+  const steps: Array<{ action: string; expected: string; actions: Action[] }> = []
+  const add = (action: string, expected: string, ...actions: Action[]) => steps.push({ action, expected, actions })
+  add(
+    `Open ${probe.route} as a visitor`,
+    `The browser reaches ${probe.route}.`,
+    { id: operation.goto, parameters: { url: new URL(probe.route, origin).href } },
+    route(probe.route),
+  )
+  if (probe.kind === 'inspect') {
+    const expected = required(probe.expected, 'expected')
+    add(
+      `Find “${expected}” on the page`,
+      `“${expected}” is visible.`,
+      ...exact(required(bindings.result, 'bindings.result'), expected),
+    )
+    return steps
+  }
+  const field = required(bindings.field, 'bindings.field')
+  const label = probe.region === 'header' ? 'header search' : 'page search'
+  if (probe.kind === 'blank') {
+    add(
+      `Clear the ${label} field`,
+      'The search field is empty.',
+      ...visible(field),
+      { id: operation.clear, css: field },
+      { id: operation.value, css: field, parameters: { value: '' } },
+    )
+  } else {
+    const value = required(probe.query, 'query')
+    add(
+      `Focus the ${label} field and type “${value}”`,
+      `The visible field contains “${value}” without signing in.`,
+      ...visible(field),
+      { id: operation.fill, css: field, parameters: { value } },
+      { id: operation.value, css: field, parameters: { value } },
+    )
+  }
+  if (probe.kind === 'fill') return steps
+  const text = required(probe.expected, 'expected')
+  const submit: Action = bindings.submit
+    ? { id: operation.click, css: bindings.submit }
+    : { id: operation.enter, css: field, parameters: { key: 'Enter' } }
+  const signal = required(probe.kind === 'detail' ? bindings.link : bindings.result, 'bindings.result')
+  const actions: Action[] = [submit, ...exact(signal, text)]
+  let expected = `“${text}” is visible.`
+  if (probe.kind === 'empty') {
+    actions.push({
+      id: operation.count,
+      css: required(bindings.emptyResults, 'bindings.emptyResults'),
+      parameters: { expected: 0 },
+    })
+    expected = `“${text}” is visible and no unrelated results appear.`
+  }
+  if (probe.kind === 'blank') {
+    const usable = required(bindings.usable, 'bindings.usable')
+    actions.push(...visible(usable), { id: operation.enabled, css: usable, parameters: { expected: true } })
+    expected = `“${text}” is visible and the field remains usable.`
+  }
+  add(probe.kind === 'blank' ? 'Submit the blank search' : 'Submit the search', expected, ...actions)
+  if (probe.kind === 'detail') {
+    const detail = required(probe.detailRoute, 'detailRoute')
+    add(
+      `Open “${text}”`,
+      `The detail page at ${detail} shows “${text}”.`,
+      { id: operation.click, css: signal },
+      route(detail),
+      ...exact(required(bindings.result, 'bindings.result'), text),
+    )
+  }
+  return steps
+}
+
+export function designPlan(origin: string, check: Check) {
+  const steps = behavior(origin, check)
+  const operations = steps.map(step => step.actions.map(action => action.id))
+  const resources = [...new Set(operations.flat().flatMap(id => [`operation:${id}:1`, `step:${id}:1`]))].sort()
+  const { probe } = check
+  const title = {
+    inspect: `Find “${probe.expected}”`,
+    fill: `Enter text in the ${probe.region === 'header' ? 'header' : 'page'} search field`,
+    search: `Search for “${probe.query}”`,
+    detail: `Find and open “${probe.expected}”`,
+    empty: `Search with no matches for “${probe.query}”`,
+    blank: 'Submit an empty search',
+  }[probe.kind]
+  const intent = {
+    title,
+    narrative: steps
+      .slice(1)
+      .map(step => step.action + '.')
+      .join(' '),
+    requirementIds: [...new Set(probe.requirementIds)].sort(),
+    steps: steps.map(({ action, expected }) => ({ action, expected })),
+    expectedSignals: steps.map(({ expected }) => expected),
+  }
+  return { check, steps, operations, resources, intent }
+}
+export type DesignPlan = ReturnType<typeof designPlan> & { discoveryObservationId: string }
+
+function mapping(action: Action, stepId: string, revisionId: string, evidenceHash: string): Step {
+  const { id, css, parameters = {} } = action
+  const op = defaultOperationDefinitions.find(row => row.id === id && row.version === '1')
+  const def = builtInStepDefinitions.find(row => row.identity.id === id && row.identity.version === '1')
+  if (
+    !op ||
+    !def ||
+    def.execution.kind !== 'operation' ||
+    def.execution.handlerId !== op.handler.id ||
+    def.execution.handlerVersion !== op.handler.version
+  )
+    throw new DesignFieldError('stepDefinition', 'No compatible built-in operation is available.')
+  const locator = op.inputs.find(input => input.type === 'locator')
+  const reviewedSelector = css
+    ? { selector: 'css=' + css, reason: 'Verified by the current Journey in the approved environment.', evidenceHash }
+    : null
+  const locatorRequirements =
+    reviewedSelector && locator
+      ? [
+          {
+            requirementId: operatorLocatorRequirementId(revisionId, reviewedSelector),
+            parameterName: locator.name,
+            runtimeParameter: true,
+            reviewedSelector,
+          },
+        ]
+      : []
+  const inputs = {
+    ...parameters,
+    ...Object.fromEntries(locatorRequirements.map(row => [row.parameterName, row.requirementId])),
+  }
+  validateStepInvocationInputs(def, inputs)
+  return {
+    sourceScenarioStepId: stepId,
+    stepDefinition: { id, version: '1', definitionHash: computeStepReferenceHash(def) },
+    operation: { id, version: '1', handler: op.handler },
+    parameters: Object.entries(parameters).map(([name, value]) => ({ name, type: typeof value, value })),
+    testData: [],
+    locatorRequirements,
+  }
+}
+
+export function designMapping(
+  plan: DesignPlan,
+  scenario: Pick<Scenario, 'scenarioRevisionId' | 'behavioralIntent'>,
+): Materialization {
+  const {
+    scenarioRevisionId,
+    behavioralIntent: { steps },
+  } = scenario
+  return automationScenarioMaterializationSchema.parse({
+    scenarioRevisionId,
+    steps: plan.steps.flatMap(({ actions }, index) =>
+      actions.map(action => mapping(action, steps[index]!.stepId, scenarioRevisionId, plan.check.evidenceHash)),
+    ),
+  })
+}
+
+// Operator locator keys include the revision id. Normalize only that derived key so an unchanged
+// successor keeps its approval. Re-derive and compare every key when consuming the actual mapping.
+function digest(mapping: Materialization) {
+  return hash(
+    mapping.steps.map(step => ({
+      ...step,
+      locatorRequirements: step.locatorRequirements.map(row => {
+        if (
+          !row.reviewedSelector ||
+          row.requirementId !== operatorLocatorRequirementId(mapping.scenarioRevisionId, row.reviewedSelector)
+        )
+          throw new DesignFieldError('locatorRequirements', 'The locator is not bound to this scenario revision.')
+        return {
+          parameterName: row.parameterName,
+          runtimeParameter: row.runtimeParameter,
+          reviewedSelector: row.reviewedSelector,
+        }
+      }),
+    })),
+  )
+}
+export function designPin(plan: DesignPlan, scenario: Pick<Scenario, 'scenarioRevisionId' | 'behavioralIntent'>) {
+  const { id: verificationId, claimRevisionId, observationId, evidenceHash } = plan.check
+  return json(
+    pinSchema.parse({
+      kind,
+      verificationId,
+      claimRevisionId,
+      observationId,
+      evidenceHash,
+      operations: plan.operations,
+      mappingHash: digest(designMapping(plan, scenario)),
+    }),
+  )
+}
+export function designProof(scenario: Scenario) {
+  const note = scenario.enrichment.feasibilityNotes[0]
+  if (!note?.startsWith('{')) return null
+  try {
+    const parsed = pinSchema.safeParse(JSON.parse(note))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
+}
+export function matchesDesignMapping(scenario: Scenario, mapping: Materialization) {
+  const proof = designProof(scenario)
+  return !!proof && mapping.scenarioRevisionId === scenario.scenarioRevisionId && proof.mappingHash === digest(mapping)
+}
+export function designChoices(plans: DesignPlan[]) {
+  return plans.map(plan => ({
+    scenarioKey: plan.check.probe.id,
+    behavioralIntent: plan.intent,
+    enrichment: {
+      observationIds: [plan.discoveryObservationId],
+      resourceAssumptionIds: plan.resources,
+      feasibilityNotes: [],
+    },
+  }))
+}
+
+const placeholder =
+  /\b(?:tbd|todo|placeholder|tbc|n\/a|lorem ipsum|to be (?:determined|confirmed|defined)|works? as expected|expected outcome|appropriate result|desired result|step \d+|as specified)\b|^\W*$/i
+export function requireConcrete(text: string, field: string) {
+  if (placeholder.test(text) || text.trim().length < 4 || /css=|sha256:|\bbrowser\.[\w.]+/i.test(text))
+    throw new DesignFieldError(field, 'Describe the specific behavior and observable result.')
+}
+export function assertDesignIntent(plan: DesignPlan, intent: Scenario['behavioralIntent'], index: number) {
+  const path = `scenarios[${index}].behavioralIntent`
+  requireConcrete(intent.title, path + '.title')
+  requireConcrete(intent.narrative, path + '.narrative')
+  const correct = (field: string): never => {
+    throw new DesignFieldError(
+      path + '.' + field,
+      'Use the exact approved example, verified behavior and requirement references.',
+    )
+  }
+  if (intent.steps.length !== plan.steps.length) correct('steps')
+  for (const [index, step] of intent.steps.entries()) {
+    for (const key of ['action', 'expected'] as const) {
+      if (step[key] !== plan.intent.steps[index][key]) correct(`steps[${index}].${key}`)
+    }
+  }
+  for (const key of ['expectedSignals', 'requirementIds'] as const) {
+    if (!intent[key] || json(intent[key]) !== json(plan.intent[key])) correct(key)
+  }
+  if (intent.exploratoryRationale)
+    throw new DesignFieldError(path + '.exploratoryRationale', 'Only approved requirements can be prepared.')
+}

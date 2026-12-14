@@ -1,3 +1,5 @@
+import { designProof, matchesDesignMapping } from './journey-design-gates'
+import { assertDesignMappings } from './journey-design-gates-service'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
 import { canonicalContractJson as canonical } from '@/lib/catalog-contracts'
@@ -27,7 +29,14 @@ export const preparedIntentRelations = {
     select: { id: true, contentHash: true, scenarioRevisionId: true, portfolioRevisionId: true, decision: true },
   },
   portfolioRevision: {
-    select: { id: true, journeyId: true, targetProjectId: true, artifactRevisionId: true, contentHash: true },
+    select: {
+      id: true,
+      journeyId: true,
+      targetProjectId: true,
+      artifactRevisionId: true,
+      contentHash: true,
+      discoveryRevisionId: true,
+    },
   },
   artifact: {
     select: { journeyId: true, targetProjectId: true, cycleId: true, contentHash: true, artifactJson: true },
@@ -227,7 +236,10 @@ function verifiedMappings(row: Materialization) {
       sourceScenarioStepId: stepId,
       stepDefinition: definition,
     }))
-    assertApprovedBrowserAssertions(scenario.behavioralIntent.steps, mappings)
+    if (designProof(scenario)) {
+      if (!matchesDesignMapping(scenario, { scenarioRevisionId: scenario.scenarioRevisionId, steps: mappings }))
+        return null
+    } else assertApprovedBrowserAssertions(scenario.behavioralIntent.steps, mappings)
     return matchesFrozenInvocations(row, mappings) ? mappings : null
   } catch {
     return null
@@ -291,6 +303,8 @@ export async function assertVerifiedPreparedIntent(scope: Scope, source: Selecti
     include: preparedIntentRelations,
   })
   if (rows.length !== ids.length) throw conflict()
+  const approved: Parameters<typeof assertDesignMappings>[1] = []
+  const compiled: Parameters<typeof assertDesignMappings>[2] = []
   for (const row of rows) {
     const mappings = verifiedMappings(row)
     if (
@@ -300,6 +314,21 @@ export async function assertVerifiedPreparedIntent(scope: Scope, source: Selecti
       !(await currentDefinitionBindingsMatch(mappings, tx))
     )
       throw conflict()
+    const scenario = exactReviewedScenarioRevision(row.scenarioRevision)
+    if (!scenario) throw conflict()
+    if (designProof(scenario)) {
+      approved.push(scenario)
+      compiled.push({ scenarioRevisionId: scenario.scenarioRevisionId, steps: mappings })
+    }
+  }
+  if (approved.length) {
+    const { discoveryRevisionId } = rows[0].portfolioRevision
+    if (
+      approved.length !== rows.length ||
+      rows.some(row => row.portfolioRevision.discoveryRevisionId !== discoveryRevisionId)
+    )
+      throw conflict()
+    await assertDesignMappings({ ...scope, discoveryRevisionId }, approved, compiled, tx)
   }
 }
 

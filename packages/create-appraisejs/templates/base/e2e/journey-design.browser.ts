@@ -1,0 +1,399 @@
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { expect, test, type Page } from '@playwright/test'
+import prisma from '../src/config/db-config'
+import { hashQualityJourneyExecutionValue } from '../src/lib/quality-journey'
+import { createTargetProjectFixture } from '../src/test/migrated-test-database'
+
+const blog = '00000000-0000-4000-8000-000000000111'
+const shop = '00000000-0000-4000-8000-000000000222'
+
+async function product(inventoryOnly = false) {
+  let changed = false
+  const counts = { explore: 0, detail: 0, inventory: 0, denied: 0 }
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-store')
+    if (req.method === 'GET') {
+      if (inventoryOnly && req.url === '/inventory') {
+        counts.inventory++
+        return res.end('<title>Warehouse</title><main><button>Show stock</button></main>')
+      }
+      if (!inventoryOnly && req.url === '/posts/apricot') {
+        counts.detail++
+        return res.end('<title>Apricot Jam</title><main><h1>Apricot Jam</h1></main>')
+      }
+      if (!inventoryOnly && req.url === '/explore') {
+        counts.explore++
+        return res.end(`<!DOCTYPE html><title>Blogen</title>
+        ${changed ? '' : '<header><input type="search" aria-label="Search posts"></header>'}
+        <main><h1>Explore</h1><form action="/explore">
+          <input type="search" aria-label="Find a post" name="q"><button>Search</button>
+        </form><section></section></main>
+        <script>
+          document.forms[0].onsubmit = event => {
+            event.preventDefault()
+            const query = event.target.q.value.trim()
+            document.querySelector('section').innerHTML = !query ? '<h2>All posts</h2>'
+              : query === 'Apricot' ? '<a href="/posts/apricot">Apricot Jam</a>' : '<h2>No posts found</h2>'
+          }
+        </script>`)
+      }
+      if (req.url === '/favicon.ico') return res.writeHead(204).end()
+    }
+    counts.denied++
+    res.writeHead(403).end()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    counts,
+    removeHeader: () => {
+      changed = true
+    },
+    restoreHeader: () => {
+      changed = false
+    },
+    close: () => server.close(),
+  }
+}
+
+async function project(id: string, canonicalPath = join(tmpdir(), id)) {
+  await createTargetProjectFixture(prisma, {
+    id,
+    kind: 'LOCAL_WORKSPACE',
+    canonicalIdentity: 'design-fixture:' + id,
+    canonicalPath,
+    displayName: 'Disposable Journey fixture',
+    fingerprint: hashQualityJourneyExecutionValue(id),
+  })
+}
+
+async function start(page: Page, baseURL: string, id: string, objective: string) {
+  await page.context().addCookies([{ name: 'appraise-active-project', value: id, url: baseURL }])
+  await page.goto('/conversations/new?project=' + id)
+  const composer = page.getByRole('textbox', { name: 'Message the assistant' })
+  await composer.fill(id === shop ? 'Test inventory' : id === blog ? 'Test Blogen search' : 'Test Explore route')
+  await composer.press('Enter')
+  const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
+  await brief.fill(objective)
+  await page.getByRole('button', { name: 'Start journey', exact: true }).click()
+  await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
+  const journeyId = new URL(page.url()).pathname.split('/').at(-1)!
+  if (id === blog) await page.getByRole('button', { name: /All posts, recommended/ }).click()
+  await page.getByRole('button', { name: 'Approve criteria' }).click()
+  return journeyId
+}
+
+async function metrics(journeyId: string, start: number, counts: Record<string, number>) {
+  const providerCalls = await prisma.qualityJourneyWorkAttempt.count({
+    where: { workItem: { journeyId }, dispatchAdapterId: { not: null } },
+  })
+  const requirementQuestions = await prisma.qualityJourneyAnalysisQuestion.count({ where: { journeyId } })
+  const journey = await prisma.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })
+  const checkpoints = await prisma.journeyDesignCheckpoint.findMany({
+    where: { journeyId },
+    select: { operation: true, status: true },
+  })
+  const cacheHits = checkpoints.filter(c => c.operation === 'get_cached_page' && c.status === 'HIT').length
+  const candidates = checkpoints.filter(
+    c => c.operation === 'lookup_product_knowledge' && c.status === 'CANDIDATE',
+  ).length
+  const designQuestions = await prisma.journeyDesignQuestion.count({ where: { journeyId } })
+  const result = {
+    chatThroughReviewMs: Date.now() - start,
+    journeyThroughReviewMs: Date.now() - journey.createdAt.getTime(),
+    providerCalls,
+    requirementQuestions,
+    designQuestions,
+    cacheHits,
+    candidates,
+    ...counts,
+  }
+  console.log('Controlled review metrics', result)
+  expect(result.providerCalls).toBeGreaterThan(0)
+}
+
+test('legacy public route control uses the unchanged Journey workflow', async ({ page, baseURL }) => {
+  test.setTimeout(240_000)
+  const site = await product()
+  try {
+    const id = randomUUID()
+    await project(id)
+    const started = Date.now()
+    const journeyId = await start(
+      page,
+      baseURL!,
+      id,
+      'Check the public Explore route only at ' + site.origin + '/explore',
+    )
+    await expect(page.getByRole('button', { name: 'Approve pending scenarios' })).toBeVisible()
+    await metrics(journeyId, started, site.counts)
+  } finally {
+    site.close()
+  }
+})
+
+async function authorize(page: Page, site: Awaited<ReturnType<typeof product>>, inventory = false) {
+  const scope = page.getByRole('form', { name: 'Design scope' })
+  await scope.getByRole('radio', { name: site.origin, exact: true }).check()
+  await scope.getByRole('radio', { name: inventory ? '/inventory' : '/explore', exact: true }).check()
+  if (inventory) {
+    await scope.getByLabel('Visible name', { exact: true }).fill('Show stock')
+  } else {
+    await scope.getByRole('radio', { name: 'Search', exact: true }).check()
+    for (const [field, value] of Object.entries({
+      'Probe text': 'Plum',
+      'Known query': 'Apricot',
+      'Known title': 'Apricot Jam',
+      'Detail path': '/posts/apricot',
+      'No-match query': 'Kumquat',
+      'Empty state': 'No posts found',
+      'Blank input behavior': 'All posts',
+    }))
+      await scope.getByLabel(field, { exact: true }).fill(value)
+    for (const [label, text] of Object.entries({
+      'Header search': 'Header search accepts',
+      'Known match': 'Searching for Apricot',
+      'No matches': 'Searching for Kumquat',
+      'Blank input': 'A blank submission',
+    }))
+      await scope
+        .getByRole('group', { name: label, exact: true })
+        .getByRole('checkbox', { name: new RegExp(text) })
+        .check()
+  }
+  await scope.getByRole('checkbox', { name: /I authorize/ }).check()
+  await scope.getByRole('button', { name: 'Start design' }).click()
+}
+
+async function verifyFresh(journeyId: string, targetProjectId: string, n: number) {
+  const where = { journeyId, targetProjectId }
+  const verifications = await prisma.journeyVerification.findMany({ where })
+  expect(verifications).toHaveLength(n)
+  for (const check of verifications) {
+    expect(check.status).toBe('VERIFIED')
+    expect(check.claimRevisionId).toBeTruthy()
+    const ids: string[] = JSON.parse(check.observationIdsJson)
+    expect(ids.length).toBeGreaterThan(0)
+    expect(
+      await prisma.journeyObservation.count({
+        where: { ...where, runId: check.runId, scopeHash: check.scopeHash, id: { in: ids } },
+      }),
+    ).toBe(ids.length)
+  }
+  expect(await prisma.journeyDesignQuestion.count({ where })).toBe(0)
+  const portfolios = await prisma.qualityJourneyScenarioPortfolioRevision.findMany({
+    where,
+    include: { scenarios: true },
+  })
+  expect(portfolios).toHaveLength(1)
+  expect(portfolios[0].scenarios).toHaveLength(n)
+  for (const row of portfolios[0].scenarios) {
+    const { steps } = JSON.parse(row.behavioralIntentJson)
+    expect(steps.length).toBeGreaterThanOrEqual(2)
+    expect(row.behavioralIntentJson).not.toMatch(/placeholder|\bTBD\b|\bTODO\b|locator ID|sha256:/i)
+  }
+  expect(await prisma.qualityJourneyAnalysisDecision.count({ where: { journeyId } })).toBe(1)
+  expect(await prisma.qualityJourneyExecutionConsent.count({ where: { journeyId } })).toBe(0)
+  return verifications.map(check => check.claimRevisionId).sort()
+}
+
+test('Blogen uses fresh evidence twice and asks about a missing header', async ({ page, baseURL }) => {
+  test.setTimeout(420_000)
+  const site = await product()
+  await project(blog)
+  const objective =
+    'Test Blogen search at ' +
+    site.origin +
+    '/explore anonymously. Allow read-only header probe Plum, finding Apricot Jam by Apricot, opening /posts/apricot, checking Kumquat for No posts found and a blank query.'
+  const review = page.getByRole('button', { name: 'Approve pending scenarios' })
+  async function repeated(prepareAfter = false) {
+    const started = Date.now()
+    const journeyId = await start(page, baseURL!, blog, objective)
+    expect(site.counts.explore).toBe(0)
+    await authorize(page, site)
+    await expect(review).toBeVisible()
+    await metrics(journeyId, started, site.counts)
+    expect(site.counts.denied).toBe(0)
+    expect(site.counts.detail).toBe(1)
+    const claims = await verifyFresh(journeyId, blog, 4)
+    const counts = { ...site.counts }
+    await page.reload()
+    await expect(review).toBeVisible()
+    expect(site.counts).toEqual(counts)
+    expect(await verifyFresh(journeyId, blog, 4)).toEqual(claims)
+    if (prepareAfter) await prepare(page, journeyId, 4)
+    expect(site.counts.denied).toBe(0)
+    site.counts.explore = site.counts.detail = 0
+    return claims
+  }
+  try {
+    const first = await repeated()
+    const second = await repeated(true)
+    expect(second).toEqual(first)
+    site.removeHeader()
+    const changedStart = Date.now()
+    const changed = await start(page, baseURL!, blog, objective)
+    await authorize(page, site)
+    const question = page.getByRole('article', { name: 'Clarification for Header search' })
+    await expect(question).toBeVisible()
+    const regression = question.getByRole('button', { name: 'Possible regression' })
+    await regression.click()
+    await question.getByLabel('Your explanation').fill('Anonymous visitors should still see header search.')
+    await question.getByRole('button', { name: 'Save answer' }).click()
+    await expect(question.getByRole('button', { name: 'Revise answer' })).toBeVisible()
+    await expect(regression).toBeDisabled()
+    await page.reload()
+    await expect(regression).toHaveAttribute('aria-pressed', 'true')
+    await expect(review).toHaveCount(0)
+    const where = { journeyId: changed }
+    expect(await prisma.journeyDesignQuestion.count({ where })).toBe(1)
+    expect(await prisma.journeyVerification.count({ where: { ...where, status: 'VERIFIED' } })).toBe(3)
+    expect(await prisma.qualityJourneyScenarioPortfolioRevision.count({ where })).toBe(0)
+    const before = { ...site.counts }
+    site.restoreHeader()
+    await question.getByRole('button', { name: 'Revise answer' }).click()
+    await question.getByRole('button', { name: 'Different context or data' }).click()
+    await question.getByLabel('Your explanation').fill('The anonymous header has been restored in this fixture.')
+    await question.getByRole('checkbox', { name: /I authorize/ }).check()
+    await question.getByRole('button', { name: 'Save answer' }).click()
+    const resume = page.getByRole('button', { name: 'Resume design' })
+    await expect(resume).toBeEnabled()
+    expect(site.counts).toEqual(before)
+    await resume.click()
+    await expect(review).toBeVisible()
+    await metrics(changed, changedStart, site.counts)
+    expect(site.counts).toEqual({ ...before, explore: before.explore + 1 })
+    expect(await prisma.journeyDesignQuestion.count({ where: { ...where, open: true } })).toBe(0)
+    expect(await prisma.journeyVerification.count({ where: { ...where, status: 'MISMATCH' } })).toBe(1)
+    const verified = await prisma.journeyVerification.findMany({ where: { ...where, status: 'VERIFIED' } })
+    expect(verified.map(check => check.claimRevisionId).sort()).toEqual(first)
+    expect(verified.filter(check => check.reason === 'RECONCILED_MATCH')).toHaveLength(1)
+    expect(await prisma.qualityJourneyAnalysisDecision.count({ where })).toBe(1)
+    expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
+    expect(site.counts.denied).toBe(0)
+  } finally {
+    site.close()
+  }
+})
+
+async function prepare(page: Page, journeyId: string, count: number) {
+  const where = { journeyId }
+  expect(await prisma.qualityJourneyPreparedRuntimeCapsule.count({ where })).toBe(0)
+  await page.getByRole('button', { name: 'Approve pending scenarios' }).click()
+  await expect(page.getByText('Inspect prepared actions', { exact: true })).toBeVisible()
+  const prepared = await prisma.qualityJourneyPreparedRuntimeCapsule.findMany({ where })
+  expect(prepared).toHaveLength(count)
+  expect(
+    await prisma.journeyDesignCheckpoint.count({
+      where: { ...where, operation: 'preparation_recheck', status: 'VERIFIED' },
+    }),
+  ).toBe(1)
+  expect(await prisma.journeyVerification.count({ where: { ...where, status: 'VERIFIED' } })).toBe(2 * count)
+  expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(0)
+  expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+  await page.getByRole('button', { name: 'Review run permission' }).click()
+  const allow = page.getByRole('button', { name: 'Allow and run these tests' })
+  await expect(allow).toBeEnabled()
+  const scope = page.getByRole('region', { name: 'Reviewed run scope' })
+  await scope.getByText('Exact reviewed scope').click()
+  const consent = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({ where })
+  expect(consent).toMatchObject({ status: 'REQUESTED', grantedAt: null, usedAt: null })
+  await expect(scope).toContainText(consent.scopeHash)
+  await expect(scope.getByRole('list', { name: 'Approved tests' }).getByRole('listitem')).toHaveCount(count)
+  for (const item of prepared) await expect(scope).toContainText(item.id)
+  expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(0)
+  return { allow, prepared, consent }
+}
+
+test('an unrelated inventory project reviews its own evidence and prepares only after approval', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(240_000)
+  const site = await product(true)
+  const workspace = await mkdtemp(join(tmpdir(), 'journey-inventory-'))
+  try {
+    await project(shop, workspace)
+    const started = Date.now()
+    const journeyId = await start(
+      page,
+      baseURL!,
+      shop,
+      'Test inventory at ' +
+        site.origin +
+        '/inventory. Check that Show stock is visible to anonymous visitors. Read only.',
+    )
+    await authorize(page, site, true)
+    const review = page.getByRole('button', { name: 'Approve pending scenarios' })
+    await expect(review).toBeVisible()
+    await metrics(journeyId, started, site.counts)
+    await verifyFresh(journeyId, shop, 1)
+    expect(site.counts).toEqual({ inventory: 1, explore: 0, detail: 0, denied: 0 })
+    const prepared = await prepare(page, journeyId, 1)
+    expect(site.counts).toEqual({ inventory: 2, explore: 0, detail: 0, denied: 0 })
+    if (process.env.E2E_RUN_LOCAL_INVENTORY === '1') {
+      await test.step('run the sealed read-only inventory check on this listener only', async () => {
+        await runInventory(site, journeyId, prepared)
+      })
+    }
+  } finally {
+    site.close()
+    await rm(workspace, { recursive: true, force: true })
+  }
+})
+
+async function runInventory(
+  site: Awaited<ReturnType<typeof product>>,
+  journeyId: string,
+  { consent, prepared, allow }: Awaited<ReturnType<typeof prepare>>,
+) {
+  const where = { targetProjectId: shop, journeyId }
+  const scope = JSON.parse(consent.scopeJson)
+  const manifest = JSON.parse(prepared[0].manifestJson)
+  const environment = await prisma.environment.findFirstOrThrow({ where: { targetProjectId: shop } })
+  expect(site.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+  expect(environment).toMatchObject({
+    baseUrl: site.origin,
+    username: null,
+    passwordEnvironmentVariable: null,
+    credentialState: 'NONE',
+    apiBaseUrl: null,
+  })
+  expect(consent).toMatchObject(where)
+  expect(prepared[0]).toMatchObject(where)
+  expect(scope).toMatchObject({
+    checkpoint: 'START_EXECUTION:' + environment.id + ':CHROMIUM',
+    preparedRuntimeCapsuleIds: [prepared[0].id],
+    actions: ['MATERIAL_OR_UNREVIEWED_EFFECT:browser.navigation.goto@1'],
+  })
+  expect(manifest.steps.map((step: { operation: { id: string } }) => step.operation.id)).toEqual([
+    'browser.navigation.goto',
+    'browser.navigation.assertion.assert.url.route.equals',
+    'browser.synchronization.wait.for.element.state',
+    'browser.assertions.visible',
+    'browser.text.assertion.assert.element.equals.text',
+  ])
+  expect(manifest.steps[0].parameters).toEqual([{ name: 'url', type: 'string', value: site.origin + '/inventory' }])
+  await allow.click()
+  await expect.poll(() => site.counts.inventory).toBe(3)
+  const cycles = await prisma.qualityJourneyExecutionCycle.findMany({ where, include: { testRuns: true } })
+  expect(cycles).toHaveLength(1)
+  expect(cycles[0].testRuns).toHaveLength(1)
+  const testRunId = cycles[0].testRuns[0].testRunId
+  await expect
+    .poll(async () => {
+      const run = await prisma.testRun.findUniqueOrThrow({ where: { id: testRunId } })
+      return [run.status, run.result]
+    })
+    .toEqual(['COMPLETED', 'PASSED'])
+  expect(await prisma.runtimeCapsuleExecutionAttempt.count({ where: { testRunId } })).toBe(1)
+  expect(site.counts).toEqual({ inventory: 3, explore: 0, detail: 0, denied: 0 })
+}

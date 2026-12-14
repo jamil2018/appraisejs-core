@@ -11,6 +11,54 @@ until you choose **Start journey**. Leaving the composer, including to set up a 
 changes. Set up the provider before entering the brief. On the Journey page, answer the current question or
 review the suggested tests.
 
+## Verified design for disposable projects
+
+The testing-only designer is off by default. Keep it off for production and shared projects pending live provider
+qualification. To test on an owned disposable project, back up the database, run `npm run migrate-db`, install
+Chromium with `npx playwright install chromium`, then start the local server with
+`APPRAISE_JOURNEY_DESIGN_PROJECTS` set to a comma-separated list of exact target project IDs. Use an already
+configured provider. Remove the ID and restart to stop enrolling new Journeys. The setting is sampled once at
+creation. Restarting does not change existing assignments, approvals, portfolios, or active designs.
+
+1. In project chat, describe the behavior, public starting URL, anonymous visitor, allowed effects, and public test
+   data. Choose **Start journey**. Answer product questions and read the revised criteria before approving. Leave a
+   disputed requirement unapproved. The designer waits for charter approval before visiting the product.
+2. In **Scenario design**, select the environment and approved path. For a page check, supply the exact visible
+   label. For Blogen search, start at `/explore`. Choose header and page body separately. Supply a short probe, a word
+   in a known published title, the exact title and detail path, a controlled no-match example and its empty-state
+   text. Agree on the visible blank-query outcome first. Link each example to the requirements it actually tests.
+   If you cannot supply a reliable signal, pause here. Never enter private text, credentials or personal data.
+3. Review the anonymous read-only grant, including the exact same-origin detail page and the preparation recheck.
+   Only allow it on a site where these actions are known to be safe. The preview shows sanitized semantic controls.
+   The current adapter supports self-contained HTML, inline scripts and styles, and simple GET search forms on the
+   approved path. Redirects, external assets, ambiguous targets, sign-in and incomplete states can block verification.
+   Use the legacy flow for other environments. Authentication stays under human control.
+4. Treat earlier claims as hints. Open the evidence for each fresh check. **Expected change** requests a live
+   check before a successor can be used. **Different context or data** allows a corrected public example.
+   **Possible regression** records a finding and preserves the expectation. **Unsure** keeps the item open.
+   Review the answer, then use **Resume design**. A repeated discrepancy reopens the same question.
+   Never use an answer to change the approved requirement. Changes to intent need a revised charter and approval.
+5. Review the proposed steps and outcomes, inspect the evidence and operation details when needed, and approve only
+   the exact scenarios you intend. Preparation checks the live target again. If a binding changes, restore the
+   reviewed state or request a revised design. A recheck cannot replace the approved mapping.
+6. Inspect the prepared actions and **Review run permission**. Verify environment, effects and exact prepared IDs
+   before consenting. Verified designs use anonymous Chromium and the managed Cucumber runner. Only new execution
+   evidence can establish a result. Retain normal report review, assessment and closure.
+
+### Recovery and data handling
+
+Reload the same Journey first. Completed checks and answers are checkpointed. Resume only when offered.
+An unresolved browser operation or unconfirmed close prevents another inspection. Preserve the checkpoint and
+investigate the original browser or worker before taking further action. Never clear a pending operation manually.
+A known resource-selection rejection can be corrected within its original budget without another inspection.
+Existing provider recovery rules still govern an interrupted native send.
+
+The project database holds the approved public examples, sanitized observations, claim revisions, checks and
+answers. Protect backups under the project's Journey retention policy. Use **Invalidate this claim** during
+design to stop dependent reuse. Invalidating preserves history. Debug rows in `.appraisejs/journey.jsonl`
+use fixed categories for cache reuse, verification, questions, answers, operation timing and failures.
+Keep the database, evidence and local diagnostics private.
+
 ## Diagnose a stalled managed Journey
 
 From the local server's working directory, run `tail -n 50 .appraisejs/journey.jsonl`. The file appears after

@@ -1,3 +1,12 @@
+import {
+  designChoices,
+  designMapping,
+  designPin,
+  assertDesignIntent,
+  requireConcrete,
+  DesignFieldError,
+} from './journey-design-gates'
+import { pinnedPlan } from './journey-design-gates-service'
 import { z } from 'zod'
 import { scenarioPortfolioSchema, automationScenarioMaterializationSchema } from '@/lib/quality-journey'
 import { approvedBinding, assertApprovedBrowserAssertions } from '@/lib/quality-journey/approved-browser-assertions'
@@ -283,9 +292,39 @@ export function appManagedPreparationProjection(
       )
       return { scenarioKey, steps }
     })
+  const designScenarios =
+    role === 'TEST_SCENARIO_DESIGNER' && designer.designPlans ? designChoices(designer.designPlans) : undefined
+  const designMaterializations =
+    role === 'AUTOMATOR' && automator.designPlans
+      ? sourceScenarios.map(({ scenario }, index) =>
+          designMapping(pinnedPlan(scenario, automator.designPlans!, index), scenario),
+        )
+      : undefined
+  const designMappings = designMaterializations?.map(({ steps }, index) => {
+    const { scenarioKey, scenario } = sourceScenarios[index]!
+    return {
+      scenarioKey,
+      steps: steps.map(step => {
+        const binding = bindings.find(
+          row =>
+            hashCanonical(row.stepDefinition) === hashCanonical(step.stepDefinition) &&
+            hashCanonical(row.operation) === hashCanonical(step.operation),
+        )
+        if (!binding) throw new DesignFieldError('bindingId', 'The exact binding is unavailable.')
+        return {
+          bindingId: binding.bindingId,
+          sourceStepIndex: scenario.behavioralIntent.steps.findIndex(row => row.stepId === step.sourceScenarioStepId),
+          parameters: [],
+          testData: [],
+          locatorRequirements: [],
+        }
+      }),
+    }
+  })
   const choices =
     role === 'TEST_SCENARIO_DESIGNER'
       ? {
+          ...(designScenarios ? { designScenarios } : {}),
           requirementIds,
           observationIds,
           resourceAssumptionIds: resourceIds,
@@ -294,6 +333,7 @@ export function appManagedPreparationProjection(
             'Choose unique short local keys; graph edges and shared setup refer to those keys. Appraise generates all artifact and step IDs.',
         }
       : {
+          ...(designMappings ? { designMappings } : {}),
           ...(recoveryMappings ? { verifiedExploreMappings: recoveryMappings } : {}),
           bindings: bindings.map(binding => ({
             bindingId: binding.bindingId,
@@ -333,6 +373,11 @@ export function appManagedPreparationProjection(
     if (role === 'TEST_SCENARIO_DESIGNER') {
       if (output.toolName !== 'quality_journey_scenarios_submit') deny('Preparation output changed its assigned role.')
       const model = output.arguments.portfolio
+      if (designScenarios) {
+        requireConcrete(model.coverageRationale, 'coverageRationale')
+        if (model.scenarios.length !== designScenarios.length)
+          throw new DesignFieldError('scenarios', 'Include each verified example once.')
+      }
       const byKey = new Map(model.scenarios.map(scenario => [scenario.scenarioKey, scenario]))
       if (byKey.size !== model.scenarios.length) deny('Scenario keys must be unique.')
       const revisionId = (key: string) => {
@@ -347,7 +392,7 @@ export function appManagedPreparationProjection(
             deny('Scenario observation is outside completed Discovery.')
           if (scenario.enrichment.resourceAssumptionIds.some(id => !resourceIds.includes(id)))
             deny('Scenario resource assumption is outside completed Discovery.')
-          return {
+          const compiled = {
             stableScenarioId: generatedId('scenario', designer.portfolioId, scenario.scenarioKey),
             scenarioRevisionId: revisionId(scenario.scenarioKey),
             behavioralIntent: {
@@ -367,6 +412,19 @@ export function appManagedPreparationProjection(
             },
             layout: { x: index * 320, y: 0, sequence: index },
           }
+          if (designer.designPlans && designScenarios) {
+            const plan = designer.designPlans.find(row => row.check.probe.id === scenario.scenarioKey)
+            if (!plan) throw new DesignFieldError(`scenarios[${index}].scenarioKey`, 'Choose an issued example.')
+            assertDesignIntent(plan, compiled.behavioralIntent, index)
+            const expected = designScenarios.find(row => row.scenarioKey === scenario.scenarioKey)!
+            if (hashCanonical(compiled.enrichment) !== hashCanonical(expected.enrichment))
+              throw new DesignFieldError(
+                `scenarios[${index}].enrichment`,
+                'Retain the issued observations and operations, leaving feasibility notes empty.',
+              )
+            compiled.enrichment.feasibilityNotes = [designPin(plan, compiled)]
+          }
+          return compiled
         })
         .sort((a, b) => a.stableScenarioId.localeCompare(b.stableScenarioId))
       const edges = model.graph.edges
@@ -421,6 +479,24 @@ export function appManagedPreparationProjection(
       output.arguments.scenarios.length !== automator.scenarios.length
     )
       deny('Automation must cover every approved scenario exactly once.')
+    if (designMappings && designMaterializations) {
+      for (const [index, expected] of designMappings.entries()) {
+        const actual = output.arguments.scenarios.find(row => row.scenarioKey === expected.scenarioKey)
+        if (!actual || actual.steps.length !== expected.steps.length)
+          throw new DesignFieldError(`scenarios[${index}].steps`, 'Confirm every reviewed operation in order.')
+        for (const [position, step] of expected.steps.entries()) {
+          if (hashCanonical(actual.steps[position]) !== hashCanonical(step))
+            throw new DesignFieldError(
+              `scenarios[${index}].steps[${position}]`,
+              'Retain the issued binding and source index without supplying inputs.',
+            )
+        }
+      }
+      return {
+        toolName: output.toolName,
+        arguments: { idempotencyKey: submissionIdempotencyKey, scenarios: designMaterializations },
+      }
+    }
     const scenarios = output.arguments.scenarios.map(proposal => {
       const recovery = recoveryMappings?.find(row => row.scenarioKey === proposal.scenarioKey)
       const source = sourceScenarios.find(row => row.scenarioKey === proposal.scenarioKey)?.scenario
@@ -562,5 +638,9 @@ export function appManagedPreparationProjection(
     })
     return { toolName: output.toolName, arguments: { idempotencyKey: submissionIdempotencyKey, scenarios } }
   }
-  return { choices, compile, appOwnedNavigation: appOwnedNavigation.size > 0 }
+  return {
+    choices,
+    compile,
+    appOwnedNavigation: appOwnedNavigation.size > 0 || Boolean(designMappings || designScenarios),
+  }
 }

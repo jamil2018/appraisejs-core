@@ -6,6 +6,12 @@ import { ZodError } from 'zod'
 import { ServiceError } from '@/services/shared/errors'
 
 const events = [
+  'design.cache',
+  'design.verified',
+  'design.question',
+  'design.answer',
+  'design.operation',
+  'design.failed',
   'continuation.started',
   'continuation.paused',
   'continuation.limit',
@@ -60,6 +66,16 @@ const stages = [
   'RESPONSE_STARTED',
 ]
 const reasons = [
+  'HIT',
+  'MISS',
+  'STALE',
+  'SHARED',
+  'VERIFIED',
+  'UNRESOLVED',
+  'MISMATCH',
+  'PERMISSION',
+  'UNKNOWN',
+  'DESIGN_WAITING',
   'ACTIVE',
   'RECONCILIATION',
   'CAPACITY',

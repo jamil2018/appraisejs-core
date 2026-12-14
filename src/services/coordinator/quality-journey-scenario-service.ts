@@ -1,4 +1,12 @@
-import { carriedDecisionHash,directDecisionHash,unchangedApprovalContext,unchangedScenarioContent } from '@/lib/quality-journey/scenario-approval'
+import { assertDesignPortfolio, assertStoredDesignPortfolio, currentDesignPlans } from './journey-design-gates-service'
+import { designProof } from './journey-design-gates'
+import { checkpoint } from './journey-design-knowledge'
+import {
+  carriedDecisionHash,
+  directDecisionHash,
+  unchangedApprovalContext,
+  unchangedScenarioContent,
+} from '@/lib/quality-journey/scenario-approval'
 import {
   externalQualityJourneyAssignmentFields,
   projectExternalQualityJourneySubmission,
@@ -289,7 +297,7 @@ async function carryForwardUnchangedScenarioDecisions(
   successor: { id: string; discoveryCompletionHash: string; graphJson: string; coverageRationale: string },
   tx: Prisma.TransactionClient,
 ) {
-  if (!unchangedApprovalContext(predecessor,successor)) return
+  if (!unchangedApprovalContext(predecessor, successor)) return
   const [previous, next] = await Promise.all([
     tx.qualityJourneyScenarioRevision.findMany({
       where: { portfolioRevisionId: predecessor.id },
@@ -301,8 +309,8 @@ async function carryForwardUnchangedScenarioDecisions(
   for (const scenario of previous) {
     const decision = scenario.decisions[0]
     const successorScenario = nextByStableId.get(scenario.stableScenarioId)
-    if (!decision || !successorScenario || !unchangedScenarioContent(scenario,successorScenario)) continue
-    const requestHash = carriedDecisionHash(decision.id,successorScenario,predecessor)
+    if (!decision || !successorScenario || !unchangedScenarioContent(scenario, successorScenario)) continue
+    const requestHash = carriedDecisionHash(decision.id, successorScenario, predecessor)
     await tx.qualityJourneyScenarioDecision.create({
       data: {
         id: idFor('decision-carry', successor.id, successorScenario.scenarioRevisionId),
@@ -432,6 +440,7 @@ async function assertScenarioPortfolioSubmissionAuthority(
   ])
   if (portfolio.scenarios.some(scenario => scenario.behavioralIntent.requirementIds?.some(id => !requirements.has(id))))
     throw new ServiceError('Scenario traces an unapproved requirement.', 'CONFLICT')
+  await assertDesignPortfolio(portfolio, requirements, tx)
   return discovery
 }
 
@@ -449,6 +458,10 @@ export async function readInternalScenarioDesignerAssignment(
   await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, item)
   const { revision, analysis, analysisCharter, targetObservation, resourceResolution, scope } =
     await readCompletedInternalDiscovery(journey, tx)
+  const designPlans = await currentDesignPlans(
+    { journeyId: journey.id, targetProjectId: journey.targetProjectId, discoveryRevisionId: revision.id },
+    tx,
+  )
   const authorization = JSON.parse(item.authorizationScopeJson)
   const inputArtifacts = JSON.parse(item.inputArtifactRefsJson) as Array<{
     kind: string
@@ -517,6 +530,7 @@ export async function readInternalScenarioDesignerAssignment(
     discoveryCompletionHash: revision.completionHash!,
     inputArtifacts,
     analysisCharter,
+    ...(designPlans ? { designPlans } : {}),
     targetObservation,
     resourceResolution,
     scope,
@@ -622,6 +636,20 @@ async function persistScenarioPortfolioSubmission(
       contentHash: hash(scenario),
     })),
   })
+  if (portfolio.scenarios.some(designProof)) {
+    await checkpoint(
+      tx,
+      {
+        journeyId: journey.id,
+        targetProjectId: journey.targetProjectId,
+        discoveryRevisionId: discovery.id,
+        runId: attempt.id,
+      },
+      'propose_scenarios',
+      'ACCEPTED',
+      { portfolioId: created.id, contentHash },
+    )
+  }
   if (predecessor) await carryForwardUnchangedScenarioDecisions(predecessor, created, tx)
   return created
 }
@@ -903,6 +931,7 @@ export async function publishQualityJourneyScenarioPortfolio(
         portfolio.contentHash !== value.payload.artifactHash
       )
         throw new ServiceError('Only the exact current scenario portfolio may be published.', 'CONFLICT')
+      await assertStoredDesignPortfolio(portfolio, () => approvedRequirementIds(journey.id, tx), tx)
       if (portfolio.decisions.length === portfolio.scenarios.length)
         await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, value)
       await beforeWrite(tx, value)
@@ -1099,6 +1128,11 @@ async function managedCoverageRepairProposal(journey: QualityJourney, portfolio:
       .filter(row => !rejected.has(row.scenarioRevisionId))
       .flatMap(row => scenarioRequirementIds(row)),
   )
+  if (rejected.size && (await db.journeyDesign.findUnique({ where: { journeyId: journey.id } }))) {
+    for (const row of portfolio.scenarios.filter(row => rejected.has(row.scenarioRevisionId))) {
+      for (const id of scenarioRequirementIds(row)) if (!missing.includes(id)) missing.push(id)
+    }
+  }
   if (!missing.length) return null
   const predecessor = await db.qualityJourneyWorkAttempt.findFirst({
     where: {
@@ -1269,6 +1303,7 @@ async function exactScenarioDecisionContext(value: ScenarioDecisionInput, tx: Pr
   assertDecisionCommandAuthority(command)
   assertDecisionStateIdentity(command, journey)
   assertDecisionPortfolioIdentity(value, journey, portfolio)
+  await assertStoredDesignPortfolio(portfolio, () => approvedRequirementIds(journey.id, tx), tx)
   const expectedArtifact = {
     kind: 'SCENARIO_PORTFOLIO_REVISION',
     artifactId: portfolio.artifactId,
@@ -1290,7 +1325,7 @@ async function persistScenarioDecisions(
   tx: Prisma.TransactionClient,
 ) {
   for (const [scenarioRevisionId, decision] of decisions) {
-    const requestHash = directDecisionHash(scenarioRevisionId,decision,value.feedback ?? null)
+    const requestHash = directDecisionHash(scenarioRevisionId, decision, value.feedback ?? null)
     const existing = await tx.qualityJourneyScenarioDecision.findUnique({
       where: { portfolioRevisionId_scenarioRevisionId: { portfolioRevisionId: portfolio.id, scenarioRevisionId } },
     })
@@ -1337,7 +1372,9 @@ async function finalizeScenarioDecisions(
   const approvedRows = portfolio.scenarios.filter(scenario => approved.includes(scenario.scenarioRevisionId))
   const requirements = await approvedRequirementIds(journeyId, tx)
   const covered = new Set(approvedRows.flatMap(scenarioRequirementIds))
-  if (!approved.length || missingScenarioRequirements(requirements, covered).length) {
+  const rejectedExample =
+    approvedRows.length !== portfolio.scenarios.length && (await tx.journeyDesign.findUnique({ where: { journeyId } }))
+  if (!approved.length || rejectedExample || missingScenarioRequirements(requirements, covered).length) {
     const journey = await tx.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })
     if (await managedCoverageRepairProposal(journey, { ...portfolio, decisions: all }, tx))
       return { outcome: 'REVISION_REQUIRED', portfolioRevisionId: portfolio.artifactRevisionId }

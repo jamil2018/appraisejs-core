@@ -12,6 +12,7 @@ vi.mock('./managed-journey-progression', () => ({
 }))
 const mocks = vi.hoisted(() => ({
   getAnalysis: vi.fn(),
+  designer: vi.fn(),
   getStatusSnapshot: vi.fn(),
   summarizeRunEvidence: vi.fn(),
   readStatus: vi.fn(),
@@ -41,6 +42,8 @@ const mocks = vi.hoisted(() => ({
   readEvidence: vi.fn(),
 }))
 
+vi.mock('@/services/coordinator/journey-design-service', () => ({ readJourneyDesigner: mocks.designer }))
+vi.mock('@/actions/coordinator/journey-designer-actions', () => ({ saveJourneyDesignerAction: vi.fn() }))
 vi.mock('@/services/coordinator/quality-journey-query-service', () => ({
   getQualityJourneyStatusSnapshot: mocks.getStatusSnapshot,
 }))
@@ -259,6 +262,7 @@ async function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.readConversation.mockResolvedValue(null)
+  mocks.designer.mockResolvedValue(null)
   mocks.readEvidence.mockResolvedValue(null)
   mocks.discoveryCaptureStatus.mockResolvedValue('MANUAL_REQUIRED')
   mocks.managedScoutEvidenceReview.mockResolvedValue(null)
@@ -299,6 +303,35 @@ beforeEach(() => {
 })
 
 describe('QualityJourneyDetailPage', () => {
+  it('combines page checks, design messages and clarification controls for an opted-in Journey', async () => {
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'DISCOVERY', status: 'ACTIVE', unresolvedQuestionIds: [] }))
+    const stages = [
+      { id: 'read', ordinal: 1, content: 'Checking the form', stage: 'DISCOVERY' },
+      { id: 'draft', ordinal: 2, content: 'Reviewing a scenario', stage: 'SCENARIO_DESIGN' },
+    ]
+    mocks.readConversation.mockResolvedValue({ conversation: { id: 'thread' }, messages: [], stageMessages: stages })
+    mocks.designer.mockResolvedValue({
+      version: 1,
+      status: 'AUTHORIZE',
+      routes: ['/explore'],
+      environments: [{ id: 'site', origin: 'https://example.test' }],
+      requirements: [{ id: 'r', label: 'Check search' }],
+      checks: [],
+      questions: [],
+      observations: [],
+      probes: [],
+      checkpoints: [],
+    })
+    await renderPage()
+    const timeline = screen.getByRole('region', { name: 'Journey timeline' })
+    expect(timeline.querySelectorAll('ol[aria-label="Agent stages"] > li')).toHaveLength(1)
+    expect(timeline).toHaveTextContent('Scenario design')
+    expect(timeline).not.toHaveTextContent('Inspection')
+    expect(timeline).toHaveTextContent('Checking the form')
+    expect(timeline).toHaveTextContent('Reviewing a scenario')
+    expect(within(timeline).getByRole('form', { name: 'Design scope' })).toBeVisible()
+  })
+
   it('streams scoped agent progress into the message board as it arrives', async () => {
     let receive: ((event: MessageEvent<string>) => void) | undefined
     class TestEventSource {

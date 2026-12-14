@@ -54,6 +54,7 @@ function reviewInProgress(stage: string) {
 
 function hasNewInlineWork(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
   const stage = snapshot.lifecycle.stage
+  if (scope.unifiedDesign && stage === 'DISCOVERY' && scope.stage !== stage) return true
   if (scope.stage === 'EXECUTION' && stage === 'TRIAGE') return true
   if (stage !== scope.stage && inlineReviewStages.has(stage)) return true
   if (recoveryJustBecameAvailable(scope, snapshot)) return true
@@ -159,6 +160,7 @@ type ObservationScope = {
   initialSnapshot?: QualityJourneyStatusSnapshot | null
   renderedPreparationReady?: boolean
   liveProgress?: boolean
+  unifiedDesign?: boolean
 }
 
 function useJourneyStatusObservation({ journeyId, projectId, stage, version, initialSnapshot }: ObservationScope) {

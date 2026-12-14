@@ -1,0 +1,202 @@
+// Copied into the isolated E2E app only. No network, account or credential store.
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+
+const accountKey = 'a'.repeat(64)
+const model = 'gpt-6.1-sol'
+
+export async function readChatGptJourneyConnection() {
+  return { key: accountKey }
+}
+
+export async function assertChatGptJourneyAccount(key: string | null | undefined) {
+  if (key !== accountKey) throw new Error('Incorrect fixture scope')
+  return key
+}
+
+export async function readChatGptJourneyModelOptions() {
+  return [{ value: model, label: 'Controlled fixture' }]
+}
+
+const analysis = z.object({
+  submissionIdempotencyKey: z.string(),
+  immutableRequirement: z.object({ data: z.object({ objective: z.string() }).passthrough() }),
+  cycleId: z.string(),
+  requirementRevisionId: z.string(),
+  followup: z.object({ predecessorAnalysisRevisionId: z.string() }).optional(),
+  answerResolution: z.object({ allowedResolvedQuestionAnswerIds: z.array(z.string()) }),
+})
+
+function charter(task: z.infer<typeof analysis>) {
+  const objective = task.immutableRequirement.data.objective
+  const inventory = objective.includes('inventory')
+  const baseline = objective.includes('route only')
+  const ask = !inventory && !task.followup && !baseline
+  const criteria = baseline
+    ? [['route', 'The public Explore route is /explore.']]
+    : inventory
+      ? [['stock', 'The Show stock button is available to visitors.']]
+      : [
+          ['header', 'Header search accepts Plum without sign-in.'],
+          ['detail', 'Searching for Apricot returns Apricot Jam and opens its detail page.'],
+          ['empty', 'Searching for Kumquat shows No posts found without unrelated matches.'],
+          [
+            'blank',
+            ask ? 'Clarify the empty query behavior.' : 'A blank submission shows All posts and leaves search usable.',
+          ],
+        ]
+  const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
+  const requirements = criteria.map(([requirementId, statement]) => ({ requirementId, statement, sourceRefs }))
+  return {
+    toolName: 'quality_journey_analysis_submit',
+    arguments: {
+      idempotencyKey: task.submissionIdempotencyKey,
+      predecessorAnalysisRevisionId: task.followup?.predecessorAnalysisRevisionId,
+      charter: {
+        charterId: randomUUID(),
+        analysisRevisionId: randomUUID(),
+        cycleId: task.cycleId,
+        requirementRevisionId: task.requirementRevisionId,
+        objectives: [objective],
+        scope: {
+          included: [inventory ? '/inventory' : '/explore', ...(inventory || baseline ? [] : ['/posts/apricot'])],
+          excluded: ['Sign-in'],
+        },
+        actors: ['Anonymous visitor'],
+        requirements,
+        obligations: requirements.map(({ requirementId, statement }) => ({
+          obligationId: 'check-' + requirementId,
+          requirementId,
+          statement,
+          acceptanceSignals: [statement],
+        })),
+        constraints: ['Only anonymous read-only browsing and search on the specified local fixture.'],
+        assumptions: [],
+        risks: [],
+        acceptanceSignals: criteria.map(([, text]) => text),
+        retiredRequirementIds: [],
+        questions: ask
+          ? [
+              {
+                questionId: 'blank-choice',
+                required: true,
+                prompt: 'What should blank search show?',
+                rationale: 'Blank and no-match searches have distinct outcomes.',
+                suggestedAnswers: ['All posts', 'No posts found'],
+              },
+            ]
+          : [],
+        resolvedQuestionAnswerIds: task.answerResolution.allowedResolvedQuestionAnswerIds,
+      },
+    },
+  }
+}
+
+const operations = new Set([
+  'browser.navigation.goto',
+  'browser.navigation.assertion.assert.url.route.equals',
+  'browser.forms.fill',
+  'browser.assertions.value',
+  'browser.assertions.visible',
+  'browser.text.assertion.assert.element.equals.text',
+  'browser.input.clear',
+  'browser.mouse.click',
+  'browser.element.property.assertion.assert.element.count',
+  'browser.element.state.assertion.assert.element.enabled',
+  'browser.keyboard.press.key.on.element',
+  'browser.synchronization.wait.for.element.state',
+])
+
+function resources(value: unknown) {
+  const task = z
+    .object({
+      resources: z.array(z.object({ kind: z.string(), resourceIndex: z.number(), id: z.string() })),
+      requirements: z.array(z.object({ requirementIndex: z.number() })),
+    })
+    .parse(value)
+  const destination = task.resources.find(item => item.kind === 'MODULE')
+  if (!destination) throw new Error('Missing destination')
+  const selection = task.resources.filter(
+    row => row === destination || row.kind === 'LOCATOR' || operations.has(row.id.split(':')[1]),
+  )
+  return {
+    destinationResourceIndex: destination.resourceIndex,
+    classifications: task.requirements.flatMap(({ requirementIndex }) =>
+      selection.map(({ resourceIndex }) => ({
+        resourceIndex,
+        requirementIndex,
+        classification: 'COMPATIBLE',
+        rationale: 'Available for the read-only navigation and control checks.',
+      })),
+    ),
+    missing: [],
+  }
+}
+
+function proposal(prompt: string) {
+  const value = prompt
+    .split('\n\n')
+    .filter(line => line.startsWith('{'))
+    .map(line => JSON.parse(line))
+    .find(packet => packet.task || packet.role)
+  if (value.immutableRequirement) return charter(analysis.parse(value))
+  if (value.role === 'RESOURCE_EXPLORER') return resources(value)
+  if (value.role === 'SCOUT')
+    return {
+      factIndexes: (value.reviewedPages ?? [value.selectedSnapshot]).flatMap(
+        (page: { facts: { factIndex: number }[] }) => page.facts.map(fact => fact.factIndex),
+      ),
+    }
+  const choices = value.permissibleChoices
+  const idempotencyKey = value.submissionIdempotencyKey
+  if (value.role === 'TEST_SCENARIO_DESIGNER') {
+    const scenarios = choices.designScenarios ?? [
+      {
+        scenarioKey: 'explore',
+        behavioralIntent: {
+          title: 'Explore page route',
+          narrative: 'Verify that Explore is available at its public route.',
+          expectedSignals: ['/explore'],
+          requirementIds: choices.requirementIds,
+          steps: [{ action: 'Assert URL route equals', expected: '/explore' }],
+        },
+        enrichment: {
+          observationIds: choices.observationIds,
+          resourceAssumptionIds: [],
+          feasibilityNotes: ['Route only. Search outcomes need live checks.'],
+        },
+      },
+    ]
+    const portfolio = {
+      coverageRationale: choices.designScenarios
+        ? 'Each case checks an approved behavior.'
+        : 'Only the captured route is established.',
+      scenarios,
+      graph: { edges: [], sharedSetup: [] },
+    }
+    return { toolName: value.toolName, arguments: { idempotencyKey, portfolio } }
+  }
+  if (value.role === 'AUTOMATOR' && choices.designMappings)
+    return { toolName: value.toolName, arguments: { idempotencyKey, scenarios: choices.designMappings } }
+  throw new Error('Unexpected controlled Journey dispatch')
+}
+
+export async function bindChatGptJourneySender(key: string | null | undefined, selected?: string | null) {
+  await assertChatGptJourneyAccount(key)
+  if (selected && selected !== model) throw new Error('Unexpected model')
+  let sent = false
+  return {
+    accountKey,
+    model,
+    assertCurrentAccount: async () => {
+      await assertChatGptJourneyAccount(key)
+    },
+    cleanupVerified: () => sent,
+    async run(prompt: string, _schema: object | undefined, signal: AbortSignal) {
+      signal.throwIfAborted()
+      if (sent) throw new Error('Duplicate controlled send')
+      sent = true
+      return JSON.stringify(proposal(prompt))
+    },
+  }
+}

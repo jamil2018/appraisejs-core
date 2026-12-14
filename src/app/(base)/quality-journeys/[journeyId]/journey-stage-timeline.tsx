@@ -7,6 +7,7 @@ import {
   agentStageForLifecycle,
   agentStageForRole,
   journeyAgentStages,
+  type JourneyAgentStage,
   type JourneyAgentMessage,
   type JourneyStageActivity,
 } from '@/lib/quality-journey/agent-stages'
@@ -37,6 +38,7 @@ function StageMessages({ messages }: { messages: JourneyAgentMessage[] }) {
 export function JourneyStageTimeline({
   activity,
   currentWork,
+  unifiedDesign,
   followLive,
   isPartialHistory,
   lastSavedOrdinal,
@@ -46,6 +48,7 @@ export function JourneyStageTimeline({
 }: {
   activity: JourneyStageActivity[]
   currentWork?: ReactNode
+  unifiedDesign?: boolean
   followLive: boolean
   isPartialHistory: boolean
   lastSavedOrdinal: number
@@ -55,7 +58,10 @@ export function JourneyStageTimeline({
 }) {
   const observation = useJourneyStatusObservationContext()
   const snapshot = followLive ? observation.snapshot : null
-  const currentStage = followLive ? agentStageForLifecycle(snapshot?.lifecycle.stage ?? stage) : undefined
+  // Keep assignment identities intact while presenting one design session.
+  const groupFor = (id?: JourneyAgentStage) => (unifiedDesign && id === 'DISCOVERY' ? 'SCENARIO_DESIGN' : id)
+  const liveStage = snapshot?.lifecycle.stage ?? stage
+  const currentStage = followLive ? groupFor(agentStageForLifecycle(liveStage)) : undefined
   const currentStatus = snapshot?.lifecycle.status ?? status
   const saved = new Map(messages.map(message => [message.id, message]))
   for (const message of snapshot?.agentMessages ?? []) {
@@ -64,13 +70,13 @@ export function JourneyStageTimeline({
   const progress = snapshot?.agentProgress
   const attempt = snapshot?.activity
 
-  const renderedStage = agentStageForLifecycle(stage)
-  const currentAttemptStage = attempt ? agentStageForRole(attempt.role) : undefined
+  const renderedStage = groupFor(agentStageForLifecycle(stage))
+  const currentAttemptStage = attempt ? groupFor(agentStageForRole(attempt.role)) : undefined
   const visibleStages = journeyAgentStages.filter(
     group =>
-      activity.some(event => event.stage === group.id) ||
-      [...saved.values()].some(message => message.stage === group.id) ||
-      (progress?.stage === group.id && progress.events.length > 0) ||
+      activity.some(event => groupFor(event.stage) === group.id) ||
+      [...saved.values()].some(message => groupFor(message.stage) === group.id) ||
+      (groupFor(progress?.stage) === group.id && Boolean(progress?.events.length)) ||
       (currentAttemptStage === group.id && Boolean(attempt?.running || attempt?.needsRecovery)) ||
       (renderedStage === group.id && stage !== 'ANALYSIS' && !isPartialHistory),
   )
@@ -85,12 +91,18 @@ export function JourneyStageTimeline({
       <ol aria-label="Agent stages" className="space-y-4">
         {visibleStages.map((group, index) => {
           const current = currentStage === group.id
+          const label =
+            unifiedDesign && group.id === 'SCENARIO_DESIGN'
+              ? current && liveStage === 'SCENARIO_REVIEW'
+                ? 'Scenario review'
+                : 'Scenario design'
+              : group.label
           const items = [...saved.values()]
-            .filter(message => message.stage === group.id)
+            .filter(message => groupFor(message.stage) === group.id)
             .sort((a, b) => a.ordinal - b.ordinal)
-          const events = activity.filter(event => event.stage === group.id)
+          const events = activity.filter(event => groupFor(event.stage) === group.id)
           const stageAttempt = attempt && currentAttemptStage === group.id ? attempt : null
-          const latestProgress = progress?.stage === group.id ? progress.events.at(-1) : undefined
+          const latestProgress = groupFor(progress?.stage) === group.id ? progress?.events.at(-1) : undefined
           const showProgress = progress?.active || latestProgress === 'RESULT_RECORDED'
           const statusText =
             current && currentStatus === 'PAUSED'
@@ -126,7 +138,7 @@ export function JourneyStageTimeline({
                   aria-current={current ? 'step' : undefined}
                   className="app-focus cursor-pointer rounded-md px-3 py-2 text-sm font-medium"
                 >
-                  {group.label}{' '}
+                  {label}{' '}
                   <span className="ml-2 inline-block text-xs font-normal text-muted-foreground">
                     {statusText ??
                       (items.length

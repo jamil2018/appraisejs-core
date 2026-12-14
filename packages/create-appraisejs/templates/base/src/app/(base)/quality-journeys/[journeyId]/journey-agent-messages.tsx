@@ -22,7 +22,13 @@ const roleStage: Record<string, string> = {
   TRIAGER: 'Results',
 }
 
-export function JourneyAgentMessages({ lastSavedOrdinal = 0 }: { lastSavedOrdinal?: number }) {
+export function JourneyAgentMessages({
+  lastSavedOrdinal = 0,
+  unifiedDesign,
+}: {
+  lastSavedOrdinal?: number
+  unifiedDesign?: boolean
+}) {
   const { snapshot, isOutdated } = useJourneyStatusObservationContext()
   const progress = snapshot?.agentProgress?.stage ? undefined : snapshot?.agentProgress
   const live = snapshot?.agentMessages?.filter(message => !message.stage && message.ordinal > lastSavedOrdinal)
@@ -37,7 +43,9 @@ export function JourneyAgentMessages({ lastSavedOrdinal = 0 }: { lastSavedOrdina
         {progress?.active && !isOutdated && (
           <span aria-hidden="true" className="size-1.5 rounded-full bg-info motion-safe:animate-pulse" />
         )}
-        {stage ?? (commentary?.length ? 'Agent messages' : 'Agent progress')}
+        {unifiedDesign && (stage === 'Inspection' || stage === 'Scenarios')
+          ? 'Scenario design'
+          : (stage ?? (commentary?.length ? 'Agent messages' : 'Agent progress'))}
       </p>
       <div role="log" aria-label="Agent messages" aria-relevant="additions">
         {commentary?.map(message => (

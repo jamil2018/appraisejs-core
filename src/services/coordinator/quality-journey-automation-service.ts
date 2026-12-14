@@ -1,3 +1,6 @@
+import { assertDesignMappings, currentDesignPlans } from './journey-design-gates-service'
+import { exactReviewedScenarioRevision } from './prepared-scenario-approval'
+import { assertDesignRecheck, checkpoint } from './journey-design-knowledge'
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from './prepared-approved-intent'
 import { assertSavedLocatorInventory, captureSavedLocatorInventory } from '@/lib/quality-journey/saved-locator-snapshot'
@@ -101,7 +104,7 @@ const tokenHash = (value: string) => createHash('sha256').update(value).digest('
 
 type ApprovedInput = {
   remediation?: NonNullable<Awaited<ReturnType<typeof qualityJourneyRemediationScope>>>
-  journey: QualityJourney
+  journey: Awaited<ReturnType<typeof activeAutomationJourney>>
   portfolio: {
     id: string
     cycleId: string
@@ -112,14 +115,11 @@ type ApprovedInput = {
     contentHash: string
     approvedIntentHash: string | null
     decisionSetHash: string | null
-    scenarios: Array<{
-      stableScenarioId: string
-      scenarioRevisionId: string
-      behavioralIntentJson: string
-      behavioralIntentHash: string
-      contentHash: string
-      decisions: Array<{ id: string; decision: string; contentHash: string }>
-    }>
+    scenarios: Array<
+      import('@prisma/client').QualityJourneyScenarioRevision & {
+        decisions: Array<{ id: string; decision: string; contentHash: string }>
+      }
+    >
   }
 }
 
@@ -158,6 +158,7 @@ type MappedStep = {
 }
 type AutomationTargetBinding = ReturnType<typeof automationTargetBindingSchema.parse>
 type AutomationResourceAuthority = {
+  verifiedDesign?: boolean
   discoveryRevisionId: string
   resourceResolutionHash: string
   destinationModuleId: string
@@ -251,7 +252,10 @@ async function validateRetainedAutomationMaterialization(
 }
 
 async function activeAutomationJourney(journeyId: string, targetProjectId: string, db: Db) {
-  const journey = await db.qualityJourney.findFirst({ where: { id: journeyId, targetProjectId } })
+  const journey = await db.qualityJourney.findFirst({
+    where: { id: journeyId, targetProjectId },
+    include: { designer: { select: { journeyId: true } } },
+  })
   if (!journey) throw new ServiceError('Quality Journey not found.', 'NOT_FOUND')
   if (journey.stage !== 'AUTOMATION')
     throw new ServiceError('Automator materialization is not active for this journey.', 'CONFLICT')
@@ -687,6 +691,10 @@ export async function readInternalAutomatorAssignment(
       throw new ServiceError('Approved scenario revision content has changed.', 'CONFLICT')
     return scenario
   })
+  const designPlans = await currentDesignPlans(
+    { journeyId: journey.id, targetProjectId: journey.targetProjectId, discoveryRevisionId: revision.id },
+    tx,
+  )
   const [module, definitions, locators] = await loadMaterializationReferences(item, resources, tx)
   assertFrozenResourceContent(resources, module, definitions, locators)
   return {
@@ -695,6 +703,7 @@ export async function readInternalAutomatorAssignment(
     scope: frozen,
     inputArtifacts: refs,
     scenarios,
+    ...(designPlans ? { designPlans } : {}),
     resourceBindings: resources.frozenResourceHashes,
     stepDefinitions: [...readyDefinitionIndex(definitions).values()].map(({ definition }) => ({
       definition,
@@ -886,6 +895,7 @@ function materializeSteps(
   definitions: Map<string, ReadyDefinition>,
   knownLocators: Set<string>,
   operationReferences: ReadonlySet<string>,
+  verifiedDesign: boolean,
 ) {
   const mapped = proposal.steps.map(mapping =>
     materializeStep(
@@ -897,7 +907,7 @@ function materializeSteps(
     ),
   )
   assertApplicationPageEstablished(mapped)
-  assertApprovedBrowserAssertions(intent.steps, proposal.steps)
+  if (!verifiedDesign) assertApprovedBrowserAssertions(intent.steps, proposal.steps)
   return mapped
 }
 
@@ -1290,6 +1300,20 @@ async function persistMaterialization(
     semanticHash,
     targetBindingId,
   } = value
+  if (value.resources.verifiedDesign) {
+    await checkpoint(
+      db,
+      {
+        journeyId: request.journeyId,
+        targetProjectId: request.targetProjectId,
+        discoveryRevisionId: value.resources.discoveryRevisionId,
+        runId: request.attemptId,
+      },
+      'verify_scenario',
+      'PREPARED',
+      { materializationId, scenarioRevisionId: scenario.scenarioRevisionId, scenarioContentHash: scenario.contentHash },
+    )
+  }
   const locatorRequirements = mappedSteps.flatMap(step => step.mapping.locatorRequirements)
   const savedReferences = locatorRequirements.flatMap(requirement =>
     requirement.locatorId ? [requirement.locatorId] : [],
@@ -1896,9 +1920,33 @@ async function authorizeMaterializationRequest(
   const attempt = await tx.qualityJourneyWorkAttempt.findUnique({ where: { id: request.attemptId } })
   const authorizedAttempt = assertAuthorizedAutomatorAttempt(item, attempt)
   const approvedRows = assertCompleteApprovedScenarioCoverage(request, approved)
-  const evidence = await readExploreSuccessorEvidence(authorizedAttempt, tx)
-  if (evidence) assertExactExploreEvidenceBindings(request.scenarios, approvedRows, evidence)
-  else await assertOrdinaryReviewedLocatorBindings(request, tx)
+  const verifiedDesign =
+    Boolean(approved.journey.designer) &&
+    (await assertDesignMappings(
+      { ...request, discoveryRevisionId: approved.portfolio.discoveryRevisionId },
+      approvedRows.map(row => {
+        const scenario = exactReviewedScenarioRevision(row)
+        if (!scenario) throw new ServiceError('Approved scenario revision content has changed.', 'CONFLICT')
+        return scenario
+      }),
+      request.scenarios,
+      tx,
+    ))
+  if (verifiedDesign) {
+    await assertDesignRecheck(
+      {
+        journeyId: request.journeyId,
+        targetProjectId: request.targetProjectId,
+        discoveryRevisionId: approved.portfolio.discoveryRevisionId,
+      },
+      tx,
+    )
+  } else {
+    const evidence = await readExploreSuccessorEvidence(authorizedAttempt, tx)
+    if (evidence) assertExactExploreEvidenceBindings(request.scenarios, approvedRows, evidence)
+    else await assertOrdinaryReviewedLocatorBindings(request, tx)
+  }
+  compiled.resources.verifiedDesign = verifiedDesign
   const replay = await findTerminalAutomatorReplay(request, authorizedAttempt, approvedRows, tx)
   if (replay) return { approved, compiled, approvedRows, replay }
   assertCurrentAutomatorLease(request, authorizedAttempt)
@@ -1952,6 +2000,7 @@ async function planAuthorizedScenarios(
           readyDefinitions,
           knownLocators,
           resources.operationReferences,
+          resources.verifiedDesign === true,
         )
         const materializationId = idFor(
           'materialization',

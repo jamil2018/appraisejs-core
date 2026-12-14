@@ -2051,6 +2051,13 @@ export async function createQualityJourneyInTransaction(
       stateHash: initial.stateHash,
     },
   })
+  // Sample the operator switch only inside initial creation. Never reinterpret an active assignment.
+  if (
+    hostingMode === 'APP_SERVER_LOCAL_V1' &&
+    process.env.APPRAISE_JOURNEY_DESIGN_PROJECTS?.split(',').some(id => id.trim() === input.targetProjectId)
+  ) {
+    await tx.journeyDesign.create({ data: { journeyId, targetProjectId: input.targetProjectId } })
+  }
   await tx.qualityJourneyRevision.create({
     data: { id: revisionId, journeyId, revision: 1, contentJson: json(requirement), contentHash: revisionHash },
   })

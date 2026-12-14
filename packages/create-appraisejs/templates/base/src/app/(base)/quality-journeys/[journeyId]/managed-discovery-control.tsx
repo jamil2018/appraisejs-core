@@ -13,6 +13,7 @@ export function ManagedDiscoveryControl(props: {
   journeyId: string
   stateHash: string
   enabled: boolean
+  unifiedDesign?: boolean
   provider?: ManagedWorkerProvider
   scoutAccepted?: boolean
   resourceAccepted?: boolean
@@ -44,6 +45,7 @@ function DiscoveryCorrectionControl({
   stateHash,
   enabled,
   correctionReady,
+  unifiedDesign,
   resourceAttemptId,
   role = 'RESOURCE_EXPLORER',
 }: {
@@ -52,6 +54,7 @@ function DiscoveryCorrectionControl({
   enabled: boolean
   resourceAttemptId?: string
   correctionReady?: boolean
+  unifiedDesign?: boolean
   role?: 'SCOUT' | 'RESOURCE_EXPLORER'
 }) {
   const resourcesOnly = role === 'RESOURCE_EXPLORER' && !correctionReady && resourceAttemptId
@@ -74,8 +77,11 @@ function DiscoveryCorrectionControl({
               })
               setMessage(
                 result.success
-                  ? 'Inspection is resuming in this Journey.'
-                  : (result.error ?? 'Inspection could not resume.'),
+                  ? unifiedDesign
+                    ? 'Scenario design is resuming.'
+                    : 'Inspection is resuming in this Journey.'
+                  : (result.error ??
+                      (unifiedDesign ? 'Scenario design could not resume.' : 'Inspection could not resume.')),
               )
             } catch {
               setMessage('The correction response was interrupted. Reload to inspect the assignment before continuing.')

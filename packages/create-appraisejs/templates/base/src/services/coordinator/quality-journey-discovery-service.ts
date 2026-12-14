@@ -5,6 +5,8 @@ import {
 import { assertQualityJourneyMutable } from './quality-journey-terminal'
 import { createHash } from 'node:crypto'
 import type { Prisma, PrismaClient, QualityJourney, QualityJourneyWorkItem } from '@prisma/client'
+import { readVerifiedDesign, checkpoint } from './journey-design-knowledge'
+import { designPlan } from './journey-design-gates'
 import { z } from 'zod'
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
@@ -596,7 +598,18 @@ export async function readInternalDiscoveryAssignment(
   const analysisCharter = JSON.parse(charter.artifactJson)
   if (hashAnalysisCharter(analysisCharter) !== revision.analysisRevisionContentHash)
     throw new ServiceError('Frozen Discovery charter content changed.', 'CONFLICT')
+  const verified = await readVerifiedDesign(
+    { journeyId: journey.id, targetProjectId: journey.targetProjectId, discoveryRevisionId: revision.id },
+    tx,
+  )
   const common = {
+    ...(verified
+      ? {
+          designerResources: [
+            ...new Set(verified.checks.flatMap(check => designPlan(verified.origin, check).resources)),
+          ],
+        }
+      : {}),
     discoveryRevisionId: revision.id,
     cycleId: revision.cycleId,
     analysisCharter,
@@ -631,9 +644,12 @@ export async function readInternalDiscoveryAssignment(
   const evidence = await readInternalScoutEvidence(revision, tx)
   const reviewed = scope.routes.length > 1 ? await readSealedManagedScoutEvidence(revision, evidence, tx) : null
   const waitingForReview =
+    !verified &&
     scope.routes.length > 1 &&
     !reviewed &&
     (item.currentAttempt === 0 || evidence.some(page => page.snapshotId === managedScoutSnapshotId(revision.id)))
+  if (verified && evidence[0]?.snapshotId !== 'design:' + hash(verified.checks.map(c => c.evidenceHash)).slice(7))
+    throw new ServiceError('Recheck the active inspection receipt.', 'CONFLICT')
   if (!evidence.length || waitingForReview)
     throw new ServiceError(
       waitingForReview
@@ -1149,6 +1165,29 @@ async function submitQualityJourneyTargetObservationInTransaction(
     return { replayed: true, discoveryRevision: revision }
   }
   if (!analysis) throw new ServiceError('Discovery analysis authority is unavailable.', 'CONFLICT')
+  const design = await readVerifiedDesign(
+    { journeyId: revision.journeyId, targetProjectId: revision.targetProjectId, discoveryRevisionId: revision.id },
+    tx,
+  )
+  if (
+    design &&
+    (bundle.targetSnapshot.snapshotId !== 'design:' + hash(design.checks.map(c => c.evidenceHash)).slice(7) ||
+      json(bundle.observations.map(o => o.fact).sort()) !==
+        json(design.checks.map(c => [c.subject, c.signal].join(' · ')).sort()))
+  )
+    throw new ServiceError('The selection must include every verified observation.', 'CONFLICT')
+  if (design)
+    await checkpoint(
+      tx,
+      {
+        journeyId: revision.journeyId,
+        targetProjectId: revision.targetProjectId,
+        discoveryRevisionId: revision.id,
+        runId: request.attemptId,
+      },
+      'verify_product_knowledge',
+      'ACCEPTED',
+    )
   assertBundleBase(bundle, revision, analysis, revision.scoutWorkItemId, revision.scoutInputHash)
   const { item, attempt, authorization } = await assertAttempt(
     { ...bundle, ownerToken: request.ownerToken, leaseId: request.leaseId },
@@ -1373,6 +1412,27 @@ async function submitQualityJourneyResourceResolutionInTransaction(
     return { replayed: true, discoveryRevision: revision }
   }
   if (!analysis) throw new ServiceError('Discovery analysis authority is unavailable.', 'CONFLICT')
+  const design = await readVerifiedDesign(
+    { journeyId: revision.journeyId, targetProjectId: revision.targetProjectId, discoveryRevisionId: revision.id },
+    tx,
+  )
+  if (design) {
+    const compatible = new Set(bundle.reusable.map(item => item.resourceId))
+    for (const check of design.checks)
+      if (designPlan(design.origin, check).resources.some(id => !compatible.has(id)))
+        throw new ServiceError('A required verified operation is missing from the resource selection.', 'CONFLICT')
+    await checkpoint(
+      tx,
+      {
+        journeyId: revision.journeyId,
+        targetProjectId: revision.targetProjectId,
+        discoveryRevisionId: revision.id,
+        runId: request.attemptId,
+      },
+      'lookup_project_resources',
+      'ACCEPTED',
+    )
+  }
   assertBundleBase(bundle, revision, analysis, revision.resourceWorkItemId, revision.resourceInputHash)
   const { item, attempt, authorization } = await assertAttempt(
     { ...bundle, ownerToken: request.ownerToken, leaseId: request.leaseId },

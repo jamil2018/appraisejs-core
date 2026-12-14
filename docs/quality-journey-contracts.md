@@ -5,6 +5,32 @@ scenario review, automation, managed execution, triage, report review, and closu
 artifact revisions, approvals, evidence, commands, and transitions. Coordinator conversation and worker sessions are
 never lifecycle authority.
 
+## Verified design contract v1
+
+[Project opt-in and operator workflow](quality-journey-operator-guide.md#verified-design-for-disposable-projects)
+apply to newly created managed Journeys. Migration `20261215010000_journey_verified_design` adds six tables.
+A missing `JourneyDesign` preserves the pre-existing behavior. Roll back enrollment by removing project IDs from
+the server setting. Do not drop populated tables or edit approval and assignment records.
+
+The design session binds the current Discovery revision and exact charter approval. The same session coordinates
+owned Chromium, the frozen project inventory, the existing Scout and Resource Explorer submissions, the Designer
+proposal and the Automator. Each existing worker keeps its own lease, consumed-send protection, provider and
+account checks. These internal submissions remain distinct until equivalent live-provider recovery is qualified.
+The browser adapter accepts only structured public examples. Models cannot supply evidence, selectors or code.
+
+- `JourneyObservation` records a versioned, scoped semantic state. Navigation, interactions and document changes
+  expire the in-process capture. Transition edges bind a control reference to the prior state.
+- `JourneyProductClaim` holds observed subject, action and signal with revision ancestry. The lookup key includes
+  project, account, anonymous profile, origin, environment version, route, region and data identity. Scope alone
+  never establishes truth. `JourneyVerification` binds exact states and completed operations in the consuming
+  Journey. A new Journey needs a new check even for an unchanged claim.
+- `JourneyDesignQuestion` is the current conflict projection. Append-only checkpoints preserve decisions, accepted
+  tool operations, pending effects and draft history. Answers are intent. The check remains unverified until a
+  live observation meets its evidence contract.
+- Scenario enrichment commits to verification, claim and observation IDs, operation order and mapping digest.
+  Review, approval, materialization and run selection reconstruct the approved bindings. The pre-publication
+  recheck records fresh verification IDs separately so the approved proof stays immutable.
+
 ## Structured requirement intake
 
 `QualityJourneyRequirement/v1` is shared by the Appraise UI, coordinator API, and MCP. Its schema identifier is
