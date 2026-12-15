@@ -1,4 +1,4 @@
-import { scenarioGaps } from '@/lib/quality-journey/scenario-clarification'
+import { coverageSections, scenarioGaps } from '@/lib/quality-journey/scenario-clarification'
 import { assertDesignPortfolio, assertStoredDesignPortfolio, currentDesignPlans } from './journey-design-gates-service'
 import { designProof } from './journey-design-gates'
 import { checkpoint } from './journey-design-knowledge'
@@ -1262,8 +1262,11 @@ function assertScenarioDecisionNotBlocked(
   decisions: Map<string, 'APPROVED' | 'REJECTED'>,
   portfolio: CurrentScenarioPortfolio,
 ) {
+  const coverageBlocked = coverageSections(portfolio.coverageRationale).questions.length > 0
   if (
-    portfolio.scenarios.some(row => decisions.get(row.scenarioRevisionId) === 'APPROVED' && scenarioGaps(row).blocked)
+    portfolio.scenarios.some(
+      row => decisions.get(row.scenarioRevisionId) === 'APPROVED' && (coverageBlocked || scenarioGaps(row).blocked),
+    )
   )
     throw new ServiceError(
       'Resolve the open questions and review the revised steps before approving this scenario.',

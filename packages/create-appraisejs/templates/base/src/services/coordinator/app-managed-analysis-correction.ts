@@ -473,10 +473,13 @@ export async function readAppManagedAnalysisCorrectionIssuanceInTransaction(
     authorization?.maxAttempts !== 1
   )
     deny('Analysis correction issuance no longer binds its exact predecessor, owner and inputs.')
+  const dispatchedAt = new Date(correction.dispatchStartedAt)
   if (
     correction.reuseProposalHash &&
     (!prior.startedAt ||
-      (await retainedCollision(JSON.parse(prior.failureJson!), prior.startedAt, true, tx)) !==
+      !Number.isFinite(dispatchedAt.getTime()) ||
+      dispatchedAt < prior.startedAt ||
+      (await retainedCollision(JSON.parse(prior.failureJson!), dispatchedAt, true, tx)) !==
         correction.reuseProposalHash)
   )
     deny('The original criteria no longer match this recovery.')

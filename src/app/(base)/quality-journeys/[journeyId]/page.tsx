@@ -35,7 +35,7 @@ import { notFound } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { requireActiveProject } from '@/lib/active-project'
-import { scenarioGaps } from '@/lib/quality-journey/scenario-clarification'
+import { coverageSections, scenarioGaps } from '@/lib/quality-journey/scenario-clarification'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { getQualityJourneyAnalysis } from '@/services/coordinator/quality-journey-analysis-service'
 import { getQualityJourneyDiscovery } from '@/services/coordinator/quality-journey-discovery-service'
@@ -866,9 +866,12 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   }
   const legacy = journey.journey.hostingMode === 'EXTERNAL_LEGACY'
   const paused = journey.journey.status === 'PAUSED'
+  const coverageBlocked = coverageSections(presentation.portfolio?.coverageRationale ?? '').questions.length > 0
   const scenarioPending =
     stage === 'SCENARIO_REVIEW' &&
-    presentation.portfolio?.scenarios.some(row => !row.decisions.length && scenarioGaps(row).blocked)
+    presentation.portfolio?.scenarios.some(
+      row => !row.decisions.length && (coverageBlocked || scenarioGaps(row).blocked),
+    )
   const hasQuestion =
     answerable &&
     (journey.journey.unresolvedQuestionIds.length > 0 ||
@@ -1109,6 +1112,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     <JourneyStatusObservationProvider
       initialSnapshot={initialSnapshot}
       renderedPreparationReady={presentation.allPrepared}
+      renderedQuestionCount={stage === 'ANALYSIS' ? journey.journey.unresolvedQuestionIds.length : undefined}
       liveProgress={managedActive}
       unifiedDesign={Boolean(detail.designer)}
       journeyId={journeyId}

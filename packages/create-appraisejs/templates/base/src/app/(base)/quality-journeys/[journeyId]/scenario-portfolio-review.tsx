@@ -16,7 +16,7 @@ import { toast } from '@/hooks/use-toast'
 import type { DesignerView } from '@/lib/quality-journey/designer'
 import { designPinSchema } from '@/lib/quality-journey/designer-pin'
 import { EvidenceLinks } from './designer-evidence'
-import { scenarioGaps, unresolvedStep } from '@/lib/quality-journey/scenario-clarification'
+import { coverageSections, scenarioGaps, unresolvedStep } from '@/lib/quality-journey/scenario-clarification'
 import { ScenarioClarification } from './scenario-clarification'
 import { ScenarioCoverage, type CoverageScope } from './scenario-coverage'
 import { ScenarioFlow, type ScenarioFlowStep } from './scenario-flow'
@@ -280,7 +280,7 @@ function ScenarioReviewCard({
 }: {
   scenario: Scenario
   design?: DesignerView | null
-  review: { isPending: boolean; hasFeedback: boolean; hasComment: boolean } | null
+  review: { coverageBlocked: boolean; isPending: boolean; hasFeedback: boolean; hasComment: boolean } | null
   onDecide: (scenarioRevisionId: string, decision: 'APPROVED' | 'REJECTED') => void
   onAddComment: (scenarioRevisionId: string) => void
 }) {
@@ -307,7 +307,7 @@ function ScenarioReviewCard({
       />
       {review && !scenario.decisions.length && (
         <ScenarioDecisionControls
-          unresolved={scenarioGaps(scenario).blocked}
+          unresolved={review.coverageBlocked || scenarioGaps(scenario).blocked}
           hasComment={review.hasComment}
           hasFeedback={review.hasFeedback}
           isPending={review.isPending}
@@ -628,10 +628,12 @@ function ScenarioPortfolioReviewContent({
   const pendingScenarioRevisionIds = orderedScenarios.flatMap(scenario =>
     scenario.decisions.length ? [] : [scenario.scenarioRevisionId],
   )
+  const coverageQuestions = coverageSections(portfolio.coverageRationale).questions
   const gaps = orderedScenarios
     .filter(row => !row.decisions.length)
     .map(scenarioGaps)
     .filter(gap => gap.blocked)
+  const unresolved = gaps.length > 0 || (pendingScenarioRevisionIds.length > 0 && coverageQuestions.length > 0)
   const selectedIndex = Math.max(
     0,
     orderedScenarios.findIndex(scenario => scenario.scenarioRevisionId === selectedScenarioId),
@@ -775,14 +777,17 @@ function ScenarioPortfolioReviewContent({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-5">
-        {canReview && portfolio.reviewHash && gaps.length > 0 && (
+        {canReview && portfolio.reviewHash && unresolved && (
           <ScenarioClarification
             key={portfolio.reviewHash}
             journeyId={journeyId}
             expectedStateHash={stateHash}
             expectedReviewHash={portfolio.reviewHash}
             actions={gaps.flatMap(gap => gap.actions)}
-            questions={gaps.flatMap(gap => gap.questions)}
+            questions={[
+              ...coverageQuestions.map(prompt => ({ prompt, options: [] })),
+              ...gaps.flatMap(gap => gap.questions),
+            ]}
             pending={isPending}
             onRevise={answer => requestRevision([feedback.trim(), answer].filter(Boolean).join('\n'))}
           />
@@ -870,6 +875,7 @@ function ScenarioPortfolioReviewContent({
                 canReview
                   ? {
                       isPending,
+                      coverageBlocked: coverageQuestions.length > 0,
                       hasFeedback: Boolean(feedback.trim()),
                       hasComment: Boolean(comment.trim()),
                     }
@@ -889,7 +895,7 @@ function ScenarioPortfolioReviewContent({
           onFeedbackChange={setFeedback}
           onRequestRevision={() => requestRevision()}
           review={{
-            unresolved: gaps.length > 0,
+            unresolved,
             canReview,
             isPending,
             feedback,

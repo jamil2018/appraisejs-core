@@ -60,10 +60,16 @@ it('checks only the anonymous page in the accepted inspection, includes API-rend
       environment: { findFirst: async () => env },
     } as unknown as PrismaClient
     receipts.mockResolvedValue([
-      { ...ref, environmentId: 'env', routeId: '/' },
+      { ...ref, environmentId: 'env', routeId: '/', facts: [origin, 'The page header has a visible search field.'] },
       { ...ref, environmentId: 'env', routeId: '/not-approved', contentHash: 'other' },
     ])
     const review = { expectedStateHash: 'state', expectedReviewHash: 'review' }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const saved = await checkScenarioPages(client, target)
+      expect(saved).toMatchObject([{ path: '/', capturedFacts: ['The page header has a visible search field.'] }])
+      expect(JSON.stringify(saved)).not.toContain(origin)
+    }
+    expect(requests).toEqual([])
     const check = checkScenarioPages(client, { ...target, review })
     expect(checkScenarioPages(client, { ...target, review })).toBe(check)
     const pages = await check

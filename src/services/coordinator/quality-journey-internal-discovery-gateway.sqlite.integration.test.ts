@@ -1050,57 +1050,64 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     expect(await f.client.qualityJourneyBlocker.count({ where: { reasonCode: 'ATTEMPT_BUDGET_EXHAUSTED' } })).toBe(1)
   }, 30_000)
 
-  it('blocks a direct approval while Design is waiting for an answer', async () => {
-    const f = await localFixture()
-    localSender.run.mockImplementationOnce(async (prompt: string) => {
-      const draft = JSON.parse(scenarioOutput(prompt))
-      draft.arguments.portfolio.scenarios[0].enrichment.feasibilityNotes = [
-        'Question — Which checkout should we use?',
-        'Option — Guest checkout',
-      ]
-      return JSON.stringify(draft)
-    })
-    await startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
-    const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
-    const decision = {
-      approvedScenarioRevisionIds: [portfolio.scenarios[0]!.scenarioRevisionId],
-      rejectedScenarioRevisionIds: [],
-    }
-    const scope = await f.input('TEST_SCENARIO_DESIGNER')
-    await expect(
-      decideQualityJourneyScenarios(
-        {
-          ...decision,
-          expectedReviewHash: portfolio.reviewHash,
-          command: {
-            ...f.scope,
-            schemaVersion: qualityJourneyContractVersion,
-            actor: 'USER',
-            command: 'DECIDE_SCENARIOS',
-            commandId: 'blocked-approval',
-            idempotencyKey: 'blocked-approval',
-            expectedStateHash: scope.expectedStateHash,
-            inputArtifactRefs: [
-              {
-                kind: 'SCENARIO_PORTFOLIO_REVISION',
-                artifactId: portfolio.artifactId,
-                revisionId: portfolio.artifactRevisionId,
-                contentHash: portfolio.contentHash,
+  it.each(['scenario', 'coverage'])(
+    'blocks a direct approval while a %s question is open',
+    async kind => {
+      const f = await localFixture()
+      localSender.run.mockImplementationOnce(async (prompt: string) => {
+        const draft = JSON.parse(scenarioOutput(prompt))
+        if (kind === 'coverage')
+          draft.arguments.portfolio.coverageRationale += '\nStill unclear — Which checkout should we use?'
+        else
+          draft.arguments.portfolio.scenarios[0].enrichment.feasibilityNotes = [
+            'Question — Which checkout should we use?',
+            'Option — Guest checkout',
+          ]
+        return JSON.stringify(draft)
+      })
+      await startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
+      const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
+      const decision = {
+        approvedScenarioRevisionIds: [portfolio.scenarios[0]!.scenarioRevisionId],
+        rejectedScenarioRevisionIds: [],
+      }
+      const scope = await f.input('TEST_SCENARIO_DESIGNER')
+      await expect(
+        decideQualityJourneyScenarios(
+          {
+            ...decision,
+            expectedReviewHash: portfolio.reviewHash,
+            command: {
+              ...f.scope,
+              schemaVersion: qualityJourneyContractVersion,
+              actor: 'USER',
+              command: 'DECIDE_SCENARIOS',
+              commandId: 'blocked-approval',
+              idempotencyKey: 'blocked-approval',
+              expectedStateHash: scope.expectedStateHash,
+              inputArtifactRefs: [
+                {
+                  kind: 'SCENARIO_PORTFOLIO_REVISION',
+                  artifactId: portfolio.artifactId,
+                  revisionId: portfolio.artifactRevisionId,
+                  contentHash: portfolio.contentHash,
+                },
+              ],
+              payload: {
+                ...decision,
+                portfolioRevisionId: portfolio.artifactRevisionId,
+                portfolioHash: portfolio.contentHash,
               },
-            ],
-            payload: {
-              ...decision,
-              portfolioRevisionId: portfolio.artifactRevisionId,
-              portfolioHash: portfolio.contentHash,
             },
           },
-        },
-        f.client,
-        trustedHumanCoordinatorSession,
-      ),
-    ).rejects.toThrow('Resolve the open questions')
-    expect(await f.client.qualityJourneyScenarioDecision.count()).toBe(0)
-  }, 30000)
+          f.client,
+          trustedHumanCoordinatorSession,
+        ),
+      ).rejects.toThrow('Resolve the open questions')
+      expect(await f.client.qualityJourneyScenarioDecision.count()).toBe(0)
+    },
+    30000,
+  )
 
   it('requests a new scenario for the coverage lost by a human rejection', async () => {
     const f = await localFixture()

@@ -24,3 +24,20 @@ export function scenarioGaps(row: { behavioralIntentJson: string; enrichmentJson
     }
   return { actions, questions, blocked: Boolean(actions.length || questions.length) }
 }
+
+export function coverageSections(rationale: string) {
+  const lines = rationale
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+  const goals: string[] = []
+  const questions: string[] = []
+  const excluded: string[] = []
+  for (const line of lines) {
+    const section = /^(Still unclear|Not covered)\s*[—–:-]\s*(.+)$/i.exec(line)
+    if (!section) goals.push(line)
+    else if (section[1].toLowerCase() === 'still unclear') questions.push(section[2])
+    else excluded.push(section[2])
+  }
+  return { goals, questions, excluded }
+}

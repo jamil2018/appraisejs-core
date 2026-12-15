@@ -48,18 +48,34 @@ export function parseDiscoveryControlPresence(value: unknown): DiscoveryControlP
   return presenceSchema.parse(value)
 }
 
+const controlFacts = {
+  email: 'Appraise observed a visible email input in the captured target document.',
+  password: 'Appraise observed a visible password input in the captured target document.',
+  submit: 'Appraise observed a visible submit control in the captured target document.',
+  headerSearch: 'The page header has a visible search field.',
+  search: 'The page has a visible search field.',
+  form: 'A visible search field is inside a form.',
+  button: 'The page has a visible search button.',
+  results: 'The page has a visible results section.',
+  heading: 'Appraise observed a visible heading in the captured target document.',
+}
+
+// Receipts also contain the target URL and access metadata. Only project known presence facts.
+const knownControlFacts = new Set(Object.values(controlFacts))
+export function capturedControlFacts(facts: string[]) {
+  return facts.filter(fact => knownControlFacts.has(fact))
+}
+
 export function discoveryControlPresenceFacts(presence: DiscoveryControlPresence): string[] {
   const parsed = presenceSchema.parse(presence)
   return [
-    ...(parsed.emailInput ? ['Appraise observed a visible email input in the captured target document.'] : []),
-    ...(parsed.passwordInput ? ['Appraise observed a visible password input in the captured target document.'] : []),
-    ...(parsed.submitControl ? ['Appraise observed a visible submit control in the captured target document.'] : []),
-    ...(parsed.searchField
-      ? [parsed.headerSearch ? 'The page header has a visible search field.' : 'The page has a visible search field.']
-      : []),
-    ...(parsed.searchForm ? ['A visible search field is inside a form.'] : []),
-    ...(parsed.searchButton ? ['The page has a visible search button.'] : []),
-    ...(parsed.results ? ['The page has a visible results section.'] : []),
-    ...(parsed.heading ? ['Appraise observed a visible heading in the captured target document.'] : []),
+    ...(parsed.emailInput ? [controlFacts.email] : []),
+    ...(parsed.passwordInput ? [controlFacts.password] : []),
+    ...(parsed.submitControl ? [controlFacts.submit] : []),
+    ...(parsed.searchField ? [parsed.headerSearch ? controlFacts.headerSearch : controlFacts.search] : []),
+    ...(parsed.searchForm ? [controlFacts.form] : []),
+    ...(parsed.searchButton ? [controlFacts.button] : []),
+    ...(parsed.results ? [controlFacts.results] : []),
+    ...(parsed.heading ? [controlFacts.heading] : []),
   ]
 }

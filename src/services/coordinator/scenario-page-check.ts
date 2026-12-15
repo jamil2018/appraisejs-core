@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { anonymousBrowserScope, browserFields } from '../environment/journey-browser-scope'
+import { capturedControlFacts } from './quality-journey-discovery-control-presence'
 import { inspectAnalysisPage } from './journey-observer'
 import { observerScopeSchema } from './journey-observer-contract'
 import { startJourneyObserver } from './journey-observer-runtime'
@@ -69,20 +70,13 @@ async function scenarioPageScope(client: PrismaClient, input: Scope) {
   )
     return
   const receipts = await readInternalScoutEvidence(revision, client, true)
-  const routes = [
-    ...new Set(
-      receipts
-        .filter(
-          row =>
-            row.environmentId === environmentId &&
-            bundle.evidenceReceipts.some(
-              ref => ref.artifactId === row.artifactId && ref.contentHash === row.contentHash,
-            ),
-        )
-        .map(row => row.routeId),
-    ),
-  ].slice(0, 3)
-  return observerScopeSchema.safeParse({
+  const admitted = receipts.filter(
+    row =>
+      row.environmentId === environmentId &&
+      bundle.evidenceReceipts.some(ref => ref.artifactId === row.artifactId && ref.contentHash === row.contentHash),
+  )
+  const routes = [...new Set(admitted.map(row => row.routeId))].slice(0, 3)
+  const scopeToCheck = observerScopeSchema.safeParse({
     journeyId,
     targetProjectId,
     environmentId,
@@ -91,6 +85,8 @@ async function scenarioPageScope(client: PrismaClient, input: Scope) {
     allowSearch: false,
     scopeHash: journey.stateHash,
   }).data
+  if (!scopeToCheck) return
+  return { scope: scopeToCheck, admitted }
 }
 
 function failureReason(error: unknown) {
@@ -104,13 +100,25 @@ function failureReason(error: unknown) {
 }
 
 async function inspect(client: PrismaClient, input: Scope) {
-  const scope = await scenarioPageScope(client, input)
-  if (!scope) return
+  const target = await scenarioPageScope(client, input)
+  if (!target) return
+  const { scope, admitted } = target
+  // A legacy inspection is evidence, not permission to navigate again on every worker attempt.
+  // Only the explicit review action, bound to the current portfolio, requests a fresh browser.
+  if (!input.review)
+    return scope.routes.map(path => ({
+      path,
+      observed: true,
+      controls: [],
+      limitations: [],
+      issue: null,
+      capturedFacts: capturedControlFacts(admitted.find(row => row.routeId === path)!.facts),
+    }))
   const pages = []
   for (const path of scope.routes) {
     const browser = await startJourneyObserver()
     try {
-      if (JSON.stringify(scope) !== JSON.stringify(await scenarioPageScope(client, input))) return
+      if (JSON.stringify(scope) !== JSON.stringify((await scenarioPageScope(client, input))?.scope)) return
       const page = await inspectAnalysisPage(
         browser.page,
         scope,
@@ -131,7 +139,7 @@ async function inspect(client: PrismaClient, input: Scope) {
       await browser.close()
     }
   }
-  if (JSON.stringify(scope) === JSON.stringify(await scenarioPageScope(client, input))) return pages
+  if (JSON.stringify(scope) === JSON.stringify((await scenarioPageScope(client, input))?.scope)) return pages
 }
 
 const checks = new Map<string, ReturnType<typeof inspect>>()

@@ -121,6 +121,7 @@ describe('ScenarioPortfolioReview', () => {
     actions.check.mockResolvedValueOnce({ issue: 'NETWORK', controls: [] })
     fireEvent.click(screen.getByRole('button', { name: 'Check the page' }))
     expect(await screen.findByText(/finish loading the approved page/)).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'In the header' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'In the header' }))
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
     expect(await screen.findByText(/Some images didn’t load/)).toBeVisible()
@@ -133,6 +134,7 @@ describe('ScenarioPortfolioReview', () => {
       expectedStateHash: 'state',
       expectedReviewHash: 'review',
     })
+    await waitFor(() => expect(screen.getByRole('button', { name: /Press Enter/ })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: /Press Enter/ }))
     await waitFor(() =>
       expect(actions.revision).toHaveBeenCalledWith(
@@ -230,6 +232,11 @@ describe('ScenarioPortfolioReview', () => {
     expect(within(coverage).getByText('Check that shoppers can search for items.')).toBeVisible()
     expect(within(coverage).getByText('What happens when there are no results?')).toBeVisible()
     expect(within(coverage).getByText('Sorting by price.')).not.toBeVisible()
+    expect(screen.getByRole('button', { name: 'Approve pending scenarios' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Approve exact scenario' })).toBeDisabled()
+    expect(screen.getByRole('region', { name: 'Resolve scenario questions' })).toHaveTextContent(
+      'What happens when there are no results?',
+    )
     fireEvent.click(screen.getByText(/View observation/))
     expect(screen.getByText('Search')).toBeVisible()
     fireEvent.click(screen.getByText('Automation details'))
@@ -345,7 +352,7 @@ describe('ScenarioPortfolioReview', () => {
           behavioralIntentHash: 'sha256:bbb',
           enrichmentHash: 'sha256:ccc',
           layoutHash: 'sha256:ddd',
-          coverageRationale: 'Coverage.',
+          coverageRationale: 'Coverage.\nNot covered — Discounts.',
           graphJson: JSON.stringify({ edges: [], sharedSetup: [] }),
           reviewHash: 'sha256:eee',
           comments: [

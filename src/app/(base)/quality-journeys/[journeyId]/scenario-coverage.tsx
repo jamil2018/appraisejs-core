@@ -1,3 +1,4 @@
+import { coverageSections, unresolvedStep } from '@/lib/quality-journey/scenario-clarification'
 import { CircleHelp, Target } from 'lucide-react'
 import type { ScenarioFlowStep } from './scenario-flow'
 
@@ -28,31 +29,22 @@ function reviewWording(text: string) {
     .replace(/^Confirm results that match the search term appear\b/i, 'Check that matching results appear')
 }
 
-function coverageSummary(rationale: string, scenarios: Plan[], scope?: CoverageScope) {
-  const lines = rationale
-    .split(/\r?\n/)
-    .map(line => line.trim())
-    .filter(Boolean)
-  const goals: string[] = []
-  const questions: string[] = []
-  const excluded: string[] = []
-  for (const line of lines) {
-    const section = /^(Still unclear|Not covered)\s*[—–:-]\s*(.+)$/i.exec(line)
-    if (!section) goals.push(line)
-    else if (section[1].toLowerCase() === 'still unclear') questions.push(section[2])
-    else excluded.push(section[2])
-  }
+function coverageChecks(goals: string[], scenarios: Plan[], scope?: CoverageScope) {
   const linked = new Set(scenarios.flatMap(plan => plan.requirementIds))
   const plain =
     readable(goals.join(' ')) && ![...linked].some(id => id.length >= 4 && goals.some(line => line.includes(id)))
+  if (plain) return goals
   const requirements = scope?.requirements.filter(row => linked.has(row.requirementId) && readable(row.statement))
+  if (requirements?.length) return requirements.map(row => row.statement)
   const titles = scenarios.map(plan => plan.title).filter(readable)
-  const checks = plain ? goals : requirements?.length ? requirements.map(row => row.statement) : titles
+  return titles.length ? titles : ['Review the proposed steps below.']
+}
+
+function coverageSummary(rationale: string, scenarios: Plan[], scope?: CoverageScope) {
+  const { goals, questions, excluded } = coverageSections(rationale)
   const unclear = questions.filter(readable)
   const flaggedSteps = !unclear.length
-  const pending = scenarios
-    .flatMap(plan => plan.steps)
-    .filter(step => /^needs clarification\b/i.test(step.expected?.trim() ?? ''))
+  const pending = scenarios.flatMap(plan => plan.steps).filter(step => unresolvedStep(step.expected ?? ''))
   const missingControls =
     flaggedSteps &&
     pending.length > 0 &&
@@ -60,7 +52,7 @@ function coverageSummary(rationale: string, scenarios: Plan[], scope?: CoverageS
   if (flaggedSteps) unclear.push(...pending.map(step => step.action).filter(readable))
   if (pending.length && !unclear.length) unclear.push('Review the flagged steps in the scenarios below.')
   return {
-    checks: checks.length ? checks : ['Review the proposed steps below.'],
+    checks: coverageChecks(goals, scenarios, scope),
     unclear: [...new Set(unclear)],
     flaggedSteps,
     missingControls,

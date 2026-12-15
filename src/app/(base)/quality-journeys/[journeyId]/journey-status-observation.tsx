@@ -59,15 +59,14 @@ function hasNewInlineWork(scope: ObservationScope, snapshot: QualityJourneyStatu
   if (stage !== scope.stage && inlineReviewStages.has(stage)) return true
   if (recoveryJustBecameAvailable(scope, snapshot)) return true
   if (preparationJustCompleted(scope, snapshot) || preparationJustStopped(scope, snapshot)) return true
-  return hasNewJourneyAttention(scope.initialSnapshot?.attention, snapshot.attention)
+  return hasNewJourneyAttention(scope, snapshot.attention)
 }
 
-function hasNewJourneyAttention(
-  previous: QualityJourneyStatusSnapshot['attention'] | undefined,
-  current: QualityJourneyStatusSnapshot['attention'],
-) {
+function hasNewJourneyAttention(scope: ObservationScope, current: QualityJourneyStatusSnapshot['attention']) {
+  // The status read can already include a question that arrived after the page read its review data.
+  const previous = scope.initialSnapshot?.attention
   return (
-    current.unresolvedQuestionCount > (previous?.unresolvedQuestionCount ?? 0) ||
+    current.unresolvedQuestionCount > (scope.renderedQuestionCount ?? previous?.unresolvedQuestionCount ?? 0) ||
     (current.awaitingExecutionConsent && !previous?.awaitingExecutionConsent)
   )
 }
@@ -159,6 +158,7 @@ type ObservationScope = {
   version: number
   initialSnapshot?: QualityJourneyStatusSnapshot | null
   renderedPreparationReady?: boolean
+  renderedQuestionCount?: number
   liveProgress?: boolean
   unifiedDesign?: boolean
 }

@@ -59,7 +59,9 @@ creation. Restarting does not change existing assignments, approvals, portfolios
    Review the answer, then use **Resume design**. A repeated discrepancy reopens the same question.
    Never use an answer to change the approved requirement. Changes to intent need a revised charter and approval.
 5. Review the proposed steps and outcomes, inspect the evidence and operation details when needed, and approve only
-   the exact scenarios you intend. Preparation checks the live target again. If a binding changes, restore the
+   the exact scenarios you intend. A **Still unclear** question applies to the whole portfolio. Answer it and
+   review the revised draft before approving any scenario. **Not covered** lists exclusions for information.
+   Preparation checks the live target again. If a binding changes, restore the
    reviewed state or choose **Expected change** to verify the new binding and request a successor review.
    The original approval remains attached to its exact mapping. Changes to intent require a revised brief.
 6. Inspect the prepared actions and **Review run permission**. Verify environment, effects and exact prepared IDs
@@ -255,7 +257,9 @@ still needs reviewed mappings and separate permission before the prepared tests 
 
 After criteria approval, Appraise automatically inspects the public page when the approved scope names one environment
 and one route without a configured sign-in policy. It reads the page in a disposable, scoped browser, captures bounded
-control-presence facts, and closes that browser before Scout continues. You can return later while this runs. The browser preview can omit stylesheets outside the approved page URL.
+control-presence facts, and closes that browser before Scout continues. You can return later while this runs. The browser can load same-origin
+assets and read-only API data. Outside verified design, scenario drafting and retries reuse the accepted inspection.
+For a flagged step, **Check the page** requests a fresh anonymous read of the approved pages for this review.
 
 If a page needs sign-in, contains a visible password field, or the scope has multiple environments or routes, the
 activity line asks you to choose a page or complete sign-in. Use **Open target app** in the inspection panel. Enter

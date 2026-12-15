@@ -540,6 +540,15 @@ describe('local managed Analysis dispatch', () => {
     sender.handoffFault = ''
     const where = { id: retained!.attemptId }
     const original = await f.client.qualityJourneyWorkAttempt.update({ where, data: { leaseExpiresAt: new Date(0) } })
+    // A different Journey took the name between this claim and its dispatch.
+    const taken = await f.client.qualityJourneyAnalysisRevision.findUniqueOrThrow({
+      where: { id: 'real-analysis-revision-2' },
+      select: { createdAt: true },
+    })
+    await f.client.qualityJourneyWorkAttempt.update({
+      where,
+      data: { startedAt: new Date(taken.createdAt.getTime() - 1) },
+    })
     const recovery = await getAppManagedAnalysisCorrection(f.scope, f.client)
     expect(recovery?.reuseProposalHash).toBe(retained!.candidateHash)
     await expect(
