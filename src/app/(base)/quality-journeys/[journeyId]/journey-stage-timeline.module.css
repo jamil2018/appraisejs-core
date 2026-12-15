@@ -1,0 +1,79 @@
+/* The line spans from this dot's centre to the next. The gap belongs to the row. */
+.line {
+  transform-origin: top;
+}
+.dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  opacity: 0;
+}
+.stage[data-state='question'] .dot::after {
+  opacity: 0.75;
+}
+.stage[data-state='working'] .dot::after {
+  opacity: 1;
+  border-color: currentColor transparent currentColor transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stage > details {
+    transition:
+      border-color 240ms,
+      background-color 240ms;
+    interpolate-size: allow-keywords;
+  }
+  .stage > details::details-content {
+    block-size: 0;
+    overflow: clip;
+    transition:
+      block-size 280ms ease,
+      content-visibility 280ms allow-discrete;
+  }
+  .stage > details[open]::details-content {
+    block-size: auto;
+  }
+  .stage > details[open] {
+    animation: arrive 320ms ease-out;
+  }
+  .stage[data-state='working'] .dot::after {
+    animation: orbit 1.25s linear infinite;
+  }
+  .stage[data-state='question'] .dot::after {
+    animation: breathe 2.2s ease-in-out infinite;
+  }
+  .stage[data-state='complete'] .dot {
+    animation: finish 420ms ease-out;
+  }
+  .stage[data-state='complete'] .line {
+    animation: connect 380ms ease-out;
+  }
+}
+@keyframes orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes breathe {
+  50% {
+    transform: scale(1.35);
+    opacity: 0.25;
+  }
+}
+@keyframes finish {
+  45% {
+    transform: scale(1.55);
+  }
+}
+@keyframes connect {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0.65;
+    transform: translateY(4px);
+  }
+}

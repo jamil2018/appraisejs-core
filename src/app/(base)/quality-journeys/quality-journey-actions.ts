@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-journey-coordinator-session'
 import { z } from 'zod'
 
+import { analysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 import { environmentSchema } from '@/constants/form-opts/environment-form-opts'
 import { hashQualityJourneyRequirement, qualityJourneyRequirementSchema } from '@/lib/quality-journey'
 import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
@@ -14,6 +15,8 @@ import {
   managedWorkerProviderSchema,
   type ManagedWorkerProvider,
 } from '@/lib/quality-journey/managed-worker-preferences'
+import prisma from '@/config/db-config'
+import { checkScenarioPages } from '@/services/coordinator/scenario-page-check'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { scheduleAppManagedJourneyContinuation } from '@/services/coordinator/app-managed-progression-service'
 import { getManagedJourneyReadinessForProvider } from '@/services/coordinator/app-managed-journey-readiness'
@@ -100,6 +103,7 @@ const confirmDraftSchema = z
     expectedDraftHash: hash,
     requirementHash: hash,
     templateVersionId: id.optional(),
+    browserGrant: analysisBrowserGrant.optional(),
   })
   .strict()
 const copyDraftSchema = z.object({ journeyId: id, idempotencyKey: id }).strict()
@@ -619,6 +623,26 @@ export async function disposeQualityJourneyScenarioCommentAction(input: unknown)
   } catch (error) {
     return qualityJourneyActionError(error)
   }
+}
+
+export async function checkScenarioPagesAction(input: unknown) {
+  const { journeyId, ...review } = z
+    .object({ journeyId: id, expectedStateHash: hash, expectedReviewHash: hash })
+    .strict()
+    .parse(input)
+  const project = await requireActiveProjectForMutation()
+  const pages = await checkScenarioPages(prisma, { journeyId, targetProjectId: project.id, review })
+  const available = pages?.filter(page => page.observed) ?? []
+  const issue = !pages?.length
+    ? 'SCOPE'
+    : available.length
+      ? pages.some(page => page.issue)
+        ? 'PARTIAL'
+        : null
+      : pages[0].issue
+  const limitations = [...new Set(available.flatMap(page => page.limitations))]
+  if (available.length && available.length !== pages?.length) limitations.push('unavailable')
+  return { controls: available.flatMap(page => page.controls), issue, limitations }
 }
 
 export async function requestQualityJourneyScenarioRevisionAction(input: unknown): Promise<ActionResponse> {

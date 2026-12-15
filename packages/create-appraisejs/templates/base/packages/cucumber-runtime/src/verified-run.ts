@@ -4,6 +4,7 @@ import { observerDocument, type Sample } from './verified-document.ts'
 
 /** Supplied by the hashed support module after the preparation and target bindings are checked. */
 export type VerifiedRun = {
+  loadResources?: boolean
   caseId: string
   origin: string
   route: string
@@ -23,7 +24,7 @@ function refuse(): never {
 export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
   const { origin, route, detailRoute, operations, bindings, expected, query = '', region = 'main' } = policy
   const routes = detailRoute ? [route, detailRoute] : [route]
-  const scope = { origin, routes, allowSearch: policy.kind !== 'inspect' }
+  const scope = { origin, routes, loadResources: policy.loadResources, allowSearch: policy.kind !== 'inspect' }
   const network = await guardVerifiedPage(page, scope)
   const session = await page.context().newCDPSession(page)
   const doc = await observerDocument(session, expected ? [expected] : [], routes)

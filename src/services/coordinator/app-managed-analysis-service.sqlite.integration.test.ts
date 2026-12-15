@@ -81,7 +81,7 @@ const sender = vi.hoisted(() => ({
   grok: vi.fn(),
   claudeRun: vi.fn(),
   claudeBind: vi.fn(),
-  handoffFault: '' as '' | 'BEFORE' | 'AFTER',
+  handoffFault: '' as '' | 'BEFORE' | 'AFTER' | 'COLLISION',
   publicationFault: false,
   holdSubmission: false,
   submissionBlocked: false,
@@ -121,6 +121,8 @@ vi.mock('./quality-journey-managed-role-delivery', async importOriginal => {
               ),
             })
           }
+          if (call.toolName === 'quality_journey_analysis_submit' && sender.handoffFault === 'COLLISION')
+            throw new Error('Unclassified submission failure')
           const result = await delivery.invoke(call)
           if (call.toolName === 'quality_journey_analysis_submit' && sender.handoffFault === 'AFTER') {
             sender.handoffFault = ''
@@ -463,6 +465,103 @@ describe('local managed Analysis dispatch', () => {
     expect(sender.run).not.toHaveBeenCalled()
   })
 
+  it('keeps duplicate model revision IDs independent across Journeys, including questions and publication', async () => {
+    const first = await ready()
+    sender.run.mockImplementation((prompt: string) => output(prompt, true))
+    await startAppManagedAnalysis(first.input, first.client)
+    const second = await ready(first, 'second')
+    const result = await startAppManagedAnalysis(second.input, second.client)
+    expect(result.analysisRevisionId).toMatch(/^qjar_/)
+    expect(
+      await first.client.qualityJourneyAnalysisQuestion.count({
+        where: { analysisRevisionId: result.analysisRevisionId },
+      }),
+    ).toBe(1)
+    expect(await first.client.qualityJourneyAnalysisRevision.findFirst({ where: first.scope })).toMatchObject({
+      id: 'real-analysis-revision',
+    })
+    await answerQualityJourneyAnalysisQuestion(
+      {
+        idempotencyKey: 'answer-second',
+        answer: {
+          schemaVersion: 'appraise.quality-journey/v1',
+          ...second.scope,
+          analysisRevisionId: result.analysisRevisionId,
+          questionId: 'QUESTION-CURRENCY',
+          answerId: 'second-answer',
+          answer: 'GBP',
+          actor: 'USER',
+        },
+      },
+      second.client,
+      trustedHumanCoordinatorSession,
+    )
+    const current = await getQualityJourney(second.scope, second.client)
+    sender.run.mockImplementation((prompt: string) => output(prompt))
+    await startAppManagedAnalysis({ ...second.scope, expectedStateHash: current.journey.stateHash }, second.client)
+    expect((await getQualityJourney(second.scope, second.client)).journey.stage).toBe('ANALYSIS_REVIEW')
+    expect((await getQualityJourney(first.scope, first.client)).journey.stage).toBe('ANALYSIS')
+  })
+
+  it('recovers a stranded successor with a proven revision collision after expiry without another provider call', async () => {
+    const previous = await ready()
+    sender.run.mockImplementationOnce((prompt: string) =>
+      output(prompt).replace('real-analysis-revision', 'real-analysis-revision-2'),
+    )
+    await startAppManagedAnalysis(previous.input, previous.client)
+    const f = await ready(previous, 'second')
+    sender.run.mockImplementationOnce((prompt: string) => output(prompt, true))
+    await startAppManagedAnalysis(f.input, f.client)
+    await answerQualityJourneyAnalysisQuestion(
+      {
+        idempotencyKey: 'answer-second',
+        answer: {
+          schemaVersion: 'appraise.quality-journey/v1',
+          ...f.scope,
+          analysisRevisionId: 'real-analysis-revision',
+          questionId: 'QUESTION-CURRENCY',
+          answerId: 'second-answer',
+          answer: 'GBP',
+          actor: 'USER',
+        },
+      },
+      f.client,
+      trustedHumanCoordinatorSession,
+    )
+    const current = await getQualityJourney(f.scope, f.client)
+    const request = { ...f.scope, expectedStateHash: current.journey.stateHash }
+    sender.handoffFault = 'COLLISION'
+    sender.run.mockImplementationOnce((prompt: string) => output(prompt))
+    await expect(startAppManagedAnalysis(request, f.client)).rejects.toThrow('UNKNOWN')
+    const retained = await getAppManagedAnalysisRetainedRecovery(f.scope, f.client)
+    const before = await getQualityJourney(f.scope, f.client)
+    const input = { ...f.scope, expectedStateHash: before.journey.stateHash }
+    await expect(recoverAppManagedAnalysisRetained({ ...input, ...retained! }, f.client)).rejects.toThrow('preserved')
+    sender.handoffFault = ''
+    const where = { id: retained!.attemptId }
+    const original = await f.client.qualityJourneyWorkAttempt.update({ where, data: { leaseExpiresAt: new Date(0) } })
+    const recovery = await getAppManagedAnalysisCorrection(f.scope, f.client)
+    expect(recovery?.reuseProposalHash).toBe(retained!.candidateHash)
+    await expect(
+      issueAppManagedAnalysisCorrection({ ...input, ...recovery!, reuseProposalHash: undefined }, f.client),
+    ).rejects.toThrow('exact')
+    const issuance = await issueAppManagedAnalysisCorrection({ ...input, ...recovery! }, f.client)
+    await continueAppManagedJourney({ ...f.scope, expectedStateHash: issuance.expectedStateHash }, f.client)
+    expect(sender.run).toHaveBeenCalledTimes(3)
+    expect((await getQualityJourney(f.scope, f.client)).journey.stage).toBe('ANALYSIS_REVIEW')
+    const successor = await f.client.qualityJourneyAnalysisRevision.findFirstOrThrow({
+      where: { ...f.scope, revision: 2 },
+      include: { artifact: true },
+    })
+    expect(successor.predecessorRevisionId).toBe('real-analysis-revision')
+    expect(successor.id).toMatch(/^qjar_/)
+    expect(JSON.parse(successor.artifact.artifactJson).resolvedQuestionAnswerIds).toEqual(['second-answer'])
+    expect((await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where })).failureJson).toBe(
+      original.failureJson,
+    )
+    expect(await getAppManagedAnalysisCorrection(f.scope, f.client)).toBeNull()
+    expect(await f.client.qualityJourneyAnalysisDecision.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
+  })
   it('does not offer expired pre-acceptance delivery and preserves its proposal for separate correction authority', async () => {
     const f = await ready()
     sender.run.mockImplementation(output)
@@ -837,6 +936,66 @@ describe('local managed Analysis dispatch', () => {
     expect(await f.client.qualityJourneyAnalysisPublication.count({ where: { journeyId: journey.id } })).toBe(1)
     expect(posts).toEqual(['hi', 'hello', 'analysis'])
   })
+  it('finds the feature by its saved control name before asking for a URL and proposes the same page at approval', async () => {
+    const f = await ready(undefined, 'real-ui-analysis', 'Check search')
+    const { targetProjectId, journeyId } = f.scope
+    await f.client.journeyDesign.create({ data: { journeyId, targetProjectId } })
+    await f.client.environment.create({ data: { targetProjectId, name: 'Local', baseUrl: 'http://127.0.0.1:44112' } })
+    const posts = await f.client.module.create({ data: { targetProjectId, name: 'Posts' } })
+    const group = await f.client.locatorGroup.create({
+      data: { targetProjectId, name: 'Explore', moduleId: posts.id, route: '/explore' },
+    })
+    await f.client.locator.create({
+      data: { targetProjectId, locatorGroupId: group.id, name: 'Search posts', value: 'private-selector' },
+    })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected page visit'))
+    sender.run.mockImplementation(async (prompt: string) => output(prompt))
+    await startAppManagedAnalysis(f.input, f.client)
+    expect(fetch).not.toHaveBeenCalled()
+    const prompt = sender.run.mock.calls[0]![0] as string
+    expect(prompt).toContain('"candidatePaths":["/explore"]')
+    expect(prompt).toContain('"environmentCount":1')
+    expect(prompt).not.toContain('private-selector')
+    expect(await getQualityJourneyAnalysisDiscoverySetup(f.scope, f.client)).toMatchObject({
+      ready: true,
+      suggestedTargetUrl: 'http://127.0.0.1:44112/explore',
+    })
+  })
+
+  it('prefills the page supplied in the answer without asking for the same URL at approval', async () => {
+    const f = await ready(undefined, 'real-ui-analysis', 'Check search')
+    await f.client.environment.create({
+      data: { targetProjectId: f.scope.targetProjectId, name: 'Local', baseUrl: 'http://127.0.0.1:44112' },
+    })
+    await f.client.journeyDesign.create({
+      data: { journeyId: f.scope.journeyId, targetProjectId: f.scope.targetProjectId },
+    })
+    sender.run.mockImplementation(async (prompt: string) =>
+      output(prompt, true).replace('QUESTION-CURRENCY', 'target-page'),
+    )
+    await startAppManagedAnalysis(f.input, f.client)
+    await answerQualityJourneyAnalysisQuestion(
+      {
+        idempotencyKey: 'answer-page',
+        answer: {
+          schemaVersion: 'appraise.quality-journey/v1',
+          ...f.scope,
+          analysisRevisionId: 'real-analysis-revision',
+          questionId: 'target-page',
+          answerId: 'page-answer',
+          answer: '/explore',
+          actor: 'USER',
+        },
+      },
+      f.client,
+      trustedHumanCoordinatorSession,
+    )
+    expect(await getQualityJourneyAnalysisDiscoverySetup(f.scope, f.client)).toMatchObject({
+      ready: true,
+      suggestedTargetUrl: 'http://127.0.0.1:44112/explore',
+    })
+  })
+
   it('includes bounded read-only page labels in the model prompt without form values or scripts', async () => {
     const f = await ready()
     await f.client.environment.create({

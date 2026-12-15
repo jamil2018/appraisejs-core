@@ -188,6 +188,7 @@ async function verifyPreparedSource(client: Prisma.TransactionClient, source: Fr
   return {
     caseId: source.testCaseId,
     origin: design.origin,
+    ...(design.loadResources && { loadResources: true }),
     route,
     kind,
     ...(detailRoute ? { detailRoute } : {}),

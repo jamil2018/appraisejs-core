@@ -1,5 +1,6 @@
 import type { AppManagedWorkerReservation } from './app-managed-worker-pool'
 import type { Prisma, PrismaClient, QualityJourney, QualityJourneyWorkItem } from '@prisma/client'
+import { checkScenarioPages } from './scenario-page-check'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { assignmentManifestSchema } from '@/lib/quality-journey'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
@@ -22,6 +23,7 @@ import {
 import { readExploreSuccessorEvidence } from './explore-preparation-recovery-record'
 import type { ExplorePreparationEvidence } from './explore-preparation-evidence'
 import { appManagedPreparationProjection } from './app-managed-scenario-automation-projection'
+import { canRetryInterruptedDesign } from './app-managed-design-interruption'
 import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
 import { assertChatGptJourneySchema } from './chatgpt-journey-schema'
 import { managedJourneyProvider, type ManagedJourneyProvider } from './app-managed-provider-sender'
@@ -116,18 +118,25 @@ export async function readAppManagedDesignerSuccessor(
   if (prior.status !== 'FAILED' || !prior.failureJson || !prior.completedAt)
     conflict('Designer correction requires a terminal rejected predecessor.')
   const failure = JSON.parse(prior.failureJson)
-  if (!isDesignerPreSubmissionRejection(failure))
+  const interrupted = failure.stage === 'NATIVE_SEND' && (await canRetryInterruptedDesign(journey, prior, tx))
+  if (!interrupted && !isDesignerPreSubmissionRejection(failure))
     conflict('Designer correction requires proven pre-submission rejection.')
   const events = await tx.qualityJourneyEvent.findMany({
     where: {
       journeyId: journey.id,
       targetProjectId: journey.targetProjectId,
-      eventType: 'DESIGNER_REJECTED_OUTPUT_REPLACEMENT_REQUESTED',
+      eventType: interrupted
+        ? 'DESIGNER_INTERRUPTION_RETRY_REQUESTED'
+        : 'DESIGNER_REJECTED_OUTPUT_REPLACEMENT_REQUESTED',
     },
   })
   const matching = events.filter(event => {
     const payload = JSON.parse(event.payloadJson)
     return (
+      (!interrupted ||
+        (payload.schemaVersion === 'appraise.designer-interruption-retry/v1' &&
+          payload.cleanupEvidence === 'CURSOR_ACP_WORKER_RELEASED' &&
+          payload.providerOutcome === 'UNKNOWN')) &&
       payload.attemptId === prior.id &&
       payload.assignmentId === prior.assignmentId &&
       payload.authorizationId === prior.authorizationId &&
@@ -150,11 +159,11 @@ export async function readAppManagedDesignerSuccessor(
   )
     conflict('Designer correction does not bind one exact issued rejection successor.')
   return {
-    kind: 'REJECTED_OUTPUT' as const,
+    kind: interrupted ? ('INTERRUPTED_DESIGN' as const) : ('REJECTED_OUTPUT' as const),
     predecessorAttemptId: prior.id,
     eventId: matching[0]!.id,
     failureHash: hashCanonical(failure),
-    feedback: { rejection: failure.rejection },
+    feedback: interrupted ? null : { rejection: failure.rejection },
   }
 }
 
@@ -305,15 +314,25 @@ export async function prepareAppManagedScenarioAutomationTask(
     delete assignment.designPlans
     const designInstructions =
       'designScenarios' in projection.choices
-        ? 'Use every permissibleChoices.designScenarios entry exactly once. Preserve scenarioKey, enrichment, requirementIds, expectedSignals, steps and ordering. Keep the exact title and narrative tied to the observed behavior. Keep the coverage rationale clear and describe the sequence. Never invent additional effects, outcomes, or evidence. These are design observations, never test results.'
+        ? 'Use every permissibleChoices.designScenarios entry exactly once. Preserve scenarioKey, enrichment, requirementIds, expectedSignals, steps and ordering. Keep the exact title and narrative tied to the observed behavior. Never invent additional effects, outcomes, or evidence. These are design observations, never test results.'
         : 'designMappings' in projection.choices
           ? 'Confirm permissibleChoices.designMappings exactly. Return each issued scenarioKey and its steps in order. Preserve each bindingId and numeric sourceStepIndex. Keep parameters, locatorRequirements and testData empty. Appraise binds all inputs to the verified, approved revision. Do not execute tests.'
           : null
+    const pageCheck =
+      request.role === 'TEST_SCENARIO_DESIGNER' && !designInstructions
+        ? await checkScenarioPages(client, request)
+        : undefined
     const prompt = [
       designInstructions ??
         (request.role === 'TEST_SCENARIO_DESIGNER'
-          ? 'Author only scenarios supported by accepted Analysis and captured Discovery. Every scenario must cite at least one actual permissibleChoices.observationIds entry. Do not include unsupported or unobserved scenarios with empty observationIds; explain those coverage limitations in coverageRationale or feasibilityNotes without inventing evidence. If a scenario checks an application element or heading, put its approved page-opening setup in that scenario’s ordered behavioralIntent.steps before the check; a sharedSetup note or resource assumption alone does not establish a fresh browser page. Use only an observed approved route and explain infeasibility when no such setup is supported. Use unique scenarioKey values and refer to those keys in graph edges/shared setup. Appraise injects portfolio lineage, all artifact/step IDs, sorted reference arrays and layout. Choose requirementIds, observationIds and resourceAssumptionIds only from permissibleChoices. Use approved browser forms exactly. For checks, write Assert URL route equals, Assert URL contains, Assert full URL, or Assert page title and put only the literal to verify in expected. For setup, use Navigate to environment base URL with Environment is open, or Reload the page with Page reloaded. For a frozen locator ID use Assert element equals text for locator ID with the exact expected text, Assert visible locator ID with Element is visible, or Click locator ID with Click performed. Record unsupported or ambiguous steps as needing clarification. Produce scenarios for human review; do not approve them.'
+          ? 'Author only scenarios supported by accepted Analysis and captured Discovery. Every scenario must cite at least one actual permissibleChoices.observationIds entry. Do not include unsupported or unobserved scenarios with empty observationIds; explain those coverage limitations in coverageRationale or feasibilityNotes without inventing evidence. If a scenario checks an application element or heading, put its approved page-opening setup in that scenario’s ordered behavioralIntent.steps before the check; a sharedSetup note or resource assumption alone does not establish a fresh browser page. Use only an observed approved route and explain infeasibility when no such setup is supported. Use unique scenarioKey values and refer to those keys in graph edges/shared setup. Appraise injects portfolio lineage, all artifact/step IDs, sorted reference arrays and layout. Choose requirementIds, observationIds and resourceAssumptionIds only from permissibleChoices. Use approved browser forms exactly. For checks, write Assert URL route equals, Assert URL contains, Assert full URL, or Assert page title and put only the literal to verify in expected. For setup, use Navigate to environment base URL with Environment is open, or Reload the page with Page reloaded. For a frozen locator ID use Assert element equals text for locator ID with the exact expected text, Assert visible locator ID with Element is visible, or Click locator ID with Click performed. Use pageCheck as supplemental read-only browser context, never as proof that an interaction ran or as a new binding. Use review feedback to resolve prior questions. Write concrete expected outcomes in everyday words. Never put Needs clarification, missing IDs or tooling limits in the expected outcome. Lack of a locator alone is a preparation limit to explain in feasibilityNotes. When the checks and user feedback still leave a real choice about behavior, ask the reviewer before approval. Add a feasibilityNotes entry beginning “Question — ” with one short specific question, then separate entries starting “Option — ” for likely answers. Do not ask for technical details, guess, or repeat answered questions. Produce scenarios for human review; do not approve them.'
           : `Map every approved scenario in permissibleChoices.scenarios exactly once using its scenarioKey. Copy the numeric sourceStepIndex from the exact approved step onto every operation, including one-to-one mappings. Use all approved indices in order except steps tagged appOwned. Omit those entirely; Appraise owns their exact frozen binding and inputs. When a compound step needs several consecutive operations, repeat that same sourceStepIndex for each of its operations. Use at most 128 operations ${claudeAutomator ? 'per scenario' : 'total'}. For each operation choose bindingId from permissibleChoices.bindings and fill parameters using exactly its input names/types/constraints. Appraise injects source step IDs, definition hashes and canonical operations. Use each step’s approvedBinding as the exact operation contract. For ACTION_SEQUENCE, emit every listed operation in order with the same sourceStepIndex and no inputs. For ACTION or ASSERTION, use the stated operation, exact typed inputs and exact locator reference. Match operation IDs to permissibleChoices.bindings. If approvedBinding is null or a required operation or locator is unavailable, do not substitute another mapping. Use empty testData and locatorRequirements unless the selected input actually requires them. Prepare tests only; do not execute tests or modify product code.`),
+      ...(request.role === 'TEST_SCENARIO_DESIGNER'
+        ? [
+            'Write coverageRationale for the person reviewing the tests. In one or two short sentences, say what someone will do, what they should see and why it matters. Use everyday words. For example, “Search for a product and check that the results match what the shopper typed. This helps shoppers find the right item.” Describe the plan, never a passing result.',
+            'If anything is uncertain, add a new line starting with “Still unclear — ” and name the specific thing the reviewer needs to confirm. If relevant, add a line starting with “Not covered — ” and name what is left out. Omit empty sections. Keep the whole summary under 60 words. Keep IDs, route codes, evidence references, internal stage names, access states and automation jargon out of the summary. Use the dedicated reference fields for IDs. Preserve all required evidence and exact step wording.',
+          ]
+        : []),
       ...verifiedExploreInstructions(evidence),
       ...(claudeAutomator
         ? [
@@ -332,6 +351,7 @@ export async function prepareAppManagedScenarioAutomationTask(
         toolName: tools.submit,
         assignment,
         permissibleChoices: projection.choices,
+        ...(pageCheck ? { pageCheck } : {}),
         dataAvailability: {
           environmentAddress: 'NOT_EXPOSED_BY_CANONICAL_ASSIGNMENT',
           credentialPresence: 'NOT_EXPOSED_BY_CANONICAL_ASSIGNMENT',

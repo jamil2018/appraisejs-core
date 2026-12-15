@@ -15,7 +15,7 @@ export function JourneyBrowserPreview({
   discoveryRevisionId: string
   inspecting: boolean
 }) {
-  const [image, setImage] = useState<string | null>(null)
+  const [frame, setFrame] = useState<Awaited<ReturnType<typeof readJourneyBrowserPreviewAction>>>(null)
   useEffect(() => {
     let active = true
     let inFlight = false
@@ -24,9 +24,9 @@ export function JourneyBrowserPreview({
       inFlight = true
       try {
         const preview = await readJourneyBrowserPreviewAction({ journeyId, projectId, discoveryRevisionId })
-        if (active) setImage(preview)
+        if (active) setFrame(preview)
       } catch {
-        if (active) setImage(null)
+        if (active) setFrame(null)
       } finally {
         inFlight = false
       }
@@ -38,23 +38,35 @@ export function JourneyBrowserPreview({
       window.clearInterval(poll)
     }
   }, [journeyId, projectId, discoveryRevisionId])
-  if (!image && !inspecting) return null
+  if (!frame && !inspecting) return null
   return (
     <aside aria-label="Journey browser preview" className="journey-chat-surface ml-auto w-full max-w-xs space-y-2 p-3">
       <p className="text-xs font-medium text-muted-foreground">Browser preview</p>
-      {image ? (
+      {frame ? (
         <>
           <Image
-            src={`data:image/jpeg;base64,${image}`}
+            src={`data:image/jpeg;base64,${frame.image}`}
             alt="The page Appraise is inspecting"
             width={640}
             height={400}
             unoptimized
             className="h-auto w-full rounded-lg"
           />
-          <p className="text-xs text-muted-foreground">
-            External assets and API calls may be blocked during inspection.
-          </p>
+          {frame.blocked > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Appraise blocked {frame.blocked === 1 ? 'one request' : `${frame.blocked} requests`} outside this
+              inspection’s permissions.
+            </p>
+          )}
+          {frame.unavailable > 0 && (
+            <p className="text-xs text-muted-foreground">
+              The site returned an error for {frame.unavailable === 1 ? 'one request' : `${frame.unavailable} requests`}
+              .
+            </p>
+          )}
+          {frame.stillLoading && (
+            <p className="text-xs text-muted-foreground">The page was still loading when this preview was taken.</p>
+          )}
         </>
       ) : (
         <p role="status" className="text-sm text-muted-foreground">

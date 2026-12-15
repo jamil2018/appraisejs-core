@@ -76,9 +76,21 @@ function RecoveryButton({
   return (
     <>
       {choice && (!stalledAttempt || choice.attemptId === stalledAttempt) && (
-        <Button onClick={recover} disabled={pending}>
-          {pending ? 'Resuming…' : choice.kind === 'saved' ? 'Finish saving criteria' : 'Resume criteria revision'}
-        </Button>
+        <div className="space-y-2">
+          {choice.kind === 'collision' && (
+            <p className="text-sm text-muted-foreground">
+              These criteria used a revision ID that was already taken. Appraise can save them with a new ID and keep
+              your answers without asking the agent again.
+            </p>
+          )}
+          <Button onClick={recover} disabled={pending}>
+            {pending
+              ? 'Resuming…'
+              : choice.kind === 'replacement'
+                ? 'Resume criteria revision'
+                : 'Finish saving criteria'}
+          </Button>
+        </div>
       )}
       {message && (
         <p role="status" className="text-sm">

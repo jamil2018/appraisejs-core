@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation'
 import { useRef, useState, useTransition } from 'react'
 
 import { StatusBadge } from '@/components/ui/status-badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useHydrated } from '@/hooks/use-hydrated'
@@ -16,6 +16,9 @@ import { toast } from '@/hooks/use-toast'
 import type { DesignerView } from '@/lib/quality-journey/designer'
 import { designPinSchema } from '@/lib/quality-journey/designer-pin'
 import { EvidenceLinks } from './designer-evidence'
+import { scenarioGaps, unresolvedStep } from '@/lib/quality-journey/scenario-clarification'
+import { ScenarioClarification } from './scenario-clarification'
+import { ScenarioCoverage, type CoverageScope } from './scenario-coverage'
 import { ScenarioFlow, type ScenarioFlowStep } from './scenario-flow'
 
 import {
@@ -284,7 +287,9 @@ function ScenarioReviewCard({
   const intent = read(scenario.behavioralIntentJson)
   const enrichment = read(scenario.enrichmentJson)
   const layout = read(scenario.layoutJson)
-  const steps = plannedSteps(intent)
+  const steps = plannedSteps(intent).map(step =>
+    step.expected && unresolvedStep(step.expected) ? { ...step, expected: 'Pending review of this step' } : step,
+  )
   const title = typeof intent.title === 'string' ? intent.title : 'Scenario intent unavailable'
   return (
     <article aria-label={title} className="rounded-xl border border-border/35 bg-muted/25 p-4 sm:p-5">
@@ -302,6 +307,7 @@ function ScenarioReviewCard({
       />
       {review && !scenario.decisions.length && (
         <ScenarioDecisionControls
+          unresolved={scenarioGaps(scenario).blocked}
           hasComment={review.hasComment}
           hasFeedback={review.hasFeedback}
           isPending={review.isPending}
@@ -315,6 +321,7 @@ function ScenarioReviewCard({
 }
 
 function ScenarioDecisionControls({
+  unresolved,
   scenarioRevisionId,
   isPending,
   hasFeedback,
@@ -323,6 +330,7 @@ function ScenarioDecisionControls({
   onAddComment,
 }: {
   scenarioRevisionId: string
+  unresolved: boolean
   isPending: boolean
   hasFeedback: boolean
   hasComment: boolean
@@ -331,7 +339,7 @@ function ScenarioDecisionControls({
 }) {
   return (
     <div className="mt-5 flex flex-wrap gap-2 border-t border-border/35 pt-4">
-      <Button disabled={isPending} onClick={() => onDecide(scenarioRevisionId, 'APPROVED')} size="sm">
+      <Button disabled={isPending || unresolved} onClick={() => onDecide(scenarioRevisionId, 'APPROVED')} size="sm">
         Approve exact scenario
       </Button>
       <Button
@@ -439,6 +447,7 @@ function ScenarioDependencyList({
 }
 
 type ScenarioReviewState = {
+  unresolved: boolean
   canReview: boolean
   isPending: boolean
   feedback: string
@@ -474,7 +483,7 @@ function PendingScenarioDecisionControls({
       </p>
       <div className="flex flex-wrap gap-2">
         <Button
-          disabled={review.isPending || !hasPendingScenarios}
+          disabled={review.isPending || !hasPendingScenarios || review.unresolved}
           onClick={() => onDecidePending('APPROVED')}
           size="sm"
         >
@@ -587,6 +596,7 @@ function ScenarioPortfolioReviewControls({
 
 function ScenarioPortfolioReviewContent({
   portfolio,
+  coverageScope,
   design,
   journeyId,
   stage,
@@ -594,6 +604,7 @@ function ScenarioPortfolioReviewContent({
 }: {
   portfolio: Portfolio
   design?: DesignerView | null
+  coverageScope?: CoverageScope
   journeyId: string
   stage: string
   stateHash: string
@@ -617,6 +628,10 @@ function ScenarioPortfolioReviewContent({
   const pendingScenarioRevisionIds = orderedScenarios.flatMap(scenario =>
     scenario.decisions.length ? [] : [scenario.scenarioRevisionId],
   )
+  const gaps = orderedScenarios
+    .filter(row => !row.decisions.length)
+    .map(scenarioGaps)
+    .filter(gap => gap.blocked)
   const selectedIndex = Math.max(
     0,
     orderedScenarios.findIndex(scenario => scenario.scenarioRevisionId === selectedScenarioId),
@@ -725,8 +740,9 @@ function ScenarioPortfolioReviewContent({
       refresh()
     })
   }
-  const requestRevision = () => {
-    if (!portfolio.reviewHash || !feedback.trim()) return
+  const requestRevision = (answer = feedback) => {
+    if (!portfolio.reviewHash || !answer.trim()) return
+    if (answer.length > 8000) return fail('Please shorten your review feedback and answers to 8,000 characters.')
     const ids = nextIds('revision')
     setError(null)
     startTransition(async () => {
@@ -739,10 +755,13 @@ function ScenarioPortfolioReviewContent({
         expectedStateHash: stateHash,
         commandId: ids.commandId,
         idempotencyKey: ids.idempotencyKey,
-        feedback,
+        feedback: answer,
       })
       if (!response.success) return fail(response.error ?? 'Unable to request a successor portfolio.')
-      toast({ title: 'Revision requested', description: 'A fresh Designer assignment will receive durable feedback.' })
+      toast({
+        title: 'Revision requested',
+        description: 'The designer will use your feedback to revise the scenarios.',
+      })
       refresh()
     })
   }
@@ -754,18 +773,39 @@ function ScenarioPortfolioReviewContent({
           <Network className="size-4 text-primary" />
           Test scenarios
         </CardTitle>
-        <CardDescription>
-          Review the intended behavior, coverage, and any unresolved comments before Appraise prepares tests.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
+        {canReview && portfolio.reviewHash && gaps.length > 0 && (
+          <ScenarioClarification
+            key={portfolio.reviewHash}
+            journeyId={journeyId}
+            expectedStateHash={stateHash}
+            expectedReviewHash={portfolio.reviewHash}
+            actions={gaps.flatMap(gap => gap.actions)}
+            questions={gaps.flatMap(gap => gap.questions)}
+            pending={isPending}
+            onRevise={answer => requestRevision([feedback.trim(), answer].filter(Boolean).join('\n'))}
+          />
+        )}
+        <ScenarioCoverage
+          rationale={portfolio.coverageRationale}
+          scope={coverageScope}
+          scenarios={orderedScenarios.map(scenario => {
+            const intent = read(scenario.behavioralIntentJson)
+            return {
+              title: typeof intent.title === 'string' ? intent.title : '',
+              requirementIds: list(intent.requirementIds),
+              steps: plannedSteps(intent),
+            }
+          })}
+        />
         <details className="text-muted-foreground">
-          <summary className="cursor-pointer text-xs">Technical details</summary>
+          <summary className="app-focus w-fit cursor-pointer rounded text-xs">Technical details</summary>
+          <p className="mt-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{portfolio.coverageRationale}</p>
           <p className="mt-1 break-all font-mono text-[11px]">
             {portfolio.artifactRevisionId} · {portfolio.contentHash}
           </p>
         </details>
-        <p className="text-sm text-muted-foreground">Coverage rationale: {portfolio.coverageRationale}</p>
         <details onToggle={event => setDependenciesOpen(event.currentTarget.open)}>
           <summary className="cursor-pointer text-sm">Scenario dependencies and shared setup</summary>
           {dependenciesOpen && (
@@ -847,8 +887,9 @@ function ScenarioPortfolioReviewContent({
           onDecidePending={decidePortfolio}
           onDispose={dispose}
           onFeedbackChange={setFeedback}
-          onRequestRevision={requestRevision}
+          onRequestRevision={() => requestRevision()}
           review={{
+            unresolved: gaps.length > 0,
             canReview,
             isPending,
             feedback,
@@ -866,6 +907,7 @@ function ScenarioPortfolioReviewContent({
 
 export function ScenarioPortfolioReview({
   portfolio,
+  coverageScope,
   design,
   journeyId,
   stage,
@@ -873,6 +915,7 @@ export function ScenarioPortfolioReview({
 }: {
   portfolio: Portfolio | null
   design?: DesignerView | null
+  coverageScope?: CoverageScope
   journeyId: string
   stage: string
   stateHash: string
@@ -884,6 +927,7 @@ export function ScenarioPortfolioReview({
       design={design}
       journeyId={journeyId}
       portfolio={portfolio}
+      coverageScope={coverageScope}
       stage={stage}
       stateHash={stateHash}
     />

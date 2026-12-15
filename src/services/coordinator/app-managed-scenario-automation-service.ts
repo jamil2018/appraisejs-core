@@ -115,7 +115,7 @@ async function runAppManagedScenarioAutomation(
   }
   await assertCurrentCoordinatorSession(owner, client)
   const preferences = parseManagedWorkerPreferences(provider, journey)
-  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
+  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey, input.role)
   if (journey.stage === 'DISCOVERY') {
     const discovery = journey.activeDiscoveryRevisionId
       ? await client.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } })
@@ -269,6 +269,9 @@ async function runAppManagedScenarioAutomation(
           reason: `${stage}_DID_NOT_COMPLETE`,
           senderCleanupVerified:
             stage !== 'NATIVE_SEND' ||
+            (input.role === 'TEST_SCENARIO_DESIGNER' &&
+              provider === 'CURSOR' &&
+              sender.cleanupVerified(task.binding.attemptId)) ||
             (provider === 'CODEX' && observeManagedAnalysisCleanup(task.binding.attemptId).privateRootCleanupVerified),
           submissionIdempotencyKey: task.submissionIdempotencyKey,
           recoveryEligible: stage !== 'NATIVE_SEND' && Boolean(candidate),

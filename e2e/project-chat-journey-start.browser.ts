@@ -62,9 +62,7 @@ test('a saved project chat offers an editable Journey, starts once and resumes w
   await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0)
   expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(0)
   await start.click()
-  const resume = page.getByRole('link', { name: 'Resume Journey', exact: true })
-  await expect(resume).toBeVisible()
-  await expect(page).toHaveURL(chatUrl)
+  await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
   const artifacts = page.getByRole('complementary', { name: 'Journey artifacts' })
   await expect(artifacts.getByRole('link', { name: 'Original brief' })).toBeVisible()
   const draft = await prisma.qualityJourneyDraft.findFirstOrThrow({
@@ -73,11 +71,12 @@ test('a saved project chat offers an editable Journey, starts once and resumes w
   expect(JSON.parse(draft.requirementJson).objective).toBe(objective)
   const journeyPath = `/quality-journeys/${draft.confirmedJourneyId}?project=${project}`
 
-  await page.reload()
-  await expect(start).toHaveCount(0)
-  await expect(resume).toHaveAttribute('href', journeyPath)
-  await resume.click()
   await expect(page).toHaveURL(journeyPath)
+  // Reopening the original chat now redirects straight to its confirmed Journey.
+  await page.goto(chatUrl)
+  await expect(page).toHaveURL(journeyPath)
+  await expect(start).toBeDisabled()
+  await expect(start).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('list', { name: 'Conversation messages' })).toContainText('Test guest checkout')
   await artifacts.getByRole('link', { name: 'Original brief' }).click()
   const viewer = page.frameLocator('iframe[title="Original brief details"]')
@@ -274,4 +273,39 @@ test('Journey stage previews, published versions and pins keep their own scope a
     contentType: 'application/json',
     body: JSON.stringify({ project, first, second, firstPin, secondPin }),
   })
+})
+
+test('closing the artifact panel during a read lets it settle without an abort', async ({ page, context, baseURL }) => {
+  const project = await openProject(context, baseURL!)
+  const journeyId = stageFixture('create', project, 'Inspect the public inventory.', randomUUID())
+  const path = '/api/quality-journeys/' + journeyId + '/artifacts'
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  const pending = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  await page.route(
+    '**' + path + '?*',
+    async route => {
+      pending.resolve()
+      await release.promise
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await page.setViewportSize({ width: 1440, height: 880 })
+  try {
+    await page.goto('/quality-journeys/' + journeyId + '?project=' + project)
+    await pending.promise
+    await page.setViewportSize({ width: 900, height: 880 })
+    await expect(page.getByRole('button', { name: 'Journey artifacts' })).toBeVisible()
+    const finished = page.waitForEvent('requestfinished', request => new URL(request.url()).pathname === path)
+    release.resolve()
+    await finished
+    await page.setViewportSize({ width: 1440, height: 880 })
+    const panel = page.getByRole('complementary', { name: 'Journey artifacts' })
+    await expect(panel.getByRole('link', { name: 'Original brief' })).toBeVisible()
+    expect(errors).toEqual([])
+  } finally {
+    release.resolve()
+  }
 })

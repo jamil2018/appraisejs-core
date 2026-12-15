@@ -31,6 +31,7 @@ vi.mock('../quality-journeys/[journeyId]/journey-status-observation', () => ({
 }))
 
 import * as chatLiveTurn from './chat-live-turn'
+import { AnalysisAnswerOptions } from '../quality-journeys/[journeyId]/analysis-answer-options'
 import { ConversationComposer } from './conversation-composer'
 
 beforeEach(() => {
@@ -253,6 +254,31 @@ it('opens a Journey conversation on the first message and keeps later messages i
   await user.keyboard('{Enter}')
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(2))
   expect(open).toHaveBeenCalledOnce()
+})
+
+it('sends a clicked suggestion directly to the bound question without replacing chat text', async () => {
+  const question = { journeyId: 'journey-1', revisionId: 'revision-1', questionId: 'question-1', stateHash: 'hash-1' }
+  mocks.submit.mockResolvedValue({ success: true, conversationId: 'saved-chat' })
+  const user = userEvent.setup()
+  render(
+    <>
+      <AnalysisAnswerOptions
+        prompt="Who can search?"
+        answer=""
+        onChange={vi.fn()}
+        suggestions={['Visitors', 'Members']}
+      />
+      <ConversationComposer analysisQuestion={question} conversationId="saved-chat" projectId="project-1" />
+    </>,
+  )
+  const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+  await user.type(message, 'Unsaved chat text')
+  await user.click(screen.getByRole('button', { name: 'Members' }))
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledOnce())
+  expect(mocks.submit).toHaveBeenCalledWith(
+    expect.objectContaining({ content: 'Answer: Members', analysisQuestion: question }),
+  )
+  expect(message).toHaveValue('Unsaved chat text')
 })
 
 it('maps an exact suggested answer to the pending Journey question', async () => {

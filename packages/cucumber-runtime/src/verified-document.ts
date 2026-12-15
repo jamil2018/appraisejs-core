@@ -26,6 +26,7 @@ type Field = { ref: string; name: string; submit: string | null }
 export type Sample = {
   tree: ObserverNode[]
   complete: boolean
+  limitations: string[]
   access: boolean
   matches: boolean
   hiddenMatches: boolean
@@ -94,11 +95,12 @@ const program = String.raw`function (approved, routes, items, command) {
     tree = [],
     fields = [],
     links = []
-  let complete =
-    !globalThis.__blockedEffect &&
-    document.readyState === 'complete' &&
-    elements.length <= 1024 &&
-    !document.querySelector('[aria-busy=true],iframe,frame,script[src],link[rel=stylesheet],link[rel=preload]')
+  const limitations = []
+  if (globalThis.__blockedEffect) limitations.push('policy')
+  if (document.readyState !== 'complete' || document.querySelector('[aria-busy=true]')) limitations.push('loading')
+  if (elements.length > 1024) limitations.push('limit')
+  if (document.querySelector('iframe,frame')) limitations.push('frame')
+  let complete = !limitations.length
   let access = false
   for (const e of Array.from(elements).slice(0, 1024)) {
     if (!visible(e)) continue
@@ -161,6 +163,7 @@ const program = String.raw`function (approved, routes, items, command) {
     nodes.set(e, node)
     tree.push(node)
     if (tree.length >= 128) {
+      limitations.push('limit')
       complete = false
       break
     }
@@ -218,7 +221,7 @@ const program = String.raw`function (approved, routes, items, command) {
     emptySignals.push(node.ref)
   }
   if (!command)
-    return { tree, complete, access, matches, fields, links, emptySignals, hiddenMatches: !matches && results.length > 0 }
+    return { tree, complete, limitations, access, matches, fields, links, emptySignals, hiddenMatches: !matches && results.length > 0 }
   const [e, node] = Array.from(nodes.entries()).find(([, n]) => n.ref === command.ref) || []
   if (
     !complete ||

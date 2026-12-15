@@ -2,6 +2,8 @@ import type { Prisma, PrismaClient, QualityJourney } from '@prisma/client'
 import { z } from 'zod'
 
 import prisma from '@/config/db-config'
+import { currentBrowserPreview } from './analysis-browser-grant'
+import { analysisRouteHints, pageFromBrief } from './analysis-page-routes'
 import { ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
 import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
 import {
@@ -53,13 +55,6 @@ function eligibleEnvironments(registry: Registries, selected: string[]) {
   return registry.environments.filter(environment => !selected.length || selected.includes(environment.id))
 }
 
-function briefTarget(objective: string) {
-  const urls = [...new Set(objective.match(/https?:\/\/[^\s<>"')]+/gi) ?? [])]
-  if (!urls.length) return undefined
-  if (urls.length > 1) return null
-  return discoveryTargetUrlSchema.safeParse(urls[0].replace(/[.,]$/, '')).data ?? null
-}
-
 function matchesTargetOrigin(environment: { baseUrl: string }, url: URL) {
   return URL.parse(environment.baseUrl)?.origin === url.origin
 }
@@ -67,16 +62,30 @@ function matchesTargetOrigin(environment: { baseUrl: string }, url: URL) {
 function suggestedTarget(registry: Registries, brief: QualityJourneyRequirement, setupRequired: boolean) {
   const selected = brief.environmentIds ?? []
   const environments = eligibleEnvironments(registry, selected)
-  const target = briefTarget(brief.objective)
+  const target = pageFromBrief(brief.objective)
   if (target === null) return null
   if (target !== undefined) {
     const url = new URL(target)
     if (selected.length && !environments.some(environment => matchesTargetOrigin(environment, url))) return null
     return target
   }
-  if (!setupRequired) return undefined
+  if (!setupRequired && !selected.length) return undefined
   if (environments.length !== 1) return null
   return discoveryTargetUrlSchema.safeParse(environments[0].baseUrl).data ?? null
+}
+
+/** Only a current human answer to the page question can prefill the editable approval target. */
+async function answeredPage(journeyId: string, base: string | undefined, db: Db) {
+  const row = await db.qualityJourneyAnalysisAnswer.findFirst({
+    where: { journeyId, actor: 'USER', question: { questionId: 'target-page' }, correction: null },
+    orderBy: { createdAt: 'desc' },
+    select: { artifact: { select: { artifactJson: true } } },
+  })
+  if (!row) return
+  const { answer } = z.object({ answer: z.string().trim() }).parse(JSON.parse(row.artifact.artifactJson))
+  const candidate = base && /^\/(?!\/)/.test(answer) ? new URL(base).origin + answer : answer
+  const url = discoveryTargetUrlSchema.safeParse(candidate).data
+  if (url && (!base || new URL(base).origin === new URL(url).origin)) return url
 }
 
 /** A managed review asks for the target page only when the project does not already identify one. */
@@ -92,7 +101,32 @@ export async function getQualityJourneyAnalysisDiscoverySetup(
     return getQualityJourneyDiscoveryPrerequisites(scope.targetProjectId, db)
   const registry = await readDiscoveryRegistries(scope.targetProjectId, db)
   const prerequisites = discoveryPrerequisites(registry)
-  const url = suggestedTarget(registry, await readBrief(journey, db), !prerequisites.ready)
+  const brief = await readBrief(journey, db)
+  const environments = eligibleEnvironments(registry, brief.environmentIds ?? [])
+  let url = suggestedTarget(registry, brief, !prerequisites.ready)
+  if (pageFromBrief(brief.objective) === undefined && environments.length <= 1) {
+    const base = discoveryTargetUrlSchema.safeParse(environments[0]?.baseUrl).data
+    const answer = await answeredPage(scope.journeyId, base, db)
+    if (answer && (base || (!brief.environmentIds?.length && !environments.length)))
+      return { ready: true, missing: [], suggestedTargetUrl: answer }
+    if (!base) return { ready: false, missing: [], needsTargetUrl: true }
+    const preview = await currentBrowserPreview(db, scope)
+    if (preview && preview.environmentId === environments[0]?.id && preview.origin === new URL(base).origin) {
+      const observed = preview.pages.filter(page => page.observed && page.controls.length)
+      const relevant = observed.filter(page =>
+        page.controls.some(
+          control =>
+            (control.role === 'searchbox' && /search|find/i.test(brief.objective)) ||
+            (control.name && brief.objective.toLowerCase().includes(control.name.toLowerCase())),
+        ),
+      )
+      const pages = relevant.length ? relevant : observed
+      if (pages.length === 1) return { ready: true, missing: [], suggestedTargetUrl: new URL(pages[0].path, base).href }
+    }
+    const routes = await analysisRouteHints(scope.targetProjectId, brief.objective, registry.locatorGroups, db)
+    if (routes.length === 1) url = discoveryTargetUrlSchema.safeParse(new URL(routes[0], base).href).data ?? null
+    if (routes.length > 1) url = null
+  }
   if (url === undefined) return prerequisites
   return url
     ? { ready: true, missing: [], suggestedTargetUrl: url }

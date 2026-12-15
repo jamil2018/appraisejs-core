@@ -141,6 +141,7 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
     scopeHash,
     routes,
     allowSearch: plan.allowSearch,
+    ...(plan.loadResources && { loadResources: true as const }),
   }
   const trace = { journeyId, attemptId: run.runId }
   let started = Date.now()

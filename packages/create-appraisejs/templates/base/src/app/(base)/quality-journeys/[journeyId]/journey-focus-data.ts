@@ -50,11 +50,10 @@ export function currentJourneyAnalysis(
 ) {
   const activeAnalysisId = journey.journey.activeRevisionIds.analysis
   const activeRevision = analysis.revisions.find(item => item.artifactRevisionId === activeAnalysisId)
-  const successorDraft = analysis.revisions.findLast(item => !item.publication)
-  const revision =
-    journey.journey.stage === 'ANALYSIS'
-      ? (successorDraft ?? activeRevision)
-      : (activeRevision ?? analysis.revisions.at(-1))
+  const successorDraft = analysis.revisions.findLast(
+    item => !item.publication && item.revision > (activeRevision?.revision ?? 0),
+  )
+  const revision = journey.journey.stage === 'ANALYSIS' ? (successorDraft ?? activeRevision) : activeRevision
   return { revision, view: revision ? toAnalysisRevisionView(revision) : null }
 }
 
@@ -66,7 +65,10 @@ export function currentJourneyFocus(detail: {
   scenarios: Awaited<ReturnType<typeof getQualityJourneyScenarioPortfolio>> | null
 }) {
   const { journey, activeAnalysis, execution, triage, scenarios } = detail
-  const openQuestion = activeAnalysis?.questions.find(question => question.required && !question.answers.length)?.prompt
+  const openQuestion =
+    journey.journey.stage === 'ANALYSIS' && activeAnalysis?.publication
+      ? undefined
+      : activeAnalysis?.questions.find(question => question.required && !question.answers.length)?.prompt
   const consent = execution.consents.find(item => item.status === 'REQUESTED')
   const report = triage.reports.find(item => item.id === triage.activeReportRevisionId) ?? triage.reports.at(-1)
   return selectJourneyFocus({

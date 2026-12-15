@@ -44,6 +44,8 @@ export const designerCommandSchema = z.discriminatedUnion('type', [
       environmentId: id,
       probes: z.array(designProbeSchema).min(1).max(16),
       allowSearch: z.boolean(),
+      useStartGrant: z.literal(true).optional(),
+      loadResources: z.literal(true).optional(),
     })
     .strict(),
   z
@@ -59,6 +61,12 @@ export const designerCommandSchema = z.discriminatedUnion('type', [
 ])
 export type DesignerCommand = z.infer<typeof designerCommandSchema>
 export type DesignerView = {
+  recheckApproved?: boolean
+  preview?: {
+    path: string
+    observed: boolean
+    controls: { name: string; role: string; region: string; enabled: boolean }[]
+  }[]
   candidates?: { subject: string; signal: string; action: string }[]
   version: number
   status: 'WAITING' | 'AUTHORIZE' | 'RUNNING' | 'QUESTIONS' | 'READY' | 'PAUSED' | 'UNKNOWN'

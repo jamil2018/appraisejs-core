@@ -1,3 +1,4 @@
+import { listJourneyEnvironments } from '@/services/environment/environment-service'
 import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
@@ -48,6 +49,7 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
     !preferredProvider && !isChatGptReviewMode() ? sharedTaskProviderDefault(initialProviderChoices) : undefined
   return (
     <QualityJourneyCreateForm
+      environments={await listJourneyEnvironments(project.id)}
       templateOptions={(await listJourneyTemplates(project.id)).map(({ id, name, description }) => ({
         id,
         name,

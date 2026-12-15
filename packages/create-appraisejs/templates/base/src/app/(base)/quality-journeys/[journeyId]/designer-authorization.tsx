@@ -137,7 +137,23 @@ type AuthorizationProps = {
 export function DesignerAuthorization({ view, disabled, save }: AuthorizationProps) {
   const [authorized, setAuthorized] = useState(false)
   const [search, setSearch] = useState(false)
-  const [controls, setControls] = useState([inspect])
+  const observed =
+    view.environments.length === 1 && view.routes.length === 1
+      ? view.preview?.find(page => page.observed && page.path === view.routes[0])
+      : undefined
+  const useStartGrant = Boolean(observed && view.recheckApproved && !search)
+  const names =
+    observed?.controls.filter(c => c.enabled && c.name && ['button', 'heading', 'link'].includes(c.role)) ?? []
+  const candidate = names.length === 1 ? names[0] : undefined
+  const [controls, setControls] = useState([
+    candidate
+      ? {
+          ...inspect,
+          expected: candidate.name,
+          region: candidate.region === 'header' ? ('header' as const) : ('main' as const),
+        }
+      : inspect,
+  ])
   const [error, setError] = useState('')
   const probes = search ? searchChecks : controls
   if (!view.routes.length || !view.environments.length || !view.requirements.length)
@@ -152,9 +168,16 @@ export function DesignerAuthorization({ view, disabled, save }: AuthorizationPro
     if (missing) return setError('Select a requirement for ' + probeNames[missing.kind] + '.')
     const gap = view.requirements.find(item => !checks.some(check => check.requirementIds.includes(item.id)))
     if (gap) return setError('Add a check for the uncovered requirement “' + gap.label + '”.')
-    if (!data.has('grant')) return
+    if (!useStartGrant && !data.has('grant')) return
     setError('')
-    save({ type: 'authorize', environmentId: text(data, 'environment'), probes: checks, allowSearch: search })
+    save({
+      type: 'authorize',
+      environmentId: text(data, 'environment'),
+      probes: checks,
+      allowSearch: search,
+      loadResources: true,
+      ...(useStartGrant && { useStartGrant: true as const }),
+    })
   }
   return (
     <form
@@ -177,6 +200,22 @@ export function DesignerAuthorization({ view, disabled, save }: AuthorizationPro
           Use public examples from the approved requirements. Leave out personal information, secrets and sign-in
           details.
         </p>
+        {observed && observed.controls.length > 0 && (
+          <aside aria-label="Browser observations" className="rounded-lg border bg-muted/40 p-3">
+            <p className="font-medium">Seen during analysis on {observed.path}</p>
+            <ul className="my-1 list-disc pl-5">
+              {observed.controls.map((control, i) => (
+                <li key={i}>
+                  {control.region === 'header' ? 'Header' : 'Page body'} · {control.role} {control.name}{' '}
+                  {control.enabled ? '' : '(unavailable)'}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              Check the examples below. The designer will verify them on the live page.
+            </p>
+          </aside>
+        )}
         {view.routes.length === 1 && view.environments.length === 1 && Boolean(view.candidates?.length) && (
           <aside aria-label="Unverified suggestions" className="space-y-1 rounded-lg border bg-muted p-3">
             <p className="font-medium">Earlier Journeys · Unverified suggestions</p>
@@ -266,24 +305,30 @@ export function DesignerAuthorization({ view, disabled, save }: AuthorizationPro
             )}
           </div>
         )}
-        <label className="flex items-start gap-2 rounded-lg bg-muted p-3">
-          <input
-            type="checkbox"
-            name="grant"
-            checked={authorized}
-            onChange={event => setAuthorized(event.currentTarget.checked)}
-            required
-            className="mt-1 shrink-0"
-          />
-          <span>
-            I authorize anonymous{' '}
-            {search
-              ? 'read-only search, including typing, submitting these examples and a blank query, and opening the specified detail path'
-              : 'viewing of the selected page'}{' '}
-            for design and a fresh read-only recheck before test preparation. Running tests requires separate
-            permission.
-          </span>
-        </label>
+        {useStartGrant ? (
+          <p className="rounded-lg bg-muted p-3 text-sm">
+            You allowed read-only checks on this page at Journey start. Running tests requires separate permission.
+          </p>
+        ) : (
+          <label className="flex items-start gap-2 rounded-lg bg-muted p-3">
+            <input
+              type="checkbox"
+              name="grant"
+              checked={authorized}
+              onChange={event => setAuthorized(event.currentTarget.checked)}
+              required
+              className="mt-1 shrink-0"
+            />
+            <span>
+              I authorize anonymous{' '}
+              {search
+                ? 'read-only search, including typing, submitting these examples and a blank query, and opening the specified detail path'
+                : 'viewing of the selected page'}{' '}
+              for design and a fresh read-only recheck before test preparation. Pages can load assets and read API data
+              from this site. Running tests requires separate permission.
+            </span>
+          </label>
+        )}
         {error && (
           <p role="alert" className="text-danger">
             {error}

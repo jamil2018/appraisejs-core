@@ -1,3 +1,8 @@
+// Scenario portfolios can take longer than one chat turn. The pool allows extra time for child cleanup.
+export function grokJourneyDeadlineMs(role?: string) {
+  return role === 'TEST_SCENARIO_DESIGNER' ? 300_000 : 180_000
+}
+
 export type ManagedProviderProgressKind = 'TURN_STARTED' | 'RESPONSE_STARTED'
 
 export type ManagedWorkerProgressKind =

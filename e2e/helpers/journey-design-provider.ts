@@ -139,6 +139,18 @@ function proposal(prompt: string) {
     .filter(line => line.startsWith('{'))
     .map(line => JSON.parse(line))
     .find(packet => packet.task || packet.role)
+  if (value.immutableRequirement?.data?.objective.includes('dynamic search')) {
+    const evidence = JSON.parse(prompt.split('\n\n').at(-1)!)
+    if (
+      evidence.status !== 'BROWSER_INSPECTED' ||
+      !evidence.pages.some(
+        (page: { path: string; controls: { role: string }[] }) =>
+          page.path === '/explore' && page.controls.some(control => control.role === 'searchbox'),
+      ) ||
+      prompt.includes('raw-private-value')
+    )
+      throw new Error('Expected rendered controls before analysis')
+  }
   if (value.immutableRequirement) return charter(analysis.parse(value))
   if (value.role === 'RESOURCE_EXPLORER') return resources(value)
   if (value.role === 'SCOUT')

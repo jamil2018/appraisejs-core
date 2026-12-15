@@ -197,6 +197,21 @@ class CdpPage {
     // Content extraction is intentionally absent from the discovery runtime.
     return ''
   }
+  private idleLoader?: string
+  networkIdle(frameId: string, loaderId: string) {
+    if (frameId === this.mainFrameId) this.idleLoader = loaderId
+  }
+  async waitForRender(expectedUrl: string) {
+    const before = await this.captureDocumentIdentity(expectedUrl)
+    // Allow initial hydration and entrance animations. Long polling must not stall Inspection.
+    const started = performance.now()
+    while (!this.closed && this.url() === expectedUrl && performance.now() - started < 4_000) {
+      if (this.idleLoader === before.loaderId && performance.now() - started >= 1_000) break
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    await this.assertCaptureDocument(before.documentIdentity, expectedUrl)
+    return this.idleLoader === before.loaderId
+  }
   async capturePreview(expectedUrl: string) {
     const before = await this.captureDocumentIdentity(expectedUrl)
     const { cssVisualViewport } = await this.owner.send<{
@@ -264,7 +279,11 @@ class CdpPage {
       this.url() !== expectedUrl
     )
       throw new Error('Discovery capture main document is unavailable or changed.')
-    return { frameId: this.mainFrameId, documentIdentity: `${this.targetId}:${this.mainFrameId}:${frame.loaderId}` }
+    return {
+      frameId: this.mainFrameId,
+      loaderId: frame.loaderId,
+      documentIdentity: `${this.targetId}:${this.mainFrameId}:${frame.loaderId}`,
+    }
   }
   on(event: string, listener: Listener) {
     const listeners = this.listeners.get(event) ?? new Set<Listener>()
@@ -806,13 +825,10 @@ class CdpRuntime {
     }
   }
   private lifecycle(params: Record<string, unknown>, sessionId?: string) {
-    if (
-      params.name !== 'DOMContentLoaded' ||
-      !sessionId ||
-      typeof params.frameId !== 'string' ||
-      typeof params.loaderId !== 'string'
-    )
-      return
+    if (!sessionId || typeof params.frameId !== 'string' || typeof params.loaderId !== 'string') return
+    if (params.name === 'networkIdle')
+      this.pagesBySession.get(sessionId)?.page.networkIdle(params.frameId, params.loaderId)
+    if (params.name !== 'DOMContentLoaded') return
     this.completedDocuments.set(`${sessionId}:${params.frameId}`, params.loaderId)
     const pending = this.domReady.get(sessionId) ?? []
     const matched = pending.filter(item => item.frameId === params.frameId && item.loaderId === params.loaderId)

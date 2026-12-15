@@ -18,6 +18,14 @@ const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 const scope = z.object({ journeyId: z.string().min(1).max(200), expectedStateHash: digest }).strict()
 const choice = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('saved'), attemptId: z.string().min(1).max(200), candidateHash: digest }).strict(),
+  z
+    .object({
+      kind: z.literal('collision'),
+      attemptId: z.string().min(1).max(200),
+      failureHash: digest,
+      reuseProposalHash: digest,
+    })
+    .strict(),
   z.object({ kind: z.literal('replacement'), attemptId: z.string().min(1).max(200), failureHash: digest }).strict(),
 ])
 export type AnalysisRecoveryChoice = z.infer<typeof choice>
@@ -29,6 +37,13 @@ export async function readJourneyAnalysisRecovery(input: unknown): Promise<Analy
   const saved = await getAppManagedAnalysisRetainedRecovery(binding)
   if (saved) return { kind: 'saved', attemptId: saved.attemptId, candidateHash: saved.candidateHash }
   const replacement = await getAppManagedAnalysisCorrection(binding)
+  if (replacement?.reuseProposalHash)
+    return {
+      kind: 'collision',
+      attemptId: replacement.attemptId,
+      failureHash: replacement.failureHash,
+      reuseProposalHash: replacement.reuseProposalHash,
+    }
   return replacement
     ? { kind: 'replacement', attemptId: replacement.attemptId, failureHash: replacement.failureHash }
     : null
@@ -50,6 +65,7 @@ export async function resumeJourneyAnalysis(input: unknown) {
         ...binding,
         attemptId: recovery.attemptId,
         failureHash: recovery.failureHash,
+        ...(recovery.kind === 'collision' && { reuseProposalHash: recovery.reuseProposalHash }),
       })
       scheduleAppManagedJourneyContinuation({ ...binding, expectedStateHash: issuance.expectedStateHash })
     }

@@ -100,8 +100,17 @@ A stalled managed stage refreshes its recovery controls in place. **Retry inspec
 and absence of accepted output for the failed role, then starts a new Inspection revision in the same Journey.
 The original attempt and evidence remain available for audit. The approved criteria, answers, and chat are
 preserved. An uncertain dispatch is never replayed. Repeated clicks on the same failure issue one revision.
-Anonymous browser previews permit same-origin CSS, JavaScript and web fonts in static asset directories
-(`/_next/static/`, `/assets/` and `/static/`). This permission excludes redirects, API calls and navigation.
+In the opt-in verified designer, Journey confirmation can bind anonymous read-only access to a specific
+environment version and requirement. Appraise reserves one exploration before the first analysis send and
+reuses its sanitized result on clarification. A copied brief carries no permission. New grants allow same-origin
+asset and API GET requests. The designer rechecks observed controls after approval, and typing, search
+submission and execution still have distinct approval gates. See the [operator guide](quality-journey-operator-guide.md).
+
+Anonymous Inspection lets the main page load same-origin styles, scripts, images, fonts, media and API data
+with GET or HEAD, including URLs with query parameters. Document navigation stays on the approved route.
+Cross-origin requests, writes and resource redirects are blocked. The browser waits up to four seconds after
+the HTML is ready for rendering to settle before preview and control capture. The preview reports observed
+blocks, HTTP errors or unfinished loading. Authenticated flows retain their separate transit rules.
 
 After preparation, **Review run permission** records the exact execution scope for the saved Journey chat. The
 **Run permission** card shows the prepared tests, target environment, browser, and effects before the user selects

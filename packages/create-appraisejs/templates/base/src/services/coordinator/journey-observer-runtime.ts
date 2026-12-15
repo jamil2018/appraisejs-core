@@ -27,7 +27,7 @@ export async function startJourneyObserver() {
 
 const issued = new WeakSet<Page>()
 
-export function guardObserverPage(page: Page, scope: ObserverScope) {
+export function guardObserverPage(page: Page, scope: ObserverScope, onPartialRender?: (reason: string) => void) {
   if (!issued.delete(page)) throw new Error('OBSERVER_REQUIRES_FRESH_CONTEXT')
-  return guardVerifiedPage(page, scope)
+  return guardVerifiedPage(page, scope, onPartialRender)
 }

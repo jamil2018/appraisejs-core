@@ -8,8 +8,24 @@ Test Run does not advance a Journey. See [lifecycle flow](agent-lifecycle-flow.m
 Start from one brief. Describe what should happen, choose a provider and model, and set its effort if you want
 to change the default. You can attach one small `.txt`, `.md`, or `.json` file. The composer keeps edits local
 until you choose **Start journey**. Leaving the composer, including to set up a provider, discards unsubmitted
-changes. Set up the provider before entering the brief. On the Journey page, answer the current question or
-review the suggested tests.
+changes. Set up the provider before entering the brief. Appraise uses the only active environment automatically.
+If more than one is available, choose one in the brief. Saved briefs retain their existing environment scope.
+
+For a disposable project with verified design enabled and a registered anonymous environment, select
+**Explore the app before asking questions** before **Start journey**. Only grant this on an owned site where
+GET requests are safe. Appraise opens up to three public pages in fresh Chromium sessions before sending the
+brief to the analyst. It uses the starting URL, project hints and relevant visible links. The analyst receives
+visible control types, locations and approved labels. Raw responses, form values and selectors stay out of the
+prompt. Open **Browser exploration** to check which pages were observed. Follow-up questions reuse these results.
+
+Without permission, the verified designer waits for approval before visiting the app. A suggested page can
+still come from the brief, a saved page or control name, or matching local page filenames. Check the suggested
+page at approval. A saved answer to a starting page question takes priority over the browser suggestion.
+
+During analysis, choose a suggested answer to save it immediately. Choose **Other** to write a different answer
+inside the question. Open-ended questions show the text field directly. The criteria appear after the analyst
+finishes the revision and Appraise publishes it for review. Check the numbered actions and expected results,
+then approve or request a change.
 
 ## Verified design for disposable projects
 
@@ -20,9 +36,10 @@ Chromium with `npx playwright install chromium`, then start the local server wit
 configured provider. Remove the ID and restart to stop enrolling new Journeys. The setting is sampled once at
 creation. Restarting does not change existing assignments, approvals, portfolios, or active designs.
 
-1. In project chat, describe the behavior, public starting URL, anonymous visitor, allowed effects, and public test
-   data. Choose **Start journey**. Answer product questions and read the revised criteria before approving. Leave a
-   disputed requirement unapproved. The designer waits for charter approval before visiting the product.
+1. In project chat, describe the behavior, anonymous visitor, allowed effects and public test data.
+   Include a public starting URL if you already know it. Choose whether to allow exploration, then select
+   **Start journey**. Answer product questions and read the revised criteria before approving. Leave a disputed
+   requirement unapproved.
 2. In **Scenario design**, select the environment and approved path. For a page check, supply the exact visible
    label. For Blogen search, start at `/explore`. Choose header and page body separately. Supply a short probe, a word
    in a known published title, the exact title and detail path, a controlled no-match example and its empty-state
@@ -30,9 +47,12 @@ creation. Restarting does not change existing assignments, approvals, portfolios
    If you cannot supply a reliable signal, pause here. Never enter private text, credentials or personal data.
 3. Review the anonymous read-only grant, including the exact same-origin detail page and the preparation recheck.
    Only allow it on a site where these actions are known to be safe. The preview shows sanitized semantic controls.
-   The current adapter supports self-contained HTML, inline scripts and styles, and simple GET search forms on the
-   approved path. Redirects, external assets, ambiguous targets, sign-in and incomplete states can block verification.
-   Use the legacy flow for other environments. Authentication stays under human control.
+   The start permission covers viewing the same observed page again during design and preparation. Check any
+   suggested visible label. Typing and submitting search examples still need separate permission. The designer
+   supports simple GET search forms, including JavaScript handlers that load results through read-only requests.
+   New permissions allow same-origin GETs for scripts, styles, images, fonts, media and fetch or XHR data.
+   Cross-origin dependencies, redirects, failed requests and incomplete rendering can prevent verification.
+   No sign-in, cookies or authorization headers are supplied. Existing design permissions keep their original scope.
 4. Treat earlier claims as hints. Open the evidence for each fresh check. **Expected change** requests a live
    check before a successor can be used. **Different context or data** rechecks the original example after you restore its context.
    **Possible regression** records a finding and preserves the expectation. **Unsure** keeps the item open.
@@ -66,7 +86,8 @@ From a development checkout with the SQLite CLI, a generated Prisma client, a bu
 Playwright Chromium installed, run `npx playwright test --config e2e/journey-design.playwright.config.ts`.
 The suite starts a disposable Appraise server, a scripted provider and loopback products. It opens project
 chat, starts the legacy route control, runs two Blogen Journeys, removes and restores the header, then checks
-a separate inventory project. Set `E2E_RUN_LOCAL_INVENTORY=1` only to authorize one read-only execution against
+a separate inventory project. The dynamic search case requires a visible link, script and API result before the
+first question and checks that the answer causes no repeat visit. Set `E2E_RUN_LOCAL_INVENTORY=1` only to authorize one read-only execution against
 the suite's own inventory listener. The Blogen flow stops at the permission screen.
 
 Compare page loads, controlled provider calls, questions, cache hits and time to review for equivalent examples.
@@ -199,12 +220,25 @@ Each correction uses a separate worker and attempt on the same Inspection revisi
 resumes a rejected selection with saved page evidence and approved criteria. Only an explicit retry can
 renew an exhausted resource authorization. Older failures may lack the original field-level diagnostic.
 
+If Grok Build stops during scenario design before returning a draft, choose **Retry design**. Appraise checks
+that the local worker stopped and no scenarios were submitted. This starts a separate request with the approved
+requirements and saved inspection, within the remaining attempt budget. The original provider outcome stays
+unknown. Scenario design allows Grok Build up to five minutes. A saved proposal has its own recovery control.
+
 If Inspection stalls, select **Retry inspection** in that stage. Appraise verifies that the previous worker
 stopped without submitting a result and starts a fresh inspection with the same approved criteria. Your
 answers, earlier approvals, and chat stay in the Journey. If the prior result is uncertain, Appraise stops
 before sending another request.
 
-If criteria submission stalls, Appraise checks the original assignment before offering a recovery action. **Finish saving criteria** uses the saved proposal once, under the original assignment. If the assignment has expired, Appraise can still finish publication when it has a matching acceptance record. **Resume criteria revision** requests a fresh revision using the original brief and recorded answers when Appraise has verified that the previous worker finished without an accepted revision. Appraise preserves the failed attempt. Approval is available after Appraise publishes the revised criteria.
+If criteria submission stalls, Appraise checks the original assignment before offering a recovery action.
+**Finish saving criteria** uses the saved proposal. After expiry, a matching acceptance record permits
+publication. If an earlier version failed because a revision ID was taken, Appraise can also verify the
+collision and issue one new assignment for the same inputs. It reuses the saved criteria and answers with
+a new revision ID, without another browser visit or provider request. The original attempt stays on record.
+
+**Resume criteria revision** asks the agent for a fresh revision using the original brief and recorded answers
+when Appraise has verified that the previous worker finished without an accepted revision. Approval is
+available after Appraise publishes the revised criteria.
 
 In the guest-checkout walkthrough, recovery preserved three answers and both earlier revisions. The managed agent published a third revision requiring an order identifier. The journey showed **Ready to review acceptance criteria** with **Approve criteria** enabled and no open questions.
 

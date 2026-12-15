@@ -21,6 +21,7 @@ export const planSchema = z
   .object({
     probes: z.array(designProbeSchema).min(1).max(16),
     allowSearch: z.boolean(),
+    loadResources: z.literal(true).optional(),
     pins: z.record(z.string()),
     approval: z.string(),
     originalPins: z.record(z.string()).optional(),
@@ -469,7 +470,7 @@ async function loadDesignEvidence(input: DesignScope, tx: Db, historical: boolea
   const checks = await pinned(plan.pins, historical)
   const issued = plan.originalPins ? await pinned(plan.originalPins, true) : checks
   const snapshotId = 'design:' + hash(issued.map(c => c.evidenceHash)).slice(7)
-  return { origin, checks, snapshotId, environmentId }
+  return { origin, checks, snapshotId, environmentId, ...(plan.loadResources && { loadResources: true }) }
 }
 
 function readyForUse(

@@ -30,6 +30,9 @@ import {
   startQualityJourneyScenarioDesign,
 } from './quality-journey-scenario-service'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+vi.mock('./scenario-page-check', () => ({
+  checkScenarioPages: vi.fn(async () => [{ path: '/checkout', observed: true, controls: [] }]),
+}))
 import { createProviderFixture } from '@/test/quality-journey-provider-fixture'
 import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
 import {
@@ -62,12 +65,21 @@ vi.mock('@/services/provider-connection/chatgpt-connection-service', () => ({
   },
 }))
 
-const localSender = vi.hoisted(() => ({ run: vi.fn(), cleanup: vi.fn(), claudeRun: vi.fn(), claudeBind: vi.fn() }))
+const localSender = vi.hoisted(() => ({
+  cursorBind: vi.fn(),
+  run: vi.fn(),
+  cleanup: vi.fn(),
+  claudeRun: vi.fn(),
+  claudeBind: vi.fn(),
+}))
 vi.mock('@/lib/quality-journey/codex-app-server/managed-analysis-sender', () => ({
   runManagedAnalysis: localSender.run,
   inspectManagedCodexPrerequisites: async () => ({ usableForDispatch: true, state: 'candidate' }),
   classifyManagedAnalysisFailure: () => 'Native send UNKNOWN',
   observeManagedAnalysisCleanup: localSender.cleanup,
+}))
+vi.mock('@/services/provider-connection/cursor-connection-service', () => ({
+  bindCursorJourney: localSender.cursorBind,
 }))
 vi.mock(import('@/services/provider-connection/claude-code-journey-sender'), async importOriginal => ({
   ...(await importOriginal()),
@@ -80,6 +92,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   plan.account = 'a'.repeat(64)
   plan.token = 'fixture-only'
+  localSender.cursorBind.mockReset()
   localSender.run.mockReset()
   localSender.cleanup.mockReset()
   localSender.claudeRun.mockReset()
@@ -1004,6 +1017,13 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     await continueAppManagedJourney(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
 
     expect(localSender.run).toHaveBeenCalledTimes(2)
+    for (const [prompt] of localSender.run.mock.calls) {
+      expect(prompt).toContain('"pageCheck":[{"controls":[],"observed":true,"path":"/checkout"}]')
+      expect(prompt).toContain('Question — ')
+      expect(prompt).toContain('Write coverageRationale for the person reviewing the tests')
+      expect(prompt).toContain('Still unclear — ')
+      expect(prompt).toContain('Not covered — ')
+    }
     expect(localSender.run.mock.calls[1]![0]).toContain(
       '"rejection":{"kind":"COVERAGE","missingRequirementIds":["REQ-CHECKOUT-1"]}',
     )
@@ -1029,6 +1049,58 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     expect(await f.client.qualityJourneyScenarioPortfolioRevision.count()).toBe(0)
     expect(await f.client.qualityJourneyBlocker.count({ where: { reasonCode: 'ATTEMPT_BUDGET_EXHAUSTED' } })).toBe(1)
   }, 30_000)
+
+  it('blocks a direct approval while Design is waiting for an answer', async () => {
+    const f = await localFixture()
+    localSender.run.mockImplementationOnce(async (prompt: string) => {
+      const draft = JSON.parse(scenarioOutput(prompt))
+      draft.arguments.portfolio.scenarios[0].enrichment.feasibilityNotes = [
+        'Question — Which checkout should we use?',
+        'Option — Guest checkout',
+      ]
+      return JSON.stringify(draft)
+    })
+    await startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client)
+    const { portfolio } = await getQualityJourneyScenarioPortfolio(f.scope, f.client)
+    const decision = {
+      approvedScenarioRevisionIds: [portfolio.scenarios[0]!.scenarioRevisionId],
+      rejectedScenarioRevisionIds: [],
+    }
+    const scope = await f.input('TEST_SCENARIO_DESIGNER')
+    await expect(
+      decideQualityJourneyScenarios(
+        {
+          ...decision,
+          expectedReviewHash: portfolio.reviewHash,
+          command: {
+            ...f.scope,
+            schemaVersion: qualityJourneyContractVersion,
+            actor: 'USER',
+            command: 'DECIDE_SCENARIOS',
+            commandId: 'blocked-approval',
+            idempotencyKey: 'blocked-approval',
+            expectedStateHash: scope.expectedStateHash,
+            inputArtifactRefs: [
+              {
+                kind: 'SCENARIO_PORTFOLIO_REVISION',
+                artifactId: portfolio.artifactId,
+                revisionId: portfolio.artifactRevisionId,
+                contentHash: portfolio.contentHash,
+              },
+            ],
+            payload: {
+              ...decision,
+              portfolioRevisionId: portfolio.artifactRevisionId,
+              portfolioHash: portfolio.contentHash,
+            },
+          },
+        },
+        f.client,
+        trustedHumanCoordinatorSession,
+      ),
+    ).rejects.toThrow('Resolve the open questions')
+    expect(await f.client.qualityJourneyScenarioDecision.count()).toBe(0)
+  }, 30000)
 
   it('requests a new scenario for the coverage lost by a human rejection', async () => {
     const f = await localFixture()
@@ -1938,6 +2010,110 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
     expect(await f.client.qualityJourneyScenarioPortfolioRevision.count()).toBe(2)
     expect(await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: prior.id } })).toEqual(prior)
   }, 30_000)
+
+  it.each([true, false])(
+    'retries a closed Grok designer once with saved Discovery (legacy=%s)',
+    async legacy => {
+      const f = await localFixture()
+      await f.client.qualityJourney.update({
+        where: { id: f.scope.journeyId },
+        data: { managedWorkerProvider: 'CURSOR' },
+      })
+      const run = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('private failure'))
+        .mockImplementation(async (prompt: string) => scenarioOutput(prompt))
+      localSender.cursorBind.mockResolvedValue({
+        identity: { bundleSha256: 'a'.repeat(64), accountFingerprint: 'b'.repeat(64), protocol: 'cursor-acp/v1' },
+        run,
+        cleanupVerified: () => true,
+      })
+      await expect(
+        startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
+      ).rejects.toThrow('UNKNOWN')
+      expect(localSender.cursorBind).toHaveBeenCalledWith(undefined, 'TEST_SCENARIO_DESIGNER')
+      const before = await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })
+      const original = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
+        where: { dispatchAdapterId: 'APP_SERVER_LOCAL_V1_PREPARATION_TEST_SCENARIO_DESIGNER' },
+      })
+      const failure = JSON.parse(original.failureJson!)
+      expect(failure.senderCleanupVerified).toBe(true)
+      expect(original.failureJson).not.toContain('private failure')
+      if (legacy) failure.senderCleanupVerified = false
+      const where = { id: original.id }
+      const request = {
+        ...(await f.input('TEST_SCENARIO_DESIGNER')),
+        attemptId: original.id,
+        expectedFailureHash: hashCanonical(failure),
+      }
+      for (const change of [
+        { canonicalSubmissionStarted: true },
+        { candidate: {} },
+        { submissionIdempotencyKey: 'app-preparation:' + '0'.repeat(64) + ':submit' },
+      ]) {
+        const changed = { ...failure, ...change }
+        await f.client.qualityJourneyWorkAttempt.update({
+          where,
+          data: { failureJson: canonicalContractJson(changed) },
+        })
+        expect(await getAppManagedScenarioDesignCorrection(f.scope, f.client)).toBeNull()
+        await expect(
+          requestAppManagedScenarioDesignCorrection(
+            { ...request, expectedFailureHash: hashCanonical(changed) },
+            f.client,
+          ),
+        ).rejects.toThrow('proven sender cleanup')
+      }
+      await f.client.qualityJourneyWorkAttempt.update({
+        where,
+        data: {
+          failureJson: canonicalContractJson(failure),
+          ...(legacy ? { leaseExpiresAt: new Date(Date.now() - 1000) } : {}),
+        },
+      })
+      const reservation = { where: { id: 1 } }
+      await f.client.qualityJourneyManagedWorkerSlot.update({
+        ...reservation,
+        data: { ...f.scope, attemptId: original.id, reservationId: 'busy' },
+      })
+      expect(await getAppManagedScenarioDesignCorrection(f.scope, f.client)).toBeNull()
+      await expect(requestAppManagedScenarioDesignCorrection(request, f.client)).rejects.toThrow(
+        'proven sender cleanup',
+      )
+      await f.client.qualityJourneyManagedWorkerSlot.update({
+        ...reservation,
+        data: { attemptId: null, reservationId: null, journeyId: null, targetProjectId: null },
+      })
+      expect(await getAppManagedScenarioDesignCorrection(f.scope, f.client)).toMatchObject({
+        interrupted: true,
+        attemptId: original.id,
+        failureHash: request.expectedFailureHash,
+      })
+      await expect(requestAppManagedScenarioDesignCorrection(request, f.client)).resolves.toMatchObject({
+        successorAttempt: 2,
+      })
+      await expect(requestAppManagedScenarioDesignCorrection(request, f.client)).rejects.toThrow('not eligible')
+      expect(run).toHaveBeenCalledOnce()
+      const prior = await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where })
+      expect(prior.failureJson).toBe(canonicalContractJson(failure))
+      expect(await continueAppManagedJourney(await f.input('TEST_SCENARIO_DESIGNER'), f.client)).toEqual({
+        completed: ['TEST_SCENARIO_DESIGNER'],
+      })
+      expect(await continueAppManagedJourney(await f.input('TEST_SCENARIO_DESIGNER'), f.client)).toEqual({
+        completed: [],
+      })
+      expect(run).toHaveBeenCalledTimes(2)
+      const after = await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })
+      expect(after).toMatchObject({
+        stage: 'SCENARIO_REVIEW',
+        activeDiscoveryRevisionId: before.activeDiscoveryRevisionId,
+        analysisReviewHash: before.analysisReviewHash,
+      })
+      expect(await f.client.qualityJourneyScenarioPortfolioRevision.count()).toBe(1)
+      expect(await f.client.testRun.count()).toBe(0)
+    },
+    30_000,
+  )
 
   it('issues a distinct canonical Designer replacement for proven output rejection without replaying its consumed attempt', async () => {
     const f = await localFixture()

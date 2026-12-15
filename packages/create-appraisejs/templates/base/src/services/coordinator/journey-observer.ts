@@ -390,3 +390,57 @@ export async function observeJourney(
     await cdp.detach().catch(() => undefined)
   }
 }
+
+// The analyst has no action interface. Only project safe semantic facts and visible navigation
+// links that match a public candidate. Never give the model selectors, DOM text or response bodies.
+export async function inspectAnalysisPage(
+  page: Page,
+  input: ObserverScope,
+  path: string,
+  labels: string[],
+  mode: 'analysis' | 'design' = 'analysis',
+) {
+  const scope = observerScopeSchema.parse({ ...input, allowSearch: false, loadResources: true })
+  const issues = new Set<string>()
+  const guard = await guardObserverPage(page, scope, mode === 'design' ? reason => issues.add(reason) : undefined)
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    const doc = await observerDocument(cdp, labels.filter(publicLiteral), scope.routes)
+    const state = captureState(doc, guard, page, scope, { before() {}, after() {}, observe() {}, check() {} })
+    try {
+      await page.goto(guard.allow(path), { waitUntil: 'load', timeout: mode === 'design' ? 20000 : 10000 })
+    } catch {
+      if (!guard.blocked) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
+    }
+    await guard.settle()
+    if (guard.blocked) {
+      if (mode === 'design') throw new Error(guard.blocked)
+      return
+    }
+    const capture = await state.inspect(sample => sample.tree.some(node => !['main', 'banner'].includes(node.role)))
+    if (!capture || !guard.ready || capture.observation.route !== path) return
+    if (capture.sample.access) {
+      if (mode === 'design') throw new Error('SIGN_IN_REQUIRED')
+      return
+    }
+    if (!capture.observation.complete) {
+      if (mode !== 'design') return
+      for (const reason of capture.sample.limitations) issues.add(reason)
+      if (!capture.sample.limitations.length) issues.add('unstable')
+    }
+    const partial = issues.size > 0
+    const controls = capture.sample.tree
+      .filter(node => !['banner', 'main', 'item', 'text'].includes(node.role))
+      .slice(0, 24)
+      .map(({ name, role, region, enabled }) => ({ name, role, region, enabled }))
+    return {
+      controls,
+      links: partial ? [] : capture.sample.links.map(link => link.route),
+      partial,
+      issues: [...issues].sort(),
+    }
+  } finally {
+    guard.disarm()
+    await cdp.detach().catch(() => undefined)
+  }
+}

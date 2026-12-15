@@ -10,16 +10,21 @@ import { useJourneyStatusFreshness, useJourneyStatusObservationContext } from '.
 export function JourneyStageLabel({
   stage,
   question,
+  scenarioPending,
   unifiedDesign,
 }: {
   stage: string
   question: boolean
+  scenarioPending?: boolean
   unifiedDesign?: boolean
 }) {
   const { snapshot } = useJourneyStatusObservationContext()
   const current = snapshot?.lifecycle.stage ?? stage
   const display = snapshot?.presentation
-  const status = display?.statusLabel
+  const status =
+    scenarioPending && current === 'SCENARIO_REVIEW' && snapshot?.lifecycle.status !== 'PAUSED'
+      ? 'Needs input'
+      : display?.statusLabel
   const label =
     unifiedDesign && ['DISCOVERY', 'SCENARIO_DESIGN', 'SCENARIO_REVIEW'].includes(current)
       ? current === 'SCENARIO_REVIEW'
@@ -44,6 +49,7 @@ type Activity = {
   status: string
   legacy: boolean
   question: boolean
+  scenarioPending?: boolean
   discoveryCaptureStatus?: string | null
   designActivity?: string
   awaitingTestPlan?: boolean
@@ -96,7 +102,8 @@ function activityLabel(state: Activity, runtime?: string | null, role?: string, 
   if (state.executionActivity) return state.executionActivity
   if (state.readyToRun) return 'Tests ready to run'
   if (state.stage === 'ANALYSIS_REVIEW' && state.reviewing) return 'Ready to review acceptance criteria'
-  if (state.stage === 'SCENARIO_REVIEW') return 'Ready to review scenarios'
+  if (state.stage === 'SCENARIO_REVIEW')
+    return state.scenarioPending ? 'Resolve the open steps before approving scenarios' : 'Ready to review scenarios'
   if (state.stage === 'REPORT_REVIEW') return 'Ready to review results'
   if (runtime === 'RUNNING') {
     if (state.stage === 'ANALYSIS' && inspecting) return inspecting

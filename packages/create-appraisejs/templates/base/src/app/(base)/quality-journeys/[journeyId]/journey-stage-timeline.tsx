@@ -1,6 +1,7 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import styles from './journey-stage-timeline.module.css'
 import { cn } from '@/lib/utils'
 
 import {
@@ -14,6 +15,17 @@ import {
 
 import { journeyAgentProgressText } from './journey-agent-messages'
 import { useJourneyStatusObservationContext } from './journey-status-observation'
+
+type StageSignal = 'working' | 'question'
+const StageSignalContext = createContext<((signal?: StageSignal) => void) | null>(null)
+export function useStageSignal(signal?: StageSignal) {
+  const setSignal = useContext(StageSignalContext)
+  useEffect(() => {
+    if (!signal || !setSignal) return
+    setSignal(signal)
+    return () => setSignal()
+  }, [setSignal, signal])
+}
 
 const activityText: Record<JourneyStageActivity['kind'], string> = {
   entered: 'Stage entered.',
@@ -38,6 +50,8 @@ function StageMessages({ messages }: { messages: JourneyAgentMessage[] }) {
 export function JourneyStageTimeline({
   activity,
   currentWork,
+  question,
+  working,
   unifiedDesign,
   followLive,
   isPartialHistory,
@@ -48,6 +62,8 @@ export function JourneyStageTimeline({
 }: {
   activity: JourneyStageActivity[]
   currentWork?: ReactNode
+  question?: boolean
+  working?: boolean
   unifiedDesign?: boolean
   followLive: boolean
   isPartialHistory: boolean
@@ -57,6 +73,7 @@ export function JourneyStageTimeline({
   status: string
 }) {
   const observation = useJourneyStatusObservationContext()
+  const [signal, setSignal] = useState<StageSignal>()
   const snapshot = followLive ? observation.snapshot : null
   // Keep assignment identities intact while presenting one design session.
   const groupFor = (id?: JourneyAgentStage) => (unifiedDesign && id === 'DISCOVERY' ? 'SCENARIO_DESIGN' : id)
@@ -72,8 +89,14 @@ export function JourneyStageTimeline({
 
   const renderedStage = groupFor(agentStageForLifecycle(stage))
   const currentAttemptStage = attempt ? groupFor(agentStageForRole(attempt.role)) : undefined
+  const hasQuestion = Boolean(
+    snapshot?.attention?.unresolvedQuestionCount ||
+    (currentStage === renderedStage && (question || signal === 'question')),
+  )
+  const hasActivity = Boolean(currentStage === renderedStage && (working || signal === 'working'))
   const visibleStages = journeyAgentStages.filter(
     group =>
+      (currentStage === group.id && (hasQuestion || hasActivity)) ||
       activity.some(event => groupFor(event.stage) === group.id) ||
       [...saved.values()].some(message => groupFor(message.stage) === group.id) ||
       (groupFor(progress?.stage) === group.id && Boolean(progress?.events.length)) ||
@@ -84,11 +107,9 @@ export function JourneyStageTimeline({
 
   return (
     <section aria-label="Journey timeline" className="min-w-0 space-y-3">
-      {!isPartialHistory && (
-        <p className="text-sm text-muted-foreground">Your brief is saved. Review the proposed checks as they appear.</p>
-      )}
+      {!isPartialHistory && <p className="text-sm text-muted-foreground">Your brief is saved.</p>}
       {visibleStages.length > 0 && <h2 className="sr-only">Journey timeline</h2>}
-      <ol aria-label="Agent stages" className="space-y-4">
+      <ol aria-label="Agent stages">
         {visibleStages.map((group, index) => {
           const current = currentStage === group.id
           const label =
@@ -109,25 +130,55 @@ export function JourneyStageTimeline({
               ? 'Paused'
               : current && stageAttempt?.needsRecovery
                 ? 'Needs attention'
-                : current && stageAttempt?.running && !observation.isOutdated
-                  ? 'Working…'
-                  : current
-                    ? currentStatus === 'CLOSED'
-                      ? 'Complete'
-                      : 'Current stage'
-                    : undefined
+                : current && currentStatus === 'ACTIVE' && hasQuestion
+                  ? 'Waiting for your answer'
+                  : current &&
+                      currentStatus === 'ACTIVE' &&
+                      (hasActivity ||
+                        ((stageAttempt?.running || (latestProgress && progress?.active)) && !observation.isOutdated))
+                    ? 'Working…'
+                    : current
+                      ? currentStatus === 'CLOSED'
+                        ? 'Complete'
+                        : 'Current stage'
+                      : undefined
 
+          const completed =
+            currentStage &&
+            (journeyAgentStages.findIndex(row => row.id === currentStage) > journeyAgentStages.indexOf(group) ||
+              (current && currentStatus === 'CLOSED'))
+          const state = completed
+            ? 'complete'
+            : statusText === 'Working…'
+              ? 'working'
+              : statusText === 'Waiting for your answer'
+                ? 'question'
+                : current
+                  ? 'current'
+                  : 'idle'
           return (
-            <li key={group.id} className="relative min-w-0 pl-5 sm:pl-7">
+            <li
+              key={group.id}
+              data-state={state}
+              className={cn(styles.stage, 'relative min-w-0 pb-4 pl-5 last:pb-0 sm:pl-7')}
+            >
               {index < visibleStages.length - 1 && (
-                <span aria-hidden="true" className="absolute inset-y-4 left-[3px] w-px translate-y-3 bg-border" />
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    styles.line,
+                    'absolute -bottom-5 left-1 top-5 w-px -translate-x-1/2 bg-muted-foreground/40',
+                  )}
+                />
               )}
               <span
                 aria-hidden="true"
                 className={cn(
-                  'absolute left-0 top-4 size-2 rounded-full bg-muted-foreground',
-                  current && 'bg-info',
-                  statusText === 'Needs attention' && 'bg-warning',
+                  styles.dot,
+                  'absolute left-0 top-4 size-2 rounded-full bg-current text-muted-foreground',
+                  current && 'text-info',
+                  completed && 'text-success',
+                  (state === 'question' || statusText === 'Needs attention') && 'text-warning',
                 )}
               />
               <details
@@ -185,7 +236,9 @@ export function JourneyStageTimeline({
                       </ol>
                     </details>
                   )}
-                  {renderedStage === group.id ? currentWork : null}
+                  {renderedStage === group.id ? (
+                    <StageSignalContext.Provider value={setSignal}>{currentWork}</StageSignalContext.Provider>
+                  ) : null}
                 </div>
               </details>
             </li>

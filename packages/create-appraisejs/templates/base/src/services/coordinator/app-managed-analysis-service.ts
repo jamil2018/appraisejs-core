@@ -12,6 +12,8 @@ import {
   managedJourneyProvider,
   managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
+import { readAppManagedAnalysisCorrectionIssuanceInTransaction } from './app-managed-analysis-correction'
+import { exploreBeforeAnalysis } from './analysis-browser'
 import { readAnalysisPageEvidence } from './app-managed-analysis-page-evidence'
 import { prepareAppManagedAnalysisTask } from './app-managed-analysis-task'
 import { appManagedAnalysisDefinitions, appManagedAnalysisOutputSchema } from './app-managed-analysis-contract'
@@ -99,8 +101,20 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
       'CONFLICT',
     )
   const owner = await localOwnerBinding(input, client)
-  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
-  await sender.assertReady?.()
+  const correctionId = (JSON.parse(journey.activeWorkItemIdsJson) as string[]).find(id =>
+    id.startsWith('qjw_correction_'),
+  )
+  const reuse =
+    correctionId &&
+    (await client.$transaction(
+      async tx =>
+        (await readAppManagedAnalysisCorrectionIssuanceInTransaction({ ...input, workItemId: correctionId }, tx))
+          ?.reuseProposalHash,
+    ))
+  const sender = reuse
+    ? undefined
+    : await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
+  await sender?.assertReady?.()
   const task = await prepareAppManagedAnalysisTask(
     {
       ...owner,
@@ -132,14 +146,16 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
   try {
     // Three bounded pages contain at most 24 short labels and a 2,048-character path each.
     // Reserve more than their maximum serialized size before any consumed dispatch marker.
-    if (provider !== 'CODEX')
+    if ((reuse || undefined) !== task.correction?.reuseProposalHash)
+      conflict('The criteria recovery changed before submission.')
+    if (sender && provider !== 'CODEX')
       assertManagedJourneyRequest(provider, [prompt, evidenceInstruction, 'x'.repeat(128 * 1024)].join('\n\n'))
     await client.$transaction(async tx => {
       // First write serializes all local reservations across processes before inspecting historical dispatches.
       await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
       await assertManagedProviderAtReservation(tx, input, provider, preferences, journey.managedChatGptAccountKey)
-      await sender.assertReady?.()
+      await sender?.assertReady?.()
       const reserved = await tx.qualityJourneyWorkAttempt.updateMany({
         where: {
           id: task.binding.attemptId,
@@ -150,11 +166,14 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
         },
         data: {
           dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS',
-          managedDispatchIdentityJson: sender.managedDispatchIdentityJson,
+          managedDispatchIdentityJson: sender?.managedDispatchIdentityJson ?? null,
           managedWorkerPoolDispatch: true,
           dispatchReservedAt: new Date(),
           dispatchStartedAt: new Date(),
-          failureJson: canonicalContractJson({ state: 'UNKNOWN', reason: `LOCAL_${provider}_DISPATCH_CONSUMED` }),
+          failureJson: canonicalContractJson({
+            state: 'UNKNOWN',
+            reason: reuse ? 'LOCAL_ANALYSIS_SAVED_PROPOSAL' : `LOCAL_${provider}_DISPATCH_CONSUMED`,
+          }),
         },
       })
       if (reserved.count !== 1)
@@ -176,57 +195,81 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
   }
   let stage = 'PAGE_EVIDENCE'
   try {
-    const recordActivity = (activity: { kind: 'INSPECTING'; path: string } | { kind: 'WRITING' }) =>
-      client
-        .$transaction(async tx => {
-          const observation = { ...activity, at: new Date().toISOString() }
-          await readInternalWorkerAuthority(task.binding, tx)
-          const result = await tx.qualityJourneyWorkAttempt.updateMany({
-            where: {
-              id: task.binding.attemptId,
-              status: 'IN_PROGRESS',
-              dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS',
-            },
-            data: {
-              failureJson: canonicalContractJson({
-                state: 'UNKNOWN',
-                reason: `LOCAL_${provider}_DISPATCH_CONSUMED`,
-                activity: observation,
-              }),
-            },
+    let call: z.infer<typeof appManagedAnalysisOutputSchema>
+    if (!sender) {
+      if (!task.correction?.reuseProposalHash) conflict('Missing saved criteria.')
+      const saved = appManagedAnalysisOutputSchema.parse(JSON.parse(task.correction.failureJson).candidate)
+      if (hashCanonical(saved) !== task.correction.reuseProposalHash) conflict('The saved criteria changed.')
+      // Only the new, input-bound assignment key changes. The original answers and criteria
+      // pass through the same validator without opening a browser or contacting the provider.
+      call = { ...saved, arguments: { ...saved.arguments, idempotencyKey: task.submissionIdempotencyKey } }
+      senderCleanupVerified = true
+    } else {
+      const recordActivity = (activity: { kind: 'INSPECTING'; path: string } | { kind: 'WRITING' }) =>
+        client
+          .$transaction(async tx => {
+            const observation = { ...activity, at: new Date().toISOString() }
+            await readInternalWorkerAuthority(task.binding, tx)
+            const result = await tx.qualityJourneyWorkAttempt.updateMany({
+              where: {
+                id: task.binding.attemptId,
+                status: 'IN_PROGRESS',
+                dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS',
+              },
+              data: {
+                failureJson: canonicalContractJson({
+                  state: 'UNKNOWN',
+                  reason: `LOCAL_${provider}_DISPATCH_CONSUMED`,
+                  activity: observation,
+                }),
+              },
+            })
+            if (result.count !== 1) conflict('Analysis is no longer active.')
+            return observation
           })
-          if (result.count !== 1) conflict('Analysis is no longer active.')
-          return observation
-        })
-        .then(observation => {
-          confirmedActivity = observation
-          if (observation.kind === 'INSPECTING')
-            recordAppManagedWorkerProgress({ ...input, attemptId: task.binding.attemptId }, 'INSPECTING')
-        })
-    const designer = await client.journeyDesign.findUnique({
-      where: { journeyId: input.journeyId },
-      select: { journeyId: true },
-    })
-    const evidence = designer
-      ? { status: 'AWAITING_CHARTER_APPROVAL', pages: [] }
-      : await readAnalysisPageEvidence({ ...input, requirement: task.requirement.data }, client, path =>
-          recordActivity({ kind: 'INSPECTING', path }),
-        )
-    await recordActivity({ kind: 'WRITING' })
-    const nativePrompt = [prompt, evidenceInstruction, canonicalContractJson(evidence)].join('\n\n')
-    assertManagedJourneyRequest(provider, nativePrompt)
-    stage = 'NATIVE_SEND'
-    nativeSendStarted = true
-    const raw = await worker.run(
-      (signal, reportProgress) =>
-        sender.run(nativePrompt, undefined, { attemptId: task.binding.attemptId, signal, reportProgress }),
-      () => sender.cleanupVerified(task.binding.attemptId),
-    )
-    senderCleanupVerified = true
-    stage = 'OUTPUT_VALIDATION'
-    logManagedJourney('validation.started', validation)
-    if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Analysis output exceeds the allowed bound.')
-    const call = appManagedAnalysisOutputSchema.parse(JSON.parse(raw))
+          .then(observation => {
+            confirmedActivity = observation
+            if (observation.kind === 'INSPECTING')
+              recordAppManagedWorkerProgress({ ...input, attemptId: task.binding.attemptId }, 'INSPECTING')
+          })
+      const designer = await client.journeyDesign.findUnique({
+        where: { journeyId: input.journeyId },
+        select: { journeyId: true },
+      })
+      const hints = await readAnalysisPageEvidence(
+        { ...input, requirement: task.requirement.data, projectOnly: Boolean(designer) },
+        client,
+        path => recordActivity({ kind: 'INSPECTING', path }),
+      )
+      const pages = designer
+        ? await exploreBeforeAnalysis(
+            client,
+            task.binding,
+            task.requirement.contentHash,
+            task.requirement.data.objective,
+            hints.candidatePaths ?? [],
+            path => recordActivity({ kind: 'INSPECTING', path }),
+          )
+        : undefined
+      const evidence = pages
+        ? { ...hints, status: pages.some(page => page.observed) ? 'BROWSER_INSPECTED' : 'BROWSER_UNAVAILABLE', pages }
+        : hints
+      await recordActivity({ kind: 'WRITING' })
+      const nativePrompt = [prompt, evidenceInstruction, canonicalContractJson(evidence)].join('\n\n')
+      assertManagedJourneyRequest(provider, nativePrompt)
+      stage = 'NATIVE_SEND'
+      nativeSendStarted = true
+      const raw = await worker.run(
+        (signal, reportProgress) =>
+          sender.run(nativePrompt, undefined, { attemptId: task.binding.attemptId, signal, reportProgress }),
+        () => sender.cleanupVerified(task.binding.attemptId),
+      )
+      senderCleanupVerified = true
+      stage = 'OUTPUT_VALIDATION'
+      logManagedJourney('validation.started', validation)
+      if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Analysis output exceeds the allowed bound.')
+      call = appManagedAnalysisOutputSchema.parse(JSON.parse(raw))
+    }
     if (call.arguments.idempotencyKey !== task.submissionIdempotencyKey)
       throw new Error('Analysis output changed the original submission identity.')
     candidate = call
@@ -265,7 +308,7 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
     return publication
   } catch (error) {
     const grokClosed =
-      stage === 'NATIVE_SEND' && provider === 'CURSOR' && sender.cleanupVerified(task.binding.attemptId)
+      stage === 'NATIVE_SEND' && provider === 'CURSOR' && sender?.cleanupVerified(task.binding.attemptId)
     if (stage !== 'NATIVE_SEND' && stage !== 'PAGE_EVIDENCE')
       logManagedJourney(stage === 'REVIEW_PUBLICATION' ? 'worker.failed' : 'validation.failed', {
         ...validation,
@@ -294,7 +337,7 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
           rejection: classifyAppManagedAnalysisRejection(error),
           detail:
             stage === 'NATIVE_SEND'
-              ? sender.failureDetail(error)
+              ? sender?.failureDetail(error)
               : stage === 'OUTPUT_VALIDATION'
                 ? 'Model output did not satisfy the exact Analysis submission contract.'
                 : error instanceof ServiceError

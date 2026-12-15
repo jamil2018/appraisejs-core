@@ -31,6 +31,22 @@ function cli(bundleSha256: string, userId = 123, status = 'authenticated') {
   } satisfies CursorCli
 }
 
+it.each([
+  ['TEST_SCENARIO_DESIGNER', 300_000],
+  ['AUTOMATOR', 180_000],
+  [undefined, 180_000],
+] as const)('limits %s to the selected deadline', async (role, deadline) => {
+  const selected = cli('a'.repeat(64))
+  const sender = await createCursorConnection(async () => selected).bindJourney(undefined, role)
+  const timeout = vi.spyOn(AbortSignal, 'timeout')
+  try {
+    await sender.run('proposal')
+    expect(timeout).toHaveBeenCalledWith(deadline)
+  } finally {
+    timeout.mockRestore()
+  }
+})
+
 it('owns a single dispatch tied to the selected bundle and account', async () => {
   const selected = cli('a'.repeat(64))
   const connection = createCursorConnection(async () => selected)

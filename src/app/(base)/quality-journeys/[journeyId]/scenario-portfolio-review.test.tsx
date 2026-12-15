@@ -20,12 +20,24 @@ vi.mock('@xyflow/react', () => ({
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 const actions = vi.hoisted(() => ({
+  check: vi.fn(
+    async (): Promise<{
+      issue: string | null
+      limitations?: string[]
+      controls: { role: string; name: string; region: string; enabled: boolean }[]
+    }> => ({
+      issue: 'PARTIAL',
+      limitations: ['image', 'data'],
+      controls: [{ role: 'searchbox', name: 'Search', region: 'header', enabled: true }],
+    }),
+  ),
   comment: vi.fn(() => ({ success: true })),
   decide: vi.fn(() => ({ success: true })),
   dispose: vi.fn(() => ({ success: true })),
   revision: vi.fn(() => ({ success: true })),
 }))
 vi.mock('../quality-journey-actions', () => ({
+  checkScenarioPagesAction: actions.check,
   commentQualityJourneyScenarioPortfolioAction: actions.comment,
   decideQualityJourneyScenariosAction: actions.decide,
   disposeQualityJourneyScenarioCommentAction: actions.dispose,
@@ -34,6 +46,107 @@ vi.mock('../quality-journey-actions', () => ({
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 
 describe('ScenarioPortfolioReview', () => {
+  it('uses only linked goals and flagged actions when a saved rationale is full of internal references', async () => {
+    const rationale = 'Covers req-store-1 with ACTIVE access (app-scout-0000) and frozen locator IDs.'
+    render(
+      <ScenarioPortfolioReview
+        journeyId="journey-1"
+        stage="SCENARIO_REVIEW"
+        stateHash="state"
+        coverageScope={{
+          requirements: [
+            {
+              requirementId: 'req-store-1',
+              statement: 'From Shop path /, search for items and check that the results match.',
+            },
+            { requirementId: 'req-store-2', statement: 'Place an order.' },
+          ],
+          excluded: ['Searches with no results.'],
+        }}
+        portfolio={{
+          artifactId: 'plan',
+          artifactRevisionId: 'rev',
+          contentHash: 'hash',
+          behavioralIntentHash: 'intent',
+          enrichmentHash: 'enrichment',
+          layoutHash: 'layout',
+          graphJson: '{}',
+          comments: [],
+          reviewHash: 'review',
+          coverageRationale: rationale,
+          scenarios: [
+            {
+              stableScenarioId: 's1',
+              scenarioRevisionId: 'r1',
+              layoutJson: '{}',
+              decisions: [],
+              enrichmentJson: '{}',
+              behavioralIntentJson: JSON.stringify({
+                title: 'Search',
+                requirementIds: ['req-store-1'],
+                steps: [
+                  { stepId: 's1', action: 'Open shop', expected: 'Home page loads' },
+                  {
+                    stepId: 's2',
+                    action: 'Enter a search term in Shop search entry on /',
+                    expected: 'Needs clarification: no frozen locator ID',
+                  },
+                  {
+                    stepId: 's3',
+                    action: 'Run the search',
+                    expected: 'Needs clarification: no observed submit control',
+                  },
+                ],
+              }),
+            },
+          ],
+        }}
+      />,
+    )
+    const summary = screen.getByRole('region', { name: 'Test coverage' })
+    expect(summary).toHaveTextContent('From the Shop home page, search for items and check that the results match.')
+    expect(summary).toHaveTextContent('Steps to confirm')
+    expect(summary).toHaveTextContent('Enter a search term on the home page')
+    expect(summary).toHaveTextContent('Appraise couldn’t confirm which parts of the page')
+    expect(summary).toHaveTextContent('Run the search')
+    expect(summary).not.toHaveTextContent(/req-store|app-scout|locator ID|Place an order|Open shop/)
+    fireEvent.click(within(summary).getByText('Not covered (1)'))
+    expect(within(summary).getByText('Searches with no results.')).toBeVisible()
+    expect(screen.getByText(rationale)).not.toBeVisible()
+    fireEvent.click(screen.getByText(rationale).closest('details')!.querySelector('summary')!)
+    expect(screen.getByText(rationale)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Approve pending scenarios' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Approve exact scenario' })).toBeDisabled()
+    expect(screen.queryByText('Press Enter')).not.toBeInTheDocument()
+    actions.check.mockResolvedValueOnce({ issue: 'NETWORK', controls: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'Check the page' }))
+    expect(await screen.findByText(/finish loading the approved page/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'In the header' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    expect(await screen.findByText(/Some images didn’t load/)).toBeVisible()
+    expect(screen.getByText(/couldn’t load some of its data/)).toBeVisible()
+    expect(screen.queryByText(/Only part of the page loaded/)).not.toBeInTheDocument()
+    expect(actions.revision).not.toHaveBeenCalled()
+    expect(await screen.findByText(/I found a search field in the header/)).toBeVisible()
+    expect(actions.check).toHaveBeenCalledWith({
+      journeyId: 'journey-1',
+      expectedStateHash: 'state',
+      expectedReviewHash: 'review',
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Press Enter/ }))
+    await waitFor(() =>
+      expect(actions.revision).toHaveBeenCalledWith(
+        expect.objectContaining({
+          portfolioRevisionId: 'rev',
+          expectedReviewHash: 'review',
+          feedback: expect.stringMatching(/In the header[\s\S]*Press Enter/),
+        }),
+      ),
+    )
+    expect(actions.decide).not.toHaveBeenCalled()
+    actions.revision.mockClear()
+  })
+
   it('shows evidence and per-step operation details only for the pinned verification', () => {
     const hash = 'sha256:' + 'a'.repeat(64)
     const pin = {
@@ -57,7 +170,8 @@ describe('ScenarioPortfolioReview', () => {
           behavioralIntentHash: hash,
           enrichmentHash: hash,
           layoutHash: hash,
-          coverageRationale: 'Search input',
+          coverageRationale:
+            'Check that shoppers can search for items.\nStill unclear — What happens when there are no results?\nNot covered — Sorting by price.',
           graphJson: '{}',
           reviewHash: hash,
           comments: [],
@@ -112,6 +226,10 @@ describe('ScenarioPortfolioReview', () => {
     fireEvent.click(screen.getByText('Evidence for these steps'))
     expect(screen.getByText(/Field accepted text/)).toBeVisible()
     expect(screen.queryByText(/Earlier check/)).toBeNull()
+    const coverage = screen.getByRole('region', { name: 'Test coverage' })
+    expect(within(coverage).getByText('Check that shoppers can search for items.')).toBeVisible()
+    expect(within(coverage).getByText('What happens when there are no results?')).toBeVisible()
+    expect(within(coverage).getByText('Sorting by price.')).not.toBeVisible()
     fireEvent.click(screen.getByText(/View observation/))
     expect(screen.getByText('Search')).toBeVisible()
     fireEvent.click(screen.getByText('Automation details'))
@@ -183,7 +301,9 @@ describe('ScenarioPortfolioReview', () => {
     expect(screen.getAllByText('Checkout').length).toBeGreaterThanOrEqual(2)
     fireEvent.click(screen.getByRole('button', { name: 'Technical details' }))
     expect(screen.getByText('Requirements: REQ-1')).toBeInTheDocument()
-    expect(screen.getByText(/Coverage rationale:/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Test coverage' })).toHaveTextContent(
+      'Checkout coverage includes the ordinary and alternate payment paths.',
+    )
     expect(screen.getByText('Signed-in shopper')).toBeInTheDocument()
     const graph = screen.getByRole('region', { name: /Visual scenario dependency graph/ })
     graph.focus()

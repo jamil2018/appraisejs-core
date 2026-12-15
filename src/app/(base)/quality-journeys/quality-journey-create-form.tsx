@@ -1,4 +1,5 @@
 'use client'
+import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 
 import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
 import { History, Paperclip } from 'lucide-react'
@@ -72,6 +73,7 @@ export function QualityJourneyCreateForm({
   headerAction,
   conversationHref,
   templateOptions,
+  environments = [],
 }: {
   chatOffer?: ChatJourneyOffer
   projectId: string
@@ -87,6 +89,7 @@ export function QualityJourneyCreateForm({
   headerAction?: ReactNode
   conversationHref?: string
   templateOptions?: JourneyTemplateOption[]
+  environments?: { id: string; name: string; browserScope?: AnalysisBrowserGrant }[]
 }) {
   const { push, replace, refresh } = useRouter()
   const hydrated = useHydrated()
@@ -101,6 +104,11 @@ export function QualityJourneyCreateForm({
   const [readingFile, setReadingFile] = useState(false)
   const { actions, isPending, requirement, state, update, updateView } = useQualityJourneyCreateIntake({
     chatOffer,
+    environmentId: draft?.requirement.environmentIds?.length
+      ? undefined
+      : environments.length === 1
+        ? environments[0].id
+        : undefined,
     draft,
     predecessorJourneyId,
     conversationHref,
@@ -145,7 +153,13 @@ export function QualityJourneyCreateForm({
         ]
       : []),
   ]
+  const chooseEnvironment = environments.length > 1 && !draft?.requirement.environmentIds?.length
+  const browserScope =
+    requirement.environmentIds?.length === 1
+      ? environments.find(env => env.id === requirement.environmentIds?.[0])?.browserScope
+      : undefined
   const canStart =
+    (!chooseEnvironment || environments.some(env => env.id === state.environmentId)) &&
     hydrated &&
     !isPending &&
     !readingFile &&
@@ -213,9 +227,57 @@ export function QualityJourneyCreateForm({
         className="journey-chat-surface journey-composer grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
         onSubmit={event => {
           event.preventDefault()
-          if (canStart) actions.submit(templateVersionId)
+          if (canStart) {
+            const granted = browserScope && new FormData(event.currentTarget).has('explore')
+            actions.submit(templateVersionId, granted ? { ...browserScope, recheck: true } : undefined)
+          }
         }}
       >
+        {browserScope && (
+          <label
+            key={JSON.stringify(browserScope)}
+            className="has-checked:border-primary/40 has-checked:bg-primary/5 flex cursor-pointer items-start gap-3 rounded-xl border bg-muted/40 px-3 py-2.5 text-sm transition-colors"
+          >
+            <input
+              className="mt-1 size-4 shrink-0 accent-primary"
+              type="checkbox"
+              name="explore"
+              disabled={isPending}
+              autoComplete="off"
+            />
+            <span className="min-w-0">
+              <span className="block font-medium">Explore the app before asking questions</span>
+              <span className="block break-words text-xs leading-5 text-muted-foreground">
+                Allow up to three public pages on {new URL(browserScope.baseUrl).origin} and rechecks during design and
+                preparation. Pages can load assets and read API data from this site. The analyst sees controls and safe
+                labels. No sign-in, typing or submissions.
+              </span>
+            </span>
+          </label>
+        )}
+        {chooseEnvironment && (
+          <fieldset className="space-y-2 px-2 py-1" disabled={isPending}>
+            <legend className="text-sm font-medium">Which environment should we test?</legend>
+            <div className="flex flex-wrap gap-2">
+              {environments.map(env => (
+                <label
+                  key={env.id}
+                  className="has-checked:border-primary/50 has-checked:bg-muted flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border px-3 text-sm motion-safe:transition-colors"
+                >
+                  <input
+                    type="radio"
+                    name="environment"
+                    value={env.id}
+                    required
+                    checked={state.environmentId === env.id}
+                    onChange={() => update({ environmentId: env.id, error: null })}
+                  />
+                  {env.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
         <div className="space-y-2">
           <Label htmlFor="quality-journey-objective" className="sr-only">
             What do you want to validate?
