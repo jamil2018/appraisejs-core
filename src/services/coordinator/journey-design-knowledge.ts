@@ -443,7 +443,10 @@ export async function validateRecheckGrant(input: DesignScope, tx: Db) {
 export async function readVerifiedDesign(input: DesignScope, tx: Db) {
   return loadDesignEvidence(input, tx, false)
 }
-async function loadDesignEvidence(scope: DesignScope, tx: Db, historical: boolean) {
+async function loadDesignEvidence(input: DesignScope, tx: Db, historical: boolean) {
+  // Pins may come from several settled runs. Only the stored verification supplies its observation run.
+  const { journeyId, targetProjectId, discoveryRevisionId } = input
+  const scope = { journeyId, targetProjectId, discoveryRevisionId }
   const source = await checkedDesignSource(scope, tx)
   if (!source) return null
   const { plan, scopeHash, origin, environmentId } = source
