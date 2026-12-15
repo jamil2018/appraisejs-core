@@ -16,6 +16,7 @@ type OwnedBrowserRow = {
 export function ownedBrowserLedgerFixture(ownedBrowsers = new Map<string, OwnedBrowserRow>()) {
   return {
     ownedBrowsers,
+    journeyDesign: { findUnique: async () => null },
     qualityJourneyOwnedBrowser: {
       findMany: async ({
         where,

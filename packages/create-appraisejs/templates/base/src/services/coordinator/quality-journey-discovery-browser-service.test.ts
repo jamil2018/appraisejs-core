@@ -462,6 +462,28 @@ async function revokePendingStartup(vector: string, db: ReturnType<typeof client
 }
 
 describe('Quality Journey discovery browser service', () => {
+  it('refuses legacy launch for a verified design before allocating an owned browser', async () => {
+    const db = client()
+    const findUnique = vi.fn(async () => ({ journeyId: scope.journeyId }))
+    const launch = vi.fn(browserRuntime().launch)
+    await expect(
+      startQualityJourneyDiscoveryBrowserSession(
+        {
+          ...scope,
+          workItemId: 'work-1',
+          environmentId: 'environment-1',
+          routeId: '/checkout',
+          accessMode: 'ANONYMOUS',
+        },
+        { ...db, journeyDesign: { findUnique } } as never,
+        { redirectInterception: 'EVERY_HOP', launch },
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(findUnique).toHaveBeenCalledWith({ where: { journeyId: scope.journeyId }, select: { journeyId: true } })
+    expect(launch).not.toHaveBeenCalled()
+    expect(db.ownedBrowsers.size).toBe(0)
+  })
+
   it.each([
     'paused',
     'unknown',

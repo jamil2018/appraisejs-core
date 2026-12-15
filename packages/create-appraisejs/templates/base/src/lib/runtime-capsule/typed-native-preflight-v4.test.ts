@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { expect, it } from 'vitest'
 import { canonicalRuntimeCapsuleJson, hashRuntimeCapsuleValue } from './contracts'
-import { verifyTypedNativeSelection } from './typed-native-preflight'
+import { verifyTypedNativeSelection as verifyCurrentSelection } from './typed-native-preflight'
+import { retainedNativePreflight } from '@/test/retained-native-preflight'
+
+const verifyTypedNativeSelection = await retainedNativePreflight()
 
 type Target = 'playwright' | 'selenium'
 type Scope = Parameters<typeof verifyTypedNativeSelection>[0]
@@ -80,3 +83,11 @@ it('rejects a rehashed receipt which labels a locator assertion with another exp
   scope.manifestHash = hashRuntimeCapsuleValue(manifest)
   expect(() => verifyTypedNativeSelection(scope, files)).toThrow(/expectation mapping/)
 })
+
+it.each(['playwright', 'selenium'] as const)(
+  'refuses the retained %s capsule with the current handler registry',
+  target => {
+    const { scope, files } = fixture(target)
+    expect(() => verifyCurrentSelection(scope, files)).toThrow(/handler or version has not qualified/)
+  },
+)
