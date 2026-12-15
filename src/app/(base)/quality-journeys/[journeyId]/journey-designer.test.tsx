@@ -71,9 +71,7 @@ describe('Journey designer', () => {
     await user.click(screen.getByRole('button', { name: 'Expected change' }))
     expect(screen.queryByLabelText('Probe text')).toBeNull()
     expect(screen.queryByText('Invalidate this claim')).toBeNull()
-    const grant = screen.getByRole('checkbox', { name: /I authorize/ })
-    expect(grant).toHaveAccessibleName(/load assets and read API data from this site/)
-    await user.click(grant)
+    await user.click(screen.getByRole('checkbox', { name: /I authorize/ }))
     await user.click(screen.getByRole('button', { name: 'Save answer' }))
     expect(mocks.save).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -165,7 +163,9 @@ describe('Journey designer', () => {
     const start = screen.getByRole('button', { name: 'Start design' })
     await user.click(start)
     expect(mocks.save).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('checkbox', { name: /I authorize/ }))
+    const grant = screen.getByRole('checkbox', { name: /I authorize/ })
+    expect(grant).toHaveAccessibleName(/load assets and read API data from this site/)
+    await user.click(grant)
     await user.click(start)
     expect(mocks.save).toHaveBeenCalledWith({
       journeyId: 'journey',
