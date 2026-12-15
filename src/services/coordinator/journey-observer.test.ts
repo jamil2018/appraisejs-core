@@ -55,6 +55,22 @@ let drop: string | undefined
 const server = createServer((req, res) => {
   hits.push(req.method + ' ' + req.url)
   if ([req.headers.cookie, req.headers.authorization, req.headers.referer].some(Boolean)) sentCredential = true
+  if (req.url === '/client.js')
+    return res.writeHead(200, { 'Content-Type': 'text/javascript' }).end(`
+    document.forms[0].onsubmit=async e=>{
+      e.preventDefault()
+      const result=await fetch('/api/results?q='+e.target.q.value,{headers:{Authorization:'private'}}).then(r=>r.json())
+      document.querySelector('section').innerHTML='<h2>'+result.message+'</h2>'
+    }
+  `)
+  if (req.url === '/app.css')
+    return res.writeHead(200, { 'Content-Type': 'text/css' }).end('form{display:block!important}')
+  if (req.url === '/api/results?q=zzfixture')
+    return setTimeout(
+      () => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"message":"No posts found"}'),
+      350,
+    )
+  if (req.url === '/redirect') return res.writeHead(302, { Location: '/private' }).end()
   if (drop && req.url === drop) return req.socket.destroy()
   res.setHeader('Set-Cookie', 'visitor=private; Path=/')
 
@@ -74,7 +90,7 @@ afterAll(() => {
   server.close()
 })
 
-async function run(html: string | null, plan: ObserverProbe[], allowSearch = true) {
+async function run(html: string | null, plan: ObserverProbe[], allowSearch = true, loadResources = true) {
   landing = html
   hits.length = 0
   const runtime = await startJourneyObserver()
@@ -84,15 +100,20 @@ async function run(html: string | null, plan: ObserverProbe[], allowSearch = tru
   const check = vi.fn()
   const cache = vi.fn()
   try {
-    const checks = await observeJourney(runtime.page, { ...scope, allowSearch }, plan, {
-      before,
-      after,
-      observe: item => {
-        observations.push(item)
+    const checks = await observeJourney(
+      runtime.page,
+      { ...scope, allowSearch, ...(loadResources && { loadResources: true as const }) },
+      plan,
+      {
+        before,
+        after,
+        observe: item => {
+          observations.push(item)
+        },
+        check,
+        cache,
       },
-      check,
-      cache,
-    })
+    )
     expect(check.mock.calls.map(([item]) => item)).toEqual(checks)
     expect(before.mock.calls).toEqual(after.mock.calls)
     return { observations, checks, before, cache }
@@ -173,6 +194,29 @@ describe('owned design observation', () => {
     expect(checks[0].status).toBe('VERIFIED')
     expect(JSON.stringify(observations)).not.toContain('zzfixture')
   }, 10000)
+  it('loads a stylesheet, bundle and delayed anonymous API results for a real design check', async () => {
+    sentCredential = false
+    const { checks, observations } = await run(
+      '<link rel="stylesheet" href="/app.css"><main>' +
+        form.replace('<form', '<form style="display:none"') +
+        '<section></section></main><script src="/client.js"></script>',
+      [probes[2]],
+    )
+    expect(hits.sort()).toEqual(['GET /api/results?q=zzfixture', 'GET /app.css', 'GET /client.js', 'GET /explore'])
+    expect(sentCredential).toBe(false)
+    expect(checks[0].status).toBe('VERIFIED')
+    expect(JSON.stringify(observations)).not.toContain('zzfixture')
+  }, 15000)
+  it('does not follow resource redirects or mistake a failed read for evidence', async () => {
+    const { checks } = await run(header + '<script>fetch("/redirect").catch(()=>{})</script>', [probes[0]])
+    expect(hits).toEqual(['GET /explore', 'GET /redirect'])
+    expect(checks[0].status).toBe('UNRESOLVED')
+  })
+  it('keeps earlier self-contained permissions limited to the document', async () => {
+    const { checks } = await run(header + '<script src="/client.js"></script>', [probes[0]], true, false)
+    expect(hits).toEqual(['GET /explore'])
+    expect(checks[0].status).toBe('UNRESOLVED')
+  }, 9000)
   it('rejects a static empty message without an observed transition', async () => {
     const html = form + '<h2>No posts found</h2><script>document.forms[0].onsubmit=e=>e.preventDefault()</script>'
     const { checks } = await run(html, [probes[2]])

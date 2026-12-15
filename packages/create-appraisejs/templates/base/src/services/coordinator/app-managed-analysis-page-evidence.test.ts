@@ -80,3 +80,14 @@ it('bounds recorded paths and labels independently of the fetched URL', async ()
   expect(evidence.pages[1]!.path).toHaveLength(2048)
   expect(Buffer.byteLength(JSON.stringify(evidence))).toBeLessThan(128 * 1024)
 })
+
+it('uses matching project routes before asking for a page without visiting the designer target', async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  const evidence = await readAnalysisPageEvidence(
+    { ...input, projectOnly: true, requirement: { ...input.requirement, environmentIds: ['1'] } },
+    client(['https://first.example', 'https://second.example/shop']),
+  )
+  expect(evidence).toMatchObject({ environmentCount: 1, basePath: '/shop', candidatePaths: ['/checkout'], pages: [] })
+  expect(fetch).not.toHaveBeenCalled()
+})

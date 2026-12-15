@@ -1,3 +1,4 @@
+import { currentBrowserPreview } from './analysis-browser-grant'
 import { randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
@@ -79,6 +80,7 @@ export async function readJourneyDesigner(scope: Scope, client: PrismaClient = p
   const questions = await tx.journeyDesignQuestion.findMany({ where })
   const checkpoints = await tx.journeyDesignCheckpoint.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100 })
   const access = frozen?.environmentBindings.filter(b => b.discoveryAuthTransitPolicyJson === null) ?? []
+  const preview = !plan ? await currentBrowserPreview(tx, scope) : undefined
   const candidates: NonNullable<DesignerView['candidates']> = []
   if (!plan && revision && access.length === 1 && frozen?.routes.length === 1) {
     const { scopeHash } = await designContext(current.journey, revision, access[0].environmentId, tx)
@@ -121,6 +123,13 @@ export async function readJourneyDesigner(scope: Scope, client: PrismaClient = p
           : design.status
   return {
     version: design.version,
+    recheckApproved: preview?.recheck,
+    preview:
+      preview &&
+      (!revision ||
+        access.some(env => env.environmentId === preview.environmentId && env.targetOrigin === preview.origin))
+        ? preview.pages
+        : undefined,
     candidates,
     status: status as DesignerView['status'],
     routes: frozen?.routes ?? [],
@@ -239,9 +248,26 @@ async function reserve(input: Request, tx: Db) {
   if (command.type === 'authorize') {
     if (plan) blocked()
     environmentId = command.environmentId
+    if (command.useStartGrant) {
+      const preview = await currentBrowserPreview(tx, scope)
+      if (
+        !preview?.recheck ||
+        preview.environmentId !== environmentId ||
+        command.allowSearch ||
+        !command.loadResources ||
+        command.probes.some(
+          probe =>
+            probe.kind !== 'inspect' ||
+            probe.detailRoute ||
+            !preview.pages.some(page => page.observed && page.path === probe.route),
+        )
+      )
+        blocked('Review permission for this page and environment before starting design.')
+    }
     plan = {
       probes: command.probes,
       allowSearch: command.allowSearch,
+      ...(command.loadResources && { loadResources: true as const }),
       pins: {},
       approval: revision.analysisApprovalContentHash,
     }

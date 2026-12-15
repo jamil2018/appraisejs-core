@@ -1,3 +1,4 @@
+import { listJourneyEnvironments } from '@/services/environment/environment-service'
 import { prepareChatJourney } from '@/actions/conversation/conversation-actions'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
@@ -38,6 +39,7 @@ export async function JourneyBriefOffer({
   const providerScope = { targetProjectId: projectId, returnTo: conversationHref }
   return (
     <QualityJourneyCreateForm
+      environments={await listJourneyEnvironments(projectId)}
       templateOptions={(await listJourneyTemplates(projectId)).map(({ id, name, description }) => ({
         id,
         name,

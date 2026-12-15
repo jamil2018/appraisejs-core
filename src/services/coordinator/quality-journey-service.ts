@@ -1,4 +1,6 @@
+import { enrollJourneyDesigner } from '../environment/journey-browser-scope'
 import { appManagedAnalysisCorrectionIssuanceSchema } from './app-managed-analysis-correction-contract'
+import { canRetryInterruptedDesign } from './app-managed-design-interruption'
 import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
 import { recordSubmissionPayloadIdentity } from './quality-journey-submission-payload-observation'
 import { contendSharedResourceDomainsForJourneyCreation } from './quality-journey-shared-resource-guard-service'
@@ -2052,10 +2054,7 @@ export async function createQualityJourneyInTransaction(
     },
   })
   // Sample the operator switch only inside initial creation. Never reinterpret an active assignment.
-  if (
-    hostingMode === 'APP_SERVER_LOCAL_V1' &&
-    process.env.APPRAISE_JOURNEY_DESIGN_PROJECTS?.split(',').some(id => id.trim() === input.targetProjectId)
-  ) {
+  if (hostingMode === 'APP_SERVER_LOCAL_V1' && enrollJourneyDesigner(input.targetProjectId)) {
     await tx.journeyDesign.create({ data: { journeyId, targetProjectId: input.targetProjectId } })
   }
   await tx.qualityJourneyRevision.create({
@@ -2801,7 +2800,7 @@ async function resumeRefusedFactoryWork(row: QualityJourney, now: Date, tx: Pris
   return resumedAttemptIds
 }
 
-/** Reconcile only a completed local Designer turn rejected before any canonical submission.
+/** Reconcile a rejected local Designer draft or verified closed ACP turn before submission.
  * The original dispatch stays consumed. Existing claim logic issues a distinct replacement assignment under
  * the same remaining hard attempt budget; neither a lease nor an authorization is reset here. */
 export async function requestQualityJourneyRejectedDesignerReplacement(
@@ -2846,7 +2845,8 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
         throw new ServiceError('The exact rejected Designer assignment is not eligible for correction.', 'CONFLICT')
       await assertCoordinatorAttemptSession({ ...input, attemptId: attempt.id }, tx)
       const failure = JSON.parse(attempt.failureJson)
-      if (hash(failure) !== input.expectedFailureHash || !isDesignerPreSubmissionRejection(failure))
+      const interrupted = failure.stage === 'NATIVE_SEND' && (await canRetryInterruptedDesign(journey, attempt, tx))
+      if (hash(failure) !== input.expectedFailureHash || (!interrupted && !isDesignerPreSubmissionRejection(failure)))
         throw new ServiceError(
           'A distinct Designer assignment requires proven sender cleanup and pre-submission rejection.',
           'CONFLICT',
@@ -2870,6 +2870,8 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
       )
         throw new ServiceError('The original Designer may have canonical or unresolved provider effects.', 'CONFLICT')
       const authorization = await readIssuedClaimAuthorization(attempt.workItem, tx)
+      if (interrupted && authorization.id !== attempt.authorizationId)
+        throw new ServiceError('Design authorization changed after the interruption.', 'CONFLICT')
       const exhausted = await isClaimBudgetExhausted(authorization, tx)
       if (exhausted && failure.rejection.kind !== 'COVERAGE')
         throw new ServiceError('Quality Journey work has exhausted its maximum attempt budget.', 'CONFLICT')
@@ -2897,11 +2899,16 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
           journeyId: journey.id,
           targetProjectId: journey.targetProjectId,
           sequence,
-          eventType: 'DESIGNER_REJECTED_OUTPUT_REPLACEMENT_REQUESTED',
+          eventType: interrupted
+            ? 'DESIGNER_INTERRUPTION_RETRY_REQUESTED'
+            : 'DESIGNER_REJECTED_OUTPUT_REPLACEMENT_REQUESTED',
           predecessorStateHash: journey.stateHash,
           successorStateHash: journey.stateHash,
           payloadJson: json({
-            schemaVersion: 'appraise.designer-rejected-output-replacement/v1',
+            schemaVersion: interrupted
+              ? 'appraise.designer-interruption-retry/v1'
+              : 'appraise.designer-rejected-output-replacement/v1',
+            ...(interrupted ? { cleanupEvidence: 'CURSOR_ACP_WORKER_RELEASED', providerOutcome: 'UNKNOWN' } : {}),
             attemptId: attempt.id,
             assignmentId: attempt.assignmentId,
             workItemId: attempt.workItemId,

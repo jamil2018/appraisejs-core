@@ -1,3 +1,4 @@
+import { canRetryInterruptedDesign, matchesFields, originalClaimMatches } from './app-managed-design-interruption'
 import { releaseAppManagedWorkerAfterCleanup } from './app-managed-worker-pool'
 import type { PrismaClient, QualityJourneyWorkAttempt } from '@prisma/client'
 import prisma from '@/config/db-config'
@@ -73,10 +74,6 @@ const legacyPreSubmission = z.object({
     .passthrough(),
   compiledCallHash: digest,
 })
-function matchesFields(actual: object, expected: object) {
-  const values = actual as Record<string, unknown>
-  return Object.entries(expected).every(([key, value]) => values[key] === value)
-}
 function legacySubmissionMatches(state: z.infer<typeof retained>, role: AppManagedScenarioAutomationRole) {
   const legacy = legacyPreSubmission.safeParse(state)
   if (!legacy.success) return false
@@ -87,38 +84,6 @@ function legacySubmissionMatches(state: z.infer<typeof retained>, role: AppManag
     state.candidate.arguments.idempotencyKey === state.submissionIdempotencyKey &&
     legacy.data.compiledCall.arguments.idempotencyKey === state.submissionIdempotencyKey &&
     hashCanonical(legacy.data.compiledCall) === legacy.data.compiledCallHash
-  )
-}
-async function originalClaimMatches(
-  attempt: QualityJourneyWorkAttempt,
-  input: Scope,
-  key: string,
-  client: PrismaClient,
-) {
-  const claim = await client.qualityJourneyExternalWorkClaimReceipt.findUnique({ where: { attemptId: attempt.id } })
-  if (!claim || !claim.idempotencyKey.endsWith(':claim')) return false
-  const receipt = JSON.parse(claim.receiptJson)
-  return (
-    matchesFields(claim, {
-      journeyId: input.journeyId,
-      targetProjectId: input.targetProjectId,
-      role: input.role,
-      workItemId: attempt.workItemId,
-      authorizationId: attempt.authorizationId,
-      protocol: 'EXTERNAL_V1',
-      principalId: `appraise-local:${input.targetProjectId}`,
-      principalAssurance: 'PROJECT_CREDENTIAL_ONLY',
-      assignmentGeneration: attempt.assignmentGeneration,
-      leaseId: attempt.leaseId,
-    }) &&
-    matchesFields(attempt, {
-      executionMode: 'EXTERNAL_V1',
-      externalPrincipalId: claim.principalId,
-      externalPrincipalAssurance: claim.principalAssurance,
-      assignmentId: receipt.assignmentId,
-    }) &&
-    hashCanonical(receipt) === claim.receiptHash &&
-    key === `${claim.idempotencyKey.slice(0, -6)}:submit`
   )
 }
 async function readRetainedPreparation(attempt: QualityJourneyWorkAttempt, input: Scope, client: PrismaClient) {
@@ -210,6 +175,31 @@ export async function getAppManagedScenarioDesignCorrection(input: Omit<Scope, '
   })
   if (!attempt?.failureJson || attempt.workItem.currentAttempt !== attempt.attempt) return null
   const failure = JSON.parse(attempt.failureJson)
+  if (
+    failure.stage === 'NATIVE_SEND' &&
+    attempt.dispatchStartedAt &&
+    attempt.dispatchReservedAt &&
+    (await canRetryInterruptedDesign(journey, attempt, client))
+  ) {
+    const authorization = await client.qualityJourneyWorkAuthorization.findUnique({
+      where: { id: attempt.authorizationId! },
+    })
+    if (
+      !authorization ||
+      authorization.revokedAt ||
+      authorization.cancelledAt ||
+      (await client.qualityJourneyWorkAttempt.count({ where: { authorizationId: authorization.id } })) >=
+        authorization.maxAttempts
+    )
+      return null
+    return {
+      interrupted: true as const,
+      attemptId: attempt.id,
+      failureHash: hashCanonical(failure),
+      detail:
+        'Grok Build stopped before Appraise received any scenarios. Retry starts a new design request using your approved requirements and saved inspection.',
+    }
+  }
   if (
     failure.stage !== 'OUTPUT_VALIDATION' ||
     failure.senderCleanupVerified !== true ||

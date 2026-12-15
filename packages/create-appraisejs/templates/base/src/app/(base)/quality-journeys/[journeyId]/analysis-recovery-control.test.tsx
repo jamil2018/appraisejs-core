@@ -39,3 +39,16 @@ it('offers receipt recovery when canonical acceptance retired the assignment bef
   render(<AnalysisRecoveryControl journeyId="journey" />)
   expect(await screen.findByRole('button', { name: 'Finish saving criteria' })).toBeTruthy()
 })
+
+it('explains that a taken revision ID can be repaired without another agent response', async () => {
+  const choice = { kind: 'collision', attemptId: 'failed', failureHash: 'proof', reuseProposalHash: 'saved' }
+  mocks.observation.mockReturnValue({ snapshot: state })
+  mocks.read.mockResolvedValueOnce(choice).mockResolvedValue(null)
+  mocks.resume.mockResolvedValue({ success: true })
+  render(<AnalysisRecoveryControl journeyId="journey" />)
+  expect(await screen.findByText(/without asking the agent again/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Finish saving criteria' }))
+  await waitFor(() =>
+    expect(mocks.resume).toHaveBeenCalledWith({ journeyId: 'journey', expectedStateHash: 'hash', recovery: choice }),
+  )
+})

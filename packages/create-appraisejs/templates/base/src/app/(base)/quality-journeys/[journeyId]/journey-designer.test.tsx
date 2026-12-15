@@ -163,7 +163,9 @@ describe('Journey designer', () => {
     const start = screen.getByRole('button', { name: 'Start design' })
     await user.click(start)
     expect(mocks.save).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('checkbox', { name: /I authorize/ }))
+    const grant = screen.getByRole('checkbox', { name: /I authorize/ })
+    expect(grant).toHaveAccessibleName(/load assets and read API data from this site/)
+    await user.click(grant)
     await user.click(start)
     expect(mocks.save).toHaveBeenCalledWith({
       journeyId: 'journey',
@@ -174,6 +176,7 @@ describe('Journey designer', () => {
         type: 'authorize',
         environmentId: 'site',
         allowSearch: true,
+        loadResources: true,
         probes: [
           { id: 'header', kind: 'fill', region: 'header', query: 'Plum' },
           {

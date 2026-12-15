@@ -66,3 +66,14 @@ it('rejects caller-supplied project identity', async () => {
   ).toMatchObject({ success: false })
   expect(mocks.project).not.toHaveBeenCalled()
 })
+it('carries the saved proposal digest to the correction service and wakes only the new assignment', async () => {
+  const retained = { attemptId: 'old', failureHash: hash, reuseProposalHash: 'sha256:' + '3'.repeat(64) }
+  mocks.correction.mockResolvedValue(retained)
+  const recovery = await readJourneyAnalysisRecovery(scope)
+  expect(recovery).toEqual({ kind: 'collision', ...retained })
+  mocks.issue.mockResolvedValue({ expectedStateHash: hash })
+  await expect(resumeJourneyAnalysis({ ...scope, recovery })).resolves.toMatchObject({ success: true })
+  expect(mocks.issue).toHaveBeenCalledWith({ ...scope, targetProjectId: 'project', ...retained })
+  expect(mocks.schedule).toHaveBeenCalledOnce()
+  expect(mocks.recover).not.toHaveBeenCalled()
+})

@@ -512,3 +512,28 @@ describe('QualityJourneyCreateForm', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 })
+
+it.each([1, 2])('binds one environment and asks only when there are multiple choices (%i)', async count => {
+  const environments = [
+    { id: 'one', name: 'Local' },
+    { id: 'two', name: 'Staging' },
+  ].slice(0, count)
+  const user = userEvent.setup()
+  render(<QualityJourneyCreateForm projectId="project-1" environments={environments} />)
+  await user.type(screen.getByLabelText('What do you want to validate?'), 'Check inventory')
+  const start = screen.getByRole('button', { name: 'Start journey' })
+  if (count === 1) expect(screen.queryByRole('radio')).toBeNull()
+  else {
+    expect(start).toBeDisabled()
+    await user.click(screen.getByRole('radio', { name: 'Staging' }))
+  }
+  await user.click(start)
+  await waitFor(() =>
+    expect(mocks.createDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requirement: { objective: 'Check inventory', environmentIds: [environments[count - 1].id] },
+      }),
+      'project-1',
+    ),
+  )
+})

@@ -242,6 +242,11 @@ export function ConversationComposer({
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const button = (event.nativeEvent as SubmitEvent).submitter
+    if (button?.getAttribute('name') === 'analysisAnswer') {
+      const answer = button.getAttribute('value')?.trim()
+      if (answer && analysisQuestion) submit('Answer: ' + answer, 'analysis')
+      return
+    }
     const approvesFromCard =
       button?.getAttribute('name') === 'analysisIntent' && button.getAttribute('value') === 'approve'
     const message = content.trim() || (attachedFile ? 'See the attached file.' : '')
@@ -288,7 +293,7 @@ export function ConversationComposer({
         : undefined
     const permission = isRunPermissionApprovalRequest(submittedMessage) ? binding.runPermissionReview : undefined
     const stop = isRunStopRequest(submittedMessage) ? binding.runStopReview : undefined
-    if ((source === 'analysis' && !review) || (source === 'collaboration' && !collaboration)) return
+    if ((source === 'analysis' && !review && !question) || (source === 'collaboration' && !collaboration)) return
     if (!original && (review || question || scenarios || permission || stop) && newerVersionAvailable) {
       setError('The Journey changed. Load the latest question or review before sending this request.')
       return

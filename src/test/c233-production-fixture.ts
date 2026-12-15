@@ -139,7 +139,16 @@ export async function productionFixtureServers() {
       response.writeHead(302, { location: '/image-final-b' }).end()
     } else if (['/image-final-a', '/image-final-b', '/image-independent'].includes(request.url ?? '')) {
       response.writeHead(200, { 'content-type': 'image/gif' }).end('GIF89a')
-    } else if (request.url === '/_next/static/chunks/page.js') {
+    } else if (request.url === '/_next/image?url=%2Fcover&w=640&q=75') {
+      response
+        .writeHead(200, { 'content-type': 'image/svg+xml' })
+        .end('<svg xmlns="http://www.w3.org/2000/svg" width="42" height="42"/>')
+    } else if (request.url === '/api/items?q=books') {
+      await new Promise(resolve => setTimeout(resolve, 300))
+      response.writeHead(200, { 'content-type': 'application/json' }).end('{"ready":true}')
+    } else if (request.url === '/unavailable') {
+      response.writeHead(503).end()
+    } else if (request.url === '/_next/static/chunks/page.js' || request.url === '/_next/static/chunks/page.js?v=42') {
       response.writeHead(200, { 'content-type': 'application/javascript' }).end('window.pageReady=true')
     } else if (request.url === '/cache.css' || request.url === '/_next/static/chunks/page.css') {
       const headers = { etag: '"synthetic-cache"', 'cache-control': 'max-age=0', 'content-type': 'text/css' }

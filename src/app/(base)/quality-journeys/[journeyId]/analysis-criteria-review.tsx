@@ -62,12 +62,19 @@ export function AnalysisCriteriaReview({
       (prior.statement !== statement ||
         ('acceptanceSignals' in prior && JSON.stringify(prior.acceptanceSignals) !== JSON.stringify(signals)))
     return (
-      <li className="space-y-3 rounded-xl border border-border/50 bg-muted/40 p-3.5" key={key}>
+      <li
+        className="space-y-2 border-b border-border/60 pb-4 [overflow-wrap:anywhere] last:border-0 last:pb-0"
+        key={key}
+      >
         <div className="flex items-start justify-between gap-3">
-          <p className="text-sm leading-6">{statement}</p>
+          <p className="max-w-prose text-sm font-medium leading-6">{statement}</p>
           {previous && (!prior || changed) ? <Badge variant="outline">{!prior ? 'Added' : 'Changed'}</Badge> : null}
         </div>
-        {signals ? <DocumentList title="Acceptance signals" items={signals} /> : null}
+        {signals ? (
+          <div className="rounded-lg bg-muted/40 px-3 py-2 text-muted-foreground">
+            <DocumentList title="What you should see" items={signals} />
+          </div>
+        ) : null}
         {changed ? (
           <details className="text-sm text-muted-foreground">
             <summary className="cursor-pointer">Previous wording</summary>
@@ -92,7 +99,8 @@ export function AnalysisCriteriaReview({
         {editable ? (
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
+            className="text-muted-foreground"
             size="sm"
             aria-label={`Request change: ${statement}`}
             disabled={isPending}
@@ -146,17 +154,17 @@ export function AnalysisCriteriaReview({
         <CardDescription>
           {previous
             ? `Version ${analysis.revision}. Changes compared with version ${previous.revision}.`
-            : 'Review what will be tested and the observable results that count as success.'}
+            : 'Check each step and its expected result before approving.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 p-4 pt-0">
         {analysis.obligations.length ? (
           <section aria-label="Acceptance criteria review">
-            <ul className="space-y-3">
+            <ol className="list-decimal space-y-4 ps-5 marker:text-sm marker:font-medium marker:text-muted-foreground">
               {analysis.obligations.map(row =>
                 criterion('obligation', row.obligationId, row.statement, row.acceptanceSignals),
               )}
-            </ul>
+            </ol>
           </section>
         ) : null}
         {analysis.requirements.length ? (

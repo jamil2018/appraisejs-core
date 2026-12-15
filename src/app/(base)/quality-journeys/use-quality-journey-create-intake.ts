@@ -1,4 +1,5 @@
 'use client'
+import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 
 import { useReducer, useRef, useTransition } from 'react'
 
@@ -64,6 +65,7 @@ export type ChatJourneyOffer = {
 
 export function useQualityJourneyCreateIntake({
   chatOffer,
+  environmentId,
   draft,
   predecessorJourneyId,
   conversationHref,
@@ -75,6 +77,7 @@ export function useQualityJourneyCreateIntake({
   recordContext,
 }: {
   chatOffer?: ChatJourneyOffer
+  environmentId?: string
   draft?: DraftSnapshot
   predecessorJourneyId?: string
   conversationHref?: string
@@ -90,6 +93,7 @@ export function useQualityJourneyCreateIntake({
     draft,
     initialDraft => {
       const initial = initialIntakeState(initialDraft)
+      initial.environmentId = environmentId
       if (!initialDraft && chatOffer) initial.objective = chatOffer.objective
       if (!initialDraft && !preferredProvider && defaultSelection) {
         return {
@@ -127,6 +131,7 @@ export function useQualityJourneyCreateIntake({
           expectedDraftHash: string
           requirementHash: string
           templateVersionId?: string
+          browserGrant?: AnalysisBrowserGrant
         }
       }
     | undefined
@@ -251,7 +256,7 @@ export function useQualityJourneyCreateIntake({
     }
   }
 
-  function submit(templateVersionId?: string) {
+  function submit(templateVersionId?: string, browserGrant?: AnalysisBrowserGrant) {
     if (!requirement.objective) {
       updateView({ error: 'Describe what you want to validate before starting.' })
       focusIntakeField('quality-journey-objective')
@@ -263,7 +268,8 @@ export function useQualityJourneyCreateIntake({
         if (
           !confirmation ||
           confirmation.revision !== editRevision.current ||
-          confirmation.input.templateVersionId !== templateVersionId
+          confirmation.input.templateVersionId !== templateVersionId ||
+          JSON.stringify(confirmation.input.browserGrant) !== JSON.stringify(browserGrant)
         ) {
           const verified = await verifyCurrentRequirement()
           if (!verified) return
@@ -278,6 +284,7 @@ export function useQualityJourneyCreateIntake({
               expectedDraftHash: activeDraft.draftHash,
               requirementHash: verified.hash,
               ...(templateVersionId ? { templateVersionId } : {}),
+              ...(browserGrant && { browserGrant }),
             },
           }
           // Retain the exact request if the response is lost after confirmation commits.

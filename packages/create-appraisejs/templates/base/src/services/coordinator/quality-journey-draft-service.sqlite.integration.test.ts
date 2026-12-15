@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PrismaClient } from '@prisma/client'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hashQualityJourneyRequirement } from '@/lib/quality-journey'
 import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
 import {
@@ -48,6 +48,52 @@ async function fixture() {
 }
 
 describe('Quality Journey drafts', () => {
+  it('binds browser permission only to this start, brief and anonymous environment version', async () => {
+    const client = await fixture()
+    const targetProjectId = 'draft-project'
+    vi.stubEnv('APPRAISE_JOURNEY_DESIGN_PROJECTS', targetProjectId)
+    try {
+      const requirement = { objective: 'Check search', environmentIds: ['draft-environment'] }
+      const { draft } = await createQualityJourneyDraft(
+        { targetProjectId, requirement, idempotencyKey: 'start-browser', managedWorkerProvider: 'CLAUDE_CODE' },
+        client,
+      )
+      const request = {
+        targetProjectId,
+        draftId: draft.id,
+        expectedVersion: draft.version,
+        expectedDraftHash: draft.draftHash,
+        requirementHash: hashQualityJourneyRequirement(requirement),
+        hostingMode: 'APP_SERVER_LOCAL_V1' as const,
+      }
+      const browserGrant = { environmentId: 'draft-environment', baseUrl: 'https://example.test/', scopeVersion: 1 }
+      for (const override of [
+        { scopeVersion: 2 },
+        { environmentId: 'other' },
+        { baseUrl: 'https://elsewhere.test/' },
+      ]) {
+        await expect(
+          confirmQualityJourneyDraft({ ...request, browserGrant: { ...browserGrant, ...override } }, client),
+        ).rejects.toMatchObject({ code: expect.stringMatching(/CONFLICT|VALIDATION/) })
+      }
+      expect(await client.qualityJourney.count()).toBe(0)
+      const result = await confirmQualityJourneyDraft({ ...request, browserGrant }, client)
+      await expect(confirmQualityJourneyDraft({ ...request, browserGrant }, client)).resolves.toMatchObject({
+        replayed: true,
+        journeyId: result.journeyId,
+      })
+      await expect(confirmQualityJourneyDraft(request, client)).rejects.toMatchObject({ code: 'CONFLICT' })
+      expect(await client.qualityJourneyArtifact.count({ where: { kind: 'ANALYSIS_BROWSER_GRANT' } })).toBe(1)
+      const copy = await copyQualityJourneyBriefToDraft(
+        { targetProjectId, journeyId: result.journeyId, idempotencyKey: 'copy-browser' },
+        client,
+      )
+      expect(copy.draft.requirement).not.toHaveProperty('browserGrant')
+    } finally {
+      vi.unstubAllEnvs()
+      await client.$disconnect()
+    }
+  })
   it('restores model and effort through draft review, confirmation, copy, and explicit reset', async () => {
     const client = await fixture()
     try {

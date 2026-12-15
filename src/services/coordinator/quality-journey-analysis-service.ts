@@ -823,6 +823,23 @@ async function submitQualityJourneyAnalysisSuccessorInTransaction(
   const lineage = await validatedAnalysisSuccessorLineage(submission, charter, journey.id, tx)
   await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, submission)
   await beforeWrite(tx, submission)
+  // Model-generated revision names are not globally unique. After acquiring the write fence,
+  // resolve collisions before hashing any published references. Replay still authenticates the
+  // original submission, including the original name, and returns the already assigned revision.
+  if (
+    journey.hostingMode === 'APP_SERVER_LOCAL_V1' &&
+    attempt.dispatchAdapterId === 'APP_SERVER_LOCAL_V1_ANALYSIS' &&
+    (await tx.qualityJourneyAnalysisRevision.findUnique({
+      where: { id: charter.analysisRevisionId },
+      select: { id: true },
+    }))
+  ) {
+    charter = {
+      ...charter,
+      analysisRevisionId:
+        'qjar_' + hashCanonical({ journeyId: journey.id, attemptId: attempt.id, submissionHash }).slice(7),
+    }
+  }
   const { revision, contentHash } = await createAnalysisRevision(
     {
       submission,

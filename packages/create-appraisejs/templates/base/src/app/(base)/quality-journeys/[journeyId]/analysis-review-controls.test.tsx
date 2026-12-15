@@ -433,7 +433,7 @@ describe('AnalysisReviewControls', () => {
     expect(screen.getByRole('heading', { name: 'Which payment method is in scope?' })).toBeVisible()
     expect(screen.queryByText('Which currency?')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Cards only, recommended' }))
-    expect(screen.getByLabelText('Your answer: Which payment method is in scope?')).toHaveValue('Cards only')
+    expect(screen.queryByLabelText(/^Your answer:/)).not.toBeInTheDocument()
     expect(mocks.answer).toHaveBeenCalledOnce()
     expect(mocks.answer).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -478,4 +478,54 @@ describe('AnalysisReviewControls', () => {
     expect(screen.queryByLabelText('Your requested change')).not.toBeInTheDocument()
     expect(screen.queryByText('Unchanged')).not.toBeInTheDocument()
   })
+})
+
+it('keeps a draft and the last published version out of the review while the analyst revises', () => {
+  const props = {
+    journeyId: 'journey-1',
+    stage: 'ANALYSIS',
+    answerable: true,
+    stateHash: digest('c'),
+    analysisReviewHash: digest('b'),
+    unresolvedQuestionIds: [],
+  }
+  const view = render(
+    <AnalysisReviewControls {...props} analysis={{ ...analysis, questions: [], publication: null }} />,
+  )
+  expect(screen.queryByText('Pay by card.')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Approve criteria' })).toBeNull()
+  view.rerender(<AnalysisReviewControls {...props} analysis={{ ...analysis, questions: [] }} />)
+  expect(screen.queryByText('Pay by card.')).toBeNull()
+  view.rerender(<AnalysisReviewControls {...props} stage="ANALYSIS_REVIEW" analysis={{ ...analysis, questions: [] }} />)
+  expect(screen.getByText('Pay by card.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Approve criteria' })).toBeEnabled()
+})
+
+it('reveals a custom field only on Other and never reuses its text for a new question', async () => {
+  const user = userEvent.setup()
+  const props = {
+    journeyId: 'journey-1',
+    stage: 'ANALYSIS',
+    answerable: true,
+    stateHash: digest('c'),
+    analysisReviewHash: digest('b'),
+    unresolvedQuestionIds: ['payment-method'],
+  }
+  const question = { ...analysis.questions[0], suggestedAnswers: ['Card', 'Wallet', 'Other'] }
+  const view = render(
+    <AnalysisReviewControls {...props} analysis={{ ...analysis, publication: null, questions: [question] }} />,
+  )
+  expect(screen.queryByRole('textbox')).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Other' }))
+  expect(mocks.answer).not.toHaveBeenCalled()
+  await user.type(screen.getByRole('textbox'), 'Bank transfer')
+  await user.click(screen.getByRole('button', { name: 'Record answer' }))
+  expect(mocks.answer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ answer: 'Bank transfer' }))
+  view.rerender(
+    <AnalysisReviewControls
+      {...props}
+      analysis={{ ...analysis, publication: null, questions: [{ ...question, id: 'two', questionId: 'next' }] }}
+    />,
+  )
+  expect(screen.queryByRole('textbox')).toBeNull()
 })

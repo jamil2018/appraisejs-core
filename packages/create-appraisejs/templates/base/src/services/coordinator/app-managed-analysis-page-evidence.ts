@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
 import { parse, type DefaultTreeAdapterTypes } from 'parse5'
+import { analysisRouteHints, matchingRoutes, pageFromBrief } from './analysis-page-routes'
 import { readDiscoveryRegistries } from './quality-journey-discovery-prerequisites'
 
 type Node = DefaultTreeAdapterTypes.Node
@@ -75,7 +76,7 @@ async function inspectDocument(url: URL) {
 }
 
 export async function readAnalysisPageEvidence(
-  input: { journeyId: string; targetProjectId: string; requirement: Brief },
+  input: { journeyId: string; targetProjectId: string; requirement: Brief; projectOnly?: boolean },
   client: PrismaClient,
   onInspect?: (path: string) => Promise<void>,
 ) {
@@ -83,7 +84,9 @@ export async function readAnalysisPageEvidence(
   const eligible = registry.environments.filter(
     env => !input.requirement.environmentIds?.length || input.requirement.environmentIds.includes(env.id),
   )
-  if (eligible.length !== 1) return { status: eligible.length ? 'AMBIGUOUS_TARGET' : 'NO_TARGET', pages: [] }
+  const environmentCount = eligible.length
+  if (eligible.length !== 1)
+    return { status: eligible.length ? 'AMBIGUOUS_TARGET' : 'NO_TARGET', environmentCount, pages: [] }
   const target = URL.parse(eligible[0]!.baseUrl)
   if (
     !target ||
@@ -93,15 +96,27 @@ export async function readAnalysisPageEvidence(
     target.search ||
     target.hash
   )
-    return { status: 'INVALID_TARGET', pages: [] }
+    return { status: 'INVALID_TARGET', environmentCount, pages: [] }
 
-  const words = input.requirement.objective
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(word => word.length >= 3)
-  const paths = [...new Set(registry.locatorGroups.map(group => group.route))]
-    .filter(path => path && words.some(word => path.toLowerCase().includes(word)))
-    .sort()
+  const objective = input.requirement.objective
+  const explicit = pageFromBrief(objective)
+  const paths = matchingRoutes(
+    objective,
+    registry.locatorGroups.map(group => group.route),
+  )
+  if (input.projectOnly) {
+    const hints =
+      explicit === undefined
+        ? await analysisRouteHints(input.targetProjectId, objective, registry.locatorGroups, client)
+        : []
+    return {
+      status: 'AWAITING_CHARTER_APPROVAL',
+      environmentCount,
+      basePath: target.pathname.slice(0, maximumObservedPathCharacters),
+      candidatePaths: hints.filter(path => path.length <= 512).slice(0, 6),
+      pages: [],
+    }
+  }
   const urls = [target]
   for (const path of paths) {
     if (!path || !path.startsWith('/') || path === target.pathname) continue
@@ -119,5 +134,5 @@ export async function readAnalysisPageEvidence(
       }
     }),
   )
-  return { status: 'INSPECTION_FINISHED', pages }
+  return { status: 'INSPECTION_FINISHED', environmentCount, pages }
 }

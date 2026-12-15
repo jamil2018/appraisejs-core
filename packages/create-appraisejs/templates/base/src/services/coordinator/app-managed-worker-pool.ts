@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Prisma, type PrismaClient } from '@prisma/client'
 import { ServiceError } from '@/services/shared/errors'
-import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
+import { grokJourneyDeadlineMs, type ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { recordAppManagedWorkerProgress } from './app-managed-worker-progress'
 import { appendJourneyAgentMessage } from '@/services/conversation/journey-conversation-thread-storage'
 import {
@@ -18,7 +18,6 @@ type Start = Scope & { role?: string; expectedStateHash: string; reconcilingReje
 type PoolState = 'READY' | 'CAPACITY' | 'ACTIVE' | 'RECONCILIATION'
 export const appManagedWorkerCapacity = 3
 const setupLeaseMs = 300_000
-const dispatchDeadlineMs = 210_000
 const clearSlot = { reservationId: null, journeyId: null, targetProjectId: null, attemptId: null, setupExpiresAt: null }
 const transientWriteFailures = new Set(['P1008', 'P2028', 'P2034'])
 
@@ -178,6 +177,7 @@ export async function withAppManagedWorker<T>(
         const permit = admission
         dispatched = true
         const attemptScope = { ...scope, attemptId: armedAttemptId }
+        const dispatchDeadlineMs = provider === 'CURSOR' ? grokJourneyDeadlineMs(scope.role) + 30_000 : 210_000
         const sentAt = Date.now()
         let lastStage = 'NATIVE_SEND'
         const dispatchContext = () => ({ ...attemptScope, provider, stage: lastStage, elapsedMs: Date.now() - sentAt })

@@ -58,6 +58,7 @@ type BrowserPage = {
   url(): string
   mainFrame(): BrowserFrame
   title(): Promise<string>
+  waitForRender?(expectedUrl: string): Promise<boolean>
   capturePreview?(expectedUrl: string): Promise<string | null>
   captureControlPresence?(expectedUrl: string): Promise<DiscoveryControlPresenceSnapshot>
   assertCaptureDocument?(documentIdentity: string, expectedUrl: string): Promise<void>
@@ -131,13 +132,20 @@ const sessionInputSchema = z
 const captureSchema = sessionInputSchema.extend({ snapshotId: id }).strict()
 const missingAccessSchema = sessionInputSchema
 
+type AnonymousPreview = {
+  image: string
+  blocked: number
+  unavailable: number
+  stillLoading: boolean
+}
+
 // Next can load separate copies of this module for a page, a server action or a hot reload.
 const browserOwner = globalThis as typeof globalThis & {
   appraiseJourneyDiscoveryBrowserOwner?: {
     processInstanceId: string
     sessions: Map<string, Session>
     startupClosures: Map<string, StartupClosure>
-    previews?: Map<string, { discoveryRevisionId: string; image: string; expiresAt: number }>
+    previews?: Map<string, { discoveryRevisionId: string; frame: AnonymousPreview; expiresAt: number }>
   }
 }
 const { processInstanceId, sessions, startupClosures } = (browserOwner.appraiseJourneyDiscoveryBrowserOwner ??= {
@@ -164,7 +172,7 @@ export function readAnonymousDiscoveryBrowserPreview(input: {
     browserPreviews.delete(key)
     return null
   }
-  return preview.discoveryRevisionId === input.discoveryRevisionId ? preview.image : null
+  return preview.discoveryRevisionId === input.discoveryRevisionId ? (preview.frame ?? null) : null
 }
 
 async function recordAnonymousBrowserPreview(session: Session) {
@@ -173,13 +181,18 @@ async function recordAnonymousBrowserPreview(session: Session) {
   if (!allowedRequest(expectedUrl, 'GET', session, true, 'about:blank', 'DOCUMENT')) return
   const image = await session.page.capturePreview(expectedUrl)
   if (!image || !isLiveSessionState(session.state) || session.page.url() !== expectedUrl) return
-  storeAnonymousBrowserPreview(session, image)
+  storeAnonymousBrowserPreview(session, {
+    image,
+    blocked: session.blocked,
+    unavailable: session.unavailable,
+    stillLoading: session.stillLoading,
+  })
 }
 
-function storeAnonymousBrowserPreview(session: Session, image: string) {
+function storeAnonymousBrowserPreview(session: Session, frame: AnonymousPreview) {
   const key = previewKey(session.journeyId, session.targetProjectId)
   browserPreviews.delete(key)
-  browserPreviews.set(key, { discoveryRevisionId: session.discoveryRevisionId, image, expiresAt: Date.now() + 90_000 })
+  browserPreviews.set(key, { discoveryRevisionId: session.discoveryRevisionId, frame, expiresAt: Date.now() + 90_000 })
   const oldest = browserPreviews.keys().next().value
   if (browserPreviews.size > 16 && oldest) browserPreviews.delete(oldest)
 }
@@ -208,6 +221,9 @@ type StartupClosure = {
 }
 
 type Session = {
+  blocked: number
+  unavailable: number
+  stillLoading: boolean
   id: string
   generation: number
   processInstanceId: string
@@ -334,6 +350,9 @@ type FrozenEnvironmentBinding = {
 
 type DiscoveryBrowserSession = Omit<
   Session,
+  | 'blocked'
+  | 'unavailable'
+  | 'stillLoading'
   | 'browser'
   | 'context'
   | 'page'
@@ -1233,6 +1252,7 @@ async function handleBrowserRoute(requestRoute: BrowserRoute, session: Session) 
       return
     }
     if (!isAllowedBrowserRoute(session, request, kind, location)) {
+      if (kind !== 'DOCUMENT') session.blocked++
       await denyOrdinaryRoute(requestRoute)
       return
     }
@@ -1252,36 +1272,21 @@ async function denyOrdinaryRoute(route: BrowserRoute) {
   await route.abort()
 }
 
-// Anonymous page rendering only. Never turn a static directory into a navigation or fetch grant.
-function isAnonymousPageAsset(session: Session, request: BrowserRequest, documentOrigin: string) {
+// Page reads never grant document navigation, a new origin or authenticated access.
+const anonymousResources = new Set(['stylesheet', 'script', 'font', 'image', 'media', 'xhr', 'fetch'])
+function isAnonymousPageRead(session: Session, request: BrowserRequest, documentOrigin: string) {
   if (
     session.accessMode !== 'ANONYMOUS' ||
     session.authPolicyHash ||
-    request.method() !== 'GET' ||
+    request.isNavigationRequest() ||
+    !['GET', 'HEAD'].includes(request.method()) ||
+    !anonymousResources.has(request.resourceType().toLowerCase()) ||
     documentOrigin !== session.targetOrigin ||
     request.frame() !== session.page.mainFrame()
   )
     return false
   const url = new URL(request.url())
-  if (
-    url.origin !== session.targetOrigin ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    !/^\/(?:_next\/static|assets|static)\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(url.pathname)
-  )
-    return false
-  switch (request.resourceType().toLowerCase()) {
-    case 'stylesheet':
-      return url.pathname.endsWith('.css')
-    case 'script':
-      return /\.m?js$/.test(url.pathname)
-    case 'font':
-      return /\.woff2?$/.test(url.pathname)
-    default:
-      return false
-  }
+  return url.origin === session.targetOrigin && !url.username && !url.password && !url.hash
 }
 
 function isAllowedBrowserRoute(
@@ -1290,7 +1295,8 @@ function isAllowedBrowserRoute(
   kind: ReturnType<typeof requestKind>,
   location: Exclude<ReturnType<typeof mainFrameRequestOrigin>, null>,
 ) {
-  if (kind === 'SUBRESOURCE' && isAnonymousPageAsset(session, request, location.documentOrigin)) return true
+  if (session.accessMode === 'ANONYMOUS' && kind !== 'DOCUMENT')
+    return isAnonymousPageRead(session, request, location.documentOrigin)
   return allowedRequest(
     request.url(),
     request.method(),
@@ -1312,12 +1318,13 @@ async function fulfillAllowedBrowserRoute(
   if (!isActiveAtAuthorityEpoch(session, authorityEpoch)) return denyRouteNotActive(session, requestRoute)
   if (isRedirectResponse(response) && session.redirectInterception !== 'EVERY_HOP')
     return denyRedirectInterceptionUnavailable(session, requestRoute)
-  if (
-    isRedirectResponse(response) &&
-    kind === 'SUBRESOURCE' &&
-    isAnonymousPageAsset(session, request, location.documentOrigin)
-  )
-    return denyRedirect(session, requestRoute)
+  if (session.accessMode === 'ANONYMOUS' && kind !== 'DOCUMENT') {
+    if (isRedirectResponse(response)) {
+      session.blocked++
+      return denyOrdinaryRoute(requestRoute)
+    }
+    if (response.status() >= 400) session.unavailable++
+  }
   const redirect = authorizedRedirect(response, request, session, kind)
   if (redirect === null) return denyRedirect(session, requestRoute)
   recordPendingMainFrameNavigation(session, request, location, authorityEpoch, redirect, response.status())
@@ -1739,6 +1746,9 @@ export async function startQualityJourneyDiscoveryBrowserSession(
       authPolicyHash: scope.authPolicyHash,
       authFlow: scope.authFlow,
       authorityEpoch: 1,
+      blocked: 0,
+      unavailable: 0,
+      stillLoading: false,
       mainFrameDocumentOrigin: 'about:blank',
       state: 'ACTIVE',
       expiresAt: new Date(Date.now() + (request.ttlSeconds ?? 300) * 1_000),
@@ -1763,7 +1773,11 @@ export async function startQualityJourneyDiscoveryBrowserSession(
     await assertFrozenScopeStillMatchesSession(session, client)
     await assertOriginalLaunchingOwnership(session, client)
     assertStartupLiveness()
-    await page.goto(routeUrl(scope.baseUrl, request.routeId), { waitUntil: 'domcontentloaded' })
+    const expectedUrl = routeUrl(scope.baseUrl, request.routeId)
+    await page.goto(expectedUrl, { waitUntil: 'domcontentloaded' })
+    assertStartupLiveness()
+    if (session.accessMode === 'ANONYMOUS' && page.waitForRender)
+      session.stillLoading = !(await page.waitForRender(expectedUrl))
     assertStartupLiveness()
     if (!allowedRequest(page.url(), 'GET', session, true, 'about:blank', 'DOCUMENT'))
       throw new ServiceError('Discovery browser navigation was rejected.', 'CONFLICT')
@@ -2392,6 +2406,7 @@ function assertAuthenticatedReceiptBinding(receipt: DiscoveryBrowserReceipt, bin
 export async function readInternalScoutEvidence(
   revision: DiscoveryReceiptRevision & { scoutScopeJson: string },
   tx: Prisma.TransactionClient,
+  anonymousOnly = false,
 ) {
   const scope = JSON.parse(revision.scoutScopeJson) as {
     routes: string[]
@@ -2415,6 +2430,7 @@ export async function readInternalScoutEvidence(
     )
       return []
     const receipt = parsed.data
+    if (anonymousOnly && (receipt.accessMode !== 'ANONYMOUS' || receipt.accessOutcome !== 'ACTIVE')) return []
     assertReceiptMatchesDiscovery(artifact, receipt, revision, scope.environmentBindings)
     if (!scope.routes.includes(receipt.routeId))
       throw new ServiceError('Scout evidence receipt is outside the frozen routes.', 'CONFLICT')

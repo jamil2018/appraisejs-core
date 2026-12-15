@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   reviewMode: vi.fn(() => false),
 }))
 
+vi.mock('@/services/environment/environment-service', () => ({ listJourneyEnvironments: async () => [] }))
 vi.mock('@/lib/active-project', () => ({
   requireActiveProject: vi.fn(async () => ({ id: 'review-project', displayName: 'Checkout' })),
   listProjectNavigationOptions: vi.fn(async () => []),

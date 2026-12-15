@@ -15,6 +15,7 @@ export const appManagedAnalysisCorrectionIssuanceSchema = z
     advisoryInputRefsJson: z.string(),
     failureJson: z.string(),
     failureHash: digest,
+    reuseProposalHash: digest.optional(),
     successorAttempt: z.number().int().positive(),
     issuedWorkItemVersion: z.number().int().nonnegative(),
     coordinatorSessionId: z.string(),

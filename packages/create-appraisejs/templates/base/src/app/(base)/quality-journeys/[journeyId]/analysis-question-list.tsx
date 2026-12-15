@@ -1,10 +1,8 @@
 'use client'
 
 import { StatusBadge } from '@/components/ui/status-badge'
-import { Button } from '@/components/ui/button'
+import { AnalysisAnswerOptions } from './analysis-answer-options'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 
 import type { AnalysisRevisionView } from './quality-journey-view-model'
 
@@ -70,53 +68,16 @@ function AnswerForm({
   latest: AnalysisQuestion['answers'][number] | undefined
 }) {
   return (
-    <div className="space-y-3">
-      {question.suggestedAnswers?.length ? (
-        <div className="flex flex-wrap gap-2" role="group" aria-label={`Suggested answers for ${question.prompt}`}>
-          {question.suggestedAnswers.map((suggestion, index) => (
-            <Button
-              key={suggestion}
-              className="h-auto min-h-9 min-w-0 max-w-full flex-auto whitespace-normal rounded-xl text-left text-sm [overflow-wrap:anywhere] sm:flex-none"
-              type="button"
-              variant={answer === suggestion ? 'secondary' : 'outline'}
-              disabled={isPending || suggestion.trim() === latest?.answer.trim()}
-              aria-label={index === 0 ? `${suggestion}, recommended` : suggestion}
-              onClick={() => {
-                onAnswerChange(question.questionId, suggestion)
-                onRecordAnswer(question, suggestion)
-              }}
-              aria-pressed={answer === suggestion}
-            >
-              {suggestion}
-              {index === 0 ? <span className="text-xs font-normal opacity-70">Recommended</span> : null}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      <div className="space-y-1.5">
-        <Label className="text-xs text-muted-foreground" htmlFor={`analysis-answer-${question.id}`}>
-          {latest ? 'Correct answer' : 'Your answer'}
-          <span className="sr-only">: {question.prompt}</span>
-        </Label>
-        <Textarea
-          className="min-h-10 resize-y rounded-xl bg-muted/40"
-          id={`analysis-answer-${question.id}`}
-          onChange={event => onAnswerChange(question.questionId, event.target.value)}
-          placeholder="Or write a different answer"
-          rows={1}
-          value={answer}
-        />
-      </div>
-      <Button
-        className="w-full rounded-xl sm:ml-auto sm:flex sm:w-auto"
-        disabled={isPending || !answer.trim() || answer.trim() === latest?.answer.trim()}
-        onClick={() => onRecordAnswer(question)}
-        type="button"
-        variant={latest ? 'outline' : 'default'}
-      >
-        {isPending ? 'Recording…' : latest ? 'Record correction' : 'Record answer'}
-      </Button>
-    </div>
+    <AnalysisAnswerOptions
+      key={question.id + (latest?.answerId ?? '')}
+      prompt={question.prompt}
+      suggestions={question.suggestedAnswers}
+      pending={isPending}
+      previous={latest?.answer}
+      answer={answer}
+      onChange={value => onAnswerChange(question.questionId, value)}
+      onSubmit={value => onRecordAnswer(question, value)}
+    />
   )
 }
 
@@ -169,6 +130,7 @@ export function AnalysisQuestionList({
   unresolvedQuestionIds,
 }: AnalysisQuestionListProps) {
   const unresolved = new Set(unresolvedQuestionIds)
+  const requiredCount = questions.filter(question => question.required).length
   const requiredOpen = questions.filter(question => question.required && !question.answers.length)
   const optionalOpen = questions.filter(question => !question.required && !question.answers.length)
   const answered = questions.filter(question => question.answers.length > 0)
@@ -196,6 +158,11 @@ export function AnalysisQuestionList({
   return (
     <Card className={requiredOpen.length ? 'journey-chat-surface' : 'border-border/40 bg-muted/20 shadow-none'}>
       <CardHeader className="p-4 pb-2">
+        {requiredOpen.length > 0 && (
+          <p className="text-xs font-medium text-muted-foreground" aria-live="polite">
+            Question {requiredCount - requiredOpen.length + 1} of {requiredCount}
+          </p>
+        )}
         <CardTitle className="text-base leading-snug">
           <h2 className="app-focus min-w-0 break-words rounded-md" tabIndex={-1}>
             {requiredOpen[0]?.prompt ?? 'Your answers'}
@@ -204,7 +171,11 @@ export function AnalysisQuestionList({
       </CardHeader>
       <CardContent className="space-y-4 p-4 pt-0">
         {requiredOpen.length ? (
-          <section aria-label="Current essential question" className="space-y-3">
+          <section
+            key={requiredOpen[0]!.id}
+            aria-label="Current essential question"
+            className="space-y-3 motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1"
+          >
             {requiredOpen[0]!.rationale ? (
               <p className="max-w-prose text-sm text-muted-foreground">{requiredOpen[0]!.rationale}</p>
             ) : null}

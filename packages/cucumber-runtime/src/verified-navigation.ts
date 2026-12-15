@@ -2,7 +2,14 @@ import { request as http, type Page, type Route } from 'playwright'
 /** Authorize one exact main-document GET at a time. Browser redirect handling is never given the next hop.
  * Keep this guard installed until the caller closes the dedicated browser, including on checkpoint errors.
  */
-export async function guardVerifiedPage(page: Page, scope: { origin: string; routes: string[]; allowSearch: boolean }) {
+export async function guardVerifiedPage(
+  page: Page,
+  scope: { origin: string; routes: string[]; allowSearch: boolean; loadResources?: boolean },
+  // Passive Design reads can report visible controls from a partial render.
+  // Execution and interactive verification still require every resource.
+  onPartialRender?: (reason: string) => void,
+) {
+  if (onPartialRender && (scope.allowSearch || !scope.loadResources)) throw new Error('OBSERVER_SCOPE')
   const context = page.context()
   if (page.url() !== 'about:blank' || context.pages().length !== 1) throw new Error('OBSERVER_REQUIRES_FRESH_CONTEXT')
   let expected: string | null = null
@@ -10,6 +17,46 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
   let blocked: string | null = null
   let pending: Promise<void> | undefined
   let uncertain = false
+  const resources = new Set<Promise<void>>()
+  let remaining = 160
+  let bytesLeft = 32 * 1024 * 1024
+  const resourceKinds = new Set(['script', 'stylesheet', 'image', 'font', 'fetch', 'xhr', 'media'])
+  // Only page-initiated reads. Never forward cookies, authorization, arbitrary headers or redirects.
+  async function resource(route: Route) {
+    const request = route.request()
+    const client = await http.newContext()
+    try {
+      const response = await client.get(request.url(), {
+        headers: { accept: request.headers().accept ?? '*/*' },
+        timeout: 5000,
+        maxRedirects: 0,
+        maxRetries: 0,
+      })
+      const headers = response.headers()
+      if (
+        !response.ok() ||
+        response.url() !== request.url() ||
+        headers.refresh ||
+        /attachment/i.test(headers['content-disposition'] ?? '') ||
+        Number(headers['content-length']) > bytesLeft
+      )
+        throw new Error('RESOURCE_UNAVAILABLE')
+      const body = await response.body()
+      bytesLeft -= body.length
+      if (bytesLeft < 0) throw new Error('RESOURCE_LIMIT')
+      await route.fulfill({
+        status: response.status(),
+        body,
+        headers: {
+          'content-type': headers['content-type'] ?? 'application/octet-stream',
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+        },
+      })
+    } finally {
+      await client.dispose()
+    }
+  }
   const deny = (code: string) => {
     blocked ??= code
   }
@@ -25,6 +72,46 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
   })
   async function handle(route: Route) {
     const request = route.request()
+    if (scope.loadResources && loaded && !blocked && resourceKinds.has(request.resourceType())) {
+      const url = new URL(request.url())
+      if (
+        request.method() === 'GET' &&
+        !request.redirectedFrom() &&
+        request.frame() === page.mainFrame() &&
+        url.origin === scope.origin &&
+        !url.username &&
+        !url.password &&
+        remaining-- > 0 &&
+        resources.size < 48
+      ) {
+        // Next preloads the destinations of visible links, including pages that
+        // redirect signed-out visitors. A passive read needs only the current page.
+        const headers = request.headers()
+        if (
+          onPartialRender &&
+          request.resourceType() === 'fetch' &&
+          headers.rsc === '1' &&
+          headers['next-router-prefetch'] === '1' &&
+          (headers['next-router-segment-prefetch'] || headers['next-router-state-tree'])
+        ) {
+          await route.abort('blockedbyclient')
+          return
+        }
+        const read = resource(route).catch(async () => {
+          if (onPartialRender)
+            onPartialRender(['xhr', 'fetch'].includes(request.resourceType()) ? 'data' : request.resourceType())
+          else deny('RESOURCE_UNAVAILABLE')
+          await route.abort().catch(() => undefined)
+        })
+        resources.add(read)
+        try {
+          await read
+        } finally {
+          resources.delete(read)
+        }
+        return
+      }
+    }
     if (
       !expected ||
       request.url() !== expected ||
@@ -53,7 +140,7 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
       uncertain = true
       const response = await client.get(request.url(), {
         headers: { accept: 'text/html' },
-        timeout: 5000,
+        timeout: onPartialRender ? 12000 : 5000,
         maxRedirects: 0,
         maxRetries: 0,
       })
@@ -70,9 +157,10 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
         await route.abort()
         return
       }
-      // Do not relax an existing policy. Only inline styles/scripts and same-origin form targets are usable.
-      const policy =
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-src 'none'; worker-src 'none'; connect-src 'none'"
+      // Intersect with the site's policy. Route interception independently enforces origin and method.
+      const policy = scope.loadResources
+        ? "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'self'; frame-src 'none'; worker-src 'none'"
+        : "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-src 'none'; worker-src 'none'; connect-src 'none'"
       const body = await response.body()
       if (body.length > 2_000_000) {
         deny('DOCUMENT_LIMIT')
@@ -106,7 +194,7 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
   page.on('framenavigated', frame => {
     if (frame !== page.mainFrame() || frame.url() !== loaded) deny('UNEXPECTED_NAVIGATION')
   })
-  page.on('pageerror', () => deny('PARTIAL_RENDER'))
+  page.on('pageerror', () => (onPartialRender ? onPartialRender('render') : deny('PARTIAL_RENDER')))
   return {
     allow(route: string, query?: { name: string; value: string }) {
       if (blocked || pending || !scope.routes.includes(route)) throw new Error('OBSERVER_SCOPE')
@@ -126,6 +214,9 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
       expected = null
       if (pending) await pending.catch(() => undefined)
       pending = undefined
+      const deadline = Date.now() + 5500
+      while (!blocked && resources.size && Date.now() < deadline) await Promise.race(resources)
+      if (resources.size) deny('RESOURCE_LIMIT')
       if (uncertain) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
     },
     disarm() {
@@ -135,7 +226,7 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
       return blocked
     },
     get ready() {
-      return !blocked && !pending && !!loaded && page.url() === loaded && !page.isClosed()
+      return !blocked && !pending && !resources.size && !!loaded && page.url() === loaded && !page.isClosed()
     },
   }
 }

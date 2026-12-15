@@ -28,13 +28,14 @@ function ManagedScenarioAutomationControlContent({
   provider?: ManagedWorkerProvider
   role: 'TEST_SCENARIO_DESIGNER' | 'AUTOMATOR'
   recovery?: { attemptId: string; candidateHash: string; detail: string } | null
-  correction?: { attemptId: string; failureHash: string; detail: string } | null
+  correction?: { attemptId: string; failureHash: string; detail: string; interrupted?: boolean } | null
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const consumed = useRef(false)
   const [submitted, setSubmitted] = useState(false)
+  const retry = correction?.interrupted
   return (
     <div className="space-y-2">
       <Button
@@ -67,7 +68,7 @@ function ManagedScenarioAutomationControlContent({
                     })
               setMessage(
                 result.success && correction
-                  ? `A distinct design assignment is ready. Start it with local ${managedWorkerProviderLabels[provider]}; the rejected attempt remains preserved.`
+                  ? 'A new design request is queued. Your approvals and inspection are saved.'
                   : result.success
                     ? role === 'TEST_SCENARIO_DESIGNER'
                       ? 'Scenarios received. Review and approve the exact scenarios below.'
@@ -84,21 +85,25 @@ function ManagedScenarioAutomationControlContent({
         }}
       >
         {pending
-          ? 'Preparing…'
-          : correction
-            ? 'Create corrected design assignment'
-            : recovery
-              ? role === 'AUTOMATOR'
-                ? 'Retry preparation'
-                : 'Recover retained proposal'
-              : role === 'TEST_SCENARIO_DESIGNER'
-                ? `Design scenarios with local ${managedWorkerProviderLabels[provider]}`
-                : `Prepare approved tests with local ${managedWorkerProviderLabels[provider]}`}
+          ? retry
+            ? 'Requesting design…'
+            : 'Preparing…'
+          : retry
+            ? 'Retry design'
+            : correction
+              ? 'Create corrected design assignment'
+              : recovery
+                ? role === 'AUTOMATOR'
+                  ? 'Retry preparation'
+                  : 'Recover retained proposal'
+                : role === 'TEST_SCENARIO_DESIGNER'
+                  ? `Design scenarios with local ${managedWorkerProviderLabels[provider]}`
+                  : `Prepare approved tests with local ${managedWorkerProviderLabels[provider]}`}
       </Button>
       {correction ? (
         <p className="text-sm text-muted-foreground">
-          {correction.detail} This issues a new assignment using the same accepted Discovery. It does not restart the
-          rejected attempt.
+          {correction.detail}
+          {!retry && ' The new design request uses your existing inspection.'}
         </p>
       ) : null}
       {recovery ? (
@@ -112,9 +117,11 @@ function ManagedScenarioAutomationControlContent({
           This assistant is unavailable for this step. Check assistant setup on the Journey page.
         </p>
       ) : null}
-      <p className="text-sm text-muted-foreground">
-        Scenarios require your approval. Prepared tests still require execution consent.
-      </p>
+      {!retry && (
+        <p className="text-sm text-muted-foreground">
+          Scenarios require your approval. Prepared tests still require execution consent.
+        </p>
+      )}
       {message ? (
         <p role="status" className="text-sm">
           {message}

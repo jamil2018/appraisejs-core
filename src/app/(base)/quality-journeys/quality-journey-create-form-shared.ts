@@ -13,6 +13,7 @@ import {
 } from '@/lib/quality-journey/record-context'
 
 export type IntakeState = {
+  environmentId?: string
   routedHref?: string
   objective: string
   managedWorkerProvider: ManagedWorkerProvider
@@ -50,7 +51,12 @@ export function buildBriefRequirement(
   const context = withBriefFileContext(withoutBriefFileContext(sourceContext), values.attachedFile)
   const savedWithoutContext = { ...saved }
   delete savedWithoutContext.context
-  return { ...savedWithoutContext, ...(context ? { context } : {}), objective: values.objective.trim() }
+  return {
+    ...savedWithoutContext,
+    ...(values.environmentId ? { environmentIds: [values.environmentId] } : {}),
+    ...(context ? { context } : {}),
+    objective: values.objective.trim(),
+  }
 }
 
 export function initialIntakeState(draft?: DraftSnapshot): IntakeState {

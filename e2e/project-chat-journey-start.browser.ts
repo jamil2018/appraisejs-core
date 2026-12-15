@@ -62,9 +62,7 @@ test('a saved project chat offers an editable Journey, starts once and resumes w
   await expect(page.getByRole('button', { name: 'Save draft' })).toHaveCount(0)
   expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(0)
   await start.click()
-  const resume = page.getByRole('link', { name: 'Resume Journey', exact: true })
-  await expect(resume).toBeVisible()
-  await expect(page).toHaveURL(chatUrl)
+  await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
   const artifacts = page.getByRole('complementary', { name: 'Journey artifacts' })
   await expect(artifacts.getByRole('link', { name: 'Original brief' })).toBeVisible()
   const draft = await prisma.qualityJourneyDraft.findFirstOrThrow({
@@ -73,11 +71,12 @@ test('a saved project chat offers an editable Journey, starts once and resumes w
   expect(JSON.parse(draft.requirementJson).objective).toBe(objective)
   const journeyPath = `/quality-journeys/${draft.confirmedJourneyId}?project=${project}`
 
-  await page.reload()
-  await expect(start).toHaveCount(0)
-  await expect(resume).toHaveAttribute('href', journeyPath)
-  await resume.click()
   await expect(page).toHaveURL(journeyPath)
+  // Reopening the original chat now redirects straight to its confirmed Journey.
+  await page.goto(chatUrl)
+  await expect(page).toHaveURL(journeyPath)
+  await expect(start).toBeDisabled()
+  await expect(start).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('list', { name: 'Conversation messages' })).toContainText('Test guest checkout')
   await artifacts.getByRole('link', { name: 'Original brief' }).click()
   const viewer = page.frameLocator('iframe[title="Original brief details"]')
@@ -124,8 +123,12 @@ test('a first-message brief reopens from the saved chats list before Start', asy
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   await expect(brief).toHaveValue('Test guest checkout')
   const savedUrl = page.url()
-  await page.getByRole('main').getByRole('link', { name: 'Chats', exact: true }).click()
-  const savedChat = page.getByRole('main').getByRole('link', { name: 'Test guest checkout', exact: true })
+  await page.getByRole('navigation', { name: 'App sections' }).getByRole('link', { name: 'Chats', exact: true }).click()
+  await expect(page).toHaveURL(`/conversations/new?project=${project}`)
+  const savedChat = page
+    .getByRole('navigation', { name: 'Recent chats and Journeys by project' })
+    .getByRole('link', { name: 'Test guest checkout · Chat', exact: true })
+  await expect(savedChat).toHaveAttribute('href', new URL(savedUrl).pathname + new URL(savedUrl).search)
   await savedChat.click()
   await expect(page).toHaveURL(savedUrl)
   await expect(brief).toHaveValue('Test guest checkout')
@@ -187,15 +190,22 @@ test('Journey stage previews, published versions and pins keep their own scope a
   const stageKey = page.getByRole('textbox', { name: 'Stage key' })
   const preview = page.getByRole('button', { name: 'Preview stage' })
   const publish = page.getByRole('button', { name: 'Publish version' })
-  const choice = page.getByRole('combobox', { name: 'Preview fixture' })
+  const choose = async (name: string, label: string) => {
+    const field = page.getByRole('combobox', { name, exact: true })
+    await field.click()
+    await page.getByRole('option', { name: label, exact: true }).click()
+    await expect(field).toHaveText(label)
+  }
   const namedVersion = (heading: string) =>
     page.getByRole('article').filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
   const pin = page.getByRole('button', { name: 'Use this version' })
-  await expect(preview).toBeEnabled()
-  await expect(publish).toHaveCount(0)
+  await expect(stageName).toBeEnabled()
+  await expect(preview).toBeDisabled()
+  await expect(publish).toBeDisabled()
   await stageKey.fill('checkout-review')
   await stageName.fill('Checkout review')
-  await page.getByRole('combobox', { name: 'Layout' }).selectOption({ label: 'Checklist' })
+  await expect(preview).toBeEnabled()
+  await choose('Layout', 'Checklist')
   await page.getByRole('textbox', { name: 'Agent instructions (optional)' }).fill('Summarize the recorded result.')
   await preview.click()
   const finding = page.getByRole('region', { name: 'Checkout review', exact: true })
@@ -212,8 +222,8 @@ test('Journey stage previews, published versions and pins keep their own scope a
   )
   await reviewFinding.click()
   await expect(page.getByRole('region', { name: 'Agent finding' })).toContainText('Inspect the checkout title.')
-  await choice.selectOption({ label: 'Missing evidence' })
-  await expect(publish).toHaveCount(0)
+  await choose('Preview fixture', 'Missing evidence')
+  await expect(publish).toBeDisabled()
   await preview.click()
   await expect(finding).toContainText('Run evidence is unavailable.')
   expect(await prisma.journeyStageVersion.count({ where })).toBe(0)
@@ -226,7 +236,7 @@ test('Journey stage previews, published versions and pins keep their own scope a
   const firstPin = await prisma.journeyStagePin.findFirstOrThrow({ where: { ...where, journeyId: first } })
   await v1.getByRole('button', { name: 'Edit next version' }).click()
   await stageName.fill('Checkout release review')
-  await choice.selectOption({ label: 'Passing test' })
+  await choose('Preview fixture', 'Passing test')
   await preview.click()
   await expect(page.getByRole('region', { name: 'Checkout release review' })).toContainText('The recorded test passed.')
   await publish.click()
@@ -243,16 +253,13 @@ test('Journey stage previews, published versions and pins keep their own scope a
   await page.goto(firstEditor)
   await expect(v1).toContainText('Used by this Journey')
   await expect(v2).not.toContainText('Used by this Journey')
-  const insertionPoint = page.getByRole('combobox', { name: 'Insertion point' })
-  await insertionPoint.selectOption({ label: 'Before execution' })
+  await choose('Insertion point', 'Before execution')
   await stageKey.fill('checkout-readiness')
   await stageName.fill('Checkout readiness')
-  await page
-    .getByRole('combobox', { name: 'Stage requirement' })
-    .selectOption({ label: 'Require approved preparation before execution' })
+  await choose('Stage requirement', 'Require approved preparation before execution')
   await preview.click()
   await expect(page.getByRole('region', { name: 'Checkout readiness' })).toContainText('Test preparation is pending.')
-  await choice.selectOption({ label: 'Prepared checks' })
+  await choose('Preview fixture', 'Prepared checks')
   await preview.click()
   await expect(page.getByRole('region', { name: 'Checkout readiness' })).toContainText(
     'Approved test preparation is available.',
@@ -262,8 +269,10 @@ test('Journey stage previews, published versions and pins keep their own scope a
   await expect(pin).toHaveCount(1)
   await pin.click()
   await expect(namedVersion('Checkout readiness v1')).toContainText('Used by this Journey')
-  expect(stageFixture('rejection', project, first)).toMatch(
-    /required stage.*Checkout readiness.*needs verified approved preparation/i,
+  // Even before stage evaluation, execution must reject an empty selection of approved checks.
+  expect(stageFixture('blocked-stage', project, first)).toBe('Checkout readiness')
+  expect(stageFixture('rejection', project, first)).toBe(
+    'This preparation cannot be verified against the approved steps. Prepare it again from scenario review.',
   )
   expect(await prisma.journeyStageVersion.count({ where })).toBe(3)
   expect(await prisma.journeyStagePin.count({ where })).toBe(3)
@@ -274,4 +283,39 @@ test('Journey stage previews, published versions and pins keep their own scope a
     contentType: 'application/json',
     body: JSON.stringify({ project, first, second, firstPin, secondPin }),
   })
+})
+
+test('closing the artifact panel during a read lets it settle without an abort', async ({ page, context, baseURL }) => {
+  const project = await openProject(context, baseURL!)
+  const journeyId = stageFixture('create', project, 'Inspect the public inventory.', randomUUID())
+  const path = '/api/quality-journeys/' + journeyId + '/artifacts'
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  const pending = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  await page.route(
+    '**' + path + '?*',
+    async route => {
+      pending.resolve()
+      await release.promise
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await page.setViewportSize({ width: 1440, height: 880 })
+  try {
+    await page.goto('/quality-journeys/' + journeyId + '?project=' + project)
+    await pending.promise
+    await page.setViewportSize({ width: 900, height: 880 })
+    await expect(page.getByRole('button', { name: 'Journey artifacts' })).toBeVisible()
+    const finished = page.waitForEvent('requestfinished', request => new URL(request.url()).pathname === path)
+    release.resolve()
+    await finished
+    await page.setViewportSize({ width: 1440, height: 880 })
+    const panel = page.getByRole('complementary', { name: 'Journey artifacts' })
+    await expect(panel.getByRole('link', { name: 'Original brief' })).toBeVisible()
+    expect(errors).toEqual([])
+  } finally {
+    release.resolve()
+  }
 })

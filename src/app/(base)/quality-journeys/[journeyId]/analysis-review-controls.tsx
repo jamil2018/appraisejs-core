@@ -278,7 +278,10 @@ export function AnalysisReviewControls({
         answerId: action.answerId,
         idempotencyKey: action.idempotencyKey,
         ...(latest ? { correctionOfAnswerId: latest.answerId } : {}),
-      })
+      }).catch(() => ({
+        success: false as const,
+        error: 'The connection was interrupted. Retry the same answer to check whether it was saved.',
+      }))
       if (!response.success) {
         submittedQuestion.current = null
         const message = response.error ?? 'Unable to record this answer.'
@@ -286,7 +289,7 @@ export function AnalysisReviewControls({
         toast({ title: 'Answer failed', description: message, variant: 'destructive' })
         return
       }
-      toast({ title: 'Answer recorded', description: 'Your answer is saved. The next step will update automatically.' })
+      setAnswers(current => ({ ...current, [`${analysisRevisionId}:${question.questionId}`]: '' }))
       refresh()
     })
   }
@@ -383,13 +386,15 @@ export function AnalysisReviewControls({
       unresolvedQuestionIds={unresolvedQuestionIds}
     />
   )
-  const previous = previousAnalyses.find(previous => previous.revision === analysis.revision - 1)
+  const previous = previousAnalyses.findLast(previous => previous.publication && previous.revision < analysis.revision)
 
-  if (currentQuestion) {
+  if (!analysis.decision && (currentQuestion || stage !== 'ANALYSIS_REVIEW' || !analysis.publication)) {
     return (
       <section ref={reviewRef} className="space-y-4" aria-label="Analysis questions and review controls">
         <FreshnessNotice newerVersionAvailable={freshness.newerVersionAvailable} />
-        {questionList}
+        {currentQuestion || analysis.questions.some(question => !question.required && !question.answers.length)
+          ? questionList
+          : null}
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -436,11 +441,12 @@ export function AnalysisReviewControls({
             {previousAnalyses.map(previous => (
               <section key={previous.analysisRevisionId} className="space-y-3">
                 <h3 className="text-sm font-semibold">Version {previous.revision}</h3>
-                <p className="text-sm">{previous.objectives.join(' · ')}</p>
+                {previous.publication && <p className="text-sm">{previous.objectives.join(' · ')}</p>}
                 <ul className="space-y-2 text-sm">
-                  {previous.obligations.map(obligation => (
-                    <li key={obligation.obligationId}>{obligation.statement}</li>
-                  ))}
+                  {previous.publication &&
+                    previous.obligations.map(obligation => (
+                      <li key={obligation.obligationId}>{obligation.statement}</li>
+                    ))}
                 </ul>
                 {previous.questions.map(question => (
                   <div className="text-sm" key={question.id}>

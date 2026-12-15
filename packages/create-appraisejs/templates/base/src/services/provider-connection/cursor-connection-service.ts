@@ -1,5 +1,5 @@
 import { markChat } from '@/services/conversation/chat-reply-progress'
-import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
+import { grokJourneyDeadlineMs, type ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 
@@ -286,7 +286,7 @@ export function createCursorConnection(
     }
   }
 
-  async function bindJourney(chat?: { project: string; model: string; secondaryModel?: string }) {
+  async function bindJourney(chat?: { project: string; model: string; secondaryModel?: string }, role?: string) {
     const disconnected = () =>
       new ServiceError('Connect Grok Build in AI providers before starting a Journey role.', 'CONFLICT')
     const boundRevision = revision
@@ -367,7 +367,7 @@ export function createCursorConnection(
             throw disconnected()
           }
           markChat('verified')
-          const deadline = AbortSignal.timeout(180_000)
+          const deadline = AbortSignal.timeout(grokJourneyDeadlineMs(chat ? undefined : role))
           const signal = dispatchSignal ? AbortSignal.any([dispatchSignal, deadline]) : deadline
           signal.throwIfAborted()
           if (

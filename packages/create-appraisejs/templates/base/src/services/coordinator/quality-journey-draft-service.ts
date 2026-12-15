@@ -1,3 +1,5 @@
+import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
+import { grantAnalysisBrowser } from './analysis-browser-grant'
 import { bindJourneyTemplate } from './journey-template-service'
 import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
 import { createHash } from 'node:crypto'
@@ -482,6 +484,7 @@ export async function confirmQualityJourneyDraft(
     expectedDraftHash: string
     requirementHash: string
     templateVersionId?: string
+    browserGrant?: AnalysisBrowserGrant
     hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1'
     managedChatGptAccountKey?: string
   },
@@ -535,6 +538,14 @@ export async function confirmQualityJourneyDraft(
       normalizedRequirementHash,
       tx,
     )
+    if (input.browserGrant)
+      await grantAnalysisBrowser(
+        tx,
+        { journeyId, targetProjectId: input.targetProjectId },
+        requirement.environmentIds,
+        normalizedRequirementHash,
+        input.browserGrant,
+      )
     if (input.templateVersionId)
       await bindJourneyTemplate(tx, input.targetProjectId, journeyId, input.templateVersionId)
     await bindQualityJourneyAdvisoryReuseInputsInTransaction(

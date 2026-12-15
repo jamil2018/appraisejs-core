@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, render, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
+import type { QualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
 import { JourneyStatusObservationProvider } from './journey-status-observation'
 
 const { read, refresh } = vi.hoisted(() => ({ read: vi.fn(), refresh: vi.fn() }))
@@ -112,5 +113,41 @@ it('loads the recovery control on a new stall even without a Journey version cha
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1))
   } finally {
     view.unmount()
+  }
+})
+
+it('loads a question that arrived between reading the review and its status without replacing an open answer', async () => {
+  const snapshot = {
+    journeyId: 'journey',
+    targetProjectId: 'project',
+    closed: false,
+    observedAt: '2026-12-02T12:00:00Z',
+    lifecycle: { version: 2, stage: 'ANALYSIS', status: 'ACTIVE', stateHash: 'new' },
+    attention: { unresolvedQuestionCount: 1, awaitingExecutionConsent: false },
+  } as QualityJourneyStatusSnapshot
+  read.mockResolvedValue({ success: true, data: snapshot })
+  for (const renderedQuestionCount of [0, 1]) {
+    refresh.mockClear()
+    const view = render(
+      <JourneyStatusObservationProvider
+        journeyId="journey"
+        projectId="project"
+        stage="ANALYSIS"
+        version={1}
+        stateHash="old"
+        initialSnapshot={snapshot}
+        renderedQuestionCount={renderedQuestionCount}
+      >
+        <main>
+          <textarea defaultValue="An unsent message" />
+        </main>
+      </JourneyStatusObservationProvider>,
+    )
+    try {
+      await act(async () => {})
+      expect(refresh).toHaveBeenCalledTimes(renderedQuestionCount === 0 ? 1 : 0)
+    } finally {
+      view.unmount()
+    }
   }
 })

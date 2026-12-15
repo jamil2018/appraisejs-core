@@ -88,6 +88,7 @@ export async function bindManagedJourneySender(
   provider: ManagedJourneyProvider,
   requestedPreferences: ManagedWorkerPreferences = {},
   accountKey?: string | null,
+  role?: string,
 ) {
   const preferences = parseManagedWorkerPreferences(provider, requestedPreferences)
   if (provider === 'CHATGPT') {
@@ -130,7 +131,7 @@ export async function bindManagedJourneySender(
     }
   }
   if (provider === 'CURSOR') {
-    const sender = await bindCursorJourney()
+    const sender = await bindCursorJourney(undefined, role)
     const identity = cursorDispatchIdentity.parse(sender.identity)
     return {
       provider,

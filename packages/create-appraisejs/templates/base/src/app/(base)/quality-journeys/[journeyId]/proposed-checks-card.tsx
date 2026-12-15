@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { chatApprovalText, chatComposerFormId } from '@/lib/conversation/workspace-request'
 import { withProjectScope } from '@/lib/project-scope'
 
+import { AnalysisAnswerOptions } from './analysis-answer-options'
 import { JourneyFocusCard } from './journey-focus-card'
 import { selectJourneyFocus } from './journey-focus-projection'
 import { useJourneyStatusFreshness } from './journey-status-observation'
@@ -18,6 +19,18 @@ import {
   readAnalysisReviewCall,
   type AnalysisReviewContent,
 } from './proposed-checks-event'
+
+function ChatAnswer({ question }: { question: Extract<AnalysisReviewContent, { kind: 'question' }> }) {
+  const [answer, setAnswer] = useState('')
+  return (
+    <AnalysisAnswerOptions
+      prompt={question.prompt}
+      suggestions={question.choices}
+      answer={answer}
+      onChange={setAnswer}
+    />
+  )
+}
 
 function AnalysisReviewCard({ content }: { content: AnalysisReviewContent }) {
   const { newerVersionAvailable } = useJourneyStatusFreshness()
@@ -39,18 +52,7 @@ function AnalysisReviewCard({ content }: { content: AnalysisReviewContent }) {
     return (
       <JourneyFocusCard focus={proposed} href={href}>
         <p className="break-words text-sm text-muted-foreground">{content.rationale}</p>
-        {content.choices.length > 0 && (
-          <ul aria-label="Suggested answers" className="list-disc space-y-1 ps-4 text-sm [overflow-wrap:anywhere]">
-            {[...new Set(content.choices)].map(choice => (
-              <li key={choice}>{choice}</li>
-            ))}
-          </ul>
-        )}
-        {!newerVersionAvailable && (
-          <p className="text-sm">
-            Start your reply with <strong>Answer:</strong> followed by your choice.
-          </p>
-        )}
+        {!newerVersionAvailable && <ChatAnswer key={content.reviewHash + content.prompt} question={content} />}
       </JourneyFocusCard>
     )
   }

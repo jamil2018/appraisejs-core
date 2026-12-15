@@ -255,13 +255,19 @@ async function fixture(
 }
 
 it(
-  'captures the exact public form and scoped preview while blocking its unapproved stylesheet',
+  'waits for anonymous images, versioned scripts and API data before preview and control capture',
   async () => {
     const f = await fixture(
       true,
       servers =>
         servers.setHtml(
-          '<link rel="stylesheet" href="/cache.css"><link rel="stylesheet" href="/_next/static/chunks/page.css"><script src="/_next/static/chunks/page.js"></script><h1>Public form</h1><input type="password">',
+          `<link rel="stylesheet" href="/cache.css"><link rel="stylesheet" href="/_next/static/chunks/page.css">
+          <script src="/_next/static/chunks/page.js?v=42"></script>
+          <img src="/_next/image?url=%2Fcover&w=640&q=75">
+          <script>fetch('/api/items?q=books').then(r => r.json()).then(data => {
+            if (data.ready && window.pageReady && document.images[0].naturalWidth === 42)
+              document.body.innerHTML += '<input type="password"><header><input placeholder="Search..."></header>'
+          })</script>`,
         ),
       false,
       true,
@@ -269,7 +275,9 @@ it(
     expect(f.trace).toContain('Page.captureScreenshot')
     expect(await f.evaluate('window.pageReady')).toBe(true)
     expect(await f.evaluate('getComputedStyle(document.body).color')).toBe('rgb(1, 2, 3)')
-    const image = readAnonymousDiscoveryBrowserPreview(productionScope)
+    const preview = readAnonymousDiscoveryBrowserPreview(productionScope)
+    expect(preview).toMatchObject({ blocked: 0, unavailable: 0, stillLoading: false })
+    const image = preview?.image
     expect(image?.length).toBeGreaterThan(100)
     expect(image?.length).toBeLessThanOrEqual(256_000)
     expect(Buffer.from(image ?? '', 'base64').subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
@@ -279,12 +287,65 @@ it(
       { automaticAnonymous: true },
     )
     expect(captured.receipt.accessOutcome).toBe('ACTIVE')
+    expect(captured.receipt.observationFacts).toContain('The page header has a visible search field.')
     expect(captured.receipt.observationFacts).toEqual(expect.arrayContaining([expect.stringMatching(/password/i)]))
-    expect(f.servers.hits.map(hit => hit.path)).not.toContain('/cache.css')
+    expect(f.servers.hits.map(hit => hit.path)).toEqual(
+      expect.arrayContaining(['/cache.css', '/api/items?q=books', '/_next/image?url=%2Fcover&w=640&q=75']),
+    )
     expect(readAnonymousDiscoveryBrowserPreview({ ...productionScope, targetProjectId: 'another-project' })).toBeNull()
     expect(
       readAnonymousDiscoveryBrowserPreview({ ...productionScope, discoveryRevisionId: 'another-revision' }),
     ).toBeNull()
+  },
+  nativeCaseTimeoutMs,
+)
+
+it(
+  'reports real denials and site errors without sending writes or following resource redirects',
+  async () => {
+    const f = await fixture(
+      true,
+      servers =>
+        servers.setHtml(
+          `<img src="/image-redirect-a"><img src="${servers.idpOrigin}/cross-origin">
+    <script>
+      fetch('/write', {method:'POST'}).catch(() => {})
+      const xhr = new XMLHttpRequest()
+      xhr.open('GET', '/unavailable')
+      xhr.send()
+    </script>`,
+        ),
+      false,
+      true,
+    )
+    expect(readAnonymousDiscoveryBrowserPreview(productionScope)).toMatchObject({ blocked: 3, unavailable: 1 })
+    expect(f.servers.hits.map(hit => hit.path).sort()).toEqual(['/checkout', '/image-redirect-a', '/unavailable'])
+  },
+  nativeCaseTimeoutMs,
+)
+
+it(
+  'uses a bounded partial preview when a read remains pending',
+  async () => {
+    const f = await fixture(
+      true,
+      servers => {
+        servers.hold()
+        servers.setHtml('<h1>Results</h1><script>fetch("/slow")</script>')
+      },
+      false,
+      true,
+    )
+    try {
+      expect(f.servers.hits.map(hit => hit.path)).toContain('/slow')
+      expect(readAnonymousDiscoveryBrowserPreview(productionScope)).toMatchObject({
+        blocked: 0,
+        unavailable: 0,
+        stillLoading: true,
+      })
+    } finally {
+      f.servers.release()
+    }
   },
   nativeCaseTimeoutMs,
 )

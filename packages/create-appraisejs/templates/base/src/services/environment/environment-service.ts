@@ -1,3 +1,4 @@
+import { anonymousBrowserScope, browserFields, enrollJourneyDesigner } from './journey-browser-scope'
 import prisma from '@/config/db-config'
 import { environmentSchema } from '@/constants/form-opts/environment-form-opts'
 import { ServiceError } from '@/services/shared/errors'
@@ -47,6 +48,20 @@ function normalizeEnvironmentPayload(value: z.infer<typeof environmentSchema>) {
     credentialState: passwordEnvironmentVariable ? ('REFERENCE_CONFIGURED' as const) : ('NONE' as const),
     discoveryAuthTransitPolicyJson,
   }
+}
+
+export async function listJourneyEnvironments(targetProjectId: string) {
+  const enrolled = enrollJourneyDesigner(targetProjectId)
+  const environments = await prisma.environment.findMany({
+    where: { targetProjectId, archivedAt: null },
+    select: { ...browserFields, name: true },
+    orderBy: { name: 'asc' },
+  })
+  return environments.map(env => ({
+    id: env.id,
+    name: env.name,
+    ...(enrolled && { browserScope: anonymousBrowserScope(env) }),
+  }))
 }
 
 export async function listEnvironments(targetProjectId: string): Promise<Environment[]> {

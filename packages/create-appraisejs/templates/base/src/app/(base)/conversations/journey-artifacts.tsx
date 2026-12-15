@@ -67,9 +67,9 @@ function subscribeToViewportWidth(notify: () => void) {
   return () => window.removeEventListener('resize', notify)
 }
 
-async function fetchJourneyArtifacts(url: string, signal: AbortSignal): Promise<JourneyComposerArtifacts | null> {
+async function fetchJourneyArtifacts(url: string): Promise<JourneyComposerArtifacts | null> {
   try {
-    const response = await fetch(url, { signal, cache: 'no-store' })
+    const response = await fetch(url, { cache: 'no-store' })
     return response.ok ? await response.json() : null
   } catch {
     return null
@@ -82,13 +82,13 @@ function useArtifactRead({ journeyId, projectId }: ArtifactScope, visible: boole
 
   useEffect(() => {
     if (!visible) return
-    const controller = new AbortController()
+    let disposed = false
     let inFlight = false
     async function load() {
-      if (document.visibilityState !== 'visible' || inFlight) return
+      if (disposed || document.visibilityState !== 'visible' || inFlight) return
       inFlight = true
-      const data = await fetchJourneyArtifacts(url, controller.signal)
-      if (!controller.signal.aborted) {
+      const data = await fetchJourneyArtifacts(url)
+      if (!disposed) {
         setRead(previous => (data ? { data } : { ...previous, failed: true }))
       }
       inFlight = false
@@ -97,7 +97,8 @@ function useArtifactRead({ journeyId, projectId }: ArtifactScope, visible: boole
     const timer = setInterval(load, 10_000)
     document.addEventListener('visibilitychange', load)
     return () => {
-      controller.abort()
+      // Let pending reads settle without surfacing a cleanup AbortError during navigation.
+      disposed = true
       clearInterval(timer)
       document.removeEventListener('visibilitychange', load)
     }

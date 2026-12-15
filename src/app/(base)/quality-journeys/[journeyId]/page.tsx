@@ -35,6 +35,7 @@ import { notFound } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { requireActiveProject } from '@/lib/active-project'
+import { coverageSections, scenarioGaps } from '@/lib/quality-journey/scenario-clarification'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { getQualityJourneyAnalysis } from '@/services/coordinator/quality-journey-analysis-service'
 import { getQualityJourneyDiscovery } from '@/services/coordinator/quality-journey-discovery-service'
@@ -159,7 +160,7 @@ async function loadJourneySupplementalArtifacts(journeyId: string, projectId: st
 
 async function loadDesignStageContext(journeyId: string, projectId: string, stage: string) {
   const [discoverySetup, preparationRecovery, designCorrection] = await Promise.all([
-    ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage)
+    stage === 'ANALYSIS_REVIEW'
       ? getQualityJourneyAnalysisDiscoverySetup({ journeyId, targetProjectId: projectId })
       : null,
     ['SCENARIO_DESIGN', 'SCENARIO_REVIEW', 'AUTOMATION'].includes(stage)
@@ -431,26 +432,28 @@ function JourneyHistory({ detail, projectId, closed }: { detail: Detail; project
     <details id="history" className="border-t pt-3">
       <summary className="cursor-pointer text-sm font-medium">History</summary>
       <div className="mt-4 space-y-4">
-        {[...detail.previousAnalyses, ...(activeAnalysis ? [activeAnalysis] : [])].map(item => (
-          <details key={item.analysisRevisionId}>
-            <summary className="cursor-pointer text-sm">Requirements review {item.revision}</summary>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-              {item.requirements.map(row => (
-                <li key={row.requirementId}>{row.statement}</li>
+        {[...detail.previousAnalyses, ...(activeAnalysis ? [activeAnalysis] : [])]
+          .filter(item => item.publication || item.questions.some(question => question.answers.length))
+          .map(item => (
+            <details key={item.analysisRevisionId}>
+              <summary className="cursor-pointer text-sm">
+                {item.publication ? 'Requirements review' : 'Saved answers'} {item.revision}
+              </summary>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                {item.publication && item.requirements.map(row => <li key={row.requirementId}>{row.statement}</li>)}
+              </ul>
+              {item.questions.map(q => (
+                <div key={q.id} className="mt-2 text-sm">
+                  <p>{q.prompt}</p>
+                  {q.answers.map(a => (
+                    <p key={a.answerId} className="text-muted-foreground">
+                      {a.answer}
+                    </p>
+                  ))}
+                </div>
               ))}
-            </ul>
-            {item.questions.map(q => (
-              <div key={q.id} className="mt-2 text-sm">
-                <p>{q.prompt}</p>
-                {q.answers.map(a => (
-                  <p key={a.answerId} className="text-muted-foreground">
-                    {a.answer}
-                  </p>
-                ))}
-              </div>
-            ))}
-          </details>
-        ))}
+            </details>
+          ))}
         <Timeline unifiedDesign={Boolean(detail.designer)} events={journey.events} />
         <Link
           className="text-sm underline"
@@ -536,7 +539,9 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
   switch (stage) {
     case 'ANALYSIS':
     case 'ANALYSIS_REVIEW':
-      return activeAnalysis ? (
+      return activeAnalysis &&
+        ((stage === 'ANALYSIS_REVIEW' && activeAnalysis.publication) ||
+          (answerable && activeAnalysis.questions.some(question => !question.answers.length))) ? (
         <section id="analysis" tabIndex={-1} className="space-y-3">
           <AnalysisReviewControls
             discoveryReady={discoverySetup?.ready ?? true}
@@ -553,7 +558,11 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
             unresolvedQuestionIds={journey.journey.unresolvedQuestionIds}
           />
 
-          {discoverySetup && discoverySetup.missing.length > 0 && !journey.journey.unresolvedQuestionIds.length ? (
+          {stage === 'ANALYSIS_REVIEW' &&
+          activeAnalysis.publication &&
+          discoverySetup &&
+          discoverySetup.missing.length > 0 &&
+          !journey.journey.unresolvedQuestionIds.length ? (
             <DiscoverySetupPanel prerequisites={discoverySetup} projectId={projectId} />
           ) : null}
         </section>
@@ -616,6 +625,14 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
             />
           ) : null}
           <ScenarioPortfolioReview
+            coverageScope={
+              activeAnalysis?.decision?.decision === 'APPROVED'
+                ? {
+                    requirements: activeAnalysis.requirements,
+                    excluded: activeAnalysis.scope.excluded,
+                  }
+                : undefined
+            }
             journeyId={journeyId}
             design={detail.designer}
             portfolio={presentation.portfolio}
@@ -747,6 +764,7 @@ function currentAnalysisReview(detail: Detail) {
   return chatAnalysisReviewSchema.safeParse({
     journeyId,
     revisionId: analysis.analysisRevisionId,
+    discoveryTargetUrl: detail.discoverySetup?.suggestedTargetUrl,
     reviewHash: analysisReviewHash,
     stateHash,
   }).data
@@ -848,6 +866,12 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   }
   const legacy = journey.journey.hostingMode === 'EXTERNAL_LEGACY'
   const paused = journey.journey.status === 'PAUSED'
+  const coverageBlocked = coverageSections(presentation.portfolio?.coverageRationale ?? '').questions.length > 0
+  const scenarioPending =
+    stage === 'SCENARIO_REVIEW' &&
+    presentation.portfolio?.scenarios.some(
+      row => !row.decisions.length && (coverageBlocked || scenarioGaps(row).blocked),
+    )
   const hasQuestion =
     answerable &&
     (journey.journey.unresolvedQuestionIds.length > 0 ||
@@ -966,7 +990,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           revision={stage === 'ANALYSIS' && Boolean(activeAnalysis?.decision || detail.previousAnalyses.length)}
           readyToRun={stage === 'AUTOMATION' && presentation.allPrepared}
           analyzingEnabled={agentEnabled}
-          reviewing={Boolean(activeAnalysis)}
+          reviewing={Boolean(currentAnalysisReview(detail))}
           designActivity={detail.designer ? designActivity[detail.designer.status] : undefined}
           discoveryCaptureStatus={detail.designer ? undefined : (detail.discoveryCaptureStatus ?? undefined)}
           awaitingReportReview={detail.operatorTriageAvailable}
@@ -974,6 +998,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           awaitingTestPlan={Boolean(detail.manualPreparation?.issued)}
           executionActivity={executionActivity}
           question={hasQuestion}
+          scenarioPending={scenarioPending}
           blocked={journey.blockers.length > 0}
           consent={presentation.requestedExecutionConsentCount > 0}
           lastEvent={journey.events.at(-1)?.eventType}
@@ -993,6 +1018,24 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           </div>
         ) : null}
       </div>
+      {detail.designer?.preview && ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) && (
+        <details className="rounded-xl border bg-card px-4 py-3 text-sm">
+          <summary className="cursor-pointer font-medium">
+            Browser exploration · {detail.designer.preview.filter(page => page.observed).length} of{' '}
+            {detail.designer.preview.length} pages inspected
+          </summary>
+          {!detail.designer.preview.length && <p>No eligible page matched this environment.</p>}
+          {detail.designer.preview.map(page => (
+            <p key={page.path} className="mt-2 break-words text-muted-foreground">
+              <strong>{page.path}</strong> ·{' '}
+              {page.observed
+                ? page.controls.map(c => [c.region, c.role, c.name].filter(Boolean).join(' ')).join(', ') ||
+                  'No visible controls found'
+                : 'Could not verify this page'}
+            </p>
+          ))}
+        </details>
+      )}
       {managedActive && ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) ? (
         <AnalysisRecoveryControl journeyId={journeyId} />
       ) : null}
@@ -1069,6 +1112,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     <JourneyStatusObservationProvider
       initialSnapshot={initialSnapshot}
       renderedPreparationReady={presentation.allPrepared}
+      renderedQuestionCount={stage === 'ANALYSIS' ? journey.journey.unresolvedQuestionIds.length : undefined}
       liveProgress={managedActive}
       unifiedDesign={Boolean(detail.designer)}
       journeyId={journeyId}
@@ -1085,7 +1129,12 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           <header className="space-y-4 pb-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-[1_1_12rem] space-y-1">
-                <JourneyStageLabel unifiedDesign={Boolean(detail.designer)} stage={stage} question={hasQuestion} />
+                <JourneyStageLabel
+                  scenarioPending={scenarioPending}
+                  unifiedDesign={Boolean(detail.designer)}
+                  stage={stage}
+                  question={hasQuestion}
+                />
                 <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{displayTitle}</h1>
                 <TemplateProvenance projectId={project.id} journeyId={journeyId} />
               </div>
@@ -1202,6 +1251,12 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
         </ol>
         {!legacy && (
           <JourneyStageTimeline
+            question={hasQuestion || Boolean(detail.designer?.questions?.some(item => item.open))}
+            working={
+              detail.designer?.status === 'RUNNING' ||
+              detail.discoveryCaptureStatus === 'INSPECTING' ||
+              Boolean(executionActivity && activeRunStates.has('RUNNING'))
+            }
             unifiedDesign={Boolean(detail.designer)}
             currentWork={beforeOrdinal ? undefined : currentWork}
             activity={stageActivity}

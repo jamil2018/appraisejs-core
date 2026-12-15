@@ -21,6 +21,7 @@ export const observerScopeSchema = z.object({
     }),
   routes: z.array(route).min(1).max(128),
   allowSearch: z.boolean(),
+  loadResources: z.literal(true).optional(),
 })
 
 // Public, approved fixture literals only. Never promote arbitrary page text, user input or a URL to a safe label.
