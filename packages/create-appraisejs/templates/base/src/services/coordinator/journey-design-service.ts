@@ -174,18 +174,11 @@ async function answer(tx: Db, run: RunScope, plan: DesignPlan, command: Extract<
   if (!question) blocked('The question has already changed.')
   const probe = plan.probes.find(p => p.id === question.probeId)
   if (!probe) blocked()
-  const { choice, note, replacement } = command
+  const { choice, note } = command
   const open = choice === 'Unsure' || choice === 'Possible regression'
-  if (replacement && !open) {
-    if (
-      replacement.kind !== probe.kind ||
-      replacement.id !== probe.id ||
-      replacement.route !== probe.route ||
-      replacement.detailRoute !== probe.detailRoute ||
-      hash(probe.requirementIds) !== hash(replacement.requirementIds)
-    )
-      blocked('Changes to coverage require a revised charter.')
-    Object.assign(probe, replacement)
+  if (plan.recheck && !open) {
+    plan.recheck.answers ??= {}
+    plan.recheck.answers[probe.id] = question.verificationId
   }
   await tx.journeyDesignQuestion.update({ where: { id: question.id }, data: { open, choice, note } })
   await checkpoint(tx, run, choice === 'Possible regression' ? 'finding' : 'answer', open ? 'UNRESOLVED' : 'RECHECK', {
@@ -223,10 +216,7 @@ async function reserve(input: Request, tx: Db) {
     JSON.parse(journey.blockerIdsJson).length ||
     JSON.parse(journey.unresolvedQuestionIdsJson).length ||
     (journey.stage === 'AUTOMATION'
-      ? revision.status !== 'COMPLETED' ||
-        !current.plan?.recheck ||
-        !['answer', 'resume'].includes(command.type) ||
-        (command.type === 'answer' && !!command.replacement)
+      ? revision.status !== 'COMPLETED' || !current.plan?.recheck || !['answer', 'resume'].includes(command.type)
       : revision.status !== 'COLLECTING' ||
         revision.scoutWorkItem.status !== 'ELIGIBLE' ||
         revision.scoutWorkItem.currentAttempt !== 0 ||
@@ -326,5 +316,5 @@ async function reserve(input: Request, tx: Db) {
 
 export async function saveJourneyDesigner(input: Request, client: PrismaClient = prisma) {
   const reservation = await client.$transaction(tx => reserve(input, tx))
-  if (reservation) await runDesignInspection(reservation, client)
+  if (reservation) return runDesignInspection(reservation, client)
 }

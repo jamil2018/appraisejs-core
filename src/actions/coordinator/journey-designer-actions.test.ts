@@ -19,6 +19,22 @@ it('resolves project authority before any design action and refuses client-injec
   for (const bad of [
     { projectId: 'other' },
     { observation: 'made up' },
+    {
+      command: {
+        type: 'answer',
+        questionId: 'q',
+        note: '',
+        choice: 'Expected change',
+        replacement: {
+          kind: 'fill',
+          id: 'header',
+          region: 'main',
+          query: 'Plum',
+          requirementIds: ['header'],
+          route: '/explore',
+        },
+      },
+    },
     { command: { type: 'authorize', allowSearch: true, probes: [] } },
   ]) {
     expect((await saveJourneyDesignerAction({ ...input, ...bad })).success).toBe(false)

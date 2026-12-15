@@ -8,7 +8,8 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
   let expected: string | null = null
   let loaded: string | null = null
   let blocked: string | null = null
-  let pending = false
+  let pending: Promise<void> | undefined
+  let uncertain = false
   const deny = (code: string) => {
     blocked ??= code
   }
@@ -37,18 +38,26 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
       return
     }
     expected = null
-    pending = true
+    // Reserve synchronously, before even opening the private HTTP client. A second denied request
+    // cannot finish or overwrite this particular dispatch.
+    pending = dispatch(route)
+    await pending
+  }
+  async function dispatch(route: Route) {
+    const request = route.request()
     // Never release credentials, cookies, Referer, redirects or auth challenges, even to the target.
     // An isolated, one-request cookie jar also prevents a target's Set-Cookie response or page script
     // from granting access to a subsequent design observation.
     const client = await http.newContext({ extraHTTPHeaders: { 'accept-language': 'en-US' } })
     try {
+      uncertain = true
       const response = await client.get(request.url(), {
         headers: { accept: 'text/html' },
         timeout: 5000,
         maxRedirects: 0,
         maxRetries: 0,
       })
+      uncertain = false
       const headers = response.headers()
       if (
         response.status() !== 200 ||
@@ -90,10 +99,8 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
     try {
       await handle(route)
     } catch {
-      deny('REQUEST_FAILED')
+      deny(uncertain ? 'REQUEST_UNCERTAIN' : 'REQUEST_FAILED')
       await route.abort().catch(() => undefined)
-    } finally {
-      pending = false
     }
   })
   page.on('framenavigated', frame => {
@@ -111,6 +118,15 @@ export async function guardVerifiedPage(page: Page, scope: { origin: string; rou
       }
       expected = url.href
       return expected
+    },
+    async settle() {
+      // Permit the browser to enqueue native form/link navigation. Once disarmed no late request can
+      // reach the site, including a timer-based navigation from a same-document interaction.
+      if (expected !== null && !blocked) await new Promise(resolve => setTimeout(resolve, 180))
+      expected = null
+      if (pending) await pending.catch(() => undefined)
+      pending = undefined
+      if (uncertain) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
     },
     disarm() {
       expected = null

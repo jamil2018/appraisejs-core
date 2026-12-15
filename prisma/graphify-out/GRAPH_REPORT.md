@@ -1,21 +1,21 @@
 # Graph Report - prisma
 
 ## Corpus Check
-- 122 files from prisma/schema.prisma and migrations
+- 123 files from prisma/schema.prisma and migrations
 - Verdict: schema-aware graph generated because Graphify AST extraction does not currently produce Prisma/SQL nodes.
 
 ## Summary
-- 2950 nodes · 6938 edges · 398 communities
+- 3047 nodes · 7181 edges · 405 communities
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS
 - Token cost: 0 input · 0 output
 
 ## God Nodes (most connected - your core abstractions)
-1. `String` - 1260 edges
-2. `schema.prisma` - 321 edges
-3. `QualityJourney` - 311 edges
-4. `DateTime` - 286 edges
-5. `TargetProject` - 178 edges
-6. `Int` - 176 edges
+1. `String` - 1325 edges
+2. `schema.prisma` - 328 edges
+3. `QualityJourney` - 317 edges
+4. `DateTime` - 291 edges
+5. `Int` - 181 edges
+6. `TargetProject` - 178 edges
 7. `QualityJourneyWorkAttempt` - 118 edges
 8. `QualityJourneyCoordinatorSession` - 100 edges
 9. `QualityJourneyProviderRun` - 98 edges
@@ -42,7 +42,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (398 total)
+## Communities (405 total)
 ### Community 0 - "schema.prisma"
 Nodes (3): schema.prisma, datasource db (sqlite), Prisma client generator
 
@@ -185,7 +185,7 @@ Nodes (10): ChatTurn, ChatTurn.historyScope, ChatTurn.messageId, ChatTurn.conver
 Nodes (14): ProjectConversationRead, ProjectConversationRead.id, ProjectConversationRead.conversationId, ProjectConversationRead.messageId, ProjectConversationRead.message, ProjectConversationRead.provider, ProjectConversationRead.engine, ProjectConversationRead.state (+more)
 
 ### Community 47 - "QualityJourney"
-Nodes (84): QualityJourney, QualityJourney.extensionPins, QualityJourney.templateSelection, QualityJourney.managedWorkerSlot, QualityJourney.managedWorkerWait, QualityJourney.closure, QualityJourney.activeTriageReportId, QualityJourney.activeTriageReport (+more)
+Nodes (85): QualityJourney, QualityJourney.designer, QualityJourney.extensionPins, QualityJourney.templateSelection, QualityJourney.managedWorkerSlot, QualityJourney.managedWorkerWait, QualityJourney.closure, QualityJourney.activeTriageReportId (+more)
 
 ### Community 48 - "QualityJourneyOwnedBrowser"
 Nodes (15): QualityJourneyOwnedBrowser, QualityJourneyOwnedBrowser.id, QualityJourneyOwnedBrowser.journeyId, QualityJourneyOwnedBrowser.targetProjectId, QualityJourneyOwnedBrowser.processInstanceId, QualityJourneyOwnedBrowser.sessionId, QualityJourneyOwnedBrowser.generation, QualityJourneyOwnedBrowser.status (+more)
@@ -640,602 +640,623 @@ Nodes (12): JourneyTemplateVersion, JourneyTemplateVersion.id, JourneyTemplateVe
 ### Community 198 - "JourneyTemplateSelection"
 Nodes (6): JourneyTemplateSelection, JourneyTemplateSelection.journeyId, JourneyTemplateSelection.targetProjectId, JourneyTemplateSelection.templateVersionId, JourneyTemplateSelection.journey, JourneyTemplateSelection.templateVersion
 
-### Community 199 - "String"
+### Community 199 - "JourneyDesign"
+Nodes (19): JourneyDesign, JourneyDesign.journeyId, JourneyDesign.targetProjectId, JourneyDesign.contractVersion, JourneyDesign.discoveryRevisionId, JourneyDesign.scopeHash, JourneyDesign.environmentId, JourneyDesign.planJson (+more)
+
+### Community 200 - "JourneyObservation"
+Nodes (16): JourneyObservation, JourneyObservation.id, JourneyObservation.journeyId, JourneyObservation.targetProjectId, JourneyObservation.discoveryRevisionId, JourneyObservation.runId, JourneyObservation.scopeHash, JourneyObservation.contextJson (+more)
+
+### Community 201 - "JourneyProductClaim"
+Nodes (16): JourneyProductClaim, JourneyProductClaim.id, JourneyProductClaim.journeyId, JourneyProductClaim.targetProjectId, JourneyProductClaim.scopeHash, JourneyProductClaim.subjectKey, JourneyProductClaim.revision, JourneyProductClaim.predecessorId (+more)
+
+### Community 202 - "JourneyVerification"
+Nodes (19): JourneyVerification, JourneyVerification.id, JourneyVerification.journeyId, JourneyVerification.targetProjectId, JourneyVerification.discoveryRevisionId, JourneyVerification.runId, JourneyVerification.probeId, JourneyVerification.probeHash (+more)
+
+### Community 203 - "JourneyDesignQuestion"
+Nodes (14): JourneyDesignQuestion, JourneyDesignQuestion.id, JourneyDesignQuestion.journeyId, JourneyDesignQuestion.targetProjectId, JourneyDesignQuestion.discoveryRevisionId, JourneyDesignQuestion.probeId, JourneyDesignQuestion.verificationId, JourneyDesignQuestion.prior (+more)
+
+### Community 204 - "JourneyDesignCheckpoint"
+Nodes (11): JourneyDesignCheckpoint, JourneyDesignCheckpoint.id, JourneyDesignCheckpoint.journeyId, JourneyDesignCheckpoint.targetProjectId, JourneyDesignCheckpoint.discoveryRevisionId, JourneyDesignCheckpoint.runId, JourneyDesignCheckpoint.operation, JourneyDesignCheckpoint.status (+more)
+
+### Community 205 - "String"
 Nodes (1): String
 
-### Community 200 - "DateTime"
+### Community 206 - "DateTime"
 Nodes (1): DateTime
 
-### Community 201 - "Boolean"
+### Community 207 - "Boolean"
 Nodes (1): Boolean
 
-### Community 202 - "Int"
+### Community 208 - "Int"
 Nodes (1): Int
 
-### Community 203 - "Float"
+### Community 209 - "Float"
 Nodes (1): Float
 
-### Community 204 - "BigInt"
+### Community 210 - "BigInt"
 Nodes (1): BigInt
 
-### Community 205 - "20251026202316_migrate_back_to_sqlite"
+### Community 211 - "20251026202316_migrate_back_to_sqlite"
 Nodes (1): 20251026202316_migrate_back_to_sqlite
 
-### Community 206 - "TemplateStep"
+### Community 212 - "TemplateStep"
 Nodes (1): TemplateStep
 
-### Community 207 - "TemplateStepGroup"
+### Community 213 - "TemplateStepGroup"
 Nodes (1): TemplateStepGroup
 
-### Community 208 - "TemplateStepParameter"
+### Community 214 - "TemplateStepParameter"
 Nodes (1): TemplateStepParameter
 
-### Community 209 - "_TagToTestRun"
+### Community 215 - "_TagToTestRun"
 Nodes (1): _TagToTestRun
 
-### Community 210 - "_TestSuiteTestCases"
+### Community 216 - "_TestSuiteTestCases"
 Nodes (1): _TestSuiteTestCases
 
-### Community 211 - "20251104113456_add_type_for_template_step_groups"
+### Community 217 - "20251104113456_add_type_for_template_step_groups"
 Nodes (1): 20251104113456_add_type_for_template_step_groups
 
-### Community 212 - "new_TemplateStepGroup"
+### Community 218 - "new_TemplateStepGroup"
 Nodes (1): new_TemplateStepGroup
 
-### Community 213 - "20251104170946_add_tags_to_test_suite_and_test_case"
+### Community 219 - "20251104170946_add_tags_to_test_suite_and_test_case"
 Nodes (1): 20251104170946_add_tags_to_test_suite_and_test_case
 
-### Community 214 - "_TagToTestCase"
+### Community 220 - "_TagToTestCase"
 Nodes (1): _TagToTestCase
 
-### Community 215 - "_TagToTestSuite"
+### Community 221 - "_TagToTestSuite"
 Nodes (1): _TagToTestSuite
 
-### Community 216 - "20251112190024_add_cascade_delete_to_test_run_test_case"
+### Community 222 - "20251112190024_add_cascade_delete_to_test_run_test_case"
 Nodes (1): 20251112190024_add_cascade_delete_to_test_run_test_case
 
-### Community 217 - "new_TestRunTestCase"
+### Community 223 - "new_TestRunTestCase"
 Nodes (1): new_TestRunTestCase
 
-### Community 218 - "20251113181100_add_test_run_log"
+### Community 224 - "20251113181100_add_test_run_log"
 Nodes (1): 20251113181100_add_test_run_log
 
-### Community 219 - "20251119191838_add_tag_type"
+### Community 225 - "20251119191838_add_tag_type"
 Nodes (1): 20251119191838_add_tag_type
 
-### Community 220 - "new_Tag"
+### Community 226 - "new_Tag"
 Nodes (1): new_Tag
 
-### Community 221 - "20251121164059_add_conflict_resolution"
+### Community 227 - "20251121164059_add_conflict_resolution"
 Nodes (1): 20251121164059_add_conflict_resolution
 
-### Community 222 - "20251130190737_add_trace_path_to_test_run_test_case"
+### Community 228 - "20251130190737_add_trace_path_to_test_run_test_case"
 Nodes (1): 20251130190737_add_trace_path_to_test_run_test_case
 
-### Community 223 - "20251213074835_add_log_path_to_test_run"
+### Community 229 - "20251213074835_add_log_path_to_test_run"
 Nodes (1): 20251213074835_add_log_path_to_test_run
 
-### Community 224 - "20251213183952_add_name_property_for_the_test_run_entities"
+### Community 230 - "20251213183952_add_name_property_for_the_test_run_entities"
 Nodes (1): 20251213183952_add_name_property_for_the_test_run_entities
 
-### Community 225 - "new_TestRun"
+### Community 231 - "new_TestRun"
 Nodes (1): new_TestRun
 
-### Community 226 - "20251223183400_add_report_model_to_db_schema"
+### Community 232 - "20251223183400_add_report_model_to_db_schema"
 Nodes (1): 20251223183400_add_report_model_to_db_schema
 
-### Community 227 - "20251223183637_add_report_test_case_entity_for_storing_test_results_for_individual_test_cases"
+### Community 233 - "20251223183637_add_report_test_case_entity_for_storing_test_results_for_individual_test_cases"
 Nodes (1): 20251223183637_add_report_test_case_entity_for_storing_test_results_for_individual_test_cases
 
-### Community 228 - "20251224083549_add_comprehensive_report_storage"
+### Community 234 - "20251224083549_add_comprehensive_report_storage"
 Nodes (1): 20251224083549_add_comprehensive_report_storage
 
-### Community 229 - "new_ReportTestCase"
+### Community 235 - "new_ReportTestCase"
 Nodes (1): new_ReportTestCase
 
-### Community 230 - "20251229194422_migrate_duration_to_string"
+### Community 236 - "20251229194422_migrate_duration_to_string"
 Nodes (1): 20251229194422_migrate_duration_to_string
 
-### Community 231 - "new_ReportHook"
+### Community 237 - "new_ReportHook"
 Nodes (1): new_ReportHook
 
-### Community 232 - "new_ReportStep"
+### Community 238 - "new_ReportStep"
 Nodes (1): new_ReportStep
 
-### Community 233 - "20251230124637_add_unique_constraint_to_test_run_name"
+### Community 239 - "20251230124637_add_unique_constraint_to_test_run_name"
 Nodes (1): 20251230124637_add_unique_constraint_to_test_run_name
 
-### Community 234 - "20260115094436_add_dashboard_metrics"
+### Community 240 - "20260115094436_add_dashboard_metrics"
 Nodes (1): 20260115094436_add_dashboard_metrics
 
-### Community 235 - "20260127172022_add_cascade_delete_to_step_parameters"
+### Community 241 - "20260127172022_add_cascade_delete_to_step_parameters"
 Nodes (1): 20260127172022_add_cascade_delete_to_step_parameters
 
-### Community 236 - "new_TemplateTestCaseStepParameter"
+### Community 242 - "new_TemplateTestCaseStepParameter"
 Nodes (1): new_TemplateTestCaseStepParameter
 
-### Community 237 - "new_TestCaseStepParameter"
+### Community 243 - "new_TestCaseStepParameter"
 Nodes (1): new_TestCaseStepParameter
 
-### Community 238 - "20260313093000_add_report_step_screenshot_path"
+### Community 244 - "20260313093000_add_report_step_screenshot_path"
 Nodes (1): 20260313093000_add_report_step_screenshot_path
 
-### Community 239 - "20260318120000_add_test_suite_context_to_test_run_test_case"
+### Community 245 - "20260318120000_add_test_suite_context_to_test_run_test_case"
 Nodes (1): 20260318120000_add_test_suite_context_to_test_run_test_case
 
-### Community 240 - "20260318173512_add_support_of_test_suite_level_runs"
+### Community 246 - "20260318173512_add_support_of_test_suite_level_runs"
 Nodes (1): 20260318173512_add_support_of_test_suite_level_runs
 
-### Community 241 - "20260507000000_add_flow_builder_node_grouping"
+### Community 247 - "20260507000000_add_flow_builder_node_grouping"
 Nodes (1): 20260507000000_add_flow_builder_node_grouping
 
-### Community 242 - "20260609002500_add_plan_projection_and_sync"
+### Community 248 - "20260609002500_add_plan_projection_and_sync"
 Nodes (1): 20260609002500_add_plan_projection_and_sync
 
-### Community 243 - "PlanProjection"
+### Community 249 - "PlanProjection"
 Nodes (1): PlanProjection
 
-### Community 244 - "PlanRevision"
+### Community 250 - "PlanRevision"
 Nodes (1): PlanRevision
 
-### Community 245 - "PlanSyncIssue"
+### Community 251 - "PlanSyncIssue"
 Nodes (1): PlanSyncIssue
 
-### Community 246 - "PlanTaskProjection"
+### Community 252 - "PlanTaskProjection"
 Nodes (1): PlanTaskProjection
 
-### Community 247 - "20260609090000_add_plan_review_runtime"
+### Community 253 - "20260609090000_add_plan_review_runtime"
 Nodes (1): 20260609090000_add_plan_review_runtime
 
-### Community 248 - "PlanEvent"
+### Community 254 - "PlanEvent"
 Nodes (1): PlanEvent
 
-### Community 249 - "PlanPersonalLayout"
+### Community 255 - "PlanPersonalLayout"
 Nodes (1): PlanPersonalLayout
 
-### Community 250 - "20260609160000_add_coordinator_events_api_mcp"
+### Community 256 - "20260609160000_add_coordinator_events_api_mcp"
 Nodes (1): 20260609160000_add_coordinator_events_api_mcp
 
-### Community 251 - "AppraiseProjectIdentity"
+### Community 257 - "AppraiseProjectIdentity"
 Nodes (1): AppraiseProjectIdentity
 
-### Community 252 - "PlanCoordinatorLease"
+### Community 258 - "PlanCoordinatorLease"
 Nodes (1): PlanCoordinatorLease
 
-### Community 253 - "new_PlanEvent"
+### Community 259 - "new_PlanEvent"
 Nodes (1): new_PlanEvent
 
-### Community 254 - "20260613015000_add_plan_description"
+### Community 260 - "20260613015000_add_plan_description"
 Nodes (1): 20260613015000_add_plan_description
 
-### Community 255 - "20260628090000_add_target_projects"
+### Community 261 - "20260628090000_add_target_projects"
 Nodes (1): 20260628090000_add_target_projects
 
-### Community 256 - "new_PlanProjection"
+### Community 262 - "new_PlanProjection"
 Nodes (1): new_PlanProjection
 
-### Community 257 - "20260628103000_add_plan_slug_legacy_identity"
+### Community 263 - "20260628103000_add_plan_slug_legacy_identity"
 Nodes (1): 20260628103000_add_plan_slug_legacy_identity
 
-### Community 258 - "20260701090000_add_provider_workflow_runs"
+### Community 264 - "20260701090000_add_provider_workflow_runs"
 Nodes (1): 20260701090000_add_provider_workflow_runs
 
-### Community 259 - "ProviderAdapterRegistration"
+### Community 265 - "ProviderAdapterRegistration"
 Nodes (1): ProviderAdapterRegistration
 
-### Community 260 - "ProviderArtifactSnapshot"
+### Community 266 - "ProviderArtifactSnapshot"
 Nodes (1): ProviderArtifactSnapshot
 
-### Community 261 - "ProviderPermissionDecision"
+### Community 267 - "ProviderPermissionDecision"
 Nodes (1): ProviderPermissionDecision
 
-### Community 262 - "ProviderRunEvent"
+### Community 268 - "ProviderRunEvent"
 Nodes (1): ProviderRunEvent
 
-### Community 263 - "ProviderWorkflowRun"
+### Community 269 - "ProviderWorkflowRun"
 Nodes (1): ProviderWorkflowRun
 
-### Community 264 - "20260701120000_add_provider_registration_settings"
+### Community 270 - "20260701120000_add_provider_registration_settings"
 Nodes (1): 20260701120000_add_provider_registration_settings
 
-### Community 265 - "20260708090000_add_test_run_evidence_health"
+### Community 271 - "20260708090000_add_test_run_evidence_health"
 Nodes (1): 20260708090000_add_test_run_evidence_health
 
-### Community 266 - "20260709090000_add_step_blocks"
+### Community 272 - "20260709090000_add_step_blocks"
 Nodes (1): 20260709090000_add_step_blocks
 
-### Community 267 - "StepBlock"
+### Community 273 - "StepBlock"
 Nodes (1): StepBlock
 
-### Community 268 - "StepBlockStep"
+### Community 274 - "StepBlockStep"
 Nodes (1): StepBlockStep
 
-### Community 269 - "20260711120000_add_baseline_attempt_history"
+### Community 275 - "20260711120000_add_baseline_attempt_history"
 Nodes (1): 20260711120000_add_baseline_attempt_history
 
-### Community 270 - "BaselineAttempt"
+### Community 276 - "BaselineAttempt"
 Nodes (1): BaselineAttempt
 
-### Community 271 - "BaselineAttemptEvent"
+### Community 277 - "BaselineAttemptEvent"
 Nodes (1): BaselineAttemptEvent
 
-### Community 272 - "20260711150000_add_delegated_authorization_nonces"
+### Community 278 - "20260711150000_add_delegated_authorization_nonces"
 Nodes (1): 20260711150000_add_delegated_authorization_nonces
 
-### Community 273 - "DelegatedAuthorizationNonce"
+### Community 279 - "DelegatedAuthorizationNonce"
 Nodes (1): DelegatedAuthorizationNonce
 
-### Community 274 - "20260711170000_add_delegated_ast_submissions"
+### Community 280 - "20260711170000_add_delegated_ast_submissions"
 Nodes (1): 20260711170000_add_delegated_ast_submissions
 
-### Community 275 - "DelegatedValidationAstSubmission"
+### Community 281 - "DelegatedValidationAstSubmission"
 Nodes (1): DelegatedValidationAstSubmission
 
-### Community 276 - "20260711190000_add_validation_ast_publish_journal"
+### Community 282 - "20260711190000_add_validation_ast_publish_journal"
 Nodes (1): 20260711190000_add_validation_ast_publish_journal
 
-### Community 277 - "ValidationAstPublishOperation"
+### Community 283 - "ValidationAstPublishOperation"
 Nodes (1): ValidationAstPublishOperation
 
-### Community 278 - "ValidationExtensionReview"
+### Community 284 - "ValidationExtensionReview"
 Nodes (1): ValidationExtensionReview
 
-### Community 279 - "20260711220000_add_runtime_capsules"
+### Community 285 - "20260711220000_add_runtime_capsules"
 Nodes (1): 20260711220000_add_runtime_capsules
 
-### Community 280 - "20260712010000_add_runtime_capsule_execution_attempt"
+### Community 286 - "20260712010000_add_runtime_capsule_execution_attempt"
 Nodes (1): 20260712010000_add_runtime_capsule_execution_attempt
 
-### Community 281 - "20260712020000_add_test_run_preparation_key"
+### Community 287 - "20260712020000_add_test_run_preparation_key"
 Nodes (1): 20260712020000_add_test_run_preparation_key
 
-### Community 282 - "20260712180000_add_repository_exports"
+### Community 288 - "20260712180000_add_repository_exports"
 Nodes (1): 20260712180000_add_repository_exports
 
-### Community 283 - "RepositoryExportJob"
+### Community 289 - "RepositoryExportJob"
 Nodes (1): RepositoryExportJob
 
-### Community 284 - "RepositoryExportReceipt"
+### Community 290 - "RepositoryExportReceipt"
 Nodes (1): RepositoryExportReceipt
 
-### Community 285 - "20260713143000_add_project_resource_ownership"
+### Community 291 - "20260713143000_add_project_resource_ownership"
 Nodes (1): 20260713143000_add_project_resource_ownership
 
-### Community 286 - "20260713153000_add_validation_resource_proposals"
+### Community 292 - "20260713153000_add_validation_resource_proposals"
 Nodes (1): 20260713153000_add_validation_resource_proposals
 
-### Community 287 - "ValidationResourceProposal"
+### Community 293 - "ValidationResourceProposal"
 Nodes (1): ValidationResourceProposal
 
-### Community 288 - "20260713163000_normalize_managed_validation_vocabulary"
+### Community 294 - "20260713163000_normalize_managed_validation_vocabulary"
 Nodes (1): 20260713163000_normalize_managed_validation_vocabulary
 
-### Community 289 - "20260713173000_add_named_plan_hashes"
+### Community 295 - "20260713173000_add_named_plan_hashes"
 Nodes (1): 20260713173000_add_named_plan_hashes
 
-### Community 290 - "20260713183000_add_delegated_coordinator_receipts"
+### Community 296 - "20260713183000_add_delegated_coordinator_receipts"
 Nodes (1): 20260713183000_add_delegated_coordinator_receipts
 
-### Community 291 - "DelegatedCoordinatorConsumption"
+### Community 297 - "DelegatedCoordinatorConsumption"
 Nodes (1): DelegatedCoordinatorConsumption
 
-### Community 292 - "DelegatedCoordinatorReceipt"
+### Community 298 - "DelegatedCoordinatorReceipt"
 Nodes (1): DelegatedCoordinatorReceipt
 
-### Community 293 - "20260713200000_stage_complete_project_ownership"
+### Community 299 - "20260713200000_stage_complete_project_ownership"
 Nodes (1): 20260713200000_stage_complete_project_ownership
 
-### Community 294 - "20260713210000_add_target_project_description"
+### Community 300 - "20260713210000_add_target_project_description"
 Nodes (1): 20260713210000_add_target_project_description
 
-### Community 295 - "20260713211000_scope_test_run_preparation_key"
+### Community 301 - "20260713211000_scope_test_run_preparation_key"
 Nodes (1): 20260713211000_scope_test_run_preparation_key
 
-### Community 296 - "20260714000000_make_template_library_shared"
+### Community 302 - "20260714000000_make_template_library_shared"
 Nodes (1): 20260714000000_make_template_library_shared
 
-### Community 297 - "20260714143000_add_validation_review_state_receipt"
+### Community 303 - "20260714143000_add_validation_review_state_receipt"
 Nodes (1): 20260714143000_add_validation_review_state_receipt
 
-### Community 298 - "20260714160500_scope_environment_names_to_project"
+### Community 304 - "20260714160500_scope_environment_names_to_project"
 Nodes (1): 20260714160500_scope_environment_names_to_project
 
-### Community 299 - "20260716190000_replace_environment_password_with_reference"
+### Community 305 - "20260716190000_replace_environment_password_with_reference"
 Nodes (1): 20260716190000_replace_environment_password_with_reference
 
-### Community 300 - "new_Environment"
+### Community 306 - "new_Environment"
 Nodes (1): new_Environment
 
-### Community 301 - "20260716210000_add_measured_test_run_pagination_index"
+### Community 307 - "20260716210000_add_measured_test_run_pagination_index"
 Nodes (1): 20260716210000_add_measured_test_run_pagination_index
 
-### Community 302 - "20260718110000_add_agent_preflight_receipts"
+### Community 308 - "20260718110000_add_agent_preflight_receipts"
 Nodes (1): 20260718110000_add_agent_preflight_receipts
 
-### Community 303 - "20260718160000_add_plan_observability"
+### Community 309 - "20260718160000_add_plan_observability"
 Nodes (1): 20260718160000_add_plan_observability
 
-### Community 304 - "LifecycleCertificationReceipt"
+### Community 310 - "LifecycleCertificationReceipt"
 Nodes (1): LifecycleCertificationReceipt
 
-### Community 305 - "PlanOperationMetric"
+### Community 311 - "PlanOperationMetric"
 Nodes (1): PlanOperationMetric
 
-### Community 306 - "20260718193000_add_environment_identity_expectation"
+### Community 312 - "20260718193000_add_environment_identity_expectation"
 Nodes (1): 20260718193000_add_environment_identity_expectation
 
-### Community 307 - "20260720010000_add_canonical_operation_mappings"
+### Community 313 - "20260720010000_add_canonical_operation_mappings"
 Nodes (1): 20260720010000_add_canonical_operation_mappings
 
-### Community 308 - "20260722013000_scope_locator_group_names_to_project"
+### Community 314 - "20260722013000_scope_locator_group_names_to_project"
 Nodes (1): 20260722013000_scope_locator_group_names_to_project
 
-### Community 309 - "20260722190000_add_step_definition_registry"
+### Community 315 - "20260722190000_add_step_definition_registry"
 Nodes (1): 20260722190000_add_step_definition_registry
 
-### Community 310 - "StepCompatibilityReference"
+### Community 316 - "StepCompatibilityReference"
 Nodes (1): StepCompatibilityReference
 
-### Community 311 - "20260722223000_add_step_definition_reviewed_extensions"
+### Community 317 - "20260722223000_add_step_definition_reviewed_extensions"
 Nodes (1): 20260722223000_add_step_definition_reviewed_extensions
 
-### Community 312 - "20260725190000_add_step_block_migration_ledger"
+### Community 318 - "20260725190000_add_step_block_migration_ledger"
 Nodes (1): 20260725190000_add_step_block_migration_ledger
 
-### Community 313 - "StepBlockMigrationLedger"
+### Community 319 - "StepBlockMigrationLedger"
 Nodes (1): StepBlockMigrationLedger
 
-### Community 314 - "_LegacyCompositionDefinition"
+### Community 320 - "_LegacyCompositionDefinition"
 Nodes (1): _LegacyCompositionDefinition
 
-### Community 315 - "20260725193000_make_validation_projection_template_step_optional"
+### Community 321 - "20260725193000_make_validation_projection_template_step_optional"
 Nodes (1): 20260725193000_make_validation_projection_template_step_optional
 
-### Community 316 - "new_TestCaseStep"
+### Community 322 - "new_TestCaseStep"
 Nodes (1): new_TestCaseStep
 
-### Community 317 - "20260725194500_cut_over_authored_steps_to_step_invocations"
+### Community 323 - "20260725194500_cut_over_authored_steps_to_step_invocations"
 Nodes (1): 20260725194500_cut_over_authored_steps_to_step_invocations
 
-### Community 318 - "IF"
+### Community 324 - "IF"
 Nodes (1): IF
 
-### Community 319 - "20260725200000_remove_legacy_step_authority"
+### Community 325 - "20260725200000_remove_legacy_step_authority"
 Nodes (1): 20260725200000_remove_legacy_step_authority
 
-### Community 320 - "20260725201000_add_step_definition_telemetry"
+### Community 326 - "20260725201000_add_step_definition_telemetry"
 Nodes (1): 20260725201000_add_step_definition_telemetry
 
-### Community 321 - "20260725202000_add_step_definition_reuse_justification"
+### Community 327 - "20260725202000_add_step_definition_reuse_justification"
 Nodes (1): 20260725202000_add_step_definition_reuse_justification
 
-### Community 322 - "20260725203000_add_step_definition_review_receipts"
+### Community 328 - "20260725203000_add_step_definition_review_receipts"
 Nodes (1): 20260725203000_add_step_definition_review_receipts
 
-### Community 323 - "20260725204000_harden_step_definition_evidence_and_telemetry"
+### Community 329 - "20260725204000_harden_step_definition_evidence_and_telemetry"
 Nodes (1): 20260725204000_harden_step_definition_evidence_and_telemetry
 
-### Community 324 - "20260725205000_add_reviewed_extension_revocation"
+### Community 330 - "20260725205000_add_reviewed_extension_revocation"
 Nodes (1): 20260725205000_add_reviewed_extension_revocation
 
-### Community 325 - "20260725206000_add_step_definition_search_receipts"
+### Community 331 - "20260725206000_add_step_definition_search_receipts"
 Nodes (1): 20260725206000_add_step_definition_search_receipts
 
-### Community 326 - "20260906090000_quality_journey_authority"
+### Community 332 - "20260906090000_quality_journey_authority"
 Nodes (1): 20260906090000_quality_journey_authority
 
-### Community 327 - "new_DashboardMetrics"
+### Community 333 - "new_DashboardMetrics"
 Nodes (1): new_DashboardMetrics
 
-### Community 328 - "new_Locator"
+### Community 334 - "new_Locator"
 Nodes (1): new_Locator
 
-### Community 329 - "new_LocatorGroup"
+### Community 335 - "new_LocatorGroup"
 Nodes (1): new_LocatorGroup
 
-### Community 330 - "new_Module"
+### Community 336 - "new_Module"
 Nodes (1): new_Module
 
-### Community 331 - "new_ProjectResourceOwnership"
+### Community 337 - "new_ProjectResourceOwnership"
 Nodes (1): new_ProjectResourceOwnership
 
-### Community 332 - "new_Report"
+### Community 338 - "new_Report"
 Nodes (1): new_Report
 
-### Community 333 - "new_StepDefinitionSearchReceipt"
+### Community 339 - "new_StepDefinitionSearchReceipt"
 Nodes (1): new_StepDefinitionSearchReceipt
 
-### Community 334 - "new_StepDefinitionTelemetryEvent"
+### Community 340 - "new_StepDefinitionTelemetryEvent"
 Nodes (1): new_StepDefinitionTelemetryEvent
 
-### Community 335 - "new_TargetProject"
+### Community 341 - "new_TargetProject"
 Nodes (1): new_TargetProject
 
-### Community 336 - "new_TemplateTestCase"
+### Community 342 - "new_TemplateTestCase"
 Nodes (1): new_TemplateTestCase
 
-### Community 337 - "new_TestCase"
+### Community 343 - "new_TestCase"
 Nodes (1): new_TestCase
 
-### Community 338 - "new_TestCaseMetrics"
+### Community 344 - "new_TestCaseMetrics"
 Nodes (1): new_TestCaseMetrics
 
-### Community 339 - "new_TestSuite"
+### Community 345 - "new_TestSuite"
 Nodes (1): new_TestSuite
 
-### Community 340 - "new_TestSuiteMetrics"
+### Community 346 - "new_TestSuiteMetrics"
 Nodes (1): new_TestSuiteMetrics
 
-### Community 341 - "20260906180000_add_quality_journey_coordinator_handoffs"
+### Community 347 - "20260906180000_add_quality_journey_coordinator_handoffs"
 Nodes (1): 20260906180000_add_quality_journey_coordinator_handoffs
 
-### Community 342 - "20260907090000_add_quality_journey_drafts"
+### Community 348 - "20260907090000_add_quality_journey_drafts"
 Nodes (1): 20260907090000_add_quality_journey_drafts
 
-### Community 343 - "20260908170000_add_repository_collaboration"
+### Community 349 - "20260908170000_add_repository_collaboration"
 Nodes (1): 20260908170000_add_repository_collaboration
 
-### Community 344 - "20260908190000_add_journey_reuse_annotation"
+### Community 350 - "20260908190000_add_journey_reuse_annotation"
 Nodes (1): 20260908190000_add_journey_reuse_annotation
 
-### Community 345 - "20260909090000_add_repository_collaboration_queue_worker"
+### Community 351 - "20260909090000_add_repository_collaboration_queue_worker"
 Nodes (1): 20260909090000_add_repository_collaboration_queue_worker
 
-### Community 346 - "20260909101500_collaboration_decision_single_resolution"
+### Community 352 - "20260909101500_collaboration_decision_single_resolution"
 Nodes (1): 20260909101500_collaboration_decision_single_resolution
 
-### Community 347 - "20260909113000_add_collaboration_operation_execution_state"
+### Community 353 - "20260909113000_add_collaboration_operation_execution_state"
 Nodes (1): 20260909113000_add_collaboration_operation_execution_state
 
-### Community 348 - "20260909130000_add_collaboration_step_execution_identity"
+### Community 354 - "20260909130000_add_collaboration_step_execution_identity"
 Nodes (1): 20260909130000_add_collaboration_step_execution_identity
 
-### Community 349 - "20260909143000_add_collaboration_authority_receipts"
+### Community 355 - "20260909143000_add_collaboration_authority_receipts"
 Nodes (1): 20260909143000_add_collaboration_authority_receipts
 
-### Community 350 - "20260909150000_add_collaboration_remote_auth_repair"
+### Community 356 - "20260909150000_add_collaboration_remote_auth_repair"
 Nodes (1): 20260909150000_add_collaboration_remote_auth_repair
 
-### Community 351 - "20260912120000_add_external_analyzer_admission"
+### Community 357 - "20260912120000_add_external_analyzer_admission"
 Nodes (1): 20260912120000_add_external_analyzer_admission
 
-### Community 352 - "20260913090000_add_coordinator_handoff_reconnect_takeover"
+### Community 358 - "20260913090000_add_coordinator_handoff_reconnect_takeover"
 Nodes (1): 20260913090000_add_coordinator_handoff_reconnect_takeover
 
-### Community 353 - "20260913100000_add_external_work_claim_receipts"
+### Community 359 - "20260913100000_add_external_work_claim_receipts"
 Nodes (1): 20260913100000_add_external_work_claim_receipts
 
-### Community 354 - "20260913110000_add_external_submission_acceptances"
+### Community 360 - "20260913110000_add_external_submission_acceptances"
 Nodes (1): 20260913110000_add_external_submission_acceptances
 
-### Community 355 - "20260914090000_add_discovery_auth_transit_policy"
+### Community 361 - "20260914090000_add_discovery_auth_transit_policy"
 Nodes (1): 20260914090000_add_discovery_auth_transit_policy
 
-### Community 356 - "20261002010000_add_capsule_stop_receipt"
+### Community 362 - "20261002010000_add_capsule_stop_receipt"
 Nodes (1): 20261002010000_add_capsule_stop_receipt
 
-### Community 357 - "20261002020000_add_capsule_output_completion"
+### Community 363 - "20261002020000_add_capsule_output_completion"
 Nodes (1): 20261002020000_add_capsule_output_completion
 
-### Community 358 - "20261002020000_add_quality_journey_owned_browser"
+### Community 364 - "20261002020000_add_quality_journey_owned_browser"
 Nodes (1): 20261002020000_add_quality_journey_owned_browser
 
-### Community 359 - "20261019010000_add_host_neutral_journey_sessions"
+### Community 365 - "20261019010000_add_host_neutral_journey_sessions"
 Nodes (1): 20261019010000_add_host_neutral_journey_sessions
 
-### Community 360 - "20261019020000_add_provider_dispatch_wake_intents"
+### Community 366 - "20261019020000_add_provider_dispatch_wake_intents"
 Nodes (1): 20261019020000_add_provider_dispatch_wake_intents
 
-### Community 361 - "20261019030000_add_journey_wake_producers"
+### Community 367 - "20261019030000_add_journey_wake_producers"
 Nodes (1): 20261019030000_add_journey_wake_producers
 
-### Community 362 - "20261021000000_add_provider_source_custody"
+### Community 368 - "20261021000000_add_provider_source_custody"
 Nodes (1): 20261021000000_add_provider_source_custody
 
-### Community 363 - "20261021010000_add_provider_reconciliation_receipt"
+### Community 369 - "20261021010000_add_provider_reconciliation_receipt"
 Nodes (1): 20261021010000_add_provider_reconciliation_receipt
 
-### Community 364 - "20261024010000_add_journey_e2_effect_admission"
+### Community 370 - "20261024010000_add_journey_e2_effect_admission"
 Nodes (1): 20261024010000_add_journey_e2_effect_admission
 
-### Community 365 - "20261024020000_add_journey_shared_resource_claims"
+### Community 371 - "20261024020000_add_journey_shared_resource_claims"
 Nodes (1): 20261024020000_add_journey_shared_resource_claims
 
-### Community 366 - "20261024030000_add_journey_e2_operation_preparation"
+### Community 372 - "20261024030000_add_journey_e2_operation_preparation"
 Nodes (1): 20261024030000_add_journey_e2_operation_preparation
 
-### Community 367 - "new_QualityJourneyE2Grant"
+### Community 373 - "new_QualityJourneyE2Grant"
 Nodes (1): new_QualityJourneyE2Grant
 
-### Community 368 - "new_QualityJourneyE2Retirement"
+### Community 374 - "new_QualityJourneyE2Retirement"
 Nodes (1): new_QualityJourneyE2Retirement
 
-### Community 369 - "20261024040000_add_automation_materialization_source_proof"
+### Community 375 - "20261024040000_add_automation_materialization_source_proof"
 Nodes (1): 20261024040000_add_automation_materialization_source_proof
 
-### Community 370 - "20261112010000_add_journey_hosting_contract_version"
+### Community 376 - "20261112010000_add_journey_hosting_contract_version"
 Nodes (1): 20261112010000_add_journey_hosting_contract_version
 
-### Community 371 - "20261124010000_add_project_conversations"
+### Community 377 - "20261124010000_add_project_conversations"
 Nodes (1): 20261124010000_add_project_conversations
 
-### Community 372 - "20261124020000_add_conversation_read_attempts"
+### Community 378 - "20261124020000_add_conversation_read_attempts"
 Nodes (1): 20261124020000_add_conversation_read_attempts
 
-### Community 373 - "20261124030000_add_conversation_read_engines"
+### Community 379 - "20261124030000_add_conversation_read_engines"
 Nodes (1): 20261124030000_add_conversation_read_engines
 
-### Community 374 - "20261125010000_add_claude_conversation_reads"
+### Community 380 - "20261125010000_add_claude_conversation_reads"
 Nodes (1): 20261125010000_add_claude_conversation_reads
 
-### Community 375 - "new_ProjectConversation"
+### Community 381 - "new_ProjectConversation"
 Nodes (1): new_ProjectConversation
 
-### Community 376 - "new_ProjectConversationRead"
+### Community 382 - "new_ProjectConversationRead"
 Nodes (1): new_ProjectConversationRead
 
-### Community 377 - "20261125020000_add_cursor_conversation_reads"
+### Community 383 - "20261125020000_add_cursor_conversation_reads"
 Nodes (1): 20261125020000_add_cursor_conversation_reads
 
-### Community 378 - "20261128010000_add_journey_managed_worker_provider"
+### Community 384 - "20261128010000_add_journey_managed_worker_provider"
 Nodes (1): 20261128010000_add_journey_managed_worker_provider
 
-### Community 379 - "20261128020000_add_journey_worker_preferences"
+### Community 385 - "20261128020000_add_journey_worker_preferences"
 Nodes (1): 20261128020000_add_journey_worker_preferences
 
-### Community 380 - "20261128030000_add_conversation_case_deletion_review"
+### Community 386 - "20261128030000_add_conversation_case_deletion_review"
 Nodes (1): 20261128030000_add_conversation_case_deletion_review
 
-### Community 381 - "20261129010000_add_cursor_journey_provider"
+### Community 387 - "20261129010000_add_cursor_journey_provider"
 Nodes (1): 20261129010000_add_cursor_journey_provider
 
-### Community 382 - "old_QualityJourney"
+### Community 388 - "old_QualityJourney"
 Nodes (1): old_QualityJourney
 
-### Community 383 - "old_QualityJourneyDraft"
+### Community 389 - "old_QualityJourneyDraft"
 Nodes (1): old_QualityJourneyDraft
 
-### Community 384 - "20261129020000_add_managed_journey_worker_pool"
+### Community 390 - "20261129020000_add_managed_journey_worker_pool"
 Nodes (1): 20261129020000_add_managed_journey_worker_pool
 
-### Community 385 - "20261201010000_link_conversation_journey_draft"
+### Community 391 - "20261201010000_link_conversation_journey_draft"
 Nodes (1): 20261201010000_link_conversation_journey_draft
 
-### Community 386 - "20261201020000_add_report_failure_explanation"
+### Community 392 - "20261201020000_add_report_failure_explanation"
 Nodes (1): 20261201020000_add_report_failure_explanation
 
-### Community 387 - "20261201040000_add_journey_stage_extensions"
+### Community 393 - "20261201040000_add_journey_stage_extensions"
 Nodes (1): 20261201040000_add_journey_stage_extensions
 
-### Community 388 - "20261202010000_add_authoring_scenario_drafts"
+### Community 394 - "20261202010000_add_authoring_scenario_drafts"
 Nodes (1): 20261202010000_add_authoring_scenario_drafts
 
-### Community 389 - "20261202020000_add_first_publication_v2_storage"
+### Community 395 - "20261202020000_add_first_publication_v2_storage"
 Nodes (1): 20261202020000_add_first_publication_v2_storage
 
-### Community 390 - "20261206010000_add_saved_scenario_proposals"
+### Community 396 - "20261206010000_add_saved_scenario_proposals"
 Nodes (1): 20261206010000_add_saved_scenario_proposals
 
-### Community 391 - "20261206020000_add_scenario_helper_review_decisions"
+### Community 397 - "20261206020000_add_scenario_helper_review_decisions"
 Nodes (1): 20261206020000_add_scenario_helper_review_decisions
 
-### Community 392 - "20261208010000_add_conversation_reply_selection"
+### Community 398 - "20261208010000_add_conversation_reply_selection"
 Nodes (1): 20261208010000_add_conversation_reply_selection
 
-### Community 393 - "20261209010000_bind_chatgpt_journey_account"
+### Community 399 - "20261209010000_bind_chatgpt_journey_account"
 Nodes (1): 20261209010000_bind_chatgpt_journey_account
 
-### Community 394 - "20261210010000_record_project_automation_framework"
+### Community 400 - "20261210010000_record_project_automation_framework"
 Nodes (1): 20261210010000_record_project_automation_framework
 
-### Community 395 - "20261211010000_add_journey_templates"
+### Community 401 - "20261211010000_add_journey_templates"
 Nodes (1): 20261211010000_add_journey_templates
 
-### Community 396 - "20261212010000_chat_turn"
+### Community 402 - "20261212010000_chat_turn"
 Nodes (1): 20261212010000_chat_turn
 
-### Community 397 - "20261214010000_chat_context"
+### Community 403 - "20261214010000_chat_context"
 Nodes (1): 20261214010000_chat_context
+
+### Community 404 - "20261215010000_journey_verified_design"
+Nodes (1): 20261215010000_journey_verified_design
 
 ## Suggested Questions
 - Which models connect a Quality Journey to its execution and evidence records?

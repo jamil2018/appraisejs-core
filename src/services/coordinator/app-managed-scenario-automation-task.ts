@@ -305,7 +305,7 @@ export async function prepareAppManagedScenarioAutomationTask(
     delete assignment.designPlans
     const designInstructions =
       'designScenarios' in projection.choices
-        ? 'Use every permissibleChoices.designScenarios entry exactly once. Preserve scenarioKey, enrichment, requirementIds, expectedSignals, steps and ordering. Refine the title and narrative for the reviewer in light of the charter and feedback. Keep the coverage rationale clear and describe the sequence. Never invent additional effects, outcomes, or evidence. These are design observations, never test results.'
+        ? 'Use every permissibleChoices.designScenarios entry exactly once. Preserve scenarioKey, enrichment, requirementIds, expectedSignals, steps and ordering. Keep the exact title and narrative tied to the observed behavior. Keep the coverage rationale clear and describe the sequence. Never invent additional effects, outcomes, or evidence. These are design observations, never test results.'
         : 'designMappings' in projection.choices
           ? 'Confirm permissibleChoices.designMappings exactly. Return each issued scenarioKey and its steps in order. Preserve each bindingId and numeric sourceStepIndex. Keep parameters, locatorRequirements and testData empty. Appraise binds all inputs to the verified, approved revision. Do not execute tests.'
           : null

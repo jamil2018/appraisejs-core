@@ -23,9 +23,9 @@ export async function saveJourneyDesignerAction(input: unknown): Promise<ActionR
     const project = await requireActiveProjectForMutation()
     if (project.id !== projectId) throw new ServiceError('Reload the current project.', 'CONFLICT')
     const scope = { journeyId, targetProjectId: project.id, expectedStateHash }
-    await saveJourneyDesigner({ ...scope, version, command })
+    const successorHash = await saveJourneyDesigner({ ...scope, version, command })
     revalidatePath('/quality-journeys/' + journeyId)
-    scheduleAppManagedJourneyContinuation(scope)
+    scheduleAppManagedJourneyContinuation({ ...scope, expectedStateHash: successorHash ?? expectedStateHash })
     return { success: true, status: 200 }
   } catch (error) {
     if (error instanceof ServiceError) return serviceErrorToActionResponse(error)

@@ -149,6 +149,10 @@ function behavior(origin: string, { probe, bindings }: Check) {
 
 export function designPlan(origin: string, check: Check) {
   const steps = behavior(origin, check)
+  for (const [index, step] of steps.entries()) {
+    requireConcrete(step.action, `steps[${index}].action`)
+    requireConcrete(step.expected, `steps[${index}].expected`)
+  }
   const operations = steps.map(step => step.actions.map(action => action.id))
   const resources = [...new Set(operations.flat().flatMap(id => [`operation:${id}:1`, `step:${id}:1`]))].sort()
   const { probe } = check
@@ -309,6 +313,8 @@ export function assertDesignIntent(plan: DesignPlan, intent: Scenario['behaviora
       'Use the exact approved example, verified behavior and requirement references.',
     )
   }
+  if (intent.title !== plan.intent.title) correct('title')
+  if (intent.narrative !== plan.intent.narrative) correct('narrative')
   if (intent.steps.length !== plan.steps.length) correct('steps')
   for (const [index, step] of intent.steps.entries()) {
     for (const key of ['action', 'expected'] as const) {

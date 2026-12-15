@@ -34,13 +34,14 @@ creation. Restarting does not change existing assignments, approvals, portfolios
    approved path. Redirects, external assets, ambiguous targets, sign-in and incomplete states can block verification.
    Use the legacy flow for other environments. Authentication stays under human control.
 4. Treat earlier claims as hints. Open the evidence for each fresh check. **Expected change** requests a live
-   check before a successor can be used. **Different context or data** allows a corrected public example.
+   check before a successor can be used. **Different context or data** rechecks the original example after you restore its context.
    **Possible regression** records a finding and preserves the expectation. **Unsure** keeps the item open.
    Review the answer, then use **Resume design**. A repeated discrepancy reopens the same question.
    Never use an answer to change the approved requirement. Changes to intent need a revised charter and approval.
 5. Review the proposed steps and outcomes, inspect the evidence and operation details when needed, and approve only
    the exact scenarios you intend. Preparation checks the live target again. If a binding changes, restore the
-   reviewed state or request a revised design. A recheck cannot replace the approved mapping.
+   reviewed state or choose **Expected change** to verify the new binding and request a successor review.
+   The original approval remains attached to its exact mapping. Changes to intent require a revised brief.
 6. Inspect the prepared actions and **Review run permission**. Verify environment, effects and exact prepared IDs
    before consenting. Verified designs use anonymous Chromium and the managed Cucumber runner. Only new execution
    evidence can establish a result. Retain normal report review, assessment and closure.
@@ -58,6 +59,20 @@ answers. Protect backups under the project's Journey retention policy. Use **Inv
 design to stop dependent reuse. Invalidating preserves history. Debug rows in `.appraisejs/journey.jsonl`
 use fixed categories for cache reuse, verification, questions, answers, operation timing and failures.
 Keep the database, evidence and local diagnostics private.
+
+### Reproduce the controlled browser checks
+
+From a development checkout with the SQLite CLI, a generated Prisma client, a built Cucumber runtime and
+Playwright Chromium installed, run `npx playwright test --config e2e/journey-design.playwright.config.ts`.
+The suite starts a disposable Appraise server, a scripted provider and loopback products. It opens project
+chat, starts the legacy route control, runs two Blogen Journeys, removes and restores the header, then checks
+a separate inventory project. Set `E2E_RUN_LOCAL_INVENTORY=1` only to authorize one read-only execution against
+the suite's own inventory listener. The Blogen flow stops at the permission screen.
+
+Compare page loads, controlled provider calls, questions, cache hits and time to review for equivalent examples.
+The legacy control checks a single page and cannot establish a speed difference for the four search cases.
+Before wider enrollment, verify each supported provider against authorized test data, including an interrupted
+send, recovery without replay, preparation and fresh execution. Stop enrolling new Journeys on a regression.
 
 ## Diagnose a stalled managed Journey
 

@@ -29,6 +29,7 @@ export type Sample = {
   access: boolean
   matches: boolean
   hiddenMatches: boolean
+  emptySignals: string[]
   fields: Field[]
   links: Array<{ ref: string; route: string }>
   documentId: string
@@ -196,8 +197,28 @@ const program = String.raw`function (approved, routes, items, command) {
   }
   const results = Array.from(document.querySelectorAll(items))
   const matches = results.some(visible)
+  // A zero count over familiar card selectors is not proof of absence. Require a sole, plain
+  // empty message in the complete output section immediately following the search form, or a
+  // standalone response containing only the message. Never return the text of other results.
+  const emptySignals = []
+  for (const [element, node] of nodes) {
+    if (!node.name || !node.enabled || element.children.length || node.region !== 'main') continue
+    const area = element.parentElement
+    if (!area || ![document.body, ...document.querySelectorAll('main > section')].includes(area)) continue
+    if (area !== document.body) {
+      if (!area.previousElementSibling?.matches('form') || document.querySelectorAll('main > section').length !== 1) continue
+      if (Array.from(document.querySelectorAll('main *')).some(other =>
+        visible(other) && other !== area && !area.contains(other) && !other.closest('form') &&
+        !other.matches('main > h1, main > p'))) continue
+    }
+    if (area.innerText.trim() !== node.name || Array.from(area.children).some(child =>
+      child !== element && !child.matches('script,style,template') && visible(child))) continue
+    if ([area, element].some(el => ['::before','::after'].some(pseudo =>
+      !['none','normal'].includes(getComputedStyle(el,pseudo).content)))) continue
+    emptySignals.push(node.ref)
+  }
   if (!command)
-    return { tree, complete, access, matches, fields, links, hiddenMatches: !matches && results.length > 0 }
+    return { tree, complete, access, matches, fields, links, emptySignals, hiddenMatches: !matches && results.length > 0 }
   const [e, node] = Array.from(nodes.entries()).find(([, n]) => n.ref === command.ref) || []
   if (
     !complete ||

@@ -175,25 +175,34 @@ After(async function (this: CustomWorld, scenario) {
   })
   const relativeTracePath = tracePath ? toProjectRelativePath(tracePath) : undefined
 
-  const eventJson = JSON.stringify({
-    event: 'scenario::end',
-    data: {
-      featureName: policy ? 'Verified Journey' : scenario.gherkinDocument?.feature?.name,
-      scenarioName: policy ? policy.caseId : scenario.pickle.name,
-      scenarioTags: scenario.pickle.tags?.map(tag => tag.name) ?? [],
-      status: currentScenarioStatus,
-      tracePath: relativeTracePath,
-    },
-  })
-
-  process.stdout.write(eventJson + '\n')
+  const report = (status: string) =>
+    process.stdout.write(
+      JSON.stringify({
+        event: 'scenario::end',
+        data: {
+          featureName: policy ? 'Verified Journey' : scenario.gherkinDocument?.feature?.name,
+          scenarioName: policy ? policy.caseId : scenario.pickle.name,
+          scenarioTags: scenario.pickle.tags?.map(tag => tag.name) ?? [],
+          status,
+          tracePath: relativeTracePath,
+        },
+      }) + '\n',
+    )
+  if (!policy) report(currentScenarioStatus)
   const blockedEvent = this.humanVerificationRequiredEvent()
 
   currentScenarioStatus = 'unknown'
 
-  await this.page.close()
-  await this.context.close()
-  if (policy && scenario.result?.status === 'PASSED') verified.get(this)!.complete()
+  try {
+    await this.page?.close()
+    await this.context?.close()
+    if (policy && scenario.result?.status === 'PASSED') verified.get(this)!.complete()
+  } catch (error) {
+    if (!policy) throw error
+    report('failed')
+    throw new Error('The verified browser session could not be finalized.')
+  }
+  if (policy) report(scenario.result?.status.toLowerCase() ?? 'unknown')
   // Emit only after the scenario-owned browser resources are closed. The
   // coordinator may terminate parallel managed execution as soon as it sees
   // this terminal automation-boundary event.

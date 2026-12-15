@@ -51,9 +51,11 @@ const probes: ObserverProbe[] = [
 const hits: string[] = []
 let landing: string | null
 let sentCredential = false
+let drop: string | undefined
 const server = createServer((req, res) => {
   hits.push(req.method + ' ' + req.url)
-  if (req.headers.cookie || req.headers.authorization || req.headers.referer) sentCredential = true
+  if ([req.headers.cookie, req.headers.authorization, req.headers.referer].some(Boolean)) sentCredential = true
+  if (drop && req.url === drop) return req.socket.destroy()
   res.setHeader('Set-Cookie', 'visitor=private; Path=/')
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
@@ -214,6 +216,52 @@ describe('owned design observation', () => {
       await runtime.close()
     }
   }, 10000)
+  it.each(['<div>Other post</div>', '<table><tr><td>Other post</td></tr></table>'])(
+    'cannot certify an empty region with additional content %s',
+    async extra => {
+      const { checks } = await run(site.replace('<h2>No posts found</h2>', '<h2>No posts found</h2>' + extra), [
+        probes[2],
+      ])
+      expect(checks[0]).toMatchObject({ status: 'UNRESOLVED', reason: 'AMBIGUOUS_RESULT_REGION' })
+    },
+    10000,
+  )
+  it.each([
+    ['/explore', 'navigate'],
+    ['/explore?q=zzfixture', 'submit'],
+    ['/posts/apricot', 'open'],
+  ])(
+    'keeps the reservation when the owned target drops the GET at %s',
+    async (path, operation) => {
+      landing = operation === 'submit' ? form : site
+      hits.length = 0
+      drop = path
+      const runtime = await startJourneyObserver()
+      let reserved: string | null = null
+      const check = vi.fn()
+      try {
+        await expect(
+          observeJourney(runtime.page, scope, [operation === 'submit' ? probes[2] : probes[1], probes[3]], {
+            before: event => {
+              reserved = event.action
+            },
+            after: () => {
+              reserved = null
+            },
+            observe: vi.fn(),
+            check,
+          }),
+        ).rejects.toThrow('OBSERVER_EFFECT_UNCERTAIN')
+        expect(reserved).toBe(operation)
+        expect(check).not.toHaveBeenCalled()
+        expect(hits.filter(hit => hit === 'GET ' + path)).toHaveLength(1)
+      } finally {
+        drop = undefined
+        await runtime.close()
+      }
+    },
+    15000,
+  )
   it('does not act without explicit authorization', async () => {
     const { before, checks } = await run(site, probes, false)
     expect(before).not.toHaveBeenCalled()

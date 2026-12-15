@@ -16,6 +16,7 @@ import {
   lookupCandidate,
   recordVerification,
   readVerifiedDesign,
+  validateRecheckGrant,
   planSchema,
   assertDesignRecheck,
   type DesignPlan,
@@ -212,7 +213,15 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
                     where: { ...where, id: plan.pins[probe.id], status: 'VERIFIED' },
                   })
                 : undefined
-              const result = await recordVerification(tx, run, scopeHash, probe, check, reviewed)
+              const result = await recordVerification(
+                tx,
+                run,
+                scopeHash,
+                probe,
+                check,
+                reviewed,
+                plan.recheck?.answers?.[probe.id],
+              )
               if (result.status === 'VERIFIED') pins[probe.id] = result.id
               await tx.journeyDesign.update({
                 where: { journeyId },
@@ -227,11 +236,15 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
         cleanupUncertain = false
       }
     }
-    await client.$transaction(async tx => {
+    return await client.$transaction(async tx => {
       const revision = await assertRun(tx, r)
       const status = (await tx.journeyDesignQuestion.count({ where: { ...where, open: true } })) ? 'QUESTIONS' : 'READY'
       await tx.journeyDesign.update({ where: { journeyId }, data: { status, version: { increment: 1 } } })
       if (status === 'READY' && !plan.recheck) await seal(tx, r, revision)
+      if (status === 'READY' && plan.recheck) {
+        const successorHash = await requestSuccessorReview(tx, r)
+        if (successorHash) return successorHash
+      }
       if (status === 'READY' && plan.recheck)
         await checkpoint(tx, run, 'preparation_recheck', 'VERIFIED', {
           portfolioId: plan.recheck.portfolioId,
@@ -250,6 +263,36 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
     })
     blocked('Inspection stopped. Review the saved checkpoint before continuing.')
   }
+}
+
+// A changed binding never inherits the reviewed pin. Only the answered, freshly checked examples
+// move to the successor. The original observation bundle and all portfolio decisions stay immutable.
+async function requestSuccessorReview(tx: Db, r: Reservation) {
+  const { plan, run } = r
+  const { journeyId, targetProjectId, discoveryRevisionId } = run
+  const recheck = plan.recheck!
+  const replacements = await tx.journeyVerification.findMany({
+    where: {
+      journeyId,
+      targetProjectId,
+      discoveryRevisionId,
+      scopeHash: r.scopeHash,
+      status: 'VERIFIED',
+      id: { in: Object.values(recheck.pins) },
+      reason: 'SUCCESSOR_REVIEW_REQUIRED',
+    },
+  })
+  if (!replacements.length) return
+  plan.originalPins ??= { ...plan.pins }
+  for (const replacement of replacements) {
+    if (recheck.pins[replacement.probeId] !== replacement.id) blocked()
+    plan.pins[replacement.probeId] = replacement.id
+  }
+  delete plan.recheck
+  await tx.journeyDesign.update({ where: { journeyId }, data: { planJson: json(plan) } })
+  await readVerifiedDesign(run, tx)
+  const { requestVerifiedBindingReview } = await import('./quality-journey-service')
+  return requestVerifiedBindingReview(tx, run, recheck.portfolioId, r.expectedStateHash)
 }
 
 export async function ensureDesignRecheck(
@@ -292,7 +335,7 @@ export async function ensureDesignRecheck(
       await assertDesignRecheck(run, tx)
       return
     }
-    await readVerifiedDesign(run, tx)
+    await validateRecheckGrant(run, tx)
     plan.recheck = { portfolioId, pins: {} }
     const context = await designContext(journey, revision, design.environmentId, tx)
     const saved = await tx.journeyDesign.updateMany({

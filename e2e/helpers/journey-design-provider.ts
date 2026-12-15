@@ -35,7 +35,7 @@ function charter(task: z.infer<typeof analysis>) {
   const criteria = baseline
     ? [['route', 'The public Explore route is /explore.']]
     : inventory
-      ? [['stock', 'The Show stock button is available to visitors.']]
+      ? [['stock', 'The Show stock label is visible to visitors.']]
       : [
           ['header', 'Header search accepts Plum without sign-in.'],
           ['detail', 'Searching for Apricot returns Apricot Jam and opens its detail page.'],

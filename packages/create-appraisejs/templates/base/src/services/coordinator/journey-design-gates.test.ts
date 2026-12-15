@@ -153,6 +153,12 @@ describe('verified design gates', () => {
         intent.requirementIds = ['stock']
       },
       () => {
+        intent.title = 'The visitor can purchase an item'
+      },
+      () => {
+        intent.narrative = 'The visitor completes checkout.'
+      },
+      () => {
         intent.title = 'placeholder'
       },
       () => {
@@ -167,6 +173,12 @@ describe('verified design gates', () => {
       expect(() => view.compile(input, 'fixed')).toThrow(/correction/)
       Object.assign(intent, backup[0].behavioralIntent)
     }
+  })
+  it('rejects placeholder examples even when the page contains that literal', () => {
+    const check = plans.at(-1)!.check
+    expect(() => designPlan(origin, { ...check, probe: { ...check.probe, expected: 'TBD' } })).toThrow(
+      /expected|action/,
+    )
   })
   it('blocks supersession, modified review data and locator transplants, keeping unchanged approval context stable across revisions', () => {
     const scenario = portfolio().scenarios[0]

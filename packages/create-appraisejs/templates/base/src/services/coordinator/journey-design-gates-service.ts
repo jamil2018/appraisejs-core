@@ -48,7 +48,7 @@ export async function currentDesignPlans(scope: Scope, tx: Db) {
     },
   })
   const bundle = targetObservationBundleSchema.parse(JSON.parse(revision.targetObservationJson!))
-  const snapshotId = 'design:' + hash(design.checks.map(check => check.evidenceHash)).slice(7)
+  const { snapshotId } = design
   if (
     hash(bundle) !== revision.targetObservationHash ||
     bundle.journeyId !== scope.journeyId ||

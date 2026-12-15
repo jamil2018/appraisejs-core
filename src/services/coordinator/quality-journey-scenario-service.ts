@@ -49,6 +49,7 @@ import { readCompletedInternalDiscovery } from './quality-journey-discovery-serv
 import { ensureQualityJourneyAutomationForApprovedScenarios } from './quality-journey-automation-service'
 import {
   acceptExternalQualityJourneySubmissionInTransaction,
+  isRequestedScenarioPredecessor,
   completeScenarioDesignerWorkWithBusinessJoinInTransaction,
   ensureEligibleQualityJourneyWorkItemsWithBusinessJoinInTransaction,
   externalAnalyzerAdmissionProtocol,
@@ -509,7 +510,7 @@ export async function readInternalScenarioDesignerAssignment(
     })
     const prior = scenarioPortfolioSchema.parse(JSON.parse(priorArtifact.artifactJson))
     if (
-      portfolio.status !== 'REVISION_REQUIRED' ||
+      !(await isRequestedScenarioPredecessor(portfolio, tx)) ||
       !artifact ||
       hash(JSON.parse(artifact.artifactJson)) !== artifact.contentHash ||
       hashScenarioPortfolio(prior) !== portfolio.contentHash ||
@@ -554,7 +555,7 @@ async function scenarioPortfolioPredecessor(
   })
   if (
     !predecessor ||
-    predecessor.status !== 'REVISION_REQUIRED' ||
+    !(await isRequestedScenarioPredecessor(predecessor, tx)) ||
     portfolio.portfolioId !== predecessor.artifactId ||
     portfolio.predecessorPortfolioRevisionId !== predecessor.artifactRevisionId
   )

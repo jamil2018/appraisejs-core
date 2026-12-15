@@ -116,6 +116,7 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
     if (action === 'browser.element.state.assertion.assert.element.enabled') search(state, bindings.usable)
   }
   async function after(index: number) {
+    await network.settle()
     if (index !== next - 1 || !network.ready) refuse()
     network.disarm()
     if (next !== operations.length) return
@@ -123,8 +124,9 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
     if ((detailRoute && !opened) || new URL(page.url()).pathname !== (detailRoute ?? route)) refuse()
     if (policy.kind === 'fill') return
     if (policy.kind !== 'inspect' && !submitted) refuse()
-    signal(state, bindings.result)
-    if (policy.kind === 'empty' && (state.matches || state.hiddenMatches)) refuse()
+    const target = signal(state, bindings.result)
+    if (policy.kind === 'empty' && (state.matches || state.hiddenMatches || !state.emptySignals.includes(target.ref)))
+      refuse()
     if (policy.kind === 'blank') search(state, bindings.usable)
   }
   // Driver messages may contain network URLs, selector strings, query values and page text.

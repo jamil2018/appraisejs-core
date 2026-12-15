@@ -1467,10 +1467,10 @@ async function predecessorScenarioPortfolioInputArtifacts(
       'CONFLICT',
     )
   const predecessor = await db.qualityJourneyScenarioPortfolioRevision.findFirst({
-    where: { journeyId: row.id, artifactRevisionId: predecessorRevisionId, status: 'REVISION_REQUIRED' },
+    where: { journeyId: row.id, artifactRevisionId: predecessorRevisionId },
     include: { scenarios: { include: { decisions: true } } },
   })
-  if (!predecessor)
+  if (!predecessor || !(await isRequestedScenarioPredecessor(predecessor, db)))
     throw new ServiceError('Scenario revision work cannot be reissued without durable predecessor lineage.', 'CONFLICT')
   const feedback = await db.qualityJourneyArtifact.findFirst({
     where: { journeyId: row.id, kind: 'SCENARIO_REVISION_FEEDBACK', revisionId: predecessorRevisionId },
@@ -5159,4 +5159,118 @@ export async function inspectQualityJourneyFactoryEvidence(
       completedAt: attempt.completedAt,
     })),
   }
+}
+
+export async function isRequestedScenarioPredecessor(
+  portfolio: { id: string; journeyId: string; targetProjectId: string; status: string; contentHash: string },
+  tx: Db,
+) {
+  if (portfolio.status === 'REVISION_REQUIRED') return true
+  return (
+    portfolio.status === 'APPROVED' &&
+    Boolean(
+      await tx.journeyDesignCheckpoint.findFirst({
+        where: {
+          journeyId: portfolio.journeyId,
+          targetProjectId: portfolio.targetProjectId,
+          operation: 'binding_revision',
+          status: 'REQUESTED',
+          detailJson: json({ portfolioId: portfolio.id, contentHash: portfolio.contentHash }),
+        },
+      }),
+    )
+  )
+}
+
+/** Only an unclaimed preparation assignment may yield to a human-requested binding revision. */
+export async function requestVerifiedBindingReview(
+  tx: Prisma.TransactionClient,
+  run: { journeyId: string; targetProjectId: string; discoveryRevisionId: string; runId: string },
+  portfolioId: string,
+  expectedStateHash: string,
+) {
+  const { journeyId, targetProjectId, discoveryRevisionId } = run
+  const scope = { journeyId, targetProjectId }
+  const row = await readJourney(journeyId, targetProjectId, tx)
+  const portfolio = await tx.qualityJourneyScenarioPortfolioRevision.findFirstOrThrow({
+    where: { ...scope, discoveryRevisionId, id: portfolioId, cycleId: row.activeCycleId, status: 'APPROVED' },
+  })
+  const itemIds = parseArray(row.activeWorkItemIdsJson)
+  const design = await tx.journeyDesign.findFirst({ where: { ...run, status: 'READY', pendingOperation: null } })
+  const answers = await tx.journeyDesignQuestion.findMany({
+    where: { ...scope, discoveryRevisionId, open: false, reason: 'BINDING_CHANGED', choice: 'Expected change' },
+  })
+  if (
+    !design ||
+    !answers.length ||
+    row.status !== 'ACTIVE' ||
+    row.hostingMode !== 'APP_SERVER_LOCAL_V1' ||
+    row.stateHash !== expectedStateHash ||
+    row.stage !== 'AUTOMATION' ||
+    row.activeScenarioPortfolioRevisionId !== portfolioId ||
+    row.activeDiscoveryRevisionId !== discoveryRevisionId ||
+    itemIds.length !== 1 ||
+    parseArray(row.blockerIdsJson).length ||
+    parseArray(row.unresolvedQuestionIdsJson).length
+  )
+    throw new ServiceError('The active preparation no longer admits a design revision.', 'CONFLICT')
+  await assertCoordinatorMutationSession(trustedHumanCoordinatorSession, scope, tx)
+  await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, scope)
+  return withJourneyBusinessWriteJoinInTransaction(tx, scope, trustedHumanCoordinatorSession, async beforeWrite => {
+    await beforeWrite(tx, scope)
+    const retired = await tx.qualityJourneyWorkItem.updateMany({
+      where: {
+        ...scope,
+        id: itemIds[0],
+        cycleId: row.activeCycleId,
+        role: 'AUTOMATOR',
+        currentAttempt: 0,
+        status: 'ELIGIBLE',
+      },
+      data: { status: 'SUPERSEDED', version: { increment: 1 } },
+    })
+    if (retired.count !== 1) throw new ServiceError('Reconcile the existing preparation attempt first.', 'CONFLICT')
+    await tx.qualityJourneyWorkAuthorization.updateMany({
+      where: { workItemId: itemIds[0], revokedAt: null },
+      data: { revokedAt: new Date(), revokedBy: 'RUNNER', revocationReason: 'New verified binding requires review.' },
+    })
+    const key = 'binding-review:' + run.runId
+    const command = journeyCommandSchema.parse({
+      schemaVersion: 'appraise.quality-journey/v1',
+      ...scope,
+      actor: 'USER',
+      command: 'REQUEST_SCENARIO_REVISION',
+      commandId: key,
+      idempotencyKey: key,
+      expectedStateHash,
+      inputArtifactRefs: [
+        {
+          kind: 'SCENARIO_PORTFOLIO_REVISION',
+          artifactId: portfolio.artifactId,
+          revisionId: portfolio.artifactRevisionId,
+          contentHash: portfolio.contentHash,
+        },
+      ],
+      payload: {
+        reviewedRevisionId: portfolio.artifactRevisionId,
+        reviewedHash: portfolio.contentHash,
+        feedback: 'Use the newly verified binding for the same approved behavior. Preserve every unaffected example.',
+      },
+    })
+    const { state, eventCount } = await loadKernelState(row, tx)
+    const applied = submitQualityJourneyCommand(state, command, eventCount + 1, 'VERIFIED_BINDING_REVIEW')
+    await tx.journeyDesignCheckpoint.create({
+      data: {
+        ...run,
+        id: randomUUID(),
+        operation: 'binding_revision',
+        status: 'REQUESTED',
+        detailJson: json({ portfolioId: portfolio.id, contentHash: portfolio.contentHash }),
+      },
+    })
+    const result = await commitAppliedCommand(command, row, applied, eventCount, tx, beforeWrite)
+    if (result.outcome !== 'COMMITTED')
+      throw new ServiceError('Review identity changed. Reload this Journey.', 'CONFLICT')
+    return result.successorStateHash
+  })
 }

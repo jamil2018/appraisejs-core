@@ -82,16 +82,14 @@ describe('Journey designer', () => {
 
   it('refreshes once when a preparation recheck asks a new question without moving the lifecycle', async () => {
     vi.useFakeTimers()
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(
-        Response.json({
-          journeyId: scope.journeyId,
-          projectId: scope.projectId,
-          status: 'QUESTIONS',
-          version: view.version + 1,
-        }),
-      )
+    const fetch = vi.fn().mockResolvedValueOnce(
+      Response.json({
+        journeyId: scope.journeyId,
+        projectId: scope.projectId,
+        status: 'QUESTIONS',
+        version: view.version + 1,
+      }),
+    )
     vi.stubGlobal('fetch', fetch)
     try {
       const { unmount } = render(
@@ -249,7 +247,7 @@ describe('Journey designer', () => {
     const user = userEvent.setup()
     render(<JourneyDesigner {...scope} view={disputed} />)
     await user.click(screen.getByRole('button', { name: 'Different context or data' }))
-    await user.click(screen.getByRole('radio', { name: 'Page body' }))
+    expect(screen.queryByRole('radio', { name: 'Page body' })).toBeNull()
     const submit = screen.getByRole('button', { name: 'Save answer' })
     await user.click(submit)
     expect(mocks.save).not.toHaveBeenCalled()
@@ -262,7 +260,6 @@ describe('Journey designer', () => {
           questionId: 'question',
           choice: 'Different context or data',
           note: '',
-          replacement: { ...disputed.probes[0], region: 'main' },
         },
       }),
     )

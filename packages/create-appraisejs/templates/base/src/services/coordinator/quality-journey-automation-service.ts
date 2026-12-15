@@ -559,7 +559,19 @@ export async function ensureQualityJourneyAutomationForApprovedScenarios(
   requireCompatibleProjectAutomation(input.targetProjectId, target?.automationFramework)
   const approved = await approvedInput(input.journeyId, input.targetProjectId, tx)
   const compiled = await scope(approved, tx)
-  const workItemId = qualityJourneyWorkItemId(approved.journey.id, approved.journey.activeCycleId, 'AUTOMATOR')
+  const initial = qualityJourneyWorkItemId(approved.journey.id, approved.journey.activeCycleId, 'AUTOMATOR')
+  const repaired =
+    approved.journey.designer &&
+    (await tx.qualityJourneyWorkItem.findFirst({
+      where: { id: initial, ...input, role: 'AUTOMATOR', status: 'SUPERSEDED', currentAttempt: 0 },
+    }))
+  const workItemId = repaired
+    ? qualityJourneyWorkItemId(
+        approved.journey.id,
+        approved.journey.activeCycleId + ':' + approved.portfolio.id,
+        'AUTOMATOR',
+      )
+    : initial
 
   const item = await issueQualityJourneySpecializedWorkItemWithBusinessJoinInTransaction(
     approved.journey,

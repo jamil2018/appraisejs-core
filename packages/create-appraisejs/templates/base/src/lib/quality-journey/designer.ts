@@ -52,7 +52,6 @@ export const designerCommandSchema = z.discriminatedUnion('type', [
       questionId: id,
       choice: z.enum(designResponses),
       note: z.string().trim().max(1000),
-      replacement: designProbeSchema.optional(),
     })
     .strict(),
   z.object({ type: z.literal('resume') }).strict(),

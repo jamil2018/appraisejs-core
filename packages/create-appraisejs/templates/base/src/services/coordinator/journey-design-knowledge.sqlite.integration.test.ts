@@ -60,7 +60,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-async function observe(id: string, name = 'Inventory') {
+async function observe(id: string, name = 'Inventory', run = scope(id)) {
   const state: ObserverObservation = {
     id,
     complete: true,
@@ -73,7 +73,7 @@ async function observe(id: string, name = 'Inventory') {
   }
   await db.journeyObservation.create({
     data: {
-      ...scope(id),
+      ...run,
       id,
       scopeHash,
       contextJson: JSON.stringify(context),
@@ -191,4 +191,47 @@ it('rolls back the additive migration without altering legacy authority or idemp
   } finally {
     connection.close()
   }
+})
+
+it('requires a scoped question and another check when a different Journey disputes the reviewed claim', async () => {
+  const first = scope('first')
+  const original = await recordVerification(db, first, scopeHash, probe, await observe('first'))
+  const { journeyId, targetProjectId, discoveryRevisionId } = first
+  const identity = { journeyId, targetProjectId, discoveryRevisionId }
+  const conflict = await recordVerification(db, scope('second'), scopeHash, probe, {
+    ...(await observe('second')),
+    subject: 'Different control',
+  })
+  expect(conflict.status).toBe('MISMATCH')
+  await expect(verifyPin(db, identity, scopeHash, probe, original)).rejects.toThrow(/stale/)
+  const recheck = { ...identity, runId: 'recheck' }
+  const finding = await recordVerification(
+    db,
+    recheck,
+    scopeHash,
+    probe,
+    await observe('recheck', 'Inventory', recheck),
+    original,
+  )
+  expect(finding.status).toBe('MISMATCH')
+  const question = await db.journeyDesignQuestion.findFirstOrThrow({ where: identity })
+  await db.journeyDesignQuestion.update({
+    where: { id: question.id },
+    data: { choice: 'Different context or data', open: false },
+  })
+  await expect(verifyPin(db, identity, scopeHash, probe, original)).rejects.toThrow(/stale/)
+  const fresh = { ...identity, runId: 'fresh' }
+  const verified = await recordVerification(
+    db,
+    fresh,
+    scopeHash,
+    probe,
+    await observe('fresh', 'Inventory', fresh),
+    original,
+    finding.id,
+  )
+  expect(verified.reason).toBe('RECONCILED_MATCH')
+  expect(verified.claimRevisionId).toBe(original.claimRevisionId)
+  expect((await verifyPin(db, identity, scopeHash, probe, original)).observationId).toBe('first')
+  expect((await verifyPin(db, identity, scopeHash, probe, verified)).observationId).toBe('fresh')
 })

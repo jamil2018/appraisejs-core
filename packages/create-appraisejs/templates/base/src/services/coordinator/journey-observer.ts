@@ -124,7 +124,7 @@ function captureState(doc: DocumentReader, guard: Guard, page: Page, scope: Obse
       generation: ++generation,
       capturedAt: new Date().toISOString(),
       complete: complete && !access,
-      signature: hashCanonical({ route, tree, complete, access, matches }),
+      signature: hashCanonical({ route, tree, complete, access, matches, emptySignals: sample.emptySignals }),
       tree,
     }
     const observation = { ...body, digest: hashCanonical({ scope, body, version: 1 }) }
@@ -277,6 +277,7 @@ async function verify(
   if (kind === 'empty') {
     if (response.sample.matches) return end('UNRELATED_MATCHES', 'MISMATCH', 'Result items remain visible')
     if (response.sample.hiddenMatches) return end('HIDDEN_RESULT_ITEMS')
+    if (!response.sample.emptySignals.includes(signal.ref)) return end('AMBIGUOUS_RESULT_REGION')
     result.bindings.emptyResults = resultItems
   }
   if (kind === 'blank') {
@@ -347,6 +348,7 @@ export async function observeJourney(
       // Never replay a possibly dispatched interaction. Keep the caller's reservation open for reconciliation.
       if (action !== 'navigate' || !guard.blocked) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
     }
+    await guard.settle()
     if (!done) guard.disarm()
     if (done && action !== 'fill') reset = action !== 'navigate'
     await hooks.after(event)
@@ -366,7 +368,7 @@ export async function observeJourney(
       if (allowed && (reset || page.url() !== scope.origin + probe.route)) {
         await act(probe.id, 'navigate', async () => {
           await page.goto(guard.allow(probe.route), { waitUntil: 'load', timeout: 7000 })
-          return guard.ready
+          return !guard.blocked
         })
       }
       const ready: Read = sample =>

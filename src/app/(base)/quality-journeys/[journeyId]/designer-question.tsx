@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { designResponses, type DesignerCommand, type DesignerView } from '@/lib/quality-journey/designer'
-import { ProbeFields, probeNames, readProbe } from './designer-authorization'
+import { probeNames } from './designer-authorization'
 import { EvidenceLinks } from './designer-evidence'
 
 type Question = DesignerView['questions'][number]
@@ -79,7 +79,6 @@ export function DesignerQuestion({ question, view, disabled, save, preparing }: 
             questionId: question.id,
             choice,
             note: String(data.get('note') ?? ''),
-            ...(!preparing && replace && probe && { replacement: readProbe(data, probe, probe.route) }),
           })
         }}
       >
@@ -118,17 +117,23 @@ export function DesignerQuestion({ question, view, disabled, save, preparing }: 
           </>
         ) : (
           <>
-            {replace && !preparing && probe && <ProbeFields probe={probe} />}
-            {preparing && (
+            {replace && (
               <p>
-                Preparation can only recheck the examples and paths in the reviewed scenarios. A changed expectation
-                needs a new review.
+                {preparing ? 'Preparation' : 'Design'} can only recheck the approved example. Restore its context before
+                resuming. Changing the location, test data or expected behavior requires a revised brief and approval.
               </p>
             )}
-            <label className="block">
+            {preparing && choice === 'Expected change' && question.reason === 'BINDING_CHANGED' && (
+              <p>
+                If the same behavior is verified with a changed binding, request a new scenario review. Existing
+                approvals stay on their original revisions.
+              </p>
+            )}
+            <label className="block" htmlFor={question.id + '-note'}>
               Your explanation
               <Textarea
                 className="mt-1 min-h-16"
+                id={question.id + '-note'}
                 name="note"
                 maxLength={1000}
                 disabled={disabled}

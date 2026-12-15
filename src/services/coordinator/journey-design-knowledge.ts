@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto'
-import type { Prisma, QualityJourney, QualityJourneyDiscoveryRevision, JourneyVerification } from '@prisma/client'
+import type {
+  Prisma,
+  QualityJourney,
+  QualityJourneyDiscoveryRevision,
+  JourneyVerification,
+  JourneyDesign,
+} from '@prisma/client'
 import { z } from 'zod'
 import { canonicalContractJson as json } from '@/lib/catalog-contracts'
 import { hashCanonical as hash } from '@/lib/quality-journey/analysis-contracts'
@@ -17,7 +23,10 @@ export const planSchema = z
     allowSearch: z.boolean(),
     pins: z.record(z.string()),
     approval: z.string(),
-    recheck: z.object({ portfolioId: z.string(), pins: z.record(z.string()) }).optional(),
+    originalPins: z.record(z.string()).optional(),
+    recheck: z
+      .object({ portfolioId: z.string(), pins: z.record(z.string()), answers: z.record(z.string()).optional() })
+      .optional(),
   })
   .strict()
 export type DesignPlan = z.infer<typeof planSchema>
@@ -210,7 +219,7 @@ async function disputed(tx: Db, scope: DesignScope, scopeHash: string, claimRevi
       journeyId: scope.journeyId,
       discoveryRevisionId: scope.discoveryRevisionId,
       status: 'VERIFIED',
-      reason: 'RECONCILED_MATCH',
+      reason: { in: ['RECONCILED_MATCH', 'SUCCESSOR_REVIEW_REQUIRED'] },
       checkedAt: { gt: conflict.checkedAt },
     },
   }))
@@ -223,6 +232,7 @@ export async function recordVerification(
   probe: DesignProbe,
   check: ObserverCheck,
   reviewed?: JourneyVerification,
+  answeredVerificationId?: string,
 ) {
   if (check.probeId !== probe.id) blocked()
   const { evidenceHash } = await readEvidence(tx, scope, scopeHash, check, probe)
@@ -230,7 +240,7 @@ export async function recordVerification(
   const prior = await lookupCandidate(tx, targetProjectId, scopeHash, probe)
   const key = { journeyId, discoveryRevisionId, probeId: probe.id }
   const question = await tx.journeyDesignQuestion.findUnique({ where: { journeyId_discoveryRevisionId_probeId: key } })
-  const answered = !!question && !question.open
+  const answered = !!question && !question.open && (!reviewed || question.verificationId === answeredVerificationId)
   const changing = !reviewed && answered && question.choice === 'Expected change'
   const matching = prior && prior.subject === check.subject && prior.signal === check.signal
   const dispute = prior && (await disputed(tx, scope, scopeHash, prior.id))
@@ -239,20 +249,32 @@ export async function recordVerification(
   const drift =
     reviewed &&
     (reviewed.claimRevisionId !== prior?.id || json(JSON.parse(reviewed.resultJson).bindings) !== json(check.bindings))
+  const original = reviewed && (JSON.parse(reviewed.resultJson) as ObserverCheck)
+  const successor =
+    drift &&
+    answered &&
+    question.choice === 'Expected change' &&
+    question.reason === 'BINDING_CHANGED' &&
+    original?.subject === check.subject &&
+    original.signal === check.signal &&
+    matching &&
+    (!dispute || reconciled)
   const status =
-    check.status === 'VERIFIED' && drift
+    check.status === 'VERIFIED' && drift && !successor
       ? 'UNRESOLVED'
       : check.status === 'VERIFIED' && contradiction && !changing
         ? 'MISMATCH'
         : check.status
   const reason =
-    status === 'VERIFIED' && reconciled
-      ? 'RECONCILED_MATCH'
-      : drift && status === 'UNRESOLVED'
-        ? 'BINDING_CHANGED'
-        : status !== check.status
-          ? 'STORED_CLAIM_DIFFERS'
-          : check.reason
+    status === 'VERIFIED' && successor
+      ? 'SUCCESSOR_REVIEW_REQUIRED'
+      : status === 'VERIFIED' && reconciled
+        ? 'RECONCILED_MATCH'
+        : drift && status === 'UNRESOLVED' && check.status === 'VERIFIED'
+          ? 'BINDING_CHANGED'
+          : status !== check.status
+            ? 'STORED_CLAIM_DIFFERS'
+            : check.reason
   const observationIdsJson = json(check.observationIds)
   let claim = prior
   if (status === 'VERIFIED' && (!prior || changing)) {
@@ -331,29 +353,72 @@ export async function verifyPin(
   probe: DesignProbe,
   row: JourneyVerification | undefined,
 ) {
+  return readPinnedObservation(tx, scope, scopeHash, probe, row, false)
+}
+
+function sameScope(a: DesignScope, b: DesignScope) {
+  return (
+    a.journeyId === b.journeyId &&
+    a.discoveryRevisionId === b.discoveryRevisionId &&
+    a.targetProjectId === b.targetProjectId
+  )
+}
+
+function assertPinScope(
+  scope: DesignScope,
+  scopeHash: string,
+  probe: DesignProbe,
+  row: JourneyVerification | undefined,
+): asserts row is JourneyVerification & { claimRevisionId: string } {
   if (
     !row ||
     row.status !== 'VERIFIED' ||
     row.scopeHash !== scopeHash ||
     row.probeHash !== hash(probe) ||
     row.probeId !== probe.id ||
-    row.journeyId !== scope.journeyId ||
-    row.targetProjectId !== scope.targetProjectId ||
-    row.discoveryRevisionId !== scope.discoveryRevisionId ||
+    !sameScope(row, scope) ||
     !row.claimRevisionId ||
     row.method !== 'OWNED_CHROMIUM_V1'
   )
     blocked()
-  const claim = await lookupCandidate(tx, scope.targetProjectId, scopeHash, probe)
+}
+
+function verifiedResult(row: JourneyVerification, probe: DesignProbe) {
   const check: ObserverCheck = JSON.parse(row.resultJson)
+  if (
+    check.status !== 'VERIFIED' ||
+    row.observationIdsJson !== json(check.observationIds) ||
+    check.probeId !== probe.id
+  )
+    blocked()
+  return check
+}
+
+async function readPinnedObservation(
+  tx: Db,
+  scope: DesignScope,
+  scopeHash: string,
+  probe: DesignProbe,
+  row: JourneyVerification | undefined,
+  historical: boolean,
+) {
+  assertPinScope(scope, scopeHash, probe, row)
+  const claim = historical
+    ? await tx.journeyProductClaim.findFirst({
+        where: {
+          id: row.claimRevisionId,
+          targetProjectId: scope.targetProjectId,
+          scopeHash,
+          subjectKey: subjectKey(probe),
+        },
+      })
+    : await lookupCandidate(tx, scope.targetProjectId, scopeHash, probe)
+  const check = verifiedResult(row, probe)
   if (
     claim?.id !== row.claimRevisionId ||
     claim.signal !== check.signal ||
     claim.subject !== check.subject ||
-    check.status !== 'VERIFIED' ||
-    row.observationIdsJson !== json(check.observationIds) ||
-    check.probeId !== probe.id ||
-    (await disputed(tx, scope, scopeHash, claim.id))
+    (!historical && (await disputed(tx, scope, scopeHash, claim.id)))
   )
     blocked()
   const { states, evidenceHash } = await readEvidence(tx, { ...scope, runId: row.runId }, scopeHash, check, probe)
@@ -371,7 +436,55 @@ export async function verifyPin(
   }
 }
 
+// Historical pins authenticate the original grant for a fresh recheck. They can never be returned to a provider.
+export async function validateRecheckGrant(input: DesignScope, tx: Db) {
+  await loadDesignEvidence(input, tx, true)
+}
 export async function readVerifiedDesign(input: DesignScope, tx: Db) {
+  return loadDesignEvidence(input, tx, false)
+}
+async function loadDesignEvidence(scope: DesignScope, tx: Db, historical: boolean) {
+  const source = await checkedDesignSource(scope, tx)
+  if (!source) return null
+  const { plan, scopeHash, origin, environmentId } = source
+  const rows = await tx.journeyVerification.findMany({
+    where: { ...scope, id: { in: [...Object.values(plan.pins), ...Object.values(plan.originalPins ?? {})] } },
+  })
+  const pinned = (ids: Record<string, string>, archive: boolean) =>
+    Promise.all(
+      plan.probes.map(probe =>
+        readPinnedObservation(
+          tx,
+          scope,
+          scopeHash,
+          probe,
+          rows.find(row => row.id === ids[probe.id]),
+          archive,
+        ),
+      ),
+    )
+  const checks = await pinned(plan.pins, historical)
+  const issued = plan.originalPins ? await pinned(plan.originalPins, true) : checks
+  const snapshotId = 'design:' + hash(issued.map(c => c.evidenceHash)).slice(7)
+  return { origin, checks, snapshotId, environmentId }
+}
+
+function readyForUse(
+  design: JourneyDesign,
+  scope: DesignScope,
+): design is JourneyDesign & { planJson: string; environmentId: string } {
+  return (
+    design.contractVersion === 1 &&
+    design.targetProjectId === scope.targetProjectId &&
+    design.discoveryRevisionId === scope.discoveryRevisionId &&
+    design.status === 'READY' &&
+    design.pendingOperation === null &&
+    !!design.environmentId &&
+    !!design.planJson
+  )
+}
+
+async function checkedDesignSource(input: DesignScope, tx: Db) {
   const { journeyId, targetProjectId, discoveryRevisionId } = input
   const scope = { journeyId, targetProjectId, discoveryRevisionId }
   const design = await tx.journeyDesign.findUnique({
@@ -382,13 +495,7 @@ export async function readVerifiedDesign(input: DesignScope, tx: Db) {
   const revision = design.journey.activeDiscoveryRevision
   if (
     !revision ||
-    design.contractVersion !== 1 ||
-    design.targetProjectId !== targetProjectId ||
-    design.status !== 'READY' ||
-    design.pendingOperation ||
-    !design.planJson ||
-    !design.environmentId ||
-    design.discoveryRevisionId !== discoveryRevisionId ||
+    !readyForUse(design, scope) ||
     revision.id !== discoveryRevisionId ||
     (await tx.journeyDesignQuestion.count({ where: { ...scope, open: true } }))
   )
@@ -396,19 +503,7 @@ export async function readVerifiedDesign(input: DesignScope, tx: Db) {
   const plan = planSchema.parse(JSON.parse(design.planJson))
   const { origin, scopeHash } = await designContext(design.journey, revision, design.environmentId, tx)
   if (design.scopeHash !== scopeHash || plan.approval !== revision.analysisApprovalContentHash) blocked()
-  const rows = await tx.journeyVerification.findMany({ where: { ...scope, id: { in: Object.values(plan.pins) } } })
-  const checks = await Promise.all(
-    plan.probes.map(probe =>
-      verifyPin(
-        tx,
-        scope,
-        scopeHash,
-        probe,
-        rows.find(row => row.id === plan.pins[probe.id]),
-      ),
-    ),
-  )
-  return { origin, checks, environmentId: design.environmentId }
+  return { origin, scopeHash, plan, environmentId: design.environmentId }
 }
 
 /** Rebuild the live recheck and compare with the exact original, without rewriting any reviewed pin. */
