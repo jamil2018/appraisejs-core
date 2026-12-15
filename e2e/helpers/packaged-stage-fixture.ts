@@ -1,6 +1,13 @@
 import prisma from '../../src/config/db-config'
-import { assertExecutionStageReady } from '../../src/services/coordinator/journey-stage-gate'
+import { assertExecutionStageReady, readJourneyStageGate } from '../../src/services/coordinator/journey-stage-gate'
 import { createQualityJourney } from '../../src/services/coordinator/quality-journey-service'
+
+async function blockedStageTitle(targetProjectId: string, journeyId: string) {
+  const gate = await readJourneyStageGate({ targetProjectId, journeyId }, 'BEFORE_EXECUTION')
+  if (!gate?.blocked || gate.input.kind !== 'READINESS' || gate.input.prepared)
+    throw new Error('The pinned stage must block when approved preparation is missing.')
+  return gate.version.definition.title
+}
 
 async function prepareStageFixture() {
   const database = process.env.DATABASE_URL
@@ -16,6 +23,7 @@ async function prepareStageFixture() {
     })
     return created.journey.journeyId
   }
+  if (mode === 'blocked-stage') return blockedStageTitle(targetProjectId, value)
   if (mode === 'rejection') {
     try {
       await prisma.$transaction(tx => assertExecutionStageReady({ targetProjectId, journeyId: value }, { ids: [] }, tx))
