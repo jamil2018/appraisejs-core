@@ -465,14 +465,30 @@ async function reserveExecution(
   let { frozen } = prepared
   await assertExecutionStageReady(input, { ids: input.preparedRuntimeCapsuleIds, frozen }, tx)
   if (!extra.allowSubset) await assertInitialPreparedSelection(input, journey, frozen, tx)
-  const [environment, target] = await Promise.all([
+  const [environment, target, design] = await Promise.all([
     tx.environment.findFirst({ where: { id: input.environmentId, targetProjectId: input.targetProjectId } }),
     tx.targetProject.findUnique({
       where: { id: input.targetProjectId },
       select: { kind: true, fingerprint: true, automationFramework: true },
     }),
+    tx.journeyDesign.findUnique({
+      where: { journeyId: input.journeyId },
+      select: { targetProjectId: true, environmentId: true },
+    }),
   ])
   if (!environment || !target) throw conflict('Execution environment or target is unavailable.')
+  if (design && (design.targetProjectId !== input.targetProjectId || design.environmentId !== input.environmentId))
+    throw conflict('Run this design only in the exact environment verified for this Journey.')
+  if (
+    design &&
+    (input.browserEngine !== 'CHROMIUM' ||
+      environment.credentialState !== 'NONE' ||
+      environment.username ||
+      environment.passwordEnvironmentVariable ||
+      environment.discoveryAuthTransitPolicyJson ||
+      frozen.some(item => item.nativeTarget))
+  )
+    throw conflict('Verified designs require anonymous Chromium in the reviewed environment.')
   const environmentSnapshot = freezeJourneyExecutionEnvironment(environment, target.kind)
   if (
     extra.historicalPermission &&
@@ -487,7 +503,7 @@ async function reserveExecution(
   requireCompatibleProjectAutomation(input.targetProjectId, target.automationFramework)
   const nativeFrameworkRequested =
     target.automationFramework === 'PLAYWRIGHT' && process.env.APPRAISE_NATIVE_JOURNEY_PROJECT === input.targetProjectId
-  if (!source && !executionScope && target.kind === 'LOCAL_WORKSPACE') {
+  if (!design && !source && !executionScope && target.kind === 'LOCAL_WORKSPACE') {
     const nativePreflight =
       process.env.APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT === input.targetProjectId ? ('typed-v1' as const) : undefined
     const candidates = frozen.map(capsule => {
@@ -512,7 +528,7 @@ async function reserveExecution(
     requireCompatibleProjectAutomation(input.targetProjectId, target.automationFramework, capsule.nativeTarget)
   const executionCycleId = stableId('qjex', input.journeyId, input.idempotencyKey)
   const consentRequired =
-    Boolean(chatOptions || input.executionConsentId) ||
+    Boolean(design || chatOptions || input.executionConsentId) ||
     (rerun && coordinatorSession === trustedHumanCoordinatorSession) ||
     frozen.some(item => item.nativeTarget || !item.harmless)
   const consent = consentRequired

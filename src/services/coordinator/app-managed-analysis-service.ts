@@ -203,9 +203,15 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
           if (observation.kind === 'INSPECTING')
             recordAppManagedWorkerProgress({ ...input, attemptId: task.binding.attemptId }, 'INSPECTING')
         })
-    const evidence = await readAnalysisPageEvidence({ ...input, requirement: task.requirement.data }, client, path =>
-      recordActivity({ kind: 'INSPECTING', path }),
-    )
+    const designer = await client.journeyDesign.findUnique({
+      where: { journeyId: input.journeyId },
+      select: { journeyId: true },
+    })
+    const evidence = designer
+      ? { status: 'AWAITING_CHARTER_APPROVAL', pages: [] }
+      : await readAnalysisPageEvidence({ ...input, requirement: task.requirement.data }, client, path =>
+          recordActivity({ kind: 'INSPECTING', path }),
+        )
     await recordActivity({ kind: 'WRITING' })
     const nativePrompt = [prompt, evidenceInstruction, canonicalContractJson(evidence)].join('\n\n')
     assertManagedJourneyRequest(provider, nativePrompt)

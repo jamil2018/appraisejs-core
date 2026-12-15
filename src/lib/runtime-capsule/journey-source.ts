@@ -1,3 +1,8 @@
+import type { VerifiedRun } from '../../../packages/cucumber-runtime/src/verified-run'
+import { hasVerifiedPreparedIntent, preparedIntentRelations } from '@/services/coordinator/prepared-approved-intent'
+import { exactReviewedScenarioRevision } from '@/services/coordinator/prepared-scenario-approval'
+import { designPlan, designPin, designProof } from '@/services/coordinator/journey-design-gates'
+import { readVerifiedDesign } from '@/services/coordinator/journey-design-knowledge'
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { readPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
 import type { Prisma, PrismaClient } from '@prisma/client'
@@ -99,7 +104,14 @@ async function verifyTypedExecutionConsent(
 async function verifyPreparedSource(client: Prisma.TransactionClient, source: FrozenSource, cycle: ExecutionCycle) {
   const prepared = await client.qualityJourneyPreparedRuntimeCapsule.findUniqueOrThrow({
     where: { id: source.preparedCapsuleId },
-    include: { materialization: true },
+    include: {
+      materialization: {
+        include: {
+          ...preparedIntentRelations,
+          journey: { select: { designer: { select: { environmentId: true } } } },
+        },
+      },
+    },
   })
   const capsuleIdentity = preparedRuntimeCapsuleSchema.parse({
     schemaVersion: 'appraise.quality-journey/v1',
@@ -130,6 +142,61 @@ async function verifyPreparedSource(client: Prisma.TransactionClient, source: Fr
   )
     throw new Error('The approved materialization and saved locator snapshot differ.')
   verifyMaterializedScenario(prepared, source)
+  // The policy comes exclusively from a re-derived proof for this exact immutable approved revision.
+  // Changing the project rollout switch cannot opt this run out of its original restrictions.
+  const row = prepared.materialization
+  const designer = row.journey?.designer
+  const scenario = row.scenarioRevision && exactReviewedScenarioRevision(row.scenarioRevision)
+  const pin = scenario && designProof(scenario)
+  if (!designer && !pin) return
+  if (
+    !designer ||
+    !scenario ||
+    !pin ||
+    !hasVerifiedPreparedIntent(row) ||
+    designer.environmentId !== cycle.environmentId ||
+    cycle.browserEngine !== 'CHROMIUM' ||
+    source.nativeTarget ||
+    row.scenarioRevision.contentHash !== source.scenarioContentHash ||
+    row.journeyId !== cycle.journeyId ||
+    row.targetProjectId !== cycle.targetProjectId ||
+    row.targetBindingAssociations[0]?.targetBinding.testCaseId !== source.testCaseId ||
+    hashRuntimeCapsuleValue(JSON.parse(row.targetBindingAssociations[0].targetBinding.bindingJson)) !==
+      source.targetBindingHash
+  )
+    throw new Error('Journey run does not match its verified design.')
+  const design = await readVerifiedDesign(
+    {
+      journeyId: cycle.journeyId,
+      targetProjectId: cycle.targetProjectId,
+      discoveryRevisionId: row.portfolioRevision.discoveryRevisionId,
+    },
+    client,
+  )
+  const check = design?.checks.find(candidate => candidate.id === pin.verificationId)
+  if (
+    !design ||
+    !check ||
+    design.environmentId !== cycle.environmentId ||
+    designPin(
+      { ...designPlan(design.origin, check), discoveryObservationId: scenario.enrichment.observationIds[0] },
+      scenario,
+    ) !== scenario.enrichment.feasibilityNotes[0]
+  )
+    throw new Error('The approved design policy changed.')
+  const { route, detailRoute, kind, region, expected, query } = check.probe
+  return {
+    caseId: source.testCaseId,
+    origin: design.origin,
+    route,
+    kind,
+    ...(detailRoute ? { detailRoute } : {}),
+    ...(region ? { region } : {}),
+    ...(expected ? { expected } : {}),
+    ...(query ? { query } : {}),
+    bindings: check.bindings,
+    operations: pin.operations.flat(),
+  } satisfies VerifiedRun
 }
 
 function verifyMaterializedScenario(
@@ -229,7 +296,7 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
     select: { automationFramework: true },
   })
   requireCompatibleProjectAutomation(cycle.targetProjectId, project?.automationFramework, source.nativeTarget)
-  await verifyPreparedSource(client, source, cycle)
+  const verifiedRun = await verifyPreparedSource(client, source, cycle)
   if (source.nativePreflight) await verifyTypedExecutionConsent(client, source, cycle, sources)
   const bindingRow = await client.qualityJourneyAutomationTargetBinding.findUniqueOrThrow({
     where: { id: source.targetBindingId },
@@ -257,6 +324,7 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
     throw new Error('Journey source identity or protection changed during capture.')
   return {
     sharedResourceProtection,
+    ...(verifiedRun ? { verifiedRun } : {}),
     supplementalLocators: reviewedSupplementalLocators({
       manifestJson: source.manifestJson,
       scenarioRevisionId: source.scenarioRevisionId,

@@ -1662,6 +1662,8 @@ export async function startQualityJourneyDiscoveryBrowserSession(
   reservedSessionId?: string,
 ) {
   const request = startSchema.parse(input)
+  if (await client.journeyDesign.findUnique({ where: { journeyId: request.journeyId }, select: { journeyId: true } }))
+    throw new ServiceError('Use the scoped inspection controls in Scenario design.', 'CONFLICT')
   const runtime = selectDiscoveryRuntime(request.accessMode, runtimeOverride)
   assertNoUnresolvedOwnedCleanup(request.journeyId, request.targetProjectId)
   const sessionId =

@@ -719,6 +719,7 @@ model ProjectConversationRead {
 }
 
 model QualityJourney {
+  designer                          JourneyDesign?
   extensionPins                     JourneyStagePin[]
   templateSelection                 JourneyTemplateSelection?
   managedWorkerSlot                 QualityJourneyManagedWorkerSlot?
@@ -3679,4 +3680,129 @@ model JourneyTemplateSelection {
   templateVersion JourneyTemplateVersion @relation(fields: [templateVersionId, targetProjectId], references: [id, targetProjectId], onDelete: Restrict)
 
   @@unique([journeyId, targetProjectId])
+}
+
+/// Created only at Journey creation. Absent rows keep the legacy contract.
+model JourneyDesign {
+  journeyId           String                    @id
+  targetProjectId     String
+  contractVersion     Int                       @default(1)
+  discoveryRevisionId String?
+  scopeHash           String?
+  environmentId       String?
+  planJson            String?
+  status              String                    @default("WAITING")
+  version             Int                       @default(0)
+  runId               String?
+  pendingOperation    String?
+  updatedAt           DateTime                  @updatedAt
+  journey             QualityJourney            @relation(fields: [journeyId, targetProjectId], references: [id, targetProjectId], onDelete: Restrict)
+  observations        JourneyObservation[]
+  claims              JourneyProductClaim[]
+  checks              JourneyVerification[]
+  questions           JourneyDesignQuestion[]
+  checkpoints         JourneyDesignCheckpoint[]
+
+  @@unique([journeyId, targetProjectId])
+}
+
+model JourneyObservation {
+  id                  String        @id
+  journeyId           String
+  targetProjectId     String
+  discoveryRevisionId String
+  runId               String
+  scopeHash           String
+  contextJson         String
+  route               String
+  generation          Int
+  signature           String
+  capturedAt          DateTime
+  captureVersion      Int           @default(1)
+  digest              String
+  snapshotJson        String
+  design              JourneyDesign @relation(fields: [journeyId, targetProjectId], references: [journeyId, targetProjectId], onDelete: Restrict)
+
+  @@index([targetProjectId, scopeHash, route, signature])
+  @@index([journeyId, discoveryRevisionId])
+}
+
+/// Append a successor to change a claim. Verification and decisions are separate events.
+model JourneyProductClaim {
+  id                 String                @id
+  journeyId          String
+  targetProjectId    String
+  scopeHash          String
+  subjectKey         String
+  revision           Int
+  predecessorId      String?
+  subject            String
+  action             String
+  signal             String
+  reason             String
+  observationIdsJson String
+  createdAt          DateTime              @default(now())
+  design             JourneyDesign         @relation(fields: [journeyId, targetProjectId], references: [journeyId, targetProjectId], onDelete: Restrict)
+  checks             JourneyVerification[]
+
+  @@unique([targetProjectId, scopeHash, subjectKey, revision])
+  @@unique([id, targetProjectId, scopeHash])
+}
+
+model JourneyVerification {
+  id                  String               @id
+  journeyId           String
+  targetProjectId     String
+  discoveryRevisionId String
+  runId               String
+  probeId             String
+  probeHash           String
+  scopeHash           String
+  claimRevisionId     String?
+  status              String
+  reason              String
+  evidenceHash        String
+  observationIdsJson  String
+  resultJson          String
+  checkedAt           DateTime             @default(now())
+  method              String               @default("OWNED_CHROMIUM_V1")
+  design              JourneyDesign        @relation(fields: [journeyId, targetProjectId], references: [journeyId, targetProjectId], onDelete: Restrict)
+  claim               JourneyProductClaim? @relation(fields: [claimRevisionId, targetProjectId, scopeHash], references: [id, targetProjectId, scopeHash], onDelete: Restrict)
+
+  @@unique([runId, probeId])
+  @@index([journeyId, discoveryRevisionId, probeId, checkedAt])
+  @@index([claimRevisionId, status])
+}
+
+model JourneyDesignQuestion {
+  id                  String        @id
+  journeyId           String
+  targetProjectId     String
+  discoveryRevisionId String
+  probeId             String
+  verificationId      String
+  prior               String
+  current             String
+  reason              String
+  open                Boolean       @default(true)
+  choice              String?
+  note                String        @default("")
+  design              JourneyDesign @relation(fields: [journeyId, targetProjectId], references: [journeyId, targetProjectId], onDelete: Restrict)
+
+  @@unique([journeyId, discoveryRevisionId, probeId])
+}
+
+model JourneyDesignCheckpoint {
+  id                  String        @id
+  journeyId           String
+  targetProjectId     String
+  discoveryRevisionId String
+  runId               String
+  operation           String
+  status              String
+  detailJson          String
+  createdAt           DateTime      @default(now())
+  design              JourneyDesign @relation(fields: [journeyId, targetProjectId], references: [journeyId, targetProjectId], onDelete: Restrict)
+
+  @@index([journeyId, discoveryRevisionId, createdAt])
 }

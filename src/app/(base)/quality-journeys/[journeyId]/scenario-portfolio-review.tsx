@@ -13,6 +13,9 @@ import { Textarea } from '@/components/ui/textarea'
 import { useHydrated } from '@/hooks/use-hydrated'
 import { toast } from '@/hooks/use-toast'
 
+import type { DesignerView } from '@/lib/quality-journey/designer'
+import { designPinSchema } from '@/lib/quality-journey/designer-pin'
+import { EvidenceLinks } from './designer-evidence'
 import { ScenarioFlow, type ScenarioFlowStep } from './scenario-flow'
 
 import {
@@ -121,6 +124,51 @@ function ScenarioStepsView({ steps, title }: { steps: ScenarioFlowStep[]; title:
   )
 }
 
+function ScenarioDesignEvidence({ design, enrichment }: { design: DesignerView; enrichment: Record<string, unknown> }) {
+  const pin = designPinSchema.safeParse(read(list(enrichment.feasibilityNotes)[0] ?? '')).data
+  const check =
+    pin &&
+    design.checks.find(
+      item =>
+        item.id === pin.verificationId &&
+        item.claimRevisionId === pin.claimRevisionId &&
+        item.observationIds.includes(pin.observationId),
+    )
+  if (!check || !pin)
+    return <p className="mt-3 text-sm text-warning">This revision has no linked design evidence available.</p>
+  const probe = design.probes.find(item => item.id === check.probeId)
+  return (
+    <details className="mt-4 space-y-2 text-sm [overflow-wrap:anywhere]">
+      <summary className="app-focus w-fit cursor-pointer rounded text-selection">Evidence for these steps</summary>
+      <p>
+        {check.subject} · {check.signal}
+      </p>
+      <EvidenceLinks observations={design.observations} ids={check.observationIds} />
+      <ul className="list-disc pl-4">
+        {design.requirements
+          .filter(item => probe?.requirementIds.includes(item.id))
+          .map(item => (
+            <li key={item.id}>{item.label}</li>
+          ))}
+      </ul>
+      <details className="space-y-1 text-xs text-muted-foreground">
+        <summary className="app-focus w-fit cursor-pointer rounded">Automation details</summary>
+        <p>Claim revision · {pin.claimRevisionId}</p>
+        <p>Verification · {pin.verificationId}</p>
+        <p>Evidence · {pin.evidenceHash}</p>
+        <p>Mapping · {pin.mappingHash}</p>
+        <ol className="space-y-1">
+          {pin.operations.map((operations, index) => (
+            <li key={index}>
+              Step {index + 1} · {operations.join(' → ')}
+            </li>
+          ))}
+        </ol>
+      </details>
+    </details>
+  )
+}
+
 function ScenarioTechnicalDetails({
   scenario,
   intent,
@@ -163,7 +211,9 @@ function ScenarioTechnicalDetails({
             <p>Signals: {list(intent.expectedSignals).join(', ')}</p>
             <p>Scout facts: {list(enrichment.observationIds).join(', ')}</p>
             <p>Resource assumptions: {list(enrichment.resourceAssumptionIds).join(', ')}</p>
-            <p>Feasibility notes: {list(enrichment.feasibilityNotes).join(', ')}</p>
+            {list(enrichment.feasibilityNotes).length > 0 && (
+              <p>Feasibility notes: {list(enrichment.feasibilityNotes).join(', ')}</p>
+            )}
             <p>
               Sequence {String(layout.sequence ?? '?')} · Graph position: {String(layout.x ?? '?')},{' '}
               {String(layout.y ?? '?')}
@@ -219,12 +269,14 @@ function ScenarioPlan({ steps, title }: { steps: ScenarioFlowStep[]; title: stri
 }
 
 function ScenarioReviewCard({
+  design,
   scenario,
   review,
   onDecide,
   onAddComment,
 }: {
   scenario: Scenario
+  design?: DesignerView | null
   review: { isPending: boolean; hasFeedback: boolean; hasComment: boolean } | null
   onDecide: (scenarioRevisionId: string, decision: 'APPROVED' | 'REJECTED') => void
   onAddComment: (scenarioRevisionId: string) => void
@@ -239,7 +291,15 @@ function ScenarioReviewCard({
       <ScenarioReviewHeader decision={scenario.decisions[0]?.decision} title={title} />
       {typeof intent.narrative === 'string' && <p className="mt-4 text-sm text-foreground">{intent.narrative}</p>}
       <ScenarioPlan steps={steps} title={title} />
-      <ScenarioTechnicalDetails enrichment={enrichment} intent={intent} layout={layout} scenario={scenario} />
+      {design && <ScenarioDesignEvidence design={design} enrichment={enrichment} />}
+      <ScenarioTechnicalDetails
+        enrichment={
+          design ? { ...enrichment, feasibilityNotes: list(enrichment.feasibilityNotes).slice(1) } : enrichment
+        }
+        intent={intent}
+        layout={layout}
+        scenario={scenario}
+      />
       {review && !scenario.decisions.length && (
         <ScenarioDecisionControls
           hasComment={review.hasComment}
@@ -527,11 +587,13 @@ function ScenarioPortfolioReviewControls({
 
 function ScenarioPortfolioReviewContent({
   portfolio,
+  design,
   journeyId,
   stage,
   stateHash,
 }: {
   portfolio: Portfolio
+  design?: DesignerView | null
   journeyId: string
   stage: string
   stateHash: string
@@ -773,6 +835,7 @@ function ScenarioPortfolioReviewContent({
                     }
                   : null
               }
+              design={design}
               scenario={selectedScenario}
             />
           )}
@@ -803,17 +866,26 @@ function ScenarioPortfolioReviewContent({
 
 export function ScenarioPortfolioReview({
   portfolio,
+  design,
   journeyId,
   stage,
   stateHash,
 }: {
   portfolio: Portfolio | null
+  design?: DesignerView | null
   journeyId: string
   stage: string
   stateHash: string
 }) {
   if (!portfolio) return null
   return (
-    <ScenarioPortfolioReviewContent journeyId={journeyId} portfolio={portfolio} stage={stage} stateHash={stateHash} />
+    <ScenarioPortfolioReviewContent
+      key={portfolio.artifactRevisionId}
+      design={design}
+      journeyId={journeyId}
+      portfolio={portfolio}
+      stage={stage}
+      stateHash={stateHash}
+    />
   )
 }

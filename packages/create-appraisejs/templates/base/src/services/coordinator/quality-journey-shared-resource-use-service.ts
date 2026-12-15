@@ -1,3 +1,5 @@
+import { assertDesignMappings } from './journey-design-gates-service'
+import { exactReviewedScenarioRevision } from './prepared-scenario-approval'
 import { createHash } from 'node:crypto'
 import type {
   Prisma,
@@ -809,10 +811,46 @@ async function readMaterializationSource(
       } else return refuse('MATERIALIZATION_RESOURCE_REFERENCE_UNSUPPORTED')
     }
   }
+  let designBinding = false
+  if (
+    reconstructed.proposal.steps.some(step => step.locatorRequirements.some(req => req.reviewedSelector?.evidenceHash))
+  ) {
+    const scenario = await tx.qualityJourneyScenarioRevision.findFirst({
+      where: {
+        scenarioRevisionId: row.scenarioRevisionId,
+        contentHash: row.scenarioContentHash,
+        portfolioRevision: {
+          journeyId: scope.journeyId,
+          targetProjectId: scope.targetProjectId,
+          artifactRevisionId: row.portfolioRevisionId,
+          contentHash: row.portfolioContentHash,
+        },
+      },
+      include: { portfolioRevision: { select: { discoveryRevisionId: true } } },
+    })
+    if (!scenario) return refuse('MATERIALIZATION_DESIGN_REVISION_MISSING')
+    const exact = exactReviewedScenarioRevision(scenario)
+    if (!exact) return refuse('MATERIALIZATION_DESIGN_REVISION_MISSING')
+    designBinding = await assertDesignMappings(
+      { ...scope, discoveryRevisionId: scenario.portfolioRevision.discoveryRevisionId },
+      [exact],
+      [reconstructed.proposal],
+      tx,
+    )
+  }
   for (const step of reconstructed.proposal.steps) {
     for (const requirement of step.locatorRequirements) {
       if (requirement.reviewedSelector) {
-        await assertOperatorAutomationLocatorAuthority({ journeyId: scope.journeyId, targetProjectId: scope.targetProjectId, workItemId: row.workItemId, attemptId: row.attemptId }, tx)
+        if (!designBinding)
+          await assertOperatorAutomationLocatorAuthority(
+            {
+              journeyId: scope.journeyId,
+              targetProjectId: scope.targetProjectId,
+              workItemId: row.workItemId,
+              attemptId: row.attemptId,
+            },
+            tx,
+          )
         continue
       }
       if (!requirement.locatorId) return refuse('MATERIALIZATION_RUNTIME_LOCATOR_UNRESOLVED')

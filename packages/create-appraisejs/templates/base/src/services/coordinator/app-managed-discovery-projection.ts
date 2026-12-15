@@ -149,6 +149,7 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
     if (!('evidence' in data) || !data.evidence[0]) throw new Error('No selected captured snapshot.')
     const pages = indexAppManagedScoutFacts(data)
     const facts = pages.flatMap(({ page, facts }) => facts.map(({ fact }) => ({ page, fact })))
+    if (data.designerResources) selection.factIndexes = facts.map((_, i) => i)
     const targetSnapshot = reviewedScoutSnapshot(pages.map(({ page }) => page))
     if (new Set(selection.factIndexes).size !== selection.factIndexes.length)
       throw new Error('Duplicate captured fact selection.')
@@ -282,6 +283,15 @@ export function projectAppManagedDiscoverySelection(task: DiscoveryTask, value: 
         evidenceReceiptIds,
         ...(choice.classification === 'CROSS_TARGET' ? { sourceTargetProjectId: resource.sourceTargetProjectId } : {}),
       })
+    }
+    for (const id of data.designerResources ?? []) {
+      if (id.startsWith('step:') && !categories.reusable.some(row => row.resourceId === id))
+        throw new ResourceSelectionError(
+          'PINNED_OPERATION',
+          'classifications lacks required COMPATIBLE step at resourceIndex=' +
+            resources.findIndex(resource => resource.id === id) +
+            '.',
+        )
     }
     for (const selected of [...categories.reusable]) {
       if (selected.resourceKind !== 'STEP_DEFINITION') continue

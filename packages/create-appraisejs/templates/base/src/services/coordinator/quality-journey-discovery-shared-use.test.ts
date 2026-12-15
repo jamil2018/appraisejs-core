@@ -427,6 +427,7 @@ function fixture(mode: 'MANAGED' | 'EXTERNAL_V1' = 'MANAGED') {
     contentHash: hash('analysis'),
   }
   const tx = {
+    journeyDesign: { findUnique: vi.fn(async () => null) },
     qualityJourneyBlocker: { findMany: vi.fn(async () => []) },
     qualityJourney: {
       findFirst: vi.fn(async () => detached(journey)),

@@ -33,6 +33,7 @@ const frozenScope = z
 export async function readAppManagedAnonymousDiscoveryCapture(input: Input, tx: Prisma.TransactionClient) {
   const journey = await tx.qualityJourney.findFirst({
     where: { id: input.journeyId, targetProjectId: input.targetProjectId },
+    include: { designer: { select: { journeyId: true } } },
   })
   if (!journey) throw new ServiceError('Quality Journey was not found in the active project.', 'NOT_FOUND')
   const inactive = { status: 'INACTIVE' as const, request: null }
@@ -46,6 +47,7 @@ export async function readAppManagedAnonymousDiscoveryCapture(input: Input, tx: 
     JSON.parse(journey.unresolvedQuestionIdsJson).length
   )
     return inactive
+  if (journey.designer) return inactive
   const session = await tx.qualityJourneyCoordinatorSession.findUnique({
     where: { id: journey.currentCoordinatorSessionId },
   })

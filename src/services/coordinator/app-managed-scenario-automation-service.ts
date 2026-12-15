@@ -1,3 +1,4 @@
+import { DesignFieldError } from './journey-design-gates'
 import { logManagedJourney } from './app-managed-journey-log'
 import { z } from 'zod'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
@@ -138,6 +139,10 @@ async function runAppManagedScenarioAutomation(
     )
     if (result.outcome !== 'COMMITTED') conflict('Scenario design needs reconciliation before dispatch.')
   }
+  if (input.role === 'AUTOMATOR') {
+    const { ensureDesignRecheck } = await import('./journey-design-inspection')
+    await ensureDesignRecheck(input, client)
+  }
   await sender.assertReady?.()
   const task = await prepareAppManagedScenarioAutomationTask(
     {
@@ -251,6 +256,8 @@ async function runAppManagedScenarioAutomation(
         stage,
         error,
       })
+    if (stage === 'SEMANTIC_VALIDATION' && input.role === 'TEST_SCENARIO_DESIGNER' && error instanceof DesignFieldError)
+      return replaceIncompleteScenarioDraft(input, owner, task.binding.attemptId, error, client)
     if (error instanceof ManagedScenarioCoverageError)
       return replaceIncompleteScenarioDraft(input, owner, task.binding.attemptId, error, client)
     await client.qualityJourneyWorkAttempt.updateMany({
@@ -295,7 +302,7 @@ async function replaceIncompleteScenarioDraft(
   input: Input,
   owner: import('./quality-journey-coordinator-session').CoordinatorSessionBinding,
   attemptId: string,
-  error: ManagedScenarioCoverageError,
+  error: ManagedScenarioCoverageError | DesignFieldError,
   client: PrismaClient,
 ) {
   const failure = {
@@ -303,7 +310,10 @@ async function replaceIncompleteScenarioDraft(
     stage: 'OUTPUT_VALIDATION',
     senderCleanupVerified: true,
     canonicalSubmissionStarted: false,
-    rejection: { kind: 'COVERAGE', missingRequirementIds: error.missingRequirementIds },
+    rejection:
+      error instanceof DesignFieldError
+        ? { kind: 'SCHEMA', issues: [{ code: 'custom', path: error.field, message: error.message }] }
+        : { kind: 'COVERAGE', missingRequirementIds: error.missingRequirementIds },
   }
   const stored = await client.qualityJourneyWorkAttempt.updateMany({
     where: {

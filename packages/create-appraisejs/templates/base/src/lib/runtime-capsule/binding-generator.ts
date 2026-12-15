@@ -66,9 +66,16 @@ export function generateExecutableBindings(input: {
   sealedDefinitions: readonly SealedStepDefinition[]
   extensionModules: Record<string, string>
   runtimeImport: string
+  guarded?: boolean
 }) {
   const staticRegistrations = registrationLines(input.bindings)
-  const editFailureHandler = managedEditFailureHandler(input.sealedDefinitions)
+  const editFailureHandler = input.guarded
+    ? `const dispatchWithValueFreeEditFailure = async input => {
+  try { return await dispatchStepInvocation(input) }
+  catch { throw new Error('The approved browser operation failed. Check the current page against the verified design.') }
+}
+`
+    : managedEditFailureHandler(input.sealedDefinitions)
   return `import { Given, When, Then, dispatchStepInvocation } from '${input.runtimeImport}'
 
 const cases = ${canonicalRuntimeCapsuleJson(input.bindings)}

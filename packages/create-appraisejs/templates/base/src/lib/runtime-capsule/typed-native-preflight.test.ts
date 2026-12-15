@@ -3,7 +3,10 @@ import { gunzipSync } from 'node:zlib'
 import { expect, it } from 'vitest'
 import { canonicalRuntimeCapsuleJson, hashRuntimeCapsuleValue } from './contracts'
 import { parseAndReconcileCucumberDryRun } from './cucumber-dry-run-report'
-import { verifyTypedNativeSelection } from './typed-native-preflight'
+import { verifyTypedNativeSelection as verifyCurrentSelection } from './typed-native-preflight'
+import { retainedNativePreflight } from '@/test/retained-native-preflight'
+
+const verifyTypedNativeSelection = await retainedNativePreflight()
 
 type Scope = Parameters<typeof verifyTypedNativeSelection>[0]
 // The archived bytes are the original Playwright run in review/m03-families/evidence/replay-playwright.json.
@@ -100,3 +103,8 @@ it.each(['approval', 'expectation', 'plan', 'selection', 'compiler'] as const)(
     expect(() => verifyTypedNativeSelection(scope, files)).toThrow(/case set|recompiled|mapping/)
   },
 )
+
+it('refuses the retained v3 capsule with the current handler registry', () => {
+  const { scope, files } = fixture()
+  expect(() => verifyCurrentSelection(scope, files)).toThrow(/handler or version has not qualified/)
+})

@@ -234,13 +234,19 @@ function buildReviewedRuntimeCapsuleFiles(input: {
   runtimeInput: SelectedTestRuntimeInput
   extensionArtifacts: unknown[]
   sealedDefinitions?: Array<Pick<SealedRuntimeStepDefinition, 'step' | 'definition'>>
+  verifiedRun?: JourneyCapsuleSource['verifiedRun']
   verifiedExtensionArtifacts?: boolean
 }) {
   const cases = expectedCases(input.node, input.runtimeInput)
   // The closed definition set includes operations reached through a reviewed composition.
-  const withholdTrace = (input.sealedDefinitions ?? []).some(({ definition: { execution } }) =>
-    execution.kind === 'operation' && execution.runtime === 'browser' && sensitiveTraceOperations.has(execution.handlerId),
-  )
+  const withholdTrace =
+    !!input.verifiedRun ||
+    (input.sealedDefinitions ?? []).some(
+      ({ definition: { execution } }) =>
+        execution.kind === 'operation' &&
+        execution.runtime === 'browser' &&
+        sensitiveTraceOperations.has(execution.handlerId),
+    )
   const locatorBindings = input.runtimeInput.locatorBindings ?? []
   const bindings = input.node.appraiseArtifacts.testCases.map(testCase => ({
     caseId: testCase.id,
@@ -325,11 +331,12 @@ function buildReviewedRuntimeCapsuleFiles(input: {
             extensions.map(extension => [`${extension.id}@${extension.version}`, `../${extension.path}`]),
           ),
           runtimeImport: APPRAISE_RUNTIME_IMPORT,
+          guarded: !!input.verifiedRun,
         }),
       ),
     },
     ...extensions,
-    ...generateSupportFiles(APPRAISE_RUNTIME_IMPORT, APPRAISE_HOOKS_IMPORT, withholdTrace),
+    ...generateSupportFiles(APPRAISE_RUNTIME_IMPORT, APPRAISE_HOOKS_IMPORT, withholdTrace, input.verifiedRun),
     {
       path: 'cucumber.mjs',
       role: 'config',
@@ -763,7 +770,19 @@ export class RuntimeCapsuleMaterializer {
       runtimeInputHash: hashRuntimeCapsuleValue(runtimeInput),
     }
     const extensionArtifacts = captured ? [] : await authoredExtensionArtifacts(sealedDefinitions, this.prisma)
+    const verifiedRun = captured?.source.verifiedRun
+    if (
+      verifiedRun &&
+      (testRun.environment.credentialState !== 'NONE' ||
+        testRun.environment.username ||
+        testRun.environment.passwordEnvironmentVariable ||
+        new URL(testRun.environment.baseUrl).origin !== verifiedRun.origin ||
+        testRun.browserEngine !== 'CHROMIUM' ||
+        captured?.source.identity.nativeTarget)
+    )
+      throw new Error('Verified Journey execution requires its exact anonymous Chromium environment.')
     const built = buildReviewedRuntimeCapsuleFiles({
+      verifiedRun,
       node,
       runtimeInput,
       extensionArtifacts,

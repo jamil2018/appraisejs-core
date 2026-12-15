@@ -176,6 +176,14 @@ export async function prepareAppManagedDiscoveryTask(
         ? 'Choose captured factIndexes relevant to the approved charter from the operator-reviewed pages below. Select at least one factIndex from every page. Each index is zero-based across all pages and may be chosen once. Return only {"factIndexes":[0,...]}. Do not author observations.'
         : 'Exactly ONE trusted snapshot is selected below. Choose factIndexes of its captured facts relevant to the approved charter; return only {"factIndexes":[0,...]}. Never mix snapshots or author observations. Each index is zero-based and may be chosen once.'
       : 'Choose the exact frozen target MODULE index as destinationResourceIndex. Classify resource indices against requirement indices with a brief rationale. Include the selected destination module as COMPATIBLE for at least one requirement. Each resource/requirement pair may appear once. List entries in relative preference order; Appraise assigns ranks. Every requirement needs a classification or a missing capability rationale. Missing entries describe real gaps, not invented resources. Return exactly destinationResourceIndex, classifications and missing arrays.',
+    ...(current.designerResources
+      ? [
+          scoutEvidence
+            ? 'Continue the same design session. Select every verified factIndex exactly once.'
+            : 'Continue the same design session. Include these frozen step and operation IDs as COMPATIBLE by selecting their exact resource indices: ' +
+              canonicalContractJson(current.designerResources),
+        ]
+      : []),
     ...(prepared.feedback
       ? [
           `Correct the rejected resource selection. Validation error: ${prepared.feedback} Return a complete corrected selection using the same frozen inventory. Do not repeat page inspection.`,

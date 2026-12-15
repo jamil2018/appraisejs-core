@@ -7,15 +7,29 @@ import { journeyStageName } from '@/lib/quality-journey/journey-stages'
 import { cn } from '@/lib/utils'
 import { useJourneyStatusFreshness, useJourneyStatusObservationContext } from './journey-status-observation'
 
-export function JourneyStageLabel({ stage, question }: { stage: string; question: boolean }) {
+export function JourneyStageLabel({
+  stage,
+  question,
+  unifiedDesign,
+}: {
+  stage: string
+  question: boolean
+  unifiedDesign?: boolean
+}) {
   const { snapshot } = useJourneyStatusObservationContext()
   const current = snapshot?.lifecycle.stage ?? stage
   const display = snapshot?.presentation
   const status = display?.statusLabel
+  const label =
+    unifiedDesign && ['DISCOVERY', 'SCENARIO_DESIGN', 'SCENARIO_REVIEW'].includes(current)
+      ? current === 'SCENARIO_REVIEW'
+        ? 'Scenario review'
+        : 'Scenario design'
+      : (display?.stageLabel ?? journeyStageName(current))
   const needsAnswer = snapshot ? snapshot.attention.unresolvedQuestionCount > 0 : question
   return (
     <p className="text-xs font-medium text-muted-foreground">
-      {needsAnswer && current === 'ANALYSIS' ? 'Question' : (display?.stageLabel ?? journeyStageName(current))}
+      {needsAnswer && current === 'ANALYSIS' ? 'Question' : label}
       {status && status !== 'Active' ? ` · ${status}` : null}
     </p>
   )
@@ -31,6 +45,7 @@ type Activity = {
   legacy: boolean
   question: boolean
   discoveryCaptureStatus?: string | null
+  designActivity?: string
   awaitingTestPlan?: boolean
   awaitingReportReview?: boolean
   runReport?: { cycleId: string; href: string | null }
@@ -64,6 +79,7 @@ function activityLabel(state: Activity, runtime?: string | null, role?: string, 
   }
   if (state.blocked) return 'Action needed to continue'
   if (state.question) return 'Waiting for your answer'
+  if (state.stage === 'DISCOVERY' && state.designActivity && runtime !== 'RUNNING') return state.designActivity
   if (state.stage === 'DISCOVERY') {
     switch (state.discoveryCaptureStatus) {
       case 'INSPECTING':

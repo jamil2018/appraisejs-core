@@ -1,0 +1,360 @@
+import { randomUUID } from 'node:crypto'
+import type { PrismaClient, Prisma, QualityJourneyDiscoveryRevision } from '@prisma/client'
+import { canonicalContractJson as json } from '@/lib/catalog-contracts'
+import { hashCanonical as hash } from '@/lib/quality-journey/analysis-contracts'
+import {
+  discoveryBrowserReceiptSchema,
+  discoveryBrowserReceiptIssuer,
+  discoveryBrowserReceiptKind,
+  discoveryBrowserVerificationStrength,
+} from '@/lib/quality-journey/discovery-browser-contracts'
+import { assertCurrentCoordinatorSession } from './quality-journey-coordinator-session'
+import {
+  blocked,
+  checkpoint,
+  designContext,
+  lookupCandidate,
+  recordVerification,
+  readVerifiedDesign,
+  validateRecheckGrant,
+  planSchema,
+  assertDesignRecheck,
+  type DesignPlan,
+  type RunScope,
+} from './journey-design-knowledge'
+import { logManagedJourney } from './app-managed-journey-log'
+import { observeJourney, type ObserverEvent } from './journey-observer'
+import { startJourneyObserver } from './journey-observer-runtime'
+
+type Reservation = Awaited<ReturnType<typeof designContext>> & {
+  run: RunScope
+  environmentId: string
+  plan: DesignPlan
+  expectedStateHash: string
+  ownerId: string
+  generation: number
+}
+type Db = Prisma.TransactionClient
+
+async function assertRun(tx: Db, r: Reservation, pendingOperation: string | null = null) {
+  const { journeyId, targetProjectId, runId, discoveryRevisionId } = r.run
+  const scope = { journeyId, targetProjectId }
+  const { journey } = await assertCurrentCoordinatorSession(
+    {
+      ...scope,
+      coordinatorSessionId: r.ownerId,
+      coordinatorGeneration: r.generation,
+      coordinatorPrincipalId: 'appraise-local:' + targetProjectId,
+    },
+    tx,
+  )
+  const design = await tx.journeyDesign.findFirst({
+    where: { ...scope, runId, discoveryRevisionId, pendingOperation, status: 'RUNNING' },
+  })
+  const revision = await tx.qualityJourneyDiscoveryRevision.findUnique({
+    where: { id: discoveryRevisionId },
+    include: { scoutWorkItem: true },
+  })
+  if (
+    !design ||
+    !revision ||
+    journey.status !== 'ACTIVE' ||
+    (r.plan.recheck
+      ? journey.stage !== 'AUTOMATION' || journey.activeScenarioPortfolioRevisionId !== r.plan.recheck.portfolioId
+      : journey.stage !== 'DISCOVERY') ||
+    journey.stateHash !== r.expectedStateHash ||
+    (r.plan.recheck
+      ? revision.status !== 'COMPLETED'
+      : revision.status !== 'COLLECTING' ||
+        revision.scoutWorkItem.status !== 'ELIGIBLE' ||
+        revision.scoutWorkItem.currentAttempt !== 0) ||
+    design.scopeHash !== r.scopeHash ||
+    revision.analysisApprovalContentHash !== r.plan.approval ||
+    (await designContext(journey, revision, r.environmentId, tx)).scopeHash !== r.scopeHash
+  )
+    blocked()
+  return revision
+}
+
+// Bind one canonical Scout snapshot to the verified transitions. No provider text or page URL query is copied.
+async function seal(tx: Db, r: Reservation, revision: QualityJourneyDiscoveryRevision) {
+  const { journeyId, targetProjectId, discoveryRevisionId, runId } = r.run
+  const design = await readVerifiedDesign({ journeyId, targetProjectId, discoveryRevisionId }, tx)
+  if (!design) blocked()
+  const routeId = r.plan.probes[0].route
+  const observationFacts = design.checks.map(c => [c.subject, c.signal].join(' · '))
+  const artifactId = 'design_' + runId
+  const receipt = discoveryBrowserReceiptSchema.parse({
+    schemaVersion: 'appraise.discovery-browser-receipt/v1',
+    issuer: discoveryBrowserReceiptIssuer,
+    verificationStrength: discoveryBrowserVerificationStrength,
+    artifactId,
+    sessionId: runId,
+    sessionGeneration: 1,
+    processInstanceId: processInstance,
+    journeyId,
+    targetProjectId,
+    cycleId: revision.cycleId,
+    discoveryRevisionId,
+    workItemId: revision.scoutWorkItemId,
+    environmentId: r.environmentId,
+    environmentScopeVersion: r.context.scopeVersion,
+    routeId,
+    snapshotId: 'design:' + hash(design.checks.map(c => c.evidenceHash)).slice(7),
+    accessMode: 'ANONYMOUS',
+    accessOutcome: 'ACTIVE',
+    capturedAt: new Date().toISOString(),
+    url: r.origin + routeId,
+    title: '[not persisted]',
+    observationFacts,
+    observationFactsHash: hash(observationFacts),
+    note: 'Human-confirmed browser access records local access only; it does not identify a natural person or attest IdP identity.',
+  })
+  await tx.qualityJourneyArtifact.create({
+    data: {
+      id: artifactId,
+      identityKey: artifactId,
+      artifactId,
+      journeyId,
+      targetProjectId,
+      cycleId: revision.cycleId,
+      kind: discoveryBrowserReceiptKind,
+      contentHash: hash(receipt),
+      artifactJson: json(receipt),
+    },
+  })
+}
+const processInstance = randomUUID()
+
+export async function runDesignInspection(r: Reservation, client: PrismaClient) {
+  const { run, plan, environmentId, origin, scopeHash } = r
+  const { journeyId, targetProjectId, discoveryRevisionId } = run
+  const where = { journeyId, targetProjectId, discoveryRevisionId }
+  const pins = plan.recheck?.pins ?? plan.pins
+  const probes = plan.probes.filter(p => !pins[p.id])
+  const routes = [...new Set(probes.flatMap(p => (p.detailRoute ? [p.route, p.detailRoute] : [p.route])))]
+  const observerScope = {
+    journeyId,
+    targetProjectId,
+    environmentId,
+    origin,
+    scopeHash,
+    routes,
+    allowSearch: plan.allowSearch,
+  }
+  const trace = { journeyId, attemptId: run.runId }
+  let started = Date.now()
+  const effect = async (event: ObserverEvent, before: boolean) => {
+    const key = hash({ run, event })
+    await client.$transaction(async tx => {
+      await assertRun(tx, r, before ? null : key)
+      const changed = await tx.journeyDesign.updateMany({
+        where: { ...run, status: 'RUNNING', pendingOperation: before ? null : key },
+        data: { pendingOperation: before ? key : null, version: { increment: 1 } },
+      })
+      if (changed.count !== 1) blocked()
+      await checkpoint(tx, run, event.action, before ? 'RESERVED' : 'DONE', event)
+    })
+    if (before) started = Date.now()
+    else logManagedJourney('design.operation', { ...trace, elapsedMs: Date.now() - started })
+  }
+  let cleanupUncertain = false
+  try {
+    await client.$transaction(async tx => {
+      await assertRun(tx, r)
+      for (const p of probes) {
+        const candidate = await lookupCandidate(tx, targetProjectId, scopeHash, p)
+        await checkpoint(tx, run, 'lookup_product_knowledge', candidate ? 'CANDIDATE' : 'MISS', {
+          probeId: p.id,
+          claimRevisionId: candidate?.id ?? null,
+        })
+      }
+    })
+    if (probes.length) {
+      const browser = await startJourneyObserver()
+      try {
+        await observeJourney(browser.page, observerScope, probes, {
+          before: event => effect(event, true),
+          after: event => effect(event, false),
+          cache: async reason => {
+            await checkpoint(client, run, 'get_cached_page', reason)
+            logManagedJourney('design.cache', { ...trace, reason })
+          },
+          observe: async observation => {
+            const { digest, ...body } = observation
+            if (digest !== hash({ scope: observerScope, body, version: 1 }) || !routes.includes(body.route)) blocked()
+            await client.$transaction(async tx => {
+              await assertRun(tx, r)
+              const { id, route, generation, signature, capturedAt } = observation
+              await tx.journeyObservation.create({
+                data: {
+                  ...run,
+                  id,
+                  route,
+                  generation,
+                  signature,
+                  capturedAt: new Date(capturedAt),
+                  scopeHash,
+                  contextJson: json(r.context),
+                  digest: hash(observation),
+                  snapshotJson: json(observation),
+                },
+              })
+              await checkpoint(tx, run, 'inspect_page', body.complete ? 'OBSERVED' : 'INCOMPLETE', { id })
+            })
+          },
+          check: async check => {
+            const probe = probes.find(p => p.id === check.probeId)
+            if (!probe) blocked()
+            await client.$transaction(async tx => {
+              await assertRun(tx, r)
+              const reviewed = plan.recheck
+                ? await tx.journeyVerification.findFirstOrThrow({
+                    where: { ...where, id: plan.pins[probe.id], status: 'VERIFIED' },
+                  })
+                : undefined
+              const result = await recordVerification(
+                tx,
+                run,
+                scopeHash,
+                probe,
+                check,
+                reviewed,
+                plan.recheck?.answers?.[probe.id],
+              )
+              if (result.status === 'VERIFIED') pins[probe.id] = result.id
+              await tx.journeyDesign.update({
+                where: { journeyId },
+                data: { planJson: json(plan), version: { increment: 1 } },
+              })
+            })
+          },
+        })
+      } finally {
+        cleanupUncertain = true
+        await browser.close()
+        cleanupUncertain = false
+      }
+    }
+    return await client.$transaction(async tx => {
+      const revision = await assertRun(tx, r)
+      const status = (await tx.journeyDesignQuestion.count({ where: { ...where, open: true } })) ? 'QUESTIONS' : 'READY'
+      await tx.journeyDesign.update({ where: { journeyId }, data: { status, version: { increment: 1 } } })
+      if (status === 'READY' && !plan.recheck) await seal(tx, r, revision)
+      if (status === 'READY' && plan.recheck) {
+        const successorHash = await requestSuccessorReview(tx, r)
+        if (successorHash) return successorHash
+      }
+      if (status === 'READY' && plan.recheck)
+        await checkpoint(tx, run, 'preparation_recheck', 'VERIFIED', {
+          portfolioId: plan.recheck.portfolioId,
+          pinsHash: hash(plan.recheck.pins),
+        })
+      await checkpoint(tx, run, 'verify_scenario', status)
+    })
+  } catch (error) {
+    await client.$transaction(async tx => {
+      const current = await tx.journeyDesign.findFirst({ where: { ...run, status: 'RUNNING' } })
+      if (!current) return
+      const status = cleanupUncertain || current.pendingOperation ? 'UNKNOWN' : 'PAUSED'
+      await tx.journeyDesign.update({ where: { journeyId }, data: { status, version: { increment: 1 } } })
+      await checkpoint(tx, run, 'inspection', status)
+      logManagedJourney('design.failed', { ...trace, reason: status, error })
+    })
+    blocked('Inspection stopped. Review the saved checkpoint before continuing.')
+  }
+}
+
+// A changed binding never inherits the reviewed pin. Only the answered, freshly checked examples
+// move to the successor. The original observation bundle and all portfolio decisions stay immutable.
+async function requestSuccessorReview(tx: Db, r: Reservation) {
+  const { plan, run } = r
+  const { journeyId, targetProjectId, discoveryRevisionId } = run
+  const recheck = plan.recheck!
+  const replacements = await tx.journeyVerification.findMany({
+    where: {
+      journeyId,
+      targetProjectId,
+      discoveryRevisionId,
+      scopeHash: r.scopeHash,
+      status: 'VERIFIED',
+      id: { in: Object.values(recheck.pins) },
+      reason: 'SUCCESSOR_REVIEW_REQUIRED',
+    },
+  })
+  if (!replacements.length) return
+  plan.originalPins ??= { ...plan.pins }
+  for (const replacement of replacements) {
+    if (recheck.pins[replacement.probeId] !== replacement.id) blocked()
+    plan.pins[replacement.probeId] = replacement.id
+  }
+  delete plan.recheck
+  await tx.journeyDesign.update({ where: { journeyId }, data: { planJson: json(plan) } })
+  await readVerifiedDesign(run, tx)
+  const { requestVerifiedBindingReview } = await import('./quality-journey-service')
+  return requestVerifiedBindingReview(tx, run, recheck.portfolioId, r.expectedStateHash)
+}
+
+export async function ensureDesignRecheck(
+  input: { journeyId: string; targetProjectId: string; expectedStateHash: string },
+  client: PrismaClient,
+) {
+  const { journeyId, targetProjectId, expectedStateHash } = input
+  const scope = { journeyId, targetProjectId }
+  const reservation = await client.$transaction(async tx => {
+    const design = await tx.journeyDesign.findUnique({
+      where: { journeyId },
+      include: { journey: { include: { currentCoordinatorSession: true, activeDiscoveryRevision: true } } },
+    })
+    if (!design) return
+    const journey = design.journey
+    const owner = journey.currentCoordinatorSession
+    const revision = journey.activeDiscoveryRevision
+    const portfolioId = journey.activeScenarioPortfolioRevisionId
+    if (
+      !owner ||
+      owner.generation === null ||
+      owner.ownerPrincipalId !== 'appraise-local:' + targetProjectId ||
+      !revision ||
+      !portfolioId ||
+      !design.environmentId ||
+      !design.planJson ||
+      design.pendingOperation ||
+      design.status !== 'READY' ||
+      journey.status !== 'ACTIVE' ||
+      journey.stage !== 'AUTOMATION' ||
+      journey.stateHash !== expectedStateHash ||
+      journey.targetProjectId !== targetProjectId ||
+      JSON.parse(journey.blockerIdsJson).length ||
+      JSON.parse(journey.unresolvedQuestionIdsJson).length
+    )
+      blocked()
+    const plan = planSchema.parse(JSON.parse(design.planJson))
+    const run = { ...scope, discoveryRevisionId: revision.id, runId: randomUUID() }
+    if (plan.recheck?.portfolioId === portfolioId) {
+      await assertDesignRecheck(run, tx)
+      return
+    }
+    await validateRecheckGrant(run, tx)
+    plan.recheck = { portfolioId, pins: {} }
+    const context = await designContext(journey, revision, design.environmentId, tx)
+    const saved = await tx.journeyDesign.updateMany({
+      where: { ...scope, status: 'READY', version: design.version, pendingOperation: null },
+      data: { status: 'RUNNING', planJson: json(plan), version: { increment: 1 }, runId: run.runId },
+    })
+    if (!saved.count) blocked()
+    return {
+      run,
+      environmentId: design.environmentId,
+      plan,
+      expectedStateHash,
+      ownerId: owner.id,
+      generation: owner.generation,
+      ...context,
+    }
+  })
+  if (reservation) {
+    await runDesignInspection(reservation, client)
+    await client.$transaction(tx => assertDesignRecheck(reservation.run, tx))
+  }
+}

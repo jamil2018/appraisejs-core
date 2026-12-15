@@ -1,5 +1,5 @@
 // Each capsule owns and hashes this support code with its existing hooks file.
-export function generateRunProgressHooks(runtimeImport: string) {
+export function generateRunProgressHooks(runtimeImport: string, guarded = false) {
   return [
     "import { createRequire } from 'node:module'",
     'const { BeforeStep, AfterStep } = createRequire(' + JSON.stringify(runtimeImport) + ")('@cucumber/cucumber')",
@@ -24,8 +24,8 @@ function reportStepProgress(step, status) {
     event: 'appraise.runtime.step/v1',
     data: {
       caseId: caseTags[0].slice(4), suiteId: suiteTags[0].slice(4), attemptId: step.testCaseStartedId,
-      index, total: step.pickle.steps.length, label: progressLabel(step.pickleStep.text),
-      title: progressLabel(step.pickle.name), status,
+      index, total: step.pickle.steps.length, label: ${guarded ? "'Approved step ' + (index + 1)" : 'progressLabel(step.pickleStep.text)'},
+      title: ${guarded ? "'Verified Journey'" : 'progressLabel(step.pickle.name)'}, status,
     },
   }) + '\n')
 }

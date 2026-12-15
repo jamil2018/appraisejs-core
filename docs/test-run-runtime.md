@@ -15,6 +15,12 @@ Both paths share capsule materialization, immutable blob storage, preflight, exe
 management, logs, and reports. A remote target uses its frozen non-secret environment packet; mutable environment
 state is never substituted after sealing.
 
+For an opted-in [verified Journey design](quality-journey-operator-guide.md), the approved example and exact
+locator, operation, data and environment bindings travel with the capsule. The managed runner uses a fresh anonymous
+Chromium context. It restricts navigation to the approved document, GET query and detail path. An unexpected
+redirect or changed submission fails the check. Native execution, credentials, traces, screenshots and raw browser
+diagnostics are unavailable for these runs. Design evidence and preparation rechecks never count as execution.
+
 The Run cockpit on Test Run Details and in Journey activity separates live observations from saved report results.
 The Cucumber hooks emit bounded step start and finish observations with the exact suite, test case, and attempt IDs.
 Appraise reads those observations from the registered process and matches them against the scoped TestRun. The final

@@ -1,3 +1,5 @@
+import { readJourneyDesigner } from '@/services/coordinator/journey-design-service'
+import { JourneyDesigner } from './journey-designer'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { getAppManagedAnonymousDiscoveryCaptureStatus } from '@/services/coordinator/app-managed-discovery-capture'
 import { getManagedScoutEvidenceReview } from '@/services/coordinator/app-managed-discovery-evidence'
@@ -174,15 +176,22 @@ async function loadDesignStageContext(journeyId: string, projectId: string, stag
   return { discoverySetup, preparationRecovery, designCorrection }
 }
 
-async function loadRunStageContext(journeyId: string, projectId: string, stage: string, stateHash: string) {
+async function loadRunStageContext(
+  journeyId: string,
+  projectId: string,
+  stage: string,
+  stateHash: string,
+  unifiedDesign: boolean,
+) {
   const scope = { journeyId, targetProjectId: projectId }
   // These observations use separate interactive SQLite transactions. Start the
   // second only after the first has released its connection.
   const discoveryCaptureStatus =
-    stage === 'DISCOVERY'
+    !unifiedDesign && stage === 'DISCOVERY'
       ? await getAppManagedAnonymousDiscoveryCaptureStatus({ ...scope, expectedStateHash: stateHash })
       : null
-  const managedScoutEvidenceReview = stage === 'DISCOVERY' ? await getManagedScoutEvidenceReview(scope) : null
+  const managedScoutEvidenceReview =
+    !unifiedDesign && stage === 'DISCOVERY' ? await getManagedScoutEvidenceReview(scope) : null
   const [triageRecovery, manualPreparation, operatorTriageAvailable] = await Promise.all([
     ['TRIAGE', 'REPORT_REVIEW'].includes(stage) ? getAppManagedTriageRecovery(scope) : null,
     stage === 'AUTOMATION' ? loadManualPreparation(journeyId, projectId) : null,
@@ -198,10 +207,11 @@ async function loadRunStageContext(journeyId: string, projectId: string, stage: 
 }
 
 async function loadJourneyDetail(journeyId: string, projectId: string) {
-  const [journey, analysis] = await Promise.all([
-    getQualityJourney({ journeyId, targetProjectId: projectId }),
-    getQualityJourneyAnalysis({ journeyId, targetProjectId: projectId }),
-  ])
+  // Avoid competing SQLite transactions during the transition to design.
+  const scope = { journeyId, targetProjectId: projectId }
+  const journey = await getQualityJourney(scope)
+  const analysis = await getQualityJourneyAnalysis(scope)
+  const designer = await readJourneyDesigner(scope)
   const { revision, view: activeAnalysis } = currentJourneyAnalysis(journey, analysis)
   const answerable =
     journey.journey.stage === 'ANALYSIS_REVIEW' ||
@@ -218,7 +228,7 @@ async function loadJourneyDetail(journeyId: string, projectId: string) {
     { triageRecovery, discoveryCaptureStatus, managedScoutEvidenceReview, manualPreparation, operatorTriageAvailable },
   ] = await Promise.all([
     loadJourneySupplementalArtifacts(journeyId, projectId, journey.journey.stage),
-    loadActiveDiscovery(journey.journey.stage, journeyId, projectId),
+    designer ? null : loadActiveDiscovery(journey.journey.stage, journeyId, projectId),
     getQualityJourneyExecution({ journeyId, targetProjectId: projectId }),
     getQualityJourneyTriage({ journeyId, targetProjectId: projectId }),
     prisma.environment.findMany({
@@ -248,9 +258,10 @@ async function loadJourneyDetail(journeyId: string, projectId: string) {
       select: { contentJson: true },
     }),
     loadDesignStageContext(journeyId, projectId, journey.journey.stage),
-    loadRunStageContext(journeyId, projectId, journey.journey.stage, journey.journey.stateHash),
+    loadRunStageContext(journeyId, projectId, journey.journey.stage, journey.journey.stateHash, Boolean(designer)),
   ])
   return {
+    designer,
     activeAnalysis,
     previousAnalyses: analysis.revisions
       .filter(item => revision && item.revision < revision.revision)
@@ -403,6 +414,16 @@ type CurrentWorkProps = {
   runCard?: ReactNode
 }
 
+const designActivity = {
+  WAITING: 'Preparing the designer',
+  AUTHORIZE: 'Choose what the designer can check',
+  RUNNING: 'Checking the approved examples',
+  QUESTIONS: 'Waiting for your guidance',
+  READY: 'Checking project resources and drafting scenarios',
+  PAUSED: 'Design paused at a saved checkpoint',
+  UNKNOWN: 'The designer needs help reconciling an action',
+}
+
 function JourneyHistory({ detail, projectId, closed }: { detail: Detail; projectId: string; closed: boolean }) {
   const { journey, activeAnalysis } = detail
   const journeyId = journey.journey.journeyId
@@ -430,7 +451,7 @@ function JourneyHistory({ detail, projectId, closed }: { detail: Detail; project
             ))}
           </details>
         ))}
-        <Timeline events={journey.events} />
+        <Timeline unifiedDesign={Boolean(detail.designer)} events={journey.events} />
         <Link
           className="text-sm underline"
           href={`/quality-journeys/${journeyId}/artifacts?project=${encodeURIComponent(projectId)}`}
@@ -542,11 +563,14 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
       return (
         <section id="discovery" tabIndex={-1}>
           {journey.journey.status === 'ACTIVE' &&
-          (presentation.scoutFailed || presentation.explorerFailed || presentation.discoveryCorrectionReady) ? (
+          (detail.designer
+            ? presentation.resourceAttemptId && !presentation.discoveryCorrectionReady
+            : presentation.scoutFailed || presentation.explorerFailed || presentation.discoveryCorrectionReady) ? (
             <ManagedDiscoveryControl
               key={stateHash}
+              unifiedDesign={Boolean(detail.designer)}
               correctionReady={presentation.discoveryCorrectionReady}
-              scoutAccepted={!presentation.scoutFailed}
+              scoutAccepted={Boolean(detail.designer) || !presentation.scoutFailed}
               resourceAccepted={!presentation.explorerFailed}
               resourceAttemptId={presentation.resourceAttemptId}
               journeyId={journeyId}
@@ -555,7 +579,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
               provider={workerProvider}
             />
           ) : null}
-          {browser ? (
+          {!detail.designer && browser ? (
             <JourneyBrowserPreview
               key={browser.id}
               journeyId={journeyId}
@@ -564,12 +588,14 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
               inspecting={detail.discoveryCaptureStatus === 'INSPECTING'}
             />
           ) : null}
-          <DiscoveryBrowserPanel
-            journeyId={journeyId}
-            discovery={browser}
-            automaticStatus={detail.discoveryCaptureStatus ?? undefined}
-            managedReview={detail.managedScoutEvidenceReview}
-          />
+          {!detail.designer && (
+            <DiscoveryBrowserPanel
+              journeyId={journeyId}
+              discovery={browser}
+              automaticStatus={detail.discoveryCaptureStatus ?? undefined}
+              managedReview={detail.managedScoutEvidenceReview}
+            />
+          )}
         </section>
       )
     }
@@ -591,6 +617,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
           ) : null}
           <ScenarioPortfolioReview
             journeyId={journeyId}
+            design={detail.designer}
             portfolio={presentation.portfolio}
             stage={stage}
             stateHash={stateHash}
@@ -940,7 +967,8 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           readyToRun={stage === 'AUTOMATION' && presentation.allPrepared}
           analyzingEnabled={agentEnabled}
           reviewing={Boolean(activeAnalysis)}
-          discoveryCaptureStatus={detail.discoveryCaptureStatus ?? undefined}
+          designActivity={detail.designer ? designActivity[detail.designer.status] : undefined}
+          discoveryCaptureStatus={detail.designer ? undefined : (detail.discoveryCaptureStatus ?? undefined)}
           awaitingReportReview={detail.operatorTriageAvailable}
           runReport={runReport}
           awaitingTestPlan={Boolean(detail.manualPreparation?.issued)}
@@ -991,6 +1019,25 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           point="AFTER_RESULTS"
         />
       )}
+      {detail.designer && !legacy && !['INTAKE', 'ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) && (
+        <JourneyDesigner
+          view={detail.designer}
+          journeyId={journeyId}
+          projectId={project.id}
+          stateHash={journey.journey.stateHash}
+          preparing={stage === 'AUTOMATION'}
+          watchPreparation={
+            stage === 'AUTOMATION' &&
+            !presentation.allPrepared &&
+            !detail.designer.checkpoints.some(
+              item => item.operation === 'preparation_recheck' && item.status === 'VERIFIED',
+            )
+          }
+          editable={
+            ['DISCOVERY', 'AUTOMATION'].includes(stage) && managedActive && !journey.blockers.length && !beforeOrdinal
+          }
+        />
+      )}
       {!paused && !legacy ? (
         <JourneyCurrentWork
           detail={detail}
@@ -1023,6 +1070,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       initialSnapshot={initialSnapshot}
       renderedPreparationReady={presentation.allPrepared}
       liveProgress={managedActive}
+      unifiedDesign={Boolean(detail.designer)}
       journeyId={journeyId}
       projectId={project.id}
       stage={journey.journey.stage}
@@ -1037,7 +1085,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           <header className="space-y-4 pb-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-[1_1_12rem] space-y-1">
-                <JourneyStageLabel stage={stage} question={hasQuestion} />
+                <JourneyStageLabel unifiedDesign={Boolean(detail.designer)} stage={stage} question={hasQuestion} />
                 <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{displayTitle}</h1>
                 <TemplateProvenance projectId={project.id} journeyId={journeyId} />
               </div>
@@ -1145,10 +1193,16 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               <p className={userMessageClass}>{requirementSummary}</p>
             </li>
           )}
-          {!beforeOrdinal && !legacy && <JourneyAgentMessages lastSavedOrdinal={thread?.messages.at(-1)?.ordinal} />}
+          {!beforeOrdinal && !legacy && (
+            <JourneyAgentMessages
+              unifiedDesign={Boolean(detail.designer)}
+              lastSavedOrdinal={thread?.messages.at(-1)?.ordinal}
+            />
+          )}
         </ol>
         {!legacy && (
           <JourneyStageTimeline
+            unifiedDesign={Boolean(detail.designer)}
             currentWork={beforeOrdinal ? undefined : currentWork}
             activity={stageActivity}
             followLive={!beforeOrdinal}
@@ -1164,7 +1218,10 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           activeAnalysis.analysisRevisionId === journey.journey.activeRevisionIds.analysis && (
             <AnalysisApprovalReceipt revision={activeAnalysis.revision} />
           )}
-        {managedActive ? (
+        {managedActive &&
+        (!detail.designer ||
+          !['DISCOVERY', 'AUTOMATION'].includes(stage) ||
+          ['READY', 'WAITING'].includes(detail.designer.status)) ? (
           <ManagedJourneyProgression
             journeyId={journeyId}
             stateHash={journey.journey.stateHash}
@@ -1236,7 +1293,13 @@ const historyEventLabels = new Map<string, string>([
   ['COMMAND_PUBLISH_RUN_RESULT', 'Run result recorded'],
 ])
 
-function Timeline({ events }: { events: Array<{ id: string; sequence: number; eventType: string; createdAt: Date }> }) {
+function Timeline({
+  events,
+  unifiedDesign,
+}: {
+  unifiedDesign?: boolean
+  events: Array<{ id: string; sequence: number; eventType: string; createdAt: Date }>
+}) {
   return (
     <Card>
       <CardHeader>
@@ -1254,7 +1317,9 @@ function Timeline({ events }: { events: Array<{ id: string; sequence: number; ev
             {events.map(event => (
               <li className="border-l border-border pl-3" key={event.id}>
                 <p className="text-sm font-medium">
-                  {historyEventLabels.get(event.eventType) ?? 'Journey activity recorded'}
+                  {unifiedDesign && event.eventType === 'DISCOVERY_COMPLETED'
+                    ? 'Design evidence collected'
+                    : (historyEventLabels.get(event.eventType) ?? 'Journey activity recorded')}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">{event.createdAt.toLocaleString()}</p>
                 <details className="mt-1 text-muted-foreground">

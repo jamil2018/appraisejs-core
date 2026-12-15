@@ -47,7 +47,12 @@ async function readContinuationCandidate(input: Input, client: PrismaClient, tra
   return client.$transaction(async tx => {
     const journey = await tx.qualityJourney.findFirst({
       where: { id: input.journeyId, targetProjectId: input.targetProjectId },
-      include: { workItems: true, activeDiscoveryRevision: true, currentCoordinatorSession: true },
+      include: {
+        designer: { select: { discoveryRevisionId: true, status: true } },
+        workItems: true,
+        activeDiscoveryRevision: true,
+        currentCoordinatorSession: true,
+      },
     })
     if (!journey) throw new ServiceError('Quality Journey was not found in the active project.', 'NOT_FOUND')
     const provider = managedJourneyProvider(journey)
@@ -87,9 +92,14 @@ async function readContinuationCandidate(input: Input, client: PrismaClient, tra
       }
     } else if (journey.stage === 'DISCOVERY' && session) {
       const discovery = journey.activeDiscoveryRevision
+      const designer = journey.designer
+      if (designer && (designer.discoveryRevisionId !== discovery?.id || designer.status !== 'READY'))
+        return pause('DESIGN_WAITING')
       if (discovery?.status === 'COMPLETED') role = 'TEST_SCENARIO_DESIGNER'
       else {
-        const capture = await readAppManagedAnonymousDiscoveryCapture(input, tx)
+        const capture = designer
+          ? { status: 'EVIDENCE_AVAILABLE' }
+          : await readAppManagedAnonymousDiscoveryCapture(input, tx)
         if (['INSPECTING', 'RECOVERY_REQUIRED', 'MANUAL_REQUIRED'].includes(capture.status)) reason = capture.status
         if (capture.status === 'READY') role = 'DISCOVERY_CAPTURE'
         // Authenticated access and ambiguous targets still wait for human input.
@@ -123,6 +133,7 @@ async function readContinuationCandidate(input: Input, client: PrismaClient, tra
     } else if (journey.stage === 'SCENARIO_REVIEW' && session) {
       if (await readManagedScenarioCoverageRepair(journey, tx)) role = 'SCENARIO_COVERAGE_REPAIR'
     } else if (journey.stage === 'AUTOMATION' && session) {
+      if (journey.designer && journey.designer.status !== 'READY') return pause('DESIGN_WAITING')
       if (eligible('AUTOMATOR')) role = 'AUTOMATOR'
       else {
         const item = work.find(row => row.role === 'AUTOMATOR')

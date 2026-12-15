@@ -33,13 +33,33 @@ writeFileSync(
   `export default {devIndicators:false,turbopack:{root:${JSON.stringify(repo)}}}`,
 )
 
+const controlled = process.argv[3] === '--controlled-design'
+if (controlled) {
+  execFileSync(process.execPath, ['--import', 'tsx', 'scripts/sync-step-definitions.ts'], { stdio: 'inherit' })
+  copyFileSync(
+    'e2e/helpers/journey-design-provider.ts',
+    join(app, 'src/services/coordinator/chatgpt-journey-sender.ts'),
+  )
+}
+
 const server = spawn(
   process.execPath,
   ['node_modules/next/dist/bin/next', 'dev', '-H', '127.0.0.1', '-p', process.argv[2]],
   {
     cwd: app,
     stdio: 'inherit',
-    env: { ...process.env, APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED: 'false', ENVIRONMENT: 'local' },
+    env: {
+      ...process.env,
+      // Keep Playwright's isolated SQLite server on one connection, as in the execution fixtures.
+      ...(controlled
+        ? {
+            HOME: app,
+            DATABASE_URL: process.env.DATABASE_URL + '?connection_limit=1&socket_timeout=30',
+          }
+        : {}),
+      APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED: 'false',
+      ENVIRONMENT: 'local',
+    },
   },
 )
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.kill(signal))

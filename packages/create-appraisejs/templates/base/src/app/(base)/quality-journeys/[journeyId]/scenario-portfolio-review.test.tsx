@@ -34,6 +34,90 @@ vi.mock('../quality-journey-actions', () => ({
 import { ScenarioPortfolioReview } from './scenario-portfolio-review'
 
 describe('ScenarioPortfolioReview', () => {
+  it('shows evidence and per-step operation details only for the pinned verification', () => {
+    const hash = 'sha256:' + 'a'.repeat(64)
+    const pin = {
+      kind: 'verified-design/v1',
+      claimRevisionId: 'claim',
+      verificationId: 'verified',
+      observationId: 'obs',
+      mappingHash: hash,
+      evidenceHash: hash,
+      operations: [['browser.forms.fill']],
+    }
+    render(
+      <ScenarioPortfolioReview
+        journeyId="journey"
+        stateHash="state"
+        stage="SCENARIO_REVIEW"
+        portfolio={{
+          artifactId: 'portfolio',
+          artifactRevisionId: 'r1',
+          contentHash: hash,
+          behavioralIntentHash: hash,
+          enrichmentHash: hash,
+          layoutHash: hash,
+          coverageRationale: 'Search input',
+          graphJson: '{}',
+          reviewHash: hash,
+          comments: [],
+          scenarios: [
+            {
+              stableScenarioId: 'search',
+              scenarioRevisionId: 'v1',
+              behavioralIntentJson: JSON.stringify({
+                title: 'Type in search',
+                steps: [{ stepId: 'step', action: 'Type plum', expected: 'The field contains plum' }],
+              }),
+              enrichmentJson: JSON.stringify({ feasibilityNotes: [JSON.stringify(pin)] }),
+              layoutJson: '{}',
+              decisions: [],
+            },
+          ],
+        }}
+        design={{
+          version: 1,
+          status: 'READY',
+          observations: [
+            {
+              id: 'obs',
+              route: '/explore',
+              capturedAt: '2026-12-01T10:00:00.000Z',
+              complete: true,
+              tree: [{ name: 'Search', role: 'searchbox', region: 'header', enabled: true }],
+            },
+          ],
+          checks: ['superseded', 'verified'].map(id => ({
+            id,
+            claimRevisionId: 'claim',
+            observationIds: ['obs'],
+            status: 'VERIFIED',
+            reused: false,
+            probeId: 'field',
+            subject: 'Header search',
+            signal: id === 'verified' ? 'Field accepted text' : 'Earlier check',
+          })),
+          routes: [],
+          environments: [],
+          requirements: [],
+          probes: [],
+          questions: [],
+          checkpoints: [],
+        }}
+      />,
+    )
+    const table = screen.getByRole('region', { name: 'Type in search steps' })
+    expect(table).toHaveTextContent('The field contains plum')
+    expect(table).not.toHaveTextContent(/browser.forms|sha256/)
+    fireEvent.click(screen.getByText('Evidence for these steps'))
+    expect(screen.getByText(/Field accepted text/)).toBeVisible()
+    expect(screen.queryByText(/Earlier check/)).toBeNull()
+    fireEvent.click(screen.getByText(/View observation/))
+    expect(screen.getByText('Search')).toBeVisible()
+    fireEvent.click(screen.getByText('Automation details'))
+    expect(screen.getByText('Step 1 · browser.forms.fill')).toBeVisible()
+  })
+
   it('round-trips canonical scenario details and explicit graph semantics into a read-only React Flow', () => {
     render(
       <ScenarioPortfolioReview

@@ -76,9 +76,14 @@ afterEach(async () => {
   plan.token = 'fixture-only'
   await Promise.all(fixtures.splice(0).map(f => f.cleanup()))
 })
-async function ready(existing?: Awaited<ReturnType<typeof createProviderFixture>>, key = 'real-ui-analysis') {
+async function ready(
+  existing?: Awaited<ReturnType<typeof createProviderFixture>>,
+  key = 'real-ui-analysis',
+  opted = false,
+) {
   const f = existing ?? (await createProviderFixture())
   if (!existing) fixtures.push(f)
+  if (opted) vi.stubEnv('APPRAISE_JOURNEY_DESIGN_PROJECTS', f.scope.targetProjectId)
   const created = await createAppManagedJourney(
     {
       targetProjectId: f.scope.targetProjectId,
@@ -164,8 +169,8 @@ function output(prompt: string, requiredQuestion = false) {
   })
 }
 
-async function discoveryReady(authPolicy: string | null = null, additionalRoutes: string[] = []) {
-  const f = await ready()
+async function discoveryReady(authPolicy: string | null = null, additionalRoutes: string[] = [], opted = false) {
+  const f = await ready(undefined, undefined, opted)
   await f.client.environment.create({
     data: {
       id: 'discovery-env',
@@ -1227,4 +1232,57 @@ describe('proven Explorer rejection correction', () => {
     await expect(requestAppManagedExplorerCorrection(f.input, f.client)).rejects.toThrow('original current')
     expect(sender.run).toHaveBeenCalledTimes(4)
   })
+})
+
+it('pins opt-in at creation and never replays an unacknowledged designer navigation after reload', async () => {
+  const { readJourneyDesigner, saveJourneyDesigner } = await import('./journey-design-service')
+  const f = await discoveryReady(null, [], true)
+  vi.stubEnv('APPRAISE_JOURNEY_DESIGN_PROJECTS', '')
+  expect(await readJourneyDesigner(f.scope, f.client)).toMatchObject({ status: 'AUTHORIZE', version: 0 })
+  expect(await readJourneyDesigner({ ...f.scope, targetProjectId: 'unrelated' }, f.client)).toBeNull()
+  const launch = vi.spyOn(await import('./journey-observer-runtime'), 'startJourneyObserver').mockResolvedValue({
+    page: {} as import('playwright').Page,
+    close: vi.fn(),
+  })
+  const observe = vi
+    .spyOn(await import('./journey-observer'), 'observeJourney')
+    .mockImplementation(async (_page, _scope, _plan, hooks) => {
+      await hooks.before({ probeId: 'stock', action: 'navigate', step: 1 })
+      throw new Error('Lost navigation acknowledgement')
+    })
+  try {
+    await expect(
+      saveJourneyDesigner(
+        {
+          ...f.input,
+          version: 0,
+          command: {
+            type: 'authorize',
+            environmentId: 'discovery-env',
+            allowSearch: false,
+            probes: [
+              {
+                kind: 'inspect',
+                id: 'stock',
+                route: '/checkout',
+                expected: 'Card checkout',
+                requirementIds: ['REQ-PAYMENT'],
+              },
+            ],
+          },
+        },
+        f.client,
+      ),
+    ).rejects.toThrow('Inspection stopped')
+    const reloaded = await readJourneyDesigner(f.scope, f.client)
+    expect(reloaded?.status).toBe('UNKNOWN')
+    await expect(
+      saveJourneyDesigner({ ...f.input, version: reloaded!.version, command: { type: 'resume' } }, f.client),
+    ).rejects.toThrow('Reload')
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect((await getQualityJourney(f.scope, f.client)).journey.stateHash).toBe(f.input.expectedStateHash)
+  } finally {
+    observe.mockRestore()
+    launch.mockRestore()
+  }
 })

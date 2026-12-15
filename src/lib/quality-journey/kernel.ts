@@ -76,6 +76,7 @@ export function submitQualityJourneyCommand(
   current: QualityJourneyKernelState,
   value: unknown,
   persistedEventSequence?: number,
+  repair?: 'VERIFIED_BINDING_REVIEW',
 ): { state: QualityJourneyKernelState; result: ReturnType<typeof journeyCommandResultSchema.parse> } {
   const command = journeyCommandSchema.parse(value)
   if (command.journeyId !== current.journeyId || command.targetProjectId !== current.targetProjectId) {
@@ -93,10 +94,20 @@ export function submitQualityJourneyCommand(
   }
   if (command.expectedStateHash !== current.stateHash) return conflict(current, command, 'STALE_STATE_HASH')
 
-  const transition = qualityJourneyTransitions.find(
-    candidate =>
-      candidate.from === current.stage && candidate.command === command.command && candidate.actor === command.actor,
-  )
+  // Internal preparation repair is admitted only by the fenced Journey service. Do not add a
+  // public transition or change any existing Journey's permitted commands or state hash.
+  const transition =
+    repair === 'VERIFIED_BINDING_REVIEW' &&
+    current.stage === 'AUTOMATION' &&
+    command.command === 'REQUEST_SCENARIO_REVISION' &&
+    command.actor === 'USER'
+      ? { to: 'SCENARIO_DESIGN' as const }
+      : qualityJourneyTransitions.find(
+          candidate =>
+            candidate.from === current.stage &&
+            candidate.command === command.command &&
+            candidate.actor === command.actor,
+        )
   if (!transition)
     return rejected(current, command, 'TRANSITION_NOT_ALLOWED', 'The command is not allowed for this stage and actor.')
   const blockerId = commandBlockerId(command)
