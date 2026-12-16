@@ -12,6 +12,8 @@ vi.mock('./managed-journey-progression', () => ({
 }))
 const mocks = vi.hoisted(() => ({
   getAnalysis: vi.fn(),
+  access: vi.fn(),
+  disconnect: vi.fn(),
   designer: vi.fn(),
   getStatusSnapshot: vi.fn(),
   summarizeRunEvidence: vi.fn(),
@@ -42,6 +44,8 @@ const mocks = vi.hoisted(() => ({
   readEvidence: vi.fn(),
 }))
 
+vi.mock('@/services/coordinator/journey-sign-in', () => ({ readJourneyAccess: mocks.access }))
+vi.mock('../quality-journey-analysis-recovery-actions', () => ({ disconnectJourneySession: mocks.disconnect }))
 vi.mock('@/services/coordinator/journey-design-service', () => ({ readJourneyDesigner: mocks.designer }))
 vi.mock('@/actions/coordinator/journey-designer-actions', () => ({ saveJourneyDesignerAction: vi.fn() }))
 vi.mock('@/services/coordinator/quality-journey-query-service', () => ({
@@ -330,6 +334,29 @@ describe('QualityJourneyDetailPage', () => {
     expect(timeline).toHaveTextContent('Checking the form')
     expect(timeline).toHaveTextContent('Reviewing a scenario')
     expect(within(timeline).queryByRole('form', { name: 'Design scope' })).toBeNull()
+  })
+
+  it('offers scoped Disconnect in the Journey header after recovery has advanced to design', async () => {
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'DISCOVERY', status: 'ACTIVE', unresolvedQuestionIds: [] }))
+    mocks.designer.mockResolvedValue({
+      version: 1,
+      status: 'READY',
+      routes: [],
+      environments: [],
+      requirements: [],
+      checks: [],
+      questions: [],
+      observations: [],
+      probes: [],
+      checkpoints: [],
+    })
+    mocks.access.mockResolvedValueOnce({ id: 'session', environment: 'Local', origin: 'http://127.0.0.1:44081' })
+    mocks.disconnect.mockResolvedValueOnce({ success: false })
+    await renderPage()
+    expect(screen.getByText(/Exploration access.*Local.*127.0.0.1/)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    expect(mocks.disconnect).toHaveBeenCalledWith({ journeyId: 'journey-1', id: 'session' })
+    expect(await screen.findByText(/Could not disconnect/)).toBeVisible()
   })
 
   it('shows a paused stage and stops automatic progression when unused assignments need refreshing', async () => {

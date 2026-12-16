@@ -76,7 +76,7 @@ import {
 } from '@/lib/pagination'
 import { readLogTail } from '@/lib/test-run/log-tail-reader'
 import { spawnTask, waitForTask } from '@/lib/process/task-spawner'
-import { credentialRedactor } from '@/lib/runtime-capsule/secret-redaction'
+import { credentialRedactor, redactCucumberReport } from '@/lib/runtime-capsule/secret-redaction'
 import {
   computeStepReferenceHash,
   stepDefinitionSchema,
@@ -769,7 +769,11 @@ async function redactManagedReportOutput(
   if (!resolvedPassword && !redactReport) return
   try {
     const report = await fs.readFile(reportPath, 'utf8')
-    const redacted = (redactReport ?? credentialRedactor([resolvedPassword]))(report)
+    const redacted = redactCucumberReport(report, redactReport ?? credentialRedactor([resolvedPassword]))
+    if (redacted === null) {
+      await fs.truncate(reportPath, 0)
+      throw new Error('Could not safely redact the managed Cucumber report.')
+    }
     if (redacted !== report) await fs.writeFile(reportPath, redacted, { mode: 0o600 })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error

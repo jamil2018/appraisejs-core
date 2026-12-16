@@ -100,6 +100,8 @@ environment ID and canonical base URL. Only the authorized runtime receives `APP
 `APPRAISE_ENV_PASSWORD`. With a saved pair, use a configured credential step for each approved login field on the sealed origin.
 The step recognizes username and email inputs and password fields. An ambiguous input stops the step.
 Verified anonymous runs, native execution and extension-bearing runs cannot inherit local accounts.
+Managed report completion redacts credentials in decoded Cucumber display text before storage. JSON keys,
+durations, statuses, identifiers, correlation tags and screenshot references retain their original values.
 
 On Windows, the browser runner checks local drive paths and owner-only permissions on run files.
 Its supervisor joins a private [Windows job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)

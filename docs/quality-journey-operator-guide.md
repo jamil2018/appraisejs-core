@@ -23,6 +23,9 @@ Journey asks for access inside **Requirements** when your brief requires an auth
 required page presents a sign-in challenge. Choose **Sign in to app**, sign in yourself in the separate
 window and return to the selected site. Choose **Allow access and continue**. The local session is available
 for protected documents in this project and environment until disconnected, expired or Appraise restarts.
+Choose **Disconnect** beside the environment and origin in the Journey header to end exploration access,
+even after analysis resumes. This closes the shared browser session for that project and environment.
+A separately saved test account remains in the operating system credential store.
 A changed environment needs fresh approval. Sensitive pages still require explicit sharing permission.
 Only the requested document can use the session cookie. Scripts, API requests, design checks and tests
 do not inherit your session. Apps that require authenticated API calls may show a partial view.

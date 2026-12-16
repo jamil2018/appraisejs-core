@@ -1,6 +1,6 @@
 'use server'
 
-import { journeySignIn, signInRequest } from '@/services/coordinator/journey-sign-in'
+import { disconnectJourneyAccess, journeySignIn, signInRequest } from '@/services/coordinator/journey-sign-in'
 import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-journey-coordinator-session'
 import prisma from '@/config/db-config'
 import { revalidatePath } from 'next/cache'
@@ -99,5 +99,25 @@ export async function signInForJourney(value: unknown) {
             ? 'Could not save the test account. Check your system credential store or continue without saving.'
             : 'Could not update sign-in. Refresh this Journey and check the sign-in window.',
     }
+  }
+}
+
+export async function disconnectJourneySession(value: unknown) {
+  try {
+    const project = await requireActiveProjectForMutation()
+    const { journeyId, id } = z
+      .object({ journeyId: signInRequest.shape.journeyId, id: z.string().uuid() })
+      .strict()
+      .parse(value)
+    await disconnectJourneyAccess(
+      trustedHumanCoordinatorSession,
+      { journeyId, targetProjectId: project.id },
+      id,
+      prisma,
+    )
+    revalidatePath('/quality-journeys/' + journeyId)
+    return { success: true }
+  } catch {
+    return { success: false }
   }
 }

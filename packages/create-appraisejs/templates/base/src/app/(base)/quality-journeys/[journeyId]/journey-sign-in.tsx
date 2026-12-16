@@ -2,7 +2,7 @@
 import { AutomationAccountFields } from '@/components/automation-account-fields'
 import { useState, useEffect, useTransition } from 'react'
 import { Button } from '@/components/ui/button'
-import { signInForJourney } from '../quality-journey-analysis-recovery-actions'
+import { disconnectJourneySession, signInForJourney } from '../quality-journey-analysis-recovery-actions'
 import type { journeySignIn, signInRequest } from '@/services/coordinator/journey-sign-in'
 import type { z } from 'zod'
 
@@ -137,6 +137,37 @@ export function JourneySignIn({
         <p role="alert" className="text-xs text-warning">
           {error}
         </p>
+      )}
+    </div>
+  )
+}
+
+type AccessProps = { journeyId: string; id: string; environment: string; origin: string }
+export function JourneyAccess({ journeyId, id, environment, origin }: AccessProps) {
+  const [pending, start] = useTransition()
+  const [failed, setFailed] = useState(false)
+  const disconnect = () =>
+    start(async () => {
+      setFailed(false)
+      try {
+        const result = await disconnectJourneySession({ journeyId, id })
+        setFailed(!result.success)
+      } catch {
+        setFailed(true)
+      }
+    })
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="break-words text-muted-foreground">
+        Exploration access · {environment} · {origin}
+      </span>
+      <Button type="button" size="sm" variant="outline" disabled={pending} onClick={disconnect}>
+        {pending ? 'Disconnecting…' : 'Disconnect'}
+      </Button>
+      {failed && (
+        <span role="alert" className="text-warning">
+          Could not disconnect. Refresh this Journey to check access.
+        </span>
       )}
     </div>
   )

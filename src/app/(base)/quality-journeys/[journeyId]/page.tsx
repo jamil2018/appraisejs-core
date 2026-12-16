@@ -1,3 +1,5 @@
+import { readJourneyAccess } from '@/services/coordinator/journey-sign-in'
+import { JourneyAccess } from './journey-sign-in'
 import { readJourneyDesigner } from '@/services/coordinator/journey-design-service'
 import { JourneyDesigner } from './journey-designer'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
@@ -857,6 +859,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     throw error
   })
   const { activeAnalysis, answerable, journey, execution, requirementSummary } = detail
+  const access = detail.designer ? await readJourneyAccess(scope, prisma) : null
   const presentation = detailPresentation(detail, closure)
   const managedActive = journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' && journey.journey.status === 'ACTIVE'
   const journeyReturnTo = `/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(project.id)}#current-work`
@@ -1223,6 +1226,15 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                 />
               </div>
             </div>
+            {access && (
+              <JourneyAccess
+                key={access.id}
+                journeyId={journeyId}
+                id={access.id}
+                environment={access.environment}
+                origin={access.origin}
+              />
+            )}
           </header>
         }
         composer={

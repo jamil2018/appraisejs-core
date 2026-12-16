@@ -2,6 +2,9 @@ import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { seedPreDesignerHistory } from '@/test/migrated-test-database'
 import { getAppManagedAnalysisCorrection, issueAppManagedAnalysisCorrection } from './app-managed-analysis-correction'
 import { reserveAgentTurn } from '@/services/provider-connection/agent-control-bus'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { randomUUID } from 'node:crypto'
 
 import { submitConversationMessage } from '@/actions/conversation/conversation-actions'
@@ -14,7 +17,7 @@ import type { PrismaClient } from '@prisma/client'
 
 import * as analysisService from './quality-journey-analysis-service'
 import { Prisma } from '@prisma/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createProviderFixture } from '@/test/quality-journey-provider-fixture'
 import { getQualityJourney, submitDurableQualityJourneyCommand } from './quality-journey-service'
 import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
@@ -891,6 +894,31 @@ describe('local managed Analysis dispatch', () => {
         scopeVersion: 1,
         recheck: true as const,
       }
+      if (outcome === 'sign-in') {
+        const server = createServer((_req, res) =>
+          res.writeHead(200, { 'Content-Type': 'text/html' }).end('<main>Local</main>'),
+        )
+        server.listen(0, '127.0.0.1')
+        await once(server, 'listening')
+        browserGrant.baseUrl = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/'
+        const { chromium } = await import('playwright')
+        const launch = chromium.launch.bind(chromium)
+        vi.spyOn(chromium, 'launch').mockImplementation(options => launch({ ...options, headless: true }))
+        const project = entry.projectId
+        onTestFinished(async () => {
+          server.close()
+          const { projectSession, manageExplorationSession } = await import('./project-exploration-session')
+          const active = projectSession(project, browserGrant)
+          if (active)
+            await manageExplorationSession(
+              trustedHumanCoordinatorSession,
+              project,
+              browserGrant,
+              'disconnect',
+              active.id,
+            )
+        })
+      }
       await f.client.environment.create({
         data: {
           id: browserGrant.environmentId,
@@ -1045,7 +1073,7 @@ describe('local managed Analysis dispatch', () => {
             await journeySignIn(coordinator.trustedHumanCoordinatorSession, entry.projectId, request, f.client),
           ).toMatchObject({
             environment: 'Local',
-            origin: 'http://127.0.0.1:44081',
+            origin: new URL(browserGrant.baseUrl).origin,
           })
           await expect(
             journeySignIn(
@@ -1055,6 +1083,14 @@ describe('local managed Analysis dispatch', () => {
               f.client,
             ),
           ).rejects.toThrow('STALE')
+          const { signInForJourney } =
+            await import('@/app/(base)/quality-journeys/quality-journey-analysis-recovery-actions')
+          const opened = await signInForJourney({ ...request, command: { type: 'open' } })
+          const id = opened.data?.session?.id
+          expect(id).toBeTruthy()
+          await expect(signInForJourney({ ...request, command: { type: 'approve', id } })).resolves.toMatchObject({
+            data: { session: { id, ready: true } },
+          })
         }
         const request = { ...input, ...recovery!, expectedStateHash: journey.stateHash }
         await expect(
@@ -1079,10 +1115,6 @@ describe('local managed Analysis dispatch', () => {
         }
         expect(posts).toEqual(['hi', 'hello'])
         if (outcome === 'sign-in') {
-          vi.spyOn(await import('./project-exploration-session'), 'projectSession').mockReturnValue({
-            ready: true,
-            id: randomUUID(),
-          })
           inspect.mockRejectedValueOnce(new Error('SIGN_IN_REQUIRED'))
         }
         inspect.mockResolvedValue({
@@ -1104,6 +1136,22 @@ describe('local managed Analysis dispatch', () => {
         if (outcome === 'sign-in') {
           expect(inspect.mock.calls.at(-1)?.[5]?.readDocument).toBeTypeOf('function')
           expect(prompt).toContain('"access":"PROJECT_SESSION"')
+          const { readJourneyAccess } = await import('./journey-sign-in')
+          const { disconnectJourneySession } =
+            await import('@/app/(base)/quality-journeys/quality-journey-analysis-recovery-actions')
+          expect((await getQualityJourneyStatusSnapshot(input)).lifecycle.stage).toBe('ANALYSIS_REVIEW')
+          const access = await readJourneyAccess(input, f.client)
+          expect(access).toMatchObject({ environment: 'Local', origin: new URL(browserGrant.baseUrl).origin })
+          const disconnect = { journeyId, id: access!.id }
+          await expect(disconnectJourneySession({ ...disconnect, id: randomUUID() })).resolves.toEqual({
+            success: false,
+          })
+          await expect(disconnectJourneySession({ ...disconnect, targetProjectId: 'other' })).resolves.toEqual({
+            success: false,
+          })
+          await expect(disconnectJourneySession(disconnect)).resolves.toEqual({ success: true })
+          expect(await readJourneyAccess(input, f.client)).toBeNull()
+          await expect(disconnectJourneySession(disconnect)).resolves.toEqual({ success: false })
         }
         expect(inspect).toHaveBeenCalledTimes(tries + (outcome === 'redirect' ? 3 : outcome === 'sign-in' ? 1 : 0) + 1)
         expect(posts).toEqual(['hi', 'hello', 'analysis'])

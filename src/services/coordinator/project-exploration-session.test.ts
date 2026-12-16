@@ -76,7 +76,12 @@ it('reuses only a confirmed project session for document reads, with no credenti
     expect(projectSession('other', grant)).toBeUndefined()
     expect(projectSession('project', { ...grant, scopeVersion: 2 })).toBeUndefined()
     await expect(readDocument(origin + '/logout')).rejects.toThrow('SESSION_CHANGED')
-    for (const journeyId of ['first', 'second']) {
+    // A signed-in page may return the exact approved route only.
+    const cases = [
+      { journeyId: 'first', routes: ['/catalog', '/products', '/catalog/products'], expected: ['/catalog/products'] },
+      { journeyId: 'second', routes: ['/catalog', '/products'], expected: [] },
+    ]
+    for (const { journeyId, routes, expected } of cases) {
       const observer = await startJourneyObserver()
       try {
         const result = await inspectAnalysisPage(
@@ -87,15 +92,17 @@ it('reuses only a confirmed project session for document reads, with no credenti
             environmentId: 'env',
             scopeHash: 'hash',
             origin,
-            routes: ['/catalog', '/products'],
+            routes,
             allowSearch: false,
           },
           '/catalog',
-          ['filter', 'Products'],
+          ['Filter', 'Products'],
           'analysis',
-          { extended: true, readDocument },
+          { extended: true, collectExamples: true, readDocument },
         )
-        expect(result?.links).toEqual(['/catalog/products'])
+        expect(result?.links).toEqual(expected)
+        expect(result?.partial).toBe(false)
+        expect(result?.examples).toBeUndefined()
         expect(result?.controls.some(c => c.name === 'Filter')).toBe(true)
         expect(JSON.stringify(result)).not.toMatch(/fixture=|private|hidden|token/i)
       } finally {

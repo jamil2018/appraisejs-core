@@ -82,3 +82,35 @@ export async function journeySignIn(
   }
   return { environment: env.name, origin: new URL(grant.baseUrl).origin, session, account }
 }
+
+// Revocation follows the saved project/environment grant, even when the failed
+// attempt is no longer recoverable. Only the recovery path can open or approve.
+export async function readJourneyAccess(scope: { journeyId: string; targetProjectId: string }, client: PrismaClient) {
+  const saved = await readBrowserGrant(client, scope)
+  if (!saved?.grant.onDemandSignIn) return null
+  const { grant } = saved
+  const session = projectSession(scope.targetProjectId, grant)
+  if (!session?.ready) return null
+  const environment = await client.environment.findFirst({
+    where: {
+      id: grant.environmentId,
+      targetProjectId: scope.targetProjectId,
+      archivedAt: null,
+      scopeVersion: grant.scopeVersion,
+    },
+    select: { name: true, baseUrl: true },
+  })
+  if (!environment || new URL(environment.baseUrl).href !== grant.baseUrl) return null
+  return { grant, id: session.id, environment: environment.name, origin: new URL(grant.baseUrl).origin }
+}
+
+export async function disconnectJourneyAccess(
+  human: typeof trustedHumanCoordinatorSession,
+  scope: { journeyId: string; targetProjectId: string },
+  id: string,
+  client: PrismaClient,
+) {
+  const access = await readJourneyAccess(scope, client)
+  if (!access || access.id !== id) throw new Error('SESSION_CHANGED')
+  await manageExplorationSession(human, scope.targetProjectId, access.grant, 'disconnect', id)
+}
