@@ -31,7 +31,7 @@ async function seedTriageReport() {
   const created = await createAppManagedJourney({
     targetProjectId,
     idempotencyKey: `create-${targetProjectId}`,
-    requirement: { objective: 'Render an immutable triage report.' },
+    requirement: { objective: 'Render an immutable triage report.', environmentIds: [environmentId] },
   })
   const journeyId = created.journey.journeyId
   const cycleId = created.journey.activeCycleId

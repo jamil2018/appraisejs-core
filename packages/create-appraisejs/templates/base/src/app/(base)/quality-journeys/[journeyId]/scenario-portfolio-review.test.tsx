@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ScenarioCoverage } from './scenario-coverage'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { renderToString } from 'react-dom/server'
@@ -473,4 +474,37 @@ describe('ScenarioPortfolioReview', () => {
       ),
     )
   })
+})
+
+it('explains how each outcome is checked and highlights missing proof', () => {
+  const scenario = {
+    title: 'Apply coupon',
+    requirementIds: ['discount'],
+    steps: [
+      { id: 'enter', action: 'Apply SAVE10' },
+      { id: 'total', action: 'Read total', expected: '18.00' },
+    ],
+    coverageChecks: [
+      { criterionIndex: 0, actionStepIndex: 0, assertionStepIndex: 1, wouldFailIf: 'the total stays at 20.00' },
+    ],
+  }
+  const scope = {
+    requirements: [{ requirementId: 'discount', statement: 'Apply a valid coupon.' }],
+    criteria: ['The total reflects the discount.'],
+    excluded: [],
+  }
+  const { rerender } = render(<ScenarioCoverage rationale="Check coupons." scenarios={[scenario]} scope={scope} />)
+  fireEvent.click(screen.getByText('How the scenarios verify the requirements'))
+  expect(screen.getByText('The total reflects the discount.')).toBeVisible()
+  expect(screen.getByText(/Apply SAVE10 → 18.00/)).toBeVisible()
+  expect(screen.getByText('Would fail if the total stays at 20.00')).toBeVisible()
+  rerender(
+    <ScenarioCoverage
+      rationale="Check coupons."
+      scenarios={[scenario]}
+      scope={{ ...scope, gaps: ['Expired coupons are untested.'] }}
+    />,
+  )
+  expect(screen.getByText('Expired coupons are untested.')).toBeVisible()
+  expect(screen.queryByText('How the scenarios verify the requirements')).toBeNull()
 })

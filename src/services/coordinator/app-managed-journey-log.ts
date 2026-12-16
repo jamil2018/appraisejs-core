@@ -9,6 +9,7 @@ const events = [
   'design.cache',
   'design.verified',
   'design.question',
+  'design.finding',
   'design.answer',
   'design.operation',
   'design.failed',

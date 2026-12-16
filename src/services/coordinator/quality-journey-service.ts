@@ -1,4 +1,5 @@
-import { enrollJourneyDesigner } from '../environment/journey-browser-scope'
+import { grantAnalysisBrowser } from './analysis-browser-grant'
+import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 import { appManagedAnalysisCorrectionIssuanceSchema } from './app-managed-analysis-correction-contract'
 import { canRetryInterruptedDesign } from './app-managed-design-interruption'
 import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
@@ -1989,6 +1990,7 @@ export async function createQualityJourneyInTransaction(
   input: CreateQualityJourneyInput,
   tx: Prisma.TransactionClient,
   defaultHostingMode: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1' = 'EXTERNAL_LEGACY',
+  browserGrant?: AnalysisBrowserGrant,
 ) {
   const { requirement, requestHash, managedWorkerProvider, preferences } = normalizedJourneyCreation(input)
   // Exact retries retain the original caller intent across server default changes.
@@ -2009,6 +2011,8 @@ export async function createQualityJourneyInTransaction(
     assertJourneyCreationReplay(existing, input, hostingMode, requestHash)
     return { replayed: true, journey: projection(existing) }
   }
+  if (defaultHostingMode === 'APP_SERVER_LOCAL_V1' && hostingMode !== defaultHostingMode)
+    throw new ServiceError('New Journeys require Appraise-managed browser exploration.', 'VALIDATION')
   if (requirement.environmentIds?.length) {
     const environmentCount = await tx.environment.count({
       where: { id: { in: requirement.environmentIds }, targetProjectId: input.targetProjectId },
@@ -2053,9 +2057,11 @@ export async function createQualityJourneyInTransaction(
       stateHash: initial.stateHash,
     },
   })
-  // Sample the operator switch only inside initial creation. Never reinterpret an active assignment.
-  if (hostingMode === 'APP_SERVER_LOCAL_V1' && enrollJourneyDesigner(input.targetProjectId)) {
-    await tx.journeyDesign.create({ data: { journeyId, targetProjectId: input.targetProjectId } })
+  // Bind design atomically at creation. Exact retries keep the original Journey and approvals.
+  if (hostingMode === 'APP_SERVER_LOCAL_V1') {
+    const scope = { journeyId, targetProjectId: input.targetProjectId }
+    await tx.journeyDesign.create({ data: scope })
+    await grantAnalysisBrowser(tx, scope, requirement, revisionHash, browserGrant)
   }
   await tx.qualityJourneyRevision.create({
     data: { id: revisionId, journeyId, revision: 1, contentJson: json(requirement), contentHash: revisionHash },

@@ -15,11 +15,19 @@ Both paths share capsule materialization, immutable blob storage, preflight, exe
 management, logs, and reports. A remote target uses its frozen non-secret environment packet; mutable environment
 state is never substituted after sealing.
 
-For an opted-in [verified Journey design](quality-journey-operator-guide.md), the approved example and exact
+For [verified Journey design](quality-journey-operator-guide.md), the approved example and exact
 locator, operation, data and environment bindings travel with the capsule. The managed runner uses a fresh anonymous
-Chromium context. It restricts navigation to the approved document, GET query and detail path. An unexpected
+Chromium context. Replay checks the original control, action, input, destination and visible result. It supports
+same-origin links, local controls, text filters, native GET forms and keyboard searches with client-side navigation. An unexpected
 redirect or changed submission fails the check. Native execution, credentials, traces, screenshots and raw browser
 diagnostics are unavailable for these runs. Design evidence and preparation rechecks never count as execution.
+A passive visibility check may confirm an exact, enabled control on a stable page with a policy-blocked resource.
+The page stays marked partial. Missing controls, empty results and interactions require complete evidence.
+Each interactive design and preparation example uses an isolated browser. A blocked example cannot invalidate
+another example. A retry reuses verified checks. During keyboard navigation, the browser blocks duplicate
+suggestion requests even if the app retries on the results route. A blocked suggestion cannot establish
+an empty result. The separate results response and visible page must both support the approved message.
+The browser still blocks disallowed requests. A label nested inside its link or button counts as one control.
 
 The Run cockpit on Test Run Details and in Journey activity separates live observations from saved report results.
 The Cucumber hooks emit bounded step start and finish observations with the exact suite, test case, and attempt IDs.
@@ -85,8 +93,22 @@ a credential-derived hash. The canonical `browser.forms.fill.configured.credenti
 locator and checks the sealed target origin before filling it. Its `CREDENTIAL_USE` effect requires Appraise UI consent
 bound to the exact Environment snapshot and prepared capsule; a rerun needs its own consent.
 
-Credential-bearing scenarios suppress Playwright traces. Failed-step screenshots remain enabled, so qualification
-must inspect them for disclosure and keep intentional failures after credential entry has completed. Human IdP
+For a selected browser test using the configured credential operation, an environment without an existing
+username or password reference can use a local account. Appraise resolves a `local-account` reference through
+`@napi-rs/keyring` in macOS Keychain or Windows Credential Manager. The reference binds the project ID,
+environment ID and canonical base URL. Only the authorized runtime receives `APPRAISE_ENV_USERNAME` and
+`APPRAISE_ENV_PASSWORD`. With a saved pair, use a configured credential step for each approved login field on the sealed origin.
+The step recognizes username and email inputs and password fields. An ambiguous input stops the step.
+Verified anonymous runs, native execution and extension-bearing runs cannot inherit local accounts.
+Managed report completion redacts credentials in decoded Cucumber display text before storage. JSON keys,
+durations, statuses, identifiers, correlation tags and screenshot references retain their original values.
+
+On Windows, the browser runner checks local drive paths and owner-only permissions on run files.
+Its supervisor joins a private [Windows job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+before launch. Completion requires browser closure and a drained job. A forced cleanup without those
+acknowledgements remains unverified. Native execution still requires a POSIX host.
+
+Credential-bearing scenarios suppress Playwright traces and failed-step screenshots. Human IdP
 credentials and MFA codes remain in the Appraise-owned headed Discovery browser. A distinct fixture automation
 identity must be reported separately from human Auth0/MFA; neither the Environment reference nor consent alone
 proves that a live protected managed run authenticated successfully. The disposable

@@ -1,3 +1,4 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { promises as fs } from 'node:fs'
@@ -20,11 +21,7 @@ import {
   readLegacyQualityJourneyMigrationSnapshot as reviewMigration,
   type TransferQualityJourneyCoordinatorSessionInput,
 } from './quality-journey-session-service'
-import {
-  createQualityJourney,
-  cancelQualityJourneyWork,
-  claimExternalQualityJourneyWork,
-} from './quality-journey-service'
+import { cancelQualityJourneyWork, claimExternalQualityJourneyWork } from './quality-journey-service'
 import {
   pauseQualityJourneyOperational as pause,
   resumeQualityJourneyOperational as resume,
@@ -69,7 +66,7 @@ async function fixture() {
     displayName: 'Mode transfer',
     fingerprint: hash(workspace),
   })
-  const created = await createQualityJourney(
+  const created = await seedHistoricalJourney(
     {
       targetProjectId,
       idempotencyKey: 'managed',

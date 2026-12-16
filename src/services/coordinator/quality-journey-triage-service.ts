@@ -1,3 +1,4 @@
+import { coverageGaps } from '@/lib/quality-journey/requirement-coverage'
 import { collectExplorePreparationEvidence } from './explore-preparation-evidence'
 import {
   exploreTimingRepairProofSchema,
@@ -55,7 +56,7 @@ import {
   type TriageInput,
 } from './quality-journey-triage-input'
 import { registerInternalTriagerReadiness } from './quality-journey-triage-readiness'
-import { validateQualityJourneyTriageReport } from './quality-journey-triage-validation'
+import { verifiedCoverage, validateQualityJourneyTriageReport } from './quality-journey-triage-validation'
 import { ensureQualityJourneyAutomationForApprovedScenarios } from './quality-journey-automation-service'
 
 import {
@@ -103,14 +104,39 @@ export async function getQualityJourneyTriage(value: unknown, client: PrismaClie
       inputHash: a.inputHash,
       input: JSON.parse(a.inputJson) as TriageInput,
     })),
-    reports: reports.map(r => ({
-      id: r.id,
-      contentHash: r.contentHash,
-      report: qualityJourneyTriageReportSchema.parse(JSON.parse(r.reportJson)),
-      review: r.review
-        ? { kind: r.review.kind, feedback: r.review.feedback, successorCycleId: r.review.successorCycleId }
-        : null,
-    })),
+    reports: reports.map(r => {
+      const report = qualityJourneyTriageReportSchema.parse(JSON.parse(r.reportJson))
+      const source = assignments.find(
+        a => a.inputHash === report.inputHash && a.executionCycleId === report.executionCycleId,
+      )
+      const frozen = source ? (JSON.parse(source.inputJson) as TriageInput) : undefined
+      const gaps = frozen ? coverageGaps(frozen) : []
+      for (const row of report.coverage) {
+        const missingProof = row.outcome === 'PASSED' && frozen && !verifiedCoverage(row, frozen)
+        if ((row.outcome !== 'NOT_EVALUATED' && !missingProof) || gaps.some(g => g.requirementId === row.requirementId))
+          continue
+        const statement = frozen?.analysis.content.requirements.find(
+          r => r.requirementId === row.requirementId,
+        )?.statement
+        if (statement)
+          gaps.push({
+            requirementId: row.requirementId,
+            statement,
+            reason: missingProof
+              ? 'The original report did not verify each approved outcome against a recorded assertion.'
+              : row.rationale,
+          })
+      }
+      return {
+        id: r.id,
+        contentHash: r.contentHash,
+        report,
+        ...(gaps.length && { gaps }),
+        review: r.review
+          ? { kind: r.review.kind, feedback: r.review.feedback, successorCycleId: r.review.successorCycleId }
+          : null,
+      }
+    }),
   }
 }
 

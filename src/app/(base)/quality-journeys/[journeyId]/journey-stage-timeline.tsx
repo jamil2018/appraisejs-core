@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import styles from './journey-stage-timeline.module.css'
 import { cn } from '@/lib/utils'
 
@@ -13,44 +13,21 @@ import {
   type JourneyStageActivity,
 } from '@/lib/quality-journey/agent-stages'
 
-import { journeyAgentProgressText } from './journey-agent-messages'
+import { liveStepMessages } from './journey-task-messages'
+import type { RunProgress } from '@/lib/test-run/run-progress'
+import { StageRunContext, StageMessages, StageSignalContext, type StageSignal } from './stage-messages'
 import { useJourneyStatusObservationContext } from './journey-status-observation'
-
-type StageSignal = 'working' | 'question'
-const StageSignalContext = createContext<((signal?: StageSignal) => void) | null>(null)
-export function useStageSignal(signal?: StageSignal) {
-  const setSignal = useContext(StageSignalContext)
-  useEffect(() => {
-    if (!signal || !setSignal) return
-    setSignal(signal)
-    return () => setSignal()
-  }, [setSignal, signal])
-}
-
-const activityText: Record<JourneyStageActivity['kind'], string> = {
-  entered: 'Stage entered.',
-  started: 'The agent started working.',
-  paused: 'Journey paused.',
-  resumed: 'Journey resumed.',
-  failed: 'An agent attempt failed.',
-}
-
-function StageMessages({ messages }: { messages: JourneyAgentMessage[] }) {
-  return (
-    <ol aria-label="Saved agent messages" className="space-y-2">
-      {messages.map(message => (
-        <li key={message.id} className="min-w-0 whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
-          {message.content}
-        </li>
-      ))}
-    </ol>
-  )
-}
 
 export function JourneyStageTimeline({
   activity,
   currentWork,
+  stageStatus,
+  taskMessages,
+  stageContent,
+  hasReport,
+  runningTestIds,
   question,
+  designNeedsAttention,
   working,
   unifiedDesign,
   followLive,
@@ -62,7 +39,13 @@ export function JourneyStageTimeline({
 }: {
   activity: JourneyStageActivity[]
   currentWork?: ReactNode
+  stageStatus?: ReactNode
+  hasReport?: boolean
+  stageContent?: Partial<Record<JourneyAgentStage, ReactNode>>
+  taskMessages?: Partial<Record<JourneyAgentStage, string[]>>
+  runningTestIds?: string[]
   question?: boolean
+  designNeedsAttention?: boolean
   working?: boolean
   unifiedDesign?: boolean
   followLive: boolean
@@ -74,12 +57,24 @@ export function JourneyStageTimeline({
 }) {
   const observation = useJourneyStatusObservationContext()
   const [signal, setSignal] = useState<StageSignal>()
+  const [liveRun, setLiveRun] = useState<{ id: string; steps: ReturnType<typeof liveStepMessages> }>()
+  const reportProgress = useCallback((id: string, progress: RunProgress | null) => {
+    setLiveRun(progress ? { id, steps: liveStepMessages(progress) } : undefined)
+  }, [])
   const snapshot = followLive ? observation.snapshot : null
   // Keep assignment identities intact while presenting one design session.
   const groupFor = (id?: JourneyAgentStage) => (unifiedDesign && id === 'DISCOVERY' ? 'SCENARIO_DESIGN' : id)
   const liveStage = snapshot?.lifecycle.stage ?? stage
   const currentStage = followLive ? groupFor(agentStageForLifecycle(liveStage)) : undefined
   const currentStatus = snapshot?.lifecycle.status ?? status
+  const liveSteps =
+    currentStage === 'EXECUTION' &&
+    currentStatus === 'ACTIVE' &&
+    liveRun &&
+    runningTestIds?.includes(liveRun.id) &&
+    !observation.isOutdated
+      ? liveRun.steps
+      : undefined
   const saved = new Map(messages.map(message => [message.id, message]))
   for (const message of snapshot?.agentMessages ?? []) {
     if (message.stage && message.ordinal > lastSavedOrdinal && !saved.has(message.id)) saved.set(message.id, message)
@@ -87,19 +82,28 @@ export function JourneyStageTimeline({
   const progress = snapshot?.agentProgress
   const attempt = snapshot?.activity
 
+  const progressStage = groupFor(
+    progress?.stage ??
+      agentStageForRole(progress?.role ?? '') ??
+      (progress?.active ? agentStageForLifecycle(liveStage) : undefined),
+  )
   const renderedStage = groupFor(agentStageForLifecycle(stage))
   const currentAttemptStage = attempt ? groupFor(agentStageForRole(attempt.role)) : undefined
   const hasQuestion = Boolean(
     snapshot?.attention?.unresolvedQuestionCount ||
     (currentStage === renderedStage && (question || signal === 'question')),
   )
-  const hasActivity = Boolean(currentStage === renderedStage && (working || signal === 'working'))
+  const hasActivity = Boolean(
+    !observation.isOutdated && currentStage === renderedStage && (working || Array.isArray(signal)),
+  )
   const visibleStages = journeyAgentStages.filter(
     group =>
-      (currentStage === group.id && (hasQuestion || hasActivity)) ||
+      (currentStage === group.id && (stageStatus || hasQuestion || hasActivity)) ||
       activity.some(event => groupFor(event.stage) === group.id) ||
+      (group.id === 'ANALYSIS' && Boolean(snapshot?.browsedPages)) ||
+      Boolean(stageContent?.[group.id] || taskMessages?.[group.id]?.length) ||
       [...saved.values()].some(message => groupFor(message.stage) === group.id) ||
-      (groupFor(progress?.stage) === group.id && Boolean(progress?.events.length)) ||
+      (progressStage === group.id && Boolean(progress?.events.length)) ||
       (currentAttemptStage === group.id && Boolean(attempt?.running || attempt?.needsRecovery)) ||
       (renderedStage === group.id && stage !== 'ANALYSIS' && !isPartialHistory),
   )
@@ -118,41 +122,35 @@ export function JourneyStageTimeline({
                 ? 'Scenario review'
                 : 'Scenario design'
               : group.label
+          const tasks = taskMessages?.[group.id]
+          const steps = group.id === 'EXECUTION' ? liveSteps : undefined
           const items = [...saved.values()]
             .filter(message => groupFor(message.stage) === group.id)
             .sort((a, b) => a.ordinal - b.ordinal)
           const events = activity.filter(event => groupFor(event.stage) === group.id)
           const stageAttempt = attempt && currentAttemptStage === group.id ? attempt : null
-          const latestProgress = groupFor(progress?.stage) === group.id ? progress?.events.at(-1) : undefined
-          const showProgress = progress?.active || latestProgress === 'RESULT_RECORDED'
+          const stageProgress = progressStage === group.id ? progress : undefined
+          const runningId = stageAttempt?.running
+            ? stageAttempt.id
+            : stageProgress?.active
+              ? stageProgress.attemptId
+              : undefined
+          const needsAttention =
+            current && (stageAttempt?.needsRecovery || (currentStage === renderedStage && designNeedsAttention))
           const statusText =
-            current && currentStatus === 'PAUSED'
-              ? 'Paused'
-              : current && stageAttempt?.needsRecovery
-                ? 'Needs attention'
-                : current && currentStatus === 'ACTIVE' && hasQuestion
-                  ? 'Waiting for your answer'
-                  : current &&
-                      currentStatus === 'ACTIVE' &&
-                      (hasActivity ||
-                        ((stageAttempt?.running || (latestProgress && progress?.active)) && !observation.isOutdated))
-                    ? 'Working…'
-                    : current
-                      ? currentStatus === 'CLOSED'
-                        ? 'Complete'
-                        : 'Current stage'
-                      : undefined
-
+            current && currentStatus === 'PAUSED' ? 'Paused' : needsAttention ? 'Needs attention' : undefined
+          const active = current && currentStatus === 'ACTIVE' && !needsAttention
+          const workingNow = active && !observation.isOutdated && (hasActivity || runningId)
           const completed =
             currentStage &&
             (journeyAgentStages.findIndex(row => row.id === currentStage) > journeyAgentStages.indexOf(group) ||
               (current && currentStatus === 'CLOSED'))
           const state = completed
             ? 'complete'
-            : statusText === 'Working…'
-              ? 'working'
-              : statusText === 'Waiting for your answer'
-                ? 'question'
+            : active && hasQuestion && !Array.isArray(signal)
+              ? 'question'
+              : workingNow
+                ? 'working'
                 : current
                   ? 'current'
                   : 'idle'
@@ -189,63 +187,68 @@ export function JourneyStageTimeline({
                   aria-current={current ? 'step' : undefined}
                   className="app-focus cursor-pointer rounded-md px-3 py-2 text-sm font-medium"
                 >
-                  {label}{' '}
-                  <span className="ml-2 inline-block text-xs font-normal text-muted-foreground">
-                    {statusText ??
-                      (items.length
-                        ? `${items.length} ${isPartialHistory ? 'on this page' : 'saved'}`
-                        : isPartialHistory
-                          ? 'None on this page'
-                          : events.length
-                            ? activityText[events.at(-1)!.kind]
-                            : 'Waiting for activity')}
-                  </span>
-                </summary>
-                <div className="min-w-0 space-y-2 border-t border-border/60 px-3 py-2.5">
-                  {current &&
-                    currentStatus === 'ACTIVE' &&
-                    showProgress &&
-                    latestProgress &&
-                    !observation.isOutdated && (
-                      <p role="status" className="text-xs text-muted-foreground">
-                        {journeyAgentProgressText[latestProgress]}
-                      </p>
-                    )}
-                  {items.length ? (
-                    <>
-                      {items.length > 2 && (
-                        <details className="space-y-2">
-                          <summary className="app-focus cursor-pointer rounded-sm text-xs text-muted-foreground">
-                            Earlier stage messages ({items.length - 2})
-                          </summary>
-                          <StageMessages messages={items.slice(0, -2)} />
-                        </details>
-                      )}
-                      <StageMessages messages={items.slice(-2)} />
-                    </>
-                  ) : null}
-                  {events.length > 0 && (
-                    <details className="space-y-1">
-                      <summary className="app-focus cursor-pointer rounded-sm text-xs text-muted-foreground">
-                        Stage activity
-                      </summary>
-                      <ol aria-label="Recorded stage activity" className="space-y-1 text-xs text-muted-foreground">
-                        {events.map(event => (
-                          <li key={event.id}>{activityText[event.kind]}</li>
-                        ))}
-                      </ol>
-                    </details>
+                  {label}
+                  {statusText && (
+                    <span className="ml-2 inline-block text-xs font-normal text-muted-foreground"> {statusText}</span>
                   )}
+                </summary>
+                <section
+                  id={current ? 'current-work' : undefined}
+                  aria-label={current ? 'Current journey focus' : undefined}
+                  className="min-w-0 space-y-2 border-t border-border/60 px-3 py-2.5"
+                >
+                  {group.id === 'TRIAGE' && hasReport && !runningId ? (
+                    current ? (
+                      stageStatus
+                    ) : null
+                  ) : (
+                    <StageMessages
+                      messages={items}
+                      tasks={steps ? [...(tasks ?? []), ...steps.completed] : tasks}
+                      events={events}
+                      progress={stageProgress}
+                      runningId={runningId}
+                      browsedPages={group.id === 'ANALYSIS' ? snapshot?.browsedPages : undefined}
+                      work={
+                        steps?.current
+                          ? ['run', steps.current]
+                          : current && hasActivity && Array.isArray(signal)
+                            ? signal
+                            : undefined
+                      }
+                    >
+                      {current ? stageStatus : null}
+                    </StageMessages>
+                  )}
+                  {stageContent?.[group.id]}
                   {renderedStage === group.id ? (
-                    <StageSignalContext.Provider value={setSignal}>{currentWork}</StageSignalContext.Provider>
+                    <StageRunContext.Provider
+                      value={
+                        current && group.id === 'EXECUTION' && runningTestIds?.length
+                          ? {
+                              report: reportProgress,
+                              shownRunId: steps?.current || steps?.completed.length ? liveRun?.id : undefined,
+                            }
+                          : null
+                      }
+                    >
+                      <StageSignalContext.Provider value={setSignal}>{currentWork}</StageSignalContext.Provider>
+                    </StageRunContext.Provider>
                   ) : null}
-                </div>
+                </section>
               </details>
             </li>
           )
         })}
       </ol>
-      {!nestedContent ? currentWork : null}
+      {!currentStage && (stageStatus || currentWork) ? (
+        <section id="current-work" aria-label="Current journey focus">
+          {stageStatus}
+          {!nestedContent ? currentWork : null}
+        </section>
+      ) : !nestedContent ? (
+        currentWork
+      ) : null}
     </section>
   )
 }

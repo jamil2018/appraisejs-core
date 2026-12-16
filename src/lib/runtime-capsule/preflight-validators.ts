@@ -1,3 +1,4 @@
+import { accountReference, readAutomationAccount } from '../automation-account'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import ts from 'typescript'
@@ -92,8 +93,52 @@ export function validateCompilerIdentity(receipt: CapsuleCommandReceiptV1) {
 
 export function resolveSealedEnvironment(receipt: CapsuleCommandReceiptV1): Record<string, string> {
   const env: Record<string, string> = {}
+  const local = receipt.environment.entries.filter(e => e.referenceKind === 'local-account')
+  let account: ReturnType<typeof readAutomationAccount>
+  if (local.length) {
+    const url = receipt.environment.entries.find(e => e.key === 'APPRAISE_BASE_URL')
+    const scope = {
+      targetProjectId: receipt.ownership.targetProjectId,
+      environmentId: receipt.selection.environmentId,
+      baseUrl: url?.value ?? '',
+    }
+    if (
+      receipt.nativeExecution ||
+      receipt.command.imports.some(item => item.role === 'extension') ||
+      url?.source !== 'literal' ||
+      !url.value ||
+      url.expectedDigest !== hashRuntimeCapsuleBytes(Buffer.from(url.value)) ||
+      receipt.capabilities.network.allowedOrigins.length !== 1 ||
+      receipt.capabilities.network.allowedOrigins[0] !== new URL(url.value).origin ||
+      local
+        .map(e => e.key)
+        .sort()
+        .join() !== 'APPRAISE_ENV_PASSWORD,APPRAISE_ENV_USERNAME' ||
+      local.some(
+        e =>
+          e.source !== 'environment-ref' ||
+          e.reference !== accountReference(scope) ||
+          e.referenceVersion !== hashRuntimeCapsuleBytes(Buffer.from(e.reference)),
+      )
+    )
+      throw new SealedEnvironmentError('ENV_VALUE_DRIFT', 'automation account scope mismatch')
+    try {
+      account = readAutomationAccount(scope)
+    } catch {
+      throw new SealedEnvironmentError('ENV_REFERENCE_MISSING', 'local credential store unavailable')
+    }
+  }
   for (const entry of receipt.environment.entries) {
-    const value = entry.source === 'literal' ? entry.value : entry.reference ? process.env[entry.reference] : undefined
+    const value =
+      entry.referenceKind === 'local-account'
+        ? entry.key === 'APPRAISE_ENV_USERNAME'
+          ? account?.username
+          : account?.password
+        : entry.source === 'literal'
+          ? entry.value
+          : entry.reference
+            ? process.env[entry.reference]
+            : undefined
     if (value === undefined)
       throw new SealedEnvironmentError('ENV_REFERENCE_MISSING', 'unresolved environment reference')
     // Literal values are sealed directly into the receipt, so their digest is
@@ -105,7 +150,7 @@ export function resolveSealedEnvironment(receipt: CapsuleCommandReceiptV1): Reco
       (entry.source === 'literal' && hashRuntimeCapsuleBytes(Buffer.from(value)) !== entry.expectedDigest) ||
       (entry.source === 'environment-ref' &&
         (!entry.reference ||
-          entry.referenceKind !== 'environment' ||
+          (entry.referenceKind !== 'environment' && entry.referenceKind !== 'local-account') ||
           entry.referenceVersion !== hashRuntimeCapsuleBytes(Buffer.from(entry.reference))))
     )
       throw new SealedEnvironmentError('ENV_VALUE_DRIFT', 'environment value drift')

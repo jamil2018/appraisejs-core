@@ -7,6 +7,7 @@ import {
   environmentRegistryHash,
   getEnvironmentByIdOrThrow,
   listEnvironments,
+  listJourneyEnvironments,
   updateEnvironment,
 } from './environment-service'
 
@@ -35,6 +36,34 @@ const basePayload = environmentSchema.parse({
   apiBaseUrl: '',
   username: '',
   passwordEnvironmentVariable: '',
+})
+
+it('offers public exploration without exposing credentials or existing sessions', async () => {
+  const env = {
+    name: 'Local',
+    baseUrl: 'http://127.0.0.1:44081/',
+    scopeVersion: 1,
+    credentialState: 'NONE',
+    username: null,
+    passwordEnvironmentVariable: null,
+    discoveryAuthTransitPolicyJson: null,
+  }
+  vi.mocked(prisma.environment.findMany).mockResolvedValueOnce([
+    { ...env, id: 'anonymous' },
+    { ...env, id: 'protected', username: 'private' },
+    { ...env, id: 'policy', discoveryAuthTransitPolicyJson: '{}' },
+  ] as never)
+  const options = await listJourneyEnvironments(targetProjectId)
+  expect(options).toEqual(
+    ['anonymous', 'protected', 'policy'].map(id => ({
+      id,
+      name: env.name,
+      browserScope: { environmentId: id, baseUrl: env.baseUrl, scopeVersion: 1 },
+    })),
+  )
+  expect(prisma.environment.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { targetProjectId, archivedAt: null } }),
+  )
 })
 
 describe('getEnvironmentByIdOrThrow', () => {

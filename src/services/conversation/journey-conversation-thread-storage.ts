@@ -25,7 +25,7 @@ export function journeyConversationWhere(scope: JourneyConversationScope) {
   }
 }
 
-type StoredAgentMessage = Omit<JourneyAgentMessage, 'stage'> & { turnId: string }
+type StoredAgentMessage = Omit<JourneyAgentMessage, 'stage' | 'attemptId'> & { turnId: string }
 
 async function stageAgentMessages(
   scope: JourneyConversationScope,
@@ -42,7 +42,10 @@ async function stageAgentMessages(
     select: { id: true, workItem: { select: { role: true } } },
   })
   const stages = new Map(attempts.map(attempt => [attempt.id, agentStageForRole(attempt.workItem.role)]))
-  return messages.map(({ turnId, ...message }) => ({ ...message, stage: stages.get(turnId) }))
+  return messages.map(({ turnId, ...message }) => {
+    const stage = stages.get(turnId)
+    return stage ? { ...message, stage, attemptId: turnId } : message
+  })
 }
 
 export async function readJourneyAgentMessagesForPage(

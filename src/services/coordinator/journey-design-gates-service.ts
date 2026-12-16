@@ -1,3 +1,4 @@
+import { missingDesignCoverage } from '@/lib/quality-journey/requirement-coverage'
 import type { Prisma, QualityJourneyScenarioRevision } from '@prisma/client'
 import { canonicalContractJson as json } from '@/lib/catalog-contracts'
 import { hashCanonical as hash } from '@/lib/quality-journey/analysis-contracts'
@@ -40,6 +41,7 @@ export async function currentDesignPlans(scope: Scope, tx: Db) {
       status: 'COMPLETED',
     },
     select: {
+      analysisRevision: { select: { artifact: { select: { artifactJson: true } } } },
       resourceScopeJson: true,
       resourceResolutionJson: true,
       resourceResolutionHash: true,
@@ -47,6 +49,16 @@ export async function currentDesignPlans(scope: Scope, tx: Db) {
       targetObservationHash: true,
     },
   })
+  if (
+    missingDesignCoverage(
+      JSON.parse(revision.analysisRevision.artifact.artifactJson),
+      design.checks.map(c => c.probe),
+    )
+  )
+    throw new DesignFieldError(
+      'probes',
+      'The saved checks do not exercise the approved requirements. Design the missing checks before preparing tests.',
+    )
   const bundle = targetObservationBundleSchema.parse(JSON.parse(revision.targetObservationJson!))
   const { snapshotId } = design
   if (

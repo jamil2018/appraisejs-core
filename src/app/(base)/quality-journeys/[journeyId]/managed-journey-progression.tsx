@@ -16,6 +16,7 @@ export function ManagedJourneyProgression({
 }) {
   const { refresh } = useRouter()
   const captureStatus = useRef(discoveryCaptureStatus ?? null)
+  const refreshedDesign = useRef<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let active = true
@@ -27,7 +28,13 @@ export function ManagedJourneyProgression({
         const result = await continueQualityJourneyManagedAction({ journeyId, expectedStateHash: stateHash })
         if (active) {
           setError(result.success ? null : (result.error ?? 'Journey continuation needs attention.'))
-          const status = (result.data as { discoveryCaptureStatus?: string } | undefined)?.discoveryCaptureStatus
+          const data = result.data as { discoveryCaptureStatus?: string; refreshDesign?: boolean } | undefined
+          if (result.success && data?.refreshDesign && refreshedDesign.current !== stateHash) {
+            refreshedDesign.current = stateHash
+            refresh()
+            return
+          }
+          const status = data?.discoveryCaptureStatus
           if (
             result.success &&
             status &&

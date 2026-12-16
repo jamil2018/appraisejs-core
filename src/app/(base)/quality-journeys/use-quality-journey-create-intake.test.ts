@@ -27,6 +27,12 @@ vi.mock('./quality-journey-actions', () => ({
 
 import { useQualityJourneyCreateIntake } from './use-quality-journey-create-intake'
 
+const browserGrant = {
+  environmentId: 'environment-1',
+  baseUrl: 'http://127.0.0.1:44081/',
+  scopeVersion: 1,
+  recheck: true as const,
+}
 const hash = `sha256:${'c'.repeat(64)}`
 const draft = {
   id: 'draft-1',
@@ -73,7 +79,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     const digest = deferred<string>()
     mocks.hash.mockReturnValue(digest.promise)
     const { result } = renderIntake()
-    await act(async () => result.current.actions.submit())
+    await act(async () => result.current.actions.submit(browserGrant))
     expect(mocks.save).not.toHaveBeenCalled()
     expect(mocks.confirm).not.toHaveBeenCalled()
     expect(mocks.hash).toHaveBeenCalledWith(expect.objectContaining({ objective: 'Checkout' }))
@@ -89,6 +95,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
         draftId: 'draft-1',
         expectedVersion: 5,
         expectedDraftHash: `sha256:${'b'.repeat(64)}`,
+        browserGrant,
         requirementHash: hash,
       },
       'project-1',
@@ -100,7 +107,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     const digest = deferred<string>()
     mocks.hash.mockReturnValue(digest.promise)
     const { result } = renderIntake()
-    await act(async () => result.current.actions.submit())
+    await act(async () => result.current.actions.submit(browserGrant))
     act(() => result.current.update({ objective: 'Changed checkout' }))
     await act(async () => digest.resolve(hash))
 
@@ -115,7 +122,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     mocks.hash.mockResolvedValue(hash)
     mocks.save.mockReturnValue(save.promise)
     const { result } = renderIntake()
-    await act(async () => result.current.actions.submit())
+    await act(async () => result.current.actions.submit(browserGrant))
     expect(mocks.save).toHaveBeenCalledOnce()
     act(() => result.current.update({ objective: 'Newer checkout' }))
     await act(async () => save.resolve({ success: true, data: { draft: { ...draft, version: 5 } } }))
@@ -127,7 +134,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
   it('does not save or confirm when digest generation fails', async () => {
     mocks.hash.mockRejectedValue(new Error('Digest unavailable'))
     const { result } = renderIntake()
-    await act(async () => result.current.actions.submit())
+    await act(async () => result.current.actions.submit(browserGrant))
 
     expect(mocks.save).not.toHaveBeenCalled()
     expect(mocks.confirm).not.toHaveBeenCalled()
@@ -141,10 +148,10 @@ describe('Quality Journey intake asynchronous confirmation', () => {
       data: { journeyId: 'journey-1', replayed: true },
     })
     const { result } = renderIntake()
-    await act(async () => result.current.actions.submit())
+    await act(async () => result.current.actions.submit(browserGrant))
     const original = mocks.confirm.mock.calls[0]![0]
     expect(result.current.state.error).toMatch(/response was interrupted/i)
-    await act(async () => result.current.actions.submit())
+    await act(async () => result.current.actions.submit(browserGrant))
     expect(mocks.save).toHaveBeenCalledOnce()
     expect(mocks.hash).toHaveBeenCalledOnce()
     expect(mocks.confirm).toHaveBeenNthCalledWith(2, original, 'project-1')
@@ -159,12 +166,12 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     const { result } = renderHook(() => useQualityJourneyCreateIntake({ projectId: 'project-1', push: mocks.push }))
     act(() => result.current.update({ objective: 'First brief' }))
     await act(async () => {
-      result.current.actions.submit()
+      result.current.actions.submit(browserGrant)
     })
     expect(mocks.confirm).not.toHaveBeenCalled()
     act(() => result.current.update({ objective: 'Refined brief' }))
     await act(async () => {
-      result.current.actions.submit()
+      result.current.actions.submit(browserGrant)
     })
     expect(mocks.create.mock.calls[1]![0]).toEqual(mocks.create.mock.calls[0]![0])
     expect(mocks.create.mock.calls[0]![0].requirement).toEqual({ objective: 'First brief' })

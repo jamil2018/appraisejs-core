@@ -1,15 +1,16 @@
 'use client'
 
+import { exampleKind, searchTerm } from '@/lib/quality-journey/behavior-cases'
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { useHydrated } from '@/hooks/use-hydrated'
 import { saveJourneyDesignerAction } from '@/actions/coordinator/journey-designer-actions'
 import { designerCommandSchema, type DesignerView, type DesignerCommand } from '@/lib/quality-journey/designer'
-import { DesignerAuthorization, probeNames } from './designer-authorization'
+import { PagePermission, probeNames } from './designer-authorization'
 import { EvidenceLinks, DesignEvidence } from './designer-evidence'
 import { DesignerLivePreview } from './designer-live-preview'
-import { DesignerQuestion } from './designer-question'
+import { DesignFindings, DesignerQuestion } from './designer-question'
 
 type Props = {
   view: DesignerView
@@ -21,6 +22,110 @@ type Props = {
   watchPreparation?: boolean
 }
 
+function SearchExamples({
+  request,
+  disabled,
+  save,
+}: {
+  request: NonNullable<DesignerView['searchRequest']>
+  disabled: boolean
+  save: (command: DesignerCommand) => void
+}) {
+  const [terms, setTerms] = useState({ match: '', empty: '' })
+  if (request.discovery) {
+    const { exhausted, needsMessage } = request.discovery
+    return (
+      <form
+        className="space-y-3 text-sm"
+        onSubmit={event => {
+          event.preventDefault()
+          const message = String(new FormData(event.currentTarget).get('message') ?? '').trim()
+          save({ type: 'discoverExamples', ...(message && { emptyMessage: message }) })
+        }}
+      >
+        {exhausted && (
+          <p className="text-xs text-muted-foreground">
+            Journey couldn’t find usable test data after three attempts. Check that the page loads and lists public
+            items when signed out. Your approved criteria are saved.
+          </p>
+        )}
+        {needsMessage && (
+          <label className="block text-xs">
+            What exact message should appear when “{request.label}” finds no matches on {request.page}?
+            <input
+              name="message"
+              required
+              autoComplete="off"
+              maxLength={120}
+              className="app-focus mt-1 block w-full rounded-md border bg-background p-2 text-sm"
+            />
+          </label>
+        )}
+        <Button type="submit" size="sm" disabled={disabled}>
+          {exhausted ? 'Retry discovery' : 'Continue'}
+        </Button>
+      </form>
+    )
+  }
+  const queries = request.variants?.map(key => searchTerm(key, terms[exampleKind(key)].trim())) ?? []
+  const invalid = queries.some((q, i) => !q || q.length > 80 || queries.indexOf(q) !== i)
+  return (
+    <form
+      className="space-y-3 rounded-xl border bg-muted/30 p-4 text-sm"
+      onSubmit={e => {
+        e.preventDefault()
+        const values = new FormData(e.currentTarget)
+        const example = (key: string) => ({
+          query: String(values.get(key)),
+          expected: String(values.get(key + 'Result')),
+        })
+        save({
+          type: 'searchExamples',
+          ...(request.match && { match: example('match') }),
+          ...(request.empty && { empty: example('empty') }),
+        })
+      }}
+    >
+      <h3 className="font-medium">Public test data for “{request.label}”</h3>
+      <p className="text-xs text-muted-foreground">
+        Use public examples only. Appraise will submit these searches signed out on {request.page}, share the
+        observations with the agent and repeat the checks during preparation.
+      </p>
+      {(['match', 'empty'] as const)
+        .filter(k => request[k])
+        .map(key => (
+          <fieldset key={key} disabled={disabled} className="grid min-w-0 gap-2 sm:grid-cols-2">
+            {[
+              key === 'match' ? 'Search term with a match' : 'Search term with no matches',
+              key === 'match' ? 'Exact title of a matching result' : 'Exact no-results message',
+            ].map((label, i) => (
+              <label key={label} className="text-xs text-muted-foreground">
+                {label}
+                <input
+                  onChange={i ? undefined : e => setTerms({ ...terms, [key]: e.target.value })}
+                  name={i ? key + 'Result' : key}
+                  className="app-focus mt-1 block w-full min-w-0 rounded-md border bg-background p-2 text-sm text-foreground"
+                  autoComplete="off"
+                  required
+                  maxLength={i ? 120 : 80}
+                />
+              </label>
+            ))}
+          </fieldset>
+        ))}
+      {queries.length > 0 && (
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {invalid
+            ? 'Use distinct terms and a matching word long enough for the approved variants.'
+            : 'Searches to check · ' + queries.join(' · ')}
+        </p>
+      )}
+      <Button type="submit" size="sm" disabled={disabled || invalid}>
+        Check these searches
+      </Button>
+    </form>
+  )
+}
 export function JourneyDesigner({
   view,
   journeyId,
@@ -32,11 +137,12 @@ export function JourneyDesigner({
 }: Props) {
   const { refresh } = useRouter()
   const [pending, transition] = useTransition()
+  const [command, setCommand] = useState<DesignerCommand['type']>()
   const [error, setError] = useState('')
   const [uncertain, setUncertain] = useState(false)
   const hydrated = useHydrated()
   const disabled = !editable || pending || !hydrated || uncertain || ['RUNNING', 'UNKNOWN'].includes(view.status)
-  const working = pending || view.status === 'RUNNING'
+  const working = pending || view.status === 'RUNNING' || (view.automatic && !view.permission)
   function save(input: DesignerCommand) {
     if (disabled) return
     const parsed = designerCommandSchema.safeParse(input)
@@ -48,6 +154,7 @@ export function JourneyDesigner({
       return
     }
     setError('')
+    setCommand(parsed.data.type)
     transition(async () => {
       try {
         const result = await saveJourneyDesignerAction({
@@ -65,12 +172,20 @@ export function JourneyDesigner({
       }
     })
   }
-  const canResume = view.status === 'PAUSED' && !view.questions.some(item => item.open)
+  const issues = view.issues ?? []
+  const canResume =
+    view.status === 'PAUSED' && !issues.some(issue => issue.open) && !view.questions.some(item => item.open)
   return (
     <section aria-label="Journey designer" className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
       {view.probes.length > 0 && (
         <details id="design-scope" className="space-y-2">
-          <summary className="app-focus w-fit cursor-pointer rounded">Approved examples and coverage</summary>
+          <summary className="app-focus w-fit cursor-pointer rounded">Design checks and coverage</summary>
+          {view.probes.every(p => p.kind === 'inspect') && (
+            <p className="text-xs text-muted-foreground">
+              These checks confirm which controls are visible and enabled. They don’t test what happens after you use
+              them.
+            </p>
+          )}
           <ol className="space-y-2">
             {view.probes.map(probe => {
               const check = view.checks.findLast(item => item.probeId === probe.id)
@@ -79,6 +194,7 @@ export function JourneyDesigner({
                   <p className="font-medium">
                     {probeNames[probe.kind]} · {probe.route} · {probe.region === 'header' ? 'Header' : 'Page body'}
                   </p>
+                  {probe.fieldName && <p>Control · {probe.fieldName}</p>}
                   {probe.query && <p>Example · {probe.query}</p>}
                   {probe.expected && <p>Expected · {probe.expected}</p>}
                   {probe.detailRoute && <p>Detail path · {probe.detailRoute}</p>}
@@ -102,6 +218,7 @@ export function JourneyDesigner({
           projectId={projectId}
           version={view.version}
           status={view.status}
+          pendingCommand={pending ? command : undefined}
           onFinished={pending ? undefined : refresh}
         />
       )}
@@ -130,31 +247,87 @@ export function JourneyDesigner({
             : undefined
         }
       />
-      {editable && !preparing && view.status === 'AUTHORIZE' && (
-        <DesignerAuthorization view={view} save={save} disabled={disabled} />
-      )}
-      {view.questions.map(question => (
-        <DesignerQuestion
-          key={JSON.stringify([question.id, question.choice, question.open, question.observationIds])}
-          preparing={preparing}
-          question={question}
-          view={view}
+      {editable && view.permission && (
+        <PagePermission
+          key={view.permission.fingerprint}
+          permission={view.permission}
           disabled={disabled}
           save={save}
         />
-      ))}
+      )}
+      {editable && !view.permission && view.status === 'AUTHORIZE' && view.searchRequest && (
+        <SearchExamples key={view.version} request={view.searchRequest} save={save} disabled={disabled} />
+      )}
+      {editable && !view.permission && view.status === 'AUTHORIZE' && view.targetChoice && (
+        <DesignerQuestion key={view.version} view={view} disabled={disabled} save={save} />
+      )}
+      {editable &&
+        !view.permission &&
+        view.status === 'AUTHORIZE' &&
+        !view.automatic &&
+        !view.searchRequest &&
+        !view.targetChoice && (
+          <p role="status" className="text-xs text-muted-foreground">
+            Appraise couldn’t verify all approved outcomes with the available browser actions. Check that the feature is
+            available to signed-out visitors. The missing behavior remains unverified.
+          </p>
+        )}
+      {editable && !view.permission && view.discoveryRecovery && (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            {view.discoveryRecovery === 'REFRESH'
+              ? 'Appraise updated before scenario design started. Refresh to recheck the same page and continue with your approved criteria.'
+              : 'The project setup changed. Check the selected environment and project resources before continuing. Your approved criteria are saved.'}
+          </p>
+          {view.discoveryRecovery === 'REFRESH' && (
+            <Button type="button" size="sm" disabled={disabled} onClick={() => save({ type: 'refreshDiscovery' })}>
+              Refresh and continue
+            </Button>
+          )}
+        </div>
+      )}
+      {!view.permission && issues.length > 0 && (
+        <DesignFindings view={view} disabled={disabled || Boolean(working)} save={save} />
+      )}
+      {editable && !view.permission && !working && view.retryInspection && (
+        <div className="space-y-2">
+          {view.interruptedPage && (
+            <p role="alert" className="text-sm">
+              The browser couldn’t open {view.interruptedPage} after three attempts. Check that the page loads in the
+              selected environment, then retry this interrupted check. Other findings will stay open.
+            </p>
+          )}
+          {!view.interruptedPage && issues.some(issue => issue.kind === 'technical' || issue.kind === 'access') && (
+            <p className="text-xs text-muted-foreground">
+              Check that the page loads in the selected environment and the control is available. If sign-in is
+              required, check the project’s browser access.
+            </p>
+          )}
+          {!view.interruptedPage && (
+            <p className="text-xs text-muted-foreground">
+              Only unfinished checks will run again. Your approved criteria and verified checks are saved.
+              {issues.some(issue =>
+                view.probes.some(probe => probe.id === issue.probeId && ['activate', 'type'].includes(probe.kind)),
+              ) && ' Retrying repeats the actions listed above.'}
+            </p>
+          )}
+          <Button type="button" size="sm" disabled={disabled} onClick={() => save({ type: 'retryInspection' })}>
+            {view.interruptedPage ? 'Retry page load' : preparing ? 'Retry preparation checks' : 'Retry design'}
+          </Button>
+        </div>
+      )}
       {editable && view.status === 'UNKNOWN' && (
         <p role="alert" className="rounded-lg border border-warning-border bg-warning-surface p-3 text-warning">
           An action has an unknown outcome. Check the last checkpoint and reconcile the original action before
           continuing. Appraise will not repeat it.
         </p>
       )}
-      {editable && canResume && (
+      {editable && !view.permission && canResume && (
         <Button type="button" disabled={disabled} onClick={() => save({ type: 'resume' })}>
           Resume design
         </Button>
       )}
-      {pending && <p role="status">Waiting for the designer to save this checkpoint…</p>}
+
       {error && (
         <p role="alert" className="text-danger">
           {error}

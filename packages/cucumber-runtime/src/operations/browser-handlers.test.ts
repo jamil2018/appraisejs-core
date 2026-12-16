@@ -363,3 +363,41 @@ describe('browser operation handlers', () => {
     })
   })
 })
+
+it('fills only the reviewed account fields on an owned login page and refuses ambiguous fields', async () => {
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    const origin = 'http://127.0.0.1:42718'
+    await page.route('**/*', route =>
+      route.request().url() === origin + '/login'
+        ? route.fulfill({
+            contentType: 'text/html',
+            body: '<input id="user" autocomplete="username"><input type="password" id="password"><input id="other">',
+          })
+        : route.abort(),
+    )
+    await page.goto(origin + '/login')
+    vi.stubEnv('APPRAISE_ENV_USERNAME', 'fixture-user')
+    vi.stubEnv('APPRAISE_ENV_PASSWORD', 'fixture-password')
+    const run = (id: string) =>
+      executeBrowserOperation('browser.forms.fill.configured.credential@1', {
+        ...runtime().context,
+        world: { page },
+        baseUrl: origin,
+        inputs: { target: { id } },
+        resolveLocator: () => page.locator('#' + id),
+      })
+    await run('user')
+    expect(await page.locator('#user').inputValue()).toBe('fixture-user')
+    expect(await page.locator('#password').inputValue()).toBe('')
+    await run('password')
+    expect(await page.locator('#password').inputValue()).toBe('fixture-password')
+    await expect(run('other')).rejects.toMatchObject({ code: 'credential_fill_failed' })
+    expect(await page.locator('#other').inputValue()).toBe('')
+  } finally {
+    vi.unstubAllEnvs()
+    await browser.close()
+  }
+}, 20000)

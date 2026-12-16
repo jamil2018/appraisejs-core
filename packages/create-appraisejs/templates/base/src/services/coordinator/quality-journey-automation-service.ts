@@ -141,6 +141,7 @@ const externalAutomationMaterializationRequestSchema = z
 type AutomationProposal = AutomationMaterializationRequest['scenarios'][number]
 type ApprovedScenario = ApprovedInput['portfolio']['scenarios'][number]
 type ScenarioIntent = {
+  coverageChecks?: { assertionStepIndex: number }[]
   title: string
   narrative: string
   steps: Array<{ stepId: string; action: string; expected: string }>
@@ -919,6 +920,19 @@ function materializeSteps(
     ),
   )
   assertApplicationPageEstablished(mapped)
+  for (const check of intent.coverageChecks ?? []) {
+    const step = intent.steps[check.assertionStepIndex]
+    if (
+      !step ||
+      !proposal.steps.some(
+        mapping => mapping.sourceScenarioStepId === step.stepId && /\.assertions?\./.test(mapping.operation.id),
+      )
+    )
+      throw new ServiceError(
+        'A required outcome has no executable assertion. Revise the scenario before running it.',
+        'CONFLICT',
+      )
+  }
   if (!verifiedDesign) assertApprovedBrowserAssertions(intent.steps, proposal.steps)
   return mapped
 }

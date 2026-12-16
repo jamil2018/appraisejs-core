@@ -44,7 +44,7 @@ export class CapsuleExecutorAdapter {
     private readonly appraiseRoot: string,
   ) {}
 
-  async execute(input: CapsuleExecutionRequest): Promise<{ process: SpawnedProcess; reportPath: string }> {
+  async execute(input: CapsuleExecutionRequest): Promise<import('./types').TestRunExecutionResult> {
     const receipt = parseCanonicalCapsuleCommandReceipt(
       await fs.readFile(path.join(input.capsuleRoot, 'command-receipt.json'), 'utf8'),
     )
@@ -70,15 +70,19 @@ export class CapsuleExecutorAdapter {
       await defaultCapsulePreflightDependencies.prepareOutput(input.capsuleRoot, receipt.outputs.log.path)
       await leases.renew({ ...identity, ownerToken: lease.ownerToken })
       const sealedEnvironment = resolveSealedEnvironment(receipt)
-      if (globalThis.process.platform === 'win32')
-        throw new Error('Capsule process-group execution requires a supported POSIX host.')
       const native = receipt.nativeExecution
+      if (globalThis.process.platform === 'win32' && native)
+        throw new Error('Native execution requires a supported POSIX host.')
       if (native) {
         if (!input.attemptId || !input.attemptOwnerToken)
           throw new Error('Native execution requires its reserved attempt and owner.')
         await verifyNativeInstallation(native)
       }
       if (input.attemptId) await this.assertExecutionAdmission(input, receipt)
+      const redactReport = credentialRedactor([
+        sealedEnvironment.APPRAISE_ENV_PASSWORD,
+        sealedEnvironment.APPRAISE_ENV_USERNAME,
+      ])
       const process = await spawnOwnedProcessGroup(receipt.command.executable, receipt.command.executionArgv, {
         // Capsule storage is data, not the installed application runtime.
         supervisorPath: path.join(globalThis.process.cwd(), 'scripts/owned-process-supervisor.mjs'),
@@ -97,7 +101,7 @@ export class CapsuleExecutorAdapter {
         prefixLogs: true,
         logPrefix: `test-run-${input.runId}`,
         captureOutput: true,
-        redactOutput: credentialRedactor([sealedEnvironment.APPRAISE_ENV_PASSWORD]),
+        redactOutput: redactReport,
       })
       if (native)
         this.nativeCompletion.set(process.name, async exitCode => {
@@ -165,7 +169,11 @@ export class CapsuleExecutorAdapter {
       }
       process.process.once('exit', finishExit)
       if (!process.isRunning) finishExit()
-      return { process, reportPath: path.join(input.capsuleRoot, receipt.outputs.report.path) }
+      return {
+        process,
+        ...(receipt.environment.entries.some(e => e.referenceKind === 'local-account') && { redactReport }),
+        reportPath: path.join(input.capsuleRoot, receipt.outputs.report.path),
+      }
     } catch (error) {
       await release()
       throw error

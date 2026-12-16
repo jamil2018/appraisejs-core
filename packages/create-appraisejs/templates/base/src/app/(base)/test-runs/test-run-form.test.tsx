@@ -7,13 +7,15 @@ import { describe, expect, it, vi } from 'vitest'
 
 import TestRunForm from './test-run-form'
 
-const { push, refresh, toast, checkTestRunNameUniqueAction } = vi.hoisted(() => ({
+const { testAccount, push, refresh, toast, checkTestRunNameUniqueAction } = vi.hoisted(() => ({
+  testAccount: vi.fn(),
   push: vi.fn(),
   refresh: vi.fn(),
   toast: vi.fn(),
   checkTestRunNameUniqueAction: vi.fn(),
 }))
 
+vi.mock('./test-account-actions', () => ({ testAutomationAccount: testAccount }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push,
@@ -169,4 +171,45 @@ describe('TestRunForm', () => {
     expect(screen.getByText('Tags are required')).toBeInTheDocument()
     expect(onSubmitAction).not.toHaveBeenCalled()
   })
+})
+
+it('requests a missing account for a selected credential step without adding secrets to test run data', async () => {
+  const user = userEvent.setup()
+  testAccount.mockResolvedValueOnce('missing').mockResolvedValueOnce('saved')
+  const onSubmitAction = vi.fn().mockResolvedValue({ status: 200, data: { id: 'run-2' } })
+  const steps = [{ invocationJson: JSON.stringify({ step: { id: 'browser.forms.fill.configured.credential' } }) }]
+  render(
+    <TestRunForm
+      projectId="north"
+      defaultValues={{
+        name: 'Account run',
+        environmentId: 'env',
+        tags: [],
+        browserEngine: BrowserEngine.CHROMIUM,
+        testWorkersCount: 1,
+        testSuites: [{ testSuiteId: 'suite-1', runAll: true, testCaseIds: [] }],
+      }}
+      successTitle="OK"
+      successMessage="OK"
+      testSuites={[{ id: 'suite-1', tags: [], testCases: [{ id: 'test', tags: [], steps }] } as never]}
+      environments={[{ id: 'env', name: 'Local', scopeVersion: 1, credentialState: 'NONE' } as never]}
+      tags={[]}
+      onSubmitAction={onSubmitAction}
+    />,
+  )
+  const password = await screen.findByLabelText('Test password')
+  const start = screen.getByRole('button', { name: 'Start' })
+  expect(start).toBeDisabled()
+  await user.type(screen.getByLabelText('Test username'), 'qa-user')
+  await user.type(password, 'fixture-pass')
+  await user.click(screen.getByRole('button', { name: 'Save test account' }))
+  await waitFor(() => expect(start).toBeEnabled())
+  expect(testAccount.mock.calls.at(-1)?.[0]).toMatchObject({
+    environmentId: 'env',
+    caseId: 'test',
+    account: { username: 'qa-user', password: 'fixture-pass' },
+  })
+  await user.click(start)
+  await waitFor(() => expect(onSubmitAction).toHaveBeenCalled())
+  expect(JSON.stringify(onSubmitAction.mock.calls)).not.toMatch(/qa-user|fixture-pass/)
 })

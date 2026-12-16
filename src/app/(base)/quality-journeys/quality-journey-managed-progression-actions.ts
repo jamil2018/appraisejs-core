@@ -33,6 +33,8 @@ export async function continueQualityJourneyManagedAction(input: unknown): Promi
   } catch (error) {
     if (error instanceof z.ZodError)
       return { success: false, status: 400, error: 'Invalid Journey continuation request.' }
+    if (error instanceof ServiceError && error.details?.staleDiscoveryRegistry)
+      return { success: true, status: 200, data: { scheduled: false, refreshDesign: true } }
     if (error instanceof ServiceError) return serviceErrorToActionResponse(error)
     return {
       success: false,

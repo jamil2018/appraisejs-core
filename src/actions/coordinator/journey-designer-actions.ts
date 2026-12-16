@@ -20,6 +20,8 @@ const request = z
 export async function saveJourneyDesignerAction(input: unknown): Promise<ActionResponse> {
   try {
     const { projectId, journeyId, expectedStateHash, version, command } = request.parse(input)
+    if (command.type === 'authorize' || command.type === 'automatic')
+      throw new ServiceError('Reload to use the approved design checks.', 'CONFLICT')
     const project = await requireActiveProjectForMutation()
     if (project.id !== projectId) throw new ServiceError('Reload the current project.', 'CONFLICT')
     const scope = { journeyId, targetProjectId: project.id, expectedStateHash }

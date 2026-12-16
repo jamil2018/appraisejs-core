@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PrismaClient } from '@prisma/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { hashQualityJourneyRequirement } from '@/lib/quality-journey'
 import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
 import {
@@ -48,10 +48,92 @@ async function fixture() {
 }
 
 describe('Quality Journey drafts', () => {
-  it('binds browser permission only to this start, brief and anonymous environment version', async () => {
+  it('pauses before sensitive access, rejects stale decisions and binds sharing to one page and provider', async () => {
+    const client = await fixture()
+    try {
+      const targetProjectId = 'draft-project'
+      const requirement = {
+        objective: 'Check https://example.test/account/settings',
+        environmentIds: ['draft-environment'],
+      }
+      const { draft } = await createQualityJourneyDraft(
+        { targetProjectId, requirement, idempotencyKey: 'privacy', managedWorkerProvider: 'CLAUDE_CODE' },
+        client,
+      )
+      const { journeyId } = await confirmQualityJourneyDraft(
+        {
+          targetProjectId,
+          draftId: draft.id,
+          expectedVersion: draft.version,
+          expectedDraftHash: draft.draftHash,
+          requirementHash: hashQualityJourneyRequirement(requirement),
+          hostingMode: 'APP_SERVER_LOCAL_V1',
+        },
+        client,
+      )
+      const journey = await client.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })
+      const { readJourneyDesigner, saveJourneyDesigner } = await import('./journey-design-service')
+      const { pendingBrowserPage } = await import('./analysis-browser-grant')
+      const scope = { journeyId, targetProjectId }
+      const view = await readJourneyDesigner(scope, client)
+      expect(view?.permission?.page).toBe('https://example.test/account/settings')
+      const input = { ...scope, expectedStateHash: journey.stateHash, version: view!.version }
+      const command = { type: 'allowPage' as const, fingerprint: view!.permission!.fingerprint }
+      await expect(
+        saveJourneyDesigner({ ...input, command: { ...command, fingerprint: 'sha256:' + 'a'.repeat(64) } }, client),
+      ).rejects.toThrow()
+      expect((await readJourneyDesigner(scope, client))?.permission).toEqual(view!.permission)
+      await saveJourneyDesigner({ ...input, command }, client)
+      expect((await readJourneyDesigner(scope, client))?.permission).toBeUndefined()
+      await expect(saveJourneyDesigner({ ...input, command }, client)).rejects.toThrow()
+      const row = await client.qualityJourney.findUniqueOrThrow({ where: { id: scope.journeyId } })
+      expect(await pendingBrowserPage(client, scope, row, '/billing')).toBeDefined()
+      expect(await pendingBrowserPage(client, scope, { ...row, managedWorkerProvider: 'OTHER' })).toBeDefined()
+      expect(await client.qualityJourneyWorkAttempt.count()).toBe(0)
+    } finally {
+      await client.$disconnect()
+    }
+  })
+
+  it('requires a single eligible environment even for a direct start and never duplicates its grant', async () => {
+    const client = await fixture()
+    try {
+      const start = (environmentIds?: string[], objective = 'Check inventory') =>
+        createAppManagedJourney(
+          { targetProjectId: 'draft-project', idempotencyKey: 'direct', requirement: { objective, environmentIds } },
+          client,
+        )
+      const ids = ['draft-environment']
+      const other = await client.environment.create({
+        data: { targetProjectId: 'draft-project', name: 'Other', baseUrl: 'http://127.0.0.1:44112' },
+      })
+      for (const selection of [undefined, [...ids, other.id]]) {
+        await expect(start(selection)).rejects.toMatchObject({
+          code: 'VALIDATION',
+          message: 'Select one environment for browser exploration.',
+        })
+      }
+      await expect(start(ids, 'Check https://other.test/inventory')).rejects.toThrow(/selected environment/)
+      await client.environment.update({ where: { id: ids[0] }, data: { archivedAt: new Date() } })
+      await expect(start(ids)).rejects.toThrow(/active environment/)
+      expect(await client.qualityJourney.count()).toBe(0)
+      await client.environment.update({ where: { id: ids[0] }, data: { archivedAt: null } })
+      await start(ids)
+      await expect(start(ids)).resolves.toMatchObject({ replayed: true })
+      const records = await client.qualityJourneyArtifact.findMany({ where: { kind: 'ANALYSIS_BROWSER_GRANT' } })
+      expect(records).toHaveLength(1)
+      expect(JSON.parse(records[0].artifactJson).body).toMatchObject({
+        environmentId: ids[0],
+        recheck: true,
+        baseUrl: 'https://example.test/',
+      })
+    } finally {
+      await client.$disconnect()
+    }
+  })
+  it('binds browser permission only to this start, brief and selected environment version', async () => {
     const client = await fixture()
     const targetProjectId = 'draft-project'
-    vi.stubEnv('APPRAISE_JOURNEY_DESIGN_PROJECTS', targetProjectId)
     try {
       const requirement = { objective: 'Check search', environmentIds: ['draft-environment'] }
       const { draft } = await createQualityJourneyDraft(
@@ -90,7 +172,6 @@ describe('Quality Journey drafts', () => {
       )
       expect(copy.draft.requirement).not.toHaveProperty('browserGrant')
     } finally {
-      vi.unstubAllEnvs()
       await client.$disconnect()
     }
   })
@@ -98,7 +179,7 @@ describe('Quality Journey drafts', () => {
     const client = await fixture()
     try {
       const targetProjectId = 'draft-project'
-      const requirement = { objective: 'Check guest checkout' }
+      const requirement = { objective: 'Check guest checkout', environmentIds: ['draft-environment'] }
       const original = await createQualityJourneyDraft(
         {
           targetProjectId,
@@ -213,7 +294,7 @@ describe('Quality Journey drafts', () => {
   it('binds the selected Claude Code worker to one confirmed Journey and rejects stale provider choices', async () => {
     const client = await fixture()
     try {
-      const requirement = { objective: 'Check checkout' }
+      const requirement = { objective: 'Check checkout', environmentIds: ['draft-environment'] }
       const created = await createQualityJourneyDraft(
         {
           targetProjectId: 'draft-project',
@@ -294,7 +375,7 @@ describe('Quality Journey drafts', () => {
   it('confirms one Cursor Journey with its selected model and replays the exact draft confirmation', async () => {
     const client = await fixture()
     try {
-      const requirement = { objective: 'Check guest checkout' }
+      const requirement = { objective: 'Check guest checkout', environmentIds: ['draft-environment'] }
       const { draft } = await createQualityJourneyDraft(
         {
           targetProjectId: 'draft-project',
@@ -331,7 +412,7 @@ describe('Quality Journey drafts', () => {
     const client = await fixture()
     try {
       const targetProjectId = 'draft-project'
-      const requirement = { objective: 'Check checkout' }
+      const requirement = { objective: 'Check checkout', environmentIds: ['draft-environment'] }
       const { draft } = await createQualityJourneyDraft(
         { targetProjectId, requirement, idempotencyKey: 'claude-draft', managedWorkerProvider: 'CLAUDE_CODE' },
         client,
@@ -459,10 +540,10 @@ describe('Quality Journey drafts', () => {
     }
   })
 
-  it('confirms an objective-only brief without inventing structured intent', async () => {
+  it('confirms a brief and binds required exploration without inventing structured intent', async () => {
     const client = await fixture()
     try {
-      const requirement = { objective: 'Check checkout and payment failures.' }
+      const requirement = { objective: 'Check checkout and payment failures.', environmentIds: ['draft-environment'] }
       const { draft } = await createQualityJourneyDraft(
         {
           targetProjectId: 'draft-project',
@@ -484,6 +565,10 @@ describe('Quality Journey drafts', () => {
       const revision = await client.qualityJourneyRevision.findFirstOrThrow({ where: { journeyId: journey.id } })
       expect(JSON.parse(revision.contentJson)).toEqual(requirement)
       expect(await confirmQualityJourneyDraft(input, client)).toEqual({ replayed: true, journeyId: journey.id })
+      expect(await client.journeyDesign.findMany()).toMatchObject([
+        { journeyId: journey.id, targetProjectId: input.targetProjectId, status: 'WAITING', version: 0 },
+      ])
+      expect(await client.qualityJourneyArtifact.count({ where: { kind: 'ANALYSIS_BROWSER_GRANT' } })).toBe(1)
       await expect(
         confirmQualityJourneyDraft({ ...input, requirementHash: `sha256:${'f'.repeat(64)}` }, client),
       ).rejects.toMatchObject({ code: 'CONFLICT' })
@@ -543,6 +628,7 @@ describe('Quality Journey drafts', () => {
       ).rejects.toThrow()
       expect(await client.qualityJourney.count({ where: { targetProjectId: 'draft-project' } })).toBe(0)
       expect(await client.qualityJourneyCommand.count()).toBe(0)
+      expect(await client.journeyDesign.count()).toBe(0)
       expect(
         await getQualityJourneyDraft({ draftId: saved.id, targetProjectId: 'draft-project' }, client),
       ).toMatchObject({

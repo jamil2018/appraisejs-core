@@ -77,3 +77,26 @@ it('keeps Design and its review together and records each real stage transition 
     ).map(({ stage }) => stage),
   ).toEqual(['DISCOVERY', 'SCENARIO_DESIGN', 'AUTOMATION', 'SCENARIO_DESIGN'])
 })
+
+it('only logs a confirmed managed completion for its bound role', () => {
+  const attempt = {
+    id: 'finished',
+    workItemId: 'one',
+    managedWorkerPoolDispatch: true,
+    status: 'COMPLETED',
+    startedAt: at(1),
+    completedAt: at(2),
+  }
+  expect(
+    projectJourneyStageActivity(
+      [],
+      [
+        attempt,
+        { ...attempt, id: 'pending', completedAt: null },
+        { ...attempt, id: 'external', managedWorkerPoolDispatch: false },
+        { ...attempt, id: 'unknown', status: 'UNKNOWN' },
+      ],
+      [{ id: 'one', role: 'RESOURCE_EXPLORER' }],
+    ),
+  ).toEqual([{ id: 'finished', stage: 'DISCOVERY', kind: 'completed', at: 2, role: 'RESOURCE_EXPLORER' }])
+})

@@ -25,6 +25,7 @@ function ChatAnswer({ question }: { question: Extract<AnalysisReviewContent, { k
   return (
     <AnalysisAnswerOptions
       prompt={question.prompt}
+      selectionMode={question.selectionMode}
       suggestions={question.choices}
       answer={answer}
       onChange={setAnswer}

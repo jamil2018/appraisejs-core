@@ -37,7 +37,7 @@ const controlled = process.argv[3] === '--controlled-design'
 if (controlled) {
   execFileSync(process.execPath, ['--import', 'tsx', 'scripts/sync-step-definitions.ts'], { stdio: 'inherit' })
 }
-// Project chat and the explicit Journey form both offer ChatGPT, even outside verified design.
+// Project chat and the explicit Journey form both offer ChatGPT.
 // Keep its account lookup and dispatch inside this disposable fixture too.
 copyFileSync('e2e/helpers/journey-design-provider.ts', join(app, 'src/services/coordinator/chatgpt-journey-sender.ts'))
 

@@ -34,3 +34,11 @@ export async function createTargetProjectFixture(
     return tx.targetProject.create({ data })
   })
 }
+
+/** Reconstruct a saved Journey from before verified design in a disposable fixture database.
+ * Only a pristine design row may be removed. Never use this for live or resumed Journeys. */
+export async function seedPreDesignerHistory(client: PrismaClient, journeyId: string) {
+  await client.journeyDesign.delete({
+    where: { journeyId, version: 0, status: 'WAITING', discoveryRevisionId: null, pendingOperation: null },
+  })
+}

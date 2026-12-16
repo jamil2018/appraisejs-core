@@ -1,5 +1,10 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
+import { seedPreDesignerHistory } from '@/test/migrated-test-database'
 import { getAppManagedAnalysisCorrection, issueAppManagedAnalysisCorrection } from './app-managed-analysis-correction'
 import { reserveAgentTurn } from '@/services/provider-connection/agent-control-bus'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { randomUUID } from 'node:crypto'
 
 import { submitConversationMessage } from '@/actions/conversation/conversation-actions'
@@ -12,13 +17,9 @@ import type { PrismaClient } from '@prisma/client'
 
 import * as analysisService from './quality-journey-analysis-service'
 import { Prisma } from '@prisma/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createProviderFixture } from '@/test/quality-journey-provider-fixture'
-import {
-  createAppManagedJourney,
-  getQualityJourney,
-  submitDurableQualityJourneyCommand,
-} from './quality-journey-service'
+import { getQualityJourney, submitDurableQualityJourneyCommand } from './quality-journey-service'
 import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
 import { startAppManagedAnalysis } from './app-managed-analysis-service'
 import { continueAppManagedJourney, drainAppManagedWorkerQueue } from './app-managed-progression-service'
@@ -196,8 +197,10 @@ async function ready(
 ) {
   const f = existing ?? (await createProviderFixture())
   if (!existing) fixtures.push(f)
-  const created = await createAppManagedJourney(
+  // Historical Journey predating browser permission at Start.
+  const created = await seedHistoricalJourney(
     {
+      hostingMode: 'APP_SERVER_LOCAL_V1',
       targetProjectId: f.scope.targetProjectId,
       idempotencyKey: key,
       requirement: { objective, context: 'Cards only.' },
@@ -250,7 +253,7 @@ function output(prompt: string, requiredQuestion = false) {
           {
             requirementId: 'REQ-PAYMENT',
             statement: 'A shopper pays by card.',
-            sourceRefs: ['intake.objective', 'intake.context'],
+            sourceRefs: Object.keys(context.immutableRequirement.data).map(key => 'intake.' + key),
           },
         ],
         obligations: [
@@ -805,150 +808,371 @@ describe('local managed Analysis dispatch', () => {
     expect(sender.run).toHaveBeenCalledTimes(1)
   })
 
-  it('runs two ordinary plan-backed sends and starts direct ChatGPT Analysis from the normal brief action', async () => {
-    const f = await createProviderFixture()
-    fixtures.push(f)
-    entry.client = f.client
-    entry.projectId = f.scope.targetProjectId
-    entry.token = 'one-fixture-connection'
-    const model = 'gpt-6.1-sol'
-    let modelListed = true
-    const posts: string[] = []
-    const transport = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
-      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer one-fixture-connection')
-      if (url === 'https://api.openai.com/v1/models')
-        return Response.json({ models: modelListed ? [{ slug: model, visibility: 'list' }] : [] })
-      expect(url).toBe('https://api.openai.com/v1/responses')
-      const body = JSON.parse(String(init?.body))
-      const allowed = ['model', 'store', 'stream', 'instructions', 'input']
-      if (posts.length < 2) {
-        allowed.push('tools', 'tool_choice', 'parallel_tool_calls', 'include')
-        expect(body).toMatchObject({
-          tool_choice: 'auto',
-          parallel_tool_calls: true,
-          tools: [{ type: 'namespace', tools: expect.any(Array) }],
-          include: ['reasoning.encrypted_content'],
+  it.each(['success', 'transient', 'timeout', 'empty', 'redirect', 'navigation', 'sign-in'])(
+    'requires browser evidence for Analysis (%s)',
+    async outcome => {
+      const observed = ['success', 'transient', 'navigation'].includes(outcome)
+      const f = await createProviderFixture()
+      fixtures.push(f)
+      entry.client = f.client
+      entry.projectId = f.scope.targetProjectId
+      entry.token = 'one-fixture-connection'
+      const model = 'gpt-6.1-sol'
+      let modelListed = true
+      const posts: string[] = []
+      const transport = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer one-fixture-connection')
+        if (url === 'https://api.openai.com/v1/models')
+          return Response.json({ models: modelListed ? [{ slug: model, visibility: 'list' }] : [] })
+        expect(url).toBe('https://api.openai.com/v1/responses')
+        const body = JSON.parse(String(init?.body))
+        const allowed = ['model', 'store', 'stream', 'instructions', 'input']
+        if (posts.length < 2) {
+          allowed.push('tools', 'tool_choice', 'parallel_tool_calls', 'include')
+          expect(body).toMatchObject({
+            tool_choice: 'auto',
+            parallel_tool_calls: true,
+            tools: [{ type: 'namespace', tools: expect.any(Array) }],
+            include: ['reasoning.encrypted_content'],
+          })
+        }
+        if (Object.keys(body).some(key => !allowed.includes(key)) || body.store !== false || body.stream !== true)
+          return Response.json({ error: { code: 'subscription_sharing_unsupported_capability' } }, { status: 400 })
+        expect(body.model).toBe(model)
+        if (posts.length === 1)
+          expect(body.input.slice(0, -1)).toMatchObject([
+            { role: 'user', content: 'hi' },
+            { role: 'assistant', content: 'Reply to hi' },
+          ])
+        else expect(body.input).toHaveLength(1)
+        const message = body.input.at(-1).content
+        const analysis = message.includes('TRANSPORT OUTPUT CONTRACT')
+        posts.push(analysis ? 'analysis' : message)
+        const event = {
+          type: 'response.completed',
+          response: {
+            id: 'same-connection-fixture',
+            status: 'completed',
+            output: [
+              {
+                type: 'message',
+                role: 'assistant',
+                content: [{ type: 'output_text', text: analysis ? output(message) : 'Reply to ' + message }],
+              },
+            ],
+          },
+        }
+        return new Response(`data: ${JSON.stringify(event)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+      })
+      vi.stubGlobal('fetch', transport)
+      const base = { projectId: entry.projectId, replySelection: { provider: 'CHATGPT', model } }
+      const first = await submitConversationMessage({ ...base, idempotencyKey: randomUUID(), content: 'hi' })
+      expect(first.success).toBe(true)
+      if (!first.success) throw new Error(first.error)
+      await expect(
+        submitConversationMessage({
+          ...base,
+          conversationId: first.conversationId,
+          idempotencyKey: randomUUID(),
+          content: 'hello',
+        }),
+      ).resolves.toMatchObject({ success: true })
+      expect(
+        await f.client.projectConversationMessage.count({
+          where: { conversationId: first.conversationId, role: 'APPRAISE' },
+        }),
+      ).toBe(2)
+
+      expect(
+        await f.client.chatTurn.count({
+          where: { conversationId: first.conversationId, state: 'completed', active: null },
+        }),
+      ).toBe(2)
+      const browserGrant = {
+        environmentId: 'environment-1',
+        baseUrl: 'http://127.0.0.1:44081/',
+        scopeVersion: 1,
+        recheck: true as const,
+      }
+      if (outcome === 'sign-in') {
+        const server = createServer((_req, res) =>
+          res.writeHead(200, { 'Content-Type': 'text/html' }).end('<main>Local</main>'),
+        )
+        server.listen(0, '127.0.0.1')
+        await once(server, 'listening')
+        browserGrant.baseUrl = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/'
+        const { chromium } = await import('playwright')
+        const launch = chromium.launch.bind(chromium)
+        vi.spyOn(chromium, 'launch').mockImplementation(options => launch({ ...options, headless: true }))
+        const project = entry.projectId
+        onTestFinished(async () => {
+          server.close()
+          const { projectSession, manageExplorationSession } = await import('./project-exploration-session')
+          const active = projectSession(project, browserGrant)
+          if (active)
+            await manageExplorationSession(
+              trustedHumanCoordinatorSession,
+              project,
+              browserGrant,
+              'disconnect',
+              active.id,
+            )
         })
       }
-      if (Object.keys(body).some(key => !allowed.includes(key)) || body.store !== false || body.stream !== true)
-        return Response.json({ error: { code: 'subscription_sharing_unsupported_capability' } }, { status: 400 })
-      expect(body.model).toBe(model)
-      if (posts.length === 1)
-        expect(body.input.slice(0, -1)).toMatchObject([
-          { role: 'user', content: 'hi' },
-          { role: 'assistant', content: 'Reply to hi' },
-        ])
-      else expect(body.input).toHaveLength(1)
-      const message = body.input.at(-1).content
-      const analysis = message.includes('TRANSPORT OUTPUT CONTRACT')
-      posts.push(analysis ? 'analysis' : message)
-      const event = {
-        type: 'response.completed',
-        response: {
-          id: 'same-connection-fixture',
-          status: 'completed',
-          output: [
-            {
-              type: 'message',
-              role: 'assistant',
-              content: [{ type: 'output_text', text: analysis ? output(message) : 'Reply to ' + message }],
-            },
-          ],
+      await f.client.environment.create({
+        data: {
+          id: browserGrant.environmentId,
+          name: 'Local',
+          targetProjectId: entry.projectId,
+          baseUrl: browserGrant.baseUrl,
         },
+      })
+      const close = vi.fn()
+      vi.spyOn(await import('./journey-observer-runtime'), 'startJourneyObserver').mockResolvedValue({
+        page: {} as import('playwright').Page,
+        close,
+      })
+      const inspect = vi
+        .spyOn(await import('./journey-observer'), 'inspectAnalysisPage')
+        .mockResolvedValue(observed ? { controls: [], links: [], partial: false, issues: [] } : undefined)
+      if (outcome === 'navigation')
+        inspect
+          .mockResolvedValueOnce({
+            controls: [],
+            links: ['/products', '/help', '/catalog/products', '/docs', '/logout', '/billing', '/products'],
+            partial: false,
+            issues: [],
+          })
+          .mockRejectedValueOnce(new Error('REDIRECT_BLOCKED'))
+      if (outcome === 'sign-in') inspect.mockRejectedValueOnce(new Error('SIGN_IN_REQUIRED'))
+      if (outcome === 'transient') inspect.mockRejectedValueOnce(new Error('OBSERVER_EFFECT_UNCERTAIN'))
+      if (outcome === 'timeout') inspect.mockRejectedValue(new Error('OBSERVER_EFFECT_UNCERTAIN'))
+      if (outcome === 'redirect') inspect.mockRejectedValue(new Error('REDIRECT_BLOCKED'))
+      const requirement = {
+        objective: 'A shopper can pay for an order.',
+        context: 'Cards only.',
+        environmentIds: [browserGrant.environmentId],
       }
-      return new Response(`data: ${JSON.stringify(event)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
-    })
-    vi.stubGlobal('fetch', transport)
-    const base = { projectId: entry.projectId, replySelection: { provider: 'CHATGPT', model } }
-    const first = await submitConversationMessage({ ...base, idempotencyKey: randomUUID(), content: 'hi' })
-    expect(first.success).toBe(true)
-    if (!first.success) throw new Error(first.error)
-    await expect(
-      submitConversationMessage({
-        ...base,
-        conversationId: first.conversationId,
-        idempotencyKey: randomUUID(),
-        content: 'hello',
-      }),
-    ).resolves.toMatchObject({ success: true })
-    expect(
-      await f.client.projectConversationMessage.count({
-        where: { conversationId: first.conversationId, role: 'APPRAISE' },
-      }),
-    ).toBe(2)
-
-    expect(
-      await f.client.chatTurn.count({
-        where: { conversationId: first.conversationId, state: 'completed', active: null },
-      }),
-    ).toBe(2)
-    const requirement = { objective: 'A shopper can pay for an order.', context: 'Cards only.' }
-    const created = await createQualityJourneyDraftAction(
-      {
-        idempotencyKey: randomUUID(),
-        requirement,
-        currentStep: 3,
-        managedWorkerProvider: 'CHATGPT',
-        managedWorkerModel: model,
-      },
-      entry.projectId,
-    )
-    expect(created).toMatchObject({ success: true })
-    const draft = await f.client.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId: entry.projectId } })
-    const confirmation = {
-      draftId: draft.id,
-      expectedVersion: draft.version,
-      expectedDraftHash: draft.draftHash,
-      requirementHash: hashQualityJourneyRequirement(requirement),
-    }
-    await expect(confirmQualityJourneyDraftAction(confirmation, 'different-project')).resolves.toMatchObject({
-      success: false,
-    })
-    const callsBeforeStale = transport.mock.calls.length
-    await expect(
-      confirmQualityJourneyDraftAction({ ...confirmation, expectedVersion: draft.version + 1 }, entry.projectId),
-    ).resolves.toMatchObject({ success: false })
-    expect(transport).toHaveBeenCalledTimes(callsBeforeStale)
-    expect(posts).toEqual(['hi', 'hello'])
-    const confirmed = await confirmQualityJourneyDraftAction(confirmation, entry.projectId)
-    expect(confirmed).toMatchObject({ success: true })
-    const journeyId = (confirmed.data as { journeyId: string }).journeyId
-    expect(entry.after).toHaveLength(1)
-    const dormant = await f.client.qualityJourney.findFirstOrThrow({
-      where: { id: journeyId, targetProjectId: entry.projectId },
-    })
-    expect(dormant.managedChatGptAccountKey).toBe(entry.account)
-    const input = { journeyId, targetProjectId: entry.projectId, expectedStateHash: dormant.stateHash }
-    const callsBeforeConnectionFailure = transport.mock.calls.length
-    entry.account = 'b'.repeat(64)
-    await expect(confirmQualityJourneyDraftAction(confirmation, entry.projectId)).resolves.toMatchObject({
-      success: false,
-    })
-    await expect(startAppManagedAnalysis(input, f.client)).rejects.toThrow(/originally used/)
-    entry.account = 'a'.repeat(64)
-    entry.token = undefined
-    await expect(startAppManagedAnalysis(input, f.client)).rejects.toThrow(/originally used/)
-    expect(transport).toHaveBeenCalledTimes(callsBeforeConnectionFailure)
-    expect(await f.client.qualityJourneyWorkAttempt.count({ where: { workItem: { journeyId } } })).toBe(0)
-    entry.token = 'one-fixture-connection'
-    modelListed = false
-    await expect(startAppManagedAnalysis(input, f.client)).rejects.toThrow(/selected model is unavailable/)
-    expect(await f.client.qualityJourneyWorkAttempt.count({ where: { workItem: { journeyId } } })).toBe(0)
-    expect(posts).toEqual(['hi', 'hello'])
-    modelListed = true
-    await entry.after.shift()?.()
-    expect(sender.run).not.toHaveBeenCalled()
-    const journey = await f.client.qualityJourney.findFirstOrThrow({
-      where: { id: journeyId, targetProjectId: entry.projectId },
-    })
-    expect(journey.stage).toBe('ANALYSIS_REVIEW')
-    expect(await f.client.qualityJourneyAnalysisPublication.count({ where: { journeyId: journey.id } })).toBe(1)
-    expect(posts).toEqual(['hi', 'hello', 'analysis'])
-  })
+      const created = await createQualityJourneyDraftAction(
+        {
+          idempotencyKey: randomUUID(),
+          requirement,
+          currentStep: 3,
+          managedWorkerProvider: 'CHATGPT',
+          managedWorkerModel: model,
+        },
+        entry.projectId,
+      )
+      expect(created).toMatchObject({ success: true })
+      const draft = await f.client.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId: entry.projectId } })
+      const confirmation = {
+        browserGrant,
+        draftId: draft.id,
+        expectedVersion: draft.version,
+        expectedDraftHash: draft.draftHash,
+        requirementHash: hashQualityJourneyRequirement(requirement),
+      }
+      await expect(confirmQualityJourneyDraftAction(confirmation, 'different-project')).resolves.toMatchObject({
+        success: false,
+      })
+      const callsBeforeStale = transport.mock.calls.length
+      await expect(
+        confirmQualityJourneyDraftAction({ ...confirmation, expectedVersion: draft.version + 1 }, entry.projectId),
+      ).resolves.toMatchObject({ success: false })
+      expect(transport).toHaveBeenCalledTimes(callsBeforeStale)
+      expect(posts).toEqual(['hi', 'hello'])
+      const confirmed = await confirmQualityJourneyDraftAction(confirmation, entry.projectId)
+      expect(confirmed).toMatchObject({ success: true })
+      const journeyId = (confirmed.data as { journeyId: string }).journeyId
+      expect(entry.after).toHaveLength(1)
+      const dormant = await f.client.qualityJourney.findFirstOrThrow({
+        where: { id: journeyId, targetProjectId: entry.projectId },
+      })
+      expect(dormant.managedChatGptAccountKey).toBe(entry.account)
+      const input = { journeyId, targetProjectId: entry.projectId, expectedStateHash: dormant.stateHash }
+      const callsBeforeConnectionFailure = transport.mock.calls.length
+      entry.account = 'b'.repeat(64)
+      await expect(confirmQualityJourneyDraftAction(confirmation, entry.projectId)).resolves.toMatchObject({
+        success: false,
+      })
+      await expect(startAppManagedAnalysis(input, f.client)).rejects.toThrow(/originally used/)
+      entry.account = 'a'.repeat(64)
+      entry.token = undefined
+      await expect(startAppManagedAnalysis(input, f.client)).rejects.toThrow(/originally used/)
+      expect(transport).toHaveBeenCalledTimes(callsBeforeConnectionFailure)
+      expect(await f.client.qualityJourneyWorkAttempt.count({ where: { workItem: { journeyId } } })).toBe(0)
+      entry.token = 'one-fixture-connection'
+      modelListed = false
+      await expect(startAppManagedAnalysis(input, f.client)).rejects.toThrow(/selected model is unavailable/)
+      expect(await f.client.qualityJourneyWorkAttempt.count({ where: { workItem: { journeyId } } })).toBe(0)
+      expect(posts).toEqual(['hi', 'hello'])
+      modelListed = true
+      await entry.after.shift()?.()
+      expect(sender.run).not.toHaveBeenCalled()
+      const journey = await f.client.qualityJourney.findFirstOrThrow({
+        where: { id: journeyId, targetProjectId: entry.projectId },
+      })
+      if (outcome === 'navigation') {
+        expect(inspect.mock.calls.map(call => call[2]).slice(1)).toEqual([
+          '/products',
+          '/help',
+          '/catalog/products',
+          '/docs',
+        ])
+        const prompt = JSON.parse(String(transport.mock.calls.at(-1)?.[1]?.body)).input.at(-1).content
+        expect(prompt).toContain('independently testable case')
+        expect(prompt).toContain('CASE_VARIANT')
+      }
+      const tries =
+        outcome === 'navigation'
+          ? 5
+          : outcome === 'transient'
+            ? 2
+            : outcome === 'redirect' || outcome === 'sign-in' || observed
+              ? 1
+              : 3
+      expect(inspect).toHaveBeenCalledTimes(tries)
+      expect(close).toHaveBeenCalledTimes(tries)
+      const { getQualityJourneyStatusSnapshot } = await import('./quality-journey-query-service')
+      const snapshot = await getQualityJourneyStatusSnapshot({ journeyId, targetProjectId: entry.projectId })
+      expect(snapshot.browsedPages).toBe(outcome === 'navigation' ? 4 : observed ? 1 : undefined)
+      expect(JSON.stringify(snapshot)).not.toContain(browserGrant.baseUrl)
+      if (!observed) {
+        expect(posts).toEqual(['hi', 'hello'])
+        expect(journey.stage).toBe('ANALYSIS')
+        const attempt = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
+          where: { workItem: { journeyId } },
+        })
+        expect(JSON.parse(attempt.failureJson!)).toMatchObject({ stage: 'PAGE_EVIDENCE', nativeSendStarted: false })
+        expect(snapshot.activity).toMatchObject({
+          needsRecovery: true,
+          browserIssue:
+            outcome === 'sign-in'
+              ? 'SIGN_IN_REQUIRED'
+              : outcome === 'timeout'
+                ? 'UNREACHABLE'
+                : outcome === 'redirect'
+                  ? 'REDIRECT_BLOCKED'
+                  : 'INCOMPLETE',
+        })
+        if (tries === 3) expect(snapshot.activity?.phase?.retry).toBe(2)
+        const recovery = await getAppManagedAnalysisCorrection(input, f.client)
+        expect(recovery?.browserRetry).toBe(true)
+        if (outcome === 'sign-in') {
+          expect(recovery).toMatchObject({ signInRequired: true, stateHash: journey.stateHash })
+          const { journeySignIn } = await import('./journey-sign-in')
+          const coordinator = await import('./quality-journey-coordinator-session')
+          const request = {
+            journeyId,
+            expectedStateHash: journey.stateHash,
+            attemptId: attempt.id,
+            failureHash: recovery!.failureHash,
+            command: { type: 'read' as const },
+          }
+          expect(
+            await journeySignIn(coordinator.trustedHumanCoordinatorSession, entry.projectId, request, f.client),
+          ).toMatchObject({
+            environment: 'Local',
+            origin: new URL(browserGrant.baseUrl).origin,
+          })
+          await expect(
+            journeySignIn(
+              coordinator.trustedHumanCoordinatorSession,
+              entry.projectId,
+              { ...request, attemptId: 'old' },
+              f.client,
+            ),
+          ).rejects.toThrow('STALE')
+          const { signInForJourney } =
+            await import('@/app/(base)/quality-journeys/quality-journey-analysis-recovery-actions')
+          const opened = await signInForJourney({ ...request, command: { type: 'open' } })
+          const id = opened.data?.session?.id
+          expect(id).toBeTruthy()
+          await expect(signInForJourney({ ...request, command: { type: 'approve', id } })).resolves.toMatchObject({
+            data: { session: { id, ready: true } },
+          })
+        }
+        const request = { ...input, ...recovery!, expectedStateHash: journey.stateHash }
+        await expect(
+          issueAppManagedAnalysisCorrection({ ...request, browserRetry: undefined }, f.client),
+        ).rejects.toMatchObject({ code: 'CONFLICT' })
+        let issuance = await issueAppManagedAnalysisCorrection(request, f.client)
+        await expect(issueAppManagedAnalysisCorrection(request, f.client)).rejects.toMatchObject({ code: 'CONFLICT' })
+        // A previous manual retry may itself have exhausted its automatic attempts.
+        if (outcome === 'redirect') {
+          inspect.mockRejectedValue(new Error('NO_PUBLIC_CONTROLS'))
+          await expect(
+            startAppManagedAnalysis({ ...input, expectedStateHash: issuance.expectedStateHash }, f.client),
+          ).rejects.toMatchObject({ code: 'CONFLICT' })
+          const stopped = await getQualityJourneyStatusSnapshot(input)
+          expect(stopped.activity).toMatchObject({ browserIssue: 'NO_PUBLIC_CONTROLS', phase: { retry: 2 } })
+          const next = await getAppManagedAnalysisCorrection(input, f.client)
+          expect(next?.browserRetry).toBe(true)
+          issuance = await issueAppManagedAnalysisCorrection(
+            { ...input, ...next!, expectedStateHash: stopped.lifecycle.stateHash },
+            f.client,
+          )
+        }
+        expect(posts).toEqual(['hi', 'hello'])
+        if (outcome === 'sign-in') {
+          inspect.mockRejectedValueOnce(new Error('SIGN_IN_REQUIRED'))
+        }
+        inspect.mockResolvedValue({
+          controls: [{ role: 'searchbox', region: 'header', enabled: true, name: 'Search posts' }],
+          links: [],
+          partial: true,
+          issues: ['image', 'loading'],
+        })
+        await startAppManagedAnalysis({ ...input, expectedStateHash: issuance.expectedStateHash }, f.client)
+        const { currentBrowserPreview } = await import('./analysis-browser-grant')
+        expect(await currentBrowserPreview(f.client, input)).toMatchObject({
+          pages: [
+            { observed: true, partial: true, limitations: ['image', 'loading'], controls: [{ role: 'searchbox' }] },
+          ],
+        })
+        const prompt = JSON.parse(String(transport.mock.calls.at(-1)?.[1]?.body)).input.at(-1).content
+        expect(prompt).toContain('"partial":true')
+        expect(prompt).toContain('"limitations":["image","loading"]')
+        if (outcome === 'sign-in') {
+          expect(inspect.mock.calls.at(-1)?.[5]?.readDocument).toBeTypeOf('function')
+          expect(prompt).toContain('"access":"PROJECT_SESSION"')
+          const { readJourneyAccess } = await import('./journey-sign-in')
+          const { disconnectJourneySession } =
+            await import('@/app/(base)/quality-journeys/quality-journey-analysis-recovery-actions')
+          expect((await getQualityJourneyStatusSnapshot(input)).lifecycle.stage).toBe('ANALYSIS_REVIEW')
+          const access = await readJourneyAccess(input, f.client)
+          expect(access).toMatchObject({ environment: 'Local', origin: new URL(browserGrant.baseUrl).origin })
+          const disconnect = { journeyId, id: access!.id }
+          await expect(disconnectJourneySession({ ...disconnect, id: randomUUID() })).resolves.toEqual({
+            success: false,
+          })
+          await expect(disconnectJourneySession({ ...disconnect, targetProjectId: 'other' })).resolves.toEqual({
+            success: false,
+          })
+          await expect(disconnectJourneySession(disconnect)).resolves.toEqual({ success: true })
+          expect(await readJourneyAccess(input, f.client)).toBeNull()
+          await expect(disconnectJourneySession(disconnect)).resolves.toEqual({ success: false })
+        }
+        expect(inspect).toHaveBeenCalledTimes(tries + (outcome === 'redirect' ? 3 : outcome === 'sign-in' ? 1 : 0) + 1)
+        expect(posts).toEqual(['hi', 'hello', 'analysis'])
+        expect(await f.client.qualityJourneyWorkAttempt.findUnique({ where: { id: attempt.id } })).toMatchObject({
+          status: 'FAILED',
+          failureJson: attempt.failureJson,
+        })
+        expect(await getQualityJourneyStatusSnapshot(input)).toMatchObject({
+          browsedPages: 1,
+          lifecycle: { stage: 'ANALYSIS_REVIEW' },
+        })
+        return
+      }
+      expect(journey.stage).toBe('ANALYSIS_REVIEW')
+      expect(await f.client.qualityJourneyAnalysisPublication.count({ where: { journeyId: journey.id } })).toBe(1)
+      expect(posts).toEqual(['hi', 'hello', 'analysis'])
+    },
+  )
   it('finds the feature by its saved control name before asking for a URL and proposes the same page at approval', async () => {
     const f = await ready(undefined, 'real-ui-analysis', 'Check search')
-    const { targetProjectId, journeyId } = f.scope
-    await f.client.journeyDesign.create({ data: { journeyId, targetProjectId } })
+    const { targetProjectId } = f.scope
     await f.client.environment.create({ data: { targetProjectId, name: 'Local', baseUrl: 'http://127.0.0.1:44112' } })
     const posts = await f.client.module.create({ data: { targetProjectId, name: 'Posts' } })
     const group = await f.client.locatorGroup.create({
@@ -962,6 +1186,7 @@ describe('local managed Analysis dispatch', () => {
     await startAppManagedAnalysis(f.input, f.client)
     expect(fetch).not.toHaveBeenCalled()
     const prompt = sender.run.mock.calls[0]![0] as string
+    expect(prompt).toContain('AWAITING_CHARTER_APPROVAL')
     expect(prompt).toContain('"candidatePaths":["/explore"]')
     expect(prompt).toContain('"environmentCount":1')
     expect(prompt).not.toContain('private-selector')
@@ -975,9 +1200,6 @@ describe('local managed Analysis dispatch', () => {
     const f = await ready(undefined, 'real-ui-analysis', 'Check search')
     await f.client.environment.create({
       data: { targetProjectId: f.scope.targetProjectId, name: 'Local', baseUrl: 'http://127.0.0.1:44112' },
-    })
-    await f.client.journeyDesign.create({
-      data: { journeyId: f.scope.journeyId, targetProjectId: f.scope.targetProjectId },
     })
     sender.run.mockImplementation(async (prompt: string) =>
       output(prompt, true).replace('QUESTION-CURRENCY', 'target-page'),
@@ -1005,8 +1227,9 @@ describe('local managed Analysis dispatch', () => {
     })
   })
 
-  it('includes bounded read-only page labels in the model prompt without form values or scripts', async () => {
+  it('keeps page labels bounded for a saved pre-designer Journey without leaking form values or scripts', async () => {
     const f = await ready()
+    await seedPreDesignerHistory(f.client, f.scope.journeyId)
     await f.client.environment.create({
       data: {
         id: 'analysis-page-env',
@@ -1067,8 +1290,18 @@ describe('local managed Analysis dispatch', () => {
 
   it('dispatches a new exact successor from saved answers and preserves no-replay boundaries', async () => {
     const f = await ready()
-    sender.run.mockImplementation(async (prompt: string) => output(prompt, sender.run.mock.calls.length === 1))
+    sender.run.mockImplementation(async (prompt: string) => {
+      const first = sender.run.mock.calls.length === 1
+      const call = JSON.parse(output(prompt, first))
+      if (first)
+        Object.assign(call.arguments.charter.questions[0], {
+          selectionMode: 'multiple',
+          suggestedAnswers: ['USD', 'EUR', 'GBP'],
+        })
+      return JSON.stringify(call)
+    })
     await startAppManagedAnalysis(f.input, f.client)
+    expect(sender.run.mock.calls[0]![0]).toContain('selectionMode')
     await answerQualityJourneyAnalysisQuestion(
       {
         idempotencyKey: 'answer-for-successor',
@@ -1078,7 +1311,7 @@ describe('local managed Analysis dispatch', () => {
           analysisRevisionId: 'real-analysis-revision',
           questionId: 'QUESTION-CURRENCY',
           answerId: 'successor-answer',
-          answer: 'USD only.',
+          answer: '• USD\n• GBP',
           actor: 'USER',
         },
       },
@@ -1094,7 +1327,8 @@ describe('local managed Analysis dispatch', () => {
     expect(sender.run).toHaveBeenCalledTimes(2)
     const prompt = sender.run.mock.calls[1]![0] as string
     expect(prompt).toContain('REQUIREMENT_ANALYSIS_REVISION')
-    expect(prompt).toContain('USD only.')
+    expect(prompt).toContain('• USD\\n• GBP')
+    expect(prompt).toContain('"selectionMode":"multiple"')
     expect(prompt).toContain('successor-answer')
     const revisions = await f.client.qualityJourneyAnalysisRevision.findMany({
       where: { journeyId: f.scope.journeyId },

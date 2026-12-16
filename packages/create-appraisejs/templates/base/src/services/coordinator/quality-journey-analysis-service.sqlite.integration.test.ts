@@ -1,10 +1,15 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PrismaClient, type QualityJourney } from '@prisma/client'
 import { afterEach, describe, expect, it } from 'vitest'
-import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
+import {
+  copyMigratedTestDatabase,
+  createTargetProjectFixture,
+  seedPreDesignerHistory,
+} from '@/test/migrated-test-database'
 import { managedSpecializedFixture } from '@/test/managed-journey-specialized-fixture'
 import { clearAgentFactoryProviderAdaptersForTest, registerAgentFactoryProviderAdapter } from '@/lib/quality-journey'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
@@ -14,7 +19,6 @@ import {
   cancelQualityJourneyWork,
   claimExternalQualityJourneyAnalyzer,
   claimQualityJourneyWork,
-  createQualityJourney,
   dispatchQualityJourneyWork,
   getQualityJourney,
   resumeQualityJourney,
@@ -232,20 +236,20 @@ function charter(journeyId: string, cycleId: string, requirementRevisionId: stri
     scope: { included: ['Checkout'], excluded: [] },
     actors: ['Shopper'],
     requirements: [
-      { requirementId: 'REQ-CHECKOUT-1', statement: 'A shopper submits an order.', sourceRefs: ['brief:1'] },
+      { requirementId: 'REQ-CHECKOUT-1', statement: 'A shopper can reach checkout.', sourceRefs: ['brief:1'] },
     ],
     obligations: [
       {
         obligationId: 'OBL-CHECKOUT-1',
         requirementId: 'REQ-CHECKOUT-1',
-        statement: 'A confirmation appears.',
-        acceptanceSignals: ['Confirmation'],
+        statement: 'The checkout page opens.',
+        acceptanceSignals: ['Checkout route'],
       },
     ],
     constraints: [],
     assumptions: ['The user is authenticated.'],
     risks: [],
-    acceptanceSignals: ['Confirmation'],
+    acceptanceSignals: ['Checkout route'],
     retiredRequirementIds: [],
     questions: [
       {
@@ -260,7 +264,7 @@ function charter(journeyId: string, cycleId: string, requirementRevisionId: stri
 }
 
 async function readyAnalyzer(client: PrismaClient, managed = false) {
-  const created = await createQualityJourney(
+  const created = await seedHistoricalJourney(
     {
       targetProjectId: 'target-analysis-1',
       idempotencyKey: 'create-analysis',
@@ -269,6 +273,7 @@ async function readyAnalyzer(client: PrismaClient, managed = false) {
     },
     client,
   )
+  if (managed) await seedPreDesignerHistory(client, created.journey.journeyId)
   const authority = managed
     ? await managedSpecializedFixture(client, {
         journeyId: created.journey.journeyId,
@@ -352,7 +357,7 @@ async function readyAnalyzer(client: PrismaClient, managed = false) {
 const externalPrincipal = { principalId: 'coordinator:fixture-project', assurance: 'PROJECT_CREDENTIAL_ONLY' as const }
 
 async function readyExternalAnalyzer(client: PrismaClient, suffix = '') {
-  const created = await createQualityJourney(
+  const created = await seedHistoricalJourney(
     {
       targetProjectId: 'target-analysis-1',
       idempotencyKey: `create-external-analysis${suffix}`,
@@ -886,6 +891,14 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
             title: index < 2 ? 'Checkout' : 'Checkout 3',
             narrative: 'A shopper completes checkout.',
             requirementIds: ['REQ-CHECKOUT-1'],
+            coverageChecks: [
+              {
+                criterionIndex: 0,
+                actionStepIndex: 0,
+                assertionStepIndex: 0,
+                wouldFailIf: 'Checkout opened the wrong route.',
+              },
+            ],
             expectedSignals: ['Checkout route'],
             steps: [{ stepId: `${stableScenarioId}-step`, action: 'Assert URL route equals', expected: '/checkout' }],
           },
@@ -2368,6 +2381,14 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
             title: index < 2 ? 'Checkout' : 'Checkout 3',
             narrative: 'A shopper completes checkout.',
             requirementIds: ['REQ-CHECKOUT-1'],
+            coverageChecks: [
+              {
+                criterionIndex: 0,
+                actionStepIndex: 0,
+                assertionStepIndex: 0,
+                wouldFailIf: 'Checkout opened the wrong route.',
+              },
+            ],
             expectedSignals: ['Checkout route'],
             steps: [{ stepId: `${stableScenarioId}-step`, action: 'Assert URL route equals', expected: '/checkout' }],
           },
@@ -4142,8 +4163,19 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
               title: 'Checkout confirmation',
               narrative: 'A shopper completes checkout.',
               requirementIds: ['REQ-CHECKOUT-1'],
+              coverageChecks: [
+                {
+                  criterionIndex: 0,
+                  actionStepIndex: 0,
+                  assertionStepIndex: 0,
+                  wouldFailIf: 'Checkout opened the wrong route.',
+                },
+              ],
               expectedSignals: ['Confirmation'],
-              steps: [{ stepId: 'confirmation', action: 'Submit checkout', expected: 'Confirmation' }],
+              steps: [
+                { stepId: 'checkout-route', action: 'Assert URL route equals', expected: '/checkout' },
+                { stepId: 'confirmation', action: 'Submit checkout', expected: 'Confirmation' },
+              ],
             },
             enrichment: {
               observationIds: ['scenario-revision-observation'],
@@ -4162,8 +4194,21 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
                   ? 'A shopper receives a receipt.'
                   : 'A shopper receives a receipt with payment audit details.',
               requirementIds: ['REQ-CHECKOUT-1'],
+              coverageChecks: [
+                {
+                  criterionIndex: 0,
+                  actionStepIndex: 0,
+                  assertionStepIndex: 0,
+                  wouldFailIf: 'Checkout opened the wrong route.',
+                },
+              ],
               expectedSignals: scenarioSuffix === 'r1' ? ['Receipt'] : ['Receipt', 'Payment audit'],
               steps: [
+                {
+                  stepId: 'checkout-route',
+                  action: 'Assert URL route equals',
+                  expected: '/checkout',
+                },
                 {
                   stepId: 'receipt',
                   action: 'Complete checkout',
@@ -4185,8 +4230,16 @@ describe('Quality Journey Phase 3 through Phase 5 control plane', () => {
               title: 'Checkout availability',
               narrative: 'A shopper can reach checkout.',
               requirementIds: ['REQ-CHECKOUT-1'],
+              coverageChecks: [
+                {
+                  criterionIndex: 0,
+                  actionStepIndex: 0,
+                  assertionStepIndex: 0,
+                  wouldFailIf: 'Checkout opened the wrong route.',
+                },
+              ],
               expectedSignals: ['Checkout page'],
-              steps: [{ stepId: 'availability', action: 'Open checkout', expected: 'Checkout page' }],
+              steps: [{ stepId: 'availability', action: 'Assert URL route equals', expected: '/checkout' }],
             },
             enrichment: {
               observationIds: ['scenario-revision-observation'],

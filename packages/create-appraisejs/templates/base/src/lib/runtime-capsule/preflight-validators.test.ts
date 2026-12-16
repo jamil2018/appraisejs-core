@@ -8,7 +8,7 @@ import { createCustomExtensionPolicy } from '@/lib/validation-ast/extension-poli
 
 const hash = (character: string) => `sha256:${character.repeat(64)}`
 
-async function sealedConfiguredCredentialReceipt() {
+async function sealedConfiguredCredentialReceipt(local = false) {
   const expectedCases = [{ validationId: 'validation', suiteId: 'suite', caseId: 'case', scenarioId: 'scenario' }]
   const built = {
     cases: expectedCases,
@@ -22,6 +22,7 @@ async function sealedConfiguredCredentialReceipt() {
     ],
   }
   const receipt = await sealCapsuleCommandReceipt({
+    useLocalAccount: local,
     operation: {
       id: 'qvp_validation',
       operationHash: hash('a'),
@@ -39,9 +40,9 @@ async function sealedConfiguredCredentialReceipt() {
         id: 'environment',
         name: 'Sauce Demo',
         baseUrl: 'https://example.test/',
-        username: 'standard_user',
-        credentialState: 'REFERENCE_CONFIGURED',
-        passwordEnvironmentVariable: 'APPRAISE_TEST_PASSWORD',
+        username: local ? null : 'standard_user',
+        credentialState: local ? 'NONE' : 'REFERENCE_CONFIGURED',
+        passwordEnvironmentVariable: local ? null : 'APPRAISE_TEST_PASSWORD',
       },
     },
     // Receipt sealing only consumes this immutable compiler identity. The
@@ -124,4 +125,37 @@ describe('sealed environment resolution', () => {
     vi.unstubAllEnvs()
     expect(() => resolveSealedEnvironment(receipt)).toThrow(expect.objectContaining({ code: 'ENV_REFERENCE_MISSING' }))
   })
+})
+
+it('resolves both local fields only for the sealed project, target and environment', async () => {
+  const accountStore = await import('../automation-account')
+  const lookup = vi
+    .spyOn(accountStore, 'readAutomationAccount')
+    .mockReturnValue({ username: 'only-user', password: 'only-secret' })
+  try {
+    const receipt = await sealedConfiguredCredentialReceipt(true)
+    expect(lookup).not.toHaveBeenCalled()
+    expect(JSON.stringify(receipt)).not.toMatch(/only-user|only-secret/)
+    expect(resolveSealedEnvironment(receipt)).toMatchObject({
+      APPRAISE_ENV_USERNAME: 'only-user',
+      APPRAISE_ENV_PASSWORD: 'only-secret',
+    })
+    for (const other of [
+      { ...receipt, selection: { ...receipt.selection, environmentId: 'other' } },
+      { ...receipt, ownership: { ...receipt.ownership, targetProjectId: 'other' } },
+      {
+        ...receipt,
+        capabilities: {
+          ...receipt.capabilities,
+          network: { ...receipt.capabilities.network, allowedOrigins: ['https://other.test'] },
+        },
+      },
+    ])
+      expect(() => resolveSealedEnvironment(other)).toThrow('scope mismatch')
+    expect(lookup).toHaveBeenCalledTimes(1)
+    lookup.mockReturnValue(undefined)
+    expect(() => resolveSealedEnvironment(receipt)).toThrow('unresolved environment reference')
+  } finally {
+    lookup.mockRestore()
+  }
 })

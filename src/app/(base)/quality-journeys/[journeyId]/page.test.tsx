@@ -12,6 +12,8 @@ vi.mock('./managed-journey-progression', () => ({
 }))
 const mocks = vi.hoisted(() => ({
   getAnalysis: vi.fn(),
+  access: vi.fn(),
+  disconnect: vi.fn(),
   designer: vi.fn(),
   getStatusSnapshot: vi.fn(),
   summarizeRunEvidence: vi.fn(),
@@ -42,6 +44,8 @@ const mocks = vi.hoisted(() => ({
   readEvidence: vi.fn(),
 }))
 
+vi.mock('@/services/coordinator/journey-sign-in', () => ({ readJourneyAccess: mocks.access }))
+vi.mock('../quality-journey-analysis-recovery-actions', () => ({ disconnectJourneySession: mocks.disconnect }))
 vi.mock('@/services/coordinator/journey-design-service', () => ({ readJourneyDesigner: mocks.designer }))
 vi.mock('@/actions/coordinator/journey-designer-actions', () => ({ saveJourneyDesignerAction: vi.fn() }))
 vi.mock('@/services/coordinator/quality-journey-query-service', () => ({
@@ -111,7 +115,7 @@ vi.mock('@/services/conversation/journey-conversation-service', () => ({
   readJourneyConversation: mocks.readConversation,
 }))
 vi.mock('@/services/conversation/conversation-journey-evidence', () => ({
-  readConversationJourneyEvidence: mocks.readEvidence,
+  readJourneyRunEvidence: mocks.readEvidence,
 }))
 
 vi.mock('@/config/db-config', () => ({
@@ -303,7 +307,7 @@ beforeEach(() => {
 })
 
 describe('QualityJourneyDetailPage', () => {
-  it('combines page checks, design messages and clarification controls for an opted-in Journey', async () => {
+  it('combines page checks, design messages and clarification controls for a verified Journey', async () => {
     mocks.getJourney.mockResolvedValue(journey({ stage: 'DISCOVERY', status: 'ACTIVE', unresolvedQuestionIds: [] }))
     const stages = [
       { id: 'read', ordinal: 1, content: 'Checking the form', stage: 'DISCOVERY' },
@@ -329,10 +333,110 @@ describe('QualityJourneyDetailPage', () => {
     expect(timeline).not.toHaveTextContent('Inspection')
     expect(timeline).toHaveTextContent('Checking the form')
     expect(timeline).toHaveTextContent('Reviewing a scenario')
-    expect(within(timeline).getByRole('form', { name: 'Design scope' })).toBeVisible()
+    expect(within(timeline).queryByRole('form', { name: 'Design scope' })).toBeNull()
   })
 
-  it('streams scoped agent progress into the message board as it arrives', async () => {
+  it('offers scoped Disconnect in the Journey header after recovery has advanced to design', async () => {
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'DISCOVERY', status: 'ACTIVE', unresolvedQuestionIds: [] }))
+    mocks.designer.mockResolvedValue({
+      version: 1,
+      status: 'READY',
+      routes: [],
+      environments: [],
+      requirements: [],
+      checks: [],
+      questions: [],
+      observations: [],
+      probes: [],
+      checkpoints: [],
+    })
+    mocks.access.mockResolvedValueOnce({ id: 'session', environment: 'Local', origin: 'http://127.0.0.1:44081' })
+    mocks.disconnect.mockResolvedValueOnce({ success: false })
+    await renderPage()
+    expect(screen.getByText(/Exploration access.*Local.*127.0.0.1/)).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    expect(mocks.disconnect).toHaveBeenCalledWith({ journeyId: 'journey-1', id: 'session' })
+    expect(await screen.findByText(/Could not disconnect/)).toBeVisible()
+  })
+
+  it('shows a paused stage and stops automatic progression when unused assignments need refreshing', async () => {
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'DISCOVERY', status: 'ACTIVE', unresolvedQuestionIds: [] }))
+    mocks.designer.mockResolvedValue({
+      version: 28,
+      status: 'READY',
+      discoveryRecovery: 'REFRESH',
+      routes: ['/'],
+      environments: [],
+      requirements: [],
+      checks: [],
+      questions: [],
+      observations: [],
+      probes: [],
+      checkpoints: [],
+    })
+    await renderPage()
+    const timeline = screen.getByRole('region', { name: 'Journey timeline' })
+    expect(timeline).toHaveTextContent('Needs attention')
+    expect(timeline).toHaveTextContent('Scenario design paused after an update')
+    expect(timeline).not.toHaveTextContent('drafting scenarios')
+    expect(within(timeline).getByRole('button', { name: 'Refresh and continue' })).toBeEnabled()
+    expect(screen.queryByText('Automatic progression')).toBeNull()
+  })
+
+  it('shows automatic page recovery without interrupting the user for a decision', async () => {
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'DISCOVERY', status: 'ACTIVE', unresolvedQuestionIds: [] }))
+    mocks.designer.mockResolvedValue({
+      version: 22,
+      status: 'ATTENTION',
+      automatic: true,
+      interruptedPage: '/catalog',
+      retryInspection: true,
+      routes: ['/catalog'],
+      environments: [],
+      requirements: [],
+      checks: [],
+      questions: [],
+      observations: [],
+      probes: [],
+      checkpoints: [],
+    })
+    await renderPage()
+    const timeline = screen.getByRole('region', { name: 'Journey timeline' })
+    expect(timeline).toHaveTextContent('Retrying the interrupted page load')
+    expect(timeline).not.toHaveTextContent(/Needs attention|Waiting for your answer/)
+    expect(within(timeline).queryByRole('button', { name: 'Retry page load' })).toBeNull()
+  })
+
+  it('presents a failed page check as a retry, without requesting an answer', async () => {
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'DISCOVERY', status: 'ACTIVE', unresolvedQuestionIds: [] }))
+    mocks.designer.mockResolvedValue({
+      version: 23,
+      status: 'ATTENTION',
+      retryInspection: true,
+      routes: ['/'],
+      environments: [],
+      requirements: [],
+      checks: [],
+      questions: [],
+      issues: [
+        { kind: 'technical', id: 'q', open: true, observationIds: [], probeId: 'inspect', reason: 'INCOMPLETE_STATE' },
+      ],
+      observations: [],
+      probes: [
+        { kind: 'inspect', id: 'inspect', region: 'header', expected: 'Explore', route: '/', requirementIds: [] },
+      ],
+      checkpoints: [{ operation: 'verify_scenario', status: 'QUESTIONS', time: new Date().toISOString() }],
+    })
+    await renderPage()
+    const timeline = screen.getByRole('region', { name: 'Journey timeline' })
+    expect(timeline).toHaveTextContent('Needs attention')
+    expect(timeline).toHaveTextContent('Page check needs a retry')
+    expect(timeline).toHaveTextContent('Appraise captured only part of the page.')
+    expect(timeline).not.toHaveTextContent(/Waiting for your (answer|guidance)/)
+    expect(within(timeline).getByRole('button', { name: 'Retry design' })).toBeVisible()
+  })
+
+  it('replaces the active stage message in place and keeps one plain statement on completion', async () => {
     let receive: ((event: MessageEvent<string>) => void) | undefined
     class TestEventSource {
       close() {}
@@ -349,7 +453,14 @@ describe('QualityJourneyDetailPage', () => {
       closed: false,
       lifecycle: { version: 1, stage: 'ANALYSIS', status: 'ACTIVE', stateHash: digest('a') },
       attention: { activeBlockers: [], unresolvedQuestionCount: 0 },
-      agentProgress: { attemptId: 'running-attempt', active: true, events: ['ASSIGNMENT_PREPARED', 'DISPATCHING'] },
+      activity: { id: 'running-attempt', role: 'REQUIREMENT_ANALYZER', running: true },
+      agentProgress: {
+        stage: 'ANALYSIS',
+        role: 'REQUIREMENT_ANALYZER',
+        attemptId: 'running-attempt',
+        active: true,
+        events: ['ASSIGNMENT_PREPARED', 'DISPATCHING'],
+      },
     }
     try {
       const view = await renderPage()
@@ -358,32 +469,42 @@ describe('QualityJourneyDetailPage', () => {
         const push = (data: object) => act(() => receive?.(new MessageEvent('message', { data: JSON.stringify(data) })))
         const board = within(screen.getByRole('list', { name: 'Conversation messages' }))
         push({ ...snapshot, targetProjectId: 'another-project', observedAt: '2026-11-29T10:00:00.000Z' })
-        expect(board.queryByRole('log', { name: 'Agent progress' })).toBeNull()
+        const timeline = screen.getByRole('region', { name: 'Journey timeline' })
+        expect(timeline).not.toHaveTextContent('Connecting to the agent')
         push({ ...snapshot, observedAt: '2026-11-29T10:00:01.000Z' })
-        const progress = board.getByRole('log', { name: 'Agent progress' })
-        expect(progress).toHaveTextContent('Appraise is handing the assignment to the agent.')
-        expect(progress).not.toHaveTextContent('The agent is sending a response.')
-        const messages = board.getByRole('log', { name: 'Agent messages' })
-        const commentary = 'I’m checking which parts of the brief need clarification.'
-        push({
-          ...snapshot,
-          observedAt: '2026-11-29T10:00:02.000Z',
-          agentProgress: { ...snapshot.agentProgress, messages: [commentary] },
-        })
-        expect(messages).toHaveTextContent(commentary)
-        expect(progress).not.toHaveTextContent('The agent is sending a response.')
+        expect(timeline.querySelector('[data-agent-icon="connect"]')).toBeVisible()
+        const commentary = 'Checking which parts of the brief need clarification.'
+        const progress = { ...snapshot.agentProgress, events: ['TURN_STARTED'], messages: [commentary] }
+        push({ ...snapshot, observedAt: '2026-11-29T10:00:02.000Z', agentProgress: progress })
+        const status = within(timeline).getByRole('status')
+        expect(status).toHaveTextContent(commentary)
+        expect(status.querySelector('[data-agent-icon="search"]')).toBeVisible()
+        expect(timeline.querySelectorAll('[data-agent-icon]')).toHaveLength(1)
+        expect(board.queryByText(commentary)).toBeNull()
+        const final = 'Identified two questions about search.'
+        const note = { id: 'note', stage: 'ANALYSIS', attemptId: 'running-attempt', ordinal: 5, content: final }
         push({
           ...snapshot,
           observedAt: '2026-11-29T10:00:03.000Z',
-          agentProgress: {
-            ...snapshot.agentProgress,
-            events: [...snapshot.agentProgress.events, 'RESPONSE_STARTED'],
-            messages: [commentary],
-          },
+          agentProgress: { ...progress, events: ['RESPONSE_STARTED'], messages: [commentary, final] },
+          agentMessages: [note],
         })
-        expect(progress).toHaveTextContent('The agent is sending a response.')
-        expect(within(messages).getAllByText(commentary)).toHaveLength(1)
-        expect(within(progress).getAllByText('Appraise prepared the agent’s assignment.')).toHaveLength(1)
+        expect(timeline).not.toHaveTextContent(commentary)
+        expect(within(timeline).getAllByText(final)).toHaveLength(1)
+        expect(status.querySelector('[data-agent-icon="write"]')).toBeVisible()
+        push({
+          ...snapshot,
+          runtimeStatus: 'QUEUED',
+          activity: { ...snapshot.activity, running: false },
+          observedAt: '2026-11-29T10:00:04.000Z',
+          agentProgress: { ...progress, active: false, events: ['RESULT_RECORDED'] },
+          agentMessages: [note],
+        })
+        expect(within(timeline).getAllByText(final)).toHaveLength(1)
+        expect(within(timeline).getByRole('list', { name: 'Stage messages' })).toHaveTextContent(final)
+        expect(timeline.querySelector('[data-agent-icon]')).toBeNull()
+        expect(timeline).not.toHaveTextContent('Analyzed requirements')
+        expect(board.queryByRole('log')).toBeNull()
       } finally {
         view.unmount()
       }
@@ -787,9 +908,49 @@ describe('QualityJourneyDetailPage', () => {
 
     const link = screen.getByRole('link', { name: 'View run results' })
     const results = screen.getByRole('article', { name: 'Result and evidence' })
+    expect(screen.getByRole('region', { name: 'Journey timeline' })).toHaveTextContent(
+      'Finished running the approved tests.',
+    )
     expect(link.closest('header')).not.toBeNull()
     expect(link).toHaveAttribute('href', `#${results.id}`)
     expect(within(results).getByText('1 passed')).toBeVisible()
+  })
+
+  it('keeps the cockpit inside Run tests after the Journey reaches Results', async () => {
+    mocks.getJourney.mockResolvedValue(journey({ stage: 'CLOSED', status: 'CLOSED', unresolvedQuestionIds: [] }))
+    mocks.getExecution.mockResolvedValue({
+      cycles: [
+        {
+          id: 'cycle-1',
+          status: 'COMPLETED',
+          browserEngine: 'CHROMIUM',
+          testRuns: [{ testRunId: 'run', runId: 'runtime', status: 'COMPLETED', result: 'PASSED' }],
+          evidence: [],
+        },
+      ],
+      consents: [],
+      proposals: [],
+    })
+    mocks.readEvidence.mockResolvedValue({
+      latestCycleId: 'cycle-1',
+      runs: [
+        {
+          executionCycleId: 'cycle-1',
+          testRunId: 'run',
+          runId: 'runtime',
+          title: 'Search posts',
+          outcome: 'PASSED',
+          steps: [],
+        },
+      ],
+    })
+    await renderPage()
+    const cockpit = screen.getByRole('region', { name: 'Run cockpit', hidden: true })
+    expect(cockpit.closest('details')?.querySelector('summary')).toHaveTextContent('Run tests')
+    const results = screen.getByRole('article', { name: 'Result and evidence' }).closest('details')!
+    expect(results.querySelector('summary')).toHaveTextContent('Results')
+    expect(results).not.toContainElement(cockpit)
+    expect(results).toHaveTextContent('Search posts')
   })
 
   it('projects prepared automation without implying a TestRun exists', async () => {
@@ -874,6 +1035,10 @@ describe('QualityJourneyDetailPage', () => {
       },
     ])
     await renderPage()
+    expect(screen.getByRole('region', { name: 'Journey timeline' })).toHaveTextContent(
+      'Prepared 2 actions · Recheck confirmation',
+    )
+    await user.click(screen.getByText('Test preparation', { selector: 'summary' }))
     await user.click(screen.getByText('Inspect prepared actions'))
     expect(screen.getByText('Earlier checkout')).toBeVisible()
     const list = screen.getByRole('list', { name: 'Operations for Recheck confirmation' })

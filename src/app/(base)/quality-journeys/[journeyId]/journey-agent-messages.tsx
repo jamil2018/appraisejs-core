@@ -51,7 +51,7 @@ export function JourneyAgentMessages({
         {commentary?.map(message => (
           <p
             key={message.id}
-            className="mb-2 whitespace-pre-wrap break-words text-sm leading-relaxed motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in"
+            className="mb-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-muted-foreground motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in"
           >
             {message.content}
           </p>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { EventType } from '@ag-ui/core'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { ChatAnalysisReviewCard } from './proposed-checks-card'
@@ -95,4 +95,23 @@ describe('Proposed checks events', () => {
     expect(within(card).queryByText(item.statement)).not.toBeInTheDocument()
     expect(screen.queryByRole('article', { name: 'Proposed checks' })).not.toBeInTheDocument()
   })
+})
+
+it('submits one combined value from a chat question tool only on confirmation', () => {
+  const event = analysisReviewEvent({
+    ...expected,
+    kind: 'question',
+    revision: 1,
+    includedScope: ['Search'],
+    selectionMode: 'multiple',
+    prompt: 'Which triggers?',
+    rationale: 'Select the supported triggers.',
+    choices: ['Press Enter', 'Type'],
+  })
+  render(<ChatAnalysisReviewCard events={[event]} expected={expected} />)
+  for (const name of ['Press Enter', 'Type']) fireEvent.click(screen.getByRole('checkbox', { name }))
+  const submit = screen.getByRole('button', { name: 'Record answer' })
+  expect(submit).toHaveAttribute('form', 'conversation-composer')
+  expect(submit).toHaveAttribute('name', 'analysisAnswer')
+  expect(submit).toHaveAttribute('value', '• Press Enter\n• Type')
 })

@@ -373,6 +373,8 @@ export async function confirmQualityJourneyDraftAction(
       (draft.version !== value.expectedVersion || draft.draftHash !== value.expectedDraftHash)
     )
       throw new ServiceError('A newer saved version is available. Reload before confirming.', 'CONFLICT')
+    if (draft.status === 'ACTIVE' && !value.browserGrant)
+      throw new ServiceError('Select one environment for browser exploration.', 'VALIDATION')
     const connection =
       draft.status === 'ACTIVE'
         ? await checkJourneyProvider(project.id, draft.managedWorkerProvider, draft.managedWorkerModel)

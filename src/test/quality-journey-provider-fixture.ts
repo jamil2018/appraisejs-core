@@ -1,3 +1,4 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -9,7 +10,6 @@ import {
   activateQualityJourneyCoordinatorSession,
 } from '@/services/coordinator/quality-journey-session-service'
 import {
-  createQualityJourney,
   submitDurableQualityJourneyCommand,
   claimExternalQualityJourneyWork,
   admitExternalQualityJourneyWork,
@@ -32,7 +32,7 @@ export async function addManagedProviderAssignment(
   const principalId = `project:m04-${key}`
   const principal = { principalId, assurance: 'PROJECT_CREDENTIAL_ONLY' as const }
   const assignmentSecret = `synthetic-m04-${key}-${'s'.repeat(32)}`
-  const created = await createQualityJourney(
+  const created = await seedHistoricalJourney(
     {
       targetProjectId,
       idempotencyKey: key,

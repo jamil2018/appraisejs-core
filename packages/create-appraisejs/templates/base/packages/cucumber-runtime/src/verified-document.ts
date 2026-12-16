@@ -1,3 +1,4 @@
+import { sensitivePathPattern } from './verified-navigation.ts'
 import type { CDPSession } from 'playwright'
 export type ObserverNode = {
   role: string
@@ -19,10 +20,54 @@ function boundedRead<T>(work: Promise<T>, timeout: number) {
   ]).finally(() => clearTimeout(timer))
 }
 
+// Click targets and public text entry must resolve to one actionable control, both
+// when sampling a transition and when replaying the approved scenario.
+export function localTarget(sample: Sample, role: string | undefined, name: string | undefined, region: string) {
+  const matches = sample.tree.filter(n => n.role === role && n.name === name && n.region === region)
+  const node = matches[0]
+  if (!name || matches.length !== 1 || !node.enabled || !node.locator) return
+  const intent = sample.interactions.find(i => i.ref === node.ref)
+  return intent && { node, destination: intent.destination }
+}
+
+export function interactionSignals(sample: Pick<Sample, 'tree'>, expected: string | undefined) {
+  const matches = sample.tree.filter(
+    n => n.region === 'main' && n.name === expected && ['heading', 'status', 'text', 'link', 'item'].includes(n.role),
+  )
+  return matches.filter(n => !matches.some(c => c.parent === n.ref))
+}
+
+export function needsInteractionPermission(label: string) {
+  const normalized = label
+    .normalize('NFKC')
+    .trim()
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[-_\s]+/g, ' ')
+  if (
+    /\b(?:birth(?:day| date)?|dob|passport|ssn|social security|national id|tax id|government id|driver[’']?s? licen[cs]e|identity|health|patients?|insurance|salary|income|bank|routing number|full name|first name|last name|home address|phone|e mail|email|mobile number)\b/i.test(
+      normalized,
+    )
+  )
+    return true
+  // Distinguish reading a post or changing sort order from posting or ordering.
+  const action = normalized
+    .replace(/^(?:view|show|open|read|next|previous|latest|filter by) (?:the )?post\b/i, '')
+    .replace(/\bsort order\b/gi, '')
+  return /\b(?:purchas\w*|buy|pay\w*|order|checkout|transfer|charge|delete|remove|archive|save|create|add|edit|update|reset|clear all|destroy|cancel|approve|revoke|invite|join|leave|enable|disable|subscribe|unsubscribe|follow|unfollow|like|share|send|post|publish|upload|download|export|submit|sign (?:in|up|out)|log (?:in|out)|account|billing|private|personal|profile|credentials?|security|password|secret|token|medical|messages?|inbox|confirm|accept|reject|apply changes)\b/i.test(
+    action,
+  )
+}
+
+// A non-rendering policy violation permits only positive visibility evidence.
+// Blocked active resources also carry a render limitation.
+export function policyLimitedVisibility(sample: Sample) {
+  return !sample.complete && !sample.access && sample.limitations.length === 1 && sample.limitations[0] === 'policy'
+}
+
 export const resultItems =
   ':is(article, [role="article"], [role="listitem"], li, a[href]):not(header *, nav *, footer *, [role="banner"] *)'
 
-type Field = { ref: string; name: string; submit: string | null }
+type Field = { keyboard?: true; actionPath?: string; ref: string; name: string; submit: string | null }
 export type Sample = {
   tree: ObserverNode[]
   complete: boolean
@@ -30,17 +75,53 @@ export type Sample = {
   access: boolean
   matches: boolean
   hiddenMatches: boolean
+  visibleResultCount: number
+  resultSignals: string[]
   emptySignals: string[]
+  emptyVariant?: string
   fields: Field[]
+  interactions: Array<{ ref: string; destination?: string }>
   links: Array<{ ref: string; route: string }>
   documentId: string
 }
 
+// A title that was present before submission is evidence only when the search
+// actually narrows the result set. A static card cannot make a no-op search pass.
+export function narrowedResults(before: Sample, after: Sample, title: string) {
+  const contains = (sample: Sample) =>
+    sample.tree.some(node => node.name === title && sample.resultSignals.includes(node.ref))
+  return (
+    before.complete &&
+    after.complete &&
+    before.visibleResultCount > after.visibleResultCount &&
+    after.visibleResultCount > 0 &&
+    contains(before) &&
+    contains(after)
+  )
+}
+
 // Static program in a private world. The page cannot redefine the DOM methods used for measurements.
 // Inputs are CDP value arguments, never interpolated expressions. No text is returned outside the allowlist.
-const program = String.raw`function (approved, routes, items, command) {
+// Both the control list and test-data sampler run in an isolated browser world.
+// Do not send a person's name as a public example just because their link is visible.
+export const publicLinkCheck = String.raw`const privateContent='[data-private],[data-sensitive],[contenteditable]'
+const marked = e => !!(e.closest(privateContent) || e.querySelector(privateContent))
+const publicLink = link => {
+  if (!link) return true
+  const u=URL.parse(link.href)
+  if (!u || u.origin!==location.origin || u.username || u.password ||
+      u.search && !Array.from(u.searchParams).every(([k,v])=>/^(filter|tab|sort|page|category|view|tag|direction)$/i.test(k) && /^[a-z0-9_-]{1,32}$/i.test(v)) ||
+      u.hash && !/^#[a-z-]{1,40}$/i.test(u.hash)) return false
+  try {
+    const path=decodeURIComponent(u.pathname).normalize('NFKC')
+    const sensitive=new RegExp(sensitivePattern)
+    return !/[%\\]/.test(path) && !path.replace(/([a-z])([A-Z])/g,'$1-$2').replace(/([A-Z])([A-Z][a-z])/g,'$1-$2').toLowerCase().split(/[^a-z]+/).some(word=>sensitive.test(word))
+  } catch { return false }
+}`
+const program = String.raw`function (approved, routes, items, command, explore, sensitivePattern) {
+  ${publicLinkCheck}
   const elements = document.querySelectorAll(
-    'header,main,[role=banner],[role=main],form,input,button,a[href],h1,h2,h3,h4,h5,h6,[role=heading],[role=button],[role=status],[role=alert],output,p,article,li,div,span',
+    'header,main,[role=banner],[role=main],form,input,button,[role=tab],[role=menuitem],[role=option],a[href],h1,h2,h3,h4,h5,h6,[role=heading],[role=button],[role=status],[role=alert],output,p,article,li,div,span',
   )
   const visible = e =>
     !!e &&
@@ -94,37 +175,44 @@ const program = String.raw`function (approved, routes, items, command) {
   const nodes = new Map(),
     tree = [],
     fields = [],
-    links = []
+    links = [], interactions=[]
   const limitations = []
   if (globalThis.__blockedEffect) limitations.push('policy')
+  if (globalThis.__blockedRender) limitations.push('render')
   if (document.readyState !== 'complete' || document.querySelector('[aria-busy=true]')) limitations.push('loading')
   if (elements.length > 1024) limitations.push('limit')
   if (document.querySelector('iframe,frame')) limitations.push('frame')
   let complete = !limitations.length
+  const signIn = 'input[type=password],form[action*="login" i] input[type=email],form[action*="signin" i] input[type=email],[autocomplete=current-password],[autocomplete=one-time-code]'
   let access = false
   for (const e of Array.from(elements).slice(0, 1024)) {
     if (!visible(e)) continue
-    if (
-      e.matches(
-        'input[type=password],input[type=email],[autocomplete=current-password],[autocomplete=one-time-code]',
-      )
-    ) {
+    if (e.matches(signIn)) {
       access = true
       continue
     }
     if (e instanceof HTMLInputElement && !field(e)) continue
-    const text = clean(e.innerText)
-    const label = field(e)
+    const restricted = marked(e) || (field(e) && Array.from(e.labels || []).some(marked))
+    const text = restricted ? '' : clean(e.innerText)
+    const label = restricted ? '' : field(e)
       ? clean(
           e.getAttribute('aria-label') ||
             Array.from(e.labels || []).filter(visible)[0]?.innerText ||
             e.placeholder,
         )
+      : !text && e.matches('button,[role=button],[role=tab],a[href]') && e.hasAttribute('aria-label')
+        ? clean(e.getAttribute('aria-label'))
       : text === e.textContent?.trim() && !Array.from(e.children).some(c => !visible(c))
         ? text
         : ''
     const search = /^search(?: posts| site| articles)?(?:…|\.\.\.)?$/i.test(label)
-    const name = approved.includes(label) || search ? label : ''
+    const publicLabel=explore && e.matches('button,[role=button],[role=tab],[role=menuitem],[role=option],input[type=search],input[type=text],a[href]') &&
+      !e.closest('[data-private],[data-sensitive],[contenteditable]') &&
+      /^[\p{L}][\p{L}\p{N} .,'’!?()-]{0,54}$/u.test(label) &&
+      !/\d{5}|password|api key|token|private|secret|prompt|instruction|ignore|confidential|authorization/i.test(label) &&
+      !e.closest('[rel=author],[itemprop=author],[data-author]') &&
+      publicLink(e.closest('a[href]') || e.querySelector('a[href]'))
+    const name = publicLabel || approved.includes(label) || search || (explore && approved.some(word=>word.toLowerCase()===label.toLowerCase())) ? label : ''
     let role = e.matches('header,[role=banner]')
       ? 'banner'
       : e.matches('main,[role=main]')
@@ -132,10 +220,10 @@ const program = String.raw`function (approved, routes, items, command) {
         : e.matches('form')
           ? 'form'
           : field(e)
-            ? e.type === 'search' || search
+            ? e.type === 'search' || e.getAttribute('role')==='searchbox' || search
               ? 'searchbox'
               : 'textbox'
-            : e.matches('button,[role=button]')
+            : e.matches('button,[role=button],[role=tab],[role=menuitem],[role=option]')
               ? 'button'
               : e.matches('a[href]')
                 ? 'link'
@@ -167,19 +255,52 @@ const program = String.raw`function (approved, routes, items, command) {
       complete = false
       break
     }
-    if (role === 'link' && !e.target && !e.hasAttribute('download') && !e.hasAttribute('ping')) {
-      const route = safePath(e.href)
+    if (node.enabled && name && !e.closest('[data-private],[data-sensitive],[contenteditable]')) {
+      const form=e.form || e.closest('form')
+      const plainForm=!form || !form.querySelector('input[type=password],[autocomplete]:not([autocomplete=off]),[data-private],[data-sensitive],input[type=email],input[type=tel],input[type=file]')
+      if (role==='button' && !e.closest('a') && (!form || (e.type==='button' && plainForm)) && !e.hasAttribute('formaction') && !e.hasAttribute('popovertargetaction')) interactions.push({ref:node.ref})
+      if (role==='textbox' && plainForm && !e.value && !e.hasAttribute('list')) interactions.push({ref:node.ref})
+    }
+    if (!restricted && role === 'link' && !e.target && !e.hasAttribute('download') && !e.hasAttribute('ping')) {
+      const address=URL.parse(e.href)
+      if (address && publicLink(e) &&
+          /^\/[a-zA-Z0-9_/-]{0,260}$/.test(address.pathname) && node.enabled && name && !e.closest('form,[data-private],[data-sensitive]'))
+        interactions.push({ref:node.ref,destination:address.pathname+address.search+address.hash})
+      let route = safePath(e.href)
+      if(!route && explore && enabled(e)){
+        const u=URL.parse(e.href)
+        // A visible same-origin navigation link, with public path segments only.
+        // Never carry a query, slug, user ID or link text into the route list.
+        if(u && u.href===location.origin+u.pathname && /^\/[a-zA-Z/-]{1,150}$/.test(u.pathname)){
+          const parts=u.pathname.toLowerCase().split(/[/-]/).filter(Boolean)
+          if(parts.length<=5 && (parts.every(part=>routes.includes('/'+part)) || e.closest('nav,header,main,[role=navigation]') && name)) route=u.pathname
+        }
+      }
       if (route) links.push({ ref: node.ref, route })
     }
   }
+  // The bounded tree can end before a sign-in form. Check access independently before
+  // reporting even partial public controls. Never read field values.
+  if (!access && limitations.includes('limit')) {
+    const inputs = document.querySelectorAll(signIn)
+    access = inputs.length > 128 || Array.from(inputs).some(visible)
+  }
   // Accept one simple search field with no extra successful fields or per-button overrides.
   for (const [e, node] of nodes) {
-    if (node.role !== 'searchbox' || !node.enabled || !e.form) continue
+    if (node.role !== 'searchbox' || !node.enabled) continue
+    if (!e.form) {
+      if(node.name && !e.closest('form,[data-private],[data-sensitive],[contenteditable]') && !e.hasAttribute('form') &&
+          (e.type==='search'||e.getAttribute('role')==='searchbox'||/^search\b/i.test(node.name)))
+        fields.push({ref:node.ref,name:'',submit:null,keyboard:true})
+      continue
+    }
     const form = e.form
+    const action=URL.parse(form.action)
     if (
       form.method !== 'get' ||
       form.target ||
-      safePath(form.action) !== location.pathname ||
+      !action || action.href!==location.origin+action.pathname ||
+      (action.pathname!==location.pathname && (!e.name || !/^\/(?:[\w-]+\/)*(?:search|results|find|browse)\/?$/i.test(action.pathname))) ||
       (e.name && !/^(q|search|term|query|s)$/i.test(e.name))
     )
       continue
@@ -196,20 +317,31 @@ const program = String.raw`function (approved, routes, items, command) {
         !/^(search|go|find)( posts)?$/i.test(clean(button.innerText)))
     )
       continue
-    fields.push({ ref: node.ref, name: e.name, submit: button ? ref(button) : null })
+    fields.push({ ref: node.ref, name: e.name, submit: button ? ref(button) : null, ...(action.pathname!==location.pathname && {actionPath:action.pathname}) })
   }
   const results = Array.from(document.querySelectorAll(items))
   const matches = results.some(visible)
+  const visibleResultCount = results.filter(e=>visible(e) && !e.parentElement?.closest(items) &&
+    (e.matches('article,[role=article],li,[role=listitem]') || e.querySelector('h1,h2,h3,h4,h5,h6,[role=heading],article') ||
+      (e.matches('a[href]') && /\/(posts?|articles?|blog)\//i.test(e.pathname)))).length
+  const resultSignals = Array.from(nodes).filter(([e,n])=>n.name && n.region==='main' && e.closest(items)).map(([,n])=>n.ref)
   // A zero count over familiar card selectors is not proof of absence. Require a sole, plain
   // empty message in the complete output section immediately following the search form, or a
   // standalone response containing only the message. Never return the text of other results.
   const emptySignals = []
+  // Only recognize these public UI phrases for a mismatch explanation.
+  // A different phrase never satisfies the approved assertion.
+  const variants=Array.from(nodes).filter(([e,n])=>n.region==='main' && n.enabled && !marked(e) &&
+    e.closest('main,[role=main]') && !e.closest('article,a,aside,nav,header,footer,form,[role=listbox]') &&
+    e.matches('h1,h2,h3,h4,h5,h6,[role=heading],[role=status],p') && /^No (matching )?(posts|results|articles|items)( were)? found[.!]?$/i.test(clean(e.innerText)))
+  const emptyVariant=variants.length===1 ? clean(variants[0][0].innerText) : undefined
   for (const [element, node] of nodes) {
     if (!node.name || !node.enabled || element.children.length || node.region !== 'main') continue
     const area = element.parentElement
     if (!area || ![document.body, ...document.querySelectorAll('main > section')].includes(area)) continue
     if (area !== document.body) {
-      if (!area.previousElementSibling?.matches('form') || document.querySelectorAll('main > section').length !== 1) continue
+      const headerForm = document.querySelectorAll('header input[type=search],header input[role=searchbox]').length === 1 && !document.querySelector('main form')
+      if ((!area.previousElementSibling?.matches('form') && !headerForm) || document.querySelectorAll('main > section').length !== 1) continue
       if (Array.from(document.querySelectorAll('main *')).some(other =>
         visible(other) && other !== area && !area.contains(other) && !other.closest('form') &&
         !other.matches('main > h1, main > p'))) continue
@@ -221,7 +353,7 @@ const program = String.raw`function (approved, routes, items, command) {
     emptySignals.push(node.ref)
   }
   if (!command)
-    return { tree, complete, limitations, access, matches, fields, links, emptySignals, hiddenMatches: !matches && results.length > 0 }
+    return { tree, complete, limitations, access, matches, fields, links, interactions, visibleResultCount, resultSignals, emptySignals, emptyVariant, hiddenMatches: !matches && results.length > 0 }
   const [e, node] = Array.from(nodes.entries()).find(([, n]) => n.ref === command.ref) || []
   if (
     !complete ||
@@ -236,9 +368,16 @@ const program = String.raw`function (approved, routes, items, command) {
     e.click()
     return true
   }
-  if (node.role !== 'searchbox') return false
+  if(command.kind==='activate'){
+    if(!interactions.some(i=>i.ref===node.ref && i.destination===command.route) || !['button','link'].includes(node.role)) return false
+    e.click()
+    return true
+  }
+  if (node.role !== 'searchbox' && node.role!=='textbox') return false
+  if(command.kind==='keyboard') return node.role==='searchbox' && document.activeElement===e && e.value===command.query && fields.some(f=>f.ref===node.ref && f.keyboard)
   if (command.kind === 'matches') return e.value === command.query
   if (command.kind === 'fill') {
+    if(node.role==='textbox' && !interactions.some(i=>i.ref===node.ref)) return false
     e.focus()
     if (!e.isConnected || document.activeElement !== e || !field(e) || !visible(e) || !enabled(e)) return false
     e.value = command.query
@@ -247,8 +386,8 @@ const program = String.raw`function (approved, routes, items, command) {
   }
   if (command.kind !== 'submit' || e.value !== command.query) return false
   const intent = fields.find(f => f.ref === node.ref)
-  if (!intent || intent.name !== command.name || intent.submit !== command.submit) return false
-  if (intent.submit)
+  if (!intent || intent.keyboard || intent.actionPath!==command.actionPath || intent.name !== command.name || intent.submit !== command.submit) return false
+  if (intent.submit && !command.pressEnter)
     Array.from(e.form.elements)
       .find(b => ref(b) === intent.submit)
       .click()
@@ -257,20 +396,26 @@ const program = String.raw`function (approved, routes, items, command) {
 }`
 
 type Command = {
-  kind: 'fill' | 'submit' | 'open' | 'matches'
+  kind: 'fill' | 'submit' | 'open' | 'matches' | 'activate' | 'keyboard'
+  actionPath?: string
   ref: string
   query?: string
   route?: string
   name?: string
+  pressEnter?: boolean
   submit?: string | null
 }
 
-export async function observerDocument(cdp: CDPSession, approved: string[], routes: string[]) {
+export async function observerDocument(cdp: CDPSession, approved: string[], routes: string[], explore = false) {
   // A blocked fetch must never become evidence of an empty result, even when page code catches the rejection.
   await cdp.send('Page.enable')
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     worldName: '__appraiseObserver',
-    source: "addEventListener('securitypolicyviolation', () => { globalThis.__blockedEffect = true }, true)",
+    source: `addEventListener('securitypolicyviolation', ({ effectiveDirective }) => {
+      if (['img-src', 'font-src', 'media-src'].includes(effectiveDirective)) return
+      globalThis.__blockedEffect = true
+      if (!['manifest-src', 'base-uri'].includes(effectiveDirective)) globalThis.__blockedRender = true
+    }, true)`,
   })
   async function frame() {
     const {
@@ -290,7 +435,14 @@ export async function observerDocument(cdp: CDPSession, approved: string[], rout
       functionDeclaration: program,
       returnByValue: true,
       silent: true,
-      arguments: [approved, routes, resultItems, command ? { ...command, tree: sample?.tree } : null].map(value => ({
+      arguments: [
+        approved,
+        routes,
+        resultItems,
+        command ? { ...command, tree: sample?.tree } : null,
+        explore,
+        sensitivePathPattern,
+      ].map(value => ({
         value,
       })),
     })

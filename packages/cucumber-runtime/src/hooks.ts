@@ -30,7 +30,11 @@ let currentScenarioStatus = 'unknown'
 // have no such pipe; a Node IPC socket is deliberately never written to.
 function reportBrowserState(state: 'launch-intent' | 'closed'): void {
   try {
-    if (process.channel) return
+    if (process.channel) {
+      if (process.platform === 'win32' && process.env.TEST_RUN_ID && process.connected)
+        process.send?.(`appraise.browser.${state}.v1`, () => {})
+      return
+    }
     const descriptor = fstatSync(3)
     if (descriptor.isFIFO() || descriptor.isSocket()) writeSync(3, `appraise.browser.${state}.v1\n`)
   } catch {
@@ -48,7 +52,13 @@ async function closeBrowser(): Promise<void> {
   await closePromise
 }
 
-if (process.platform !== 'win32') {
+if (process.platform === 'win32' && process.channel && process.env.TEST_RUN_ID) {
+  process.on('message', message => {
+    if ((message as { type?: string } | null)?.type !== 'appraise.browser.stop.v1') return
+    void closeBrowser().finally(() => process.exit(143))
+  })
+  process.channel.unref()
+} else if (process.platform !== 'win32') {
   process.on('SIGTERM', () => {
     if (!launchPromise) return
     void closeBrowser().finally(() => process.exit(143))
@@ -138,7 +148,7 @@ AfterStep(async function (this: CustomWorld, result) {
   if (status === 'FAILED') {
     currentScenarioStatus = 'failed'
 
-    if (!policy && result.pickleStep?.text) {
+    if (!policy && !process.env.APPRAISE_ENV_PASSWORD && result.pickleStep?.text) {
       try {
         const screenshotDir = getAutomationScreenshotDir()
         await fs.mkdir(screenshotDir, { recursive: true })

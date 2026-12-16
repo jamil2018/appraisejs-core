@@ -65,7 +65,10 @@ it('recovers the same edited Journey and original chat across confirmation, repl
     expect(await client.qualityJourney.count()).toBe(0)
     expect(await getLatestConversationJourney(scope, client)).toBeUndefined()
     expect((await listRecentProjectConversations([targetProjectId], client))[targetProjectId]).toHaveLength(1)
-    const requirement = { objective: 'Test guest checkout with a single item' }
+    await client.environment.create({
+      data: { id: 'chat-env', name: 'Local', targetProjectId, baseUrl: 'http://127.0.0.1:44081' },
+    })
+    const requirement = { objective: 'Test guest checkout with a single item', environmentIds: ['chat-env'] }
     const draft = await saveQualityJourneyDraft(
       {
         targetProjectId,
@@ -89,6 +92,7 @@ it('recovers the same edited Journey and original chat across confirmation, repl
     await client.$disconnect()
     client = new PrismaClient(options)
     const journey = { targetProjectId, journeyId: result.journeyId }
+    expect(await client.journeyDesign.findFirst({ where: journey })).toMatchObject({ status: 'WAITING' })
     expect(await confirmQualityJourneyDraft(start, client)).toEqual({ ...result, replayed: true })
     expect((await replayConversationTurn(turn, client))?.conversation.id).toBe(conversation.id)
     await expect(
@@ -156,13 +160,16 @@ it('only groups persisted commentary bound to a managed attempt in the same Jour
       fingerprint: 'timeline-fixture',
       displayName: 'Timeline fixture',
     })
+    await client.environment.create({
+      data: { id: 'chat-env', name: 'Local', targetProjectId, baseUrl: 'http://127.0.0.1:44081' },
+    })
     async function newJourney() {
       return (
         await createAppManagedJourney(
           {
             targetProjectId,
             idempotencyKey: randomUUID(),
-            requirement: { objective: 'Inspect a synthetic checkout' },
+            requirement: { objective: 'Inspect a synthetic checkout', environmentIds: ['chat-env'] },
           },
           client,
         )
@@ -213,6 +220,7 @@ it('only groups persisted commentary bound to a managed attempt in the same Jour
     client = new PrismaClient(options)
     const reopened = await readJourneyConversation(scope, undefined, client)
     expect(reopened?.messages).toHaveLength(4)
+    expect(reopened?.stageMessages.map(message => message.attemptId)).toEqual([inspection, design, preparation])
     expect(reopened?.stageMessages.map(({ stage, content }) => [stage, content])).toEqual([
       ['DISCOVERY', 'Observed an inert checkout.'],
       ['SCENARIO_DESIGN', 'Designed a guest scenario.'],

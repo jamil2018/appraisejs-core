@@ -451,7 +451,7 @@ export function AnalysisReviewControls({
                 {previous.questions.map(question => (
                   <div className="text-sm" key={question.id}>
                     <p className="font-medium">{question.prompt}</p>
-                    <p>{question.answers.at(-1)?.answer ?? 'No answer recorded.'}</p>
+                    <p className="whitespace-pre-wrap">{question.answers.at(-1)?.answer ?? 'No answer recorded.'}</p>
                   </div>
                 ))}
               </section>

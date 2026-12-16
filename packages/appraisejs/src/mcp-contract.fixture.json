@@ -1843,6 +1843,29 @@
                       "maxLength": 200,
                       "pattern": "^[A-Za-z0-9._:-]+$"
                     },
+                    "caseType": {
+                      "type": "string",
+                      "enum": [
+                        "CORE",
+                        "ALTERNATE",
+                        "NEGATIVE",
+                        "BOUNDARY",
+                        "STATE",
+                        "RECOVERY"
+                      ]
+                    },
+                    "searchCase": {
+                      "type": "string",
+                      "enum": [
+                        "MATCH",
+                        "NO_MATCH",
+                        "CASE_VARIANT",
+                        "PREFIX",
+                        "FIRST_CHARACTER",
+                        "PUNCTUATION",
+                        "LONG_TERM"
+                      ]
+                    },
                     "requirementId": {
                       "type": "string",
                       "minLength": 1,
@@ -3572,6 +3595,29 @@
                       "maxLength": 200,
                       "pattern": "^[A-Za-z0-9._:-]+$"
                     },
+                    "caseType": {
+                      "type": "string",
+                      "enum": [
+                        "CORE",
+                        "ALTERNATE",
+                        "NEGATIVE",
+                        "BOUNDARY",
+                        "STATE",
+                        "RECOVERY"
+                      ]
+                    },
+                    "searchCase": {
+                      "type": "string",
+                      "enum": [
+                        "MATCH",
+                        "NO_MATCH",
+                        "CASE_VARIANT",
+                        "PREFIX",
+                        "FIRST_CHARACTER",
+                        "PUNCTUATION",
+                        "LONG_TERM"
+                      ]
+                    },
                     "requirementId": {
                       "type": "string",
                       "minLength": 1,
@@ -5248,6 +5294,42 @@
                             "pattern": "^[A-Za-z0-9._:-]+$"
                           }
                         },
+                        "coverageChecks": {
+                          "maxItems": 512,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "criterionIndex": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "actionStepIndex": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 127
+                              },
+                              "assertionStepIndex": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 127
+                              },
+                              "wouldFailIf": {
+                                "type": "string",
+                                "minLength": 4,
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "criterionIndex",
+                              "actionStepIndex",
+                              "assertionStepIndex",
+                              "wouldFailIf"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
                         "exploratoryRationale": {
                           "type": "string",
                           "minLength": 1,
@@ -6356,6 +6438,43 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 8000
+                    },
+                    "verifiedChecks": {
+                      "maxItems": 2048,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "criterionIndex": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "testRunId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z0-9._:-]+$"
+                          },
+                          "reportStepIndex": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "observation": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8000
+                          }
+                        },
+                        "required": [
+                          "criterionIndex",
+                          "testRunId",
+                          "reportStepIndex",
+                          "observation"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -8361,6 +8480,42 @@
                             "pattern": "^[A-Za-z0-9._:-]+$"
                           }
                         },
+                        "coverageChecks": {
+                          "maxItems": 512,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "criterionIndex": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "actionStepIndex": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 127
+                              },
+                              "assertionStepIndex": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 127
+                              },
+                              "wouldFailIf": {
+                                "type": "string",
+                                "minLength": 4,
+                                "maxLength": 1000
+                              }
+                            },
+                            "required": [
+                              "criterionIndex",
+                              "actionStepIndex",
+                              "assertionStepIndex",
+                              "wouldFailIf"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
                         "exploratoryRationale": {
                           "type": "string",
                           "minLength": 1,
@@ -9626,6 +9781,43 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 8000
+                    },
+                    "verifiedChecks": {
+                      "maxItems": 2048,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "criterionIndex": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "testRunId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "pattern": "^[A-Za-z0-9._:-]+$"
+                          },
+                          "reportStepIndex": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "observation": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8000
+                          }
+                        },
+                        "required": [
+                          "criterionIndex",
+                          "testRunId",
+                          "reportStepIndex",
+                          "observation"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [

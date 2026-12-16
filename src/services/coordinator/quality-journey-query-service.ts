@@ -1,3 +1,6 @@
+import { browserFailure } from './app-managed-analysis-correction-contract'
+import { ZodError, type z } from 'zod'
+import { readBrowserGrant } from './analysis-browser-grant'
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from './prepared-approved-intent'
 import type { Prisma } from '@prisma/client'
 import { projectJourneyPresentation, type JourneyPresentation } from '@/lib/quality-journey/journey-stages'
@@ -97,9 +100,11 @@ export type QualityJourneyStatusSnapshot = {
   observedAt: string
   closed: boolean
   presentation?: JourneyPresentation
+  browsedPages?: number
   agentMessages?: JourneyAgentMessage[]
   agentProgress?: {
     attemptId: string
+    role?: string
     stage?: JourneyAgentStage
     events: ManagedWorkerProgressKind[]
     messages?: string[]
@@ -115,10 +120,11 @@ export type QualityJourneyStatusSnapshot = {
     completedAt: string | null
     leaseExpiresAt: string
     criteriaSubmissionInterrupted?: boolean
+    browserIssue?: z.infer<typeof browserFailure>['browserIssue']
     preparationFailure?: NonNullable<ReturnType<typeof readPreparationFailure>>
     needsRecovery: boolean
     running: boolean
-    phase?: { kind: string; at: string; path?: string }
+    phase?: { kind: string; at: string; path?: string; retry?: 1 | 2 }
   } | null
   lifecycle: {
     stage: string
@@ -347,10 +353,9 @@ function currentManagedActivity(
   if (!current) return null
   const { item, attempt } = current
   const activity = localAttemptActivity(attempt, now)
-  const phase =
-    attempt.failureJson && item.role === 'REQUIREMENT_ANALYZER'
-      ? object(object(json(attempt.failureJson))?.activity)
-      : null
+  const failure = attempt.failureJson && item.role === 'REQUIREMENT_ANALYZER' ? object(json(attempt.failureJson)) : null
+  const phase = object(failure?.activity)
+  const inspection = activity === 'RECOVERY' && browserFailure.safeParse(failure)
   const confirmedPhase =
     phase &&
     typeof phase.at === 'string' &&
@@ -358,6 +363,8 @@ function currentManagedActivity(
     (phase.kind === 'WRITING' || phase.kind === 'INSPECTING')
       ? {
           kind: phase.kind,
+          ...(phase.kind === 'INSPECTING' &&
+            (phase.retry === 1 || phase.retry === 2) && { retry: phase.retry as 1 | 2 }),
           at: phase.at,
           path: typeof phase.path === 'string' && /^\/[a-zA-Z0-9/_-]{0,100}$/.test(phase.path) ? phase.path : undefined,
         }
@@ -366,6 +373,7 @@ function currentManagedActivity(
     item.role === 'AUTOMATOR' && activity === 'RECOVERY' ? readPreparationFailure(attempt.failureJson) : null
   return {
     phase: confirmedPhase,
+    ...(inspection && inspection.success && { browserIssue: inspection.data.browserIssue ?? 'INCOMPLETE' }),
     ...(preparationFailure ? { preparationFailure } : {}),
     criteriaSubmissionInterrupted:
       item.role === 'REQUIREMENT_ANALYZER' &&
@@ -399,6 +407,7 @@ function agentMessageProgress(
   const stage = agentStageForRole(activity.role)
   return {
     attemptId: activity.id,
+    role: activity.role,
     ...(stage ? { stage } : {}),
     events,
     active,
@@ -544,26 +553,56 @@ export async function getQualityJourneyStatusSnapshot(input: {
   journeyId: string
   targetProjectId: string
 }): Promise<QualityJourneyStatusSnapshot> {
-  const { journey, now, closed, runtimeStatus, unresolvedQuestionCount, workerAvailability, agentMessages } =
-    await prisma.$transaction(async tx => {
-      const journey = await tx.qualityJourney.findFirst({
-        where: { id: input.journeyId, targetProjectId: input.targetProjectId },
-        select: statusSelection(input.targetProjectId),
-      })
-      if (!journey) throw new ServiceError('Quality Journey was not found in the active project.', 'NOT_FOUND')
-
-      const now = new Date()
-      const closed = journey.stage === 'CLOSED' || journey.status === 'CLOSED'
-      const unresolvedQuestionCount = stringArray(journey.unresolvedQuestionIdsJson).length
-      const runtimeStatus = closed ? null : projectRuntimeStatus(journey, unresolvedQuestionCount, now)
-      const workerAvailability =
-        awaitsInitialAnalysis(journey, runtimeStatus) || runtimeStatus === 'QUEUED'
-          ? await readAppManagedWorkerAvailability(input, tx, now)
-          : null
-      const agentMessages =
-        journey.hostingMode === 'APP_SERVER_LOCAL_V1' ? await readRecentJourneyAgentMessages(input, tx) : undefined
-      return { journey, now, closed, runtimeStatus, unresolvedQuestionCount, workerAvailability, agentMessages }
+  const {
+    journey,
+    now,
+    closed,
+    runtimeStatus,
+    unresolvedQuestionCount,
+    workerAvailability,
+    agentMessages,
+    browsedPages,
+  } = await prisma.$transaction(async tx => {
+    const journey = await tx.qualityJourney.findFirst({
+      where: { id: input.journeyId, targetProjectId: input.targetProjectId },
+      select: { ...statusSelection(input.targetProjectId), designer: { select: { journeyId: true } } },
     })
+    if (!journey) throw new ServiceError('Quality Journey was not found in the active project.', 'NOT_FOUND')
+
+    const now = new Date()
+    const closed = journey.stage === 'CLOSED' || journey.status === 'CLOSED'
+    const unresolvedQuestionCount = stringArray(journey.unresolvedQuestionIdsJson).length
+    const runtimeStatus = closed ? null : projectRuntimeStatus(journey, unresolvedQuestionCount, now)
+    const workerAvailability =
+      awaitsInitialAnalysis(journey, runtimeStatus) || runtimeStatus === 'QUEUED'
+        ? await readAppManagedWorkerAvailability(input, tx, now)
+        : null
+    const agentMessages =
+      journey.hostingMode === 'APP_SERVER_LOCAL_V1' ? await readRecentJourneyAgentMessages(input, tx) : undefined
+    // Keep the log when design advances beyond the preview. Only publish a verified count, never page data.
+    const browser = journey.designer
+      ? await readBrowserGrant(tx, input).catch(error => {
+          // Invalid optional evidence must not obscure a recovery action or be presented as success.
+          if (error instanceof ServiceError || error instanceof SyntaxError || error instanceof ZodError)
+            return undefined
+          throw error
+        })
+      : undefined
+    const browsedPages =
+      browser && browser.cycleId === journey.activeCycleId
+        ? browser.pages?.filter(page => page.observed).length
+        : undefined
+    return {
+      journey,
+      now,
+      closed,
+      runtimeStatus,
+      unresolvedQuestionCount,
+      workerAvailability,
+      agentMessages,
+      browsedPages,
+    }
+  })
   const managed = journey.hostingMode === 'APP_SERVER_LOCAL_V1'
   const activity = managed ? currentManagedActivity(journey, now) : null
   const recent = managed ? (activity ?? currentManagedActivity(journey, now, false)) : null
@@ -580,6 +619,7 @@ export async function getQualityJourneyStatusSnapshot(input: {
     activity,
     agentMessages,
     ...(agentProgress ? { agentProgress } : {}),
+    ...(browsedPages ? { browsedPages } : {}),
     lifecycle: {
       stage: journey.stage,
       status: journey.status,

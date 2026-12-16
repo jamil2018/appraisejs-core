@@ -30,10 +30,10 @@ const analysis = z.object({
 function charter(task: z.infer<typeof analysis>) {
   const objective = task.immutableRequirement.data.objective
   const inventory = objective.includes('inventory')
-  const baseline = objective.includes('route only')
+  const baseline = objective.includes('Explore heading')
   const ask = !inventory && !task.followup && !baseline
   const criteria = baseline
-    ? [['route', 'The public Explore route is /explore.']]
+    ? [['heading', 'The Explore heading is visible to visitors.']]
     : inventory
       ? [['stock', 'The Show stock label is visible to visitors.']]
       : [
@@ -162,28 +162,27 @@ function proposal(prompt: string) {
   const choices = value.permissibleChoices
   const idempotencyKey = value.submissionIdempotencyKey
   if (value.role === 'TEST_SCENARIO_DESIGNER') {
-    const scenarios = choices.designScenarios ?? [
-      {
-        scenarioKey: 'explore',
-        behavioralIntent: {
-          title: 'Explore page route',
-          narrative: 'Verify that Explore is available at its public route.',
-          expectedSignals: ['/explore'],
-          requirementIds: choices.requirementIds,
-          steps: [{ action: 'Assert URL route equals', expected: '/explore' }],
-        },
-        enrichment: {
-          observationIds: choices.observationIds,
-          resourceAssumptionIds: [],
-          feasibilityNotes: ['Route only. Search outcomes need live checks.'],
-        },
-      },
-    ]
+    if (!choices.designScenarios) throw new Error('Expected verified design scenarios')
     const portfolio = {
-      coverageRationale: choices.designScenarios
-        ? 'Each case checks an approved behavior.'
-        : 'Only the captured route is established.',
-      scenarios,
+      coverageRationale: 'Each case checks an approved behavior.',
+      scenarios: choices.designScenarios.map(
+        (scenario: { behavioralIntent: { requirementIds: string[]; steps: unknown[] } }) => ({
+          ...scenario,
+          behavioralIntent: {
+            ...scenario.behavioralIntent,
+            coverageChecks: choices.coverageCriteria
+              .filter((c: { requirementId: string }) =>
+                scenario.behavioralIntent.requirementIds.includes(c.requirementId),
+              )
+              .map((c: { criterionIndex: number }) => ({
+                criterionIndex: c.criterionIndex,
+                actionStepIndex: 1,
+                assertionStepIndex: scenario.behavioralIntent.steps.length - 1,
+                wouldFailIf: 'The specific observed result is absent from the page.',
+              })),
+          },
+        }),
+      ),
       graph: { edges: [], sharedSetup: [] },
     }
     return { toolName: value.toolName, arguments: { idempotencyKey, portfolio } }

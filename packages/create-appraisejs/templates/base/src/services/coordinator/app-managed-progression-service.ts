@@ -4,6 +4,8 @@ import { after } from 'next/server'
 import { registerAppManagedRuntimeWake } from './app-managed-runtime-wake'
 import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
+import { automaticDesignVersion, saveJourneyDesigner } from './journey-design-service'
+import { pendingBrowserPage } from './analysis-browser-grant'
 import { startAppManagedAnalysis } from './app-managed-analysis-service'
 import { startAppManagedDiscovery } from './app-managed-discovery-service'
 import { startAppManagedScenarioAutomation } from './app-managed-scenario-automation-service'
@@ -28,6 +30,7 @@ import {
 
 type Input = { journeyId: string; targetProjectId: string; expectedStateHash: string }
 type Role =
+  | 'DESIGN_INSPECTION'
   | 'DISCOVERY_CAPTURE'
   | 'REQUIREMENT_ANALYZER'
   | 'SCOUT'
@@ -39,9 +42,13 @@ type Role =
   | 'TRIAGER'
   | 'VERIFIED_AUTOMATION_REPAIR'
 
-async function readContinuationCandidate(input: Input, client: PrismaClient, trace = false) {
+async function readContinuationCandidate(
+  input: Input,
+  client: PrismaClient,
+  mode: 'poll' | 'dispatch' | 'queue' = 'queue',
+) {
   const pause = (reason: string) => {
-    if (trace) logManagedJourney('continuation.paused', { journeyId: input.journeyId, reason })
+    if (mode === 'dispatch') logManagedJourney('continuation.paused', { journeyId: input.journeyId, reason })
     return null
   }
   return client.$transaction(async tx => {
@@ -81,6 +88,7 @@ async function readContinuationCandidate(input: Input, client: PrismaClient, tra
     let reason = 'NO_ELIGIBLE_WORK'
     let reconcilingRejectedAttemptId: string | undefined
     if (journey.stage === 'ANALYSIS') {
+      if (journey.designer && (await pendingBrowserPage(tx, input, journey))) return pause('PAGE_PERMISSION')
       if (eligible('REQUIREMENT_ANALYZER')) role = 'REQUIREMENT_ANALYZER'
       else {
         const followup = await observeQualityJourneyAnalysisFollowupInTransaction(input, tx)
@@ -93,6 +101,16 @@ async function readContinuationCandidate(input: Input, client: PrismaClient, tra
     } else if (journey.stage === 'DISCOVERY' && session) {
       const discovery = journey.activeDiscoveryRevision
       const designer = journey.designer
+      if (
+        designer &&
+        ['WAITING', 'QUESTIONS', 'UNKNOWN'].includes(designer.status) &&
+        discovery?.status === 'COLLECTING' &&
+        eligible('SCOUT')
+      ) {
+        const version = await automaticDesignVersion(input, tx)
+        if (version !== undefined)
+          return { input: { ...input, role: 'DESIGN_INSPECTION' as const, version }, availability: 'READY' as const }
+      }
       if (designer && (designer.discoveryRevisionId !== discovery?.id || designer.status !== 'READY'))
         return pause('DESIGN_WAITING')
       if (discovery?.status === 'COMPLETED') role = 'TEST_SCENARIO_DESIGNER'
@@ -113,6 +131,12 @@ async function readContinuationCandidate(input: Input, client: PrismaClient, tra
             break
           } catch (error) {
             if (!(error instanceof ServiceError && error.code === 'CONFLICT')) throw error
+            // A runtime update leaves the lifecycle hash unchanged. Wake an open
+            // Journey's recovery UI while background workers remain paused.
+            if (designer && error.details?.staleDiscoveryRegistry) {
+              if (mode === 'poll') throw error
+              return pause('STALE_DISCOVERY_REGISTRY')
+            }
           }
         }
       }
@@ -133,6 +157,15 @@ async function readContinuationCandidate(input: Input, client: PrismaClient, tra
     } else if (journey.stage === 'SCENARIO_REVIEW' && session) {
       if (await readManagedScenarioCoverageRepair(journey, tx)) role = 'SCENARIO_COVERAGE_REPAIR'
     } else if (journey.stage === 'AUTOMATION' && session) {
+      if (
+        journey.designer?.status === 'UNKNOWN' &&
+        journey.activeDiscoveryRevision?.status === 'COMPLETED' &&
+        eligible('AUTOMATOR')
+      ) {
+        const version = await automaticDesignVersion(input, tx)
+        if (version !== undefined)
+          return { input: { ...input, role: 'DESIGN_INSPECTION' as const, version }, availability: 'READY' as const }
+      }
       if (journey.designer && journey.designer.status !== 'READY') return pause('DESIGN_WAITING')
       if (eligible('AUTOMATOR')) role = 'AUTOMATOR'
       else {
@@ -163,7 +196,7 @@ async function readContinuationCandidate(input: Input, client: PrismaClient, tra
 
 /** Observe eligibility only. Canonical role services recheck all authority before reserving a native send. */
 export async function readAppManagedJourneyContinuation(input: Input, client: PrismaClient = prisma) {
-  const candidate = await readContinuationCandidate(input, client)
+  const candidate = await readContinuationCandidate(input, client, 'poll')
   return candidate?.availability === 'READY' ? candidate.input : null
 }
 
@@ -201,8 +234,12 @@ async function dispatchScenarioAutomation(
   }
 }
 
-async function dispatchNext(next: Input & { role: Role }, client: PrismaClient) {
+async function dispatchNext(next: Input & { role: Role; version?: number }, client: PrismaClient) {
   switch (next.role) {
+    case 'DESIGN_INSPECTION':
+      if (next.version === undefined) return false
+      await saveJourneyDesigner({ ...next, version: next.version, command: { type: 'automatic' } }, client)
+      return true
     case 'DISCOVERY_CAPTURE':
       await captureAppManagedAnonymousDiscovery(next, client)
       return true
@@ -235,7 +272,7 @@ export async function continueAppManagedJourney(input: Input, client: PrismaClie
   let current = input
   const completed: Role[] = []
   for (let remaining = 6; remaining > 0; remaining--) {
-    const candidate = await readContinuationCandidate(current, client, true)
+    const candidate = await readContinuationCandidate(current, client, 'dispatch')
     if (candidate?.availability === 'CAPACITY') {
       await queueWorker(current, client)
       logManagedJourney('queue.waiting', candidate.input)

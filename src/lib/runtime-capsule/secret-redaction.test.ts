@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { credentialRedactor, redactResolvedCredentials } from './secret-redaction'
+import { credentialRedactor, redactCucumberReport, redactResolvedCredentials } from './secret-redaction'
 
 describe('runtime credential redaction', () => {
   it('redacts non-empty short credentials', () => {
@@ -12,4 +12,11 @@ describe('runtime credential redaction', () => {
     expect(redact('stdout runtime-password stderr user-token')).toBe('stdout [REDACTED] stderr [REDACTED]')
     expect(redactResolvedCredentials('runtime-password', ['runtime-password'])).toBe('[REDACTED]')
   })
+})
+
+it('discards malformed reports without exposing parse diagnostics and leaves unchanged evidence byte-for-byte intact', () => {
+  const redact = credentialRedactor(['dummy-secret'])
+  expect(redactCucumberReport('[{"name": "dummy-secret"', redact)).toBeNull()
+  const unchanged = '[ { "name": "Example", "elements": [] } ]'
+  expect(redactCucumberReport(unchanged, redact)).toBe(unchanged)
 })

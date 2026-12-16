@@ -51,7 +51,7 @@ function RecordedAnswer({ answer }: { answer: AnalysisQuestion['answers'][number
 
   return (
     <div className="rounded-xl bg-muted/55 px-3 py-2 text-sm">
-      <p>{answer.answer}</p>
+      <p className="whitespace-pre-wrap">{answer.answer}</p>
     </div>
   )
 }
@@ -71,6 +71,7 @@ function AnswerForm({
     <AnalysisAnswerOptions
       key={question.id + (latest?.answerId ?? '')}
       prompt={question.prompt}
+      selectionMode={question.selectionMode}
       suggestions={question.suggestedAnswers}
       pending={isPending}
       previous={latest?.answer}
@@ -106,7 +107,9 @@ function AnalysisQuestionItem({
               <summary className="cursor-pointer">Earlier answers ({question.answers.length - 1})</summary>
               <ol className="mt-2 space-y-2">
                 {question.answers.slice(0, -1).map(answer => (
-                  <li key={answer.answerId}>{answer.answer}</li>
+                  <li className="whitespace-pre-wrap" key={answer.answerId}>
+                    {answer.answer}
+                  </li>
                 ))}
               </ol>
             </details>

@@ -2,7 +2,7 @@
 
 import { Activity, CircleCheck, CircleDot, CircleX, Clock3, ListChecks, ScrollText } from 'lucide-react'
 import Link from 'next/link'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -225,11 +225,17 @@ type RunCockpitProps = {
   projectId: string
   logsHref: string
   actions?: ReactNode
+  stepsInStage?: boolean
+  onProgress?: (runId: string, progress: RunProgress | null) => void
 }
 
-export function RunCockpit({ runId, projectId, logsHref, actions }: RunCockpitProps) {
+export function RunCockpit({ runId, projectId, logsHref, actions, onProgress, stepsInStage }: RunCockpitProps) {
   const [caseId, setCaseId] = useState<string>()
   const { progress, unavailable, refresh } = useRunProgress(runId, projectId, caseId)
+  useEffect(() => {
+    onProgress?.(runId, unavailable ? null : progress)
+    return () => onProgress?.(runId, null)
+  }, [onProgress, runId, progress, unavailable])
 
   return (
     <section aria-label="Run cockpit" className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-3 sm:p-4">
@@ -265,7 +271,7 @@ export function RunCockpit({ runId, projectId, logsHref, actions }: RunCockpitPr
       {progress && (
         <>
           <TestProgressBar cases={progress.cases} />
-          <ActiveTests cases={progress.cases} onSelect={setCaseId} />
+          {(!stepsInStage || progress.cases.length > 1) && <ActiveTests cases={progress.cases} onSelect={setCaseId} />}
           {progress.selected && (
             <div className="space-y-3">
               {progress.cases.length > 1 ? (
@@ -288,7 +294,7 @@ export function RunCockpit({ runId, projectId, logsHref, actions }: RunCockpitPr
               ) : (
                 <p className="break-words text-sm font-medium">{progress.selected.title}</p>
               )}
-              <StepTimeline selected={progress.selected} status={progress.status} />
+              {!stepsInStage && <StepTimeline selected={progress.selected} status={progress.status} />}
             </div>
           )}
         </>

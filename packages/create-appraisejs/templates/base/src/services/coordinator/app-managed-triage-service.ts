@@ -214,7 +214,11 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
     stage = 'OUTPUT_VALIDATION'
     logManagedJourney('validation.started', validation)
     if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Triage output exceeds the local bound.')
-    const call = compileAppManagedTriageOutput(JSON.parse(raw))
+    const call = compileAppManagedTriageOutput(
+      JSON.parse(raw),
+      task.sealedInput,
+      reviewSealedRuns(task.sealedInput, task.evidence),
+    )
     if (call.arguments.idempotencyKey !== task.submissionIdempotencyKey)
       throw new Error('Triage output changed its original submission identity.')
     candidate = call

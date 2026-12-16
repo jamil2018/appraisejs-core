@@ -5,6 +5,8 @@ import { canonicalContractJson as json } from '@/lib/catalog-contracts'
 import { assignmentManifestSchema } from '@/lib/quality-journey'
 import { hashCanonical as hash } from '@/lib/quality-journey/analysis-contracts'
 import { ServiceError } from '@/services/shared/errors'
+import { assertFailedInspection } from './analysis-browser-grant'
+import { browserFailure } from './app-managed-analysis-correction-contract'
 import { appManagedAnalysisOutputSchema } from './app-managed-analysis-contract'
 import { managedJourneyProvider, managedJourneyProviderEnabled } from './app-managed-provider-sender'
 import {
@@ -223,14 +225,33 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
     attempt.leaseExpiresAt <= new Date(),
     tx,
   )
-  const failure = postReturnFailure(
-    original,
-    attempt.leaseExpiresAt <= new Date(),
-    journey.managedWorkerProvider === 'CURSOR' &&
-      attempt.managedWorkerPoolDispatch &&
-      JSON.parse(attempt.managedDispatchIdentityJson ?? '{}')?.provider === 'CURSOR',
-    reuseProposalHash,
-  )
+  const browser = browserFailure.safeParse(original)
+  if (browser.success) {
+    if (
+      !attempt.managedWorkerPoolDispatch ||
+      attempt.completedAt ||
+      attempt.spawnRequestHash ||
+      attempt.spawnReceiptHash
+    )
+      deny('Browser inspection has conflicting dispatch evidence.')
+    await assertFailedInspection(
+      tx,
+      scope,
+      attempt.id,
+      journey.activeCycleId,
+      JSON.parse(journey.activeRevisionIdsJson).journey,
+    )
+  }
+  const failure = browser.success
+    ? browser.data
+    : postReturnFailure(
+        original,
+        attempt.leaseExpiresAt <= new Date(),
+        journey.managedWorkerProvider === 'CURSOR' &&
+          attempt.managedWorkerPoolDispatch &&
+          JSON.parse(attempt.managedDispatchIdentityJson ?? '{}')?.provider === 'CURSOR',
+        reuseProposalHash,
+      )
   const manifest = assignmentManifestSchema.parse(JSON.parse(attempt.assignmentJson))
   if (
     hash(manifest) !== attempt.assignmentHash ||
@@ -291,7 +312,8 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
   if (
     priorCorrections.some(event => {
       const payload = issuanceSchema.parse(JSON.parse(event.payloadJson))
-      return payload.inputHash === item.inputHash
+      // A browser-only failure never reached a sender or consumed a provider correction.
+      return !payload.browserRetry && payload.inputHash === item.inputHash
     })
   )
     deny('This exact Analysis input already consumed its single correction assignment.')
@@ -303,17 +325,24 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
       json(followup.inputArtifacts) !== item.inputArtifactRefsJson)
   )
     deny('The current Analysis answers or review inputs changed after the failed assignment.')
-  return { journey, owner, item, attempt, failure, followup, reuseProposalHash }
+  return { journey, owner, item, attempt, failure, followup, reuseProposalHash, browserRetry: browser.success }
 }
 
 export async function getAppManagedAnalysisCorrection(scope: Scope, client: PrismaClient = prisma) {
   try {
     return await client.$transaction(async tx => {
-      const { attempt, reuseProposalHash } = await correctionCandidate(scope, tx)
+      const { attempt, reuseProposalHash, browserRetry, failure, journey } = await correctionCandidate(scope, tx)
       return {
         attemptId: attempt.id,
         failureHash: hash(JSON.parse(attempt.failureJson!)),
         ...(reuseProposalHash && { reuseProposalHash }),
+        ...(browserRetry && { browserRetry: true as const }),
+        ...(browserRetry &&
+          'browserIssue' in failure &&
+          failure.browserIssue === 'SIGN_IN_REQUIRED' && {
+            signInRequired: true as const,
+            stateHash: journey.stateHash,
+          }),
       }
     })
   } catch (error) {
@@ -324,7 +353,13 @@ export async function getAppManagedAnalysisCorrection(scope: Scope, client: Pris
 
 /** Issue one distinct, input-bound successor. This never invokes or retries a native sender. */
 export async function issueAppManagedAnalysisCorrection(
-  input: Scope & { expectedStateHash: string; attemptId: string; failureHash: string; reuseProposalHash?: string },
+  input: Scope & {
+    expectedStateHash: string
+    attemptId: string
+    failureHash: string
+    reuseProposalHash?: string
+    browserRetry?: true
+  },
   client: PrismaClient = prisma,
 ) {
   return client.$transaction(tx =>
@@ -332,6 +367,7 @@ export async function issueAppManagedAnalysisCorrection(
       const current = await correctionCandidate(input, tx)
       const { journey, owner, item, attempt, failure } = current
       if (
+        current.browserRetry !== Boolean(input.browserRetry) ||
         current.reuseProposalHash !== input.reuseProposalHash ||
         journey.stateHash !== input.expectedStateHash ||
         attempt.id !== input.attemptId ||
@@ -390,6 +426,7 @@ export async function issueAppManagedAnalysisCorrection(
         advisoryInputRefsJson: item.advisoryInputRefsJson,
         failureJson: attempt.failureJson,
         failureHash: input.failureHash,
+        ...(current.browserRetry && { browserRetry: true }),
         ...(current.reuseProposalHash && { reuseProposalHash: current.reuseProposalHash }),
         successorAttempt: 1,
         issuedWorkItemVersion: work.version,
@@ -473,6 +510,19 @@ export async function readAppManagedAnalysisCorrectionIssuanceInTransaction(
     authorization?.maxAttempts !== 1
   )
     deny('Analysis correction issuance no longer binds its exact predecessor, owner and inputs.')
+  if (correction.browserRetry) {
+    if (correction.reuseProposalHash || !browserFailure.safeParse(JSON.parse(correction.failureJson)).success)
+      deny('The browser retry no longer matches the original failure.')
+    // Submission re-reads the issuance after the successor has already saved verified pages.
+    if (item.currentAttempt === 0)
+      await assertFailedInspection(
+        tx,
+        scope,
+        prior.id,
+        journey.activeCycleId,
+        JSON.parse(journey.activeRevisionIdsJson).journey,
+      )
+  }
   const dispatchedAt = new Date(correction.dispatchStartedAt)
   if (
     correction.reuseProposalHash &&

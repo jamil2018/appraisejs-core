@@ -1,3 +1,4 @@
+import { checkWindowsCapsuleAccess } from './windows-storage'
 import { verifyNativeInstallation } from './native-execution-receipt'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
@@ -233,8 +234,21 @@ export class RuntimeCapsulePreflight {
           })) !== 'ready'
         )
           throw new PreflightFailure('FILE_HASH_MISMATCH', 'Repair the immutable run-local file.', file.path)
-        if (((await fs.stat(path.join(paths.capsuleRoot, file.path))).mode & 0o777) !== 0o600)
+        if (
+          process.platform !== 'win32' &&
+          ((await fs.stat(path.join(paths.capsuleRoot, file.path))).mode & 0o777) !== 0o600
+        )
           throw new PreflightFailure('FILE_MODE_INVALID', 'Restore sealed file mode 0600.', file.path)
+      }
+      if (process.platform === 'win32') {
+        try {
+          await checkWindowsCapsuleAccess(
+            paths.capsuleRoot,
+            receiptFiles.map(file => path.join(paths.capsuleRoot, file.path)),
+          )
+        } catch {
+          throw new PreflightFailure('FILE_MODE_INVALID', 'Restore private Windows permissions on this run.')
+        }
       }
     })
 

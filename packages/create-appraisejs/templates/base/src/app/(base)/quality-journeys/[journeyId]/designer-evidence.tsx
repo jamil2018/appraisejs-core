@@ -9,6 +9,8 @@ function instant(value: string) {
 }
 
 export function BrowserState({ observation }: { observation: Observation }) {
+  const named = observation.tree.filter(node => node.name)
+  const unnamed = observation.tree.length - named.length
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
@@ -17,20 +19,30 @@ export function BrowserState({ observation }: { observation: Observation }) {
       {!observation.complete && (
         <p className="text-xs text-warning">Partial page. Missing controls cannot be ruled out.</p>
       )}
-      <ol
-        aria-label="Observed page structure"
-        className="max-h-56 divide-y overflow-auto rounded-lg border px-3 text-sm"
-      >
-        {observation.tree.map((node, index) => (
-          <li key={index} className="flex flex-wrap items-baseline gap-x-2 py-1.5">
-            <span className="text-xs text-muted-foreground">
-              {node.region} · {node.role}
-            </span>
-            <span>{node.name || 'Name withheld'}</span>
-            {!node.enabled && <span className="text-xs text-warning">Disabled</span>}
-          </li>
-        ))}
-      </ol>
+      {named.length > 0 && (
+        <ol
+          aria-label="Observed page structure"
+          className="max-h-56 divide-y overflow-auto rounded-lg border px-3 text-sm"
+        >
+          {named.map((node, index) => (
+            <li key={index} className="flex flex-wrap items-baseline gap-x-2 py-1.5">
+              <span className="text-xs text-muted-foreground">
+                {node.region} · {node.role}
+              </span>
+              <span>{node.name}</span>
+              {!node.enabled && ['button', 'link', 'searchbox', 'textbox'].includes(node.role) && (
+                <span className="text-xs text-muted-foreground">Unavailable in this view</span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {unnamed > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {unnamed} {unnamed === 1 ? 'element has' : 'elements have'} no saved label. To protect private page content,
+          Appraise keeps only labels approved for the check and recognized search labels.
+        </p>
+      )}
     </div>
   )
 }
@@ -61,8 +73,10 @@ export function DesignEvidence({ view, action }: { view: DesignerView; action?: 
       {checkpoint && (
         <details>
           <summary className="app-focus w-fit cursor-pointer rounded text-sm">
-            Latest checkpoint · {checkpoint.operation.replaceAll('_', ' ').toLowerCase()} ·{' '}
-            {checkpoint.status.toLowerCase()}
+            Latest checkpoint ·{' '}
+            {view.issues?.some(i => i.open)
+              ? 'Unverified checks'
+              : checkpoint.operation.replaceAll('_', ' ').toLowerCase() + ' · ' + checkpoint.status.toLowerCase()}
           </summary>
           <ol
             aria-label="Design checkpoints"
@@ -80,6 +94,21 @@ export function DesignEvidence({ view, action }: { view: DesignerView; action?: 
         <details className="space-y-2">
           <summary className="app-focus w-fit cursor-pointer rounded text-sm">Browser preview · {latest.route}</summary>
           <BrowserState observation={latest} />
+        </details>
+      )}
+      {view.questions.some(q => !q.open && q.choice) && (
+        <details className="space-y-2 text-sm">
+          <summary className="app-focus w-fit cursor-pointer rounded">Previous design answers</summary>
+          {view.questions
+            .filter(q => !q.open && q.choice)
+            .map(q => (
+              <div key={q.id}>
+                <p>
+                  {view.probes.find(p => p.id === q.probeId)?.expected ?? q.current} · {q.choice}
+                </p>
+                {q.note && <p className="whitespace-pre-wrap text-muted-foreground">{q.note}</p>}
+              </div>
+            ))}
         </details>
       )}
       {view.checks.length > 0 && (
@@ -102,7 +131,9 @@ export function DesignEvidence({ view, action }: { view: DesignerView; action?: 
                         ? check.reused
                           ? 'Verified again'
                           : 'Verified'
-                        : check.status.toLowerCase()
+                        : check.status === 'ACTION_OBSERVED'
+                          ? 'Action observed'
+                          : check.status.toLowerCase()
                     }
                   />
                 </div>

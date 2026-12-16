@@ -1,4 +1,9 @@
-import { markChat, reportChatActivity, type ChatActivity } from '@/services/conversation/chat-reply-progress'
+import {
+  markChat,
+  reportChatActivity,
+  completeChatActivity,
+  type CompletedChatActivity,
+} from '@/services/conversation/chat-reply-progress'
 import { CollaborationOperationState, TestRunEvidenceHealth, TestRunStatus, TestRunResult } from '@prisma/client'
 import { z } from 'zod'
 
@@ -37,7 +42,7 @@ import { answerRunStatus } from './run-status-request'
 import { answerSuiteCreation } from './suite-creation'
 import { suitePrefillSchema } from './suite-prefill'
 
-const toolActivity = new Map<string, ChatActivity>([
+const toolActivity = new Map<string, CompletedChatActivity>([
   ['saved_scenario_inventory', 'counting'],
   ['latest_saved_report', 'reports'],
   ['recent_run_outcomes', 'outcomes'],
@@ -982,13 +987,19 @@ export function bindProjectChatTools(
       }
       if (!tool.schema.safeParse(args).success) return invalid
       try {
+        const activity =
+          toolActivity.get(tool.name) ??
+          (tool.kind === 'editable draft' || tool.kind === 'human handoff' || tool.kind === 'navigation'
+            ? 'interface'
+            : undefined)
+        if (activity && activity !== 'interface') reportChatActivity('query')
         const project = await prisma.targetProject.findUnique({
           where: { id: targetProjectId },
           select: { id: true },
         })
         if (!project) return scopeUnavailable
 
-        const activity = toolActivity.get(tool.name)
+        if (activity && activity !== 'interface') completeChatActivity('query')
         if (activity) reportChatActivity(activity)
         const result = await tool.dispatch(args)
         if (!result) return invalid
@@ -1004,6 +1015,7 @@ export function bindProjectChatTools(
         const requiresReview =
           records.length > 0 &&
           (result.requiresReview === true || tool.kind === 'editable draft' || tool.kind === 'human handoff')
+        if (activity && (activity !== 'interface' || records.length)) completeChatActivity(activity)
         return { status: 'ok' as const, result: { text, records }, projection, requiresReview }
       } catch (error) {
         if (error instanceof ServiceError && error.code === 'NOT_FOUND') return invalid

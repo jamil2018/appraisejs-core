@@ -1,5 +1,6 @@
 'use client'
 
+import { JourneySignIn } from './journey-sign-in'
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
@@ -26,6 +27,7 @@ export function AnalysisRecoveryControl({ journeyId }: { journeyId: string }) {
       journeyId={journeyId}
       hash={hash}
       stalledAttempt={stalledAttempt}
+      signIn={activity?.browserIssue === 'SIGN_IN_REQUIRED'}
     />
   )
 }
@@ -34,10 +36,12 @@ function RecoveryButton({
   journeyId,
   hash,
   stalledAttempt,
+  signIn,
 }: {
   journeyId: string
   hash: string
   stalledAttempt: string | null
+  signIn: boolean
 }) {
   const [choice, setChoice] = useState<AnalysisRecoveryChoice | null>(null)
   const [message, setMessage] = useState('')
@@ -83,13 +87,28 @@ function RecoveryButton({
               your answers without asking the agent again.
             </p>
           )}
-          <Button onClick={recover} disabled={pending}>
-            {pending
-              ? 'Resuming…'
-              : choice.kind === 'replacement'
-                ? 'Resume criteria revision'
-                : 'Finish saving criteria'}
-          </Button>
+          {signIn && choice.kind === 'browser' ? (
+            <JourneySignIn
+              journeyId={journeyId}
+              hash={hash}
+              attemptId={choice.attemptId}
+              failureHash={choice.failureHash}
+              disabled={pending}
+              resume={recover}
+            />
+          ) : (
+            <Button onClick={recover} disabled={pending}>
+              {choice.kind === 'browser'
+                ? pending
+                  ? 'Retrying…'
+                  : 'Retry browser exploration'
+                : pending
+                  ? 'Resuming…'
+                  : choice.kind === 'replacement'
+                    ? 'Resume criteria revision'
+                    : 'Finish saving criteria'}
+            </Button>
+          )}
         </div>
       )}
       {message && (

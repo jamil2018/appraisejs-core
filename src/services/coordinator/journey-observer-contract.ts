@@ -27,9 +27,14 @@ export const observerScopeSchema = z.object({
 // Public, approved fixture literals only. Never promote arbitrary page text, user input or a URL to a safe label.
 export const observerProbeSchema = z.object({
   id: key,
-  kind: z.enum(['inspect', 'fill', 'search', 'empty', 'blank', 'detail']),
+  interactionApproved: z.literal(true).optional(),
+  kind: z.enum(['activate', 'type', 'inspect', 'fill', 'search', 'empty', 'blank', 'detail']),
   route,
   region: z.enum(['header', 'main']).optional(),
+  targetRole: z.enum(['searchbox', 'textbox', 'link', 'button', 'heading', 'status']).optional(),
+  fieldName: z.string().min(1).max(120).optional(),
+  pressEnter: z.literal(true).optional(),
+  retainQuery: z.literal(true).optional(),
   query: z.string().max(80).optional(),
   expected: z.string().trim().max(128).optional(),
   detailRoute: route.optional(),
@@ -44,12 +49,13 @@ export type ObserverObservation = {
   generation: number
   capturedAt: string
   complete: boolean
+  visibilityOnly?: true
   signature: string
   tree: ObserverNode[]
   digest: string
   transition?: {
     beforeId: string
-    action: 'fill' | 'submit' | 'open'
+    action: 'activate' | 'fill' | 'submit' | 'open'
     targetRef: string
     documentChanged: boolean
     inputAccepted?: boolean
@@ -57,7 +63,7 @@ export type ObserverObservation = {
 }
 export type ObserverEvent = {
   probeId: string
-  action: 'navigate' | 'fill' | 'submit' | 'open'
+  action: 'activate' | 'navigate' | 'fill' | 'submit' | 'open'
   step: number
 }
 export type ObserverCheck = {
@@ -71,7 +77,12 @@ export type ObserverCheck = {
   signal: string
   targetRef: string | null
   signalRef: string | null
-  bindings: Partial<Record<'field' | 'submit' | 'link' | 'result' | 'emptyResults' | 'usable', string>>
+  bindings: Partial<
+    Record<
+      'permission' | 'destination' | 'mode' | 'field' | 'submit' | 'link' | 'result' | 'emptyResults' | 'usable',
+      string
+    >
+  >
 }
 type Hook<T> = (input: T) => Promise<void> | void
 export type ObserverHooks = {

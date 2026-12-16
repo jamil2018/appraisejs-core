@@ -16,15 +16,28 @@ const boundedText = z
   .min(1)
   .max(4096)
   .refine(value => !/[\0\r\n]/.test(value), 'must be single-line text')
+export function isRuntimePath(value: string, platform = process.platform) {
+  if (/[\0\r\n]/.test(value)) return false
+  if (platform !== 'win32')
+    return (
+      value.startsWith('/') && !value.includes('\\') && path.posix.normalize(value) === value && !value.includes('//')
+    )
+  return (
+    /^[A-Za-z]:\\/.test(value) &&
+    path.win32.normalize(value) === value &&
+    value
+      .slice(3)
+      .split('\\')
+      .every(
+        part => !!part && !/[<>:"/|?*]|[ .]$/.test(part) && !/^(?:con|aux|nul|prn|com\d|lpt\d)(?:\.|$)/i.test(part),
+      )
+  )
+}
 const absolutePath = z
   .string()
   .min(1)
   .max(4096)
-  .refine(value => !/[\0\r\n\\]/.test(value), 'must be a control-free POSIX path')
-  .refine(
-    value => value.startsWith('/') && path.posix.normalize(value) === value && !value.includes('//'),
-    'must be a normalized absolute POSIX path',
-  )
+  .refine(value => isRuntimePath(value), 'must be a normalized absolute path on this host')
   .refine(value => !/\[[^/\]]+\]|\{\{[^/}]+\}\}|\$\{[^/}]+\}/.test(value), {
     message:
       'contains an unresolved placeholder; resolve the path from the registered target or Appraise hub before sealing the runtime capsule',
@@ -243,7 +256,7 @@ export const capsuleCommandReceiptV1Schema = z
                 source: z.enum(['literal', 'environment-ref']),
                 value: boundedText.optional(),
                 reference: runtimeCapsuleSegmentSchema.optional(),
-                referenceKind: z.literal('environment').optional(),
+                referenceKind: z.enum(['environment', 'local-account']).optional(),
                 referenceVersion: runtimeCapsuleHashSchema.optional(),
                 expectedDigest: runtimeCapsuleHashSchema.optional(),
               })
@@ -398,7 +411,9 @@ function refineEnvironment(value: CapsuleCommandReceiptV1, context: z.Refinement
 
 function environmentEntryIsConsistent(entry: CapsuleCommandReceiptV1['environment']['entries'][number]) {
   const hasReference =
-    entry.reference !== undefined && entry.referenceKind === 'environment' && entry.referenceVersion !== undefined
+    entry.reference !== undefined &&
+    (entry.referenceKind === 'environment' || entry.referenceKind === 'local-account') &&
+    entry.referenceVersion !== undefined
   if (entry.source === 'literal')
     return (
       entry.value !== undefined && !hasReference && entry.reference === undefined && entry.referenceKind === undefined

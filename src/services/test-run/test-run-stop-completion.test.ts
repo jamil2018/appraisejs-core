@@ -5,6 +5,8 @@ import path from 'node:path'
 import { TestRunResult, TestRunStatus } from '@prisma/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { credentialRedactor } from '@/lib/runtime-capsule/secret-redaction'
+import { parseCucumberReport } from '@/lib/test-run/report-parser'
 import { OwnedProcessStopError } from '@/lib/process/owned-process-stop'
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import {
@@ -43,7 +45,11 @@ function exactReceipt() {
   }
 }
 
-async function fixture(receipt: Record<string, unknown> | null, receiptHash?: string) {
+async function fixture(
+  receipt: Record<string, unknown> | null,
+  receiptHash?: string,
+  redactReport?: (value: string) => string,
+) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-stop-completion-'))
   directories.push(directory)
   let status: TestRunStatus = TestRunStatus.CANCELLING
@@ -108,7 +114,7 @@ async function fixture(receipt: Record<string, unknown> | null, receiptHash?: st
     testRun: { id: 'run-db', runId: 'run-public' },
     environment: { passwordEnvironmentVariable: null } as never,
     logger: { info: vi.fn(), error: vi.fn() } as never,
-    launch: vi.fn(async () => ({ process, reportPath: path.join(directory, 'report.json') })) as never,
+    launch: vi.fn(async () => ({ process, reportPath: path.join(directory, 'report.json'), redactReport })) as never,
     executionAttempt: { id: 'attempt', ownerToken: 'owner' },
     client: client as never,
     onTerminal,
@@ -221,3 +227,66 @@ describe('managed cancellation completion receipt gate', () => {
     expect(client.testRun.updateMany).toHaveBeenCalledTimes(1)
   })
 })
+
+it.each(['1', 'a'])(
+  'redacts decoded managed report text for short username %s without changing evidence',
+  async user => {
+    const password = 'dummy"\\secret\nline'
+    const { args, onTerminal, logPath } = await fixture(exactReceipt(), undefined, credentialRedactor([user, password]))
+    const reportPath = path.join(path.dirname(logPath), 'report.json')
+    const tags = ['@appraise_validation_a1', '@ts_a1', '@tc_a1'].map(name => ({ name, line: 1 }))
+    const step = {
+      name: user,
+      keyword: 'Then ',
+      line: 11,
+      hidden: false,
+      result: { status: 'failed', duration: 101, error_message: password },
+      arguments: [{ rows: [{ cells: [user, password] }] }, { content: password }],
+      embeddings: [
+        {
+          mime_type: 'application/vnd.appraisejs.report-step-screenshot+json',
+          data: JSON.stringify({ screenshotPath: 'reports/screenshots/a1.png' }),
+        },
+      ],
+    }
+    const scenario = { id: 'a1', type: 'scenario', name: password, keyword: 'Scenario', line: 1, tags, steps: [step] }
+    await fs.writeFile(
+      reportPath,
+      JSON.stringify([
+        { keyword: 'Feature', uri: 'a1.feature', name: user, description: password, tags: [], elements: [scenario] },
+      ]),
+    )
+    await scheduleTestRunCompletion({ ...args, waitForProcess: async () => 1 })
+    await vi.waitFor(() => expect(onTerminal).toHaveBeenCalledOnce())
+    const text = await fs.readFile(reportPath, 'utf8')
+    expect(text).not.toContain('dummy')
+    expect(JSON.parse(text)[0].elements[0].steps[0].arguments).toEqual([
+      { rows: [{ cells: ['[REDACTED]', '[REDACTED]'] }] },
+      { content: '[REDACTED]' },
+    ])
+    const report = await parseCucumberReport(reportPath)
+    expect(report.features[0]).toMatchObject({
+      name: '[REDACTED]',
+      description: '[REDACTED]',
+      uri: 'a1.feature',
+      scenarios: [
+        {
+          name: '[REDACTED]',
+          cucumberId: 'a1',
+          type: 'scenario',
+          tags,
+          steps: [
+            {
+              name: '[REDACTED]',
+              line: 11,
+              status: 'failed',
+              duration: 101,
+              errorMessage: '[REDACTED]',
+              screenshotPath: 'reports/screenshots/a1.png',
+            },
+          ],
+        },
+      ],
+    })
+  },
+)

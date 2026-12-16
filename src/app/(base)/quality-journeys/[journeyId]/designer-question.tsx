@@ -2,165 +2,214 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
-import { designResponses, type DesignerCommand, type DesignerView } from '@/lib/quality-journey/designer'
-import { probeNames } from './designer-authorization'
+import type { DesignerCommand, DesignerView, DesignProbe } from '@/lib/quality-journey/designer'
+import { AnalysisAnswerOptions } from './analysis-answer-options'
 import { EvidenceLinks } from './designer-evidence'
 
-type Question = DesignerView['questions'][number]
-type Props = {
-  preparing: boolean
-  question: Question
-  view: DesignerView
-  disabled: boolean
-  save: (command: DesignerCommand) => void
-}
+type Issue = NonNullable<DesignerView['issues']>[number]
+type Props = { view: DesignerView; disabled: boolean; save: (command: DesignerCommand) => void }
 
-const questions: Record<string, string> = {
-  REGION_MISMATCH: 'Should visitors still find search in the original location?',
-  AMBIGUOUS_FIELD: 'Which search field should visitors use?',
-  AMBIGUOUS_TARGET: 'Which visible control should this check use?',
-  FIELD_NOT_FOUND: 'Where should visitors find the search field?',
-  TRANSITION_UNCONFIRMED: 'What visible change should submission cause?',
-  SIGNAL_NOT_FOUND: 'What should visitors see after submitting this example?',
-  PUBLIC_EXAMPLE_REQUIRED: 'Which public example can we safely check?',
-  BINDING_CHANGED: 'Should this check still use the reviewed control?',
-  UNAPPROVED_SUBMISSION: 'Can you provide a read-only example within the approved scope?',
-  DETAIL_TARGET_MISMATCH: 'Should this result still open the approved detail page?',
-  UNRELATED_MATCHES: 'Should this query return any results?',
-  STORED_CLAIM_DIFFERS: 'Which behavior should visitors expect now?',
-}
-
-export function DesignerQuestion({ question, view, disabled, save, preparing }: Props) {
-  const [choice, setChoice] = useState<Question['choice']>(null)
-  const [authorized, setAuthorized] = useState(false)
-  const [editing, setEditing] = useState(!question.choice)
-  const probe = view.probes.find(item => item.id === question.probeId)
-  const title = probe ? probeNames[probe.kind] : 'Design check'
-  const replace = choice === 'Expected change' || choice === 'Different context or data'
-  const answered = !question.open || !editing
-  const affected = view.requirements.filter(item => probe?.requirementIds.includes(item.id))
-  const response = answered ? question.choice : choice
+export function DesignerQuestion({ view, disabled, save }: Props) {
+  const [answer, setAnswer] = useState('')
+  const choice = view.targetChoice
+  if (!choice) return null
+  const prompt = 'Which “' + choice.name + '” control should Journey use on ' + choice.route + '?'
+  const selected = choice.options.find(o => o.label === answer)
   return (
-    <article aria-label={'Clarification for ' + title} className="space-y-3 rounded-xl border bg-card p-4 text-sm">
-      <h3 className="font-medium">
-        {title} · {questions[question.reason] ?? 'What should happen here?'}
-      </h3>
-      <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_minmax(0,1fr)]">
-        <dt className="text-muted-foreground">Earlier claim</dt>
-        <dd>{question.prior}</dd>
-        <dt className="text-muted-foreground">Current check</dt>
-        <dd>{question.current}</dd>
-        <dt className="text-muted-foreground">Reason</dt>
-        <dd>{question.reason.replaceAll('_', ' ').toLowerCase()}</dd>
-        {affected.length > 0 && (
-          <>
-            <dt className="text-muted-foreground">Affected work</dt>
-            <dd>
-              <a className="app-focus text-selection underline" href="#design-scope">
-                {affected.map(item => item.label).join(' · ')}
-              </a>
-            </dd>
-          </>
-        )}
-      </dl>
-      <EvidenceLinks observations={view.observations} ids={question.observationIds} />
-      <form
-        onChange={event => {
-          if (event.target instanceof HTMLInputElement && event.target.name !== 'authorize') setAuthorized(false)
-        }}
-        className="space-y-3"
-        onSubmit={event => {
-          event.preventDefault()
-          if (!choice || disabled || answered || (replace && !authorized)) return
-          const data = new FormData(event.currentTarget)
-          save({
-            type: 'answer',
-            questionId: question.id,
-            choice,
-            note: String(data.get('note') ?? ''),
-          })
-        }}
+    <section className="space-y-3 rounded-xl border bg-card p-4 text-sm">
+      <h3 className="font-medium">{prompt}</h3>
+      <p className="text-muted-foreground">
+        Your instruction was “{choice.action}” Two controls match. Choose which one to test.
+      </p>
+      <p>Expected result · {choice.expected}</p>
+      <AnalysisAnswerOptions
+        fixedChoices
+        recommendFirst={false}
+        suggestions={choice.options.map(o => o.label)}
+        prompt={prompt}
+        pending={disabled}
+        answer={answer}
+        onChange={setAnswer}
+      />
+      <Button
+        size="sm"
+        type="button"
+        disabled={disabled || !selected}
+        onClick={() => selected && save({ type: 'chooseTarget', fingerprint: selected.fingerprint })}
       >
-        <div role="group" aria-label="Your decision" className="flex flex-wrap gap-2">
-          {designResponses.map(option => (
-            <Button
-              key={option}
-              type="button"
-              size="sm"
-              disabled={disabled || answered}
-              variant={response === option ? 'default' : 'outline'}
-              aria-pressed={response === option}
-              className="h-auto min-h-8 whitespace-normal aria-pressed:disabled:opacity-100"
-              onClick={() => {
-                setChoice(option)
-                setAuthorized(false)
-              }}
-            >
-              {option}
-            </Button>
-          ))}
-        </div>
-        {answered ? (
-          <>
-            {question.note && <p className="whitespace-pre-wrap">{question.note}</p>}
-            {question.open && (
-              <p role="status" className="text-warning">
-                This check remains unresolved. The earlier expectation is preserved.
+        Use selected control
+      </Button>
+    </section>
+  )
+}
+
+const messages: Record<string, string> = {
+  REQUEST_FAILED: 'The app could not load the data needed for this check.',
+  FIELD_MOVED: 'The field appeared in a different part of the page.',
+  REGION_MISMATCH: 'The control appeared outside the expected part of the page.',
+  EMPTY_MESSAGE_CHANGED: 'The page showed a different message for an empty result.',
+  UNRELATED_MATCHES: 'The page also returned items that did not match.',
+  STALE_FIELD: 'The page replaced the input before Journey could enter the example.',
+  STALE_TARGET: 'The control changed before Journey could use it.',
+  STALE_SUBMISSION: 'The form changed before submission.',
+  STALE_LINK: 'The link changed before Journey could open it.',
+  INCOMPLETE_STATE: 'Appraise captured only part of the page.',
+  RESOURCE_UNAVAILABLE: 'A required page resource failed to load.',
+  BROWSER_UNAVAILABLE: 'Journey could not start the browser. Check that the local browser is installed and available.',
+  DOCUMENT_UNAVAILABLE: 'The starting page did not load.',
+  CAPTURE_UNAVAILABLE: 'The browser could not capture a stable page.',
+  PARTIAL_RENDER: 'The page did not finish rendering.',
+  SIGNAL_NOT_FOUND: 'The expected result was missing from the page after the action.',
+  TRANSITION_UNCONFIRMED: 'Journey could not confirm that the page changed after the action.',
+  FIELD_NOT_FOUND: 'The expected input was missing.',
+  FIELD_NOT_ACTIONABLE: 'Journey could not use the input.',
+  FIELD_VALUE_UNCONFIRMED: 'The field did not show the expected value.',
+  FIELD_NO_LONGER_USABLE: 'The field was no longer usable after the action.',
+  SUBMIT_NOT_ACTIONABLE: 'Journey could not use the submit button.',
+  TARGET_NOT_FOUND: 'The expected control was missing.',
+  TARGET_NOT_ACTIONABLE: 'The control was unavailable or could not be identified reliably.',
+  SIGNAL_NOT_ACTIONABLE: 'The result appeared, but Journey could not verify it reliably.',
+  AMBIGUOUS_TARGET: 'More than one control matched the approved step.',
+  AMBIGUOUS_FIELD: 'Several fields matched the same step.',
+  AMBIGUOUS_SIGNAL: 'More than one result matched the expected text.',
+  AMBIGUOUS_RESULT_REGION: 'Journey could not distinguish results from other page content.',
+  STORED_CLAIM_DIFFERS: 'The observation conflicts with an earlier check.',
+  BINDING_CHANGED:
+    'The same outcome appeared, but the way to locate the control changed. Recheck it before reviewing a revised scenario.',
+  DETAIL_UNCONFIRMED: 'Journey could not confirm the selected item opened.',
+  HIDDEN_RESULT_ITEMS: 'Hidden results prevented an accurate count.',
+  UNSUPPORTED_FORM: 'The form could send extra data. Journey stopped before entering the example.',
+  PROTECTED_DESTINATION: 'The control leads to a protected page. Journey stopped before opening it.',
+  OPAQUE_REQUEST_BLOCKED:
+    'The app tried to send data in the background. Journey could not independently verify the result.',
+  UNAPPROVED_REQUEST: 'The browser blocked a request outside the selected app or permitted actions.',
+  UNAPPROVED_SUBMISSION: 'The browser stopped before entering the example.',
+  SIGN_IN_REQUIRED: 'The page requires sign-in.',
+  PUBLIC_EXAMPLE_REQUIRED: 'The example could contain private data.',
+}
+const headings = {
+  regression: 'Potential regression',
+  technical: 'Browser check interrupted',
+  access: 'Verification blocked',
+  review: 'Control changed',
+}
+function action(p: DesignProbe) {
+  const label = p.fieldName ?? (p.kind === 'inspect' ? p.expected : '') ?? ''
+  const target = label ? '“' + label + '”' : 'the field'
+  switch (p.kind) {
+    case 'activate':
+      return 'Click ' + target
+    case 'inspect':
+      return 'Check ' + target
+    case 'type':
+    case 'fill':
+      return 'Enter text in ' + target
+    case 'blank':
+      return 'Submit ' + target + ' without a value'
+    case 'detail':
+      return 'Open a result from ' + target
+    default:
+      return 'Search using ' + target
+  }
+}
+function observation(issue: Issue) {
+  const observed = issue.current?.split(' · ').slice(1).join(' · ')
+  if (observed && observed !== 'No reliable observation' && issue.reason !== 'BINDING_CHANGED') return observed
+  return messages[issue.reason] ?? 'Journey could not verify this step. The check remains open.'
+}
+export function DesignFindings({ view, disabled, save }: Props) {
+  const groups = new Map<string, { issue: Issue; probe: DesignProbe }[]>()
+  for (const issue of view.issues ?? []) {
+    const probe = view.probes.find(p => p.id === issue.probeId)
+    if (!probe) continue
+    const key = JSON.stringify([
+      issue.kind,
+      issue.reason,
+      probe.kind,
+      probe.route,
+      probe.region,
+      probe.fieldName,
+      probe.expected,
+      observation(issue),
+      issue.kind === 'review' ? issue.id : null,
+    ])
+    const group = groups.get(key) ?? []
+    group.push({ issue, probe })
+    groups.set(key, group)
+  }
+  if (!groups.size) return null
+  return (
+    <div className="space-y-3">
+      {Array.from(groups.values()).map(group => {
+        const { probe, issue } = group[0]
+        const expected = probe.expected
+        const region = probe.region === 'header' ? 'Header' : probe.region === 'main' ? 'Page body' : 'Page'
+        return (
+          <section
+            key={issue.id}
+            aria-label={headings[issue.kind] + ' · ' + action(probe)}
+            className="space-y-2 rounded-xl border bg-card p-4 text-sm"
+          >
+            <h3 className="font-medium">
+              <span className="text-warning">{headings[issue.kind]}</span> · {action(probe)}
+            </h3>
+            <p className="break-all text-xs text-muted-foreground">
+              {region} · {probe.route}
+            </p>
+            {group.map(({ probe: p, issue: item }) => (
+              <div key={item.id} className="space-y-1">
+                {item.behavior && <p>{item.behavior}</p>}
+                {p.query && (
+                  <p className="break-words">
+                    <span className="text-muted-foreground">Input · </span>“{p.query}”
+                  </p>
+                )}
+              </div>
+            ))}
+            {expected && (
+              <p>
+                <span className="text-muted-foreground">Expected · </span>
+                {probe.kind === 'inspect' ? 'Visible and enabled · ' : ''}“{expected}”
               </p>
             )}
-            {question.open && (
-              <Button type="button" size="sm" disabled={disabled} variant="outline" onClick={() => setEditing(true)}>
-                Revise answer
+            {issue.outcome && !expected && <p className="text-xs text-muted-foreground">{issue.outcome}</p>}
+            <p>
+              <span className="text-muted-foreground">Observed · </span>
+              {observation(issue)}
+            </p>
+            {!issue.open && (
+              <p className="text-xs text-muted-foreground">
+                Journey recorded the action. The test will check the original expected result.
+              </p>
+            )}
+            {issue.attempts === 3 && (
+              <p className="text-xs text-muted-foreground">Still unverified after three attempts.</p>
+            )}
+            {issue.note && <p>Previous note · {issue.note}</p>}
+            <details>
+              <summary className="app-focus w-fit cursor-pointer text-xs text-muted-foreground">
+                Check details ({group.length})
+              </summary>
+              {group.map(({ issue: item, probe: p }) => (
+                <div key={item.id} className="mt-2 space-y-1">
+                  {p.query && <p className="break-words text-xs">{p.query}</p>}
+                  <EvidenceLinks observations={view.observations} ids={item.observationIds} />
+                </div>
+              ))}
+            </details>
+            {issue.kind === 'review' && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={disabled}
+                onClick={() => save({ type: 'answer', questionId: issue.id, choice: 'Expected change', note: '' })}
+              >
+                Request a fresh scenario review
               </Button>
             )}
-          </>
-        ) : (
-          <>
-            {replace && (
-              <p>
-                {preparing ? 'Preparation' : 'Design'} can only recheck the approved example. Restore its context before
-                resuming. Changing the location, test data or expected behavior requires a revised brief and approval.
-              </p>
-            )}
-            {preparing && choice === 'Expected change' && question.reason === 'BINDING_CHANGED' && (
-              <p>
-                If the same behavior is verified with a changed binding, request a new scenario review. Existing
-                approvals stay on their original revisions.
-              </p>
-            )}
-            <label className="block" htmlFor={question.id + '-note'}>
-              Your explanation
-              <Textarea
-                className="mt-1 min-h-16"
-                id={question.id + '-note'}
-                name="note"
-                maxLength={1000}
-                disabled={disabled}
-                defaultValue={question.note}
-                placeholder="Describe the intended behavior using public examples. Route permissions stay unchanged."
-              />
-            </label>
-            {replace && probe && (
-              <label className="flex items-start gap-2">
-                <input
-                  className="mt-1"
-                  type="checkbox"
-                  required
-                  name="authorize"
-                  checked={authorized}
-                  onChange={event => setAuthorized(event.currentTarget.checked)}
-                />
-                I authorize another anonymous read-only check with these examples and paths. My answer describes intent.
-                The designer must verify it again.
-              </label>
-            )}
-            <Button disabled={disabled || !choice} type="submit" size="sm">
-              Save answer
-            </Button>
-          </>
-        )}
-      </form>
-    </article>
+          </section>
+        )
+      })}
+    </div>
   )
 }

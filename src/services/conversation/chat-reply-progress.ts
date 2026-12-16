@@ -3,6 +3,8 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 // Only display-safe milestones cross the stream. Never forward model reasoning,
 // command arguments, raw progress messages or tool payloads.
 export type ChatActivity =
+  | 'query'
+  | 'interface'
   | 'starting'
   | 'working'
   | 'discovering'
@@ -18,7 +20,10 @@ export type ChatActivity =
   | 'journey'
   | 'review'
 
+export type CompletedChatActivity = Exclude<ChatActivity, 'starting' | 'working' | 'synthesizing'>
+
 export type ChatReplyProgress =
+  | { kind: 'completed'; stage: CompletedChatActivity }
   | { kind: 'activity'; stage: ChatActivity }
   | { kind: 'preparing'; stage: 'account' | 'models' }
   | { kind: 'waiting'; conversationId?: string; messageId?: string }
@@ -40,6 +45,10 @@ export const chatReplyCancellation = (runtime.appraiseCancellation ??= new Async
 
 export function reportChatActivity(stage: ChatActivity) {
   if (!chatReplyCancellation.getStore()?.aborted) chatReplyProgress.getStore()?.({ kind: 'activity', stage })
+}
+
+export function completeChatActivity(stage: CompletedChatActivity) {
+  if (!chatReplyCancellation.getStore()?.aborted) chatReplyProgress.getStore()?.({ kind: 'completed', stage })
 }
 
 // Closed vocabulary only. Never include prompts, account data, model names or CLI diagnostics.

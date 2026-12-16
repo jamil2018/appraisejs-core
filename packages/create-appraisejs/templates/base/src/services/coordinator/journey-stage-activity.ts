@@ -69,10 +69,13 @@ export function projectJourneyStageActivity(
   const roles = new Map(workItems.map(item => [item.id, item.role]))
   for (const attempt of attempts) {
     if (!attempt.managedWorkerPoolDispatch) continue
-    const stage = agentStageForRole(roles.get(attempt.workItemId) ?? '')
+    const role = roles.get(attempt.workItemId)
+    const stage = agentStageForRole(role ?? '')
     if (!stage) continue
     if (attempt.dispatchStartedAt)
       activities.push({ id: attempt.id + ':started', stage, kind: 'started', at: attempt.dispatchStartedAt.getTime() })
+    if (attempt.status === 'COMPLETED' && attempt.completedAt)
+      activities.push({ id: attempt.id, stage, role, kind: 'completed', at: attempt.completedAt.getTime() })
     if (attempt.status === 'FAILED')
       activities.push({
         id: attempt.id,

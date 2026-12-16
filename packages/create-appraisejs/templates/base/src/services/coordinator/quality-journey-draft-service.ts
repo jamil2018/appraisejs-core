@@ -1,5 +1,4 @@
 import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
-import { grantAnalysisBrowser } from './analysis-browser-grant'
 import { bindJourneyTemplate } from './journey-template-service'
 import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
 import { createHash } from 'node:crypto'
@@ -397,6 +396,7 @@ async function createAndSubmitDraftJourney(
     draftId: string
     targetProjectId: string
     hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1'
+    browserGrant?: AnalysisBrowserGrant
     managedChatGptAccountKey?: string
   },
   confirmationKey: string,
@@ -417,6 +417,7 @@ async function createAndSubmitDraftJourney(
     },
     tx,
     'APP_SERVER_LOCAL_V1',
+    input.browserGrant,
   )
   const journey = created.journey
   const revision = await tx.qualityJourneyRevision.findFirst({
@@ -538,14 +539,6 @@ export async function confirmQualityJourneyDraft(
       normalizedRequirementHash,
       tx,
     )
-    if (input.browserGrant)
-      await grantAnalysisBrowser(
-        tx,
-        { journeyId, targetProjectId: input.targetProjectId },
-        requirement.environmentIds,
-        normalizedRequirementHash,
-        input.browserGrant,
-      )
     if (input.templateVersionId)
       await bindJourneyTemplate(tx, input.targetProjectId, journeyId, input.templateVersionId)
     await bindQualityJourneyAdvisoryReuseInputsInTransaction(

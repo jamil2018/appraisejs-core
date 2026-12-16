@@ -136,12 +136,31 @@ describe('Quality Journey route actions', () => {
     )
   })
 
+  it('rejects an active draft without browser scope before checking a provider', async () => {
+    await expect(
+      confirmQualityJourneyDraftAction({
+        draftId: 'draft-1',
+        expectedVersion: 1,
+        expectedDraftHash: digest('a'),
+        requirementHash: digest('c'),
+      }),
+    ).resolves.toMatchObject({ success: false, error: expect.stringMatching(/browser exploration/) })
+    expect(mocks.providerReadiness).not.toHaveBeenCalled()
+    expect(mocks.confirmDraft).not.toHaveBeenCalled()
+  })
+
   it('schedules Analysis after confirmation using the newly committed state', async () => {
     await expect(
       confirmQualityJourneyDraftAction({
         draftId: 'draft-1',
         expectedVersion: 1,
         expectedDraftHash: digest('a'),
+        browserGrant: {
+          environmentId: 'environment-1',
+          baseUrl: 'http://127.0.0.1:44081/',
+          scopeVersion: 1,
+          recheck: true,
+        },
         requirementHash: digest('c'),
       }),
     ).resolves.toMatchObject({ success: true, status: 201, data: { journeyId: 'journey-1' } })
@@ -183,6 +202,12 @@ describe('Quality Journey route actions', () => {
         draftId: 'draft-1',
         expectedVersion: 1,
         expectedDraftHash: digest('a'),
+        browserGrant: {
+          environmentId: 'environment-1',
+          baseUrl: 'http://127.0.0.1:44081/',
+          scopeVersion: 1,
+          recheck: true,
+        },
         requirementHash: digest('c'),
       }),
     ).resolves.toMatchObject({

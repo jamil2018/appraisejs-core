@@ -184,7 +184,8 @@ async function verifyPreparedSource(client: Prisma.TransactionClient, source: Fr
     ) !== scenario.enrichment.feasibilityNotes[0]
   )
     throw new Error('The approved design policy changed.')
-  const { route, detailRoute, kind, region, expected, query } = check.probe
+  const { route, detailRoute, kind, region, expected, query, targetRole, fieldName, pressEnter, retainQuery } =
+    check.probe
   return {
     caseId: source.testCaseId,
     origin: design.origin,
@@ -193,6 +194,10 @@ async function verifyPreparedSource(client: Prisma.TransactionClient, source: Fr
     kind,
     ...(detailRoute ? { detailRoute } : {}),
     ...(region ? { region } : {}),
+    ...(fieldName && { fieldName }),
+    ...(pressEnter && { pressEnter }),
+    ...(retainQuery && { retainQuery }),
+    ...(targetRole ? { targetRole } : {}),
     ...(expected ? { expected } : {}),
     ...(query ? { query } : {}),
     bindings: check.bindings,

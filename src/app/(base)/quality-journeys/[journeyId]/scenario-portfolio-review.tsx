@@ -628,7 +628,7 @@ function ScenarioPortfolioReviewContent({
   const pendingScenarioRevisionIds = orderedScenarios.flatMap(scenario =>
     scenario.decisions.length ? [] : [scenario.scenarioRevisionId],
   )
-  const coverageQuestions = coverageSections(portfolio.coverageRationale).questions
+  const coverageQuestions = [...coverageSections(portfolio.coverageRationale).questions, ...(coverageScope?.gaps ?? [])]
   const gaps = orderedScenarios
     .filter(row => !row.decisions.length)
     .map(scenarioGaps)
@@ -799,6 +799,7 @@ function ScenarioPortfolioReviewContent({
             const intent = read(scenario.behavioralIntentJson)
             return {
               title: typeof intent.title === 'string' ? intent.title : '',
+              coverageChecks: Array.isArray(intent.coverageChecks) ? intent.coverageChecks : [],
               requirementIds: list(intent.requirementIds),
               steps: plannedSteps(intent),
             }

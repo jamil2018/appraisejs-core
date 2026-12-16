@@ -85,6 +85,15 @@ function behavior(origin: string, { probe, bindings }: Check) {
   )
   if (probe.kind === 'inspect') {
     const expected = required(probe.expected, 'expected')
+    if (probe.targetRole === 'searchbox' || probe.targetRole === 'textbox') {
+      const css = required(bindings.result, 'bindings.result')
+      add(`Find the “${expected}” field`, 'The field is visible and enabled.', ...visible(css), {
+        id: operation.enabled,
+        css,
+        parameters: { expected: true },
+      })
+      return steps
+    }
     add(
       `Find “${expected}” on the page`,
       `“${expected}” is visible.`,
@@ -93,6 +102,18 @@ function behavior(origin: string, { probe, bindings }: Check) {
     return steps
   }
   const field = required(bindings.field, 'bindings.field')
+  if (probe.kind === 'activate' || probe.kind === 'type') {
+    const target = required(probe.fieldName, 'fieldName')
+    const text = required(probe.expected, 'expected')
+    const value = probe.kind === 'type' ? required(probe.query, 'query') : undefined
+    add(
+      value ? `Type “${value}” in “${target}”` : `Click “${target}”`,
+      `“${text}” is visible.`,
+      value ? { id: operation.fill, css: field, parameters: { value } } : { id: operation.click, css: field },
+      ...exact(required(bindings.result, 'bindings.result'), text),
+    )
+    return steps
+  }
   const label = probe.region === 'header' ? 'header search' : 'page search'
   if (probe.kind === 'blank') {
     add(
@@ -133,7 +154,23 @@ function behavior(origin: string, { probe, bindings }: Check) {
     actions.push(...visible(usable), { id: operation.enabled, css: usable, parameters: { expected: true } })
     expected = `“${text}” is visible and the field remains usable.`
   }
-  add(probe.kind === 'blank' ? 'Submit the blank search' : 'Submit the search', expected, ...actions)
+  if (probe.retainQuery) {
+    actions.push(...visible(field), {
+      id: operation.value,
+      css: field,
+      parameters: { value: required(probe.query, 'query') },
+    })
+    expected = expected.slice(0, -1) + ' and the query remains visible.'
+  }
+  add(
+    probe.kind === 'blank'
+      ? 'Submit the blank search'
+      : probe.pressEnter
+        ? 'Submit the search with Enter'
+        : 'Submit the search',
+    expected,
+    ...actions,
+  )
   if (probe.kind === 'detail') {
     const detail = required(probe.detailRoute, 'detailRoute')
     add(
@@ -157,6 +194,8 @@ export function designPlan(origin: string, check: Check) {
   const resources = [...new Set(operations.flat().flatMap(id => [`operation:${id}:1`, `step:${id}:1`]))].sort()
   const { probe } = check
   const title = {
+    activate: steps[1].action,
+    type: steps[1].action,
     inspect: `Find “${probe.expected}”`,
     fill: `Enter text in the ${probe.region === 'header' ? 'header' : 'page'} search field`,
     search: `Search for “${probe.query}”`,
@@ -192,7 +231,13 @@ function mapping(action: Action, stepId: string, revisionId: string, evidenceHas
     throw new DesignFieldError('stepDefinition', 'No compatible built-in operation is available.')
   const locator = op.inputs.find(input => input.type === 'locator')
   const reviewedSelector = css
-    ? { selector: 'css=' + css, reason: 'Verified by the current Journey in the approved environment.', evidenceHash }
+    ? {
+        selector: 'css=' + css,
+        reason: css.startsWith(':text-is(')
+          ? 'Check the exact approved text during execution.'
+          : 'Verified by the current Journey in the approved environment.',
+        evidenceHash,
+      }
     : null
   const locatorRequirements =
     reviewedSelector && locator
@@ -287,6 +332,7 @@ export function matchesDesignMapping(scenario: Scenario, mapping: Materializatio
 }
 export function designChoices(plans: DesignPlan[]) {
   return plans.map(plan => ({
+    ...(plan.check.probe.criterionIndices && { criterionIndices: plan.check.probe.criterionIndices }),
     scenarioKey: plan.check.probe.id,
     behavioralIntent: plan.intent,
     enrichment: {
@@ -313,6 +359,9 @@ export function assertDesignIntent(plan: DesignPlan, intent: Scenario['behaviora
       'Use the exact approved example, verified behavior and requirement references.',
     )
   }
+  const assigned = plan.check.probe.criterionIndices
+  if (assigned && assigned.some(id => !intent.coverageChecks?.some(c => c.criterionIndex === id)))
+    correct('coverageChecks')
   if (intent.title !== plan.intent.title) correct('title')
   if (intent.narrative !== plan.intent.narrative) correct('narrative')
   if (intent.steps.length !== plan.steps.length) correct('steps')

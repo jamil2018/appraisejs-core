@@ -24,6 +24,13 @@ async function projectFixture(displayName = 'Disposable brief browser test') {
   return targetProjectId
 }
 
+async function addPublicEnvironment(targetProjectId: string) {
+  const env = await prisma.environment.create({
+    data: { targetProjectId, name: 'Local', baseUrl: 'http://127.0.0.1:44081' },
+  })
+  return [env.id]
+}
+
 test('Journey discards unsent edits when switching projects @smoke', async ({ page }) => {
   const source = await projectFixture('Source brief project')
   const destination = await projectFixture('Destination brief project')
@@ -58,6 +65,7 @@ test('Journey drops an unsent brief on reload @smoke', async ({ page }) => {
 
 test('an open Journey brief keeps its edits when a provider disconnects and reconnects @smoke', async ({ page }) => {
   const targetProjectId = await projectFixture()
+  await addPublicEnvironment(targetProjectId)
   const path = `/quality-journeys/new?project=${targetProjectId}&assistant=CURSOR`
   const modelOption = { value: 'cursor-e2e-model', label: 'Grok Build Fixture Model' }
   const readyCursor = {
@@ -237,7 +245,7 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   await createQualityJourneyDraft({
     targetProjectId,
     idempotencyKey: randomUUID(),
-    requirement: { objective: 'Check guest checkout.' },
+    requirement: { objective: 'Check guest checkout.', environmentIds: await addPublicEnvironment(targetProjectId) },
     managedWorkerProvider: 'CODEX',
   })
   const saved = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: activeDraft })
@@ -333,7 +341,10 @@ test('Claude stays selected after reopening the brief and cannot fall back to Co
   await createQualityJourneyDraft({
     targetProjectId,
     idempotencyKey: randomUUID(),
-    requirement: { objective: 'Verify the disposable checkout.' },
+    requirement: {
+      objective: 'Verify the disposable checkout.',
+      environmentIds: await addPublicEnvironment(targetProjectId),
+    },
     managedWorkerProvider: 'CLAUDE_CODE',
   })
   const draft = await prisma.qualityJourneyDraft.findFirstOrThrow({ where: { targetProjectId, status: 'ACTIVE' } })
@@ -376,7 +387,10 @@ test('Journey stage map remains readable for incomplete lifecycle snapshots @smo
   const { journey } = await createAppManagedJourney({
     targetProjectId,
     idempotencyKey: randomUUID(),
-    requirement: { objective: 'Partial lifecycle display' },
+    requirement: {
+      objective: 'Partial lifecycle display',
+      environmentIds: await addPublicEnvironment(targetProjectId),
+    },
   })
   await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
   const errors: string[] = []

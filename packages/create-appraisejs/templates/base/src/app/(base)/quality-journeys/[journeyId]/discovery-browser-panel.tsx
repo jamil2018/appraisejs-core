@@ -2,7 +2,8 @@
 
 import type { AnonymousDiscoveryCaptureStatus } from '@/services/coordinator/app-managed-discovery-capture'
 import type { ManagedScoutEvidenceReviewView } from '@/services/coordinator/app-managed-discovery-evidence'
-import { ExternalLink, LoaderCircle, ShieldCheck } from 'lucide-react'
+import { AgentIcon } from '@/components/agent-activity/agent-activity'
+import { ExternalLink, ShieldCheck } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 
@@ -296,11 +297,7 @@ export function DiscoveryBrowserPanel({
                 )
               }}
             >
-              {pending ? (
-                <LoaderCircle aria-hidden="true" className="mr-2 size-4 animate-spin" />
-              ) : (
-                <ExternalLink aria-hidden="true" className="mr-2 size-4" />
-              )}
+              {pending ? <AgentIcon kind="browser" /> : <ExternalLink aria-hidden="true" className="mr-2 size-4" />}
               Open target app
             </Button>
             <Button

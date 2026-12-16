@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useTransition, type FormEvent } from 'reac
 
 import { prepareChatReplySelection, readChatReplyCatalog } from '@/actions/conversation/chat-reply-catalog-actions'
 import { recoverSavedChat, submitConversationMessage } from '@/actions/conversation/conversation-actions'
+import { AgentWorking } from '@/components/agent-activity/agent-activity'
 import { CollaborationReviewCard } from '@/components/collaboration/collaboration-review-card'
 import { Button } from '@/components/ui/button'
 import { ComposerSendButton } from '@/components/ui/composer-send-button'
@@ -47,6 +48,8 @@ import { cn } from '@/lib/utils'
 
 import { defaultManagedWorkerModel, type ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker-preferences'
 
+import { saveChatActivities } from './chat-activity-log'
+import type { CompletedChatActivity } from '@/services/conversation/chat-reply-progress'
 import { streamChatSend, useChatLiveTurn } from './chat-live-turn'
 import { ChatRoutingControls } from './chat-routing-controls'
 
@@ -361,6 +364,8 @@ export function ConversationComposer({
           refresh()
           return
         }
+        const completed: CompletedChatActivity[] = []
+        let reply: { conversationId: string; messageId: string } | undefined
         const response = stream
           ? await streamChatSend(
               projectId,
@@ -374,7 +379,20 @@ export function ConversationComposer({
                       withProjectScope('/conversations/' + event.conversationId, projectId),
                     )
                   }
-                  retry.current.receipt = { conversationId: event.conversationId, messageId: event.messageId }
+                  reply = { conversationId: event.conversationId, messageId: event.messageId }
+                  retry.current.receipt = reply
+                }
+                if (event.kind === 'completed') {
+                  if (completed.length >= 32) completed.shift()
+                  completed.push(event.stage)
+                  const entries = [...completed]
+                  if (reply) saveChatActivities(projectId, reply.conversationId, reply.messageId, entries)
+                  setLiveTurn(turn =>
+                    turn
+                      ? { ...turn, completed: entries, status: turn.status === event.stage ? 'working' : turn.status }
+                      : null,
+                  )
+                  return
                 }
                 setLiveTurn(turn => {
                   if (!turn) return turn
@@ -725,9 +743,11 @@ export function ConversationComposer({
           </p>
         </>
       )}
-      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {pending && !(setLiveTurn && canSendPlainReply) ? 'Saving message…' : ''}
-      </p>
+      {pending && !(setLiveTurn && canSendPlainReply) && (
+        <AgentWorking kind={journey ? 'layout' : 'write'}>
+          {journey ? 'Updating the Journey' : 'Saving message…'}
+        </AgentWorking>
+      )}
     </div>
   )
 }

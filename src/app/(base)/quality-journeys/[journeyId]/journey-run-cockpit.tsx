@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { StageRunContext } from './stage-messages'
 
 import { RunCockpit } from '@/components/test-run/run-cockpit'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -11,6 +12,7 @@ type JourneyRunCockpitProps = {
 }
 
 export function JourneyRunCockpit({ projectId, runs }: JourneyRunCockpitProps) {
+  const stageRun = useContext(StageRunContext)
   const [selectedId, setSelectedId] = useState<string>()
   const run =
     runs.find(item => item.testRunId === selectedId) ??
@@ -37,6 +39,8 @@ export function JourneyRunCockpit({ projectId, runs }: JourneyRunCockpitProps) {
       )}
       <RunCockpit
         key={run.testRunId}
+        onProgress={stageRun?.report}
+        stepsInStage={stageRun?.shownRunId === run.testRunId}
         runId={run.testRunId}
         projectId={projectId}
         logsHref={`/test-runs/${encodeURIComponent(run.testRunId)}?project=${encodeURIComponent(projectId)}#test-run-logs`}

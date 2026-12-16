@@ -118,6 +118,10 @@ const analysisCharter = z
         z
           .object({
             obligationId: id,
+            caseType: z.enum(['CORE', 'ALTERNATE', 'NEGATIVE', 'BOUNDARY', 'STATE', 'RECOVERY']).optional(),
+            searchCase: z
+              .enum(['MATCH', 'NO_MATCH', 'CASE_VARIANT', 'PREFIX', 'FIRST_CHARACTER', 'PUNCTUATION', 'LONG_TERM'])
+              .optional(),
             requirementId: id,
             statement: z.string().trim().min(1).max(8_000),
             acceptanceSignals: z.array(z.string().trim().min(1).max(8_000)).min(1).max(64),
@@ -247,11 +251,20 @@ const artifactReference = z
       context.addIssue({ code: 'custom', path: ['revisionId'], message: 'Revisioned artifacts require revisionId.' })
   })
 
+const coverageCheckSchema = z
+  .object({
+    criterionIndex: z.number().int().nonnegative(),
+    actionStepIndex: z.number().int().min(0).max(127),
+    assertionStepIndex: z.number().int().min(0).max(127),
+    wouldFailIf: z.string().trim().min(4).max(1000),
+  })
+  .strict()
 const scenarioBehavioralIntent = z
   .object({
     title: boundedText,
     narrative: boundedText,
     requirementIds: sortedUniqueScenarioIds().optional(),
+    coverageChecks: z.array(coverageCheckSchema).max(512).optional(),
     exploratoryRationale: boundedText.optional(),
     expectedSignals: z.array(boundedText).min(1).max(64),
     steps: z
