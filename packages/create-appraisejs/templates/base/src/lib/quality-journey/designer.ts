@@ -42,7 +42,7 @@ export const designProbeSchema = z
       (p.kind === 'detail' ? !!p.detailRoute : !p.detailRoute),
   )
 export type DesignProbe = z.infer<typeof designProbeSchema>
-export const designResponses = [
+const designResponses = [
   'Expected change',
   'Possible regression',
   'Different context or data',

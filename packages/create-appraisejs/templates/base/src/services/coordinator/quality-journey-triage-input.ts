@@ -37,7 +37,7 @@ const conflict = (message: string) => new ServiceError(message, 'CONFLICT')
 
 // Map each approved assertion to its zero-based step positions in the
 // Cucumber report. Never send selectors, inputs or raw pins to the reviewer.
-export function reportAssertions(intent: TriageInput['scenarios'][number]['intent'], enrichmentJson: string) {
+function reportAssertions(intent: TriageInput['scenarios'][number]['intent'], enrichmentJson: string) {
   if (!Array.isArray(intent.coverageChecks) || !Array.isArray(intent.steps)) return
   const note = JSON.parse(enrichmentJson).feasibilityNotes?.[0]
   const pin = typeof note === 'string' && note.startsWith('{') ? designPinSchema.safeParse(parsePin(note)) : undefined
