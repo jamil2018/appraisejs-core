@@ -205,7 +205,12 @@ it('keeps the Grok model pair through worker and synthesis and hides routing ins
         expect(replyPrefix('Grok Build')).toContain('auto · 1 × fast')
       }),
     )
-    expect(progress.mock.calls.map(([event]) => event.stage)).toEqual(['working', 'delegating', 'synthesizing'])
+    expect(progress.mock.calls.map(([event]) => event)).toEqual([
+      { kind: 'activity', stage: 'working' },
+      { kind: 'activity', stage: 'delegating' },
+      { kind: 'completed', stage: 'delegating' },
+      { kind: 'activity', stage: 'synthesizing' },
+    ])
     expect(fixture.bind.mock.calls.map(([opts]) => opts)).toEqual([
       { project: 'p', model: 'auto', secondaryModel: 'fast' },
       { project: 'p', model: 'fast', secondaryModel: 'auto' },

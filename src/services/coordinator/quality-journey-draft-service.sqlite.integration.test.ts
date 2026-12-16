@@ -104,7 +104,15 @@ describe('Quality Journey drafts', () => {
           client,
         )
       const ids = ['draft-environment']
-      await expect(start()).rejects.toThrow(/one anonymous environment/)
+      const other = await client.environment.create({
+        data: { targetProjectId: 'draft-project', name: 'Other', baseUrl: 'http://127.0.0.1:44112' },
+      })
+      for (const selection of [undefined, [...ids, other.id]]) {
+        await expect(start(selection)).rejects.toMatchObject({
+          code: 'VALIDATION',
+          message: 'Select one environment for browser exploration.',
+        })
+      }
       await expect(start(ids, 'Check https://other.test/inventory')).rejects.toThrow(/selected environment/)
       await client.environment.update({ where: { id: ids[0] }, data: { archivedAt: new Date() } })
       await expect(start(ids)).rejects.toThrow(/active environment/)
@@ -123,7 +131,7 @@ describe('Quality Journey drafts', () => {
       await client.$disconnect()
     }
   })
-  it('binds browser permission only to this start, brief and anonymous environment version', async () => {
+  it('binds browser permission only to this start, brief and selected environment version', async () => {
     const client = await fixture()
     const targetProjectId = 'draft-project'
     try {
