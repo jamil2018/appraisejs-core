@@ -807,7 +807,25 @@ export class RuntimeCapsuleMaterializer {
       nativeExecution = await sealNativeExecution(compiled, captured.source)
       built.files.push({ path: compiled.filename, role: 'native-script', bytes: Buffer.from(compiled.source) })
     }
-    const commandReceipt = await sealCapsuleCommandReceipt({ operation, testRun, runtimeInput, built, nativeExecution })
+    // A visitor design, native run or extension must never inherit the user's stored account.
+    const useLocalAccount =
+      !verifiedRun &&
+      !nativeExecution &&
+      !built.extensions.length &&
+      sealedDefinitions.some(
+        ({ definition: { execution } }) =>
+          execution.kind === 'operation' &&
+          execution.runtime === 'browser' &&
+          execution.handlerId === 'browser.forms.fill.configured.credential',
+      )
+    const commandReceipt = await sealCapsuleCommandReceipt({
+      operation,
+      testRun,
+      runtimeInput,
+      built,
+      nativeExecution,
+      useLocalAccount,
+    })
     built.files.push({
       path: 'command-receipt.json',
       role: 'command-receipt',

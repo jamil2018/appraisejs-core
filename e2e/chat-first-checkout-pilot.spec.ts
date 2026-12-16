@@ -308,6 +308,9 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       expect(await prisma.testRun.count()).toBe(0)
       expect(checkoutVisits).toBe(0)
     }
+    await prisma.environment.create({
+      data: { id: 'm10-environment', name: 'M10 disposable', baseUrl, targetProjectId },
+    })
     await composer.fill(receiptPilot ? receiptBrief : 'Test guest checkout')
     await composer.press('Enter')
     const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
@@ -373,9 +376,6 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       await expect(changes).toContainText('An order ID is shown')
     }
 
-    await prisma.environment.create({
-      data: { id: 'm10-environment', name: 'M10 disposable', baseUrl, targetProjectId },
-    })
     if (!savedHeading) await createCheckoutGroup()
     expect(fixture<{ registryReady: boolean }>('e2e/helpers/chat-first-checkout-pilot-fixture.ts', 'registry')).toEqual(
       { registryReady: true },

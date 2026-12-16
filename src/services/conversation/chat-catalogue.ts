@@ -1,4 +1,4 @@
-import { markChat, reportChatActivity } from './chat-reply-progress'
+import { markChat, reportChatActivity, completeChatActivity } from './chat-reply-progress'
 import { independentProjectReads } from './independent-project-reads'
 import type { ProjectChatTools } from './project-chat-tools'
 
@@ -113,6 +113,7 @@ export function createChatCatalogue(tools: ProjectChatTools, scope?: string) {
     }
     request.forEach(key => opened.add(key))
     selected.forEach(tool => names.add(tool.name))
+    if (!restoring) completeChatActivity('discovering')
     return selected
   }
   const cached = scope ? recent.get(scope) : undefined

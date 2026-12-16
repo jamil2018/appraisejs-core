@@ -16,6 +16,8 @@ import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { withProjectScope } from '@/lib/project-scope'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { TestAutomationAccount } from './test-automation-account'
+import { selectedCredentialCase } from '@/lib/test-automation-account'
 import { useRef, useState } from 'react'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -89,10 +91,26 @@ const TestRunForm = ({
   )
   const testSelectionTypeRef = useRef<TestSelectionType>(testSelectionType)
 
+  const [readyAccount, setReadyAccount] = useState('')
+  function requiredAccount(values: TestRun) {
+    const env = environments.find(e => e.id === values.environmentId)
+    if (!env || env.username || env.credentialState !== 'NONE') return
+    const { testSuites: chosen, tags } = buildTestRunSubmitValue(values, testSelectionType)
+    const caseId = selectedCredentialCase(testSuites, chosen, tags)
+    if (caseId)
+      return {
+        caseId,
+        environmentId: env.id,
+        scopeVersion: env.scopeVersion,
+        identity: JSON.stringify([projectId, caseId, env.id, env.scopeVersion]),
+      }
+  }
   const form = useForm({
     defaultValues: defaultValues ?? testRunFormOpts.defaultValues,
     validators: testRunFormOpts.validators,
     onSubmit: async ({ value }) => {
+      const account = requiredAccount(value)
+      if (account && account.identity !== readyAccount) return
       const submitValue = buildTestRunSubmitValue(value, testSelectionType)
       const res = await onSubmitAction(undefined, submitValue, id)
       if (res.status === 200) {
@@ -372,15 +390,28 @@ const TestRunForm = ({
               </form.Field>
             </CardContent>
           </Card>
-          <form.Subscribe selector={formState => [formState.canSubmit, formState.isSubmitting]}>
-            {([canSubmit, isSubmitting]) => (
-              <div>
-                <Button type="submit" disabled={!canSubmit}>
-                  <Play className="size-4" />
-                  <span className="font-medium">{isSubmitting ? 'Starting…' : 'Start'}</span>
-                </Button>
-              </div>
-            )}
+          <form.Subscribe selector={s => ({ values: s.values, canSubmit: s.canSubmit, isSubmitting: s.isSubmitting })}>
+            {({ values, canSubmit, isSubmitting }) => {
+              const account = requiredAccount(values)
+              return (
+                <>
+                  {account && (
+                    <TestAutomationAccount
+                      key={account.identity}
+                      projectId={projectId}
+                      {...account}
+                      onReady={setReadyAccount}
+                    />
+                  )}
+                  <div>
+                    <Button type="submit" disabled={!canSubmit || (!!account && readyAccount !== account.identity)}>
+                      <Play className="size-4" />
+                      <span className="font-medium">{isSubmitting ? 'Starting…' : 'Start'}</span>
+                    </Button>
+                  </div>
+                </>
+              )
+            }}
           </form.Subscribe>
         </div>
         <aside className="min-w-0 xl:sticky xl:top-4">

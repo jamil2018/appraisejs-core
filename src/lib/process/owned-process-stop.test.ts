@@ -276,3 +276,21 @@ Given('a managed browser is ready', async function () {
     expect((await processRows()).filter(row => row.pgid === spawned.pid && !row.state.startsWith('Z'))).toEqual([])
   })
 })
+
+describe.skipIf(process.platform !== 'win32')('owned Windows browser jobs', () => {
+  it('requires an empty job and an acknowledged browser close', async () => {
+    const child = await launch(
+      "process.send('appraise.browser.launch-intent.v1');process.send('appraise.browser.closed.v1')",
+      [],
+      {},
+      true,
+    )
+    await waitForNaturalExit(child)
+    await expect(stopOwnedProcessGroup(child)).resolves.toMatchObject({ runtimeBrowserCleanup: 'CLOSE_ACKNOWLEDGED' })
+  })
+  it('refuses a completed process with no closure acknowledgement', async () => {
+    const child = await launch("process.send('appraise.browser.launch-intent.v1')", [], {}, true)
+    await waitForNaturalExit(child)
+    await expect(stopOwnedProcessGroup(child)).rejects.toMatchObject({ kind: 'exit_unverified' })
+  })
+})

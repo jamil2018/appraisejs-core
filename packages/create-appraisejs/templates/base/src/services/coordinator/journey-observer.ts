@@ -1,3 +1,9 @@
+import {
+  publicControlDestination,
+  publicReadPath,
+  publicTerm,
+} from '../../../packages/cucumber-runtime/src/verified-navigation'
+import { visibleExamples } from './journey-public-examples'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
@@ -14,8 +20,17 @@ import {
   type ObserverProbe,
   type ObserverScope,
 } from './journey-observer-contract'
-import { observerDocument, resultItems, type Sample } from './journey-observer-document'
-import { guardObserverPage } from './journey-observer-runtime'
+import {
+  narrowedResults,
+  localTarget,
+  interactionSignals,
+  needsInteractionPermission,
+  observerDocument,
+  policyLimitedVisibility,
+  resultItems,
+  type Sample,
+} from './journey-observer-document'
+import { guardObserverPage, requiredForVisibility } from './journey-observer-runtime'
 export type * from './journey-observer-contract'
 
 type Capture = { sample: Sample; observation: ObserverObservation }
@@ -23,7 +38,12 @@ type Region = ObserverNode['region']
 type Read = (sample: Sample) => boolean
 type Guard = Awaited<ReturnType<typeof guardObserverPage>>
 type DocumentReader = Awaited<ReturnType<typeof observerDocument>>
-type Transition = { action: 'fill' | 'submit' | 'open'; before: Capture; targetRef: string; query?: string }
+type Transition = {
+  action: 'activate' | 'fill' | 'submit' | 'open'
+  before: Capture
+  targetRef: string
+  query?: string
+}
 
 function eligible(sample: Sample, region: Region, role: string) {
   return sample.tree.filter(node => node.region === region && node.role === role)
@@ -36,9 +56,11 @@ function signalNodes(sample: Sample, probe: ObserverProbe, terminal = false) {
         ? ['heading']
         : ['link']
       : probe.kind === 'inspect'
-        ? ['button', 'link', 'heading', 'status', 'text']
+        ? probe.targetRole
+          ? [probe.targetRole]
+          : ['button', 'link', 'heading', 'status', 'text']
         : ['heading', 'status', 'text', 'link', 'item']
-  return sample.tree.filter(
+  const matches = sample.tree.filter(
     node =>
       (!region || node.region === region) &&
       (probe.kind === 'inspect' || node.region === 'main') &&
@@ -46,6 +68,15 @@ function signalNodes(sample: Sample, probe: ObserverProbe, terminal = false) {
       !!probe.expected &&
       node.name === probe.expected,
   )
+  if (probe.kind === 'search' && probe.fieldName) {
+    // A heading and the enclosing link can supply the same title.
+    return matches.filter(node => !matches.some(child => child.parent === node.ref))
+  }
+  if (probe.kind !== 'inspect' || probe.targetRole) return matches
+  // A link and the span that supplies its name are one target. Keep
+  // independent same-name controls ambiguous, including sibling links.
+  const controls = new Set(matches.filter(n => n.role !== 'text').map(n => n.ref))
+  return matches.filter(n => n.role !== 'text' || !n.parent || !controls.has(n.parent))
 }
 
 function failureReason(sample: Sample) {
@@ -57,13 +88,20 @@ function publicLiteral(text: string) {
 
 // The cache lives for one owned document session, never across a Journey or scope change. Even a hit
 // rechecks the current loader, unique element identities, names, visibility, disabled state and form targets.
-function captureState(doc: DocumentReader, guard: Guard, page: Page, scope: ObserverScope, hooks: ObserverHooks) {
+function captureState(
+  doc: DocumentReader,
+  guard: Guard,
+  page: Page,
+  scope: ObserverScope,
+  hooks: ObserverHooks,
+  passive = false,
+) {
   let current: Capture | undefined
   let pending: Promise<Capture | null> | undefined
   let generation = 0
   let dirty = false
   async function read(ready: Read, change?: Transition) {
-    const until = Date.now() + 1800
+    const until = Date.now() + (change ? 4000 : 1800)
     let sample: Sample | undefined
     let previous = ''
     let stableSince = 0
@@ -92,7 +130,10 @@ function captureState(doc: DocumentReader, guard: Guard, page: Page, scope: Obse
       }
       if (Date.now() >= until) {
         if (!sample || !guard.ready) return null
-        if (Date.now() - stableSince < 220) sample.complete = false
+        if (Date.now() - stableSince < 220) {
+          sample.complete = false
+          sample.limitations.push('unstable')
+        }
         break
       }
       await delay(80)
@@ -124,6 +165,7 @@ function captureState(doc: DocumentReader, guard: Guard, page: Page, scope: Obse
       generation: ++generation,
       capturedAt: new Date().toISOString(),
       complete: complete && !access,
+      ...(passive && !change && policyLimitedVisibility(sample) && { visibilityOnly: true as const }),
       signature: hashCanonical({ route, tree, complete, access, matches, emptySignals: sample.emptySignals }),
       tree,
     }
@@ -155,22 +197,18 @@ function captureState(doc: DocumentReader, guard: Guard, page: Page, scope: Obse
 
 type Session = {
   scope: ObserverScope
+  page: Page
   doc: DocumentReader
   guard: Guard
   state: ReturnType<typeof captureState>
   act: (probeId: string, action: ObserverEvent['action'], run: () => Promise<boolean>) => Promise<boolean>
 }
 
-async function verify(
-  probe: ObserverProbe,
-  initial: Capture | null,
-  { scope, doc, guard, state, act }: Session,
-): Promise<ObserverCheck> {
-  const { kind, query = '', region = 'main', id } = probe
-  const result: ObserverCheck = {
+export function unresolvedCheck({ id, kind, region = 'main' }: ObserverProbe, reason: string): ObserverCheck {
+  return {
     probeId: id,
     status: 'UNRESOLVED',
-    reason: 'NO_OBSERVATION',
+    reason,
     subject: kind === 'inspect' ? 'Visible control' : region === 'header' ? 'Header search' : 'Page search',
     signal: 'No reliable observation',
     observationIds: [],
@@ -180,6 +218,15 @@ async function verify(
     targetRef: null,
     signalRef: null,
   }
+}
+
+async function verify(
+  probe: ObserverProbe,
+  initial: Capture | null,
+  { scope, page, doc, guard, state, act }: Session,
+): Promise<ObserverCheck> {
+  const { kind, query = '', region = 'main', id } = probe
+  const result = unresolvedCheck(probe, 'NO_OBSERVATION')
   function end(reason: string, status: ObserverCheck['status'] = 'UNRESOLVED', signal?: string) {
     result.status = status
     result.reason = reason
@@ -192,6 +239,17 @@ async function verify(
     result.observationIds.push(observation.id)
     result.beforeId ??= observation.id
     result.afterId = observation.id
+    if (
+      capture.observation.transition &&
+      (kind === 'activate' || kind === 'type' || kind === 'search' || kind === 'empty')
+    ) {
+      const url = new URL(page.url())
+      if (
+        url.pathname !== probe.route ||
+        ((result.bindings.mode === 'keyboard' || kind === 'activate' || kind === 'type') && (url.search || url.hash))
+      )
+        result.bindings.destination = url.pathname + url.search + url.hash
+    }
     return failureReason(sample)
   }
   if (
@@ -199,23 +257,73 @@ async function verify(
     (kind === 'detail' && (!probe.detailRoute || !scope.routes.includes(probe.detailRoute)))
   )
     return end('ROUTE_NOT_APPROVED', 'PERMISSION')
+  if (scope.allowSearch && (!publicReadPath(probe.route) || (probe.detailRoute && !publicReadPath(probe.detailRoute))))
+    return end('PROTECTED_DESTINATION', 'PERMISSION')
+  if (query && !publicTerm(query)) return end('PUBLIC_EXAMPLE_REQUIRED')
   if (kind !== 'inspect' && !scope.allowSearch) return end('SEARCH_NOT_APPROVED', 'PERMISSION')
   if (
     (kind !== 'fill' && !publicLiteral(probe.expected ?? '')) ||
-    (!['inspect', 'blank'].includes(kind) && !publicLiteral(query)) ||
+    (!['inspect', 'blank', 'activate'].includes(kind) && !publicLiteral(query)) ||
     (kind === 'blank' && query)
   )
     return end('PUBLIC_EXAMPLE_REQUIRED')
   const issue = record(initial)
-  if (!initial || issue) return end(issue ?? 'CAPTURE_UNAVAILABLE')
+  const visibilityOnly = kind === 'inspect' && initial?.observation.visibilityOnly
+  if (!initial || (issue && !visibilityOnly)) return end(issue ?? 'CAPTURE_UNAVAILABLE')
   if (kind === 'inspect') {
     const nodes = signalNodes(initial.sample, probe)
+    if (visibilityOnly && (nodes.length !== 1 || !nodes[0].enabled || !nodes[0].locator || nodes[0].role === 'text'))
+      return end('INCOMPLETE_STATE')
     if (nodes.length !== 1) return end(nodes.length ? 'AMBIGUOUS_TARGET' : 'TARGET_NOT_FOUND')
     const target = nodes[0]
     if (!target.enabled || !target.locator) return end('TARGET_NOT_ACTIONABLE')
     result.targetRef = result.signalRef = target.ref
     result.bindings.result = target.locator
-    return end('UNIQUE_VISIBLE_TARGET', 'VERIFIED', target.name)
+    return end(visibilityOnly ? 'VISIBLE_ON_PARTIAL_PAGE' : 'UNIQUE_VISIBLE_TARGET', 'VERIFIED', target.name)
+  }
+  if (kind === 'activate' || kind === 'type') {
+    const target = localTarget(initial.sample, probe.targetRole, probe.fieldName, region)
+    result.subject = probe.fieldName ?? 'Page control'
+    if (!target || !probe.fieldName || !target.node.locator) return end('TARGET_NOT_ACTIONABLE')
+    if (target.destination && !publicControlDestination(target.destination))
+      return end('PROTECTED_DESTINATION', 'PERMISSION')
+    if (needsInteractionPermission(probe.fieldName)) {
+      if (!probe.interactionApproved) return end('ACTION_PERMISSION_REQUIRED', 'PERMISSION')
+      result.bindings.permission = 'approved'
+    }
+    if (interactionSignals(initial.sample, probe.expected).length) return end('TRANSITION_UNCONFIRMED')
+    result.bindings.field = target.node.locator
+    result.targetRef = target.node.ref
+    const action = kind === 'type' ? 'fill' : 'activate'
+    if (
+      !(await act(id, action, async () => {
+        guard.interact({
+          route: probe.route,
+          destination: target.destination,
+          discoverNavigation: kind === 'activate',
+          ...(kind === 'type' && { query }),
+        })
+        return doc.perform(initial.sample, { kind: action, ref: target.node.ref, route: target.destination, query })
+      }))
+    )
+      return end(guard.blocked ?? 'STALE_TARGET')
+    const changed = await state.inspect(s => interactionSignals(s, probe.expected).length > 0, {
+      action,
+      before: initial,
+      targetRef: target.node.ref,
+      query,
+    })
+    guard.disarm()
+    const issue = record(changed)
+    if (!changed || issue) return end(issue ?? 'CAPTURE_UNAVAILABLE')
+    if (kind === 'type' && !changed.observation.transition?.inputAccepted) return end('FIELD_VALUE_UNCONFIRMED')
+    const signals = interactionSignals(changed.sample, probe.expected)
+    if (signals.length !== 1) return end(signals.length ? 'AMBIGUOUS_SIGNAL' : 'SIGNAL_NOT_FOUND')
+    const signal = signals[0]
+    if (!signal.enabled || !signal.locator) return end('SIGNAL_NOT_ACTIONABLE')
+    result.signalRef = signal.ref
+    result.bindings.result = signal.locator
+    return end('OBSERVED_CHANGE', 'VERIFIED', signal.name)
   }
   const fields = eligible(initial.sample, region, 'searchbox')
   if (fields.length !== 1) {
@@ -229,11 +337,19 @@ async function verify(
     return end(fields.length ? 'AMBIGUOUS_FIELD' : 'FIELD_NOT_FOUND')
   }
   const field = fields[0]
+  if (probe.fieldName && field.name !== probe.fieldName) return end('FIELD_NOT_FOUND')
   if (!field.enabled || !field.locator) return end('FIELD_NOT_ACTIONABLE')
   result.targetRef = field.ref
   result.bindings.field = field.locator
   const form = initial.sample.fields.find(item => item.ref === field.ref)
-  if (kind !== 'fill' && !form) return end('UNAPPROVED_SUBMISSION', 'PERMISSION')
+  if (kind !== 'fill' && !form) return end('UNSUPPORTED_FORM', 'PERMISSION')
+  if (form?.keyboard && kind !== 'fill') {
+    if (!probe.fieldName || !query || !['search', 'empty'].includes(kind) || !publicReadPath(probe.route))
+      return end('UNSUPPORTED_FORM', 'PERMISSION')
+    result.bindings.mode = 'keyboard'
+    guard.watchInput()
+  }
+  if (form?.actionPath && !publicReadPath(form.actionPath)) return end('PROTECTED_DESTINATION', 'PERMISSION')
   if (!(await act(id, 'fill', () => doc.perform(initial.sample, { kind: 'fill', ref: field.ref, query }))))
     return end(guard.blocked ?? 'STALE_FIELD')
   const filled = await state.inspect(sample => eligible(sample, region, 'searchbox').length > 0, {
@@ -249,29 +365,84 @@ async function verify(
     result.signalRef = field.ref
     return end('VALUE_ACCEPTED', 'VERIFIED', 'The visible search field accepted the probe')
   }
-  if (!form) return end('UNAPPROVED_SUBMISSION', 'PERMISSION')
-  if (form.submit) {
+  if (!form) return end('UNSUPPORTED_FORM', 'PERMISSION')
+  if (form.submit && !probe.pressEnter) {
     const submit = filled.sample.tree.find(node => node.ref === form.submit)
     if (!submit?.enabled || !submit.locator) return end('SUBMIT_NOT_ACTIONABLE')
     result.bindings.submit = submit.locator
   }
   const submitted = await act(id, 'submit', async () => {
-    guard.allow(probe.route, form.name ? { name: form.name, value: query } : undefined)
-    return doc.perform(filled.sample, { kind: 'submit', ...form, query })
+    if (form.keyboard) {
+      if (!(await doc.perform(filled.sample, { kind: 'keyboard', ref: field.ref, query }))) return false
+      guard.interact({ route: probe.route, query, emptyMessage: kind === 'empty' ? probe.expected : undefined })
+      await page.keyboard.press('Enter')
+      return true
+    }
+    if (form.actionPath) guard.interact({ route: probe.route, query, destination: form.actionPath })
+    else guard.allow(probe.route, form.name ? { name: form.name, value: query } : undefined)
+    return doc.perform(filled.sample, { kind: 'submit', ...form, query, pressEnter: probe.pressEnter })
   })
   if (!submitted) return end(guard.blocked ?? 'STALE_SUBMISSION')
-  const response = await state.inspect(sample => signalNodes(sample, probe).length > 0, {
-    action: 'submit',
-    before: filled,
-    targetRef: form.submit ?? field.ref,
-  })
+  const wasVisible = signalNodes(filled.sample, probe).length > 0
+  const filtered = (sample: Sample) =>
+    kind === 'search' && !!probe.fieldName && !!probe.expected && narrowedResults(filled.sample, sample, probe.expected)
+  const response = await state.inspect(
+    sample => signalNodes(sample, probe).length > 0 && (!wasVisible || kind !== 'search' || filtered(sample)),
+    {
+      action: 'submit',
+      before: filled,
+      targetRef: probe.pressEnter ? field.ref : (form.submit ?? field.ref),
+    },
+  )
   guard.disarm()
   const responseIssue = record(response)
   if (!response || responseIssue) return end(responseIssue ?? 'CAPTURE_UNAVAILABLE')
+  if (guard.suppressed && ((kind === 'empty' && !guard.confirmedEmpty) || !result.bindings.destination)) {
+    const observed = kind === 'empty' && result.bindings.destination && response.sample.emptyVariant
+    return end(
+      'OPAQUE_REQUEST_BLOCKED',
+      'UNRESOLVED',
+      observed
+        ? 'Saw “' +
+            observed +
+            '” on the page. The approved message is “' +
+            probe.expected +
+            '”. The results response could not confirm it.'
+        : undefined,
+    )
+  }
+  if (
+    kind === 'empty' &&
+    result.bindings.destination &&
+    response.sample.emptyVariant &&
+    response.sample.emptyVariant !== probe.expected &&
+    !signalNodes(response.sample, probe).length
+  )
+    return end(
+      'EMPTY_MESSAGE_CHANGED',
+      'MISMATCH',
+      'The page displayed “' + response.sample.emptyVariant + '” instead of “' + probe.expected + '”.',
+    )
   const signals = signalNodes(response.sample, probe)
   if (signals.length !== 1) return end(signals.length ? 'AMBIGUOUS_SIGNAL' : 'SIGNAL_NOT_FOUND')
-  if (response.sample.documentId === filled.sample.documentId && signalNodes(filled.sample, probe).length)
+  if (
+    (probe.fieldName || response.sample.documentId === filled.sample.documentId) &&
+    wasVisible &&
+    !filtered(response.sample)
+  )
     return end('TRANSITION_UNCONFIRMED')
+  if (probe.fieldName && kind === 'search' && !response.sample.resultSignals.includes(signals[0].ref))
+    return end('AMBIGUOUS_RESULT_REGION')
+  if (probe.retainQuery) {
+    const after = eligible(response.sample, region, 'searchbox')
+    if (
+      after.length !== 1 ||
+      after[0].name !== field.name ||
+      after[0].locator !== field.locator ||
+      !(await doc.perform(response.sample, { kind: 'matches', ref: after[0].ref, query }))
+    )
+      return end('FIELD_VALUE_UNCONFIRMED')
+  }
   let signal = signals[0]
   if (!signal.enabled || !signal.locator) return end('SIGNAL_NOT_ACTIONABLE')
   if (kind === 'empty') {
@@ -329,11 +500,23 @@ export async function observeJourney(
   const scope = observerScopeSchema.parse(input)
   const probes = z.array(observerProbeSchema).min(1).max(32).parse(plan)
   if (new Set(probes.map(p => p.id)).size !== probes.length) throw new Error('OBSERVER_DUPLICATE_PROBE')
-  const guard = await guardObserverPage(page, scope)
+  const passive = !scope.allowSearch && scope.loadResources && probes.every(p => p.kind === 'inspect')
+  let resourceFailure = false
+  const guard = await guardObserverPage(
+    page,
+    scope,
+    passive
+      ? reason => {
+          // A missing decorative asset cannot negate a stable, enabled control. Scripts,
+          // styles, data and render failures still prevent verification.
+          if (requiredForVisibility(reason)) resourceFailure = true
+        }
+      : undefined,
+  )
   const cdp = await page.context().newCDPSession(page)
-  const approved = probes.flatMap(p => (p.expected && publicLiteral(p.expected) ? [p.expected] : []))
+  const approved = probes.flatMap(p => [p.expected, p.fieldName].filter((s): s is string => !!s && publicLiteral(s)))
   const doc = await observerDocument(cdp, approved, scope.routes)
-  const state = captureState(doc, guard, page, scope, hooks)
+  const state = captureState(doc, guard, page, scope, hooks, passive)
   let step = 0
   let reset = false
   const act: Session['act'] = async (probeId, action, run) => {
@@ -350,7 +533,8 @@ export async function observeJourney(
     }
     await guard.settle()
     if (!done) guard.disarm()
-    if (done && action !== 'fill') reset = action !== 'navigate'
+    if (done && (action !== 'fill' || probes.some(p => p.id === probeId && p.kind === 'type')))
+      reset = action !== 'navigate'
     await hooks.after(event)
     return done && !guard.blocked
   }
@@ -363,11 +547,22 @@ export async function observeJourney(
         group.push(probes[index++])
       const allowed =
         scope.routes.includes(probe.route) &&
+        (!scope.allowSearch ||
+          (publicReadPath(probe.route) && (!probe.detailRoute || publicReadPath(probe.detailRoute)))) &&
+        (!probe.query || publicTerm(probe.query)) &&
         (probe.kind === 'inspect' || scope.allowSearch) &&
         (probe.kind !== 'detail' || scope.routes.includes(probe.detailRoute ?? ''))
+      let navigationFailed = false
       if (allowed && (reset || page.url() !== scope.origin + probe.route)) {
         await act(probe.id, 'navigate', async () => {
-          await page.goto(guard.allow(probe.route), { waitUntil: 'load', timeout: 7000 })
+          const url = guard.allow(probe.route)
+          try {
+            await page.goto(url, { waitUntil: 'load', timeout: passive ? 20000 : 7000 })
+          } catch {
+            // Only the initial read failed. A submitted interaction still requires reconciliation.
+            navigationFailed = true
+            return false
+          }
           return !guard.blocked
         })
       }
@@ -375,11 +570,24 @@ export async function observeJourney(
         group.every(p =>
           p.kind === 'inspect'
             ? signalNodes(sample, p).length
-            : eligible(sample, p.region ?? 'main', 'searchbox').length,
+            : p.kind === 'activate' || p.kind === 'type'
+              ? !!localTarget(sample, p.targetRole, p.fieldName, p.region ?? 'main')
+              : eligible(sample, p.region ?? 'main', 'searchbox').length,
         )
-      const initial = allowed && !guard.blocked ? await Promise.all(group.map(() => state.inspect(ready))) : []
+      const initial =
+        allowed && !navigationFailed && !guard.blocked ? await Promise.all(group.map(() => state.inspect(ready))) : []
       for (const [offset, item] of group.entries()) {
-        const check = await verify(item, initial[offset] ?? null, { scope, doc, guard, state, act })
+        const check =
+          navigationFailed && !guard.blocked
+            ? unresolvedCheck(item, 'DOCUMENT_UNAVAILABLE')
+            : await verify(item, resourceFailure ? null : (initial[offset] ?? null), {
+                scope,
+                page,
+                doc,
+                guard,
+                state,
+                act,
+              })
         await hooks.check(check)
         checks.push(check)
       }
@@ -399,45 +607,74 @@ export async function inspectAnalysisPage(
   path: string,
   labels: string[],
   mode: 'analysis' | 'design' = 'analysis',
+  options?: { extended: boolean; collectExamples?: boolean; readDocument?: Parameters<typeof guardObserverPage>[3] },
 ) {
   const scope = observerScopeSchema.parse({ ...input, allowSearch: false, loadResources: true })
   const issues = new Set<string>()
-  const guard = await guardObserverPage(page, scope, mode === 'design' ? reason => issues.add(reason) : undefined)
+  // Both passive reads use the longer document deadline and suppress background route prefetches.
+  // A passive preview can describe stable visible controls even if unrelated resources fail.
+  // Interactive verification continues to require a complete observation.
+  const guard = await guardObserverPage(page, scope, reason => issues.add(reason), options?.readDocument)
   const cdp = await page.context().newCDPSession(page)
   try {
-    const doc = await observerDocument(cdp, labels.filter(publicLiteral), scope.routes)
+    const doc = await observerDocument(
+      cdp,
+      labels.filter(publicLiteral),
+      scope.routes,
+      Boolean(options?.collectExamples && !options.readDocument),
+    )
     const state = captureState(doc, guard, page, scope, { before() {}, after() {}, observe() {}, check() {} })
     try {
-      await page.goto(guard.allow(path), { waitUntil: 'load', timeout: mode === 'design' ? 20000 : 10000 })
+      await page.goto(guard.allow(path), { waitUntil: 'load', timeout: 20000 })
     } catch {
       if (!guard.blocked) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
     }
     await guard.settle()
-    if (guard.blocked) {
-      if (mode === 'design') throw new Error(guard.blocked)
-      return
-    }
+    if (guard.blocked) throw new Error(guard.blocked)
     const capture = await state.inspect(sample => sample.tree.some(node => !['main', 'banner'].includes(node.role)))
-    if (!capture || !guard.ready || capture.observation.route !== path) return
-    if (capture.sample.access) {
-      if (mode === 'design') throw new Error('SIGN_IN_REQUIRED')
+    if (guard.blocked) throw new Error(guard.blocked)
+    if (!capture || !guard.ready || capture.observation.route !== path) {
+      if (mode === 'analysis') throw new Error('CAPTURE_UNAVAILABLE')
       return
     }
+    if (capture.sample.access) throw new Error('SIGN_IN_REQUIRED')
     if (!capture.observation.complete) {
-      if (mode !== 'design') return
       for (const reason of capture.sample.limitations) issues.add(reason)
       if (!capture.sample.limitations.length) issues.add('unstable')
     }
-    const partial = issues.size > 0
+    // Wait briefly for hydrated lists even when the header was ready first.
+    // Read public labels independently of the control cap and viewport.
+    let examples: Awaited<ReturnType<typeof visibleExamples>> = []
+    if (mode === 'analysis' && options?.collectExamples && !options.readDocument && capture.observation.complete) {
+      for (let i = 0; i < 7 && !guard.blocked && ![...issues].some(requiredForVisibility); i++) {
+        if (i) await delay(180)
+        if (!guard.ready) continue
+        examples = await visibleExamples(cdp).catch(() => [])
+        if (examples.length) break
+      }
+    }
+    if (guard.blocked || !guard.ready) throw new Error(guard.blocked ?? 'CAPTURE_UNAVAILABLE')
+    const partial = [...issues].some(requiredForVisibility)
     const controls = capture.sample.tree
       .filter(node => !['banner', 'main', 'item', 'text'].includes(node.role))
-      .slice(0, 24)
+      .slice(0, options?.extended ? 48 : 24)
       .map(({ name, role, region, enabled }) => ({ name, role, region, enabled }))
+    if (mode === 'analysis' && partial) {
+      if (issues.has('frame')) throw new Error('FRAME_PRESENT')
+      if (issues.has('unstable')) throw new Error('UNSTABLE_PAGE')
+      if (
+        !controls.some(control => control.enabled && ['searchbox', 'textbox', 'button', 'link'].includes(control.role))
+      )
+        throw new Error('NO_PUBLIC_CONTROLS')
+    }
     return {
       controls,
-      links: partial ? [] : capture.sample.links.map(link => link.route),
+      ...(!partial && examples.length && { examples }),
+      links: partial
+        ? []
+        : capture.sample.links.map(link => link.route).filter(r => !options?.extended || publicReadPath(r)),
       partial,
-      issues: [...issues].sort(),
+      issues: partial ? [...issues].sort() : [],
     }
   } finally {
     guard.disarm()

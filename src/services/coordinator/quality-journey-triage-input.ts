@@ -1,3 +1,5 @@
+import { designPinSchema } from '@/lib/quality-journey/designer-pin'
+import { approvedBinding } from '@/lib/quality-journey/approved-browser-assertions'
 import type { Prisma } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { hashQualityJourneyExecutionValue as hash, type AssignmentManifest } from '@/lib/quality-journey'
@@ -12,12 +14,13 @@ export type TriageInput = {
     artifactId: string
     revisionId: string
     contentHash: string
-    content: { requirements: Array<{ requirementId: string; statement: string }> }
+    content: import('@/lib/quality-journey/requirement-coverage').CoverageCharter
   }
   scenarios: Array<{
     artifactId: string
     revisionId: string
     contentHash: string
+    assertionSteps?: number[][]
     intent: { requirementIds?: string[]; [key: string]: unknown }
   }>
   runs: Array<{
@@ -31,6 +34,36 @@ export type TriageInput = {
   predecessorReport?: { reportRevisionId: string; contentHash: string; report: unknown; feedback: string }
 }
 const conflict = (message: string) => new ServiceError(message, 'CONFLICT')
+
+// Map each approved assertion to its zero-based step positions in the
+// Cucumber report. Never send selectors, inputs or raw pins to the reviewer.
+export function reportAssertions(intent: TriageInput['scenarios'][number]['intent'], enrichmentJson: string) {
+  if (!Array.isArray(intent.coverageChecks) || !Array.isArray(intent.steps)) return
+  const note = JSON.parse(enrichmentJson).feasibilityNotes?.[0]
+  const pin = typeof note === 'string' && note.startsWith('{') ? designPinSchema.safeParse(parsePin(note)) : undefined
+  const groups = pin?.success
+    ? pin.data.operations
+    : intent.steps.map(step => {
+        const binding = approvedBinding(step)
+        if (!binding) return []
+        return binding.kind === 'ACTION_SEQUENCE' ? binding.operations : [binding.operation]
+      })
+  if (groups.length !== intent.steps.length || groups.some(group => !group.length)) return
+  let position = 0
+  return groups.map(group =>
+    group.flatMap(operation => {
+      const index = position++
+      return /\.assertions?\./.test(operation) ? [index] : []
+    }),
+  )
+}
+function parsePin(note: string) {
+  try {
+    return JSON.parse(note)
+  } catch {
+    return null
+  }
+}
 
 function matchesEvidenceCycle(
   evidence: Record<string, unknown>,
@@ -140,12 +173,17 @@ export async function compileQualityJourneyTriageInput(
       contentHash: analysis.artifact.contentHash,
       content,
     },
-    scenarios: approvedPortfolioScenarios.map(s => ({
-      artifactId: s.stableScenarioId,
-      revisionId: s.scenarioRevisionId,
-      contentHash: s.contentHash,
-      intent: JSON.parse(s.behavioralIntentJson),
-    })),
+    scenarios: approvedPortfolioScenarios.map(s => {
+      const intent = JSON.parse(s.behavioralIntentJson)
+      const assertionSteps = reportAssertions(intent, s.enrichmentJson)
+      return {
+        artifactId: s.stableScenarioId,
+        revisionId: s.scenarioRevisionId,
+        contentHash: s.contentHash,
+        intent,
+        ...(assertionSteps && { assertionSteps }),
+      }
+    }),
     runs,
   }
 }

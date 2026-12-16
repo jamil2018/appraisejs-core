@@ -39,6 +39,7 @@ type Triage = {
     id: string
     contentHash: string
     report: QualityJourneyTriageReport
+    gaps?: import('@/lib/quality-journey/requirement-coverage').CoverageGap[]
     review: null | { kind: string; feedback: string; successorCycleId: string | null }
   }>
   activeReportRevisionId: string | null
@@ -324,7 +325,9 @@ export function TriageReportPanel({
   stateHash,
   triage,
   retainedNotes,
+  compact,
 }: {
+  compact?: boolean
   journeyId: string
   stage: string
   stateHash: string
@@ -333,6 +336,55 @@ export function TriageReportPanel({
   retainedNotes?: Pick<QualityJourneyTriageReport, 'summary' | 'findings' | 'recommendations'> | null
 }) {
   if (!triage || (!triage.assignments.length && !triage.reports.length)) return null
+  // Keep the original revision and content hash intact for review actions.
+  const reports = triage.reports.map(item => {
+    if (!item.gaps?.length) return item
+    const coverage = item.report.coverage.map(row => {
+      const gap = item.gaps?.find(g => g.requirementId === row.requirementId)
+      return gap && row.outcome === 'PASSED'
+        ? { ...row, outcome: 'NOT_EVALUATED' as const, rationale: gap.reason }
+        : row
+    })
+    return {
+      ...item,
+      report: { ...item.report, coverage, summary: item.gaps.map(g => g.statement + ' ' + g.reason).join(' ') },
+    }
+  })
+  const active = reports.find(item => item.report.reportRevisionId === triage.activeReportRevisionId)
+  if (compact && !retainedNotes)
+    return (
+      <div className="space-y-3 [overflow-wrap:anywhere]">
+        {active && (
+          <>
+            <FindingList report={active.report} projectId={projectId} />
+            {stage === 'REPORT_REVIEW' && !active.review && (
+              <ReportReviewControls item={active} journeyId={journeyId} stateHash={stateHash} />
+            )}
+          </>
+        )}
+        <details className="space-y-3 text-sm">
+          <summary className="app-focus w-fit cursor-pointer rounded-sm">Analysis and supporting evidence</summary>
+          {active && (
+            <>
+              <p>{active.report.summary}</p>
+              <CoverageList report={active.report} projectId={projectId} />
+              {active.report.recommendations.length > 0 && !active.report.residualRisks.length && (
+                <ul className="list-disc space-y-1 pl-4">
+                  {active.report.recommendations.map(note => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </ul>
+              )}
+              {active.review && <p>{active.review.feedback}</p>}
+              <p className="text-xs text-muted-foreground">
+                Report {active.report.reportRevisionId} · {active.contentHash}
+              </p>
+            </>
+          )}
+          <AssignmentEvidence assignments={triage.assignments} />
+        </details>
+      </div>
+    )
   return (
     <Card aria-label="Triage report history">
       <CardHeader>
@@ -357,7 +409,7 @@ export function TriageReportPanel({
             </details>
           </section>
         ) : null}
-        {triage.reports
+        {reports
           .filter(item => item.report.reportRevisionId === triage.activeReportRevisionId)
           .map(item => (
             <ReportRevision

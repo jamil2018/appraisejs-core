@@ -24,6 +24,7 @@ export type ConversationJourneyEvidenceStep = {
   id: string
   label: string
   status: StepStatus
+  durationMs?: number
   errorMessage: string | null
   reportHref: string
   screenshotHref?: string
@@ -105,6 +106,16 @@ export async function readConversationJourneyEvidence(input: Scope, client: Pris
     throw new ServiceError('Conversation id is invalid.', 'VALIDATION', 400)
   if ((await getLatestConversationJourney(input, client)) !== input.journeyId)
     throw new ServiceError('This Journey is no longer linked to the saved chat.', 'CONFLICT', 409)
+  return readJourneyRunEvidence(input, client)
+}
+
+/** The Journey page is scoped by its project and Journey IDs, independently of the latest chat. */
+export async function readJourneyRunEvidence(
+  input: Pick<Scope, 'targetProjectId' | 'journeyId'>,
+  client: PrismaClient = prisma,
+) {
+  qualityJourneyIdentifierSchema.parse(input.targetProjectId)
+  qualityJourneyIdentifierSchema.parse(input.journeyId)
   const journey = await client.qualityJourney.findFirst({
     where: { id: input.journeyId, targetProjectId: input.targetProjectId },
     select: {
@@ -165,6 +176,7 @@ export async function readConversationJourneyEvidence(input: Scope, client: Pris
         select: {
           id: true,
           keyword: true,
+          duration: true,
           name: true,
           status: true,
           errorMessage: true,
@@ -211,6 +223,7 @@ export async function readConversationJourneyEvidence(input: Scope, client: Pris
             id: step.id,
             label: `${step.keyword} ${step.name}`,
             status: step.status,
+            ...(/^\d{1,16}$/.test(step.duration) && { durationMs: Number(step.duration) / 1_000_000 }),
             errorMessage: step.errorMessage?.slice(0, 2_000) ?? null,
             reportHref: reportStepEvidenceHref(input.targetProjectId, report.id, step.id),
             ...(step.screenshotPath && screenshotIds.has(step.id)

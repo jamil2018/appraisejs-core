@@ -369,6 +369,7 @@ export async function readJourneyChatFocus({
       prompt: question.prompt,
       rationale: question.rationale,
       choices: question.suggestedAnswers ?? [],
+      selectionMode: question.selectionMode,
     })
     return {
       observation,

@@ -1,3 +1,4 @@
+import { seedPreDesignerHistory } from '@/test/migrated-test-database'
 /** Disposable M08/M09 preparation for M10; all authority comes from canonical services.
  * The provider fixture is positively legacy/no-invalidation. This does not admit E2 dispatch.
  * No Vitest dependency: runtime qualification scripts can reuse this preparation.
@@ -330,6 +331,7 @@ async function prepareM10AutomationFixtureInternal(
     : await createProviderFixture({ workspaceParent: offline?.workspaceParent, qualificationLeaseSeconds })
   const f = seeded ?? (await existingApprovedJourney(existing!))
   try {
+    if (seeded) await seedPreDesignerHistory(seeded.client, seeded.scope.journeyId)
     offline?.onFixtureOwned?.({ client: f.client, workspace: f.workspace, databasePath: f.databasePath })
     const { client, scope, credentials, principal } = f
     const canonicalDefinitions = registerAppraiseOperations({
@@ -724,6 +726,14 @@ async function prepareM10AutomationFixtureInternal(
               ? 'Read an existing receipt without submitting an order.'
               : 'A shopper opens checkout.',
             requirementIds: [requirementId],
+            coverageChecks: [
+              {
+                criterionIndex: 0,
+                actionStepIndex: 0,
+                assertionStepIndex: operations.length - 1,
+                wouldFailIf: 'The final checkout assertion does not match the expected page.',
+              },
+            ],
             expectedSignals: savedHeading
               ? ['The saved Receipt heading is visible and contains LOCAL-123']
               : existing

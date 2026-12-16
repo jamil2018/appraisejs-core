@@ -28,7 +28,7 @@ vi.mock('./quality-journey-actions', () => ({
   ensureQualityJourneyIntakeEnvironmentAction: mocks.ensureEnvironment,
 }))
 
-import { QualityJourneyCreateForm } from './quality-journey-create-form'
+import { QualityJourneyCreateForm as JourneyForm } from './quality-journey-create-form'
 import { getBriefFileContext, getBriefRecordContext } from '@/lib/quality-journey/record-context'
 
 async function chooseOption(user: ReturnType<typeof userEvent.setup>, label: string, option: string) {
@@ -60,6 +60,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const browserScope = { environmentId: 'environment-1', baseUrl: 'http://127.0.0.1:44081/', scopeVersion: 1 }
+function QualityJourneyCreateForm(props: Parameters<typeof JourneyForm>[0]) {
+  return <JourneyForm environments={[{ id: browserScope.environmentId, name: 'Local', browserScope }]} {...props} />
+}
+it.each([{ items: [] }, { items: [{ id: 'private', name: 'Protected' }] }])(
+  'blocks Start without a public environment %#',
+  async ({ items }) => {
+    const user = userEvent.setup()
+    render(<JourneyForm projectId="project-1" environments={items} />)
+    await user.type(screen.getByLabelText('What do you want to validate?'), 'Check inventory{Enter}')
+    expect(screen.getByRole('button', { name: 'Start journey' })).toBeDisabled()
+    expect(screen.getByRole('link', { name: 'Add environment' })).toHaveAttribute(
+      'href',
+      '/environments/create?project=project-1',
+    )
+    expect(mocks.createDraft).not.toHaveBeenCalled()
+  },
+)
+
 describe('QualityJourneyCreateForm', () => {
   it('starts the editable chat offer with one click and replaces Chat with the confirmed Journey', async () => {
     const prepareAction = vi.fn().mockResolvedValue({ success: true, draftId: 'draft-1' })
@@ -84,7 +103,7 @@ describe('QualityJourneyCreateForm', () => {
       expect.objectContaining({
         draftId: 'draft-1',
         expectedVersion: 1,
-        requirement: { objective: 'Test Blogen search results' },
+        requirement: { environmentIds: ['environment-1'], objective: 'Test Blogen search results' },
         managedWorkerProvider: 'CURSOR',
         managedWorkerModel: 'default[]',
       }),
@@ -245,13 +264,14 @@ describe('QualityJourneyCreateForm', () => {
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-1?project=project%20one'))
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
-        requirement: { objective: 'A shopper can submit an order.' },
+        requirement: { environmentIds: ['environment-1'], objective: 'A shopper can submit an order.' },
       }),
       'project one',
     )
     expect(mocks.confirmDraft).toHaveBeenCalledWith(
       expect.objectContaining({
         draftId: 'draft-1',
+        browserGrant: { ...browserScope, recheck: true },
         requirementHash: expect.stringMatching(/^sha256:/),
       }),
       'project one',
@@ -270,7 +290,9 @@ describe('QualityJourneyCreateForm', () => {
     await user.keyboard('{Enter}')
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-1?project=project-1'))
     expect(mocks.createDraft).toHaveBeenCalledWith(
-      expect.objectContaining({ requirement: { objective: 'Check checkout\nthen pay' } }),
+      expect.objectContaining({
+        requirement: { environmentIds: ['environment-1'], objective: 'Check checkout\nthen pay' },
+      }),
       'project-1',
     )
     expect(mocks.confirmDraft).toHaveBeenCalledTimes(1)
@@ -387,7 +409,11 @@ describe('QualityJourneyCreateForm', () => {
     await waitFor(() => expect(mocks.createDraft).toHaveBeenCalledOnce())
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
-        requirement: { objective: 'Verify the confirmation page.', context: JSON.stringify(reference) },
+        requirement: {
+          environmentIds: ['environment-1'],
+          objective: 'Verify the confirmation page.',
+          context: JSON.stringify(reference),
+        },
       }),
       'project-1',
     )
@@ -432,7 +458,11 @@ describe('QualityJourneyCreateForm', () => {
     await waitFor(() => expect(mocks.saveDraft).toHaveBeenCalled())
     expect(mocks.saveDraft).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        requirement: { objective: 'Check the checkout title.', context: JSON.stringify(reference) },
+        requirement: {
+          environmentIds: ['environment-1'],
+          objective: 'Check the checkout title.',
+          context: JSON.stringify(reference),
+        },
       }),
       'project-1',
       true,
@@ -517,7 +547,9 @@ it.each([1, 2])('binds one environment and asks only when there are multiple cho
   const environments = [
     { id: 'one', name: 'Local' },
     { id: 'two', name: 'Staging' },
-  ].slice(0, count)
+  ]
+    .slice(0, count)
+    .map(env => ({ ...env, browserScope: { ...browserScope, environmentId: env.id } }))
   const user = userEvent.setup()
   render(<QualityJourneyCreateForm projectId="project-1" environments={environments} />)
   await user.type(screen.getByLabelText('What do you want to validate?'), 'Check inventory')
@@ -527,7 +559,15 @@ it.each([1, 2])('binds one environment and asks only when there are multiple cho
     expect(start).toBeDisabled()
     await user.click(screen.getByRole('radio', { name: 'Staging' }))
   }
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByText(/Appraise explores up to three/)).toBeNull()
   await user.click(start)
+  await waitFor(() =>
+    expect(mocks.confirmDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ browserGrant: { ...environments[count - 1].browserScope, recheck: true } }),
+      'project-1',
+    ),
+  )
   await waitFor(() =>
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -536,4 +576,9 @@ it.each([1, 2])('binds one environment and asks only when there are multiple cho
       'project-1',
     ),
   )
+})
+
+it('keeps app sign-in and credentials out of the composer', () => {
+  render(<QualityJourneyCreateForm projectId="project-1" />)
+  expect(screen.queryByText(/Explore signed in|Sign in to app|Test password/)).toBeNull()
 })

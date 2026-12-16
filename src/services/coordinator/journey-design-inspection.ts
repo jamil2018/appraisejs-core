@@ -1,3 +1,7 @@
+import { retryableCheck } from './journey-design-outcomes'
+import { needsInteractionPermission } from './journey-observer-document'
+import { pendingBrowserPage } from './analysis-browser-grant'
+import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import type { PrismaClient, Prisma, QualityJourneyDiscoveryRevision } from '@prisma/client'
 import { canonicalContractJson as json } from '@/lib/catalog-contracts'
@@ -23,18 +27,46 @@ import {
   type RunScope,
 } from './journey-design-knowledge'
 import { logManagedJourney } from './app-managed-journey-log'
-import { observeJourney, type ObserverEvent } from './journey-observer'
+import type { ObserverCheck } from './journey-observer-contract'
+import { observeJourney, unresolvedCheck, type ObserverEvent } from './journey-observer'
 import { startJourneyObserver } from './journey-observer-runtime'
 
 type Reservation = Awaited<ReturnType<typeof designContext>> & {
   run: RunScope
   environmentId: string
   plan: DesignPlan
+  recoveryIds?: string[]
+  attemptOffset?: number
   expectedStateHash: string
   ownerId: string
   generation: number
 }
 type Db = Prisma.TransactionClient
+
+export async function pendingInteraction(
+  tx: Db,
+  scope: { journeyId: string; targetProjectId: string },
+  journey: Parameters<typeof pendingBrowserPage>[2],
+  approval: string,
+  probes: DesignPlan['probes'],
+) {
+  for (const probe of probes) {
+    if (
+      (probe.kind !== 'activate' && probe.kind !== 'type') ||
+      !probe.fieldName ||
+      !needsInteractionPermission(probe.fieldName)
+    )
+      continue
+    const request = await pendingBrowserPage(tx, scope, journey, probe.route, {
+      label:
+        probe.kind === 'activate'
+          ? 'Click “' + probe.fieldName + '”'
+          : 'Enter “' + probe.query + '” in “' + probe.fieldName + '”',
+      binding: hash({ approval, probe }),
+    })
+    if (request) return request
+  }
+}
 
 async function assertRun(tx: Db, r: Reservation, pendingOperation: string | null = null) {
   const { journeyId, targetProjectId, runId, discoveryRevisionId } = r.run
@@ -73,6 +105,8 @@ async function assertRun(tx: Db, r: Reservation, pendingOperation: string | null
     (await designContext(journey, revision, r.environmentId, tx)).scopeHash !== r.scopeHash
   )
     blocked()
+  if (await pendingInteraction(tx, scope, journey, r.plan.approval, r.plan.probes))
+    blocked('Review this action before continuing.')
   return revision
 }
 
@@ -131,7 +165,7 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
   const { journeyId, targetProjectId, discoveryRevisionId } = run
   const where = { journeyId, targetProjectId, discoveryRevisionId }
   const pins = plan.recheck?.pins ?? plan.pins
-  const probes = plan.probes.filter(p => !pins[p.id])
+  const probes = plan.probes.filter(p => !pins[p.id] && (!r.recoveryIds || r.recoveryIds.includes(p.id)))
   const routes = [...new Set(probes.flatMap(p => (p.detailRoute ? [p.route, p.detailRoute] : [p.route])))]
   const observerScope = {
     journeyId,
@@ -140,12 +174,13 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
     origin,
     scopeHash,
     routes,
-    allowSearch: plan.allowSearch,
+    allowSearch: plan.allowSearch || probes.some(p => p.kind === 'activate' || p.kind === 'type'),
     ...(plan.loadResources && { loadResources: true as const }),
   }
   const trace = { journeyId, attemptId: run.runId }
   let started = Date.now()
-  const effect = async (event: ObserverEvent, before: boolean) => {
+  const effect = async (event: ObserverEvent, status: 'RESERVED' | 'DONE' | 'INTERRUPTED') => {
+    const before = status === 'RESERVED'
     const key = hash({ run, event })
     await client.$transaction(async tx => {
       await assertRun(tx, r, before ? null : key)
@@ -154,7 +189,7 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
         data: { pendingOperation: before ? key : null, version: { increment: 1 } },
       })
       if (changed.count !== 1) blocked()
-      await checkpoint(tx, run, event.action, before ? 'RESERVED' : 'DONE', event)
+      await checkpoint(tx, run, event.action, status, event)
     })
     if (before) started = Date.now()
     else logManagedJourney('design.operation', { ...trace, elapsedMs: Date.now() - started })
@@ -171,71 +206,138 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
         })
       }
     })
-    if (probes.length) {
-      const browser = await startJourneyObserver()
-      try {
-        await observeJourney(browser.page, observerScope, probes, {
-          before: event => effect(event, true),
-          after: event => effect(event, false),
-          cache: async reason => {
-            await checkpoint(client, run, 'get_cached_page', reason)
-            logManagedJourney('design.cache', { ...trace, reason })
-          },
-          observe: async observation => {
-            const { digest, ...body } = observation
-            if (digest !== hash({ scope: observerScope, body, version: 1 }) || !routes.includes(body.route)) blocked()
-            await client.$transaction(async tx => {
-              await assertRun(tx, r)
-              const { id, route, generation, signature, capturedAt } = observation
-              await tx.journeyObservation.create({
-                data: {
-                  ...run,
-                  id,
-                  route,
-                  generation,
-                  signature,
-                  capturedAt: new Date(capturedAt),
-                  scopeHash,
-                  contextJson: json(r.context),
-                  digest: hash(observation),
-                  snapshotJson: json(observation),
-                },
-              })
-              await checkpoint(tx, run, 'inspect_page', body.complete ? 'OBSERVED' : 'INCOMPLETE', { id })
-            })
-          },
-          check: async check => {
-            const probe = probes.find(p => p.id === check.probeId)
-            if (!probe) blocked()
-            await client.$transaction(async tx => {
-              await assertRun(tx, r)
-              const reviewed = plan.recheck
-                ? await tx.journeyVerification.findFirstOrThrow({
-                    where: { ...where, id: plan.pins[probe.id], status: 'VERIFIED' },
-                  })
-                : undefined
-              const result = await recordVerification(
-                tx,
-                run,
-                scopeHash,
-                probe,
-                check,
-                reviewed,
-                plan.recheck?.answers?.[probe.id],
-              )
-              if (result.status === 'VERIFIED') pins[probe.id] = result.id
-              await tx.journeyDesign.update({
-                where: { journeyId },
-                data: { planJson: json(plan), version: { increment: 1 } },
-              })
-            })
-          },
-        })
-      } finally {
-        cleanupUncertain = true
-        await browser.close()
-        cleanupUncertain = false
+    // Retry only acknowledged, read-only checks. Any thrown or uncertain
+    // operation still takes the reconciliation path below.
+    let remaining = probes
+    for (let attempt = r.attemptOffset ?? 0; remaining.length && attempt < 3; attempt++) {
+      const retry: typeof probes = []
+      const interacted = new Set<string>()
+      if (attempt) {
+        await checkpoint(client, run, 'retry_inspection', 'RETRY_' + attempt, { probeIds: remaining.map(p => p.id) })
+        await delay(500 * attempt)
       }
+      // A blocked request permanently closes the guard on its page. Keep the
+      // shared cache for passive reads, but never inherit a previous action's
+      // timers, cookies, or failure when checking an independent example.
+      const batches = observerScope.allowSearch ? remaining.map(p => [p]) : [remaining]
+      for (const batch of batches) {
+        const record = async (check: ObserverCheck) => {
+          const probe = batch.find(p => p.id === check.probeId)
+          if (!probe) blocked()
+          await client.$transaction(async tx => {
+            await assertRun(tx, r)
+            if (
+              attempt < 2 &&
+              check.status === 'UNRESOLVED' &&
+              retryableCheck(probe, check.reason, interacted.has(probe.id))
+            ) {
+              retry.push(probe)
+              await checkpoint(tx, run, 'inspect_page', 'FAILED', {
+                probeId: probe.id,
+                reason: check.reason,
+                observationIds: check.observationIds,
+              })
+              return
+            }
+            const reviewed = plan.recheck
+              ? await tx.journeyVerification.findFirstOrThrow({
+                  where: { ...where, id: plan.pins[probe.id], status: { in: ['VERIFIED', 'ACTION_OBSERVED'] } },
+                })
+              : undefined
+            const result = await recordVerification(
+              tx,
+              run,
+              scopeHash,
+              probe,
+              check,
+              reviewed,
+              plan.recheck?.answers?.[probe.id],
+              attempt + 1,
+            )
+            if (result.status === 'VERIFIED' || result.status === 'ACTION_OBSERVED') pins[probe.id] = result.id
+            await tx.journeyDesign.update({
+              where: { journeyId },
+              data: { planJson: json(plan), version: { increment: 1 } },
+            })
+          })
+        }
+
+        const browser = await startJourneyObserver().catch(() => null)
+        if (!browser) {
+          for (const probe of batch) await record(unresolvedCheck(probe, 'BROWSER_UNAVAILABLE'))
+          continue
+        }
+        let navigation: ObserverEvent | undefined
+        try {
+          await observeJourney(
+            browser.page,
+            observerScope,
+            batch.map(p =>
+              p.fieldName && (p.kind === 'activate' || p.kind === 'type') && needsInteractionPermission(p.fieldName)
+                ? { ...p, interactionApproved: true as const }
+                : p,
+            ),
+            {
+              before: async event => {
+                if (event.action !== 'navigate') interacted.add(event.probeId)
+                await effect(event, 'RESERVED')
+                if (event.action === 'navigate' && event.step === 1) navigation = event
+              },
+              after: async event => {
+                navigation = undefined
+                await effect(event, 'DONE')
+              },
+              cache: async reason => {
+                await checkpoint(client, run, 'get_cached_page', reason)
+                logManagedJourney('design.cache', { ...trace, reason })
+              },
+              observe: async observation => {
+                const { digest, ...body } = observation
+                if (
+                  digest !== hash({ scope: observerScope, body, version: 1 }) ||
+                  (!routes.includes(body.route) &&
+                    !['submit', 'activate', 'fill'].includes(body.transition?.action ?? ''))
+                )
+                  blocked()
+                await client.$transaction(async tx => {
+                  await assertRun(tx, r)
+                  const { id, route, generation, signature, capturedAt } = observation
+                  await tx.journeyObservation.create({
+                    data: {
+                      ...run,
+                      id,
+                      route,
+                      generation,
+                      signature,
+                      capturedAt: new Date(capturedAt),
+                      scopeHash,
+                      contextJson: json(r.context),
+                      digest: hash(observation),
+                      snapshotJson: json(observation),
+                    },
+                  })
+                  await checkpoint(tx, run, 'inspect_page', body.complete ? 'OBSERVED' : 'INCOMPLETE', { id })
+                })
+              },
+              check: record,
+            },
+          )
+        } catch (error) {
+          // The observer preserves a reservation on a lost HTTP response. Only
+          // the first navigation of this isolated browser precedes all actions.
+          if (!navigation || !(error instanceof Error) || error.message !== 'OBSERVER_EFFECT_UNCERTAIN') throw error
+        } finally {
+          cleanupUncertain = true
+          await browser.close()
+          cleanupUncertain = false
+        }
+        if (navigation) {
+          // Release only the exact reservation, after the browser has closed.
+          await effect(navigation, 'INTERRUPTED')
+          for (const probe of batch) await record(unresolvedCheck(probe, 'DOCUMENT_UNAVAILABLE'))
+        }
+      }
+      remaining = retry
     }
     return await client.$transaction(async tx => {
       const revision = await assertRun(tx, r)

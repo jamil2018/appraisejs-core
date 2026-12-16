@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule'
 
-import { readConversationJourneyEvidence } from './conversation-journey-evidence'
+import { readConversationJourneyEvidence, readJourneyRunEvidence } from './conversation-journey-evidence'
 
 const linkedJourney = vi.hoisted(() => vi.fn())
 vi.mock('./conversation-service', () => ({ getLatestConversationJourney: linkedJourney }))
@@ -87,6 +87,7 @@ function fixture(
   const step = {
     id: 'step-1',
     keyword: 'THEN',
+    duration: '3648642748',
     name: 'the confirmation shows an order number',
     status: stepStatus,
     errorMessage: stepStatus === 'FAILED' ? 'Expected order number, found none' : null,
@@ -106,6 +107,19 @@ function fixture(
 beforeEach(() => linkedJourney.mockReset().mockResolvedValue(scope.journeyId))
 
 describe('saved Journey evidence projection', () => {
+  it('uses the project-scoped Journey without depending on a current chat and converts step times to milliseconds', async () => {
+    const { client } = fixture()
+    const result = await readJourneyRunEvidence(
+      { journeyId: scope.journeyId, targetProjectId: scope.targetProjectId },
+      client,
+    )
+    expect(linkedJourney).not.toHaveBeenCalled()
+    expect(client.qualityJourney.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: scope.journeyId, targetProjectId: scope.targetProjectId } }),
+    )
+    expect(result.runs[0]?.steps[0]?.durationMs).toBeCloseTo(3648.642748)
+  })
+
   it('shows a sealed failed checkout step with exact report and screenshot links', async () => {
     const { client } = fixture()
     const result = await readConversationJourneyEvidence(scope, client)

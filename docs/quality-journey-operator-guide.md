@@ -8,61 +8,107 @@ Test Run does not advance a Journey. See [lifecycle flow](agent-lifecycle-flow.m
 Start from one brief. Describe what should happen, choose a provider and model, and set its effort if you want
 to change the default. You can attach one small `.txt`, `.md`, or `.json` file. The composer keeps edits local
 until you choose **Start journey**. Leaving the composer, including to set up a provider, discards unsubmitted
-changes. Set up the provider before entering the brief. Appraise uses the only active environment automatically.
-If more than one is available, choose one in the brief. Saved briefs retain their existing environment scope.
+changes. Set up the provider before entering the brief. Every new Journey requires an active
+environment. Appraise selects the only eligible environment automatically. If several are
+available, choose one in the brief. Check the base URL in **Environments** before starting. Use an owned site where GET
+requests are safe. If none is available, choose **Add environment**.
 
-For a disposable project with verified design enabled and a registered anonymous environment, select
-**Explore the app before asking questions** before **Start journey**. Only grant this on an owned site where
-GET requests are safe. Appraise opens up to three public pages in fresh Chromium sessions before sending the
-brief to the analyst. It uses the starting URL, project hints and relevant visible links. The analyst receives
-visible control types, locations and approved labels. Raw responses, form values and selectors stay out of the
-prompt. Open **Browser exploration** to check which pages were observed. Follow-up questions reuse these results.
+**Start journey** enables read-only browser exploration. New Journeys can visit up to eight pages
+with up to 48 controls per page. Appraise opens each document in a fresh Chromium context before sending the brief to the analyst. It uses the starting URL, project
+hints and relevant visible links. A starting URL must match the selected site and omit query parameters and
+fragments. The analyst receives visible control types, locations and approved labels. Raw responses, form
+values and selectors stay out of the prompt. Open **Browser exploration** to check which pages were observed.
 
-Without permission, the verified designer waits for approval before visiting the app. A suggested page can
-still come from the brief, a saved page or control name, or matching local page filenames. Check the suggested
-page at approval. A saved answer to a starting page question takes priority over the browser suggestion.
+Journey asks for access inside **Requirements** when your brief requires an authenticated user or a
+required page presents a sign-in challenge. Choose **Sign in to app**, sign in yourself in the separate
+window and return to the selected site. Choose **Allow access and continue**. The local session is available
+for protected documents in this project and environment until disconnected, expired or Appraise restarts.
+A changed environment needs fresh approval. Sensitive pages still require explicit sharing permission.
+Only the requested document can use the session cookie. Scripts, API requests, design checks and tests
+do not inherit your session. Apps that require authenticated API calls may show a partial view.
 
-During analysis, choose a suggested answer to save it immediately. Choose **Other** to write a different answer
-inside the question. Open-ended questions show the text field directly. The criteria appear after the analyst
+To reuse a dedicated test account, enter its username and password in that step. Leave both fields empty
+for exploration alone. When you select a test with a **Fill configured credential** step, the test run
+form also offers to save an account if one is missing. Appraise stores the pair in macOS Keychain or
+Windows Credential Manager for the selected project, environment and base URL on this device. Existing
+environment credentials take precedence. Keep credentials out of the brief, instructions and chat.
+Use one **Fill configured credential** step for the username or email field and another for the password
+field. Saving a test account does not sign in automatically or give tests access to your personal session.
+
+Analysis considers the main behavior, alternate inputs, invalid and empty input, limits, state changes
+and recovery. Review the separate examples and expected outcomes. Risks include deferred cases and
+missing evidence. Focused requests keep their narrower scope.
+
+A **Partial view** lists stable controls visible on the page when some resources or sections
+did not load. Appraise does not follow links from a partial view or use it to verify how a feature behaves.
+
+If the starting page cannot load or settle, Appraise tries it twice more in fresh browsers before showing
+**Retry browser exploration**. Sign-in prompts and blocked navigation stop inspection immediately.
+Check that the starting page loads directly with the selected access. Optional pages that fail are skipped. A manual retry
+keeps the same Journey and brief. Appraise only offers it when the failed inspection is verified
+and the brief has not been sent to the agent.
+Follow-up questions reuse these results. Check the suggested page at approval.
+
+The activity line changes as Appraise inspects pages, prepares queries, builds a review or checks results.
+An animated icon marks the current task. When it finishes, the stage keeps a plain message for that task.
+Expand **Test preparation** to see the page recheck and the actions prepared for each approved step.
+**Run tests** shows live step updates and, after the run, the recorded outcomes from the verified report.
+A prepared action alone never counts as a test result. **Browsed application** counts pages the browser actually
+observed. Journey history uses saved evidence. Chat remembers
+completed tool activities in this browser using only activity names linked to the saved reply. Reduced motion
+keeps the same icons and labels without animation.
+
+The agent chooses the answer format for each requirements or scenario question. For a single choice,
+select an answer to save it immediately. For **Select all that apply**, check one or more options and
+choose **Record answer**. You can include **Other** alongside the listed choices. Open-ended questions show the text field directly. The criteria appear after the analyst
 finishes the revision and Appraise publishes it for review. Check the numbered actions and expected results,
 then approve or request a change.
 
-## Verified design for disposable projects
+## Verified design
 
-The testing-only designer is off by default. Keep it off for production and shared projects pending live provider
-qualification. To test on an owned disposable project, back up the database, run `npm run migrate-db`, install
-Chromium with `npx playwright install chromium`, then start the local server with
-`APPRAISE_JOURNEY_DESIGN_PROJECTS` set to a comma-separated list of exact target project IDs. Use an already
-configured provider. Remove the ID and restart to stop enrolling new Journeys. The setting is sampled once at
-creation. Restarting does not change existing assignments, approvals, portfolios, or active designs.
+Every new Journey uses **Scenario design** in every project, including Journeys started from chat, a saved
+draft or a copied brief. Existing Journeys retain their recorded permissions and decisions.
 
-1. In project chat, describe the behavior, anonymous visitor, allowed effects and public test data.
-   Include a public starting URL if you already know it. Choose whether to allow exploration, then select
+When upgrading, back up the database, run `npm run migrate-db` and install Chromium with
+`npx playwright install chromium`. Configure a provider before starting. Use an owned, disposable environment
+for evaluation. Live provider qualification is still pending.
+
+1. In project chat, describe the behavior, anonymous visitor, allowed effects and any fixed data requirements.
+   Include a public starting URL if you already know it. Then select
    **Start journey**. Answer product questions and read the revised criteria before approving. Leave a disputed
    requirement unapproved.
-2. In **Scenario design**, select the environment and approved path. For a page check, supply the exact visible
-   label. For Blogen search, start at `/explore`. Choose header and page body separately. Supply a short probe, a word
-   in a known published title, the exact title and detail path, a controlled no-match example and its empty-state
-   text. Agree on the visible blank-query outcome first. Link each example to the requirements it actually tests.
-   If you cannot supply a reliable signal, pause here. Never enter private text, credentials or personal data.
-3. Review the anonymous read-only grant, including the exact same-origin detail page and the preparation recheck.
-   Only allow it on a site where these actions are known to be safe. The preview shows sanitized semantic controls.
-   The start permission covers viewing the same observed page again during design and preparation. Check any
-   suggested visible label. Typing and submitting search examples still need separate permission. The designer
-   supports simple GET search forms, including JavaScript handlers that load results through read-only requests.
-   New permissions allow same-origin GETs for scripts, styles, images, fonts, media and fetch or XHR data.
-   Cross-origin dependencies, redirects, failed requests and incomplete rendering can prevent verification.
-   No sign-in, cookies or authorization headers are supplied. Existing design permissions keep their original scope.
-4. Treat earlier claims as hints. Open the evidence for each fresh check. **Expected change** requests a live
-   check before a successor can be used. **Different context or data** rechecks the original example after you restore its context.
-   **Possible regression** records a finding and preserves the expectation. **Unsure** keeps the item open.
-   Review the answer, then use **Resume design**. A repeated discrepancy reopens the same question.
-   Never use an answer to change the approved requirement. Changes to intent need a revised charter and approval.
+2. After criteria approval, **Scenario design** matches the requirements to named controls observed in the
+   selected environment and rechecks the page signed out automatically. A visible field establishes its presence
+   only. Journey looks for public examples in the rendered page, including cards, lists, row headings and
+   available options. It can use these examples across features. When searching, it selects a matching
+   item and generates a no-match term. If you specified the first post or a word from its visible text,
+   it follows that rule. Journey preserves the approved expected result and asks if that result is unclear.
+   After three unsuccessful reads, check the selected environment and use **Retry discovery**.
+   Journey can click a button or tab, follow a public link, type into a filter or use Enter in a search box.
+   Design and preparation check the visible outcome. Seeing the original control alone cannot prove success.
+   If a control could change data, review that action before continuing. The approval applies to that exact
+   check through preparation and execution. Unverified background writes remain blocked.
+3. A potentially sensitive starting page such as an account, billing or messages page pauses before access.
+   Review the exact page and what will be shared with the agent. **Not now** leaves access paused. Permission
+   applies to that page, Journey and provider only. Optional sensitive links are skipped. Unavailable resources
+   can prevent verification. **Retry design** repeats a settled, read-only page check without changing criteria.
+   If an Appraise update pauses design before either worker starts, choose **Refresh and continue**.
+   Appraise replaces the unused assignments, rechecks the same page and keeps your approved criteria.
+4. Journey retries transient page failures up to twice. **Browser check interrupted** explains what failed.
+   **Verification blocked** identifies a permission or access limit. **Potential regression** compares the
+   approved result with fresh evidence. Open **Check details** to inspect the observations. **Action observed**
+   means Journey recorded the intended interaction and can design a test for the missing or uncertain outcome.
+   The original expectation stays in the test. Only the test run can establish a pass. If the browser could
+   not perform the action, address the problem and use **Retry design** or **Retry preparation checks**.
+   If the initial page load is interrupted before the first interaction, Journey
+   retries automatically and continues after the page opens. A manual retry appears after three failed attempts.
+   Other findings stay open. An action with an unknown outcome requires reconciliation before retry.
+   If two controls fit an instruction, choose the intended location. Changes to intent need revised criteria.
 5. Review the proposed steps and outcomes, inspect the evidence and operation details when needed, and approve only
    the exact scenarios you intend. A **Still unclear** question applies to the whole portfolio. Answer it and
    review the revised draft before approving any scenario. **Not covered** lists exclusions for information.
    Preparation checks the live target again. If a binding changes, restore the
-   reviewed state or choose **Expected change** to verify the new binding and request a successor review.
+   reviewed state or choose **Request a fresh scenario review** to verify the new binding and request a successor review.
    The original approval remains attached to its exact mapping. Changes to intent require a revised brief.
 6. Inspect the prepared actions and **Review run permission**. Verify environment, effects and exact prepared IDs
    before consenting. Verified designs use anonymous Chromium and the managed Cucumber runner. Only new execution
@@ -87,15 +133,14 @@ Keep the database, evidence and local diagnostics private.
 From a development checkout with the SQLite CLI, a generated Prisma client, a built Cucumber runtime and
 Playwright Chromium installed, run `npx playwright test --config e2e/journey-design.playwright.config.ts`.
 The suite starts a disposable Appraise server, a scripted provider and loopback products. It opens project
-chat, starts the legacy route control, runs two Blogen Journeys, removes and restores the header, then checks
+chat, checks a visible heading in a fresh project, runs two Blogen Journeys, removes and restores the header, then checks
 a separate inventory project. The dynamic search case requires a visible link, script and API result before the
 first question and checks that the answer causes no repeat visit. Set `E2E_RUN_LOCAL_INVENTORY=1` only to authorize one read-only execution against
 the suite's own inventory listener. The Blogen flow stops at the permission screen.
 
 Compare page loads, controlled provider calls, questions, cache hits and time to review for equivalent examples.
-The legacy control checks a single page and cannot establish a speed difference for the four search cases.
-Before wider enrollment, verify each supported provider against authorized test data, including an interrupted
-send, recovery without replay, preparation and fresh execution. Stop enrolling new Journeys on a regression.
+Verify each supported provider against authorized test data, including an interrupted send, recovery without
+replay, preparation and fresh execution. The controlled checks alone cannot establish live provider behavior.
 
 ## Diagnose a stalled managed Journey
 
@@ -180,7 +225,7 @@ review, browser access, or permission when the stage requires it.
 ## Run a journey
 
 1. Choose **New journey** in the Chats sidebar. Write the requirement in your own words and choose **Start journey**. A short brief such as “Check guest checkout” is sufficient.
-2. Watch the current stage, recorded agent messages, and activity. The agent can inspect static document labels at an unambiguous registered environment. Authentication, redirects and client-rendered content can limit what it observes. If Appraise needs a product decision, choose a suggested answer or write your own.
+2. Follow the messages in the current stage. The agent can inspect static document labels at an unambiguous registered environment. Authentication, redirects and client-rendered content can limit what it observes. If Appraise needs a product decision, choose a suggested answer or write your own.
 3. Read the acceptance criteria and exclusions. Choose **Request change** beside an item, write the correction and choose **Send change**. Appraise starts revising that item immediately. Read the revised wording before choosing **Approve criteria**. Complete any project setup shown for the intended environment and destination.
 4. When discovery needs browser evidence, open the offered target, sign in there if required, and choose **Save page inspection**. If the scope offers multiple pages, inspect the pages relevant to the brief and choose **Continue with inspected pages**. Appraise uses the captured pages you reviewed. Approve the scenarios you want to run.
 5. Review the prepared tests, target and effects. In the saved Journey chat, open **Review run permission**, then choose or type **Allow and run these tests** for the displayed scope. The chat saves typed consent with the original run reservation. Results summarize requirement outcomes. Open a finding to inspect the corresponding test run.
@@ -192,7 +237,13 @@ A local managed journey against a disposable checkout reached **Results** on Nov
 
 An earlier independent journey revised a criterion in response to feedback and passed its checkout test but lost the proposed report during submission. Its original outcome remains unresolved. New submissions retain the validated proposal so Appraise can recover that same report without sending the worker a second request.
 
-When the runner finishes, **Test results** shows the recorded outcomes and links to each run. The separate
+The run cockpit stays in **Run tests** after execution. In **Results**, the test report separates test
+outcomes from step outcomes. Expand a test for individual checks, recorded timings and evidence links.
+In **Scenario review**, expand **How the scenarios verify the requirements** to see each approved outcome,
+the proposed action and assertion, and what would make the check fail. Uncovered outcomes prevent approval.
+Filter multiple tests by outcome. A passing run can still leave a requirement unverified. Expand
+**View recorded check outcomes** for the underlying evidence when approved behavior is missing. Unverified results stay separate from passing tests. Check coverage
+limitations before deciding whether the run answered the original question. The separate
 assistant report can still fail to publish. If Appraise can verify retained evidence notes from a rejected
 repair proposal, those notes remain available for reading. An accepted report is required for report review.
 New tests that wait for a page element or compare its text must open the intended page in their own scenario.
@@ -253,12 +304,13 @@ submission. A separate manual assignment uses the steps available to the approve
 express an approved check, start a fresh review in a project with the required steps and locators. A manual assignment
 still needs reviewed mappings and separate permission before the prepared tests can run.
 
-## Inspect the target page
+## Inspection in older Journeys
 
+These instructions apply only to saved Journeys that have a separate **Inspection** stage.
 After criteria approval, Appraise automatically inspects the public page when the approved scope names one environment
 and one route without a configured sign-in policy. It reads the page in a disposable, scoped browser, captures bounded
 control-presence facts, and closes that browser before Scout continues. You can return later while this runs. The browser can load same-origin
-assets and read-only API data. Outside verified design, scenario drafting and retries reuse the accepted inspection.
+assets and read-only API data. Scenario drafting and retries reuse the accepted inspection.
 For a flagged step, **Check the page** requests a fresh anonymous read of the approved pages for this review.
 
 If a page needs sign-in, contains a visible password field, or the scope has multiple environments or routes, the

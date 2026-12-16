@@ -4,6 +4,8 @@ import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 
 const nonce = randomUUID()
+const windows = process.platform === 'win32'
+let jobDrained
 let child
 let childCode = null
 let childExited = false
@@ -75,9 +77,23 @@ async function drain(termWaitMs = 1500, killWaitMs = 2000) {
   if (draining) return
   draining = true
   try {
+    if (windows) {
+      // Cooperative browser shutdown first. Exiting the supervisor forcibly reaps any
+      // remaining members via kill-on-close, but an incomplete drain never earns a receipt.
+      if (!childExited && child.connected) child.send({ type: 'appraise.browser.stop.v1' }, () => {})
+      if (!(await waitForChildClose(termWaitMs + killWaitMs))) throw new Error('Child did not close.')
+      const deadline = Date.now() + killWaitMs
+      while (!jobDrained()) {
+        if (Date.now() >= deadline) throw new Error('Job did not drain.')
+        await new Promise(resolve => setTimeout(resolve, 25))
+      }
+      await send({ type: 'finished', jobDrained: true, browserClosed: resourceState === 'closed' })
+      process.exit(completionCode())
+    }
     await finishDrain(termWaitMs, killWaitMs)
   } catch {
     await send({ type: 'failed', reason: 'group inspection or signaling failed' })
+    if (windows) process.exit(1)
     // IPC or inspection failure stays unverified, but the live leader still
     // owns its group and must not leave descendants running.
     process.kill(-process.pid, 'SIGKILL')
@@ -144,9 +160,11 @@ async function startChild(message) {
   child = spawn(message.command, message.args, {
     cwd: message.cwd,
     env: message.env,
-    stdio: ['inherit', 'inherit', 'inherit', 'pipe'],
+    windowsHide: true,
+    stdio: ['inherit', 'inherit', 'inherit', windows ? 'ipc' : 'pipe'],
   })
-  child.stdio[3].on('data', consumeResourceData)
+  if (windows) child.on('message', message => consumeResourceLine(typeof message === 'string' ? message : 'invalid'))
+  else child.stdio[3].on('data', consumeResourceData)
   child.once('error', async () => {
     await send({ type: 'failed', reason: 'child spawn failed' })
     process.exit(1)
@@ -198,10 +216,20 @@ process.on('disconnect', () => {
   if (child && !childExited) void drain()
 })
 
-execFile('ps', ['-o', 'pgid=', '-p', String(process.pid)], async (error, stdout) => {
-  if (error || Number(stdout.trim()) !== process.pid) {
-    await send({ type: 'failed', reason: 'supervisor is not a verified session leader' })
+if (windows) {
+  try {
+    const { ownWindowsJob } = await import('./windows-capsule-job.mjs')
+    jobDrained = ownWindowsJob()
+    await send({ type: 'ready', managedJob: true })
+  } catch {
+    await send({ type: 'failed', reason: 'Windows job ownership unavailable' })
     process.exit(1)
   }
-  await send({ type: 'ready' })
-})
+} else
+  execFile('ps', ['-o', 'pgid=', '-p', String(process.pid)], async (error, stdout) => {
+    if (error || Number(stdout.trim()) !== process.pid) {
+      await send({ type: 'failed', reason: 'supervisor is not a verified session leader' })
+      process.exit(1)
+    }
+    await send({ type: 'ready' })
+  })

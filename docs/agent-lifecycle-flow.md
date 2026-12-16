@@ -58,11 +58,9 @@ See [the operator guide](quality-journey-operator-guide.md) for worker availabil
 
 ## Journey presentation and observation
 
-The default experience groups canonical lifecycle state into six presentation stages: **Your brief**, **Test
-approach**, **Test scenarios**, **Test preparation**, **Run tests**, and **Results**. This mapping and the derived next
-action are presentation-only; they do not grant permissions or replace canonical stages, revision identities,
-commands, or approval gates. IDs, hashes, Runner nodes, attempts, receipts, and internal event names remain available
-under technical details.
+New Journeys group Discovery and scenario drafting into **Scenario design** in the timeline. **Scenario review**
+shows the proposal for approval. The grouping preserves canonical stages, revision identities, commands and
+approval gates. Existing Journeys retain their recorded workflow.
 
 The Journey detail page polls a project- and Journey-scoped snapshot every ten seconds while visible. The current
 task shows a sanitized runtime observation for internally hosted Journeys: queued, running, waiting, blocked,
@@ -100,10 +98,13 @@ A stalled managed stage refreshes its recovery controls in place. **Retry inspec
 and absence of accepted output for the failed role, then starts a new Inspection revision in the same Journey.
 The original attempt and evidence remain available for audit. The approved criteria, answers, and chat are
 preserved. An uncertain dispatch is never replayed. Repeated clicks on the same failure issue one revision.
-In the opt-in verified designer, Journey confirmation can bind anonymous read-only access to a specific
+Starting a Journey authorizes read-only browser exploration for a specific
 environment version and requirement. Appraise reserves one exploration before the first analysis send and
 reuses its sanitized result on clarification. A copied brief carries no permission. New grants allow same-origin
-asset and API GET requests. The designer rechecks observed controls after approval, and typing, search
+asset and API GET requests. When a required page needs sign-in, the Requirements stage offers one
+local session approval per project and environment. Only the protected document request can use that
+session. The optional automation account goes directly to the local operating system credential store. Optional
+sensitive links are skipped. Required sensitive pages still need permission to visit and share. The designer rechecks observed controls after approval, and typing, search
 submission and execution still have distinct approval gates. See the [operator guide](quality-journey-operator-guide.md).
 
 Anonymous Inspection lets the main page load same-origin styles, scripts, images, fonts, media and API data
@@ -174,7 +175,7 @@ lets Automator bind a frozen built-in without treating unrelated project definit
 During Discovery, anonymous and authenticated target observation use the Appraise-owned scoped browser panel. The
 panel launches a headed, non-persistent browser context bound to the active Journey, target, discovery revision,
 Scout work item, environment, frozen route and exact target origin. Password, SSO and MFA entry occur only in that
-target browser; no Appraise action accepts credentials, cookies, storage state or arbitrary script. Expiry, logout,
+target browser. Discovery actions accept no credentials, cookies, storage state or arbitrary script. Expiry, logout,
 revocation and context replacement close the context, while process restart invalidates every process-local session.
 External page close/crash, context close, and browser disconnect synchronously fence session authority before
 cleanup. Startup loss prevents session exposure; loss before the confirmation commit invalidates its reserved operation.

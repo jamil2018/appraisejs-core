@@ -77,3 +77,15 @@ it('carries the saved proposal digest to the correction service and wakes only t
   expect(mocks.schedule).toHaveBeenCalledOnce()
   expect(mocks.recover).not.toHaveBeenCalled()
 })
+
+it('requires an explicit browser recovery and schedules only the bound successor', async () => {
+  const failed = { attemptId: 'old', failureHash: hash, browserRetry: true }
+  mocks.correction.mockResolvedValue(failed)
+  const recovery = await readJourneyAnalysisRecovery(scope)
+  expect(recovery).toEqual({ kind: 'browser', attemptId: 'old', failureHash: hash })
+  expect(mocks.schedule).not.toHaveBeenCalled()
+  mocks.issue.mockResolvedValue({ expectedStateHash: hash })
+  await expect(resumeJourneyAnalysis({ ...scope, recovery })).resolves.toMatchObject({ success: true })
+  expect(mocks.issue).toHaveBeenCalledWith({ ...scope, targetProjectId: 'project', ...failed })
+  expect(mocks.schedule).toHaveBeenCalledOnce()
+})

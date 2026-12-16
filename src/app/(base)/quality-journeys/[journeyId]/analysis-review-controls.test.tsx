@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -64,6 +64,55 @@ beforeEach(() => {
 })
 
 describe('AnalysisReviewControls', () => {
+  it('groups mixed criteria once per type and keeps changes tied to the selected item', async () => {
+    const user = userEvent.setup()
+    function row(id: string, caseType?: string) {
+      return {
+        obligationId: id,
+        requirementId: 'REQ-PAYMENT',
+        statement: 'Check ' + id,
+        acceptanceSignals: ['Result for ' + id],
+        caseType,
+      }
+    }
+    const obligations = [
+      row('decline', 'NEGATIVE'),
+      row('card', 'CORE'),
+      row('legacy'),
+      row('expired', 'NEGATIVE'),
+      row('receipt', 'CORE'),
+    ]
+    render(
+      <AnalysisReviewControls
+        analysis={{ ...analysis, questions: [], obligations }}
+        analysisReviewHash={digest('b')}
+        answerable
+        journeyId="journey-1"
+        stage="ANALYSIS_REVIEW"
+        stateHash={digest('c')}
+        unresolvedQuestionIds={[]}
+      />,
+    )
+    const review = within(screen.getByRole('region', { name: 'Acceptance criteria review' }))
+    expect(review.getAllByRole('heading').map(h => h.textContent)).toEqual(['Core', 'Negative', 'Other'])
+    const core = review.getByRole('list', { name: 'Core' })
+    expect(core.children).toHaveLength(2)
+    expect(core.children[0]).toHaveTextContent('Check card')
+    expect(core.children[1]).toHaveTextContent('Result for receipt')
+    const negative = review.getByRole('list', { name: 'Negative' })
+    expect(negative).toHaveAttribute('start', '3')
+    expect(negative.children[1]).toHaveTextContent('Result for expired')
+    expect(review.getByRole('list', { name: 'Other' })).toHaveTextContent('Check legacy')
+    await user.click(within(negative).getByRole('button', { name: 'Request change: Check expired' }))
+    await user.type(review.getByLabelText('Your requested change'), 'Include the error message.')
+    await user.click(review.getByRole('button', { name: 'Send change' }))
+    expect(mocks.requestRevision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        feedback: expect.stringContaining('"kind":"obligation","id":"expired","feedback":"Include the error message."'),
+      }),
+    )
+  })
+
   it('blocks approval for missing Discovery setup while allowing a revision request', async () => {
     render(
       <AnalysisReviewControls
@@ -528,4 +577,46 @@ it('reveals a custom field only on Other and never reuses its text for a new que
     />,
   )
   expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+it('keeps multiple choices as a draft, supports Other alongside them and submits exactly one answer', async () => {
+  const user = userEvent.setup()
+  const question = {
+    ...analysis.questions[0],
+    selectionMode: 'multiple' as const,
+    suggestedAnswers: ['Cards', 'Wallets', 'Bank transfer', 'Other'],
+  }
+  const content = (
+    <AnalysisReviewControls
+      journeyId="journey-1"
+      stage="ANALYSIS"
+      answerable
+      stateHash={digest('c')}
+      analysisReviewHash={digest('b')}
+      unresolvedQuestionIds={['payment-method']}
+      analysis={{ ...analysis, publication: null, questions: [question] }}
+    />
+  )
+  const first = render(content)
+  const box = (name: string) => screen.getByRole('checkbox', { name })
+  const submit = () => screen.getByRole('button', { name: 'Record answer' })
+  expect(submit()).toBeDisabled()
+  await user.click(box('Wallets'))
+  await user.click(box('Cards'))
+  await user.click(box('Bank transfer'))
+  await user.click(box('Bank transfer'))
+  expect(mocks.answer).not.toHaveBeenCalled()
+  first.unmount()
+  render(content)
+  expect(box('Cards')).toBeChecked()
+  expect(box('Wallets')).toBeChecked()
+  expect(box('Bank transfer')).not.toBeChecked()
+  await user.click(box('Other'))
+  expect(submit()).toBeDisabled()
+  await user.type(screen.getByRole('textbox'), 'Cash')
+  expect(screen.getByText('3 selected')).toBeVisible()
+  await user.click(submit())
+  expect(mocks.answer).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ answer: '• Cards\n• Wallets\nOther — Cash', questionId: 'payment-method' }),
+  )
 })

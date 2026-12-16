@@ -1,0 +1,444 @@
+import {
+  designProbeSchema,
+  type PublicExample,
+  designerCommandSchema,
+  type DesignProbe,
+  type DesignerCommand,
+  type DesignerView,
+} from '@/lib/quality-journey/designer'
+import {
+  coverageCriteria,
+  excluded,
+  interactionIntent,
+  matchesSearchField,
+  passiveCriterion,
+  searchNeeds,
+  missingDesignCoverage,
+  type CoverageCharter,
+} from '@/lib/quality-journey/requirement-coverage'
+import { sensitivePage } from './analysis-browser-grant'
+import type { currentBrowserPreview } from './analysis-browser-grant'
+
+import { exampleKind, searchTerm } from '@/lib/quality-journey/behavior-cases'
+type Preview = Awaited<ReturnType<typeof currentBrowserPreview>>
+type Control = NonNullable<DesignerView['preview']>[number]['controls'][number]
+
+function relevance(label: string, control: Control) {
+  const text = label.toLowerCase()
+  const name = control.name.toLowerCase()
+  const search = /\b(search\w*|find|quer(?:y|ies)|results?)\b/i.test(text)
+  const field = control.role === 'searchbox'
+  const words = name.match(/[\p{L}\p{N}]{3,}/gu) ?? []
+  const tokens = new Set(text.match(/[\p{L}\p{N}]+/gu))
+  const matches = words.filter(
+    word =>
+      !['the', 'and', 'for', 'app', 'page', 'button', 'link', 'header', 'main'].includes(word) && tokens.has(word),
+  ).length
+  if (!matches && !(field && search)) return 0
+  return (
+    matches +
+    (text.includes(name) ? 5 : 0) +
+    (field && search ? 10 : 0) +
+    (text.includes(control.role) ? 3 : 0) +
+    (text.includes(control.region) ? 3 : 0)
+  )
+}
+
+// An action must name exactly one actual control. A public example can
+// support an observation, but cannot supply a target or authorize input.
+function interactiveChecks(page: NonNullable<Preview>['pages'][number], criteria: ReturnType<typeof coverageCriteria>) {
+  const probes: DesignProbe[] = []
+  for (const criterion of criteria) {
+    const intent = interactionIntent(criterion)
+    const candidates = page.controls.filter(c => {
+      if (!intent) return passiveCriterion(criterion, c.name)
+      if (intent.fieldName !== c.name || (intent.region && intent.region !== c.region)) return false
+      return intent.kind === 'activate' ? c.role === 'button' || c.role === 'link' : c.role === 'textbox'
+    })
+    if (candidates.length !== 1 || !candidates[0].enabled) return
+    const control = candidates[0]
+    if (
+      intent &&
+      (page.controls.some(c => c.name === intent.expected) ||
+        page.examples?.some(example => example.title === intent.expected))
+    )
+      return
+    const parsed = designProbeSchema.safeParse({
+      id: 'check_' + criterion.criterionIndex,
+      criterionIndices: [criterion.criterionIndex],
+      requirementIds: [criterion.requirementId],
+      route: page.path,
+      region: control.region,
+      targetRole: control.role,
+      kind: intent?.kind ?? 'inspect',
+      expected: intent?.expected ?? control.name,
+      ...(intent && { fieldName: intent.fieldName }),
+      ...(intent?.query && { query: intent.query }),
+    })
+    if (!parsed.success) return
+    probes.push(parsed.data)
+  }
+  return probes
+}
+
+export function automaticChecks(
+  preview: Preview,
+  routes: string[],
+  environments: DesignerView['environments'],
+  requirements: DesignerView['requirements'],
+  charter: CoverageCharter = { requirements: requirements.map(r => ({ requirementId: r.id, statement: r.label })) },
+): Extract<DesignerCommand, { type: 'authorize' }> | undefined {
+  if (
+    !preview?.recheck ||
+    !requirements.length ||
+    requirements.length > 128 ||
+    !environments.some(e => e.id === preview.environmentId && e.origin === preview.origin)
+  )
+    return
+  const criteria = coverageCriteria(charter)
+  const interactive = criteria.some(interactionIntent)
+  if (interactive && criteria.length > 16) return
+  const cases = requirements.flatMap(req => {
+    const typed = charter.obligations?.filter(o => o.requirementId === req.id && o.caseType) ?? []
+    return typed.length ? typed.map(o => ({ ...req, label: [o.statement, ...o.acceptanceSignals].join(' ') })) : [req]
+  })
+  let best: { score: number; probes: DesignProbe[] } | undefined
+  for (const page of preview.pages) {
+    if (!page.observed || !routes.includes(page.path) || !/^[a-z0-9_/-]+$/.test(page.path)) continue
+    if (interactive) {
+      const probes = interactiveChecks(page, criteria)
+      if (!probes) continue
+      best = { score: 0, probes }
+      break
+    }
+    const observed = [...page.controls]
+    for (const example of page.access ? [] : (page.examples ?? [])) {
+      if (!['heading', 'link'].includes(example.role) || observed.some(c => c.name === example.title)) continue
+      observed.push({ name: example.title, role: example.role, region: 'main', enabled: true })
+    }
+    const controls = observed.filter(
+      c =>
+        c.enabled &&
+        c.name &&
+        observed.filter(other => other.role === c.role && other.name === c.name && other.region === c.region).length ===
+          1,
+    )
+    const grouped = new Map<Control, DesignProbe>()
+    let score = 0
+    for (const req of cases) {
+      const needs = searchNeeds(charter, req.id)
+      if (needs?.match || needs?.empty) return
+      const candidates = controls
+        .filter(
+          c =>
+            !excluded(charter, c.name) &&
+            (!needs || (c.role === 'searchbox' && (!needs.header || c.region === 'header'))),
+        )
+        .map(control => ({ control, score: relevance(req.label, control) }))
+        .filter(c => c.score > 0)
+        .sort((a, b) => b.score - a.score)
+      const match = candidates.find(
+        ({ control }) =>
+          designProbeSchema.safeParse({
+            id: 'inspect',
+            kind: 'inspect',
+            route: page.path,
+            expected: control.name,
+            targetRole: control.role,
+            region: control.region,
+            requirementIds: [req.id],
+          }).success,
+      )
+      if (!match || candidates.filter(c => c.score === match.score).length > 1) break
+      score += match.score
+      const c = match.control
+      const existing = grouped.get(c)
+      if (existing) {
+        if (!existing.requirementIds.includes(req.id)) existing.requirementIds.push(req.id)
+      } else
+        grouped.set(
+          c,
+          designProbeSchema.parse({
+            id: 'inspect_' + (grouped.size + 1),
+            kind: 'inspect',
+            route: page.path,
+            expected: c.name,
+            targetRole: c.role,
+            region: c.region,
+            requirementIds: [req.id],
+          }),
+        )
+    }
+    const probes = Array.from(grouped.values())
+    if (probes.length > 16 || probes.flatMap(p => p.requirementIds).length !== cases.length) continue
+    if (!best || score > best.score) best = { score, probes }
+  }
+  if (best && !missingDesignCoverage(charter, best.probes))
+    return {
+      type: 'authorize',
+      environmentId: preview.environmentId,
+      loadResources: true,
+      useStartGrant: true,
+      allowSearch: false,
+      probes: best.probes,
+    }
+}
+
+// Recompute the field, route,
+// environment and requirement links from the approved server-side snapshot.
+export function searchDesign(
+  preview: Preview,
+  routes: string[],
+  environments: DesignerView['environments'],
+  charter: CoverageCharter,
+) {
+  if (
+    !preview?.recheck ||
+    !environments.some(e => e.id === preview.environmentId && e.origin === preview.origin) ||
+    !charter.requirements.length
+  )
+    return
+  const requirements = charter.requirements
+    .map(r => ({
+      id: r.requirementId,
+      needs: searchNeeds(charter, r.requirementId),
+    }))
+    .filter(r => r.needs?.match || r.needs?.empty)
+  if (!requirements.length) return
+  const fields = preview.pages.flatMap(page =>
+    page.observed && routes.includes(page.path)
+      ? page.controls
+          .filter(
+            c =>
+              c.enabled &&
+              c.role === 'searchbox' &&
+              c.name &&
+              !excluded(charter, c.name) &&
+              requirements.every(r => !r.needs?.header || c.region === 'header') &&
+              page.controls.filter(other => other.region === c.region && other.role === 'searchbox').length === 1 &&
+              requirements.every(r => r.needs && matchesSearchField(r.needs.text, c.name)) &&
+              designProbeSchema.safeParse({
+                id: 'field',
+                route: page.path,
+                region: c.region,
+                kind: 'inspect',
+                expected: c.name,
+                requirementIds: requirements.map(r => r.id),
+              }).success,
+          )
+          .map(c => ({ route: page.path, field: c }))
+      : [],
+  )
+  const starting = fields.filter(f => f.route === preview.pages[0].path)
+  const sharedHeader =
+    starting.length === 1 &&
+    starting[0].field.region === 'header' &&
+    fields.every(f => f.field.region === 'header' && f.field.name === starting[0].field.name)
+  const candidates =
+    sharedHeader || (starting.length && requirements.every(r => /\b(starting|start|home) page\b/i.test(r.needs!.text)))
+      ? starting
+      : fields
+  if (candidates.length !== 1) return
+  const [{ route, field }] = candidates
+  const allCriteria = coverageCriteria(charter)
+  const criteria = allCriteria.filter(c => requirements.some(r => r.id === c.requirementId))
+  const other = allCriteria.filter(c => !criteria.includes(c))
+  if (other.length && !other.some(interactionIntent)) return
+  const variants = charter.obligations?.flatMap(o => (o.searchCase ? [o.searchCase] : [])) ?? []
+  if (variants.length > 16 || new Set(variants).size !== variants.length) return
+  const request = {
+    ...(variants.length && { variants }),
+    page: preview.origin + route,
+    label: field.name,
+    match: requirements.some(r => r.needs?.match),
+    empty: requirements.some(r => r.needs?.empty),
+  }
+  const page = preview.pages.find(p => p.path === route)!
+  const interactions = interactiveChecks(page, other)
+  if (!interactions) return
+  const instructions = criteria
+    .filter(c => (variants.length ? c.searchCase === 'MATCH' : !c.searchCase))
+    .map(c => c.behavior)
+    .join(' ')
+  const articlesOnly = /\b(?:posts?|articles?)\b/i.test(field.name + ' ' + instructions)
+  const fixed = /\b(?:never|not|avoid|without|exactly|literal|fixed|specific)\b|["“]/i.test(instructions)
+  const bodyCriteria = criteria.filter(
+    c =>
+      !c.searchCase &&
+      /\b(?:word|term)\b/i.test(c.behavior) &&
+      /\b(?:first |visible |available )+(?:[\p{L}]+)(?:['’]s)? (?:body|content|contents)\b/iu.test(c.behavior),
+  )
+  const messages = new Set(
+    criteria.flatMap(c => {
+      if (c.searchCase && exampleKind(c.searchCase) !== 'empty') return []
+      const match = c.outcome.match(
+        /^(?:(?:the )?(?:message )?)?["“]?(No (?:matching )?(?:posts|articles|results)(?: (?:were )?found)?)["”]?(?: (?:appears|is (?:shown|displayed)|is visible))?[.]?$/i,
+      )
+      return match ? [match[1]] : []
+    }),
+  )
+  const emptyMessage = messages.size === 1 ? [...messages][0] : undefined
+  const source =
+    request.match &&
+    !page.access &&
+    !preview.sensitiveStart &&
+    !fixed &&
+    !sensitivePage(preview.origin, route) &&
+    !/\b(?:users?|members?|profiles?|customers?|accounts?|contacts?|patients?|people|employees?)\b/i.test(field.name)
+      ? {
+          route,
+          environmentId: preview.environmentId,
+          origin: preview.origin,
+          body: !!bodyCriteria.length,
+          articlesOnly,
+          first: /\bfirst\b/i.test(instructions),
+          needsMessage: request.empty && !emptyMessage,
+        }
+      : undefined
+  function authorize(
+    answer: Extract<DesignerCommand, { type: 'searchExamples' }>,
+    bodyWord?: string,
+  ): Extract<DesignerCommand, { type: 'authorize' }> | undefined {
+    if (request.match !== !!answer.match || request.empty !== !!answer.empty) return
+    if (
+      answer.match &&
+      answer.empty &&
+      (answer.match.query.toLowerCase() === answer.empty.query.toLowerCase() ||
+        answer.match.expected.toLowerCase() === answer.empty.expected.toLowerCase())
+    )
+      return
+    const probes: DesignProbe[] = []
+    const choices = variants.length
+      ? variants.map(variant => ({ variant, key: exampleKind(variant) }))
+      : (['match', 'empty'] as const).map(key => ({ key, variant: undefined }))
+    for (const { key, variant } of choices) {
+      const example = answer[key]
+      if (!example) continue
+      const assigned = criteria.filter(c => variant && c.searchCase === variant)
+      const linked = requirements.filter(r => (variant ? assigned.some(c => c.requirementId === r.id) : r.needs?.[key]))
+      const query = variant ? searchTerm(variant, example.query) : example.query
+      if (
+        !query ||
+        query.length > 80 ||
+        probes.some(p => p.query === query) ||
+        (variant && !['MATCH', 'NO_MATCH'].includes(variant) && query === example.query)
+      )
+        return
+      if (excluded(charter, example.expected) || example.expected === field.name) return
+      probes.push(
+        designProbeSchema.parse({
+          id: 'search_' + (variant?.toLowerCase() ?? key),
+          ...(assigned.length && { criterionIndices: assigned.map(c => c.criterionIndex) }),
+          kind: key === 'match' ? 'search' : 'empty',
+          route,
+          fieldName: field.name,
+          region: field.region,
+          ...example,
+          query,
+          requirementIds: linked.map(r => r.id),
+          ...(linked.some(r => r.needs?.enter) && { pressEnter: true }),
+          ...(linked.some(r => r.needs?.retain) && { retainQuery: true }),
+        }),
+      )
+    }
+    if (bodyWord && answer.match && bodyCriteria.length) {
+      const title = probes.find(p => p.kind === 'search')
+      if (!title || probes.some(p => p.query === bodyWord)) return
+      probes.push(
+        designProbeSchema.parse({
+          ...title,
+          id: 'search_body',
+          query: bodyWord,
+          criterionIndices: bodyCriteria.map(c => c.criterionIndex),
+          requirementIds: [...new Set(bodyCriteria.flatMap(c => (c.requirementId ? [c.requirementId] : [])))],
+        }),
+      )
+    }
+    probes.push(...interactions!)
+    if (probes.length > 16 || missingDesignCoverage(charter, probes)) return
+    return { type: 'authorize', environmentId: preview!.environmentId, allowSearch: true, loadResources: true, probes }
+  }
+  function fromContentExamples(examples: PublicExample[], message?: string) {
+    if (!source || !!message !== source.needsMessage) return
+    for (const { title, word, role } of source.first ? examples.slice(0, 1) : examples) {
+      if (role === 'option' || (source.body && !word) || (word && title.toLowerCase().includes(word.toLowerCase())))
+        continue
+      const expected = emptyMessage ?? message
+      const parsed = designerCommandSchema.safeParse({
+        type: 'searchExamples',
+        match: { query: title, expected: title },
+        ...(request.empty && { empty: { query: 'zzqvjkxunmatched', expected } }),
+      })
+      if (!parsed.success || parsed.data.type !== 'searchExamples') continue
+      const plan = authorize(parsed.data, source.body ? word : undefined)
+      if (plan) return plan
+    }
+  }
+  return { request, authorize, source, fromContentExamples, interactions }
+}
+
+// Ask only when two observed controls satisfy the same approved action
+// and the requirements do not already identify which location to use.
+// The answer selects a server-generated plan, never a supplied selector.
+export function ambiguousTargets(
+  preview: Preview,
+  routes: string[],
+  environments: DesignerView['environments'],
+  requirements: DesignerView['requirements'],
+  charter: CoverageCharter,
+) {
+  if (!preview?.recheck) return
+  const criteria = coverageCriteria(charter)
+  for (const criterion of criteria) {
+    const intent = interactionIntent(criterion)
+    if (!intent || intent.region) continue
+    const requirement = requirements.find(r => r.id === criterion.requirementId)
+    if (
+      !requirement ||
+      /\b(header|main|body|toolbar|sidebar|footer|navigation)\b/i.test(requirement.label + ' ' + criterion.behavior)
+    )
+      continue
+    for (const page of preview.pages) {
+      if (!page.observed || page.partial || !routes.includes(page.path)) continue
+      const targets = page.controls.filter(
+        c =>
+          c.name === intent.fieldName &&
+          (intent.kind === 'type' ? c.role === 'textbox' : ['button', 'link'].includes(c.role)),
+      )
+      if (targets.length !== 2 || targets.some(t => !t.enabled) || targets[0].region === targets[1].region) continue
+      const plans = targets
+        .map(target => {
+          const controls = page.controls.filter(c => !targets.includes(c) || c === target)
+          const plan = automaticChecks(
+            { ...preview, pages: [{ ...page, controls }] },
+            routes,
+            environments,
+            requirements,
+            charter,
+          )
+          if (
+            !plan ||
+            !plan.probes.some(p => p.criterionIndices?.includes(criterion.criterionIndex) && p.region === target.region)
+          )
+            return
+          const label =
+            (target.region === 'header' ? 'Header' : 'Page body') +
+            ' · ' +
+            (target.role === 'textbox' ? 'text field' : target.role) +
+            ' “' +
+            target.name +
+            '”'
+          return { label, plan }
+        })
+        .filter(t => !!t)
+      if (plans.length === 2)
+        return {
+          name: intent.fieldName,
+          route: page.path,
+          action: criterion.behavior,
+          expected: criterion.outcome,
+          plans,
+        }
+    }
+  }
+}

@@ -131,7 +131,7 @@ export function useQualityJourneyCreateIntake({
           expectedDraftHash: string
           requirementHash: string
           templateVersionId?: string
-          browserGrant?: AnalysisBrowserGrant
+          browserGrant: AnalysisBrowserGrant
         }
       }
     | undefined
@@ -256,7 +256,7 @@ export function useQualityJourneyCreateIntake({
     }
   }
 
-  function submit(templateVersionId?: string, browserGrant?: AnalysisBrowserGrant) {
+  function submit(browserGrant: AnalysisBrowserGrant, templateVersionId?: string) {
     if (!requirement.objective) {
       updateView({ error: 'Describe what you want to validate before starting.' })
       focusIntakeField('quality-journey-objective')
@@ -284,7 +284,7 @@ export function useQualityJourneyCreateIntake({
               expectedDraftHash: activeDraft.draftHash,
               requirementHash: verified.hash,
               ...(templateVersionId ? { templateVersionId } : {}),
-              ...(browserGrant && { browserGrant }),
+              browserGrant,
             },
           }
           // Retain the exact request if the response is lost after confirmation commits.

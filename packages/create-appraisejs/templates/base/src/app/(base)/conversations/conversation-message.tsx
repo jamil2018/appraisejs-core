@@ -1,4 +1,5 @@
 import { chatNextStep, creationQuestion } from '@/lib/conversation/chat-next-step'
+import { SavedChatActivities } from './chat-activity-log'
 import { ChatNextStep } from './chat-next-step'
 import { ArrowUpRight, Paperclip } from 'lucide-react'
 import Link from 'next/link'
@@ -117,6 +118,9 @@ export function ConversationMessageItem({
     <li data-role={message.role} className="flex min-w-0 flex-col gap-2 data-[role=USER]:items-end">
       {!fromUser && !reply && <span className="sr-only">Appraise</span>}
       <div className="min-w-0 max-w-full space-y-2">
+        {!fromUser && (
+          <SavedChatActivities projectId={projectId} conversationId={message.conversationId} messageId={message.id} />
+        )}
         {reply ? (
           <>
             <ProviderLabel

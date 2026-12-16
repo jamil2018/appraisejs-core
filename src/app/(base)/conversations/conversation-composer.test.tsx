@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { SavedChatActivities } from './chat-activity-log'
 import { webcrypto } from 'node:crypto'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -428,20 +429,36 @@ it('shows provider and verified lookup activity until the response replaces it',
     )
     await waitFor(() => expect(stream).toHaveBeenCalledOnce())
     const report = stream.mock.calls[0][2]
-    act(() => report({ kind: 'waiting' }))
+    act(() => report({ kind: 'waiting', conversationId: 'saved', messageId: 'verified-reply' }))
     expect(screen.getByText('Calling Grok Build…')).toBeVisible()
     act(() => report({ kind: 'activity', stage: 'working' }))
     expect(screen.getByText('Looking into test scenarios…')).toBeVisible()
     expect(screen.queryByText('Counting saved test scenarios…')).toBeNull()
-    act(() => report({ kind: 'activity', stage: 'counting' }))
+    act(() => report({ kind: 'activity', stage: 'query' }))
+    expect(
+      screen.getByText('Preparing a project query…').closest('[role=status]')?.querySelector('[data-agent-icon=query]'),
+    ).not.toBeNull()
+    expect(screen.queryByRole('log', { name: 'Completed activities' })).toBeNull()
+    act(() => {
+      report({ kind: 'completed', stage: 'query' })
+      report({ kind: 'activity', stage: 'counting' })
+    })
+    expect(screen.getByText('Prepared a project query')).toBeVisible()
+    expect(screen.queryByText('Counted saved test scenarios')).toBeNull()
     expect(screen.getByText('Counting saved test scenarios…').closest('[role=status]')).toHaveAttribute(
       'aria-atomic',
       'true',
     )
+    act(() => report({ kind: 'completed', stage: 'counting' }))
     act(() => report({ kind: 'settled', source: 'appraise', text: 'This project has 12 saved test scenarios.' }))
     expect(screen.queryByText('Counting saved test scenarios…')).toBeNull()
     expect(screen.getByText('This project has 12 saved test scenarios.')).toBeVisible()
+    expect(screen.getByText('Counted saved test scenarios')).toBeVisible()
     await act(async () => response.resolve({ success: true, conversationId: 'saved' }))
+    const log = render(<SavedChatActivities projectId="other" conversationId="saved" messageId="verified-reply" />)
+    expect(screen.queryByText('Counted saved test scenarios')).toBeNull()
+    log.rerender(<SavedChatActivities projectId="project-1" conversationId="saved" messageId="verified-reply" />)
+    expect(screen.getByText('Counted saved test scenarios')).toBeVisible()
   } finally {
     stream.mockRestore()
   }

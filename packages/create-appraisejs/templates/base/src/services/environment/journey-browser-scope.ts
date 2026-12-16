@@ -1,9 +1,6 @@
 import type { Environment } from '@prisma/client'
 import { analysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 
-export function enrollJourneyDesigner(projectId: string) {
-  return process.env.APPRAISE_JOURNEY_DESIGN_PROJECTS?.split(',').some(id => id.trim() === projectId)
-}
 export const browserFields = {
   id: true,
   baseUrl: true,
@@ -21,6 +18,13 @@ export function anonymousBrowserScope(env: Pick<Environment, keyof typeof browse
     env.discoveryAuthTransitPolicyJson
   )
     return
+  return analysisBrowserGrant.safeParse({ environmentId: env.id, scopeVersion: env.scopeVersion, baseUrl: env.baseUrl })
+    .data
+}
+
+// A new Journey always starts without a browser session or saved credentials.
+// An environment with automation credentials can still have public pages.
+export function journeyStartScope(env: Pick<Environment, 'id' | 'baseUrl' | 'scopeVersion'>) {
   return analysisBrowserGrant.safeParse({ environmentId: env.id, scopeVersion: env.scopeVersion, baseUrl: env.baseUrl })
     .data
 }

@@ -1,6 +1,10 @@
 'use client'
 
-import { Check, CircleAlert, LoaderCircle } from 'lucide-react'
+import { useContext } from 'react'
+import { StageMessageContext } from './stage-messages'
+import { AgentWorking, type AgentWork } from '@/components/agent-activity/agent-activity'
+import type { ManagedWorkerProgressKind } from '@/lib/quality-journey/managed-progress'
+import { Check, CircleAlert } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { journeyStageName } from '@/lib/quality-journey/journey-stages'
@@ -40,6 +44,31 @@ export function JourneyStageLabel({
   )
 }
 
+const designActivity = {
+  WAITING: 'Preparing the designer',
+  AUTHORIZE: 'Checking the approved page',
+  RUNNING: 'Checking the approved examples',
+  RECOVERING_PAGE: 'Retrying the interrupted page load',
+  QUESTIONS: 'Choose the control to check',
+  ATTENTION: 'Some checks need attention',
+  REGRESSION: 'Potential regressions found',
+  SEARCH_EXAMPLES: 'Test data needs attention',
+  RETRY: 'Page check needs a retry',
+  READY: 'Browser checks complete. Preparing scenarios.',
+  REFRESH: 'Scenario design paused after an update',
+  BLOCKED: 'Project resources need review',
+  PAUSED: 'Design paused at a saved checkpoint',
+  UNKNOWN: 'The designer needs help reconciling an action',
+}
+
+const executionLabels = {
+  attention: 'Test run needs attention',
+  stopping: 'Stopping the test run',
+  running: 'Running approved tests',
+  reserved: 'Waiting for the test run to start',
+}
+export type ExecutionActivity = keyof typeof executionLabels
+
 type Activity = {
   stage: string
   revision: boolean
@@ -51,17 +80,33 @@ type Activity = {
   question: boolean
   scenarioPending?: boolean
   discoveryCaptureStatus?: string | null
-  designActivity?: string
+  designStatus?: keyof typeof designActivity
   awaitingTestPlan?: boolean
   awaitingReportReview?: boolean
   runReport?: { cycleId: string; href: string | null }
-  executionActivity?: string
+  executionActivity?: ExecutionActivity
   blocked: boolean
   consent: boolean
   lastEvent?: string
   lastEventAt?: string
 }
 
+const inspectionHelp = {
+  FRAME_PRESENT: 'The starting page contains an embedded frame. Use a public page that opens directly.',
+  CAPTURE_UNAVAILABLE:
+    'The browser couldn’t capture the page. Check that the starting page stays open and finishes loading.',
+  UNSTABLE_PAGE: 'The page kept changing during inspection. Wait for the app to settle, then retry.',
+  NO_PUBLIC_CONTROLS:
+    'The page loaded only partly and no usable controls were visible. Check that the page works when signed out.',
+  UNREACHABLE:
+    'Check that the app is running and the page loads in a private window. If the server is starting up, wait a moment and retry.',
+  SIGN_IN_REQUIRED: 'This page requires sign-in. Check whether the starting page is available to signed-out visitors.',
+  REDIRECT_BLOCKED: 'The starting page redirects. Check that the project URL points directly to a public page.',
+  BLOCKED:
+    'The page tried to navigate or connect outside the approved scope. Check that it works on the selected origin.',
+  INCOMPLETE:
+    'Open the starting page in a private window. Check that it loads fully without signing in or redirecting.',
+}
 const agentSetupLabel = 'The selected assistant needs setup'
 const availableRunReport = 'The run report is available. The agent’s analysis is unavailable.'
 
@@ -85,7 +130,14 @@ function activityLabel(state: Activity, runtime?: string | null, role?: string, 
   }
   if (state.blocked) return 'Action needed to continue'
   if (state.question) return 'Waiting for your answer'
-  if (state.stage === 'DISCOVERY' && state.designActivity && runtime !== 'RUNNING') return state.designActivity
+  if (
+    (state.stage === 'DISCOVERY' ||
+      (state.stage === 'AUTOMATION' &&
+        ['ATTENTION', 'REGRESSION', 'RETRY', 'RECOVERING_PAGE'].includes(state.designStatus ?? ''))) &&
+    state.designStatus &&
+    runtime !== 'RUNNING'
+  )
+    return designActivity[state.designStatus]
   if (state.stage === 'DISCOVERY') {
     switch (state.discoveryCaptureStatus) {
       case 'INSPECTING':
@@ -99,7 +151,7 @@ function activityLabel(state: Activity, runtime?: string | null, role?: string, 
     }
   }
   if (state.consent) return 'Waiting for permission to run tests'
-  if (state.executionActivity) return state.executionActivity
+  if (state.executionActivity) return executionLabels[state.executionActivity]
   if (state.readyToRun) return 'Tests ready to run'
   if (state.stage === 'ANALYSIS_REVIEW' && state.reviewing) return 'Ready to review acceptance criteria'
   if (state.stage === 'SCENARIO_REVIEW')
@@ -128,7 +180,35 @@ function activityLabel(state: Activity, runtime?: string | null, role?: string, 
   return 'Waiting for agent'
 }
 
+function liveWork(
+  state: Activity,
+  message: string,
+  progress?: ManagedWorkerProgressKind,
+  phase?: string,
+  role?: string,
+): [AgentWork, string] {
+  if (phase === 'INSPECTING' || (!phase && progress === 'INSPECTING'))
+    return ['browser', phase ? message : 'Inspecting the connected app']
+  if (progress === 'CHECKING_RESPONSE') return ['verify', 'Checking the response']
+  if (progress === 'RESPONSE_STARTED') {
+    if (state.stage === 'SCENARIO_DESIGN') return ['layout', 'Building the scenario review']
+    if (state.stage === 'ANALYSIS') return ['write', 'Drafting acceptance criteria']
+    if (state.stage === 'AUTOMATION') return ['write', 'Writing test steps']
+    if (state.stage === 'TRIAGE') return ['write', 'Summarizing test results']
+    return ['write', 'Writing the inspection summary']
+  }
+  if (progress === 'DISPATCHING') return ['connect', 'Connecting to the agent']
+  if (progress === 'ASSIGNMENT_PREPARED' && !phase) return ['query', 'Preparing the agent request']
+  if (state.stage === 'DISCOVERY') return [role === 'RESOURCE_EXPLORER' ? 'query' : 'search', message]
+  if (state.stage === 'SCENARIO_DESIGN') return ['layout', message]
+  if (state.stage === 'AUTOMATION') return ['write', message]
+  if (state.stage === 'EXECUTION') return ['run', message]
+  if (state.stage === 'TRIAGE') return ['verify', message]
+  return [phase === 'WRITING' ? 'write' : 'search', message]
+}
+
 export function JourneyActivity(props: Activity) {
+  const { work, commentary } = useContext(StageMessageContext)
   const { snapshot, isOutdated } = useJourneyStatusObservationContext()
   const { newerVersionAvailable, loadingNewerVersion, loadNewerVersion } = useJourneyStatusFreshness()
   const activity = snapshot?.activity
@@ -167,7 +247,12 @@ export function JourneyActivity(props: Activity) {
         ? `Inspecting ${activity.phase.path}`
         : 'Inspecting the connected app'
       : undefined
-  const confirmedPhase = activity?.phase?.kind === 'WRITING' ? 'Drafting acceptance criteria' : inspecting
+  const confirmedPhase =
+    activity?.phase?.kind === 'WRITING'
+      ? 'Drafting acceptance criteria'
+      : activity?.phase?.retry
+        ? `Retrying browser exploration · ${activity.phase.retry} of 2`
+        : inspecting
   const lastTime = activity?.completedAt ?? activity?.phase?.at ?? activity?.startedAt ?? props.lastEventAt
   const activityNames: Record<string, string> = {
     REQUIREMENT_ANALYZER: props.revision ? 'criteria revision' : 'requirements analysis',
@@ -181,12 +266,13 @@ export function JourneyActivity(props: Activity) {
     ? (confirmedPhase ?? activityNames[activity.role])
     : props.lastEvent?.replaceAll('_', ' ').toLowerCase()
   const stalled = effectiveStatus === 'ACTIVE' && snapshot?.runtimeStatus === 'RECOVERY' && !isOutdated
-  const working =
+  const canAnimate =
     effectiveStatus === 'ACTIVE' &&
     !interrupted &&
     !currentState.awaitingReportReview &&
     !currentState.awaitingTestPlan &&
-    activity?.running
+    !waitingForWorker &&
+    !currentState.legacy
   const complete = currentState.status === 'CLOSED' || currentState.stage === 'CLOSED'
   const message =
     isOutdated && effectiveStatus !== 'PAUSED'
@@ -195,52 +281,97 @@ export function JourneyActivity(props: Activity) {
         ? 'Queued · This Journey has a dispatch that needs reconciliation'
         : waitingForWorker && effectiveStatus === 'ACTIVE'
           ? 'Queued · Waiting for an available worker'
-          : stalled && activity?.criteriaSubmissionInterrupted
-            ? 'Agent stalled while submitting acceptance criteria'
-            : activityLabel(
-                currentState,
-                snapshot?.runtimeStatus === 'RECOVERY'
-                  ? 'RECOVERY'
-                  : activity?.running
-                    ? 'RUNNING'
-                    : snapshot?.runtimeStatus,
-                activity?.role,
-                confirmedPhase,
-              )
+          : stalled && activity?.browserIssue
+            ? activity.browserIssue === 'SIGN_IN_REQUIRED'
+              ? 'Sign in to continue exploration'
+              : activity.phase?.retry === 2
+                ? 'Browser exploration failed after 3 attempts'
+                : 'Browser exploration stopped before analysis'
+            : stalled && activity?.criteriaSubmissionInterrupted
+              ? 'Agent stalled while submitting acceptance criteria'
+              : activityLabel(
+                  currentState,
+                  snapshot?.runtimeStatus === 'RECOVERY'
+                    ? 'RECOVERY'
+                    : activity?.running
+                      ? 'RUNNING'
+                      : snapshot?.runtimeStatus,
+                  activity?.role,
+                  confirmedPhase,
+                )
   const needsAttention =
     isOutdated ||
     needsProviderReconciliation ||
     message === agentSetupLabel ||
+    currentState.executionActivity === 'attention' ||
     (!complete &&
       (stalled ||
         currentState.status === 'PAUSED' ||
+        ['RETRY', 'ATTENTION', 'REGRESSION', 'REFRESH', 'BLOCKED', 'SEARCH_EXAMPLES'].includes(
+          currentState.designStatus ?? '',
+        ) ||
         currentState.blocked ||
         currentState.question ||
         currentState.consent ||
         ['MANUAL_REQUIRED', 'RECOVERY_REQUIRED'].includes(currentState.discoveryCaptureStatus ?? '')))
 
+  const progress = snapshot?.agentProgress
+  const activeProgress = progress?.active && (!activity || progress.attemptId === activity.id) ? progress : undefined
+  const latest = activeProgress?.events.at(-1)
+  let live: [AgentWork, string] | undefined
+  if (canAnimate && !needsAttention && !complete && !currentState.readyToRun) {
+    if (loadingNewerVersion) live = ['layout', 'Updating the review']
+    else if (currentState.executionActivity === 'running' || currentState.executionActivity === 'stopping')
+      live = ['run', message]
+    else if (
+      !activity?.running &&
+      (currentState.designStatus === 'RECOVERING_PAGE' ||
+        (currentState.stage === 'DISCOVERY' &&
+          (currentState.discoveryCaptureStatus === 'INSPECTING' || currentState.designStatus === 'RUNNING')))
+    )
+      live = ['browser', message]
+    else if (
+      (activity?.running || activeProgress) &&
+      !['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW'].includes(currentState.stage)
+    ) {
+      live = liveWork(currentState, message, latest, activity?.phase?.kind, activity?.role ?? activeProgress?.role)
+      if (commentary && !activity?.phase?.retry && latest !== 'CHECKING_RESPONSE') live[1] = commentary
+    }
+  }
+
+  if (work && canAnimate && !complete) live = work
   return (
     <section aria-label="Appraise progress" className="space-y-2">
-      <div
-        role="status"
-        className={cn('flex items-center gap-2 text-base font-medium', needsAttention && 'text-warning')}
-      >
-        {needsAttention ? (
-          <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-warning" />
-        ) : complete ? (
-          <Check aria-hidden="true" className="size-5 shrink-0 text-success" />
-        ) : working ? (
-          <LoaderCircle aria-hidden="true" className="size-5 shrink-0 text-info motion-safe:animate-spin" />
-        ) : (
-          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-info" />
-        )}
-        {message}
-      </div>
+      {live ? (
+        <AgentWorking kind={live[0]}>{live[1]}</AgentWorking>
+      ) : (
+        <div
+          role="status"
+          className={cn(
+            'flex items-center gap-2 text-[13px] leading-5',
+            needsAttention ? 'font-medium text-warning' : 'text-muted-foreground',
+          )}
+        >
+          {needsAttention ? (
+            <CircleAlert aria-hidden="true" className="size-5 shrink-0 text-warning" />
+          ) : complete ? (
+            <Check aria-hidden="true" className="size-5 shrink-0 text-success" />
+          ) : (
+            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-info" />
+          )}
+          {message}
+        </div>
+      )}
       {message === availableRunReport && runReport?.href ? (
         <Link className="app-focus rounded-sm text-sm underline underline-offset-4" href={runReport.href}>
           View run report
         </Link>
       ) : null}
+      {stalled && activity?.browserIssue && activity.browserIssue !== 'SIGN_IN_REQUIRED' && (
+        <p className="text-sm text-muted-foreground">
+          {inspectionHelp[activity.browserIssue]} Your brief is saved and hasn’t been sent to the agent.
+        </p>
+      )}
       {stalled && activity?.criteriaSubmissionInterrupted ? (
         <p className="text-sm">
           Appraise couldn’t confirm the revised criteria were saved. Approval is unavailable until the submission is

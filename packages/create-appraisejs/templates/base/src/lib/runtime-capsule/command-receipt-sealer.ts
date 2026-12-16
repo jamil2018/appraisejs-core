@@ -1,3 +1,4 @@
+import { accountReference } from '../automation-account'
 import type { NativeExecutionReceipt } from './native-execution-receipt'
 import { promises as fs } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -81,6 +82,7 @@ export async function sealCapsuleCommandReceipt(input: {
    * identity; publication owns complete runtime-input validation. */
   runtimeInput: Pick<SelectedTestRuntimeInput, 'extensionPolicy'>
   nativeExecution?: NativeExecutionReceipt
+  useLocalAccount?: boolean
   built: BuiltCapsuleFiles
 }) {
   const cucumberModulePath = runtimeRequire.resolve('@cucumber/cucumber')
@@ -121,6 +123,27 @@ export async function sealCapsuleCommandReceipt(input: {
     ...(input.testRun.environment.username ? { APPRAISE_ENV_USERNAME: input.testRun.environment.username } : {}),
   }
   const passwordReference = input.testRun.environment.passwordEnvironmentVariable
+  const local = Boolean(
+    input.useLocalAccount &&
+    !input.nativeExecution &&
+    !passwordReference &&
+    !input.testRun.environment.username &&
+    input.testRun.environment.credentialState === 'NONE',
+  )
+  const reference = accountReference({
+    targetProjectId: input.operation.targetProjectId,
+    environmentId: input.testRun.environment.id,
+    baseUrl,
+  })
+  const localEntries = local
+    ? ['APPRAISE_ENV_USERNAME', 'APPRAISE_ENV_PASSWORD'].map(key => ({
+        key,
+        source: 'environment-ref' as const,
+        reference,
+        referenceKind: 'local-account' as const,
+        referenceVersion: hashRuntimeCapsuleBytes(Buffer.from(reference)),
+      }))
+    : []
   const password = passwordReference ? process.env[passwordReference] : undefined
   const credentialEntry = sealCredentialEnvironment({
     credentialState: input.testRun.environment.credentialState,
@@ -217,7 +240,11 @@ export async function sealCapsuleCommandReceipt(input: {
       correlationTagKind: 'case-id',
     },
     environment: {
-      allowlist: [...Object.keys(environmentValues), ...(credentialEntry ? [credentialEntry.key] : [])].sort(),
+      allowlist: [
+        ...Object.keys(environmentValues),
+        ...localEntries.map(e => e.key),
+        ...(credentialEntry ? [credentialEntry.key] : []),
+      ].sort(),
       entries: [
         ...Object.entries(environmentValues).map(([key, value]) => ({
           key,
@@ -225,6 +252,7 @@ export async function sealCapsuleCommandReceipt(input: {
           value,
           expectedDigest: hashRuntimeCapsuleBytes(Buffer.from(value)),
         })),
+        ...localEntries,
         ...(credentialEntry ? [credentialEntry] : []),
       ].sort((left, right) => left.key.localeCompare(right.key)),
     },

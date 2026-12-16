@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { anonymousBrowserScope, browserFields } from '../environment/journey-browser-scope'
@@ -116,27 +117,41 @@ async function inspect(client: PrismaClient, input: Scope) {
     }))
   const pages = []
   for (const path of scope.routes) {
-    const browser = await startJourneyObserver()
-    try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await delay(attempt * 500)
       if (JSON.stringify(scope) !== JSON.stringify((await scenarioPageScope(client, input))?.scope)) return
-      const page = await inspectAnalysisPage(
-        browser.page,
-        scope,
-        path,
-        ['Search', 'Find', 'Go', 'Results', 'Search results', 'Submit', 'Explore', 'Browse', 'Next', 'Continue'],
-        'design',
-      )
-      pages.push({
-        path,
-        observed: Boolean(page),
-        controls: page?.controls ?? [],
-        limitations: page?.issues ?? [],
-        issue: !page ? 'UNSTABLE' : page.partial ? 'PARTIAL' : null,
-      })
-    } catch (error) {
-      pages.push({ path, observed: false, controls: [], limitations: [], issue: failureReason(error) })
-    } finally {
-      await browser.close()
+      let browser: Awaited<ReturnType<typeof startJourneyObserver>> | undefined
+      try {
+        browser = await startJourneyObserver()
+        const page = await inspectAnalysisPage(
+          browser.page,
+          scope,
+          path,
+          ['Search', 'Find', 'Go', 'Results', 'Search results', 'Submit', 'Explore', 'Browse', 'Next', 'Continue'],
+          'design',
+        )
+
+        if (attempt < 2 && (!page || page.partial)) continue
+        pages.push({
+          path,
+          observed: Boolean(page),
+          controls: page?.controls ?? [],
+          limitations: page?.issues ?? [],
+          issue: !page ? 'UNSTABLE' : page.partial ? 'PARTIAL' : null,
+        })
+      } catch (error) {
+        const issue = failureReason(error)
+        if (
+          attempt < 2 &&
+          (issue === 'BROWSER' ||
+            (error instanceof Error && ['DOCUMENT_UNAVAILABLE', 'REQUEST_FAILED'].includes(error.message)))
+        )
+          continue
+        pages.push({ path, observed: false, controls: [], limitations: [], issue })
+      } finally {
+        await browser?.close()
+      }
+      break
     }
   }
   if (JSON.stringify(scope) === JSON.stringify((await scenarioPageScope(client, input))?.scope)) return pages

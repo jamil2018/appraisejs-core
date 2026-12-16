@@ -61,6 +61,19 @@ export const qualityJourneyTriageReportSchema = z
             testRunIds: ids,
             outcome: z.enum(['PASSED', 'FAILED', 'NOT_EVALUATED', 'UNRESOLVED']),
             rationale: text,
+            verifiedChecks: z
+              .array(
+                z
+                  .object({
+                    criterionIndex: z.number().int().nonnegative(),
+                    testRunId: id,
+                    reportStepIndex: z.number().int().nonnegative(),
+                    observation: text,
+                  })
+                  .strict(),
+              )
+              .max(2048)
+              .optional(),
           })
           .strict(),
       )

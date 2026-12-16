@@ -14,8 +14,8 @@
   opacity: 0.75;
 }
 .stage[data-state='working'] .dot::after {
-  opacity: 1;
-  border-color: currentColor transparent currentColor transparent;
+  background-color: currentColor;
+  opacity: 0.12;
 }
 @media (prefers-reduced-motion: no-preference) {
   .stage > details {
@@ -37,9 +37,7 @@
   .stage > details[open] {
     animation: arrive 320ms ease-out;
   }
-  .stage[data-state='working'] .dot::after {
-    animation: orbit 1.25s linear infinite;
-  }
+
   .stage[data-state='question'] .dot::after {
     animation: breathe 2.2s ease-in-out infinite;
   }
@@ -48,11 +46,6 @@
   }
   .stage[data-state='complete'] .line {
     animation: connect 380ms ease-out;
-  }
-}
-@keyframes orbit {
-  to {
-    transform: rotate(360deg);
   }
 }
 @keyframes breathe {

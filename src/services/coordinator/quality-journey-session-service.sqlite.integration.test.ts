@@ -1,3 +1,4 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { createHash } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
@@ -56,7 +57,7 @@ async function fixture() {
     fingerprint: `sha256:${'a'.repeat(64)}`,
   })
   const create = (key = 'managed', hostingMode: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1' = 'APP_SERVER_LOCAL_V1') =>
-    createQualityJourney(
+    seedHistoricalJourney(
       { targetProjectId: 'session-target', idempotencyKey: key, requirement: { objective: key }, hostingMode },
       client,
     )
@@ -137,7 +138,7 @@ describe('M03 persisted host-neutral coordinator sessions', () => {
       displayName: 'Foreign scope',
       fingerprint: `sha256:${'f'.repeat(64)}`,
     })
-    const foreign = await createQualityJourney(
+    const foreign = await seedHistoricalJourney(
       {
         targetProjectId: 'foreign-target',
         idempotencyKey: 'foreign',

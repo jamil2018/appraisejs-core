@@ -1,3 +1,4 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import type { PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { createQualityJourneyKernelState, hashQualityJourneyExecutionValue } from '@/lib/quality-journey'
@@ -11,12 +12,11 @@ import {
   scenarioLayoutHash,
 } from '@/lib/quality-journey/scenario-contracts'
 import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-journey-coordinator-session'
-import { createQualityJourney } from '@/services/coordinator/quality-journey-service'
 import {
   activateQualityJourneyCoordinatorSession,
   registerQualityJourneyCoordinatorSession,
 } from '@/services/coordinator/quality-journey-session-service'
-import { createTargetProjectFixture } from '@/test/migrated-test-database'
+import { createTargetProjectFixture, seedPreDesignerHistory } from '@/test/migrated-test-database'
 import {
   builtInStepDefinitions,
   canonicalStepDefinitionJson,
@@ -695,7 +695,7 @@ export async function seedPreparedJourneyExecution(
     fixtureId,
     approvedOperationId,
   )
-  const created = await createQualityJourney(
+  const created = await seedHistoricalJourney(
     {
       targetProjectId: fixtureId('target-execution'),
       idempotencyKey: fixtureId('journey-create'),
@@ -704,6 +704,7 @@ export async function seedPreparedJourneyExecution(
     },
     client,
   )
+  if (managed && !created.replayed) await seedPreDesignerHistory(client, created.journey.journeyId)
   const session =
     managed && realRuntime ? await activateFixtureSession(client, created, fixtureId('target-execution')) : null
   const state = createQualityJourneyKernelState({
@@ -1008,7 +1009,7 @@ async function seedSecondPreparedCapsule(
 
 async function activateFixtureSession(
   client: PrismaClient,
-  created: Awaited<ReturnType<typeof createQualityJourney>>,
+  created: Awaited<ReturnType<typeof seedHistoricalJourney>>,
   targetProjectId: string,
 ) {
   const scope = { journeyId: created.journey.journeyId, targetProjectId }

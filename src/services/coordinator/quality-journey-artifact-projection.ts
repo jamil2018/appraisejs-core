@@ -35,7 +35,16 @@ const analysisFields: Shape = {
   scope: { included: [true], excluded: [true] },
   actors: [true],
   requirements: [{ requirementId: true, statement: true, sourceRefs: [true] }],
-  obligations: [{ obligationId: true, requirementId: true, statement: true, acceptanceSignals: [true] }],
+  obligations: [
+    {
+      obligationId: true,
+      caseType: true,
+      searchCase: true,
+      requirementId: true,
+      statement: true,
+      acceptanceSignals: [true],
+    },
+  ],
   constraints: [true],
   assumptions: [true],
   risks: [true],

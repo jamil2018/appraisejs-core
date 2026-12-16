@@ -1,3 +1,7 @@
+import { coverageGaps } from '@/lib/quality-journey/requirement-coverage'
+import { verifiedCoverage } from './quality-journey-triage-validation'
+import type { TriageInput } from './quality-journey-triage-input'
+import type { reviewSealedRuns } from './app-managed-operator-triage'
 import { z } from 'zod'
 import { zodToJsonSchema } from 'zod-to-json-schema'
 import { qualityJourneyTriageEvidenceReadSchema, qualityJourneyTriageReportSchema } from '@/lib/quality-journey'
@@ -25,9 +29,31 @@ export const appManagedTriageOutputSchema = z
   .strict()
 
 /** The optional action proposal is distinct from the report's findings and advice. */
-export function compileAppManagedTriageOutput(value: unknown): z.infer<typeof appManagedTriageOutputSchema> {
+export function compileAppManagedTriageOutput(
+  value: unknown,
+  input: TriageInput,
+  runs: ReturnType<typeof reviewSealedRuns>,
+): z.infer<typeof appManagedTriageOutputSchema> {
   const call = appManagedTriageOutputSchema.parse(value)
   const report = call.arguments.report
+  // Require a second review against the sealed assertion, independent of the
+  // designer's mapping. An unsubstantiated pass is safe to publish as a gap.
+  const gaps = coverageGaps(input)
+  let withheld = false
+  for (const row of report.coverage) {
+    if (row.outcome !== 'PASSED') continue
+    const supported = verifiedCoverage(row, input, runs)
+    const gap = gaps.find(g => g.requirementId === row.requirementId)
+    if (gap || !supported) {
+      row.outcome = 'NOT_EVALUATED'
+      row.rationale = gap?.reason ?? 'The report does not identify a passing assertion for each approved outcome.'
+      delete row.verifiedChecks
+      withheld = true
+    }
+  }
+  if (withheld)
+    report.summary =
+      'Some required behavior remains unverified. Review the missing evidence before accepting the results.'
   if (triageRemediationError(report)) delete report.remediation
   return call
 }

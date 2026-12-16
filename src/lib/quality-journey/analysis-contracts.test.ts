@@ -68,6 +68,16 @@ describe('Quality Journey analysis contracts', () => {
     ).toThrow()
   })
 
+  it('preserves the mode per question and includes it in the immutable identity', () => {
+    const base = charter()
+    const original = { ...base.questions[0], suggestedAnswers: ['Card', 'Wallet'] }
+    const multi = { ...original, selectionMode: 'multiple' }
+    const single = { ...original, questionId: 'other-id', selectionMode: 'single' }
+    const questions = [multi, single]
+    expect(analysisCharterSchema.parse({ ...base, questions }).questions).toEqual(questions)
+    expect(hashAnalysisQuestion(multi)).not.toBe(hashAnalysisQuestion(original))
+    expect(() => hashAnalysisQuestion({ ...original, selectionMode: 'guess' })).toThrow()
+  })
   it('rejects duplicate requirement IDs and obligations without a requirement', () => {
     expect(() =>
       analysisCharterSchema.parse({

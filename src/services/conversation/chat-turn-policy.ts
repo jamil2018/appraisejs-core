@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
-import { markChat, reportChatActivity } from './chat-reply-progress'
+import { markChat, reportChatActivity, completeChatActivity } from './chat-reply-progress'
 
 import type { ChatHistory } from './chat-history'
 type Policy = {
@@ -135,6 +135,7 @@ export function delegationFor(content: string) {
         else for (const task of tasks) results.push(await analyze(task))
         child.throwIfAborted()
         turn.delegated = results.length
+        completeChatActivity('delegating')
         reportChatActivity('synthesizing')
         return results
       } finally {

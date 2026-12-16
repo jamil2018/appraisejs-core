@@ -23,6 +23,27 @@ const origin = 'https://fixture.invalid'
 const examples: DesignProbe[] = [
   { id: 'header', route: '/explore', region: 'header', kind: 'fill', query: 'Plum', requirementIds: ['header'] },
   {
+    id: 'catalog',
+    route: '/inventory',
+    region: 'header',
+    kind: 'activate',
+    fieldName: 'Open catalog',
+    targetRole: 'link',
+    expected: 'Product catalog',
+    requirementIds: ['catalog'],
+  },
+  {
+    id: 'filter',
+    route: '/inventory',
+    region: 'main',
+    kind: 'type',
+    fieldName: 'Filter inventory',
+    targetRole: 'textbox',
+    query: 'Plum',
+    expected: 'One product',
+    requirementIds: ['filter'],
+  },
+  {
     id: 'detail',
     route: '/explore',
     kind: 'detail',
@@ -50,14 +71,19 @@ const plans = examples.map(probe => ({
     observationId: 'observed-' + probe.id,
     claimRevisionId: 'claim-' + probe.id,
     evidenceHash: hashCanonical(probe),
-    bindings: {
-      field: probe.region === 'header' ? 'header input' : 'main input',
-      submit: 'form button',
-      link: 'main a',
-      result: probe.kind === 'inspect' ? 'button' : 'h1',
-      emptyResults: 'article',
-      usable: 'main input',
-    },
+    bindings:
+      probe.kind === 'activate'
+        ? { field: 'header a', result: 'h1', destination: '/products?view=all#top' }
+        : probe.kind === 'type'
+          ? { field: 'main input', result: 'output' }
+          : {
+              field: probe.region === 'header' ? 'header input' : 'main input',
+              submit: 'form button',
+              link: 'main a',
+              result: probe.kind === 'inspect' ? 'button' : 'h1',
+              emptyResults: 'article',
+              usable: 'main input',
+            },
   }),
 }))
 const resources = [...new Set(plans.flatMap(plan => plan.resources))]
@@ -68,7 +94,24 @@ function designer() {
     portfolioRevisionId: 'revision',
     discoveryRevisionId: 'discovery',
     discoveryCompletionHash: hashCanonical('discovery'),
-    analysisCharter: { requirements: examples.map(probe => ({ requirementId: probe.id })) },
+    analysisCharter: {
+      obligations: [
+        {
+          requirementId: 'catalog',
+          statement: 'Click “Open catalog” in the header.',
+          acceptanceSignals: ['“Product catalog” appears.'],
+        },
+        {
+          requirementId: 'filter',
+          statement: 'Type “Plum” into “Filter inventory” in the main area.',
+          acceptanceSignals: ['“One product” appears.'],
+        },
+      ],
+      requirements: examples.map(probe => ({
+        requirementId: probe.id,
+        statement: probe.kind === 'inspect' ? 'Show stock is visible.' : 'Verify ' + (probe.expected ?? probe.query),
+      })),
+    },
     resourceResolution: {
       reusable: resources.map(resourceId => ({ resourceId })),
       incompatible: [],
@@ -89,7 +132,20 @@ function propose() {
       portfolio: {
         coverageRationale: 'Check the approved examples separately and open each page from a fresh session.',
         graph: { edges: [], sharedSetup: [] },
-        scenarios: view.choices.designScenarios,
+        scenarios: view.choices.designScenarios?.map((s, criterionIndex) => ({
+          ...s,
+          behavioralIntent: {
+            ...s.behavioralIntent,
+            coverageChecks: [
+              {
+                criterionIndex,
+                actionStepIndex: 1,
+                assertionStepIndex: s.behavioralIntent.steps.length - 1,
+                wouldFailIf: 'The observed example does not produce the specified visible outcome.',
+              },
+            ],
+          },
+        })),
       },
     },
   })
@@ -108,9 +164,23 @@ function portfolio() {
 }
 
 describe('verified design gates', () => {
+  it('uses Enter for both formless and legacy searches with no submit control', () => {
+    const { check } = plans.find(plan => plan.check.probe.kind === 'empty')!
+    for (const mode of [undefined, 'native', 'keyboard']) {
+      const plan = designPlan(origin, {
+        ...check,
+        bindings: { ...check.bindings, mode, submit: undefined },
+      })
+      expect(plan.steps[2].actions[0]).toEqual({
+        id: 'browser.keyboard.press.key.on.element',
+        css: check.bindings.field,
+        parameters: { key: 'Enter' },
+      })
+    }
+  })
   it('grounds distinct examples, pins exact claims and expands the reviewed source order without exposing selectors to the provider', () => {
     const { scenarios } = portfolio()
-    expect(scenarios).toHaveLength(5)
+    expect(scenarios).toHaveLength(examples.length)
     expect(JSON.stringify(designer().choices)).not.toContain('header input')
     for (const scenario of scenarios) {
       const pin = designProof(scenario)!
@@ -125,6 +195,32 @@ describe('verified design gates', () => {
       const mapped = designMapping(pinnedPlan(scenario, plans, 0), scenario)
       expect(matchesDesignMapping(scenario, mapped)).toBe(true)
       expect(mapped.steps[0].operation.id).toEqual('browser.navigation.goto')
+      if (id === 'catalog' || id === 'filter') {
+        const click = id === 'catalog'
+        const steps = mapped.steps.slice(2)
+        expect(steps.map(step => step.operation.id)).toEqual([
+          click ? 'browser.mouse.click' : 'browser.forms.fill',
+          'browser.synchronization.wait.for.element.state',
+          'browser.assertions.visible',
+          'browser.text.assertion.assert.element.equals.text',
+        ])
+        const result = click ? 'css=h1' : 'css=output'
+        expect(steps.map(step => step.locatorRequirements[0].reviewedSelector?.selector)).toEqual([
+          click ? 'css=header a' : 'css=main input',
+          result,
+          result,
+          result,
+        ])
+        expect(steps[0].parameters).toEqual(click ? [] : [{ name: 'value', type: 'string', value: 'Plum' }])
+        expect(steps.at(-1)?.parameters).toContainEqual({
+          name: 'elementText',
+          type: 'string',
+          value: click ? 'Product catalog' : 'One product',
+        })
+        expect(scenario.behavioralIntent.title).toBe(
+          click ? 'Click “Open catalog”' : 'Type “Plum” in “Filter inventory”',
+        )
+      }
       if (id === 'empty')
         expect(mapped.steps.at(-1)?.parameters).toContainEqual({ name: 'expected', type: 'number', value: 0 })
       if (id === 'blank')

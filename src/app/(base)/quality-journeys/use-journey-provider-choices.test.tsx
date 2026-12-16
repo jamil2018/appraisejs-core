@@ -48,14 +48,56 @@ it('makes no request for a warm initial snapshot and cancels old-scope polling',
     initialProps: { initial: cold, targetProjectId: scope.targetProjectId },
   })
   await act(() => vi.advanceTimersByTimeAsync(1_000))
-  const [, request] = fetchChoices.mock.calls[0]
+  const response = Response.json(warm)
+  const read = vi.spyOn(response, 'text')
   view.rerender({ initial: { ...warm, availableModels: {} }, targetProjectId: 'project-b' })
-  expect(request.signal.aborted).toBe(true)
   await act(async () => {
-    pending.resolve(Response.json(warm))
+    pending.resolve(response)
     await vi.advanceTimersByTimeAsync(30_000)
   })
+  expect(read).not.toHaveBeenCalled()
   expect(view.result.current?.availableModels).toEqual({})
+  expect(fetchChoices).toHaveBeenCalledTimes(1)
+})
+
+it('ignores a late body when returning to the same project during a refresh', async () => {
+  vi.useFakeTimers()
+  const body = Promise.withResolvers<string>()
+  const text = vi.fn(() => body.promise)
+  const fetchChoices = vi.fn().mockResolvedValue({ ok: true, text })
+  vi.stubGlobal('fetch', fetchChoices)
+  const view = renderHook(
+    (targetProjectId: string) => useJourneyProviderChoices(warm, { targetProjectId }, { keepFresh: true }),
+    {
+      initialProps: scope.targetProjectId,
+    },
+  )
+  await act(() => vi.advanceTimersByTimeAsync(5_000))
+  expect(text).toHaveBeenCalledOnce()
+  view.rerender('project-b')
+  view.rerender(scope.targetProjectId)
+  await act(async () => body.resolve(JSON.stringify(cold)))
+  expect(view.result.current).toBe(warm)
+  expect(vi.getTimerCount()).toBe(1)
+})
+
+it('leaves a pending refresh to settle quietly on unmount without restarting the timer', async () => {
+  vi.useFakeTimers()
+  const pending = Promise.withResolvers<Response>()
+  const aborted = vi.fn()
+  const fetchChoices = vi.fn((_url: string, init: RequestInit) => {
+    init.signal?.addEventListener('abort', aborted)
+    return pending.promise
+  })
+  vi.stubGlobal('fetch', fetchChoices)
+  const view = renderHook(() => useJourneyProviderChoices(warm, scope, { keepFresh: true }))
+  await act(() => vi.advanceTimersByTimeAsync(5_000))
+  view.unmount()
+  expect(aborted).not.toHaveBeenCalled()
+  await act(async () => {
+    pending.reject(new DOMException('signal is aborted without reason', 'AbortError'))
+    await vi.advanceTimersByTimeAsync(30_000)
+  })
   expect(fetchChoices).toHaveBeenCalledTimes(1)
 })
 

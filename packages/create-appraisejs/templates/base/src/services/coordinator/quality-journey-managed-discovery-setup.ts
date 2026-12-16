@@ -121,6 +121,16 @@ export async function getQualityJourneyAnalysisDiscoverySetup(
         ),
       )
       const pages = relevant.length ? relevant : observed
+      const first = pages.find(p => p.path === new URL(base).pathname)
+      const header = first?.controls.find(c => c.role === 'searchbox' && c.region === 'header' && c.enabled && c.name)
+      if (
+        header &&
+        /search|find/i.test(brief.objective) &&
+        pages.every(p =>
+          p.controls.some(c => c.role === 'searchbox' && c.region === 'header' && c.name === header.name),
+        )
+      )
+        return { ready: true, missing: [], suggestedTargetUrl: base }
       if (pages.length === 1) return { ready: true, missing: [], suggestedTargetUrl: new URL(pages[0].path, base).href }
     }
     const routes = await analysisRouteHints(scope.targetProjectId, brief.objective, registry.locatorGroups, db)

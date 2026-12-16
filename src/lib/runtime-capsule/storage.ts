@@ -1,3 +1,4 @@
+import { checkWindowsCapsuleAccess } from './windows-storage'
 import { constants, promises as fs } from 'node:fs'
 import crypto from 'node:crypto'
 import path from 'node:path'
@@ -106,7 +107,14 @@ export async function prepareRuntimeCapsuleDirectories(paths: RuntimeCapsulePath
   await assertRealContainment(paths.managedRoot, paths.projectRoot)
   await ensureSecureDirectory(paths.projectRoot, path.dirname(path.dirname(paths.capsuleRoot)))
   await ensureSecureDirectory(paths.projectRoot, path.dirname(paths.capsuleRoot))
-  await ensureSecureDirectory(paths.projectRoot, paths.capsuleRoot)
+  if (process.platform === 'win32') {
+    const current = await fs.lstat(paths.capsuleRoot).catch(error => {
+      if (error.code === 'ENOENT') return undefined
+      throw error
+    })
+    if (!current) await checkWindowsCapsuleAccess(paths.capsuleRoot)
+    else if (!current.isDirectory() || current.isSymbolicLink()) throw new Error('Unexpected capsule link.')
+  } else await ensureSecureDirectory(paths.projectRoot, paths.capsuleRoot)
   await assertRealContainment(paths.projectRoot, paths.capsuleRoot)
   await Promise.all([
     fs.chmod(paths.managedRoot, 0o700),

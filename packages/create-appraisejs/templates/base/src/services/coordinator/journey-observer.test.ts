@@ -2,12 +2,31 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { observeJourney, type ObserverEvent, type ObserverObservation, type ObserverProbe } from './journey-observer'
+import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
+import {
+  inspectAnalysisPage,
+  observeJourney,
+  type ObserverEvent,
+  type ObserverObservation,
+  type ObserverProbe,
+} from './journey-observer'
 import { startJourneyObserver } from './journey-observer-runtime'
 
 const form =
   '<form action="/explore"><input type="search" aria-label="Find a post" name="q"><button>Search</button></form>'
 const header = '<header><input type="search" aria-label="Search posts"></header>'
+const optionalResources = `
+<img src="/missing.jpg">
+<img src="/redirect">
+<img src="http://localhost:32198/blocked-by-policy.png">
+<style>@font-face{font-family:optional;src:url(http://localhost:32198/font.woff2)}p{font-family:optional}</style>
+<audio src="http://localhost:32198/clip.mp3" preload="auto"></audio>
+<script>
+  fetch('/redirect',{headers:{RSC:'1','Next-Router-Prefetch':'1','Next-Router-Segment-Prefetch':'/_tree'}}).catch(()=>{})
+  for (const mode of ['1','2','3']) {
+    fetch('/private',{headers:{RSC:'1','Next-Router-Prefetch':mode,'Next-Router-State-Tree':'tree'}}).catch(()=>{})
+  }
+</script>`
 const site =
   `<!doctype html><title>Private title</title>` +
   header +
@@ -70,6 +89,7 @@ const server = createServer((req, res) => {
       () => res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"message":"No posts found"}'),
       350,
     )
+  if (req.url === '/slow') return setTimeout(() => res.writeHead(200, { 'Content-Type': 'text/html' }).end(site), 5300)
   if (req.url === '/redirect') return res.writeHead(302, { Location: '/private' }).end()
   if (drop && req.url === drop) return req.socket.destroy()
   res.setHeader('Set-Cookie', 'visitor=private; Path=/')
@@ -89,6 +109,75 @@ beforeAll(async () => {
 afterAll(() => {
   server.close()
 })
+
+it('lets slow anonymous analysis pages load and still blocks redirects', async () => {
+  const passive = { ...scope, routes: ['/slow', '/redirect'], allowSearch: false }
+  for (const path of passive.routes) {
+    const runtime = await startJourneyObserver()
+    try {
+      const result = inspectAnalysisPage(runtime.page, passive, path, ['Search'])
+      if (path === '/slow') expect((await result)?.controls.some(control => control.role === 'searchbox')).toBe(true)
+      else await expect(result).rejects.toThrow('REDIRECT_BLOCKED')
+    } finally {
+      await runtime.close()
+    }
+  }
+  expect(hits).not.toContain('GET /private')
+}, 20000)
+
+async function inspectPublic(html: string) {
+  landing = html
+  hits.length = 0
+  const runtime = await startJourneyObserver()
+  try {
+    return await inspectAnalysisPage(runtime.page, { ...scope, allowSearch: false }, '/explore', ['Search'])
+  } finally {
+    await runtime.close()
+  }
+}
+
+it('keeps a visible search field when unrelated page resources fail during analysis', async () => {
+  const page = await inspectPublic(
+    header + '<main aria-busy="true"><img src="/missing.jpg"><a href="/posts/apricot">Private title</a></main>',
+  )
+  expect(page).toMatchObject({
+    partial: true,
+    issues: ['image', 'loading'],
+    links: [],
+    controls: expect.arrayContaining([
+      expect.objectContaining({ role: 'searchbox', name: 'Search posts', region: 'header' }),
+    ]),
+  })
+  expect(JSON.stringify(page)).not.toContain('Private title')
+  expect(hits).toEqual(['GET /explore', 'GET /missing.jpg'])
+}, 10000)
+
+it('keeps approved links available when only decorative resources and speculative routes are unavailable', async () => {
+  const page = await inspectPublic(header + '<p><a href="/posts/apricot">Apricot</a></p>' + optionalResources)
+  expect(page).toMatchObject({ partial: false, issues: [], links: ['/posts/apricot'] })
+  expect(hits.sort()).toEqual(['GET /explore', 'GET /missing.jpg', 'GET /redirect'])
+}, 10000)
+
+it('keeps search visible on long pages and checks for sign-in beyond the bounded preview', async () => {
+  const longPage = header + '<main>' + '<article>Private body</article>'.repeat(160) + '</main>'
+  expect(await inspectPublic(longPage)).toMatchObject({
+    partial: true,
+    issues: ['limit'],
+    controls: [{ role: 'searchbox' }],
+  })
+  await expect(inspectPublic(longPage + '<input type="password">')).rejects.toThrow('SIGN_IN_REQUIRED')
+}, 12000)
+
+it('does not use a partial page that has no controls, an embedded frame or a changing document', async () => {
+  await expect(inspectPublic('<main aria-busy="true">Loading</main>')).rejects.toThrow('NO_PUBLIC_CONTROLS')
+  await expect(inspectPublic(header + '<iframe></iframe>')).rejects.toThrow(/FRAME_PRESENT|UNEXPECTED_NAVIGATION/)
+  await expect(
+    inspectPublic(
+      header +
+        '<script>setInterval(()=>{document.querySelector("input").disabled=!document.querySelector("input").disabled},80)</script>',
+    ),
+  ).rejects.toThrow('UNSTABLE_PAGE')
+}, 16000)
 
 async function run(html: string | null, plan: ObserverProbe[], allowSearch = true, loadResources = true) {
   landing = html
@@ -123,6 +212,116 @@ async function run(html: string | null, plan: ObserverProbe[], allowSearch = tru
 }
 
 describe('owned design observation', () => {
+  const explore: ObserverProbe = {
+    id: 'inspect',
+    kind: 'inspect',
+    expected: 'Explore',
+    region: 'header',
+    route: '/explore',
+  }
+  const link = '<a href="/explore"><span>Explore</span></a>'
+  const blockedBase = '<base href="http://localhost:32198/">'
+  const partialPage = '<header>' + link + '</header><footer>' + link + '</footer>' + blockedBase
+  it('verifies a single header link with nested text on a policy-limited page and keeps the observation partial', async () => {
+    const { checks, observations } = await run(partialPage, [explore], false)
+    expect(checks[0]).toMatchObject({ status: 'VERIFIED', reason: 'VISIBLE_ON_PARTIAL_PAGE', signal: 'Explore' })
+    expect(checks[0].bindings.result).toMatch(/a:nth-of-type\(1\)$/)
+    expect(observations[0]).toMatchObject({ complete: false, visibilityOnly: true })
+    expect(hits).toEqual(['GET /explore'])
+    const multiple = await run('<header>' + link + link + '</header>', [explore], false)
+    expect(multiple.checks[0].reason).toBe('AMBIGUOUS_TARGET')
+  }, 15000)
+  it('never treats a partial capture as proof of absence, access, readiness or successful interaction', async () => {
+    for (const html of [
+      blockedBase,
+      partialPage + '<input type="password">',
+      partialPage + '<main aria-busy="true"></main>',
+      '<header>' + link + link + '</header>' + blockedBase,
+    ]) {
+      const { checks } = await run(html, [explore], false)
+      expect(checks[0].status).toBe('UNRESOLVED')
+      expect(['INCOMPLETE_STATE', 'SIGN_IN_REQUIRED']).toContain(checks[0].reason)
+    }
+    const interactive = await run(header + blockedBase, [probes[0]])
+    expect(interactive.checks[0].reason).toBe('INCOMPLETE_STATE')
+    expect(interactive.before.mock.calls.map(([e]) => e.action)).toEqual(['navigate'])
+  }, 30000)
+  it.each([
+    '<script src="http://localhost:32198/app.js"></script>',
+    '<script>fetch("http://localhost:32198/results").catch(()=>{})</script>',
+  ])(
+    'rejects active CSP violations in both passive and interactive checks %#',
+    async resource => {
+      const html = '<header>' + link + '</header>' + header + resource + optionalResources
+      for (const passive of [true, false]) {
+        const { checks, before } = await run(html, [passive ? explore : probes[0]], !passive)
+        expect(checks[0]).toMatchObject({ status: 'UNRESOLVED', reason: 'INCOMPLETE_STATE' })
+        expect(before.mock.calls.map(([e]) => e.action)).toEqual(['navigate'])
+      }
+    },
+    15000,
+  )
+  it('rechecks the exact link and field binding at runtime on the same partial fixture', async () => {
+    const { guardVerifiedRun } = await import('../../../packages/cucumber-runtime/src/verified-run')
+    for (const probe of [explore, { ...explore, targetRole: 'searchbox' as const, expected: 'Search posts' }]) {
+      const html = partialPage + header + '<img src="/missing.jpg">'
+      const { checks } = await run(html, [probe], false)
+      expect(checks[0].status).toBe('VERIFIED')
+      const runtime = await startJourneyObserver()
+      try {
+        const operations = [
+          'browser.navigation.goto',
+          'browser.navigation.assertion.assert.url.route.equals',
+          'browser.synchronization.wait.for.element.state',
+          'browser.assertions.visible',
+          probe.targetRole
+            ? 'browser.element.state.assertion.assert.element.enabled'
+            : 'browser.text.assertion.assert.element.equals.text',
+        ]
+        const guard = await guardVerifiedRun(runtime.page, {
+          ...probe,
+          caseId: 'case',
+          origin: scope.origin,
+          loadResources: true,
+          bindings: checks[0].bindings,
+          operations,
+        })
+        for (let i = 0; i < operations.length; i++) {
+          await guard.before(i)
+          if (i === 0) await runtime.page.goto(scope.origin + '/explore')
+          else expect(await runtime.page.locator(checks[0].bindings.result!).isVisible()).toBe(true)
+          await guard.after(i)
+        }
+        guard.complete()
+      } finally {
+        await runtime.close()
+      }
+    }
+  }, 20000)
+
+  it('automatically checks a visible search field without typing, tolerating only decorative failures', async () => {
+    const plan: ObserverProbe[] = [
+      {
+        id: 'visible',
+        kind: 'inspect',
+        region: 'header',
+        route: '/explore',
+        expected: 'Search posts',
+        targetRole: 'searchbox',
+      },
+    ]
+    const result = await run(header + '<img src="/missing.jpg">', plan, false)
+    expect(result.checks[0]).toMatchObject({ status: 'VERIFIED', signal: 'Search posts' })
+    expect(result.before.mock.calls.map(([e]) => e.action)).toEqual(['navigate'])
+    expect(hits).toEqual(['GET /explore', 'GET /missing.jpg'])
+    expect((await run(header + '<script src="/missing.js"></script>', plan, false)).checks[0].status).not.toBe(
+      'VERIFIED',
+    )
+    expect((await run('<header><button>Search posts</button></header>', plan, false)).checks[0].status).not.toBe(
+      'VERIFIED',
+    )
+  }, 15000)
+
   it('proves distinct transitions with fresh scoped references, a shared start and no leaked query or private data', async () => {
     const { checks, observations, cache } = await run(site, probes)
     expect(checks.map(c => c.reason)).toEqual([
@@ -208,15 +407,53 @@ describe('owned design observation', () => {
     expect(JSON.stringify(observations)).not.toContain('zzfixture')
   }, 15000)
   it('does not follow resource redirects or mistake a failed read for evidence', async () => {
-    const { checks } = await run(header + '<script>fetch("/redirect").catch(()=>{})</script>', [probes[0]])
+    const { checks } = await run(
+      header + '<script>fetch("/redirect",{headers:{RSC:"1","Next-Router-State-Tree":"tree"}}).catch(()=>{})</script>',
+      [probes[0]],
+    )
     expect(hits).toEqual(['GET /explore', 'GET /redirect'])
     expect(checks[0].status).toBe('UNRESOLVED')
+  })
+  it.each(['<script src="/missing.js"></script>', '<link rel="stylesheet" href="/missing.css">'])(
+    'stops before typing when a required resource is missing %#',
+    async resource => {
+      const { checks, before } = await run(header + resource, [probes[0]])
+      expect(checks[0]).toMatchObject({ status: 'UNRESOLVED', reason: 'RESOURCE_UNAVAILABLE' })
+      expect(before.mock.calls.map(([e]) => e.action)).toEqual(['navigate'])
+    },
+  )
+  it('does not exempt a write carrying Next prefetch headers', async () => {
+    const { checks } = await run(
+      header +
+        `<script>fetch('/write',{method:'POST',headers:{RSC:'1','Next-Router-Prefetch':'1','Next-Router-State-Tree':'tree'}}).catch(()=>{})</script>`,
+      [probes[0]],
+    )
+    expect(hits).toEqual(['GET /explore'])
+    expect(checks[0]).toMatchObject({ status: 'UNRESOLVED', reason: 'UNAPPROVED_REQUEST' })
   })
   it('keeps earlier self-contained permissions limited to the document', async () => {
     const { checks } = await run(header + '<script src="/client.js"></script>', [probes[0]], true, false)
     expect(hits).toEqual(['GET /explore'])
     expect(checks[0].status).toBe('UNRESOLVED')
   }, 9000)
+  it('does not let an existing post title pass a search that did nothing', async () => {
+    const html =
+      '<main>' +
+      form +
+      '<article><h2>Apricot Jam</h2></article><article><h2>Plums</h2></article></main><script>document.forms[0].onsubmit=e=>e.preventDefault()</script>'
+    const { checks } = await run(html, [
+      {
+        kind: 'search',
+        region: 'main',
+        route: '/explore',
+        id: 'post',
+        query: 'Apricot Jam',
+        expected: 'Apricot Jam',
+        fieldName: 'Find a post',
+      },
+    ])
+    expect(checks[0].reason).toBe('TRANSITION_UNCONFIRMED')
+  }, 10000)
   it('rejects a static empty message without an observed transition', async () => {
     const html = form + '<h2>No posts found</h2><script>document.forms[0].onsubmit=e=>e.preventDefault()</script>'
     const { checks } = await run(html, [probes[2]])
@@ -334,3 +571,153 @@ describe('owned design observation', () => {
     }
   })
 })
+
+it('checks both header search outcomes despite decorative failures and prefetches, rejecting a preexisting link', async () => {
+  const html =
+    site.replace(header, '').replace('<main>' + form, '<header>' + form + '</header><main>') + optionalResources
+  const base = {
+    route: '/explore',
+    region: 'header' as const,
+    fieldName: 'Find a post',
+    pressEnter: true as const,
+    retainQuery: true as const,
+  }
+  const match = { ...base, id: 'matching', kind: 'search' as const, query: 'Apricot', expected: 'Apricot Jam' }
+  const empty = { ...base, id: 'none', kind: 'empty' as const, query: 'zzfixture', expected: 'No posts found' }
+  const result = await run(html, [match, empty])
+
+  expect(result.checks.map(c => c.status)).toEqual(['VERIFIED', 'VERIFIED'])
+  expect(result.observations.every(o => o.complete)).toBe(true)
+  expect(hits.sort()).toEqual([
+    'GET /explore',
+    'GET /explore',
+    'GET /missing.jpg',
+    'GET /missing.jpg',
+    'GET /redirect',
+    'GET /redirect',
+  ])
+  expect(result.checks[0].bindings.submit).toBeUndefined()
+  const { designPlan } = await import('./journey-design-gates')
+  const { guardVerifiedRun } = await import('../../../packages/cucumber-runtime/src/verified-run')
+  for (const [index, probe] of [match, empty].entries()) {
+    const bindings = result.checks[index].bindings
+    const plan = designPlan(scope.origin, {
+      id: probe.id,
+      claimRevisionId: 'claim',
+      observationId: 'obs',
+      evidenceHash: 'hash',
+      probe: { ...probe, requirementIds: ['search'] },
+      bindings,
+    })
+    const runtime = await startJourneyObserver()
+    try {
+      const operations = plan.operations.flat()
+      const guard = await guardVerifiedRun(runtime.page, {
+        ...probe,
+        caseId: 'case',
+        origin: scope.origin,
+        loadResources: true,
+        bindings,
+        operations,
+      })
+      const field = runtime.page.locator(bindings.field!)
+      for (const [i, op] of operations.entries()) {
+        await guard.before(i)
+        if (i === 0) await runtime.page.goto(scope.origin + probe.route)
+        if (op === 'browser.forms.fill') await field.fill(probe.query)
+        if (op === 'browser.keyboard.press.key.on.element') {
+          await field.press('Enter')
+          await runtime.page.locator(bindings.result!).waitFor({ timeout: 3000 })
+        }
+        if (op === 'browser.assertions.value') expect(await field.inputValue()).toBe(probe.query)
+        if (op === 'browser.text.assertion.assert.element.equals.text')
+          expect(await runtime.page.locator(bindings.result!).innerText()).toBe(probe.expected)
+        if (op === 'browser.element.property.assertion.assert.element.count')
+          expect(await runtime.page.locator(bindings.emptyResults!).count()).toBe(0)
+        await guard.after(i)
+      }
+      guard.complete()
+    } finally {
+      await runtime.close()
+    }
+  }
+  const wrong = await run(html.replace('<main>', '<main><a href="/explore">Explore</a>'), [
+    { ...match, expected: 'Explore' },
+  ])
+  expect(wrong.checks[0].status).not.toBe('VERIFIED')
+}, 30000)
+
+it('uses the approved assertion when a catalog action worked but the result was missing at design time', async () => {
+  const { guardVerifiedRun, expectedTextSelector } = await import('../../../packages/cucumber-runtime/src/verified-run')
+  const probe = {
+    id: 'sort',
+    kind: 'activate' as const,
+    region: 'main' as const,
+    targetRole: 'button' as const,
+    fieldName: 'Latest',
+    expected: 'New catalog',
+    route: '/explore',
+  }
+  const page = (text: string) =>
+    "<main><button onclick=\"document.querySelector('output').textContent='" +
+    text +
+    '\'">Latest</button><output></output></main>'
+  const { checks } = await run(page('Old catalog'), [probe])
+  expect(checks[0].reason).toBe('SIGNAL_NOT_FOUND')
+  const bindings = { ...checks[0].bindings, result: expectedTextSelector(probe.expected) }
+  const { designPlan, designMapping } = await import('./journey-design-gates')
+  const plan = {
+    ...designPlan(scope.origin, {
+      id: 'finding',
+      claimRevisionId: 'action',
+      observationId: 'observed',
+      evidenceHash: hashCanonical(checks[0]),
+      probe: { ...probe, requirementIds: ['catalog'] },
+      bindings,
+    }),
+    discoveryObservationId: 'discovery',
+  }
+  const mapping = designMapping(plan, {
+    scenarioRevisionId: 'catalog',
+    behavioralIntent: { ...plan.intent, steps: plan.intent.steps.map((s, i) => ({ ...s, stepId: 's' + i })) },
+  })
+  expect(JSON.stringify(mapping.steps.at(-1)?.parameters)).toContain('New catalog')
+  expect(JSON.stringify(mapping)).not.toContain('Old catalog')
+  for (const text of ['Old catalog', 'New catalog']) {
+    landing = page(text)
+    const runtime = await startJourneyObserver()
+    try {
+      const operations = [
+        'browser.navigation.goto',
+        'browser.mouse.click',
+        'browser.text.assertion.assert.element.equals.text',
+      ]
+      const guard = await guardVerifiedRun(runtime.page, {
+        ...probe,
+        caseId: 'case',
+        origin: scope.origin,
+        loadResources: true,
+        bindings,
+        operations,
+      })
+      await guard.before(0)
+      await runtime.page.goto(scope.origin + probe.route)
+      await guard.after(0)
+      await guard.before(1)
+      await runtime.page.locator(bindings.field!).click()
+      await guard.after(1)
+      const result = runtime.page.locator('css=' + bindings.result)
+      if (text === 'Old catalog') {
+        expect(await result.count()).toBe(0)
+        await expect(guard.before(2)).rejects.toThrow()
+      } else {
+        await guard.before(2)
+        expect(await result.innerText()).toBe(probe.expected)
+        await guard.after(2)
+        guard.complete()
+      }
+    } finally {
+      await runtime.close()
+    }
+  }
+}, 30000)

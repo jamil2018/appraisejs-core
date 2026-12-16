@@ -41,6 +41,8 @@ type SupervisorMessage = {
   childPid?: unknown
   reason?: unknown
   browserClosed?: unknown
+  managedJob?: unknown
+  jobDrained?: unknown
 }
 const capabilities = new WeakMap<SpawnedProcess, Capability>()
 
@@ -61,6 +63,8 @@ function applySupervisorStatus(
     settleStart?.()
   }
   if (message.type === 'finished' || message.type === 'escalating') {
+    if (process.platform === 'win32' && (message.type !== 'finished' || message.jobDrained !== true))
+      capability.failed = true
     capability.browserClosed = message.browserClosed === true
     if (message.type === 'finished') capability.finished = true
     else capability.escalating = true
@@ -134,15 +138,16 @@ export async function spawnOwnedProcessGroup(
     requireRuntimeBrowserClose?: boolean
   },
 ): Promise<SpawnedProcess> {
-  if (process.platform === 'win32')
-    throw new OwnedProcessStopError('ownership_unavailable', 'Owned process groups require a POSIX host.')
+  if (process.platform === 'win32' && !options.requireRuntimeBrowserClose)
+    throw new OwnedProcessStopError('ownership_unavailable', 'Windows jobs require managed browser cleanup.')
   const { supervisorPath, cwd, env, requireRuntimeBrowserClose = false, ...taskOptions } = options
   const spawned = await spawnTask(process.execPath, [supervisorPath], {
     ...taskOptions,
     cwd,
     env: { PATH: process.env.PATH ?? '' },
     extendEnv: false,
-    detached: true,
+    detached: process.platform !== 'win32',
+    windowsHide: true,
     ipc: true,
     serialization: 'json',
   })
@@ -166,6 +171,10 @@ export async function spawnOwnedProcessGroup(
     const message = parseSupervisorMessage(value)
     if (!message) return
     if (message.type === 'ready' && typeof message.nonce === 'string' && !capability.nonce) {
+      if (process.platform === 'win32' && message.managedJob !== true) {
+        failStart?.(new Error('Supervisor did not establish job ownership.'))
+        return
+      }
       capability.nonce = message.nonce
       void send(spawned, {
         type: 'start',
@@ -250,7 +259,7 @@ async function verifyOwnedExit(
     throw new OwnedProcessStopError('exit_unverified', 'Owned supervisor exited without a verified drain protocol.')
   if (capability.requireRuntimeBrowserClose && !capability.browserClosed)
     throw new OwnedProcessStopError('exit_unverified', 'Managed browser closure was not acknowledged.')
-  if (!(await groupExited(spawned.pid!, killWaitMs)))
+  if (process.platform !== 'win32' && !(await groupExited(spawned.pid!, killWaitMs)))
     throw new OwnedProcessStopError('exit_unverified', 'Owned process-group members remain after supervisor exit.')
   return {
     kind: 'group_exit_observed',

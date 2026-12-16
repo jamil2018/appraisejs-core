@@ -26,8 +26,20 @@ function input(): TriageInput {
       {
         artifactId: 'scenario-pass',
         revisionId: 'scenario-pass-r1',
+        assertionSteps: [[0]],
         contentHash: digest('b'),
-        intent: { requirementIds: ['REQ-PASS'] },
+        intent: {
+          requirementIds: ['REQ-PASS'],
+          steps: [{ action: 'Check the confirmation', expected: 'Order confirmed' }],
+          coverageChecks: [
+            {
+              criterionIndex: 0,
+              actionStepIndex: 0,
+              assertionStepIndex: 0,
+              wouldFailIf: 'The receipt lacks the order confirmation.',
+            },
+          ],
+        },
       },
       {
         artifactId: 'scenario-fail',
@@ -92,6 +104,14 @@ function report(): QualityJourneyTriageReport {
         scenarioRevisionIds: ['scenario-pass-r1'],
         testRunIds: ['run-pass'],
         outcome: 'PASSED',
+        verifiedChecks: [
+          {
+            criterionIndex: 0,
+            testRunId: 'run-pass',
+            reportStepIndex: 0,
+            observation: 'The receipt confirmed the order.',
+          },
+        ],
         rationale: 'The accepted scenario passed with complete evidence.',
       },
       {
@@ -172,4 +192,60 @@ describe('Quality Journey triage report validation', () => {
       ),
     ).toThrow('Automation remediation requires resolved automation-realization findings')
   })
+})
+
+it('rejects a passing Explore check as evidence of search, even with an approved requirement ID and sealed passing run', () => {
+  const frozen = input()
+  frozen.analysis.content.requirements[0].statement = 'Find posts by using the app search feature.'
+  frozen.scenarios[0].intent.steps = [{ action: 'Find “Explore” on the page', expected: '“Explore” is visible.' }]
+  const proposed = report()
+  expect(() => validateQualityJourneyTriageReport(proposed, frozen)).toThrow('Coverage outcome')
+  proposed.coverage.find(c => c.requirementId === 'REQ-PASS')!.outcome = 'NOT_EVALUATED'
+  expect(() => validateQualityJourneyTriageReport(proposed, frozen)).not.toThrow()
+})
+
+it('requires a passing assertion from the right run and allows the reviewer to withhold credit', async () => {
+  const { compileAppManagedTriageOutput } = await import('./app-managed-triage-contract')
+  const frozen = input()
+  frozen.scenarios[0].assertionSteps = [[1]]
+  const runs = [
+    {
+      testRunId: 'run-pass',
+      scenarioRevisionId: 'scenario-pass-r1',
+      evidenceReceiptId: 'evidence-pass',
+      title: 'Receipt',
+      requirementIds: ['REQ-PASS'],
+      passed: true,
+      canAttributeTargetFailure: false,
+      steps: [
+        { name: 'Open page', status: 'passed', error: undefined },
+        { name: 'Order confirmed', status: 'passed', error: undefined },
+      ],
+    },
+  ]
+  const draft = report()
+  const content = {
+    summary: draft.summary,
+    coverage: draft.coverage,
+    findings: draft.findings,
+    residualRisks: draft.residualRisks,
+    recommendations: draft.recommendations,
+  }
+  const compile = () =>
+    compileAppManagedTriageOutput(
+      { toolName: 'quality_journey_triage_submit', arguments: { idempotencyKey: 'review', report: content } },
+      frozen,
+      runs,
+    ).arguments.report.coverage[0].outcome
+  expect(compile()).toBe('NOT_EVALUATED')
+  const row = draft.coverage[0]
+  row.verifiedChecks![0].reportStepIndex = 1
+  expect(compile()).toBe('PASSED')
+  runs[0].steps[1].status = 'skipped'
+  expect(compile()).toBe('NOT_EVALUATED')
+  row.verifiedChecks![0].testRunId = 'run-fail'
+  expect(() => validateQualityJourneyTriageReport(draft, frozen)).toThrow('Coverage outcome')
+  row.verifiedChecks![0].testRunId = 'run-pass'
+  row.outcome = 'NOT_EVALUATED'
+  expect(() => validateQualityJourneyTriageReport(draft, frozen)).not.toThrow()
 })

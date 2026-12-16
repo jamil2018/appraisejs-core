@@ -225,7 +225,33 @@ const managedHandlers = {
     // never reach locator fill on the fresh about:blank page or another origin.
     assertSealedPageOrigin(context.world.page.url(), context.baseUrl)
     try {
-      await (await target(context)).fill(credential)
+      const locator = await target(context)
+      const username = process.env.APPRAISE_ENV_USERNAME
+      if (!username) {
+        await locator.fill(credential)
+        return
+      }
+      // Resolve the reviewed field once. A re-render must not redirect the value into a different input.
+      const field = await locator.elementHandle()
+      if (!field) throw new Error('Credential field unavailable.')
+      try {
+        const kind = await field.evaluate(element => {
+          if (!(element instanceof HTMLInputElement) || window !== window.top) return
+          if (element.type === 'password') return 'password'
+          if (
+            element.type === 'email' ||
+            (element.type === 'text' &&
+              (element.autocomplete.split(' ').includes('username') ||
+                [element.name, element.id].some(name => /^(?:user[-_]?name|email|login)$/i.test(name))))
+          )
+            return 'username'
+        })
+        if (!kind) throw new Error('Unknown credential field.')
+        assertSealedPageOrigin(context.world.page.url(), context.baseUrl)
+        await field.fill(kind === 'username' ? username : credential)
+      } finally {
+        await field.dispose()
+      }
     } catch {
       // Browser errors may echo entered values. Keep the failure typed and
       // value-free; process/report redactors remain a second boundary.
@@ -259,8 +285,9 @@ const normalizeBuiltinInput = (
 }
 
 function redactResolvedCredential(value: string) {
-  const credential = process.env.APPRAISE_ENV_PASSWORD
-  return credential ? value.split(credential).join('[REDACTED]') : value
+  for (const secret of [process.env.APPRAISE_ENV_PASSWORD, process.env.APPRAISE_ENV_USERNAME])
+    if (secret) value = value.split(secret).join('[REDACTED]')
+  return value
 }
 
 function inputsContainResolvedCredential(value: unknown): boolean {

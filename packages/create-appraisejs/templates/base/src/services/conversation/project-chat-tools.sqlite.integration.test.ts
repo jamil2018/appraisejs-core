@@ -153,10 +153,22 @@ it('returns exact, isolated read evidence and offers a real suite editor before 
       await chatReplyCancellation.run(AbortSignal.abort(), () => alpha.execute('saved_scenario_inventory', '{}'))
     })
     expect(activity.mock.calls).toEqual([
+      [{ kind: 'activity', stage: 'query' }],
+      [{ kind: 'completed', stage: 'query' }],
       [{ kind: 'activity', stage: 'counting' }],
+      [{ kind: 'completed', stage: 'counting' }],
       [{ kind: 'tool_result', text: expect.stringContaining('12 saved test scenarios') }],
+      [{ kind: 'activity', stage: 'query' }],
+      [{ kind: 'completed', stage: 'query' }],
       [{ kind: 'activity', stage: 'reports' }],
+      [{ kind: 'completed', stage: 'reports' }],
       [{ kind: 'tool_result', text: expect.stringContaining('no saved reports') }],
+    ])
+    activity.mockClear()
+    await chatReplyProgress.run(activity, () => alpha.execute('draft_test_suite', JSON.stringify({ name: 'Checkout' })))
+    expect(activity.mock.calls).toEqual([
+      [{ kind: 'activity', stage: 'interface' }],
+      [{ kind: 'completed', stage: 'interface' }],
     ])
     const execute = vi.spyOn(alpha, 'execute')
     for (const invalid of [

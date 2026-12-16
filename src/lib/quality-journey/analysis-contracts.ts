@@ -1,3 +1,4 @@
+import { behaviorTypes, searchCases } from './behavior-cases'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
@@ -24,6 +25,7 @@ const analysisQuestionPayloadSchema = z
     required: z.boolean(),
     rationale: text,
     suggestedAnswers: z.array(text).min(1).max(6).optional(),
+    selectionMode: z.enum(['single', 'multiple']).optional(),
   })
   .strict()
 
@@ -31,7 +33,14 @@ const requirementSchema = z
   .object({ requirementId: id, statement: text, sourceRefs: z.array(text).min(1).max(64) })
   .strict()
 const obligationSchema = z
-  .object({ obligationId: id, requirementId: id, statement: text, acceptanceSignals: z.array(text).min(1).max(64) })
+  .object({
+    obligationId: id,
+    requirementId: id,
+    statement: text,
+    caseType: z.enum(behaviorTypes).optional(),
+    searchCase: z.enum(searchCases).optional(),
+    acceptanceSignals: z.array(text).min(1).max(64),
+  })
   .strict()
 
 /** The Analyzer's immutable charter payload. Requirement IDs are caller-stable

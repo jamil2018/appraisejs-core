@@ -528,7 +528,9 @@ export async function getQualityJourneyDiscovery(
   return { activeDiscoveryRevisionId: journey.activeDiscoveryRevisionId, revisions }
 }
 
-async function registryStillCurrent(revision: Awaited<ReturnType<typeof getDiscoveryRevision>>, db: Db) {
+type DiscoveryRevision = Awaited<ReturnType<typeof getDiscoveryRevision>>
+
+async function compareDiscoveryRegistry(revision: DiscoveryRevision, db: Db) {
   const journey = await db.qualityJourney.findUniqueOrThrow({ where: { id: revision.journeyId } })
   const { analysis, decision } = await approvedAnalysisOrThrow(journey, db)
   if (analysis.id !== revision.analysisRevisionId || decision.id !== revision.analysisDecisionId)
@@ -542,27 +544,55 @@ async function registryStillCurrent(revision: Awaited<ReturnType<typeof getDisco
     artifactId: revision.analysisApprovalArtifactId,
     contentHash: revision.analysisApprovalContentHash,
   })
-  const compiled = scopes(frozen, revision.approvedRequirementSetHash, artifacts, {
-    ...journey,
-    activeCycleId: revision.cycleId,
-  })
-  const current = [
-    [revision.environmentRegistryHash, compiled.environmentRegistryHash],
-    [revision.locatorRegistryHash, compiled.locatorRegistryHash],
-    [revision.resourceRegistryHash, compiled.resourceRegistryHash],
-    [revision.stepDefinitionRegistryHash, compiled.stepDefinitionRegistryHash],
-    [revision.operationRegistryHash, compiled.operationRegistryHash],
-    [revision.scoutInputHash, compiled.scoutInputHash],
-    [revision.resourceInputHash, compiled.resourceInputHash],
-    [revision.scopeHash, compiled.scopeHash],
-  ]
-  if (journey.hostingMode === 'APP_SERVER_LOCAL_V1')
-    current.push(
-      [revision.scoutScopeJson, json(compiled.scoutScope)],
-      [revision.resourceScopeJson, json(compiled.resourceScope)],
+  const compile = (scope: FrozenScope) =>
+    scopes(scope, revision.approvedRequirementSetHash, artifacts, { ...journey, activeCycleId: revision.cycleId })
+  const same = (compiled: ReturnType<typeof scopes>) => {
+    const current = [
+      [revision.environmentRegistryHash, compiled.environmentRegistryHash],
+      [revision.locatorRegistryHash, compiled.locatorRegistryHash],
+      [revision.resourceRegistryHash, compiled.resourceRegistryHash],
+      [revision.stepDefinitionRegistryHash, compiled.stepDefinitionRegistryHash],
+      [revision.operationRegistryHash, compiled.operationRegistryHash],
+      [revision.scoutInputHash, compiled.scoutInputHash],
+      [revision.resourceInputHash, compiled.resourceInputHash],
+      [revision.scopeHash, compiled.scopeHash],
+    ]
+    if (journey.hostingMode === 'APP_SERVER_LOCAL_V1')
+      current.push(
+        [revision.scoutScopeJson, json(compiled.scoutScope)],
+        [revision.resourceScopeJson, json(compiled.resourceScope)],
+      )
+    return current.every(([actual, expected]) => actual === expected)
+  }
+  const compiled = compile(frozen)
+  return { journey, analysis, decision, frozen, compiled, current: same(compiled), same, compile }
+}
+
+// Only the operation implementation hashes may differ. Reconstruct every old
+// registry/input hash with the original operation hashes to rule out other drift.
+export async function discoveryRegistryState(revision: DiscoveryRevision, db: Db) {
+  const { current, compiled, frozen, same, compile } = await compareDiscoveryRegistry(revision, db)
+  if (current) return 'CURRENT' as const
+  if (compiled.operationRegistryHash !== revision.operationRegistryHash) {
+    const previous = JSON.parse(revision.resourceScopeJson) as { resources: FrozenResource[] }
+    const hashes = new Map(previous.resources.filter(r => r.kind === 'OPERATION').map(r => [r.id, r.contentHash]))
+    const resources = frozen.resources.map(r =>
+      r.kind === 'OPERATION' ? { ...r, contentHash: hashes.get(r.id) ?? r.contentHash } : r,
     )
-  if (current.some(([actual, expected]) => actual !== expected))
-    throw new ServiceError('Discovery registry authority is stale; revalidate before using this revision.', 'CONFLICT')
+    if (same(compile({ ...frozen, resources }))) return 'RUNTIME_CHANGED' as const
+  }
+  return 'REGISTRY_CHANGED' as const
+}
+
+async function registryStillCurrent(revision: DiscoveryRevision, db: Db) {
+  const { current, journey, analysis, decision, frozen } = await compareDiscoveryRegistry(revision, db)
+  if (!current)
+    throw new ServiceError(
+      'Discovery registry authority is stale; revalidate before using this revision.',
+      'CONFLICT',
+      409,
+      { staleDiscoveryRegistry: true },
+    )
   return { journey, analysis, decision, frozen }
 }
 
@@ -1581,12 +1611,12 @@ const retrySchema = z
 
 export async function retryQualityJourneyDiscovery(
   input: unknown,
-  client: PrismaClient = prisma,
+  client: Db = prisma,
   coordinatorSession?: CoordinatorSessionCredentials,
 ) {
   const request = retrySchema.parse(input)
   const requestHash = hash(request)
-  return client.$transaction(async tx => {
+  return withTransaction(client, async tx => {
     await assertCoordinatorMutationSession(coordinatorSession, request, tx)
     const predecessor = await getDiscoveryRevision(
       { ...request, discoveryRevisionId: request.expectedActiveDiscoveryRevisionId },
@@ -1664,7 +1694,7 @@ registerQualityJourneyDiscoveryBootstrap(
 
 export async function revalidateQualityJourneyDiscovery(
   input: { journeyId: string; targetProjectId: string; expectedActiveDiscoveryRevisionId: string },
-  client: PrismaClient = prisma,
+  client: Db = prisma,
   coordinatorSession?: CoordinatorSessionCredentials,
 ) {
   const request = {
@@ -1673,7 +1703,7 @@ export async function revalidateQualityJourneyDiscovery(
     expectedActiveDiscoveryRevisionId: input.expectedActiveDiscoveryRevisionId,
   }
   const originalCoordinatorSession = snapshotDiscoveryCoordinatorSession(coordinatorSession)
-  return client.$transaction(async tx => {
+  return withTransaction(client, async tx => {
     await assertCoordinatorMutationSession(originalCoordinatorSession, request, tx)
     const revision = await getDiscoveryRevision(
       { ...request, discoveryRevisionId: request.expectedActiveDiscoveryRevisionId },

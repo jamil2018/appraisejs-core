@@ -3,11 +3,19 @@ import { CircleHelp, Target } from 'lucide-react'
 import type { ScenarioFlowStep } from './scenario-flow'
 
 export type CoverageScope = {
+  criteria?: string[]
+  gaps?: string[]
   requirements: Array<{ requirementId: string; statement: string }>
   excluded: string[]
 }
 
 type Plan = {
+  coverageChecks?: {
+    criterionIndex: number
+    actionStepIndex: number
+    assertionStepIndex: number
+    wouldFailIf: string
+  }[]
   title: string
   requirementIds: string[]
   steps: ScenarioFlowStep[]
@@ -52,7 +60,9 @@ function coverageSummary(rationale: string, scenarios: Plan[], scope?: CoverageS
   if (flaggedSteps) unclear.push(...pending.map(step => step.action).filter(readable))
   if (pending.length && !unclear.length) unclear.push('Review the flagged steps in the scenarios below.')
   return {
-    checks: coverageChecks(goals, scenarios, scope),
+    checks: scope?.gaps?.length
+      ? scenarios.map(s => s.title).filter(readable)
+      : coverageChecks(goals, scenarios, scope),
     unclear: [...new Set(unclear)],
     flaggedSteps,
     missingControls,
@@ -101,6 +111,38 @@ export function ScenarioCoverage({
           <Points items={checks} />
         </div>
       </div>
+      {scope?.gaps?.length ? (
+        <div className="ml-6 text-warning">
+          <h3 className="font-medium">Missing checks</h3>
+          <Points items={scope.gaps} />
+        </div>
+      ) : scope?.criteria?.length && scenarios.some(s => s.coverageChecks?.length) ? (
+        <details className="ml-6 text-muted-foreground">
+          <summary className="app-focus w-fit cursor-pointer rounded">
+            How the scenarios verify the requirements
+          </summary>
+          <ul className="mt-2 space-y-3">
+            {scenarios.flatMap(
+              (scenario, i) =>
+                scenario.coverageChecks?.map((check, j) => {
+                  const action = scenario.steps[check.actionStepIndex]
+                  const assertion = scenario.steps[check.assertionStepIndex]
+                  const outcome = scope.criteria?.[check.criterionIndex]
+                  if (!action || !assertion || !outcome) return null
+                  return (
+                    <li key={i + '-' + j}>
+                      <p className="font-medium text-foreground">{outcome}</p>
+                      <p>
+                        {scenario.title} · {action.action} → {assertion.expected}
+                      </p>
+                      <p>Would fail if {check.wouldFailIf}</p>
+                    </li>
+                  )
+                }) ?? [],
+            )}
+          </ul>
+        </details>
+      ) : null}
       {unclear.length > 0 && (
         <div className="flex gap-2.5">
           <CircleHelp aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />

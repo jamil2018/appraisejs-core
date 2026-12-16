@@ -10,7 +10,12 @@ const context = {
   portfolioRevisionId: 'revision-issued',
   discoveryRevisionId: 'discovery-issued',
   discoveryCompletionHash: `sha256:${'a'.repeat(64)}`,
-  analysisCharter: { requirements: [{ requirementId: 'REQ-A' }, { requirementId: 'REQ-B' }] },
+  analysisCharter: {
+    requirements: [
+      { requirementId: 'REQ-A', statement: 'Checkout is visible.' },
+      { requirementId: 'REQ-B', statement: 'The checkout page says Checkout.' },
+    ],
+  },
   targetObservation: { observations: [{ observationId: 'OBS-A' }, { observationId: 'OBS-B' }] },
   resourceResolution: { reusable: [{ resourceId: 'module:real' }], incompatible: [], stale: [], crossTarget: [] },
   revisionContext: null,
@@ -31,6 +36,12 @@ function candidate() {
               narrative: 'Open checkout.',
               requirementIds: ['REQ-B', 'REQ-A'],
               expectedSignals: ['Checkout appears.'],
+              coverageChecks: [0, 1].map(criterionIndex => ({
+                criterionIndex,
+                actionStepIndex: 0,
+                assertionStepIndex: 0,
+                wouldFailIf: 'The checkout heading is missing or has the wrong text.',
+              })),
               steps: [{ action: 'Then checkout is displayed', expected: 'Checkout' }],
             },
             enrichment: {

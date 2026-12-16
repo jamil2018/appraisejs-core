@@ -1,8 +1,8 @@
+import { seedHistoricalJourney } from '../../src/test/historical-journey-fixture'
 import { randomUUID } from 'node:crypto'
 import prisma from '../../src/config/db-config'
 import { hashQualityJourneyExecutionValue as hash } from '../../src/lib/quality-journey'
 import {
-  createAppManagedJourney,
   getQualityJourney,
   submitDurableQualityJourneyCommand,
 } from '../../src/services/coordinator/quality-journey-service'
@@ -25,11 +25,15 @@ type FixtureQuestion = {
   suggestedAnswers?: string[]
 }
 async function startJourney(targetProjectId: string) {
-  const { journey } = await createAppManagedJourney({
-    targetProjectId,
-    idempotencyKey: randomUUID(),
-    requirement: { objective: 'Review checkout criteria' },
-  })
+  const { journey } = await seedHistoricalJourney(
+    {
+      hostingMode: 'APP_SERVER_LOCAL_V1',
+      targetProjectId,
+      idempotencyKey: randomUUID(),
+      requirement: { objective: 'Review checkout criteria' },
+    },
+    prisma,
+  )
   const suffix = randomUUID()
   const scope = { journeyId: journey.journeyId, targetProjectId }
   await submitDurableQualityJourneyCommand(

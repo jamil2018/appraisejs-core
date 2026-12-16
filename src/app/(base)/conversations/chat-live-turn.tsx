@@ -1,6 +1,7 @@
 'use client'
 
-import { PhoneOutgoing, LoaderCircle, ListOrdered, Search, FileText, ChartColumn, PencilLine } from 'lucide-react'
+import { AgentWorking, type AgentWork } from '@/components/agent-activity/agent-activity'
+import { ChatActivityLog } from './chat-activity-log'
 import {
   createContext,
   useContext,
@@ -14,7 +15,11 @@ import {
 import type { submitConversationMessage } from '@/actions/conversation/conversation-actions'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { ProviderIcon } from '../quality-journeys/journey-composer-settings'
-import type { ChatActivity, ChatReplyProgress } from '@/services/conversation/chat-reply-progress'
+import type {
+  ChatActivity,
+  ChatReplyProgress,
+  CompletedChatActivity,
+} from '@/services/conversation/chat-reply-progress'
 
 import { ChatReplyMarkdown } from './chat-reply-markdown'
 import { displayChatModel, ProviderLabel, UserMessage } from './chat-message-labels'
@@ -28,6 +33,7 @@ export type LiveChatTurn = {
   startedAt: number
   text?: string
   status?: ChatActivity | 'sending' | 'account' | 'models' | 'waiting' | 'responding' | 'interrupted'
+  completed?: CompletedChatActivity[]
   savedPromptId?: string
   source?: 'appraise'
 }
@@ -95,32 +101,37 @@ function ChatActivityRow({ turn, stage }: { turn: LiveChatTurn; stage: ActiveSta
     return () => window.clearInterval(timer)
   }, [turn.startedAt])
   const steps = {
-    sending: [LoaderCircle, 'Sending message…'],
-    account: [LoaderCircle, 'Checking connection…'],
-    models: [LoaderCircle, 'Checking selected model…'],
-    waiting: [PhoneOutgoing, 'Calling ' + turn.provider + '…'],
-    starting: [LoaderCircle, 'Starting ' + turn.provider + '…'],
-    working: [Search, questionLabel(turn.prompt)],
-    delegating: [LoaderCircle, 'Consulting the secondary model…'],
-    synthesizing: [PencilLine, 'Combining the analyses…'],
-    discovering: [Search, 'Finding the right Appraise tools…'],
-    counting: [ListOrdered, 'Counting saved test scenarios…'],
-    reports: [FileText, 'Reading saved reports…'],
-    outcomes: [ChartColumn, 'Summarizing recent test runs…'],
-    studio: [Search, 'Checking Studio inventory…'],
-    searching: [Search, 'Searching project records…'],
-    scenario: [FileText, 'Reading the saved scenario…'],
-    run: [Search, 'Checking the test run…'],
-    journey: [Search, 'Checking Journey progress…'],
-    review: [Search, 'Finding saved reviews…'],
-    responding: [PencilLine, turn.source === 'appraise' ? 'Reviewing results…' : 'Writing reply…'],
-  } as const satisfies Record<ActiveStage, readonly [typeof Search, string]>
-  const [Icon, label] = steps[stage]
+    sending: ['connect', 'Sending message…'],
+    account: ['connect', 'Checking connection…'],
+    models: ['verify', 'Checking selected model…'],
+    waiting: ['connect', 'Calling ' + turn.provider + '…'],
+    starting: ['connect', 'Starting ' + turn.provider + '…'],
+    working: ['search', questionLabel(turn.prompt)],
+    delegating: ['connect', 'Consulting the secondary model…'],
+    synthesizing: ['write', 'Combining the analyses…'],
+    discovering: ['search', 'Finding the right Appraise tools…'],
+    query: ['query', 'Preparing a project query…'],
+    interface: ['layout', 'Building the interactive view…'],
+    counting: ['query', 'Counting saved test scenarios…'],
+    reports: ['search', 'Reading saved reports…'],
+    outcomes: ['write', 'Summarizing recent test runs…'],
+    studio: ['query', 'Checking Studio inventory…'],
+    searching: ['search', 'Searching project records…'],
+    scenario: ['search', 'Reading the saved scenario…'],
+    run: ['verify', 'Checking the test run…'],
+    journey: ['verify', 'Checking Journey progress…'],
+    review: ['search', 'Finding saved reviews…'],
+    responding: [
+      turn.source === 'appraise' ? 'verify' : 'write',
+      turn.source === 'appraise' ? 'Reviewing results…' : 'Writing reply…',
+    ],
+  } as const satisfies Record<ActiveStage, readonly [AgentWork, string]>
+  const [kind, label] = steps[stage]
   return (
     <div data-chat-activity={stage} className="space-y-1.5 text-muted-foreground">
       <div className="flex items-center gap-2 text-xs">
         <ProviderIcon provider={turn.providerId} />
-        <span className="font-medium text-foreground">{turn.provider}</span>
+        <span className="font-medium">{turn.provider}</span>
         {turn.model && <span className="truncate">{displayChatModel(turn.providerId, turn.model)}</span>}
         {seconds > 0 && (
           <span aria-hidden="true" className="tabular-nums">
@@ -128,17 +139,7 @@ function ChatActivityRow({ turn, stage }: { turn: LiveChatTurn; stage: ActiveSta
           </span>
         )}
       </div>
-      <div role="status" aria-atomic="true" className="flex min-w-0 items-center gap-2 text-sm">
-        <Icon
-          aria-hidden="true"
-          className={
-            Icon === LoaderCircle
-              ? 'size-3.5 shrink-0 motion-safe:animate-spin'
-              : 'size-3.5 shrink-0 motion-safe:animate-pulse'
-          }
-        />
-        <span>{label}</span>
-      </div>
+      <AgentWorking kind={kind}>{label}</AgentWorking>
     </div>
   )
 }
@@ -150,6 +151,7 @@ export function ChatLiveTurn({ savedPromptIds }: { savedPromptIds?: string[] }) 
     <div className="space-y-5" data-chat-live-turn="">
       <UserMessage text={turn.prompt} />
       <div className="space-y-2">
+        {turn.completed && <ChatActivityLog stages={turn.completed} />}
         {turn.status && turn.status !== 'interrupted' ? (
           <ChatActivityRow key={turn.startedAt} turn={turn} stage={turn.status} />
         ) : (

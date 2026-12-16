@@ -1,3 +1,4 @@
+import { seedPreDesignerHistory } from '@/test/migrated-test-database'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { readJourneyConversation } from '@/services/conversation/journey-conversation-service'
@@ -142,6 +143,7 @@ async function internalDiscoveryFixture(
   fixtures.push(f)
   const { client, scope, credentials, binding, principal } = f
   const { targetProjectId, journeyId } = scope
+  await seedPreDesignerHistory(client, journeyId)
   await prepare?.(client)
   await client.environment.create({
     data: { id: 'environment-analysis-1', name: 'Disposable', baseUrl: 'http://127.0.0.1:44081', targetProjectId },
@@ -161,20 +163,20 @@ async function internalDiscoveryFixture(
     scope: { included: ['Checkout'], excluded: [] },
     actors: ['Shopper'],
     requirements: [
-      { requirementId: 'REQ-CHECKOUT-1', statement: 'A shopper submits an order.', sourceRefs: ['brief:1'] },
+      { requirementId: 'REQ-CHECKOUT-1', statement: 'A shopper opens checkout.', sourceRefs: ['brief:1'] },
     ],
     obligations: [
       {
         obligationId: 'OBL-CHECKOUT-1',
         requirementId: 'REQ-CHECKOUT-1',
-        statement: 'A confirmation appears.',
-        acceptanceSignals: ['Confirmation'],
+        statement: 'The checkout route opens.',
+        acceptanceSignals: ['Checkout route'],
       },
     ],
     constraints: [],
     assumptions: [],
     risks: [],
-    acceptanceSignals: ['Confirmation'],
+    acceptanceSignals: ['Checkout route'],
     retiredRequirementIds: [],
     questions: [],
     resolvedQuestionAnswerIds: [],
@@ -661,6 +663,14 @@ describe('M09 internal Scenario Designer and Automator gateway', () => {
           title: sequence === 0 ? 'Verify checkout route' : 'Deferred checkout branch',
           narrative: 'A shopper opens checkout.',
           requirementIds: ['REQ-CHECKOUT-1'],
+          coverageChecks: [
+            {
+              criterionIndex: 0,
+              actionStepIndex: 0,
+              assertionStepIndex: 0,
+              wouldFailIf: 'The browser reaches a different route.',
+            },
+          ],
           expectedSignals: ['Checkout route'],
           steps: [
             { stepId: `${stableScenarioId}-step`, action: 'Then the checkout route is open', expected: '/checkout' },
@@ -981,6 +991,14 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
               title: index === 0 ? 'Checkout route' : `Checkout route ${index + 1}`,
               narrative: 'A shopper opens checkout.',
               requirementIds: ['REQ-CHECKOUT-1'],
+              coverageChecks: [
+                {
+                  criterionIndex: 0,
+                  actionStepIndex: 0,
+                  assertionStepIndex: 0,
+                  wouldFailIf: 'The browser reaches a different route.',
+                },
+              ],
               expectedSignals: ['Checkout route'],
               steps: [{ action: 'Then the checkout route is open', expected: '/checkout' }],
             },

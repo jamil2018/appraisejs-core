@@ -1,3 +1,4 @@
+import { coverageCriteria, coverageGaps } from '@/lib/quality-journey/requirement-coverage'
 import {
   designChoices,
   designMapping,
@@ -65,6 +66,20 @@ function assertManagedScenarioCoverage(
       .flatMap(scenario => scenario.behavioralIntent.requirementIds ?? []),
   )
   if (missing.length) throw new ManagedScenarioCoverageError(missing)
+  const gaps = coverageGaps({
+    analysis: { content: context.analysisCharter },
+    scenarios: scenarios
+      .filter(s => !rejected.has(hashCanonical(s.behavioralIntent)))
+      .map(s => ({ intent: s.behavioralIntent })),
+  })
+  if (gaps.length)
+    throw new DesignFieldError(
+      'behavioralIntent.coverageChecks',
+      gaps[0].requirementId +
+        ' — ' +
+        gaps[0].reason +
+        ' Compare every criterion with the actual actions and expected results. Leave unsupported behavior unverified.',
+    )
 }
 const sorted = (values: string[]) => [...new Set(values)].sort()
 const generatedId = (kind: string, ...parts: unknown[]) => `${kind}:${hashCanonical(parts).slice(7)}`
@@ -326,6 +341,7 @@ export function appManagedPreparationProjection(
       ? {
           ...(designScenarios ? { designScenarios } : {}),
           requirementIds,
+          coverageCriteria: coverageCriteria(designer.analysisCharter),
           observationIds,
           resourceAssumptionIds: resourceIds,
           bindings: undefined,

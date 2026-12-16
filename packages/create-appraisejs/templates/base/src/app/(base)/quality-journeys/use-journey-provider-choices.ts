@@ -24,7 +24,6 @@ export function useJourneyProviderChoices(
   useEffect(() => {
     if (!initial || (!initial.refreshing && !keepFresh)) return
     const snapshot = initial
-    const controller = new AbortController()
     const params = new URLSearchParams({ project: targetProjectId })
     if (returnTo) params.set('returnTo', returnTo)
     const stopAt = Date.now() + 120_000
@@ -44,13 +43,11 @@ export function useJourneyProviderChoices(
       if (pending || stopped || (keepFresh && document.hidden)) return
       pending = true
       try {
-        const response = await fetch(`/api/quality-journeys/provider-choices?${params}`, {
-          cache: 'no-store',
-          signal: controller.signal,
-        })
+        const response = await fetch(`/api/quality-journeys/provider-choices?${params}`, { cache: 'no-store' })
+        if (stopped) return
         if (response.ok) {
           const nextPayload = await response.text()
-          if (controller.signal.aborted) return
+          if (stopped) return
           if (nextPayload !== payload) {
             const choices: JourneyProviderChoices = JSON.parse(nextPayload)
             payload = nextPayload
@@ -67,7 +64,7 @@ export function useJourneyProviderChoices(
         pending = false
       }
 
-      if (controller.signal.aborted || (!keepFresh && (!refreshing || Date.now() >= stopAt))) return
+      if (stopped || (!keepFresh && (!refreshing || Date.now() >= stopAt))) return
       refreshDelay = refreshing ? Math.min(4_000, refreshDelay * 2) : 1_000
       schedule(refreshing ? refreshDelay : 5_000)
     }
@@ -83,8 +80,9 @@ export function useJourneyProviderChoices(
       window.addEventListener('focus', resumeWhenVisible)
     }
     return () => {
+      // Let an in-flight read settle without raising an AbortError during navigation.
+      stopped = true
       window.clearTimeout(timer)
-      controller.abort()
       document.removeEventListener('visibilitychange', resumeWhenVisible)
       window.removeEventListener('focus', resumeWhenVisible)
     }

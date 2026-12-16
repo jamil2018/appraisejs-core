@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
 import { hashCanonical as hash } from '@/lib/quality-journey/analysis-contracts'
 import type { DesignProbe } from '@/lib/quality-journey/designer'
-import { lookupCandidate, recordVerification, verifyPin } from './journey-design-knowledge'
+import { checkpoint, lookupCandidate, recordVerification, verifyPin } from './journey-design-knowledge'
 import type { ObserverCheck, ObserverObservation } from './journey-observer-contract'
 
 let root: string, db: PrismaClient
@@ -60,8 +60,25 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+async function saveObservation(run: ReturnType<typeof scope>, state: ObserverObservation) {
+  await db.journeyObservation.create({
+    data: {
+      ...run,
+      id: state.id,
+      scopeHash,
+      contextJson: JSON.stringify(context),
+      signature: state.signature,
+      digest: hash(state),
+      route: state.route,
+      generation: state.generation,
+      capturedAt: new Date(state.capturedAt),
+      snapshotJson: JSON.stringify(state),
+    },
+  })
+}
+
 async function observe(id: string, name = 'Inventory', run = scope(id)) {
-  const state: ObserverObservation = {
+  await saveObservation(run, {
     id,
     complete: true,
     capturedAt: new Date().toISOString(),
@@ -70,20 +87,6 @@ async function observe(id: string, name = 'Inventory', run = scope(id)) {
     signature: hash(name),
     digest: hash(id),
     tree: [{ role: 'heading', name, region: 'main', enabled: true, ref: 'r1', parent: null, locator: 'h1' }],
-  }
-  await db.journeyObservation.create({
-    data: {
-      ...run,
-      id,
-      scopeHash,
-      contextJson: JSON.stringify(context),
-      signature: state.signature,
-      digest: hash(state),
-      route: state.route,
-      generation: 1,
-      capturedAt: new Date(state.capturedAt),
-      snapshotJson: JSON.stringify(state),
-    },
   })
   const result: ObserverCheck = {
     probeId: probe.id,
@@ -100,6 +103,165 @@ async function observe(id: string, name = 'Inventory', run = scope(id)) {
   }
   return result
 }
+
+it.each(['activate', 'type', 'search', 'empty'] as const)(
+  'binds %s to the observed control, transition and final page',
+  async kind => {
+    const run = scope('first')
+    const search = kind === 'search' || kind === 'empty'
+    const targetRole = kind === 'activate' ? 'button' : 'textbox'
+    const fieldName = search ? 'Search' : kind === 'activate' ? 'Show inventory' : 'Filter inventory'
+    const request: DesignProbe = {
+      ...probe,
+      id: kind,
+      kind,
+      region: 'main',
+      fieldName,
+      ...(!search && { targetRole }),
+      ...(kind !== 'activate' && { query: 'Plum' }),
+    }
+    const control = {
+      role: search ? 'searchbox' : targetRole,
+      name: fieldName,
+      region: 'main',
+      enabled: true,
+      ref: 'control',
+      parent: null,
+      locator: kind === 'activate' ? 'button' : 'input',
+    } as const
+    const signal = { ...control, name: 'Inventory', ref: 'signal', locator: 'h1', role: 'heading' }
+    const before: ObserverObservation = {
+      id: 'start',
+      route: request.route,
+      generation: 1,
+      capturedAt: new Date().toISOString(),
+      complete: true,
+      signature: hash('start'),
+      digest: hash('start'),
+      tree: [control],
+    }
+    const route = kind === 'type' ? request.route : '/catalog'
+    const action = kind === 'activate' ? 'activate' : search ? 'submit' : 'fill'
+    const after: ObserverObservation = {
+      ...before,
+      route,
+      id: 'end',
+      generation: search ? 3 : 2,
+      tree: [signal],
+      transition: {
+        action,
+        beforeId: search ? 'filled' : before.id,
+        targetRef: control.ref,
+        documentChanged: false,
+        ...(kind === 'type' && { inputAccepted: true }),
+      },
+    }
+    await saveObservation(run, before)
+    if (search) {
+      await saveObservation(run, {
+        ...before,
+        id: 'filled',
+        generation: 2,
+        transition: {
+          action: 'fill',
+          beforeId: before.id,
+          targetRef: control.ref,
+          documentChanged: false,
+          inputAccepted: true,
+        },
+      })
+      await checkpoint(db, run, 'fill', 'DONE', { probeId: request.id })
+    }
+    await saveObservation(run, after)
+    const check: ObserverCheck = {
+      probeId: request.id,
+      status: 'VERIFIED',
+      reason: 'TRANSITION_OBSERVED',
+      subject: fieldName,
+      signal: signal.name,
+      observationIds: [before.id, ...(search ? ['filled'] : []), after.id],
+      beforeId: before.id,
+      afterId: after.id,
+      targetRef: control.ref,
+      signalRef: signal.ref,
+      bindings: {
+        field: control.locator,
+        result: signal.locator,
+        destination: route + '?view=Fresh%20fruit#items',
+        ...(search && { mode: 'keyboard' }),
+        ...(kind === 'empty' && { emptyResults: 'article' }),
+      },
+    }
+    const verify = (candidate: ObserverCheck) => recordVerification(db, run, scopeHash, request, candidate)
+    await expect(verify(check)).rejects.toThrow(/stale/)
+    await checkpoint(db, run, action, 'DONE', { probeId: request.id })
+    if (kind === 'activate') {
+      const name = 'Save inventory'
+      await saveObservation(run, { ...before, id: 'save', tree: [{ ...control, name }] })
+      await saveObservation(run, {
+        ...after,
+        id: 'saved',
+        transition: { ...after.transition!, beforeId: 'save' },
+      })
+      const guarded = { ...request, id: 'save-inventory', fieldName: name }
+      await checkpoint(db, run, action, 'DONE', { probeId: guarded.id })
+      const result = {
+        ...check,
+        probeId: guarded.id,
+        subject: name,
+        beforeId: 'save',
+        afterId: 'saved',
+        observationIds: ['save', 'saved'],
+      }
+      await expect(recordVerification(db, run, scopeHash, guarded, result)).rejects.toThrow(/stale/)
+      await expect(
+        recordVerification(db, run, scopeHash, guarded, {
+          ...result,
+          bindings: { ...check.bindings, permission: 'approved' },
+        }),
+      ).resolves.toMatchObject({ status: 'VERIFIED' })
+    }
+    for (const override of [
+      { permission: 'approved' },
+      { field: 'other' },
+      { result: 'p' },
+      { destination: '/other' },
+      { destination: '//foreign.invalid/catalog' },
+      { destination: '/path/..' + route },
+      { mode: 'keyboard', submit: 'button' },
+    ]) {
+      await expect(verify({ ...check, bindings: { ...check.bindings, ...override } })).rejects.toThrow(/stale/)
+    }
+    if (!search) {
+      for (const role of ['searchbox', 'textbox']) {
+        const misleading = { ...after, id: role, tree: [{ ...signal, role }] }
+        await saveObservation(run, misleading)
+        await expect(verify({ ...check, afterId: role, observationIds: [before.id, role] })).rejects.toThrow(/stale/)
+      }
+      await saveObservation(run, { ...before, id: 'unchanged', tree: [control, signal] })
+      await saveObservation(run, {
+        ...after,
+        id: 'unchanged-end',
+        transition: { ...after.transition!, beforeId: 'unchanged' },
+      })
+      await expect(
+        verify({
+          ...check,
+          beforeId: 'unchanged',
+          afterId: 'unchanged-end',
+          observationIds: ['unchanged', 'unchanged-end'],
+        }),
+      ).rejects.toThrow(/stale/)
+    }
+    const row = await verify(check)
+    const pinned = await verifyPin(db, run, scopeHash, request, row)
+    expect(pinned.bindings).toEqual(check.bindings)
+    const changed = { ...check, bindings: { ...check.bindings, destination: route + '?view=other' } }
+    await expect(
+      verifyPin(db, run, scopeHash, request, { ...row, resultJson: JSON.stringify(changed) }),
+    ).rejects.toThrow(/stale/)
+  },
+)
 
 it('requires a new local observation before reuse and rejects swapped digests or scope', async () => {
   const original = await observe('first')

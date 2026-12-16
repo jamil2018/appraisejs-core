@@ -51,8 +51,8 @@ import { getQualityJourneyExecution } from '@/services/coordinator/quality-journ
 import { getQualityJourneyTriage } from '@/services/coordinator/quality-journey-triage-service'
 import prisma from '@/config/db-config'
 import { JourneyRunCockpit } from './journey-run-cockpit'
-import { JourneyActivity, JourneyStageLabel } from './journey-activity'
-import { JourneyAgentMessages } from './journey-agent-messages'
+import { JourneyActivity, JourneyStageLabel, type ExecutionActivity } from './journey-activity'
+import { preparationMessages, executionMessages, browsers, inspectionOnly } from './journey-task-messages'
 import { JourneyStageTimeline } from './journey-stage-timeline'
 import { projectJourneyStageActivity } from '@/services/coordinator/journey-stage-activity'
 import { JourneyExecutionStatus } from './journey-execution-status'
@@ -86,7 +86,7 @@ import {
 import { chatScenarioReviewSchema } from '@/lib/conversation/scenario-review'
 import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { readJourneyConversation } from '@/services/conversation/journey-conversation-service'
-import { readConversationJourneyEvidence } from '@/services/conversation/conversation-journey-evidence'
+import { readJourneyRunEvidence } from '@/services/conversation/conversation-journey-evidence'
 import { withProjectScope } from '@/lib/project-scope'
 import { ConversationComposer } from '../../conversations/conversation-composer'
 import { ChatChoiceReceipt } from '../../conversations/chat-choice'
@@ -95,7 +95,8 @@ import { userMessageClass } from '../../conversations/conversation-message-style
 import { ConversationViewport } from '../../conversations/conversation-viewport'
 import { readJourneyChatFocus } from './journey-chat-focus'
 import { PinnedStage } from './stages/pinned-stage'
-import { ChatJourneyResultCard } from './chat-journey-result-card'
+import { coverageCriteria, coverageGaps } from '@/lib/quality-journey/requirement-coverage'
+import { JourneyResultsReport } from './journey-results-report'
 import { openJourneyConversationAction } from './journey-conversation-action'
 import { preparedExportEnvironments } from '@/services/coordinator/prepared-native-export'
 import { PreparedScenarioFlow } from './prepared-scenario-flow'
@@ -413,16 +414,7 @@ type CurrentWorkProps = {
   projectId: string
   closure: Awaited<ReturnType<typeof getQualityJourneyClosure>>
   runCard?: ReactNode
-}
-
-const designActivity = {
-  WAITING: 'Preparing the designer',
-  AUTHORIZE: 'Choose what the designer can check',
-  RUNNING: 'Checking the approved examples',
-  QUESTIONS: 'Waiting for your guidance',
-  READY: 'Checking project resources and drafting scenarios',
-  PAUSED: 'Design paused at a saved checkpoint',
-  UNKNOWN: 'The designer needs help reconciling an action',
+  hasReport?: boolean
 }
 
 function JourneyHistory({ detail, projectId, closed }: { detail: Detail; projectId: string; closed: boolean }) {
@@ -467,7 +459,7 @@ function JourneyHistory({ detail, projectId, closed }: { detail: Detail; project
   )
 }
 
-function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard }: CurrentWorkProps) {
+function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard, hasReport }: CurrentWorkProps) {
   const {
     journey,
     activeAnalysis,
@@ -628,6 +620,15 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
             coverageScope={
               activeAnalysis?.decision?.decision === 'APPROVED'
                 ? {
+                    criteria: coverageCriteria(activeAnalysis).map(c => c.outcome),
+                    gaps: presentation.portfolio
+                      ? coverageGaps({
+                          analysis: { content: activeAnalysis },
+                          scenarios: presentation.portfolio.scenarios.map(s => ({
+                            intent: JSON.parse(s.behavioralIntentJson),
+                          })),
+                        }).map(g => g.reason)
+                      : [],
                     requirements: activeAnalysis.requirements,
                     excluded: activeAnalysis.scope.excluded,
                   }
@@ -689,7 +690,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
       return (
         <>
           {
-            <section className="space-y-3" id="triage" tabIndex={-1}>
+            <section className="space-y-3" id={hasReport ? undefined : 'triage'} tabIndex={-1}>
               <TriageReportPanel
                 projectId={projectId}
                 journeyId={journeyId}
@@ -697,13 +698,25 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
                 stage={stage}
                 stateHash={stateHash}
                 triage={triage}
+                compact={hasReport}
               />
               {stage !== 'CLOSED' &&
               (execution.cycles.length > 0 ||
                 presentation.requestedExecutionConsentCount > 0 ||
-                execution.proposals.some(p => ['PROPOSED', 'APPROVED'].includes(p.status)))
-                ? run
-                : null}
+                execution.proposals.some(p => ['PROPOSED', 'APPROVED'].includes(p.status))) ? (
+                hasReport &&
+                !execution.consents.some(c => ['REQUESTED', 'GRANTED'].includes(c.status)) &&
+                !execution.proposals.some(p => ['PROPOSED', 'APPROVED'].includes(p.status)) ? (
+                  <details className="space-y-2">
+                    <summary className="app-focus w-fit cursor-pointer rounded-sm text-sm">
+                      Run details and reruns
+                    </summary>
+                    {run}
+                  </details>
+                ) : (
+                  run
+                )
+              ) : null}
               {stage === 'TRIAGE' && detail.operatorTriageAvailable ? (
                 <OperatorTriageControl journeyId={journeyId} stateHash={stateHash} />
               ) : null}
@@ -724,6 +737,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard 
               journeyId={journeyId}
               stateHash={stateHash}
               closure={closure}
+              compact={hasReport}
             />
           )}
         </>
@@ -856,13 +870,13 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const selectedReadiness = providerChoices?.readiness[selectedProvider]
   const agentEnabled = selectedReadiness?.ready
   const activeRunStates = new Set(execution.cycles.map(cycle => cycle.status))
-  let executionActivity: string | undefined
+  let executionActivity: ExecutionActivity | undefined
   if (stage === 'EXECUTION') {
     if (execution.cycles.some(cycle => cycle.testRuns.some(run => run.diagnostic?.duplicateLaunchPrevented)))
-      executionActivity = 'Test run needs attention'
-    else if (activeRunStates.has('CANCELLING')) executionActivity = 'Stopping the test run'
-    else if (activeRunStates.has('RUNNING')) executionActivity = 'Running approved tests'
-    else if (activeRunStates.has('RESERVED')) executionActivity = 'Waiting for the test run to start'
+      executionActivity = 'attention'
+    else if (activeRunStates.has('CANCELLING')) executionActivity = 'stopping'
+    else if (activeRunStates.has('RUNNING')) executionActivity = 'running'
+    else if (activeRunStates.has('RESERVED')) executionActivity = 'reserved'
   }
   const legacy = journey.journey.hostingMode === 'EXTERNAL_LEGACY'
   const paused = journey.journey.status === 'PAUSED'
@@ -924,21 +938,19 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           href: await verifiedRunReport(latestCycle, project.id),
         }
       : undefined
+  const showingResults = ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage)
   const evidence =
-    thread &&
-    ['TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) &&
-    latestCycle &&
-    ['COMPLETED', 'FAILED', 'CANCELLED'].includes(latestCycle.status)
-      ? await readConversationJourneyEvidence({
-          journeyId,
-          targetProjectId: project.id,
-          conversationId: thread.conversation.id,
-        }).catch(error => {
-          if (error instanceof ServiceError && error.code === 'CONFLICT') return null
-          throw error
-        })
+    showingResults && latestCycle && ['COMPLETED', 'FAILED', 'CANCELLED'].includes(latestCycle.status)
+      ? await readJourneyRunEvidence({ journeyId, targetProjectId: project.id })
       : null
   const recordedResults = evidence?.latestCycleId === latestCycle?.id ? (evidence?.runs ?? []) : []
+  const hasReport = recordedResults.length > 0
+  const reportItem = detail.triage?.reports.find(
+    item =>
+      item.report.reportRevisionId === detail.triage.activeReportRevisionId &&
+      item.report.executionCycleId === latestCycle?.id,
+  )
+  const activeReport = reportItem?.report
   const receiptInTranscript =
     activeAnalysis &&
     thread?.messages.some(
@@ -961,13 +973,95 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const stageActivity = projectJourneyStageActivity(journey.events, detail.attempts, journey.workItems)
   const conversationPath = thread ? `/conversations/${thread.conversation.id}` : threadPath
 
+  const stageStatus = !(hasReport && stage === 'CLOSED') && !detail.designer?.permission && (
+    <JourneyActivity
+      stage={stage}
+      status={journey.journey.status}
+      legacy={legacy}
+      revision={stage === 'ANALYSIS' && Boolean(activeAnalysis?.decision || detail.previousAnalyses.length)}
+      readyToRun={stage === 'AUTOMATION' && presentation.allPrepared}
+      analyzingEnabled={agentEnabled}
+      reviewing={Boolean(currentAnalysisReview(detail))}
+      designStatus={
+        detail.designer?.automatic && detail.designer.interruptedPage
+          ? 'RECOVERING_PAGE'
+          : detail.designer?.automatic && detail.designer.retryInspection
+            ? 'RUNNING'
+            : detail.designer?.targetChoice
+              ? 'QUESTIONS'
+              : detail.designer?.interruptedPage
+                ? 'RETRY'
+                : detail.designer?.issues?.some(i => i.open && i.kind === 'regression')
+                  ? 'REGRESSION'
+                  : detail.designer?.searchRequest && !detail.designer.permission
+                    ? 'SEARCH_EXAMPLES'
+                    : detail.designer?.retryInspection
+                      ? 'RETRY'
+                      : (detail.designer?.discoveryRecovery ?? detail.designer?.status)
+      }
+      discoveryCaptureStatus={detail.designer ? undefined : (detail.discoveryCaptureStatus ?? undefined)}
+      awaitingReportReview={detail.operatorTriageAvailable}
+      runReport={runReport}
+      awaitingTestPlan={Boolean(detail.manualPreparation?.issued)}
+      executionActivity={executionActivity}
+      question={hasQuestion}
+      scenarioPending={scenarioPending}
+      blocked={journey.blockers.length > 0}
+      consent={presentation.requestedExecutionConsentCount > 0}
+      lastEvent={journey.events.at(-1)?.eventType}
+      lastEventAt={journey.events.at(-1)?.createdAt.toISOString()}
+    />
+  )
+  const distributePanels = showingResults && !legacy && !beforeOrdinal
+  const designerPanel = detail.designer &&
+    !legacy &&
+    (detail.designer.permission || !['INTAKE', 'ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage)) && (
+      <JourneyDesigner
+        view={detail.designer}
+        journeyId={journeyId}
+        projectId={project.id}
+        stateHash={journey.journey.stateHash}
+        preparing={stage === 'AUTOMATION'}
+        watchPreparation={
+          stage === 'AUTOMATION' &&
+          !presentation.allPrepared &&
+          !detail.designer.checkpoints.some(
+            item => item.operation === 'preparation_recheck' && item.status === 'VERIFIED',
+          )
+        }
+        editable={
+          ['ANALYSIS', 'DISCOVERY', 'AUTOMATION'].includes(stage) &&
+          managedActive &&
+          !journey.blockers.length &&
+          !beforeOrdinal
+        }
+      />
+    )
+  const cockpitPanel = latestCycle &&
+    !showChatRun &&
+    ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
+      <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
+    )
+  const preparedPanel = prepared.length > 0 && (
+    <details className="space-y-3">
+      <summary className="app-focus w-fit cursor-pointer rounded-md text-sm font-medium text-selection">
+        Inspect prepared actions
+      </summary>
+      <PreparedScenarioFlow
+        key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
+        scenarios={prepared}
+        exportScope={exportScope}
+      />
+    </details>
+  )
   const currentWork = (
-    <section id="current-work" className="space-y-3" aria-label="Current journey focus">
+    <div className="space-y-3">
       {!paused &&
       !legacy &&
       !journey.blockers.length &&
+      !detail.designer?.permission &&
       focus.kind !== 'activity' &&
-      !(focus.kind === 'result-evidence' && recordedResults.length) ? (
+      !hasReport ? (
         <JourneyFocusCard focus={focus} onlyWhenStale={focusHasDecisionCard} />
       ) : null}
       <div
@@ -983,27 +1077,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             checkAlternatives={checkAlternatives}
           />
         )}
-        <JourneyActivity
-          stage={stage}
-          status={journey.journey.status}
-          legacy={legacy}
-          revision={stage === 'ANALYSIS' && Boolean(activeAnalysis?.decision || detail.previousAnalyses.length)}
-          readyToRun={stage === 'AUTOMATION' && presentation.allPrepared}
-          analyzingEnabled={agentEnabled}
-          reviewing={Boolean(currentAnalysisReview(detail))}
-          designActivity={detail.designer ? designActivity[detail.designer.status] : undefined}
-          discoveryCaptureStatus={detail.designer ? undefined : (detail.discoveryCaptureStatus ?? undefined)}
-          awaitingReportReview={detail.operatorTriageAvailable}
-          runReport={runReport}
-          awaitingTestPlan={Boolean(detail.manualPreparation?.issued)}
-          executionActivity={executionActivity}
-          question={hasQuestion}
-          scenarioPending={scenarioPending}
-          blocked={journey.blockers.length > 0}
-          consent={presentation.requestedExecutionConsentCount > 0}
-          lastEvent={journey.events.at(-1)?.eventType}
-          lastEventAt={journey.events.at(-1)?.createdAt.toISOString()}
-        />
+        {legacy || beforeOrdinal ? stageStatus : null}
         {showAgentSetup ? (
           <div className="space-y-2 text-sm">
             <p className="max-w-prose text-muted-foreground">
@@ -1027,7 +1101,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           {!detail.designer.preview.length && <p>No eligible page matched this environment.</p>}
           {detail.designer.preview.map(page => (
             <p key={page.path} className="mt-2 break-words text-muted-foreground">
-              <strong>{page.path}</strong> ·{' '}
+              <strong>{page.path}</strong> · {page.partial && <span>Partial view · </span>}
               {page.observed
                 ? page.controls.map(c => [c.region, c.role, c.name].filter(Boolean).join(' ')).join(', ') ||
                   'No visible controls found'
@@ -1050,8 +1124,23 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
         </section>
       ) : null}
       {!paused && !legacy && journey.blockers.length > 0 ? <BlockerCard blockers={journey.blockers} /> : null}
-      {recordedResults.length > 0 && (
-        <ChatJourneyResultCard id="run-results" runs={recordedResults} scope={{ projectId: project.id, journeyId }} />
+      {hasReport && (
+        <div id="triage" tabIndex={-1}>
+          <JourneyResultsReport
+            key={latestCycle?.id}
+            runs={recordedResults}
+            gaps={reportItem?.gaps?.map(g => ({
+              ...g,
+              testRunIds: activeReport?.coverage.find(row => row.requirementId === g.requirementId)?.testRunIds ?? [],
+            }))}
+            scope={{ projectId: project.id, journeyId }}
+            browser={latestCycle && browsers[latestCycle.browserEngine]}
+            inspectionOnly={inspectionOnly(prepared, recordedResults, latestCycle)}
+            runCount={latestCycle?.testRuns.length}
+            risks={activeReport?.residualRisks ?? []}
+            recommendations={activeReport?.recommendations ?? []}
+          />
+        </div>
       )}
       {stage === 'AUTOMATION' && (
         <PinnedStage scope={{ targetProjectId: project.id, journeyId }} point="BEFORE_EXECUTION" />
@@ -1062,50 +1151,24 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
           point="AFTER_RESULTS"
         />
       )}
-      {detail.designer && !legacy && !['INTAKE', 'ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) && (
-        <JourneyDesigner
-          view={detail.designer}
-          journeyId={journeyId}
-          projectId={project.id}
-          stateHash={journey.journey.stateHash}
-          preparing={stage === 'AUTOMATION'}
-          watchPreparation={
-            stage === 'AUTOMATION' &&
-            !presentation.allPrepared &&
-            !detail.designer.checkpoints.some(
-              item => item.operation === 'preparation_recheck' && item.status === 'VERIFIED',
-            )
-          }
-          editable={
-            ['DISCOVERY', 'AUTOMATION'].includes(stage) && managedActive && !journey.blockers.length && !beforeOrdinal
-          }
-        />
-      )}
-      {!paused && !legacy ? (
+      {!distributePanels ? designerPanel : null}
+      {!paused && !legacy && !detail.designer?.permission ? (
         <JourneyCurrentWork
           detail={detail}
           presentation={presentation}
           projectId={project.id}
           closure={closure}
+          hasReport={hasReport}
           runCard={showChatRun ? chatExecution.card : undefined}
         />
       ) : null}
-      {latestCycle && !showChatRun && ['EXECUTION', 'TRIAGE', 'REPORT_REVIEW', 'CLOSED'].includes(stage) && (
-        <JourneyRunCockpit projectId={project.id} runs={latestCycle.testRuns} />
-      )}
-      {prepared.length > 0 && (
-        <details className="space-y-3">
-          <summary className="app-focus w-fit cursor-pointer rounded-md text-sm font-medium text-selection">
-            Inspect prepared actions
-          </summary>
-          <PreparedScenarioFlow
-            key={JSON.stringify(prepared.map(scenario => scenario.capsuleId))}
-            scenarios={prepared}
-            exportScope={exportScope}
-          />
-        </details>
-      )}
-    </section>
+      {!distributePanels ? (
+        <>
+          {cockpitPanel}
+          {preparedPanel}
+        </>
+      ) : null}
+    </div>
   )
 
   return (
@@ -1242,22 +1305,51 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               <p className={userMessageClass}>{requirementSummary}</p>
             </li>
           )}
-          {!beforeOrdinal && !legacy && (
-            <JourneyAgentMessages
-              unifiedDesign={Boolean(detail.designer)}
-              lastSavedOrdinal={thread?.messages.at(-1)?.ordinal}
-            />
-          )}
         </ol>
         {!legacy && (
           <JourneyStageTimeline
-            question={hasQuestion || Boolean(detail.designer?.questions?.some(item => item.open))}
+            designNeedsAttention={Boolean(
+              (!detail.designer?.automatic &&
+                (detail.designer?.retryInspection || detail.designer?.issues?.some(i => i.open))) ||
+              detail.designer?.discoveryRecovery,
+            )}
+            question={
+              hasQuestion ||
+              Boolean(detail.designer?.targetChoice || detail.designer?.searchRequest?.discovery?.needsMessage)
+            }
             working={
               detail.designer?.status === 'RUNNING' ||
+              Boolean(detail.designer?.automatic && !detail.designer.permission) ||
               detail.discoveryCaptureStatus === 'INSPECTING' ||
-              Boolean(executionActivity && activeRunStates.has('RUNNING'))
+              executionActivity === 'running' ||
+              executionActivity === 'stopping'
             }
             unifiedDesign={Boolean(detail.designer)}
+            stageStatus={beforeOrdinal ? undefined : stageStatus}
+            stageContent={
+              distributePanels
+                ? {
+                    SCENARIO_DESIGN: designerPanel && (
+                      <details className="space-y-2">
+                        <summary className="app-focus w-fit cursor-pointer rounded-sm text-sm">Design evidence</summary>
+                        {designerPanel}
+                      </details>
+                    ),
+                    AUTOMATION: preparedPanel,
+                    EXECUTION: cockpitPanel,
+                  }
+                : undefined
+            }
+            hasReport={hasReport}
+            taskMessages={{
+              AUTOMATION: preparationMessages(prepared, detail.designer?.checkpoints),
+              EXECUTION: executionMessages(latestCycle, recordedResults),
+            }}
+            runningTestIds={
+              stage === 'EXECUTION'
+                ? latestCycle?.testRuns.filter(run => run.status === 'RUNNING').map(run => run.testRunId)
+                : undefined
+            }
             currentWork={beforeOrdinal ? undefined : currentWork}
             activity={stageActivity}
             followLive={!beforeOrdinal}
@@ -1274,7 +1366,10 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             <AnalysisApprovalReceipt revision={activeAnalysis.revision} />
           )}
         {managedActive &&
+        !detail.designer?.permission &&
+        !detail.designer?.discoveryRecovery &&
         (!detail.designer ||
+          detail.designer.automatic ||
           !['DISCOVERY', 'AUTOMATION'].includes(stage) ||
           ['READY', 'WAITING'].includes(detail.designer.status)) ? (
           <ManagedJourneyProgression
@@ -1283,7 +1378,11 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             discoveryCaptureStatus={detail.discoveryCaptureStatus}
           />
         ) : null}
-        {legacy || beforeOrdinal ? currentWork : null}
+        {legacy || beforeOrdinal ? (
+          <section id="current-work" aria-label="Current journey focus">
+            {currentWork}
+          </section>
+        ) : null}
         <JourneyHistory detail={detail} projectId={project.id} closed={presentation.hasClosureReceipt} />
       </ConversationViewport>
     </JourneyStatusObservationProvider>

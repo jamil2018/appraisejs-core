@@ -1,12 +1,13 @@
 'use client'
 
-import { PencilLine } from 'lucide-react'
+import { CornerDownRight, PencilLine } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { behaviorTypes } from '@/lib/quality-journey/behavior-cases'
 import type { AnalysisRevisionView } from './quality-journey-view-model'
 
 export type CriteriaFeedback = Record<string, string>
@@ -28,6 +29,24 @@ function DocumentList({ title, items }: { title: string; items: string[] }) {
       )}
     </section>
   )
+}
+
+function groupCriteria(rows: AnalysisRevisionView['obligations']) {
+  const groups = new Map<string, typeof rows>(behaviorTypes.map(type => [type, []]))
+  const other: typeof rows = []
+  for (const row of rows) {
+    const group = groups.get(row.caseType ?? '') ?? other
+    group.push(row)
+  }
+  let start = 1
+  const sections = []
+  for (const [type, items] of groups) {
+    if (!items.length) continue
+    sections.push({ title: type[0] + type.slice(1).toLowerCase(), items, start })
+    start += items.length
+  }
+  if (other.length) sections.push({ title: sections.length ? 'Other' : '', items: other, start })
+  return sections
 }
 
 export function AnalysisCriteriaReview({
@@ -54,27 +73,58 @@ export function AnalysisCriteriaReview({
   const [editing, setEditing] = useState<string | null>(null)
   const priorRequirements = new Map(previous?.requirements.map(row => [row.requirementId, row]))
   const priorObligations = new Map(previous?.obligations.map(row => [row.obligationId, row]))
-  function criterion(kind: 'requirement' | 'obligation', id: string, statement: string, signals?: string[]) {
+  function criterion(
+    kind: 'requirement' | 'obligation',
+    id: string,
+    statement: string,
+    signals?: string[],
+    caseType?: string,
+    searchCase?: string,
+  ) {
     const key = `${kind}:${id}`
     const prior = kind === 'requirement' ? priorRequirements.get(id) : priorObligations.get(id)
     const changed =
       prior &&
       (prior.statement !== statement ||
-        ('acceptanceSignals' in prior && JSON.stringify(prior.acceptanceSignals) !== JSON.stringify(signals)))
+        ('acceptanceSignals' in prior &&
+          (prior.caseType !== caseType ||
+            prior.searchCase !== searchCase ||
+            JSON.stringify(prior.acceptanceSignals) !== JSON.stringify(signals))))
     return (
-      <li
-        className="space-y-2 border-b border-border/60 pb-4 [overflow-wrap:anywhere] last:border-0 last:pb-0"
-        key={key}
-      >
-        <div className="flex items-start justify-between gap-3">
-          <p className="max-w-prose text-sm font-medium leading-6">{statement}</p>
-          {previous && (!prior || changed) ? <Badge variant="outline">{!prior ? 'Added' : 'Changed'}</Badge> : null}
-        </div>
-        {signals ? (
-          <div className="rounded-lg bg-muted/40 px-3 py-2 text-muted-foreground">
-            <DocumentList title="What you should see" items={signals} />
+      <li className="space-y-2 [overflow-wrap:anywhere]" key={key}>
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start gap-2">
+              <p className="min-w-0 text-sm font-medium leading-6">{statement}</p>
+              {previous && (!prior || changed) ? <Badge variant="outline">{!prior ? 'Added' : 'Changed'}</Badge> : null}
+            </div>
+            {signals?.length ? (
+              <ul aria-label="Expected results" className="mt-1 space-y-1 text-sm leading-5 text-muted-foreground">
+                {signals.map((signal, index) => (
+                  <li key={index} className="flex items-start gap-2">
+                    <CornerDownRight aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                    <span>{signal}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
-        ) : null}
+          {editable ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="-mt-1 shrink-0 gap-1.5 px-2"
+              title="Request change"
+              size="sm"
+              aria-label={`Request change: ${statement}`}
+              disabled={isPending}
+              onClick={() => setEditing(key)}
+            >
+              <PencilLine aria-hidden="true" />
+              <span className="hidden sm:inline">Request change</span>
+            </Button>
+          ) : null}
+        </div>
         {changed ? (
           <details className="text-sm text-muted-foreground">
             <summary className="cursor-pointer">Previous wording</summary>
@@ -95,19 +145,6 @@ export function AnalysisCriteriaReview({
         ) : null}
         {feedback[key] && editing !== key ? (
           <p className="text-sm text-muted-foreground">Requested change: {feedback[key]}</p>
-        ) : null}
-        {editable ? (
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-muted-foreground"
-            size="sm"
-            aria-label={`Request change: ${statement}`}
-            disabled={isPending}
-            onClick={() => setEditing(key)}
-          >
-            Request change
-          </Button>
         ) : null}
         {editable && editing === key ? (
           <div className="space-y-2 border-t border-border/40 pt-3 motion-safe:duration-200 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1">
@@ -159,14 +196,39 @@ export function AnalysisCriteriaReview({
       </CardHeader>
       <CardContent className="space-y-5 p-4 pt-0">
         {analysis.obligations.length ? (
-          <section aria-label="Acceptance criteria review">
-            <ol className="list-decimal space-y-4 ps-5 marker:text-sm marker:font-medium marker:text-muted-foreground">
-              {analysis.obligations.map(row =>
-                criterion('obligation', row.obligationId, row.statement, row.acceptanceSignals),
-              )}
-            </ol>
+          <section aria-label="Acceptance criteria review" className="space-y-6">
+            {groupCriteria(analysis.obligations).map(({ title, items, start }) => (
+              <div key={title} className="space-y-3">
+                {title && (
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-semibold">{title}</h3>
+                    <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">
+                      ({items.length})
+                    </span>
+                    <div className="ms-1 h-px flex-1 bg-border" />
+                  </div>
+                )}
+                <ol
+                  aria-label={title || undefined}
+                  start={start}
+                  className="list-decimal space-y-4 ps-6 marker:text-sm marker:font-medium marker:text-muted-foreground"
+                >
+                  {items.map(row =>
+                    criterion(
+                      'obligation',
+                      row.obligationId,
+                      row.statement,
+                      row.acceptanceSignals,
+                      row.caseType,
+                      row.searchCase,
+                    ),
+                  )}
+                </ol>
+              </div>
+            ))}
           </section>
         ) : null}
+        {analysis.risks.length > 0 && <DocumentList title="Risks" items={analysis.risks} />}
         {analysis.requirements.length ? (
           <section aria-label="Requirements review">
             <h3 className="mb-3 text-sm font-semibold">Requirements</h3>
@@ -191,7 +253,7 @@ export function AnalysisCriteriaReview({
             </div>
             <DocumentList title="Constraints" items={analysis.constraints} />
             <DocumentList title="Assumptions" items={analysis.assumptions} />
-            <DocumentList title="Risks" items={analysis.risks} />
+
             <DocumentList title="How we will know it works" items={analysis.acceptanceSignals} />
           </div>
         </details>

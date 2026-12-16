@@ -36,8 +36,8 @@ const question: DesignerView['questions'][number] = {
 }
 const disputed: DesignerView = {
   ...view,
-  status: 'QUESTIONS',
-  questions: [question],
+  status: 'ATTENTION',
+  issues: [{ ...question, kind: 'technical', reason: 'INCOMPLETE_STATE', attempts: 3 }],
   probes: [{ id: 'header', kind: 'fill', requirementIds: ['r'], route: '/explore', query: 'Plum', region: 'header' }],
   observations: [
     {
@@ -55,24 +55,47 @@ beforeEach(() => {
 })
 
 describe('Journey designer', () => {
-  it('shows earlier checks only as unverified suggestions for a single matching environment and route', () => {
-    const candidate = { subject: 'Header field', signal: 'Accepted text', action: 'fill' }
-    const { rerender } = render(<JourneyDesigner {...scope} view={{ ...view, candidates: [candidate] }} />)
-    expect(screen.getByLabelText('Unverified suggestions')).toHaveTextContent('Header field')
-    expect(screen.getByLabelText('Visible name')).toHaveValue('')
-    expect(screen.getByRole('checkbox', { name: /I authorize/ })).not.toBeChecked()
-    rerender(<JourneyDesigner {...scope} view={{ ...view, candidates: [candidate], routes: ['/one', '/two'] }} />)
-    expect(screen.queryByText(/Header field/)).toBeNull()
+  it('offers a manual retry only after automatic data discovery is exhausted', async () => {
+    render(
+      <JourneyDesigner
+        {...scope}
+        view={{
+          ...view,
+          searchRequest: {
+            match: true,
+            empty: true,
+            page: 'https://example.test/',
+            label: 'Search posts',
+            discovery: { exhausted: true, needsMessage: false },
+          },
+        }}
+      />,
+    )
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry discovery' }))
+    await waitFor(() =>
+      expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ command: { type: 'discoverExamples' } })),
+    )
+  })
+
+  it('shows no setup form or manual start for routine checks', () => {
+    render(<JourneyDesigner {...scope} view={{ ...view, automatic: true }} />)
+    expect(screen.queryByRole('form')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
     expect(mocks.save).not.toHaveBeenCalled()
   })
   it('keeps reviewed examples fixed when resolving a preparation discrepancy', async () => {
     const user = userEvent.setup()
-    render(<JourneyDesigner {...scope} view={disputed} preparing />)
-    await user.click(screen.getByRole('button', { name: 'Expected change' }))
+    render(
+      <JourneyDesigner
+        {...scope}
+        view={{ ...disputed, issues: [{ ...question, kind: 'review', reason: 'BINDING_CHANGED' }] }}
+        preparing
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: 'Request a fresh scenario review' }))
     expect(screen.queryByLabelText('Probe text')).toBeNull()
     expect(screen.queryByText('Invalidate this claim')).toBeNull()
-    await user.click(screen.getByRole('checkbox', { name: /I authorize/ }))
-    await user.click(screen.getByRole('button', { name: 'Save answer' }))
     expect(mocks.save).toHaveBeenCalledWith(
       expect.objectContaining({
         command: { type: 'answer', questionId: 'question', choice: 'Expected change', note: '' },
@@ -145,127 +168,196 @@ describe('Journey designer', () => {
     }
   })
 
-  it('requires explicit scope and grants and binds four separate search checks to the current revision', async () => {
+  it('allows pausing a sensitive page and only submits the exact server permission on consent', async () => {
     const user = userEvent.setup()
-    render(<JourneyDesigner {...scope} view={view} />)
-    await user.click(screen.getByRole('radio', { name: 'Search' }))
-    for (const [label, value] of Object.entries({
-      'Probe text': 'Plum',
-      'Known query': 'Apricot',
-      'Known title': 'Apricot Jam',
-      'Detail path': '/posts/apricot',
-      'No-match query': 'Quince',
-      'Empty state': 'No posts found',
-      'Blank input behavior': 'All posts',
-    })) {
-      await user.type(screen.getByLabelText(label), value)
-    }
-    const start = screen.getByRole('button', { name: 'Start design' })
-    await user.click(start)
+    const permission = { page: 'https://example.test/billing', fingerprint: 'sha256:' + 'a'.repeat(64) }
+    render(<JourneyDesigner {...scope} view={{ ...view, permission }} />)
+    expect(screen.getByText(permission.page)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Not now' }))
     expect(mocks.save).not.toHaveBeenCalled()
-    const grant = screen.getByRole('checkbox', { name: /I authorize/ })
-    expect(grant).toHaveAccessibleName(/load assets and read API data from this site/)
-    await user.click(grant)
-    await user.click(start)
-    expect(mocks.save).toHaveBeenCalledWith({
-      journeyId: 'journey',
-      projectId: 'project',
-      expectedStateHash: 'state',
-      version: 4,
-      command: {
-        type: 'authorize',
-        environmentId: 'site',
-        allowSearch: true,
-        loadResources: true,
-        probes: [
-          { id: 'header', kind: 'fill', region: 'header', query: 'Plum' },
-          {
-            id: 'known',
-            kind: 'detail',
-            region: 'main',
-            query: 'Apricot',
-            expected: 'Apricot Jam',
-            detailRoute: '/posts/apricot',
-          },
-          { id: 'empty', kind: 'empty', region: 'main', query: 'Quince', expected: 'No posts found' },
-          { id: 'blank', kind: 'blank', region: 'main', expected: 'All posts' },
-        ].map(check => ({ ...check, route: '/explore', requirementIds: ['r'] })),
-      },
-    })
+    await user.click(screen.getByRole('button', { name: 'Review access' }))
+    await user.click(screen.getByRole('button', { name: 'Allow exploration and sharing' }))
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ command: { type: 'allowPage', fingerprint: permission.fingerprint } }),
+    )
   })
-  it('blocks incomplete coverage and rejects private examples before dispatch', async () => {
+  it('refreshes the saved assignment version only for recoverable updates', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <JourneyDesigner {...scope} view={{ ...view, status: 'READY', discoveryRecovery: 'BLOCKED' }} />,
+    )
+    expect(screen.queryByRole('button', { name: 'Refresh and continue' })).toBeNull()
+    rerender(<JourneyDesigner {...scope} view={{ ...view, status: 'READY', discoveryRecovery: 'REFRESH' }} />)
+    await user.click(screen.getByRole('button', { name: 'Refresh and continue' }))
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ version: view.version, command: { type: 'refreshDiscovery' } }),
+    )
+  })
+  it('explains a blocked background request once without asking for a product decision', () => {
+    const issue = { ...question, kind: 'access' as const, reason: 'OPAQUE_REQUEST_BLOCKED' }
+    render(<JourneyDesigner {...scope} view={{ ...disputed, issues: [issue, { ...issue, id: 'second' }] }} />)
+    expect(screen.getByText(/tried to send data in the background/)).toBeVisible()
+    expect(screen.queryByText('Expected change')).toBeNull()
+  })
+  it('explains recovery without asking for new criteria after a blocked request', async () => {
     const user = userEvent.setup()
     render(
       <JourneyDesigner
         {...scope}
-        view={{ ...view, requirements: [...view.requirements, { id: 'r2', label: 'Check stock' }] }}
+        view={{
+          ...disputed,
+          retryInspection: true,
+          issues: [{ ...question, kind: 'access', reason: 'UNAPPROVED_REQUEST' }],
+        }}
       />,
     )
-    await user.type(screen.getByLabelText('Visible name'), 'password')
-    await user.click(screen.getByLabelText('Check stock'))
-    await user.click(screen.getByRole('checkbox', { name: /I authorize/ }))
-    const start = screen.getByRole('button', { name: 'Start design' })
-    await user.click(start)
-    expect(screen.getByRole('alert')).toHaveTextContent('uncovered requirement')
-    await user.click(screen.getByLabelText('Anonymous public search'))
-    expect(screen.getByRole('checkbox', { name: /I authorize/ })).not.toBeChecked()
-    await user.click(screen.getByRole('checkbox', { name: /I authorize/ }))
-    await user.click(start)
-    expect(screen.getByRole('alert')).toHaveTextContent('short public examples')
-    expect(mocks.save).not.toHaveBeenCalled()
-  })
-  it('keeps suspected regressions open with prior choice locked and retains the original expectation', async () => {
-    const user = userEvent.setup()
-    const { rerender } = render(<JourneyDesigner {...scope} view={disputed} />)
-    const card = within(screen.getByRole('article', { name: 'Clarification for Header search' }))
-    await user.click(card.getByText(/View observation/))
-    expect(card.getByText('Find a title')).toBeVisible()
-    expect(card.getByText(/Partial page/)).toBeVisible()
-    await user.click(card.getByRole('button', { name: 'Possible regression' }))
-    await user.type(card.getByLabelText('Your explanation'), 'Keep it')
-    await user.click(card.getByRole('button', { name: 'Save answer' }))
+    expect(screen.getByText(/Only unfinished checks/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Retry design' }))
     expect(mocks.save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        command: { type: 'answer', questionId: 'question', choice: 'Possible regression', note: 'Keep it' },
-      }),
+      expect.objectContaining({ version: view.version, command: { type: 'retryInspection' } }),
     )
-    rerender(
+  })
+  it('offers retry instead of requesting a product decision on a failed page load', async () => {
+    const user = userEvent.setup()
+    render(<JourneyDesigner {...scope} view={{ ...disputed, retryInspection: true }} />)
+    expect(screen.queryByText('Expected change')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Retry design' }))
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ command: { type: 'retryInspection' } }))
+  })
+  it('keeps a closed technical failure in evidence without leaving a disabled question after retry', async () => {
+    const user = userEvent.setup()
+    render(
+      <JourneyDesigner
+        {...scope}
+        view={{
+          ...disputed,
+          status: 'READY',
+          issues: [],
+          questions: [{ ...question, open: false, reason: 'INCOMPLETE_STATE' }],
+          observations: [
+            {
+              ...disputed.observations[0],
+              tree: [
+                { role: 'link', region: 'main', name: 'Explore', enabled: false },
+                { role: 'link', region: 'main', name: '', enabled: false },
+                { role: 'button', region: 'header', name: '', enabled: true },
+              ],
+            },
+          ],
+          checks: [
+            {
+              id: 'check',
+              probeId: 'header',
+              claimRevisionId: '',
+              subject: 'Visible control',
+              signal: 'No reliable observation',
+              status: 'UNRESOLVED',
+              observationIds: ['obs'],
+              reused: false,
+            },
+          ],
+        }}
+      />,
+    )
+    expect(screen.queryByRole('article')).toBeNull()
+    expect(screen.queryByText('Expected change')).toBeNull()
+    const summary = screen.getByText(/Browser preview/)
+    await user.click(summary)
+    const preview = within(summary.closest('details')!)
+    expect(preview.getByText('Unavailable in this view')).toBeVisible()
+    expect(preview.getByText(/2 elements have no saved label/)).toBeVisible()
+    expect(screen.queryByText('Name withheld')).toBeNull()
+    expect(screen.queryByText('Disabled')).toBeNull()
+    await user.click(screen.getByText(/Product knowledge and evidence/))
+    expect(screen.getByText('No reliable observation')).toBeVisible()
+  })
+  it('retains past decisions as history without answer controls', async () => {
+    const user = userEvent.setup()
+    render(
       <JourneyDesigner
         {...scope}
         view={{
           ...disputed,
           status: 'PAUSED',
-          questions: [{ ...question, choice: 'Possible regression', note: 'Keep it' }],
+          issues: [],
+          questions: [{ ...question, open: false, choice: 'Expected change', note: 'The field moved' }],
         }}
       />,
     )
-    const selected = screen.getByRole('button', { name: 'Possible regression' })
-    expect(selected).toBeDisabled()
-    expect(selected).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.queryByRole('button', { name: 'Resume design' })).toBeNull()
-    expect(screen.getByText('A header search field')).toBeVisible()
-    expect(screen.getByText('Keep it')).toBeVisible()
+    await user.click(screen.getByText('Previous design answers'))
+    expect(screen.getByText('The field moved')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Expected change' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Resume design' })).toBeEnabled()
   })
-  it('requires permission to check a changed context and preserves approved requirement identity', async () => {
-    const user = userEvent.setup()
-    render(<JourneyDesigner {...scope} view={disputed} />)
-    await user.click(screen.getByRole('button', { name: 'Different context or data' }))
-    expect(screen.queryByRole('radio', { name: 'Page body' })).toBeNull()
-    const submit = screen.getByRole('button', { name: 'Save answer' })
-    await user.click(submit)
-    expect(mocks.save).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('checkbox', { name: /I authorize/ }))
-    await user.click(submit)
-    expect(mocks.save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        command: {
-          type: 'answer',
-          questionId: 'question',
-          choice: 'Different context or data',
-          note: '',
-        },
-      }),
+  it('reports the discrepancy with the actual input and keeps the expected result', () => {
+    render(
+      <JourneyDesigner
+        {...scope}
+        view={{
+          ...disputed,
+          issues: [{ ...question, kind: 'regression', reason: 'SIGNAL_NOT_FOUND', outcome: 'Show the matching item' }],
+        }}
+      />,
     )
+    expect(screen.getByRole('region', { name: /Potential regression/ })).toHaveTextContent('Show the matching item')
+    expect(screen.getByText(/“Plum”/)).toBeVisible()
+    expect(screen.queryByText('Save answer')).toBeNull()
+    expect(screen.queryByText('Expected change')).toBeNull()
+  })
+  it('keeps a completed interaction finding visible without asking for another design attempt', () => {
+    render(
+      <JourneyDesigner
+        {...scope}
+        view={{
+          ...disputed,
+          status: 'READY',
+          issues: [{ ...question, open: false, kind: 'regression', reason: 'SIGNAL_NOT_FOUND' }],
+        }}
+      />,
+    )
+    expect(screen.getByRole('region', { name: /Potential regression/ })).toHaveTextContent(
+      'The test will check the original expected result',
+    )
+    expect(screen.queryByRole('button', { name: 'Retry design' })).toBeNull()
+  })
+  it('asks a concrete question only when two locations match, sending just the selected option', async () => {
+    const user = userEvent.setup()
+    const fingerprint = 'sha256:' + 'a'.repeat(64)
+    render(
+      <JourneyDesigner
+        {...scope}
+        view={{
+          ...view,
+          targetChoice: {
+            name: 'Latest',
+            action: 'Click Latest.',
+            route: '/catalog',
+            expected: 'New catalog appears',
+            options: [
+              { label: 'Header · Latest', fingerprint },
+              { label: 'Page body · Latest', fingerprint: 'sha256:' + 'b'.repeat(64) },
+            ],
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText('Which “Latest” control should Journey use on /catalog?')).toBeVisible()
+    const submit = screen.getByRole('button', { name: 'Use selected control' })
+    expect(submit).toBeDisabled()
+    await user.click(screen.getByText('Header · Latest'))
+    await user.click(submit)
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ command: { type: 'chooseTarget', fingerprint } }))
+  })
+  it('keeps page recovery automatic until its retry budget is spent', async () => {
+    const user = userEvent.setup()
+    const interrupted = { ...view, status: 'ATTENTION' as const, retryInspection: true, interruptedPage: '/catalog' }
+    const { rerender } = render(<JourneyDesigner {...scope} view={{ ...interrupted, automatic: true }} />)
+    expect(screen.queryByRole('button', { name: 'Retry page load' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    rerender(<JourneyDesigner {...scope} view={{ ...interrupted, automatic: false }} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('after three attempts')
+    await user.click(screen.getByRole('button', { name: 'Retry page load' }))
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ command: { type: 'retryInspection' } }))
   })
   it('cannot replay uncertain work after an interrupted resume or an unknown effect', async () => {
     const user = userEvent.setup()

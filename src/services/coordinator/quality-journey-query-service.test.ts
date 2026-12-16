@@ -551,6 +551,7 @@ describe('getQualityJourneyStatusSnapshot', () => {
     expect(snapshot.activity).toMatchObject({ id: 'local-attempt', running: false, needsRecovery: false })
     expect(snapshot.agentProgress).toEqual({
       attemptId: attempt.id,
+      role: item.role,
       active: false,
       stage: 'ANALYSIS',
       events: ['ASSIGNMENT_PREPARED', 'TURN_STARTED', 'RESULT_RECORDED'],

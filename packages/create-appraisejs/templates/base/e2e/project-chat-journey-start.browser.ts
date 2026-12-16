@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type BrowserContext } from '@playwright/test'
@@ -16,6 +18,18 @@ function stageFixture(...args: string[]): string {
   return JSON.parse(row.slice('APPRAISE_STAGE_FIXTURE='.length))
 }
 
+const checkout = createServer((_request, response) => {
+  response.writeHead(200, { 'Content-Type': 'text/html' })
+  response.end('<main><h1>Guest checkout</h1></main>')
+})
+test.beforeAll(async () => {
+  checkout.listen(0, '127.0.0.1')
+  await once(checkout, 'listening')
+})
+test.afterAll(() => {
+  checkout.close()
+})
+
 async function openProject(context: BrowserContext, baseURL: string) {
   const id = randomUUID()
   await createTargetProjectFixture(prisma, {
@@ -25,6 +39,11 @@ async function openProject(context: BrowserContext, baseURL: string) {
     canonicalPath: `/tmp/${id}`,
     displayName: 'Disposable checkout project',
     fingerprint: hashQualityJourneyExecutionValue(id),
+  })
+  const address = checkout.address()
+  if (!address || typeof address === 'string') throw new Error('Checkout fixture is unavailable')
+  await prisma.environment.create({
+    data: { targetProjectId: id, name: 'Checkout', baseUrl: 'http://127.0.0.1:' + address.port },
   })
   await context.addCookies([{ name: 'appraise-active-project', value: id, url: baseURL }])
   return id

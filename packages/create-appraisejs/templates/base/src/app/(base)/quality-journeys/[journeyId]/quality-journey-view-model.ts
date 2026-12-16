@@ -1,3 +1,4 @@
+import { searchCases, type SearchCase } from '@/lib/quality-journey/behavior-cases'
 import { qualityJourneyLabel } from '@/lib/quality-journey/presentation'
 
 type UnknownRecord = Record<string, unknown>
@@ -9,6 +10,7 @@ export type AnalysisQuestionView = {
   rationale: string
   required: boolean
   suggestedAnswers?: string[]
+  selectionMode?: 'single' | 'multiple'
   answers: Array<{
     answerId: string
     answer: string
@@ -28,7 +30,14 @@ export type AnalysisRevisionView = {
   objectives: string[]
   scope: { included: string[]; excluded: string[] }
   requirements: Array<{ requirementId: string; statement: string; sourceRefs: string[] }>
-  obligations: Array<{ obligationId: string; requirementId: string; statement: string; acceptanceSignals: string[] }>
+  obligations: Array<{
+    caseType?: string
+    searchCase?: SearchCase
+    obligationId: string
+    requirementId: string
+    statement: string
+    acceptanceSignals: string[]
+  }>
   constraints: string[]
   assumptions: string[]
   risks: string[]
@@ -106,6 +115,10 @@ export function toAnalysisRevisionView(revision: {
       sourceRefs: strings(requirement.sourceRefs),
     })),
     obligations: rows(charter.obligations).map(obligation => ({
+      ...(typeof obligation.caseType === 'string' && { caseType: obligation.caseType }),
+      ...(searchCases.includes(obligation.searchCase as SearchCase) && {
+        searchCase: obligation.searchCase as SearchCase,
+      }),
       obligationId: text(obligation.obligationId, 'Unknown obligation'),
       requirementId: text(obligation.requirementId, 'Unknown requirement'),
       statement: text(obligation.statement, 'Obligation payload unavailable.'),
@@ -123,6 +136,9 @@ export function toAnalysisRevisionView(revision: {
         required: question.required,
         prompt: text(payload.prompt, 'Question payload unavailable.'),
         rationale: text(payload.rationale),
+        ...(payload.selectionMode === 'single' || payload.selectionMode === 'multiple'
+          ? { selectionMode: payload.selectionMode }
+          : {}),
         ...(Array.isArray(payload.suggestedAnswers) ? { suggestedAnswers: strings(payload.suggestedAnswers) } : {}),
         answers: orderAnswersWithCorrectionHeadLast(question.answers).map(answer => {
           const payload = charterPayload(answer.artifact.artifactJson)

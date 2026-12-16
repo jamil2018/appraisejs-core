@@ -1,3 +1,4 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -23,7 +24,7 @@ import {
   activateQualityJourneyCoordinatorSession,
   registerQualityJourneyCoordinatorSession,
 } from './quality-journey-session-service'
-import { createQualityJourney, submitDurableQualityJourneyCommand } from './quality-journey-service'
+import { submitDurableQualityJourneyCommand } from './quality-journey-service'
 
 const workspaces: string[] = []
 const clients: PrismaClient[] = []
@@ -58,7 +59,7 @@ async function setup(submit = true, local = false) {
     actors: ['Author', 'Editor'],
     risks: ['An unapproved draft is published.'],
   }
-  const created = await createQualityJourney(
+  const created = await seedHistoricalJourney(
     {
       targetProjectId,
       idempotencyKey: 'blogen-analysis',

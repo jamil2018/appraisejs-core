@@ -7,10 +7,54 @@ never lifecycle authority.
 
 ## Verified design contract v1
 
-[Project opt-in and operator workflow](quality-journey-operator-guide.md#verified-design-for-disposable-projects)
-apply to newly created managed Journeys. Migration `20261215010000_journey_verified_design` adds six tables.
-A missing `JourneyDesign` preserves the pre-existing behavior. Roll back enrollment by removing project IDs from
-the server setting. Do not drop populated tables or edit approval and assignment records.
+Every new Appraise-managed Journey uses the [verified design workflow](quality-journey-operator-guide.md#verified-design).
+Migration `20261215010000_journey_verified_design` adds six tables. Creation writes `JourneyDesign` and an
+`ANALYSIS_BROWSER_GRANT` in the same transaction as the Journey. The brief must select exactly one active
+environment in `requirement.environmentIds`. The grant binds the environment version, base URL and
+requirement hash and covers rechecks during design and preparation. Exact retries return
+the original Journey. Older records without a design keep their saved workflow, assignments and approvals.
+
+New grants carry extended browsing and on-demand sign-in markers. Earlier grants keep their original limits.
+For a required document, an explicit authenticated objective or sign-in challenge can pause analysis before
+provider dispatch. The recovery action validates the current attempt, failure and state hashes and checks the
+environment again. Project approval binds an in-memory session by opaque ID, project, environment version and
+base URL. A separate test account can be saved to the operating system store during approval. The Journey
+record and exploration grant contain neither the account nor the browser cookies.
+The selected document reader checks that binding for every page and issues only an exact GET with no redirects.
+Neither the agent nor the observed page receives the session. Public observations alone never grant access.
+Before a visit, route and brief risk signals can pause continuation. An immutable
+`BROWSER_PAGE_PERMISSION` binds consent for exploration and sharing to the grant, exact page, cycle, provider
+and account. Optional sensitive destinations are skipped. Design matches requirements to observed controls on the selected origin. Passive checks establish visibility
+and availability only. A click or text-entry check must identify one enabled control and a newly visible
+outcome. Independent checks can share a page while retaining their original criterion indices. Consequential
+controls require approval bound to the exact check, revision, page and browser grant. The server checks that
+approval again before each dispatch. Anonymous interactions cannot forward arbitrary writes or credentials.
+On public pages, the analyst can use up to six short visible example labels per page as untrusted
+data across features. Examples come from structured items, visible choices and row headings. Signed-in
+and sensitive pages do not contribute these examples. The designer rechecks approved visibility targets.
+For searches with no fixed input the server selects an eligible example from the approved public page.
+A versioned reservation binds the read to the approved revision and environment. A requested distinctive
+word stays tied to its source item. The full description stays in the browser. A pre-existing title
+requires evidence that submission narrowed the result set. Fixed examples and unknown expected messages
+can require user input. A failed lookup gets two automatic retries. A failed initial page load can be
+retried before interaction. A dispatched input or submission never receives this automatic retry.
+Missing decorative images, fonts, media and speculative Next.js route prefetches do not invalidate a check.
+Unavailable scripts, styles or data still block interactive verification.
+The server derives the field, region, route, environment and requirements from approved scope and observations.
+The designer maps every approved obligation and acceptance signal to an action and observable assertion in
+the same scenario. An obligation with a case type represents an independent example. Its assertions may
+share one scenario. Different cases cannot share a scenario or an identical sequence of actions and results.
+Approved search variants are derived from public examples on the server and bound to the exact criterion
+indices. The classifier cannot supply browser input or choose a destination. Appraise assigns zero-based criterion indices in charter order, one per obligation signal,
+with a fallback for requirements without obligations and extra criteria for distinct charter-wide outcomes.
+Each coverage check records both step indices and the specific failure that assertion would detect. These
+links are part of the hashed scenario intent. Submission and final approval check the full set again, so
+a rejected scenario cannot supply missing coverage. Preparation requires an executable assertion for every
+mapped outcome. The managed Triager independently assesses the approved behavior and cites a passing
+report step for each criterion. Appraise checks those indices against the approved mapping and sealed run.
+Missing evidence leaves the requirement unevaluated. Results reassesses historical links without changing
+sealed reports or approvals.
+Settled transient failures have two automatic retries before manual retry. Unknown effects cannot be replayed.
 
 The design session binds the current Discovery revision and exact charter approval. The same session coordinates
 owned Chromium, the frozen project inventory, the existing Scout and Resource Explorer submissions, the Designer
@@ -24,9 +68,15 @@ The browser adapter accepts only structured public examples. Models cannot suppl
   project, account, anonymous profile, origin, environment version, route, region and data identity. Scope alone
   never establishes truth. `JourneyVerification` binds exact states and completed operations in the consuming
   Journey. A new Journey needs a new check even for an unchanged claim.
-- `JourneyDesignQuestion` is the current conflict projection. Append-only checkpoints preserve decisions, accepted
+- `JourneyDesignQuestion` stores open findings independently of user questions. Technical interruptions, access limits,
+  potential regressions and changed bindings never request a diagnosis from the reviewer.
+  Append-only checkpoints preserve decisions, accepted
   tool operations, pending effects and draft history. Answers are intent. The check remains unverified until a
   live observation meets its evidence contract.
+- An ACTION_OBSERVED verification binds the input, completed browser operations and transition evidence
+  to the current Journey and revision. It cannot establish a reusable successful outcome. Design can proceed
+  for completed interactions with a missing result or an unconfirmed empty message. Preparation rechecks
+  the action. Execution requires the approved text and the same semantic, transition and network checks.
 - Scenario enrichment commits to verification, claim and observation IDs, operation order and mapping digest.
   Review, approval, materialization and run selection reconstruct the approved bindings. The pre-publication
   recheck records fresh verification IDs separately so the approved proof stays immutable.

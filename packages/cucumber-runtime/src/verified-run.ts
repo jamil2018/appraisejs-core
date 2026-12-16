@@ -1,19 +1,46 @@
 import type { Page } from 'playwright'
-import { guardVerifiedPage } from './verified-navigation.ts'
-import { observerDocument, type Sample } from './verified-document.ts'
+import {
+  publicReadPath,
+  publicControlDestination,
+  guardVerifiedPage,
+  requiredForVisibility,
+} from './verified-navigation.ts'
+import {
+  localTarget,
+  interactionSignals,
+  needsInteractionPermission,
+  narrowedResults,
+  observerDocument,
+  policyLimitedVisibility,
+  type Sample,
+} from './verified-document.ts'
 
 /** Supplied by the hashed support module after the preparation and target bindings are checked. */
+// A design can establish the input and transition before the required
+// output exists. Only an exact, unique result at execution can pass.
+export function expectedTextSelector(text: string) {
+  return ':text-is(' + JSON.stringify(text) + '):visible'
+}
 export type VerifiedRun = {
   loadResources?: boolean
   caseId: string
   origin: string
   route: string
   detailRoute?: string
-  kind: 'inspect' | 'fill' | 'search' | 'detail' | 'empty' | 'blank'
+  kind: 'activate' | 'type' | 'inspect' | 'fill' | 'search' | 'detail' | 'empty' | 'blank'
   region?: 'main' | 'header'
+  targetRole?: string
+  fieldName?: string
+  pressEnter?: true
+  retainQuery?: true
   expected?: string
   query?: string
-  bindings: Partial<Record<'field' | 'submit' | 'link' | 'result' | 'emptyResults' | 'usable', string>>
+  bindings: Partial<
+    Record<
+      'permission' | 'destination' | 'mode' | 'field' | 'submit' | 'link' | 'result' | 'emptyResults' | 'usable',
+      string
+    >
+  >
   operations: string[]
 }
 
@@ -25,9 +52,37 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
   const { origin, route, detailRoute, operations, bindings, expected, query = '', region = 'main' } = policy
   const routes = detailRoute ? [route, detailRoute] : [route]
   const scope = { origin, routes, loadResources: policy.loadResources, allowSearch: policy.kind !== 'inspect' }
-  const network = await guardVerifiedPage(page, scope)
+  const passive =
+    policy.kind === 'inspect' &&
+    policy.loadResources &&
+    !detailRoute &&
+    operations.every(operation =>
+      [
+        'browser.navigation.goto',
+        'browser.navigation.assertion.assert.url.route.equals',
+        'browser.synchronization.wait.for.element.state',
+        'browser.assertions.visible',
+        'browser.text.assertion.assert.element.equals.text',
+        'browser.element.state.assertion.assert.element.enabled',
+      ].includes(operation),
+    )
+  let resourceFailure = false
+  const network = await guardVerifiedPage(
+    page,
+    scope,
+    passive
+      ? reason => {
+          if (requiredForVisibility(reason)) resourceFailure = true
+        }
+      : undefined,
+  )
   const session = await page.context().newCDPSession(page)
-  const doc = await observerDocument(session, expected ? [expected] : [], routes)
+  const doc = await observerDocument(
+    session,
+    [expected, policy.fieldName].filter((s): s is string => !!s),
+    routes,
+  )
+  const local = policy.kind === 'activate' || policy.kind === 'type'
   let next = 0
   let field: { ref: string; documentId: string } | undefined
   let submitted: Sample | undefined
@@ -36,27 +91,54 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
   async function sample() {
     if (!network.ready) refuse()
     const state = await doc.read()
-    if (!network.ready || !state.complete || state.access) refuse()
+    if (
+      !network.ready ||
+      resourceFailure ||
+      state.access ||
+      (!state.complete && !(passive && policyLimitedVisibility(state)))
+    )
+      refuse()
     return state
   }
   function search(state: Sample, selector: string | undefined) {
     const fields = state.tree.filter(n => n.role === 'searchbox' && n.region === region)
     const target = fields[0]
-    if (fields.length !== 1 || !target?.enabled || !selector || target.locator !== selector) refuse()
+    if (
+      fields.length !== 1 ||
+      !target?.enabled ||
+      !selector ||
+      target.locator !== selector ||
+      (policy.fieldName && target.name !== policy.fieldName)
+    )
+      refuse()
     return target
   }
   function signal(state: Sample, selector: string | undefined) {
-    const results = state.tree.filter(n => n.name === expected && n.locator === selector && n.enabled)
+    const byText =
+      expected &&
+      selector === expectedTextSelector(expected) &&
+      ['search', 'empty', 'activate', 'type'].includes(policy.kind)
+    const results = state.tree.filter(
+      n => n.name === expected && n.enabled && !!n.locator && (byText || n.locator === selector),
+    )
     if (!expected || !selector || results.length !== 1) refuse()
     const target = results[0]
+    if (
+      policy.kind === 'inspect' &&
+      ((policy.targetRole && target.role !== policy.targetRole) ||
+        (policy.region && target.region !== policy.region) ||
+        (!state.complete && target.role === 'text'))
+    )
+      refuse()
     if (
       state.tree.filter(n => n.name === expected && n.region === target.region && n.role === target.role).length !== 1
     )
       refuse()
     if (
       submitted &&
-      submitted.documentId === state.documentId &&
-      submitted.tree.some(n => n.name === expected && n.region === target.region && n.role === target.role)
+      (policy.fieldName || submitted.documentId === state.documentId) &&
+      submitted.tree.some(n => n.name === expected && n.region === target.region && n.role === target.role) &&
+      !(policy.kind === 'search' && policy.fieldName && narrowedResults(submitted, state, expected))
     )
       refuse()
     return target
@@ -72,8 +154,38 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
     if (!network.ready) refuse()
     if (action === 'browser.synchronization.wait.for.element.state') return
     const state = await sample()
+    if (local && (action === 'browser.mouse.click' || action === 'browser.forms.fill')) {
+      const intent = localTarget(state, policy.targetRole, policy.fieldName, region)
+      if (
+        submitted ||
+        !intent ||
+        !policy.fieldName ||
+        !bindings.field ||
+        intent.node.locator !== bindings.field ||
+        (needsInteractionPermission(policy.fieldName) && bindings.permission !== 'approved') ||
+        (policy.kind === 'activate') !== (action === 'browser.mouse.click') ||
+        (policy.kind === 'type' && (!query || policy.targetRole !== 'textbox')) ||
+        (intent.destination &&
+          (!publicControlDestination(intent.destination) || intent.destination !== (bindings.destination ?? route))) ||
+        interactionSignals(state, expected).length
+      )
+        refuse()
+      submitted = state
+      field = { ref: intent.node.ref, documentId: state.documentId }
+      network.interact({
+        route,
+        destination: intent.destination,
+        replayUrl: bindings.destination ?? route,
+        discoverNavigation: policy.kind === 'activate',
+        ...(policy.kind === 'type' && { query }),
+      })
+      return
+    }
     if (action === 'browser.forms.fill' || action === 'browser.input.clear') {
       const target = search(state, bindings.field)
+      const intent = state.fields.find(f => f.ref === target.ref)
+      if (policy.kind !== 'fill' && (!intent || !!intent.keyboard !== (bindings.mode === 'keyboard'))) refuse()
+      if (intent?.keyboard) network.watchInput()
       field = { ref: target.ref, documentId: state.documentId }
     }
     if (
@@ -82,6 +194,11 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
       action === 'browser.keyboard.press.key.on.element'
     ) {
       if (submitted) {
+        if (policy.retainQuery && action === 'browser.assertions.value') {
+          const target = search(state, bindings.field)
+          if (!(await doc.perform(state, { kind: 'matches', ref: target.ref, query }))) refuse()
+          return
+        }
         if (!detailRoute || opened || action !== 'browser.mouse.click') refuse()
         const target = signal(state, bindings.link)
         if (!state.links.some(link => link.ref === target.ref && link.route === detailRoute)) refuse()
@@ -99,7 +216,7 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
         refuse()
       if (action === 'browser.assertions.value') return
       const form = state.fields.find(item => item.ref === field?.ref)
-      if (!form) refuse()
+      if (!form || !!form.keyboard !== (bindings.mode === 'keyboard')) refuse()
       if (action === 'browser.mouse.click') {
         if (
           !bindings.submit ||
@@ -107,25 +224,69 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
           !state.tree.some(node => node.ref === form.submit && node.locator === bindings.submit && node.enabled)
         )
           refuse()
-      } else if (form.submit || bindings.submit) refuse()
+      } else if ((form.submit && !policy.pressEnter) || bindings.submit) refuse()
       submitted = state
-      network.allow(route, form.name ? { name: form.name, value: query } : undefined)
+      if (form.keyboard) {
+        if (!(await doc.perform(state, { kind: 'keyboard', ref: target.ref, query }))) refuse()
+        network.interact({
+          route,
+          query,
+          replayUrl: bindings.destination ?? route,
+          emptyMessage: policy.kind === 'empty' ? expected : undefined,
+        })
+      } else if (form.actionPath) {
+        if (
+          !bindings.destination ||
+          !publicReadPath(form.actionPath) ||
+          new URL(bindings.destination, origin).pathname !== form.actionPath
+        )
+          refuse()
+        network.interact({ route, query, destination: form.actionPath })
+      } else network.allow(route, form.name ? { name: form.name, value: query } : undefined)
       return
     }
     if (action === 'browser.text.assertion.assert.element.equals.text')
       signal(state, detailRoute && !opened ? bindings.link : bindings.result)
-    if (action === 'browser.element.state.assertion.assert.element.enabled') search(state, bindings.usable)
+    if (action === 'browser.element.state.assertion.assert.element.enabled') {
+      if (policy.kind === 'inspect') signal(state, bindings.result)
+      else search(state, bindings.usable)
+    }
   }
   async function after(index: number) {
+    // Match the design observation's stability window. Let debounced input
+    // handlers finish while the original document is still guarded.
+    if (bindings.mode === 'keyboard' && operations[index] === 'browser.forms.fill')
+      await new Promise(resolve => setTimeout(resolve, 300))
     await network.settle()
     if (index !== next - 1 || !network.ready) refuse()
-    network.disarm()
+    if (bindings.mode !== 'keyboard' || submitted) network.disarm()
     if (next !== operations.length) return
     const state = await sample()
-    if ((detailRoute && !opened) || new URL(page.url()).pathname !== (detailRoute ?? route)) refuse()
+    const url = new URL(page.url())
+    if (
+      url.origin !== origin ||
+      (detailRoute && !opened) ||
+      (bindings.destination
+        ? url.pathname + url.search + url.hash !== bindings.destination
+        : url.pathname !== (detailRoute ?? route) ||
+          ((local || bindings.mode === 'keyboard') && (url.search || url.hash)))
+    )
+      refuse()
+    if (network.suppressed && ((policy.kind === 'empty' && !network.confirmedEmpty) || !bindings.destination)) refuse()
     if (policy.kind === 'fill') return
     if (policy.kind !== 'inspect' && !submitted) refuse()
     const target = signal(state, bindings.result)
+    if (local) {
+      const signals = interactionSignals(state, expected)
+      if (!submitted || !field || signals.length !== 1 || signals[0].ref !== target.ref) refuse()
+      if (
+        policy.kind === 'type' &&
+        (field.documentId !== state.documentId ||
+          !(await doc.perform(state, { kind: 'matches', ref: field.ref, query })))
+      )
+        refuse()
+    }
+    if (policy.kind === 'search' && policy.fieldName && !state.resultSignals.includes(target.ref)) refuse()
     if (policy.kind === 'empty' && (state.matches || state.hiddenMatches || !state.emptySignals.includes(target.ref)))
       refuse()
     if (policy.kind === 'blank') search(state, bindings.usable)

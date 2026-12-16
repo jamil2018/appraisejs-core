@@ -357,14 +357,17 @@ describe('Journey reuse service', () => {
         {
           draftId: copied.draft.id,
           targetProjectId: 'reuse-project',
-          // This fixture exercises owner-token leases retained by legacy journeys.
-          hostingMode: 'EXTERNAL_LEGACY',
           expectedVersion: seeded.version,
           expectedDraftHash: seeded.draftHash,
           requirementHash: hashQualityJourneyRequirement(requirement),
         },
         client,
       )
+      // Reconstruct the ownership of a saved Journey predating managed worker leases.
+      await client.qualityJourney.update({
+        where: { id: confirmed.journeyId },
+        data: { hostingMode: 'EXTERNAL_LEGACY', hostingProvenance: 'CREATED_COMPATIBILITY_V1' },
+      })
       const analyzerClaim = await claimQualityJourneyWork(
         { journeyId: confirmed.journeyId, targetProjectId: 'reuse-project', role: 'REQUIREMENT_ANALYZER' },
         client,

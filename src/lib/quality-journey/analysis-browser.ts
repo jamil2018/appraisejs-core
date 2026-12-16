@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { discoveryTargetUrlSchema } from './discovery-target-url'
 
-// A start-only choice. Never include this in a saved or copied brief.
+// Bound to one Journey start. Never include this in a saved or copied brief.
 export const analysisBrowserGrant = z
   .object({
+    sessionId: z.string().uuid().optional(),
     recheck: z.literal(true).optional(),
     environmentId: z.string().min(1).max(256),
     scopeVersion: z.number().int().positive(),

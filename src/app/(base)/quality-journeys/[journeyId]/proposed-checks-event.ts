@@ -44,6 +44,7 @@ export const analysisReviewContentSchema = z.discriminatedUnion('kind', [
       prompt: check,
       rationale: check,
       choices: z.array(check).max(6),
+      selectionMode: z.enum(['single', 'multiple']).optional(),
     })
     .strict(),
 ])

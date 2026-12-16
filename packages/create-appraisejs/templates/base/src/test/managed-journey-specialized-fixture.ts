@@ -1,3 +1,4 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { PrismaClient } from '@prisma/client'
 import { mkdtemp, rm } from 'node:fs/promises'
 import os from 'node:os'
@@ -7,7 +8,6 @@ import { hashQualityJourneyExecutionValue as hash, type QualityJourneyRole } fro
 import {
   admitExternalQualityJourneyWork,
   claimExternalQualityJourneyWork,
-  createQualityJourney,
   readExternalQualityJourneySubmissionOutcome,
   revokeQualityJourneyWorkAuthorization,
   type ExternalAnalyzerProjectPrincipal,
@@ -127,7 +127,7 @@ async function activate(client: PrismaClient, scope: Scope) {
 /** Real SQLite sessions and external admission; no session or service mocks. */
 export async function managedSpecializedFixture(client: PrismaClient, scope: Scope) {
   const credentials = await activate(client, scope)
-  const foreign = await createQualityJourney(
+  const foreign = await seedHistoricalJourney(
     {
       targetProjectId: scope.targetProjectId,
       hostingMode: 'APP_SERVER_LOCAL_V1',

@@ -13,11 +13,22 @@ const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 const text = z.string().trim().min(1).max(8_000)
 const sortedIds = sortedUniqueQualityJourneyIdsSchema()
 
+// Indices refer to the frozen charter criteria and the ordered steps in this
+// scenario. They stay inside the hashed intent through review and execution.
+export const coverageCheckSchema = z
+  .object({
+    criterionIndex: z.number().int().nonnegative(),
+    actionStepIndex: z.number().int().min(0).max(127),
+    assertionStepIndex: z.number().int().min(0).max(127),
+    wouldFailIf: z.string().trim().min(4).max(1000),
+  })
+  .strict()
 const behavioralIntentSchema = z
   .object({
     title: text,
     narrative: text,
     requirementIds: sortedIds.optional(),
+    coverageChecks: z.array(coverageCheckSchema).max(512).optional(),
     exploratoryRationale: text.optional(),
     expectedSignals: z.array(text).min(1).max(64),
     steps: z

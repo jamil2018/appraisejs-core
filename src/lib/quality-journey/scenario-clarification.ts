@@ -1,4 +1,4 @@
-export type ScenarioQuestion = { prompt: string; options: string[] }
+export type ScenarioQuestion = { prompt: string; options: string[]; selectionMode?: 'single' | 'multiple' }
 export const unresolvedStep = (value: string) => /^needs? clarification\b/i.test(value.trim())
 
 // Read older drafts as well as questions explicitly left by the designer.
@@ -17,10 +17,15 @@ export function scenarioGaps(row: { behavioralIntentJson: string; enrichmentJson
       .filter(note => typeof note === 'string')
       .join('\n')
       .split('\n')) {
-      const match = /^\s*(Question|Option)\s*[:—-]\s*(.+)/i.exec(line)
+      const match = /^\s*(Question(?:\s*\(multiple\))?|Option)\s*[:—-]\s*(.+)/i.exec(line)
       if (!match) continue
-      if (match[1].toLowerCase() === 'question') questions.push({ prompt: match[2].trim(), options: [] })
-      else questions.at(-1)?.options.push(match[2].trim())
+      if (match[1].toLowerCase() === 'option') questions.at(-1)?.options.push(match[2].trim())
+      else
+        questions.push({
+          prompt: match[2].trim(),
+          options: [],
+          ...(/multiple/i.test(match[1]) && { selectionMode: 'multiple' as const }),
+        })
     }
   return { actions, questions, blocked: Boolean(actions.length || questions.length) }
 }

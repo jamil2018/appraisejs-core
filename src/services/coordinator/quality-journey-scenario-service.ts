@@ -1,3 +1,4 @@
+import { coverageCriteria, coverageGaps, type CoverageCharter } from '@/lib/quality-journey/requirement-coverage'
 import { coverageSections, scenarioGaps } from '@/lib/quality-journey/scenario-clarification'
 import { assertDesignPortfolio, assertStoredDesignPortfolio, currentDesignPlans } from './journey-design-gates-service'
 import { designProof } from './journey-design-gates'
@@ -13,7 +14,7 @@ import {
   projectExternalQualityJourneySubmission,
 } from './quality-journey-external-submission-input'
 import { createHash } from 'node:crypto'
-import { missingScenarioRequirements } from './managed-scenario-coverage'
+
 import type { Prisma, PrismaClient, QualityJourney, QualityJourneyWorkItem } from '@prisma/client'
 import { z } from 'zod'
 
@@ -278,7 +279,7 @@ async function assertDiscoveryAuthority(portfolio: ReturnType<typeof scenarioPor
   return discovery
 }
 
-async function approvedRequirementIds(journeyId: string, db: Db) {
+async function approvedCharter(journeyId: string, db: Db) {
   const journey = await db.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })
   const active = JSON.parse(journey.activeRevisionIdsJson) as Record<string, string>
   const analysis = active.analysis
@@ -288,8 +289,19 @@ async function approvedRequirementIds(journeyId: string, db: Db) {
       })
     : null
   if (!analysis) throw new ServiceError('Scenario portfolio requires the active approved analysis.', 'CONFLICT')
-  const charter = JSON.parse(analysis.artifact.artifactJson) as { requirements?: Array<{ requirementId: string }> }
-  return new Set((charter.requirements ?? []).map(requirement => requirement.requirementId))
+  return JSON.parse(analysis.artifact.artifactJson) as CoverageCharter
+}
+async function approvedRequirementIds(journeyId: string, db: Db) {
+  const charter = await approvedCharter(journeyId, db)
+  return new Set(charter.requirements.map(r => r.requirementId))
+}
+function missingApprovedCoverage(charter: CoverageCharter, rows: { behavioralIntentJson: string }[]) {
+  return coverageGaps({
+    analysis: { content: charter },
+    scenarios: rows.map(row => ({ intent: JSON.parse(row.behavioralIntentJson) })),
+  })
+    .map(g => g.requirementId)
+    .sort()
 }
 
 /** A prior decision applies only to the same reviewed scenario and discovery
@@ -436,13 +448,19 @@ async function assertScenarioPortfolioSubmissionAuthority(
   journeyId: string,
   tx: Prisma.TransactionClient,
 ) {
-  const [discovery, requirements] = await Promise.all([
+  const [discovery, charter] = await Promise.all([
     assertDiscoveryAuthority(portfolio, tx),
-    approvedRequirementIds(journeyId, tx),
+    approvedCharter(journeyId, tx),
   ])
+  const requirements = new Set(charter.requirements.map(r => r.requirementId))
   if (portfolio.scenarios.some(scenario => scenario.behavioralIntent.requirementIds?.some(id => !requirements.has(id))))
     throw new ServiceError('Scenario traces an unapproved requirement.', 'CONFLICT')
   await assertDesignPortfolio(portfolio, requirements, tx)
+  const gaps = coverageGaps({
+    analysis: { content: charter },
+    scenarios: portfolio.scenarios.map(s => ({ intent: s.behavioralIntent })),
+  })
+  if (gaps.length) throw new ServiceError('Scenario coverage is incomplete. ' + gaps[0].reason, 'CONFLICT')
   return discovery
 }
 
@@ -532,6 +550,7 @@ export async function readInternalScenarioDesignerAssignment(
     discoveryCompletionHash: revision.completionHash!,
     inputArtifacts,
     analysisCharter,
+    coverageCriteria: coverageCriteria(analysisCharter),
     ...(designPlans ? { designPlans } : {}),
     targetObservation,
     resourceResolution,
@@ -1124,11 +1143,9 @@ async function managedCoverageRepairProposal(journey: QualityJourney, portfolio:
   const rejected = new Set(
     portfolio.decisions.filter(row => row.decision === 'REJECTED').map(row => row.scenarioRevisionId),
   )
-  const missing = missingScenarioRequirements(
-    await approvedRequirementIds(journey.id, db),
-    portfolio.scenarios
-      .filter(row => !rejected.has(row.scenarioRevisionId))
-      .flatMap(row => scenarioRequirementIds(row)),
+  const missing = missingApprovedCoverage(
+    await approvedCharter(journey.id, db),
+    portfolio.scenarios.filter(row => !rejected.has(row.scenarioRevisionId)),
   )
   if (rejected.size && (await db.journeyDesign.findUnique({ where: { journeyId: journey.id } }))) {
     for (const row of portfolio.scenarios.filter(row => rejected.has(row.scenarioRevisionId))) {
@@ -1382,11 +1399,11 @@ async function finalizeScenarioDecisions(
     throw new ServiceError('Final scenario approval requires disposition of every blocking review comment.', 'CONFLICT')
   const approved = all.filter(decision => decision.decision === 'APPROVED').map(decision => decision.scenarioRevisionId)
   const approvedRows = portfolio.scenarios.filter(scenario => approved.includes(scenario.scenarioRevisionId))
-  const requirements = await approvedRequirementIds(journeyId, tx)
   const covered = new Set(approvedRows.flatMap(scenarioRequirementIds))
+  const missing = missingApprovedCoverage(await approvedCharter(journeyId, tx), approvedRows)
   const rejectedExample =
     approvedRows.length !== portfolio.scenarios.length && (await tx.journeyDesign.findUnique({ where: { journeyId } }))
-  if (!approved.length || rejectedExample || missingScenarioRequirements(requirements, covered).length) {
+  if (!approved.length || rejectedExample || missing.length) {
     const journey = await tx.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })
     if (await managedCoverageRepairProposal(journey, { ...portfolio, decisions: all }, tx))
       return { outcome: 'REVISION_REQUIRED', portfolioRevisionId: portfolio.artifactRevisionId }

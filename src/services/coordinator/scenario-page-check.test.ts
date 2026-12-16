@@ -99,7 +99,9 @@ it('checks only the anonymous page in the accepted inspection, includes API-rend
       limitations: ['data', 'image', 'loading'],
       controls: expect.arrayContaining([expect.objectContaining({ role: 'searchbox', region: 'header' })]),
     })
-    expect(requests.slice(2).sort()).toEqual(['GET /', 'GET /api/extra', 'GET /api/ready', 'GET /missing.jpg'])
+    expect(requests.slice(2).sort()).toEqual(
+      Array(3).fill(['GET /', 'GET /api/extra', 'GET /api/ready', 'GET /missing.jpg']).flat().sort(),
+    )
     env.scopeVersion++
     expect(await checkScenarioPages(client, target)).toBeUndefined()
     env.scopeVersion--
@@ -108,7 +110,7 @@ it('checks only the anonymous page in the accepted inspection, includes API-rend
     env.credentialState = 'NONE'
     receipts.mockResolvedValue([])
     expect(await checkScenarioPages(client, target)).toBeUndefined()
-    expect(requests).toHaveLength(6)
+    expect(requests).toHaveLength(14)
   } finally {
     server.close()
     server.closeAllConnections()

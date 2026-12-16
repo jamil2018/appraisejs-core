@@ -38,6 +38,16 @@ describe('managed continuation action', () => {
     })
     expect(mocks.schedule).not.toHaveBeenCalled()
   })
+  it('requests a fresh design view when the saved runtime changes without dispatching work', async () => {
+    mocks.read.mockRejectedValueOnce(
+      new ServiceError('Stale assignments', 'CONFLICT', 409, { staleDiscoveryRegistry: true }),
+    )
+    expect(await continueQualityJourneyManagedAction(input)).toMatchObject({
+      success: true,
+      data: { scheduled: false, refreshDesign: true },
+    })
+    expect(mocks.schedule).not.toHaveBeenCalled()
+  })
   it('preserves mutation admission failures', async () => {
     mocks.project.mockRejectedValue(new ServiceError('Project scope changed.', 'CONFLICT'))
     expect(await continueQualityJourneyManagedAction(input)).toMatchObject({ success: false, status: 409 })

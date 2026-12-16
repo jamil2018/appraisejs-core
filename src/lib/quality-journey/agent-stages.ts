@@ -31,6 +31,7 @@ export function agentStageForLifecycle(stage: string): JourneyAgentStage | undef
 
 export type JourneyAgentMessage = {
   id: string
+  attemptId?: string
   ordinal: number
   content: string
   stage?: JourneyAgentStage
@@ -39,6 +40,7 @@ export type JourneyAgentMessage = {
 export type JourneyStageActivity = {
   id: string
   stage: JourneyAgentStage
-  kind: 'entered' | 'started' | 'paused' | 'resumed' | 'failed'
+  kind: 'entered' | 'started' | 'paused' | 'resumed' | 'failed' | 'completed'
+  role?: string
   at: number
 }

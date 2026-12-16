@@ -35,6 +35,16 @@ it('refreshes once for a changed browser status even with the same lifecycle has
   expect(mocks.refresh).toHaveBeenCalledTimes(1)
 })
 
+it('refreshes an open design just once when its assignments become stale', async () => {
+  vi.useFakeTimers()
+  mocks.continue.mockResolvedValue({ success: true, data: { scheduled: false, refreshDesign: true } })
+  render(<ManagedJourneyProgression journeyId="journey" stateHash="same-lifecycle" />)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20000)
+  })
+  expect(mocks.refresh).toHaveBeenCalledTimes(1)
+})
+
 it('waits for the current continuation check before sending another after a timer or reconnect', async () => {
   vi.useFakeTimers()
   const reply = { success: true, data: { scheduled: false } }

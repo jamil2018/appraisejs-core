@@ -1,3 +1,4 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { pinRequiredStage } from '@/test/journey-stage-fixture'
 import { readJourneyStageGate } from './journey-stage-gate'
 import {
@@ -22,7 +23,6 @@ import { canonicalContractJson } from '@/lib/catalog-contracts'
 import {
   claimQualityJourneyWork,
   completeQualityJourneyWork,
-  createQualityJourney,
   dispatchQualityJourneyWork,
   submitDurableQualityJourneyCommand,
 } from './quality-journey-service'
@@ -108,7 +108,7 @@ async function fixture({
       baseUrl: 'https://example.test',
     },
   })
-  const created = await createQualityJourney(
+  const created = await seedHistoricalJourney(
     {
       targetProjectId: 'target-triage',
       idempotencyKey: 'triage-create',
@@ -318,7 +318,18 @@ async function fixture({
       portfolioRevisionId: 'portfolio-triage',
       stableScenarioId: 'scenario-triage',
       scenarioRevisionId: 'scenario-triage-r1',
-      behavioralIntentJson: json({ requirementIds: ['REQ-CHECKOUT'] }),
+      behavioralIntentJson: json({
+        requirementIds: ['REQ-CHECKOUT'],
+        steps: [{ action: 'Assert element equals text for locator confirmation', expected: 'Order confirmed' }],
+        coverageChecks: [
+          {
+            criterionIndex: 0,
+            actionStepIndex: 0,
+            assertionStepIndex: 0,
+            wouldFailIf: 'The receipt lacks the order confirmation.',
+          },
+        ],
+      }),
       behavioralIntentHash: digest('2'),
       enrichmentJson: '{}',
       enrichmentHash: digest('3'),
@@ -574,6 +585,14 @@ function passingReport(
         scenarioRevisionIds: ['scenario-triage-r1'],
         testRunIds: ['test-run-triage'],
         outcome: 'PASSED' as const,
+        verifiedChecks: [
+          {
+            criterionIndex: 0,
+            testRunId: 'test-run-triage',
+            reportStepIndex: 0,
+            observation: 'The receipt confirmed the order.',
+          },
+        ],
         rationale: 'Complete valid sealed evidence passed.',
       },
     ],
@@ -1436,7 +1455,7 @@ describe('Quality Journey triage service on migrated SQLite', () => {
       ),
     ).rejects.toThrow()
     const closed = await closeQualityJourney(input, value.client)
-    const followup = await createQualityJourney(
+    const followup = await seedHistoricalJourney(
       {
         targetProjectId: 'target-triage',
         idempotencyKey: 'followup',
@@ -1451,7 +1470,7 @@ describe('Quality Journey triage service on migrated SQLite', () => {
       }),
     ).toMatchObject({ targetJson: expect.stringContaining(closed.receipt.closureId) })
     await expect(
-      createQualityJourney(
+      seedHistoricalJourney(
         {
           targetProjectId: 'target-triage',
           idempotencyKey: 'bad-followup',

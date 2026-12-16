@@ -1,3 +1,4 @@
+import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { afterEach, describe, expect, it } from 'vitest'
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, chmod, rm, readdir, readFile, rename, copyFile } from 'node:fs/promises'
@@ -10,7 +11,7 @@ import {
 } from '@/lib/quality-journey/assignment-credential-custody'
 import { createAssignmentCredentialFileStore } from '@/lib/quality-journey/assignment-credential-file-store'
 import { createProviderFixture } from '@/test/quality-journey-provider-fixture'
-import { createQualityJourney, submitDurableQualityJourneyCommand } from './quality-journey-service'
+import { submitDurableQualityJourneyCommand } from './quality-journey-service'
 import {
   registerQualityJourneyCoordinatorSession,
   activateQualityJourneyCoordinatorSession,
@@ -30,7 +31,7 @@ const databaseIdentity = `sha256:${'d'.repeat(64)}`,
 async function fixture() {
   const f = await createProviderFixture()
   fixtures.push(f)
-  const created = await createQualityJourney(
+  const created = await seedHistoricalJourney(
     {
       targetProjectId: f.scope.targetProjectId,
       idempotencyKey: 'custody-fresh',

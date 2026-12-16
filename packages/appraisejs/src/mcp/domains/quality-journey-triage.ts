@@ -104,6 +104,19 @@ const triageReportInput = z
             testRunIds: ids,
             outcome: z.enum(['PASSED', 'FAILED', 'NOT_EVALUATED', 'UNRESOLVED']),
             rationale: boundedText,
+            verifiedChecks: z
+              .array(
+                z
+                  .object({
+                    criterionIndex: z.number().int().nonnegative(),
+                    testRunId: id,
+                    reportStepIndex: z.number().int().nonnegative(),
+                    observation: boundedText,
+                  })
+                  .strict(),
+              )
+              .max(2048)
+              .optional(),
           })
           .strict(),
       )

@@ -8,9 +8,14 @@ import { Textarea } from '@/components/ui/textarea'
 import type { getQualityJourneyClosure } from '@/services/coordinator/quality-journey-closure-service'
 import { closeQualityJourneyAction } from './closure-actions'
 
-type Props = { journeyId: string; stateHash: string; closure: Awaited<ReturnType<typeof getQualityJourneyClosure>> }
+type Props = {
+  compact?: boolean
+  journeyId: string
+  stateHash: string
+  closure: Awaited<ReturnType<typeof getQualityJourneyClosure>>
+}
 
-export function ClosurePanel({ journeyId, stateHash, closure }: Props) {
+export function ClosurePanel({ journeyId, stateHash, closure, compact }: Props) {
   const [rationale, setRationale] = useState('')
   const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -38,6 +43,17 @@ export function ClosurePanel({ journeyId, stateHash, closure }: Props) {
     })
   }
   if (!closure.reportRevisionId && !closure.receipt) return null
+  if (compact && closure.receipt)
+    return (
+      <details className="space-y-3 border-t border-border/50 pt-3 text-sm [overflow-wrap:anywhere]">
+        <summary className="app-focus w-fit cursor-pointer rounded-sm">
+          {closure.receipt.decision === 'RISK_ACCEPTED' ? 'Closed with risks accepted' : 'Journey closed'}
+        </summary>
+        <ClosureReceipt closure={closure} />
+        <UnresolvedItems items={closure.unresolvedItems} />
+        <ReportReference closure={closure} />
+      </details>
+    )
   return (
     <Card role="region" aria-label="Terminal journey review">
       <CardHeader>

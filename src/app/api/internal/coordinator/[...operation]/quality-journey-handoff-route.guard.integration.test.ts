@@ -166,7 +166,9 @@ it('rejects invalid bearer and project credentials before redemption, then refus
     context,
   )
   expect(redemption.status).toBe(410)
-  await expect(client.qualityJourneyCoordinatorHandoff.findUniqueOrThrow({ where: { id: 'handoff-route' } })).resolves.toMatchObject({ status: 'PREPARED', connectedAt: null })
+  await expect(
+    client.qualityJourneyCoordinatorHandoff.findUniqueOrThrow({ where: { id: 'handoff-route' } }),
+  ).resolves.toMatchObject({ status: 'PREPARED', connectedAt: null })
 })
 
 it('rejects every stale coordinator-facing Journey mutation before it can mutate state', async () => {
@@ -230,7 +232,6 @@ it('rejects every stale coordinator-facing Journey mutation before it can mutate
 
 it('reads a managed accepted outcome after transfer without current-session authority and refuses forged secrets', async () => {
   const {
-    createQualityJourney,
     submitDurableQualityJourneyCommand,
     claimExternalQualityJourneyWork,
     admitExternalQualityJourneyWork,
@@ -242,7 +243,8 @@ it('reads a managed accepted outcome after transfer without current-session auth
     activateQualityJourneyCoordinatorSession: activate,
     transferQualityJourneyCoordinatorSession: transfer,
   } = await import('@/services/coordinator/quality-journey-session-service')
-  const created = await createQualityJourney(
+  const { seedHistoricalJourney } = await import('@/test/historical-journey-fixture')
+  const created = await seedHistoricalJourney(
     {
       targetProjectId: 'target-handoff-route',
       idempotencyKey: 'managed-outcome-route',

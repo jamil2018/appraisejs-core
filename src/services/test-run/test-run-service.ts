@@ -762,13 +762,14 @@ async function storeReportAfterRunIfNeeded(
 async function redactManagedReportOutput(
   reportPath: string,
   environment: Pick<Environment, 'passwordEnvironmentVariable'>,
+  redactReport?: (value: string) => string,
 ) {
   const reference = environment.passwordEnvironmentVariable
   const resolvedPassword = reference ? process.env[reference] : undefined
-  if (!resolvedPassword) return
+  if (!resolvedPassword && !redactReport) return
   try {
     const report = await fs.readFile(reportPath, 'utf8')
-    const redacted = credentialRedactor([resolvedPassword])(report)
+    const redacted = (redactReport ?? credentialRedactor([resolvedPassword]))(report)
     if (redacted !== report) await fs.writeFile(reportPath, redacted, { mode: 0o600 })
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
@@ -826,7 +827,7 @@ export async function scheduleTestRunCompletion(args: {
     processManager.on('test-run::blocked', onHumanVerificationBlocked)
     cleanupListener = () => processManager.removeListener('test-run::blocked', onHumanVerificationBlocked)
 
-    const { process: spawnedProcess, reportPath } = await executeRun({ launch })
+    const { process: spawnedProcess, reportPath, redactReport } = await executeRun({ launch })
 
     await client.testRun.update({
       where: { id: testRun.id },
@@ -900,7 +901,7 @@ export async function scheduleTestRunCompletion(args: {
           client,
         })
 
-        if (executionAttempt) await redactManagedReportOutput(reportPath, environment)
+        if (executionAttempt) await redactManagedReportOutput(reportPath, environment, redactReport)
         await storeReportAfterRunIfNeeded(testRun.id, testRun.runId, reportPath, client, appraiseRoot)
         const evidence = await reconcileFinalRunEvidence({
           testRunDbId: testRun.id,

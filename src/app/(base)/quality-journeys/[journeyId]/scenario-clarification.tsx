@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import type { ScenarioQuestion } from '@/lib/quality-journey/scenario-clarification'
 import { checkScenarioPagesAction } from '../quality-journey-actions'
 import { AnalysisAnswerOptions } from './analysis-answer-options'
-import { useStageSignal } from './journey-stage-timeline'
+import { StageWorking, useStageQuestion } from './stage-messages'
 
 type Pages = Awaited<ReturnType<typeof checkScenarioPagesAction>>
 
@@ -103,15 +103,17 @@ export function ScenarioClarification({
 }: Props) {
   const [checking, startCheck] = useTransition()
   const [result, setResult] = useState<ReturnType<typeof reviewFindings>>()
-  const [answers, setAnswers] = useState<string[]>([])
+  const [answers, setAnswers] = useState<{ prompt: string; text: string }[]>([])
   const [answer, setAnswer] = useState('')
   const needsCheck = actions.length > 0 && !result
-  const prompts = [
-    ...new Map([...questions, ...(result?.questions ?? [])].map(question => [question.prompt, question])).values(),
-  ]
-  const remaining = prompts.filter(item => !answers.some(text => text.startsWith(item.prompt + ' ')))
+  const prompts = new Map(questions.map(question => [question.prompt, question]))
+  // A local page check must not overwrite the agent's choice mode.
+  for (const question of result?.questions ?? []) {
+    if (!prompts.has(question.prompt)) prompts.set(question.prompt, question)
+  }
+  const remaining = [...prompts.values()].filter(item => !answers.some(answer => answer.prompt === item.prompt))
   const current = needsCheck ? undefined : remaining[0]
-  useStageSignal(checking || pending ? 'working' : current ? 'question' : undefined)
+  useStageQuestion(!checking && !pending && Boolean(current))
   function check() {
     startCheck(async () => {
       const pages = await checkScenarioPagesAction({ journeyId, expectedStateHash, expectedReviewHash }).catch(() => ({
@@ -130,7 +132,16 @@ export function ScenarioClarification({
     })
   }
   function submit(value?: string) {
-    const next = current && value ? [...answers, current.prompt + ' ' + value] : answers
+    const next =
+      current && value
+        ? [
+            ...answers,
+            {
+              prompt: current.prompt,
+              text: current.prompt + (current.selectionMode === 'multiple' ? '\n' : ' ') + value,
+            },
+          ]
+        : answers
     if (remaining.length > 1) {
       setAnswers(next)
       setAnswer('')
@@ -140,7 +151,7 @@ export function ScenarioClarification({
       [
         'Revise the pending steps with clear expected outcomes. Keep any automation limits separate.',
         result?.findings,
-        ...next,
+        ...next.map(item => item.text),
       ]
         .filter(Boolean)
         .join('\n'),
@@ -151,6 +162,11 @@ export function ScenarioClarification({
       aria-label="Resolve scenario questions"
       className="space-y-3 rounded-xl border border-border bg-muted/25 p-4 text-sm"
     >
+      {checking ? (
+        <StageWorking kind="browser">Checking the approved page</StageWorking>
+      ) : pending ? (
+        <StageWorking kind="layout">Updating the scenario review</StageWorking>
+      ) : null}
       <div aria-live="polite" className="space-y-1">
         {needsCheck ? (
           <>
@@ -187,6 +203,7 @@ export function ScenarioClarification({
             recommendFirst={false}
             key={current.prompt}
             prompt={current.prompt}
+            selectionMode={current.selectionMode}
             suggestions={current.options}
             answer={answer}
             onChange={setAnswer}
