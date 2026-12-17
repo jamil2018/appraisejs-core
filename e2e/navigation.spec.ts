@@ -25,8 +25,8 @@ test.describe('Navigation @navigation', () => {
   const listRoutes: RouteExpectation[] = [
     { path: '/', heading: 'What would you like to check?' },
     { path: '/dashboard', heading: 'Dashboard' },
-    { path: '/quality-journeys', heading: 'Quality Journeys' },
-    { path: '/collaboration', heading: 'Repository collaboration' },
+    { path: '/quality-journeys', heading: 'Search chats and Journeys' },
+    { path: '/collaboration', heading: 'Git & CI' },
     { path: '/settings', heading: 'Settings' },
     { path: '/modules', heading: 'Modules' },
     { path: '/environments', heading: 'Environments' },
@@ -335,7 +335,7 @@ test.describe('Navigation @navigation', () => {
     await command.getByRole('combobox').fill('dashboard')
     await command.getByRole('combobox').press('Enter')
     await expect(page.getByRole('dialog', { name: 'Navigation menu' })).toBeHidden()
-    await expectPageHeading(page, 'Dashboard')
+    await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()
     await expect(page).toHaveURL(/dashboard\?project=/)
   })
 
