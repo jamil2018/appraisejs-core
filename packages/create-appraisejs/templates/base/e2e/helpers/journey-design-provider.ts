@@ -201,9 +201,13 @@ function proposal(prompt: string) {
   throw new Error('Unexpected controlled Journey dispatch')
 }
 
-export async function bindChatGptJourneySender(key: string | null | undefined, selected?: string | null) {
+export async function bindChatGptJourneySender(
+  key: string | null | undefined,
+  selected?: string | null,
+  runtime?: { journeyId: string },
+) {
   // The checkout pilot supplies its own reviewed analysis. Leave the role unclaimed there.
-  if (process.env.APPRAISE_E2E_CONTROLLED_DESIGN === '0') throw new Error('Disposable provider is offline.')
+  if (runtime && process.env.APPRAISE_E2E_CONTROLLED_DESIGN === '0') throw new Error('Disposable provider is offline.')
   await assertChatGptJourneyAccount(key)
   if (selected && selected !== model) throw new Error('Unexpected model')
   let sent = false
