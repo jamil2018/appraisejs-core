@@ -129,7 +129,8 @@ test('the explicit Start Journey form still opens its own saved Journey', async 
   await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill('Check the guest receipt.')
   await page.getByRole('button', { name: 'Start journey', exact: true }).click()
   await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
-  await expect(page.getByRole('heading', { name: 'Check the guest receipt.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Guest receipt tests', exact: true })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Conversation messages' })).toContainText('Check the guest receipt.')
   expect(await prisma.qualityJourney.count({ where: { targetProjectId: project } })).toBe(1)
 })
 
@@ -146,7 +147,7 @@ test('a first-message brief reopens from the saved chats list before Start', asy
   await expect(page).toHaveURL(`/conversations/new?project=${project}`)
   const savedChat = page
     .getByRole('navigation', { name: 'Recent chats and Journeys by project' })
-    .getByRole('link', { name: 'Test guest checkout · Chat', exact: true })
+    .getByRole('link', { name: 'ChatGPT Guest checkout tests · Chat', exact: true })
   await expect(savedChat).toHaveAttribute('href', new URL(savedUrl).pathname + new URL(savedUrl).search)
   await savedChat.click()
   await expect(page).toHaveURL(savedUrl)
@@ -197,7 +198,8 @@ test('Journey stage previews, published versions and pins keep their own scope a
       await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill(brief)
       await page.getByRole('button', { name: 'Start journey', exact: true }).click()
     }
-    await expect(page.getByRole('heading', { name: brief })).toBeVisible()
+    await expect(page.getByRole('heading', { name: brief.slice(0, -1), exact: true })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Conversation messages' })).toContainText(brief)
     const id = new URL(page.url()).pathname.split('/').at(-1)!
     await page.getByRole('link', { name: 'Journey stages', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Journey stages' })).toBeVisible()

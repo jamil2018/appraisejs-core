@@ -36,7 +36,9 @@ export function AnalysisAnswerOptions({
 }: Props) {
   const inputId = useId()
   const input = useRef<HTMLTextAreaElement>(null)
-  const [custom, setCustom] = useState(Boolean(answer.trim() && answer !== previous))
+  // Session drafts arrive after mount. Respect an explicit toggle for this question.
+  const [customOverride, setCustom] = useState<boolean>()
+  const custom = customOverride ?? Boolean(answer.trim() && answer !== previous)
   const [selected, setSelected] = useState<string>()
   const choices = [
     ...new Set(suggestions?.map(value => value.trim()).filter(value => value && !/^other[.…]*$/i.test(value))),

@@ -318,9 +318,12 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     if (!receiptPilot) await brief.fill('Check guest checkout and its order confirmation.')
     const chatUrl = page.url()
     await page.getByRole('button', { name: 'Start journey', exact: true }).click()
-    await expect(page.getByRole('link', { name: 'Resume Journey' })).toBeVisible()
-    await expect(page).toHaveURL(chatUrl)
+    await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
     const { id: journeyId } = await prisma.qualityJourney.findFirstOrThrow({ where: { targetProjectId } })
+    const journeyUrl = `/quality-journeys/${journeyId}?project=${targetProjectId}`
+    await expect(page).toHaveURL(journeyUrl)
+    await page.goto(chatUrl)
+    await expect(page).toHaveURL(journeyUrl)
     expect(await prisma.qualityJourneyAnalysisDecision.count({ where: { journeyId } })).toBe(0)
     expect(await prisma.qualityJourneyExecutionConsent.count({ where: { journeyId } })).toBe(0)
 
@@ -383,7 +386,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     await page.reload()
     await expect(reviewCard.getByRole('button', { name: 'Approve criteria' })).toBeEnabled()
     await reviewCard.getByRole('button', { name: 'Approve criteria' }).click()
-    await expect(page.getByRole('list', { name: 'Messages' })).toContainText(
+    await expect(page.getByRole('list', { name: 'Conversation messages' })).toContainText(
       `Test approach revision ${receiptPilot ? 1 : 2} approved.`,
     )
     const decisions = await prisma.qualityJourneyAnalysisDecision.findMany({ where: { journeyId } })
@@ -439,7 +442,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
         await stale.getByRole('textbox', { name: 'Message' }).fill('Approve pending scenarios')
         await composer.fill('Approve pending scenarios')
         await composer.press('Enter')
-        await expect(page.getByRole('list', { name: 'Messages' })).toContainText('1 scenario approved.')
+        await expect(page.getByRole('list', { name: 'Conversation messages' })).toContainText('1 scenario approved.')
         await stale.getByRole('textbox', { name: 'Message' }).press('Enter')
         await expect(stale.getByRole('alert').filter({ hasText: /changed|stale/i })).toBeVisible()
         await stale.close()
@@ -532,7 +535,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     }
     if (portableProject) {
       await page.goto(chatUrl)
-      await page.getByRole('link', { name: 'Resume Journey', exact: true }).click()
+      await expect(page).toHaveURL(journeyUrl)
       await page.getByText('Inspect prepared actions', { exact: true }).click()
       const exporter = page.getByRole('region', { name: 'Prepared source export' })
       const environment = exporter.getByRole('combobox', { name: 'Export environment' })
@@ -857,7 +860,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       await expect(page.getByRole('heading', { name: /Test Run Report/ })).toBeVisible()
       if (variant === 'failed') {
         await page.goto(chatUrl)
-        await page.getByRole('link', { name: 'Resume Journey', exact: true }).click()
+        await expect(page).toHaveURL(journeyUrl)
         await page.getByRole('link', { name: 'Journey stages', exact: true }).click()
         const title = 'Verified checkout result'
         await page.getByRole('textbox', { name: 'Stage key' }).fill('verified-result')

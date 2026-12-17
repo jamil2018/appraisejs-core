@@ -17,7 +17,7 @@ import {
   cleanProfileColumnsSql,
   createCleanProfileReader,
 } from '../../../scripts/first-scenario-review/clean-profile-contract.mjs'
-import storageV2 from '../../../scripts/first-scenario-review/storage-v2-pins.json'
+import storageV2 from '../../../scripts/first-scenario-review/storage-v2-pins.json' with { type: 'json' }
 import { scenarioDraftContentSchema } from '@/lib/authoring-scenario-draft'
 import {
   builtInStepDefinitions,

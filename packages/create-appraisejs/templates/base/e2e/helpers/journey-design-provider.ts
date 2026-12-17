@@ -27,24 +27,28 @@ const analysis = z.object({
   answerResolution: z.object({ allowedResolvedQuestionAnswerIds: z.array(z.string()) }),
 })
 
+function fixtureCriteria(dynamic: boolean, baseline: boolean, inventory: boolean, ask: boolean) {
+  if (dynamic) return [['search', 'The Search posts field is visible to visitors.']]
+  if (baseline) return [['heading', 'The Explore heading is visible to visitors.']]
+  if (inventory) return [['stock', 'The Show stock label is visible to visitors.']]
+  return [
+    ['header', 'Header search accepts Plum without sign-in.'],
+    ['detail', 'Searching for Apricot returns Apricot Jam and opens its detail page.'],
+    ['empty', 'Searching for Kumquat shows No posts found without unrelated matches.'],
+    [
+      'blank',
+      ask ? 'Clarify the empty query behavior.' : 'A blank submission shows All posts and leaves search usable.',
+    ],
+  ]
+}
+
 function charter(task: z.infer<typeof analysis>) {
   const objective = task.immutableRequirement.data.objective
   const inventory = objective.includes('inventory')
   const baseline = objective.includes('Explore heading')
+  const dynamic = objective === 'Check dynamic search for posts'
   const ask = !inventory && !task.followup && !baseline
-  const criteria = baseline
-    ? [['heading', 'The Explore heading is visible to visitors.']]
-    : inventory
-      ? [['stock', 'The Show stock label is visible to visitors.']]
-      : [
-          ['header', 'Header search accepts Plum without sign-in.'],
-          ['detail', 'Searching for Apricot returns Apricot Jam and opens its detail page.'],
-          ['empty', 'Searching for Kumquat shows No posts found without unrelated matches.'],
-          [
-            'blank',
-            ask ? 'Clarify the empty query behavior.' : 'A blank submission shows All posts and leaves search usable.',
-          ],
-        ]
+  const criteria = fixtureCriteria(dynamic, baseline, inventory, ask)
   const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
   const requirements = criteria.map(([requirementId, statement]) => ({ requirementId, statement, sourceRefs }))
   return {
@@ -59,7 +63,10 @@ function charter(task: z.infer<typeof analysis>) {
         requirementRevisionId: task.requirementRevisionId,
         objectives: [objective],
         scope: {
-          included: [inventory ? '/inventory' : '/explore', ...(inventory || baseline ? [] : ['/posts/apricot'])],
+          included: [
+            inventory ? '/inventory' : '/explore',
+            ...(inventory || baseline || dynamic ? [] : ['/posts/apricot']),
+          ],
           excluded: ['Sign-in'],
         },
         actors: ['Anonymous visitor'],
@@ -80,9 +87,11 @@ function charter(task: z.infer<typeof analysis>) {
               {
                 questionId: 'blank-choice',
                 required: true,
-                prompt: 'What should blank search show?',
-                rationale: 'Blank and no-match searches have distinct outcomes.',
-                suggestedAnswers: ['All posts', 'No posts found'],
+                prompt: dynamic ? 'Which posts should the search field cover?' : 'What should blank search show?',
+                rationale: dynamic
+                  ? 'Confirm the scope of the search field.'
+                  : 'Blank and no-match searches have distinct outcomes.',
+                suggestedAnswers: dynamic ? ['All posts', 'Published posts'] : ['All posts', 'No posts found'],
               },
             ]
           : [],
@@ -193,6 +202,8 @@ function proposal(prompt: string) {
 }
 
 export async function bindChatGptJourneySender(key: string | null | undefined, selected?: string | null) {
+  // The checkout pilot supplies its own reviewed analysis. Leave the role unclaimed there.
+  if (process.env.APPRAISE_E2E_CONTROLLED_DESIGN === '0') throw new Error('Disposable provider is offline.')
   await assertChatGptJourneyAccount(key)
   if (selected && selected !== model) throw new Error('Unexpected model')
   let sent = false

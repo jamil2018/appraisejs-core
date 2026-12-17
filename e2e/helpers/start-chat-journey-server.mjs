@@ -56,6 +56,7 @@ const server = spawn(
             DATABASE_URL: process.env.DATABASE_URL + '?connection_limit=1&socket_timeout=30',
           }
         : {}),
+      APPRAISE_E2E_CONTROLLED_DESIGN: controlled ? '1' : '0',
       APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED: 'false',
       ENVIRONMENT: 'local',
     },

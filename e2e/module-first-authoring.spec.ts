@@ -131,6 +131,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await expect(main.getByRole('link', { name: title, exact: true })).toHaveCount(1)
   await main.getByRole('link', { name: 'Preview ' + title }).press('Enter')
   const preview = main.getByRole('complementary', { name: 'Scenario preview' })
+  await expect(preview).toBeFocused()
   await expect(preview.getByRole('heading', { name: title })).toBeVisible()
   if (process.env.AUTHORING_REVIEW_SCREENSHOT)
     await page.screenshot({ path: process.env.AUTHORING_REVIEW_SCREENSHOT, animations: 'disabled' })

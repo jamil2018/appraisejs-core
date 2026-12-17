@@ -550,6 +550,35 @@ it('keeps a draft and the last published version out of the review while the ana
   expect(screen.getByRole('button', { name: 'Approve criteria' })).toBeEnabled()
 })
 
+it('shows a restored custom draft without another click on Other or submitting it', async () => {
+  const user = userEvent.setup()
+  const question = { ...analysis.questions[0], suggestedAnswers: ['Card', 'Wallet', 'Other'] }
+  const review = (
+    <AnalysisReviewControls
+      journeyId="journey-1"
+      stage="ANALYSIS"
+      answerable
+      stateHash={digest('c')}
+      analysisReviewHash={digest('b')}
+      unresolvedQuestionIds={['payment-method']}
+      analysis={{ ...analysis, publication: null, questions: [question] }}
+    />
+  )
+  const view = render(review)
+  await user.click(screen.getByRole('button', { name: 'Other' }))
+  await user.type(screen.getByRole('textbox'), 'Bank transfer')
+  view.unmount()
+  render(review)
+  expect(screen.getByRole('textbox')).toHaveValue('Bank transfer')
+  const other = screen.getByRole('button', { name: 'Other' })
+  expect(other).toHaveAttribute('aria-expanded', 'true')
+  await user.click(other)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  await user.click(other)
+  expect(screen.getByRole('textbox')).toHaveValue('Bank transfer')
+  expect(mocks.answer).not.toHaveBeenCalled()
+})
+
 it('reveals a custom field only on Other and never reuses its text for a new question', async () => {
   const user = userEvent.setup()
   const props = {
