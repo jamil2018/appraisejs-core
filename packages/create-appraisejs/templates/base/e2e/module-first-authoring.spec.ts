@@ -434,7 +434,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   expect(await prisma.authoringScenarioDraft.count({ where: { targetProjectId: otherId } })).toBe(1)
   await page.reload()
   await expect(main.getByRole('textbox', { name: 'Title' })).toHaveValue('Catalog row draft')
-  await expect(main.getByText('Draft / Not runnable', { exact: true })).toBeVisible()
+  await expect(main.getByText('Draft · Not runnable', { exact: true })).toBeVisible()
   await expect(main.getByRole('button', { name: /save test case|publish|approve|export|start/i })).toHaveCount(0)
   const staleTab = await page.context().newPage()
   await staleTab.goto(oneOffUrl)
