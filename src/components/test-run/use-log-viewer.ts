@@ -84,9 +84,12 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
     }
 
     eventSource.onerror = error => {
+      // Named SSE error messages are handled below. Only transport errors change the retry state.
+      if (error instanceof MessageEvent) return
       const readyState = eventSource.readyState
 
       if (readyState === EventSource.CONNECTING) {
+        setConnectionStatus('reconnecting')
         return
       }
 
@@ -102,6 +105,7 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
         }
 
         setConnectionStatus('disconnected')
+        setError('The log stream was interrupted. Reopen Technical logs to reconnect.')
 
         if (shouldStopReconnectingRef.current) {
           eventSource.close()

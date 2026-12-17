@@ -86,12 +86,35 @@ function fixtureResourceHashes(
   return resourceHashes
 }
 
+function approvedCheckoutSteps(
+  fixtureId: (value: string) => string,
+  operationId: string | undefined,
+  includeAssertion: boolean,
+) {
+  const locator = fixtureId('checkout-confirmation')
+  const action =
+    operationId === 'browser.mouse.click'
+      ? { action: `Click locator ${locator}`, expected: 'Click performed' }
+      : operationId === 'browser.assertions.visible'
+        ? { action: `Assert visible locator ${locator}`, expected: 'Element is visible' }
+        : { action: 'Navigate to environment base URL', expected: 'Environment is open' }
+  const steps = [{ stepId: fixtureId('checkout-navigation-step'), ...action }]
+  if (includeAssertion)
+    steps.push({
+      stepId: fixtureId('checkout-assertion-step'),
+      action: `Assert element equals text for locator ${locator}`,
+      expected: 'Order number:',
+    })
+  return steps
+}
+
 function checkoutLineageFields(
   checkoutFailure: boolean,
   label: string,
   fixtureId: (value: string) => string,
   consentFixture = false,
   approvedOperationId?: string,
+  includeCheckoutAssertion = false,
 ) {
   if (!checkoutFailure && !consentFixture)
     return {
@@ -117,23 +140,7 @@ function checkoutLineageFields(
     exploratoryRationale: 'Disposable checkout browser qualification.',
     expectedSignals: ['The confirmation includes Order number:.'],
     steps: consentFixture
-      ? [
-          {
-            stepId: fixtureId('checkout-navigation-step'),
-            action:
-              approvedOperationId === 'browser.mouse.click'
-                ? `Click locator ${fixtureId('checkout-confirmation')}`
-                : approvedOperationId === 'browser.assertions.visible'
-                  ? `Assert visible locator ${fixtureId('checkout-confirmation')}`
-                  : 'Navigate to environment base URL',
-            expected:
-              approvedOperationId === 'browser.mouse.click'
-                ? 'Click performed'
-                : approvedOperationId === 'browser.assertions.visible'
-                  ? 'Element is visible'
-                  : 'Environment is open',
-          },
-        ]
+      ? approvedCheckoutSteps(fixtureId, approvedOperationId, includeCheckoutAssertion)
       : [
           {
             stepId: fixtureId('checkout-navigation-step'),
@@ -467,7 +474,9 @@ async function seedFixtureDefinitions(
     },
   })
   const confirmationOperation = checkoutFailure
-    ? defaultOperationDefinitions.find(item => item.id === 'browser.assertions.text' && item.version === '1')!
+    ? defaultOperationDefinitions.find(
+        item => item.id === 'browser.text.assertion.assert.element.equals.text' && item.version === '1',
+      )!
     : null
   const confirmationDefinition = confirmationOperation
     ? builtInStepDefinitions.find(
@@ -572,7 +581,7 @@ async function seedFixtureBinding(
           ? [
               {
                 order: 1,
-                gherkinStep: 'Then the "confirmation" element should contain the text "Order number:"',
+                gherkinStep: 'Then the element "confirmation" should true equal the text "Order number:"',
                 label: 'Order confirmation includes an order number',
                 icon: 'VALIDATION',
                 invocationJson: canonicalStepDefinitionJson({
@@ -581,7 +590,7 @@ async function seedFixtureBinding(
                     version: confirmationDefinition.identity.version,
                     definitionHash: computeStepReferenceHash(confirmationDefinition),
                   },
-                  inputs: { target: confirmationLocator.id, text: 'Order number:' },
+                  inputs: { elementName: confirmationLocator.id, shouldEqual: true, elementText: 'Order number:' },
                   presentation: {
                     keyword: 'Then',
                     description: 'Order confirmation includes an order number',
@@ -684,6 +693,7 @@ export async function seedPreparedJourneyExecution(
     fixtureId,
     consentFixture,
     approvedOperationId,
+    checkoutFailure,
   )
   const confirmationLocator = await seedFixtureTarget(
     client,
@@ -726,6 +736,16 @@ export async function seedPreparedJourneyExecution(
     realRuntime || consentFixture,
     checkoutFailure,
   )
+  const confirmationRequirements =
+    confirmationLocator && checkoutFailure
+      ? [
+          {
+            requirementId: fixtureId('checkout-confirmation-requirement'),
+            parameterName: 'elementName',
+            locatorId: confirmationLocator.id,
+          },
+        ]
+      : []
   const consentManifest = consentFixture
     ? {
         schemaVersion: 'appraise.quality-journey/v1',
@@ -755,9 +775,33 @@ export async function seedPreparedJourneyExecution(
                   ]
                 : [],
           },
+          ...(confirmationDefinition && confirmationOperation
+            ? [
+                {
+                  stepId: fixtureId('checkout-assertion-step'),
+                  definition: {
+                    id: confirmationDefinition.identity.id,
+                    version: confirmationDefinition.identity.version,
+                    definitionHash: computeStepReferenceHash(confirmationDefinition),
+                  },
+                  operation: {
+                    id: confirmationOperation.id,
+                    version: confirmationOperation.version,
+                    handler: confirmationOperation.handler,
+                  },
+                  parameters: [
+                    { name: 'shouldEqual', type: 'boolean', value: true },
+                    { name: 'elementText', type: 'string', value: 'Order number:' },
+                  ],
+                  testData: [],
+                  locatorRequirements: confirmationRequirements,
+                },
+              ]
+            : []),
         ],
-        locatorRequirements:
-          confirmationLocator && approvedOperationId
+        locatorRequirements: checkoutFailure
+          ? confirmationRequirements
+          : confirmationLocator && approvedOperationId
             ? [
                 {
                   requirementId: fixtureId('checkout-primary-requirement'),

@@ -158,7 +158,7 @@ export function JourneyStageTimeline({
             <li
               key={group.id}
               data-state={state}
-              className={cn(styles.stage, 'relative min-w-0 pb-4 pl-5 last:pb-0 sm:pl-7')}
+              className={cn(styles.stage, 'relative min-w-0 pb-4 pl-5 last:pb-0 sm:px-7')}
             >
               {index < visibleStages.length - 1 && (
                 <span

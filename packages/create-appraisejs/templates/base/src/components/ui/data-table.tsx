@@ -58,6 +58,7 @@ export type DataTableProps<TData, TValue> = {
   createLink?: string
   modifyLink?: string
   modifyLinkProjectId?: string
+  deleteConfirmation?: string
   deleteAction?: (id: string[]) => Promise<ActionResponse>
   multiOptionCreateButton?: boolean
   createButtonOptions?: DataTableCreateButtonOption[]
@@ -166,6 +167,7 @@ export function DataTable<TData, TValue>({
   modifyLinkProjectId,
   viewLink,
   deleteAction,
+  deleteConfirmation = 'Are you sure you want to delete the selected item(s)?',
   showSelectedRows = true,
   density = 'standard',
   initialColumnVisibility,
@@ -327,7 +329,7 @@ export function DataTable<TData, TValue>({
                 isDisabled={selectedIds.length === 0}
                 dialogTitle="Delete Item"
                 dialogDescription={`${tableLabel} · ${selectedIds.length} selected`}
-                confirmationText="Are you sure you want to delete the selected item(s)?"
+                confirmationText={deleteConfirmation}
                 deleteHandler={deleteHandler}
                 triggerLabel="Delete selected item(s)"
               />

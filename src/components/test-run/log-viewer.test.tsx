@@ -125,6 +125,35 @@ describe('LogViewer', () => {
     expect(await screen.findAllByText(duplicateMessage)).toHaveLength(2)
   })
 
+  it('keeps earlier logs visible across a transport interruption and reports a permanent disconnect', async () => {
+    const source = new MockEventSource('test')
+    vi.stubGlobal(
+      'EventSource',
+      vi.fn(function () {
+        return source
+      }),
+    )
+    render(<LogViewer targetProjectId="scope" testRunId="running" status={TestRunStatus.RUNNING} />)
+    source.readyState = MockEventSource.OPEN
+    source.onopen?.(new Event('open'))
+    source.emit('log', { type: 'stdout', message: 'Earlier output' })
+    expect(await screen.findByText('Connected')).toBeVisible()
+    source.readyState = MockEventSource.CONNECTING
+    source.onerror?.(new Event('error'))
+    expect(await screen.findByText('Reconnecting...')).toBeVisible()
+    expect(screen.getByText('Earlier output')).toBeVisible()
+    expect(source.closed).toBe(false)
+    source.readyState = MockEventSource.OPEN
+    source.onopen?.(new Event('open'))
+    expect(await screen.findByText('Connected')).toBeVisible()
+    source.readyState = MockEventSource.CLOSED
+    source.onerror?.(new Event('error'))
+    expect(await screen.findByText('Disconnected')).toBeVisible()
+    expect(screen.getByText(/Reopen Technical logs/)).toBeVisible()
+    expect(screen.queryByText('Log stream ended')).toBeNull()
+    expect(getTestRunLogsAction).not.toHaveBeenCalled()
+  })
+
   it('streams live logs and dispatches the exit event when the run completes', async () => {
     const emittedEvents: Array<Event> = []
     const addEventListenerSpy = vi.spyOn(window, 'dispatchEvent')

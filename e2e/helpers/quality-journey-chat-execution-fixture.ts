@@ -21,6 +21,8 @@ async function fixture(workspace: string, baseUrl: string, variant: 'failed' | '
     baseUrl,
     label: title,
     managed: true,
+    consentFixture: true,
+    sealSavedLocators: variant === 'failed',
     checkoutFailure: variant === 'failed',
     fixtureSuffix: variant === 'passed' ? 'passed' : '',
   })

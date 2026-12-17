@@ -252,7 +252,7 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   const journey = await prisma.qualityJourney.findFirstOrThrow({ where: { targetProjectId } })
   expect(journey).toMatchObject({ hostingMode: 'APP_SERVER_LOCAL_V1', stage: 'ANALYSIS' })
   await expect(page.getByRole('heading', { name: 'Check guest checkout.' })).toBeVisible()
-  await expect(page.getByRole('list', { name: 'Journey stages' }).locator('[aria-current="step"]')).toHaveText(
+  await expect(page.getByRole('list', { name: 'Agent stages' }).locator('[aria-current="step"]')).toHaveText(
     'Requirements',
   )
   const currentFocus = page.getByRole('region', { name: 'Current journey focus' })
@@ -331,7 +331,7 @@ test('Claude stays selected after reopening the brief and cannot fall back to Co
   await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
   await page.goto(`/quality-journeys/new?project=${targetProjectId}`)
   await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill('Verify the disposable checkout.')
-  await page.getByRole('button', { name: 'Model and effort settings' }).click()
+  await page.getByRole('button', { name: 'Provider and model settings' }).click()
   await page.getByRole('combobox', { name: 'Provider', exact: true }).click()
   await page.getByRole('option', { name: 'Claude Code' }).click()
   await page.keyboard.press('Escape')
@@ -394,39 +394,43 @@ test('Journey stage map remains readable for incomplete lifecycle snapshots @smo
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   // These partial records exercise display at each stage without running the lifecycle transitions.
-  for (const [stage, label] of [
-    ['INTAKE', 'Brief'],
-    ['ANALYSIS', 'Requirements'],
-    ['ANALYSIS_REVIEW', 'Requirements'],
-    ['DISCOVERY', 'Inspection'],
-    ['SCENARIO_DESIGN', 'Scenarios'],
-    ['SCENARIO_REVIEW', 'Scenarios'],
-    ['AUTOMATION', 'Preparation'],
-    ['EXECUTION', 'Execution'],
-    ['TRIAGE', 'Results'],
-    ['REPORT_REVIEW', 'Results'],
-    ['CLOSED', null],
+  for (const [stage, label, summary] of [
+    ['INTAKE', 'Brief', null],
+    ['ANALYSIS', 'Requirements', 'Requirements'],
+    ['ANALYSIS_REVIEW', 'Requirements', 'Requirements'],
+    ['DISCOVERY', 'Inspection', 'Inspection'],
+    ['SCENARIO_DESIGN', 'Scenarios', 'Design'],
+    ['SCENARIO_REVIEW', 'Scenarios', 'Design'],
+    ['AUTOMATION', 'Test preparation', 'Test preparation'],
+    ['EXECUTION', 'Test run', 'Run tests'],
+    ['TRIAGE', 'Results', 'Results'],
+    ['REPORT_REVIEW', 'Results', 'Results'],
+    ['CLOSED', 'Results · Complete', 'Results'],
   ] as const) {
     await prisma.qualityJourney.update({
       where: { id: journey.journeyId },
       data: { stage, status: stage === 'CLOSED' ? 'CLOSED' : 'ACTIVE' },
     })
     await page.goto(`/quality-journeys/${journey.journeyId}?project=${targetProjectId}`)
-    await expect(page.getByRole('list', { name: 'Journey stages' }).locator('li')).toHaveText([
-      'Brief',
-      'Requirements',
-      'Inspection',
-      'Scenarios',
-      'Preparation',
-      'Execution',
-      'Results',
-    ])
-    const stages = page.getByRole('list', { name: 'Journey stages' })
-    if (label) {
-      await expect(stages.locator('[aria-current="step"]')).toHaveText(label)
+    // The timeline shows stages with activity. The brief is displayed separately above it.
+    const header = page.getByRole('main').locator('header').first()
+    await expect(header.getByRole('paragraph').first()).toHaveText(new RegExp(`^${label}(?: · .+)?$`))
+    await expect(header.getByRole('link', { name: 'Journey stages' })).toHaveAttribute(
+      'href',
+      `/quality-journeys/${journey.journeyId}/stages?project=${targetProjectId}`,
+    )
+    const stages = page.getByRole('list', { name: 'Agent stages' })
+    const current = stages.locator('summary[aria-current="step"]')
+    if (summary) {
+      await expect(current).toHaveText(summary)
+      await expect(stages.locator('details[open] > summary')).toHaveText([summary])
+      if (stage === 'CLOSED')
+        await expect(stages.locator('li[data-state="complete"] > details > summary')).toHaveText([summary])
     } else {
-      await expect(stages.locator('[aria-current="step"]')).toHaveCount(0)
-      await expect(stages.getByRole('listitem', { name: /, complete$/ })).toHaveCount(7)
+      await expect(stages.locator('li')).toHaveCount(0)
+      await expect(page.getByRole('listitem', { name: 'Your original brief' })).toContainText(
+        'Partial lifecycle display',
+      )
     }
     await expect(page.getByRole('region', { name: 'Current journey focus' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
@@ -676,7 +680,9 @@ for (const approvalMethod of ['typed reply', 'button'] as const) {
     if (approvalMethod === 'typed reply') {
       const card = page.getByRole('article', { name: 'Question' })
       await expect(card).toContainText(question.prompt)
-      await expect(card.getByRole('list', { name: 'Suggested answers' })).toContainText('Staging checkout')
+      const answers = card.getByRole('group', { name: `Suggested answers for ${question.prompt}` })
+      await expect(answers.getByRole('button', { name: 'Staging checkout, recommended' })).toBeVisible()
+      await expect(answers.getByRole('button', { name: 'Test sandbox' })).toBeVisible()
       await composer.fill('Answer: Staging checkout')
       await composer.press('Enter')
       await expect(transcript.getByText('Answer recorded for this Journey.')).toBeVisible()
@@ -723,6 +729,7 @@ for (const approvalMethod of ['typed reply', 'button'] as const) {
       revisionId: analysis.artifactRevisionId,
       reviewHash: current.analysisReviewHash,
       stateHash: current.stateHash,
+      discoveryTargetUrl: 'https://checkout.example.test/checkout',
     }
     const idempotencyKey: string = randomUUID()
     const request = {
