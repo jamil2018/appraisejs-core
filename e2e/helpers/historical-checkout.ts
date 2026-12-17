@@ -191,7 +191,8 @@ export async function verifyHistoricalCheckout(input: {
   })
   for (const url of [releasePath.replace(projectId, foreignId), releasePath.replace(journeyId, 'qjy_other')]) {
     await release.goto(url)
-    await expect(release.getByRole('heading', { name: '404' })).toBeVisible()
+    await expect(release.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
+    await expect(release.getByText('404', { exact: true })).toBeVisible()
     await expect(release.getByText('Order number: LOCAL-123')).toHaveCount(0)
   }
   await release.goto(releasePath)
