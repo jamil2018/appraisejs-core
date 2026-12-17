@@ -310,8 +310,12 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   await reopened.setViewportSize({ width: 1440, height: 900 })
   const navigation = reopened.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
   await expect(navigation.getByRole('link', { name: /^Check guest checkout\./ })).toHaveCount(1)
-  await navigation.getByRole('link', { name: 'View all chats', exact: true }).click()
-  const savedChat = reopened.getByRole('main').getByRole('link', { name: 'Check guest checkout.' })
+  await reopened
+    .getByRole('navigation', { name: 'App sections' })
+    .getByRole('link', { name: 'Chats', exact: true })
+    .click()
+  await expect(reopened).toHaveURL(`/conversations/new?project=${targetProjectId}`)
+  const savedChat = navigation.getByRole('link', { name: /^Check guest checkout\./ })
   await expect(savedChat).toHaveAttribute('href', journeyPath)
   await savedChat.click()
   await expect(transcript.getByText('Keep the guest checkout Journey in this chat.')).toBeVisible()
@@ -398,9 +402,9 @@ test('Journey stage map remains readable for incomplete lifecycle snapshots @smo
     ['INTAKE', 'Brief', null],
     ['ANALYSIS', 'Requirements', 'Requirements'],
     ['ANALYSIS_REVIEW', 'Requirements', 'Requirements'],
-    ['DISCOVERY', 'Inspection', 'Inspection'],
-    ['SCENARIO_DESIGN', 'Scenarios', 'Design'],
-    ['SCENARIO_REVIEW', 'Scenarios', 'Design'],
+    ['DISCOVERY', 'Scenario design', 'Scenario design'],
+    ['SCENARIO_DESIGN', 'Scenario design', 'Scenario design'],
+    ['SCENARIO_REVIEW', 'Scenario review', 'Scenario review'],
     ['AUTOMATION', 'Test preparation', 'Test preparation'],
     ['EXECUTION', 'Test run', 'Run tests'],
     ['TRIAGE', 'Results', 'Results'],
@@ -423,7 +427,7 @@ test('Journey stage map remains readable for incomplete lifecycle snapshots @smo
     const current = stages.locator('summary[aria-current="step"]')
     if (summary) {
       await expect(current).toHaveText(summary)
-      await expect(stages.locator('details[open] > summary')).toHaveText([summary])
+      await expect(stages.locator(':scope > li > details[open] > summary')).toHaveText([summary])
       if (stage === 'CLOSED')
         await expect(stages.locator('li[data-state="complete"] > details > summary')).toHaveText([summary])
     } else {
