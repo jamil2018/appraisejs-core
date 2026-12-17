@@ -32,23 +32,56 @@ function fixtureCriteria(dynamic: boolean, baseline: boolean, inventory: boolean
   if (baseline) return [['heading', 'The Explore heading is visible to visitors.']]
   if (inventory) return [['stock', 'The Show stock label is visible to visitors.']]
   return [
-    ['header', 'Header search accepts Plum without sign-in.'],
-    ['detail', 'Searching for Apricot returns Apricot Jam and opens its detail page.'],
-    ['empty', 'Searching for Kumquat shows No posts found without unrelated matches.'],
+    [
+      'header',
+      'On /explore, fill the header search field “Search posts” with “Plum”.',
+      'The visible field contains “Plum” without signing in.',
+    ],
+    [
+      'detail',
+      'On /explore, submit the main search field “Find a post” with “Apricot” and open “Apricot Jam”.',
+      'The detail page at /posts/apricot shows “Apricot Jam”.',
+    ],
+    [
+      'empty',
+      'On /explore, submit the main search field “Find a post” with “Kumquat”.',
+      '“No posts found” is visible and no unrelated results appear.',
+    ],
     [
       'blank',
-      ask ? 'Clarify the empty query behavior.' : 'A blank submission shows All posts and leaves search usable.',
+      ask ? 'Clarify the empty query behavior.' : 'On /explore, submit the main search field “Find a post” blank.',
+      ask ? 'Clarify the empty query behavior.' : '“All posts” is visible and the field remains usable.',
     ],
   ]
 }
 
-function charter(task: z.infer<typeof analysis>) {
-  const objective = task.immutableRequirement.data.objective
+function fixturePlan(objective: string, followup: boolean) {
+  if (objective === 'Check guest checkout and its order confirmation. Click Place order. Use no personal data.') {
+    const expected = followup ? 'Order confirmed for one pen. Order number LOCAL-123' : 'Order confirmed for one pen'
+    return {
+      ask: false,
+      dynamic: false,
+      criteria: [['checkout', 'Click “Place order” in the main area.', '“' + expected + '” is visible.']],
+      included: ['/demo'],
+      constraints: ['Only simulate checkout on the local fixture. No payment or network submission.'],
+    }
+  }
   const inventory = objective.includes('inventory')
   const baseline = objective.includes('Explore heading')
   const dynamic = objective === 'Check dynamic search for posts'
-  const ask = !inventory && !task.followup && !baseline
-  const criteria = fixtureCriteria(dynamic, baseline, inventory, ask)
+  const ask = !inventory && !followup && !baseline
+  return {
+    ask,
+    dynamic,
+    criteria: fixtureCriteria(dynamic, baseline, inventory, ask),
+    included: [inventory ? '/inventory' : '/explore', ...(inventory || baseline || dynamic ? [] : ['/posts/apricot'])],
+    constraints: ['Only anonymous read-only browsing and search on the specified local fixture.'],
+  }
+}
+
+function charter(task: z.infer<typeof analysis>) {
+  const objective = task.immutableRequirement.data.objective
+  const { ask, dynamic, criteria, included, constraints } = fixturePlan(objective, Boolean(task.followup))
   const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
   const requirements = criteria.map(([requirementId, statement]) => ({ requirementId, statement, sourceRefs }))
   return {
@@ -63,24 +96,21 @@ function charter(task: z.infer<typeof analysis>) {
         requirementRevisionId: task.requirementRevisionId,
         objectives: [objective],
         scope: {
-          included: [
-            inventory ? '/inventory' : '/explore',
-            ...(inventory || baseline || dynamic ? [] : ['/posts/apricot']),
-          ],
+          included,
           excluded: ['Sign-in'],
         },
         actors: ['Anonymous visitor'],
         requirements,
-        obligations: requirements.map(({ requirementId, statement }) => ({
+        obligations: criteria.map(([requirementId, statement, outcome = statement]) => ({
           obligationId: 'check-' + requirementId,
           requirementId,
           statement,
-          acceptanceSignals: [statement],
+          acceptanceSignals: [outcome],
         })),
-        constraints: ['Only anonymous read-only browsing and search on the specified local fixture.'],
+        constraints,
         assumptions: [],
         risks: [],
-        acceptanceSignals: criteria.map(([, text]) => text),
+        acceptanceSignals: criteria.map(([, text, outcome = text]) => outcome),
         retiredRequirementIds: [],
         questions: ask
           ? [
@@ -175,13 +205,21 @@ function proposal(prompt: string) {
     const portfolio = {
       coverageRationale: 'Each case checks an approved behavior.',
       scenarios: choices.designScenarios.map(
-        (scenario: { behavioralIntent: { requirementIds: string[]; steps: unknown[] } }) => ({
+        ({
+          criterionIndices,
+          ...scenario
+        }: {
+          criterionIndices?: number[]
+          behavioralIntent: { requirementIds: string[]; steps: unknown[] }
+        }) => ({
           ...scenario,
           behavioralIntent: {
             ...scenario.behavioralIntent,
             coverageChecks: choices.coverageCriteria
-              .filter((c: { requirementId: string }) =>
-                scenario.behavioralIntent.requirementIds.includes(c.requirementId),
+              .filter((c: { requirementId: string; criterionIndex: number }) =>
+                criterionIndices
+                  ? criterionIndices.includes(c.criterionIndex)
+                  : scenario.behavioralIntent.requirementIds.includes(c.requirementId),
               )
               .map((c: { criterionIndex: number }) => ({
                 criterionIndex: c.criterionIndex,
@@ -204,10 +242,15 @@ function proposal(prompt: string) {
 export async function bindChatGptJourneySender(
   key: string | null | undefined,
   selected?: string | null,
-  runtime?: { journeyId: string },
+  runtime?: { journeyId: string; targetProjectId: string },
 ) {
-  // The checkout pilot supplies its own reviewed analysis. Leave the role unclaimed there.
-  if (runtime && process.env.APPRAISE_E2E_CONTROLLED_DESIGN === '0') throw new Error('Disposable provider is offline.')
+  // The historical pilot supplies its own reviewed analysis. Only the scoped checkout uses this provider in chat tests.
+  if (
+    runtime &&
+    runtime.targetProjectId !== '00000000-0000-4000-8000-000000000444' &&
+    process.env.APPRAISE_E2E_CONTROLLED_DESIGN === '0'
+  )
+    throw new Error('Disposable provider is offline.')
   await assertChatGptJourneyAccount(key)
   if (selected && selected !== model) throw new Error('Unexpected model')
   let sent = false

@@ -495,6 +495,53 @@ describe('AnalysisReviewControls', () => {
       }),
     )
   })
+  it('keeps the saved answer visible and moves focus only after the successor is published', async () => {
+    const props = {
+      journeyId: 'journey-focus',
+      stateHash: digest('c'),
+      analysisReviewHash: digest('b'),
+      answerable: true,
+      stage: 'ANALYSIS',
+      unresolvedQuestionIds: [],
+    }
+    const question = { ...analysis.questions[0], suggestedAnswers: ['Cards only', 'Cards and wallets'] }
+    const pending = { ...analysis, publication: null, questions: [question] }
+    const view = render(
+      <AnalysisReviewControls {...props} analysis={pending} unresolvedQuestionIds={[question.questionId]} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Cards only, recommended' }))
+    const answered = {
+      ...pending,
+      questions: [
+        {
+          ...question,
+          answers: [
+            {
+              answerId: 'answer-1',
+              answer: 'Cards only',
+              contentHash: digest('d'),
+              correctionOfAnswerId: null,
+              createdAt: new Date(),
+            },
+          ],
+        },
+      ],
+    }
+    view.rerender(<AnalysisReviewControls {...props} analysis={answered} />)
+    expect(screen.getByText('Saved answers (1)')).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Acceptance criteria' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve criteria' })).not.toBeInTheDocument()
+    view.rerender(
+      <AnalysisReviewControls
+        {...props}
+        stage="ANALYSIS_REVIEW"
+        previousAnalyses={[answered]}
+        analysis={{ ...analysis, analysisRevisionId: 'revision-2', revision: 2, questions: [] }}
+      />,
+    )
+    expect(screen.getByRole('heading', { name: 'Acceptance criteria' })).toHaveFocus()
+  })
+
   it('shows durable feedback beside revised wording in a fresh browser context', () => {
     sessionStorage.clear()
     const previous = {

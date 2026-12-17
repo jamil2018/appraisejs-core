@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest'
+import { designPlan } from '@/services/coordinator/journey-design-gates'
+import type { DesignProbe } from './designer'
 import { coverageCriteria, coverageGaps, missingDesignCoverage } from './requirement-coverage'
 
 const content = {
@@ -224,4 +226,174 @@ it('rejects vague, unchanged, echoed or sensitive interaction examples even if a
       ]),
     ).toBe(true)
   }
+})
+
+const searches: [Partial<DesignProbe>, string, string][] = [
+  [
+    { kind: 'fill', query: 'Birch' },
+    'fill the main search field “Catalog” with “Birch”.',
+    'The visible field contains “Birch” without signing in.',
+  ],
+  [
+    { kind: 'blank', expected: 'All items' },
+    'submit the main search field “Catalog” blank.',
+    '“All items” is visible and the field remains usable.',
+  ],
+  [
+    { kind: 'empty', query: 'Ash', expected: 'Nothing found' },
+    'submit the main search field “Catalog” with “Ash”.',
+    '“Nothing found” is visible and no unrelated results appear.',
+  ],
+  [
+    { kind: 'detail', query: 'Oak', expected: 'Oak desk', detailRoute: '/desk' },
+    'submit the main search field “Catalog” with “Oak” and open “Oak desk”.',
+    'The detail page at /desk shows “Oak desk”.',
+  ],
+]
+it.each(searches)(
+  'binds explicit search actions to their approved field, route, value and sealed result (%j)',
+  (example, action, outcome) => {
+    const probe: DesignProbe = {
+      id: 'catalog',
+      kind: 'search',
+      route: '/shop',
+      region: 'main',
+      fieldName: 'Catalog',
+      criterionIndices: [0],
+      requirementIds: ['items'],
+      ...example,
+    }
+    const requirement = { requirementId: 'items', statement: 'On /shop, ' + action }
+    const content = {
+      requirements: [requirement],
+      obligations: [{ ...requirement, acceptanceSignals: [outcome] }],
+      scope: { included: ['/shop', '/desk'], excluded: ['Account'] },
+    }
+    expect(missingDesignCoverage(content, [probe])).toBe(false)
+    expect(missingDesignCoverage(content, [])).toBe(true)
+    expect(missingDesignCoverage(content, [probe, { ...probe, id: 'extra', requirementIds: ['other'] }])).toBe(true)
+    expect(
+      missingDesignCoverage({ ...content, requirements: [{ ...requirement, statement: 'View unrelated content.' }] }, [
+        probe,
+      ]),
+    ).toBe(true)
+    expect(
+      missingDesignCoverage(
+        { ...content, obligations: [{ ...requirement, acceptanceSignals: ['Another outcome.'] }] },
+        [probe],
+      ),
+    ).toBe(true)
+    expect(
+      missingDesignCoverage({ ...content, obligations: [...content.obligations, ...content.obligations] }, [probe]),
+    ).toBe(true)
+    expect(missingDesignCoverage({ ...content, scope: { included: ['/shop'], excluded: [] } }, [probe])).toBe(
+      example.kind === 'detail',
+    )
+    expect(missingDesignCoverage(content, [probe, { ...probe, id: 'duplicate' }])).toBe(true)
+    expect(missingDesignCoverage({ ...content, scope: { ...content.scope, excluded: ['Catalog'] } }, [probe])).toBe(
+      true,
+    )
+    expect(missingDesignCoverage({ ...content, scope: { ...content.scope, included: [] } }, [probe])).toBe(true)
+    for (const change of [
+      { fieldName: 'Products' },
+      { route: '/desk' },
+      { region: 'header' as const },
+      { query: 'Cedar' },
+      { query: probe.query ? undefined : 'Pine' },
+      { kind: 'search' as const },
+      { detailRoute: '/chair' },
+      { expected: 'Something else' },
+      { criterionIndices: [1] },
+      { criterionIndices: undefined },
+      { pressEnter: true as const },
+      { retainQuery: true as const },
+    ])
+      expect(missingDesignCoverage(content, [{ ...probe, ...change }])).toBe(true)
+    const { intent } = designPlan('https://fixture.invalid', {
+      probe,
+      id: 'verify',
+      observationId: 'observation',
+      claimRevisionId: 'claim',
+      evidenceHash: 'hash',
+      bindings: {
+        field: 'main input',
+        submit: 'button',
+        link: 'a',
+        result: 'h1',
+        emptyResults: 'li',
+        usable: 'main input',
+      },
+    })
+    const verify = (steps: typeof intent.steps, actionStepIndex = 1, charter = content) =>
+      coverageGaps({
+        analysis: { content: charter },
+        scenarios: [
+          { intent: { ...intent, steps, coverageChecks: [{ ...check(0, steps.length - 1), actionStepIndex }] } },
+        ],
+      })
+    expect(verify(intent.steps)).toEqual([])
+    for (const changed of [
+      {
+        ...content,
+        scope: {
+          ...content.scope,
+          included: [...content.scope.included, 'Press Enter and check the query remains visible'],
+        },
+      },
+      { ...content, obligations: [{ ...content.obligations[0], caseType: 'STATE' }] },
+      { ...content, obligations: [{ ...content.obligations[0], statement: 'Search Catalog for matching results.' }] },
+    ]) {
+      expect(missingDesignCoverage(changed, [probe])).toBe(true)
+      expect(verify(intent.steps, 1, changed)).toHaveLength(1)
+    }
+    expect(verify(intent.steps, 0)).toHaveLength(1)
+    expect(verify(intent.steps.slice(0, -1))).toHaveLength(1)
+    for (const index of intent.steps.keys())
+      for (const key of ['action', 'expected']) {
+        expect(
+          verify(intent.steps.map((s, i) => (i === index ? { ...s, [key]: 'A different search result.' } : s))),
+        ).toHaveLength(1)
+      }
+  },
+)
+
+it('keeps explicit search input separate from passive controls in a mixed interaction plan', () => {
+  const [example, action, outcome] = searches[0]
+  const fill = { requirementId: 'field', statement: 'On /shop, ' + action }
+  const click = { requirementId: 'help', statement: 'Click “Help” in the main area.' }
+  const charter = {
+    requirements: [fill, click],
+    obligations: [
+      { ...fill, acceptanceSignals: [outcome] },
+      { ...click, acceptanceSignals: ['“Contact us” appears.'] },
+    ],
+    scope: { included: ['/shop'], excluded: [] },
+  }
+  const field = {
+    id: 'field',
+    requirementIds: ['field'],
+    criterionIndices: [0],
+    route: '/shop',
+    region: 'main' as const,
+  }
+  const button: DesignProbe = {
+    id: 'help',
+    requirementIds: ['help'],
+    criterionIndices: [1],
+    route: '/shop',
+    region: 'main',
+    fieldName: 'Help',
+    kind: 'activate',
+    targetRole: 'button',
+    expected: 'Contact us',
+  }
+  expect(missingDesignCoverage(charter, [button, { ...field, kind: 'fill', fieldName: 'Catalog', ...example }])).toBe(
+    false,
+  )
+  expect(
+    missingDesignCoverage(charter, [
+      button,
+      { ...field, kind: 'inspect', targetRole: 'searchbox', expected: 'Catalog' },
+    ]),
+  ).toBe(true)
 })

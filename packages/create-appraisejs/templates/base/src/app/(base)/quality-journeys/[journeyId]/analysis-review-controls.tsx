@@ -226,13 +226,17 @@ export function AnalysisReviewControls({
   const submittedQuestion = useRef<string | null>(null)
   const currentQuestion = analysis?.questions.find(question => question.required && !question.answers.length)
 
+  const reviewReady = stage === 'ANALYSIS_REVIEW' && Boolean(analysis?.publication)
   useEffect(() => {
     if (!submittedQuestion.current || submittedQuestion.current === currentQuestion?.id) return
+    // The runner may still be preparing the successor after the final answer.
+    // Keep the focus request until a question or published review is available.
+    if (!currentQuestion && !reviewReady) return
     submittedQuestion.current = null
     if (document.activeElement === document.body || reviewRef.current?.contains(document.activeElement)) {
       reviewRef.current?.querySelector('h2')?.focus()
     }
-  }, [currentQuestion?.id])
+  }, [currentQuestion, reviewReady])
 
   if (!analysis) {
     return (
@@ -392,9 +396,7 @@ export function AnalysisReviewControls({
     return (
       <section ref={reviewRef} className="space-y-4" aria-label="Analysis questions and review controls">
         <FreshnessNotice newerVersionAvailable={freshness.newerVersionAvailable} />
-        {currentQuestion || analysis.questions.some(question => !question.required && !question.answers.length)
-          ? questionList
-          : null}
+        {analysis.questions.length > 0 && questionList}
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}

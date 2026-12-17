@@ -543,7 +543,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard,
     case 'ANALYSIS_REVIEW':
       return activeAnalysis &&
         ((stage === 'ANALYSIS_REVIEW' && activeAnalysis.publication) ||
-          (answerable && activeAnalysis.questions.some(question => !question.answers.length))) ? (
+          (answerable && activeAnalysis.questions.length > 0)) ? (
         <section id="analysis" tabIndex={-1} className="space-y-3">
           <AnalysisReviewControls
             discoveryReady={discoverySetup?.ready ?? true}

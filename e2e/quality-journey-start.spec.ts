@@ -918,7 +918,7 @@ test('Journey accepts typed and keyboard-selected answers and resumes at 320px @
     required: true,
     suggestedAnswers: ['Staging checkout', 'Test sandbox'],
   }
-  const { targetProjectId, journey } = await analysisFixture([payment, environment])
+  const { targetProjectId, journey, revisionId } = await analysisFixture([payment, environment])
   await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -985,12 +985,30 @@ test('Journey accepts typed and keyboard-selected answers and resumes at 320px @
     include: { artifact: true },
   })
   expect(JSON.parse(suggested.artifact.artifactJson).answer).toBe(secondAnswer)
+  const focus = page.getByRole('region', { name: 'Current journey focus' })
+  await expect(focus.getByText('Saved answers (2)', { exact: true })).toBeVisible()
+  await expect(focus.getByRole('button', { name: 'Approve criteria' })).toHaveCount(0)
+  // The controlled runner publishes a successor bound to both recorded answers.
+  runAnalysisFixture({
+    targetProjectId,
+    questions: [],
+    successor: { journeyId: journey.journeyId, predecessorRevisionId: revisionId },
+  })
   await expect(page.getByRole('heading', { name: 'Acceptance criteria', exact: true })).toBeFocused()
   await page.reload()
-  await page.getByText('Saved answers (2)', { exact: true }).click()
-  const focus = page.getByRole('region', { name: 'Current journey focus' })
-  await focus.getByText(first.prompt, { exact: true }).click()
-  await expect(focus.getByRole('paragraph').filter({ hasText: firstAnswer })).toHaveText(firstAnswer)
+  // Editing is only available once this revision and its local drafts have hydrated.
+  await expect(focus.getByRole('button', { name: 'Request change: An order confirmation appears.' })).toBeEnabled()
+  const summary = focus.getByText('Previous versions and answers (1)', { exact: true })
+  const history = summary.locator('..')
+  await summary.press('Enter')
+  await expect(history).toHaveAttribute('open', '')
+  for (const [prompt, value] of [
+    [first.prompt, firstAnswer],
+    [second.prompt, secondAnswer],
+  ]) {
+    const saved = history.getByText(prompt, { exact: true }).locator('..')
+    await expect(saved.getByRole('paragraph').filter({ hasText: value })).toHaveText(value)
+  }
   expect(await prisma.qualityJourneyAnalysisAnswer.count({ where: { journeyId: journey.journeyId } })).toBe(2)
   const viewport = page.getByRole('region', { name: 'Journey conversation' })
   await viewport.evaluate(element => {

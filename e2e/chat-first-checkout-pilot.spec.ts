@@ -92,11 +92,7 @@ async function continuePilot(
   }
 }
 
-test('one saved brief keeps its Journey identity through revision, approval, preparation and checkout', async ({
-  page,
-  context,
-  baseURL,
-}) => {
+test('a historical checkout retains its reviewed failure and rerun evidence', async ({ page, context, baseURL }) => {
   test.setTimeout(480_000)
   const receiptPilot = process.env.APPRAISE_E2E_RECEIPT_PILOT
   const packagePath = process.env.APPRAISE_RECEIPT_RESTART_PACKAGE
@@ -182,7 +178,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
               : READ_ONLY_RECEIPT_HTML
           : variant === 'failed' && !repaired
             ? '<!doctype html><title>Order confirmed</title><main id="confirmation"><h1>Order confirmed</h1><p>The purchase was submitted.</p></main>'
-            : '<!doctype html><title>Order number: LOCAL-123</title><main id="confirmation"><h1>Order confirmed</h1><p>Order number: LOCAL-123</p></main>',
+            : '<!doctype html><title>Order number: LOCAL-123 | 1 pen</title><main id="confirmation"><h1>Order confirmed</h1><p>Order number: LOCAL-123</p></main>',
       )
   })
   try {
@@ -311,29 +307,40 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     await prisma.environment.create({
       data: { id: 'm10-environment', name: 'M10 disposable', baseUrl, targetProjectId },
     })
-    await composer.fill(receiptPilot ? receiptBrief : 'Test guest checkout')
-    await composer.press('Enter')
-    const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
-    await expect(brief).toHaveValue(receiptPilot ? receiptBrief : 'Test guest checkout')
-    if (!receiptPilot) await brief.fill('Check guest checkout and its order confirmation.')
-    const chatUrl = page.url()
-    await page.getByRole('button', { name: 'Start journey', exact: true }).click()
-    await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
+    const historical = historicalPilot
+      ? analysis({ targetProjectId, questions: [], historicalCheckout: true, orderNumberPilot: true })
+      : undefined
+    if (!historical) {
+      await composer.fill(receiptPilot ? receiptBrief : 'Test guest checkout')
+      await composer.press('Enter')
+      const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
+      await expect(brief).toHaveValue(receiptPilot ? receiptBrief : 'Test guest checkout')
+      if (!receiptPilot) await brief.fill('Check guest checkout and its order confirmation.')
+    }
+    const chatUrl = historical
+      ? `/quality-journeys/${historical.journey.journeyId}?project=${targetProjectId}`
+      : page.url()
+    if (!historical) {
+      await page.getByRole('button', { name: 'Start journey', exact: true }).click()
+      await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
+    }
     const { id: journeyId } = await prisma.qualityJourney.findFirstOrThrow({ where: { targetProjectId } })
     const journeyUrl = `/quality-journeys/${journeyId}?project=${targetProjectId}`
-    await expect(page).toHaveURL(journeyUrl)
+    if (!historical) await expect(page).toHaveURL(journeyUrl)
     await page.goto(chatUrl)
     await expect(page).toHaveURL(journeyUrl)
     expect(await prisma.qualityJourneyAnalysisDecision.count({ where: { journeyId } })).toBe(0)
     expect(await prisma.qualityJourneyExecutionConsent.count({ where: { journeyId } })).toBe(0)
 
-    let reviewedRevision = analysis({
-      targetProjectId,
-      existing: { journeyId },
-      questions: [],
-      receiptOnly: savedHeading ? 'saved-heading' : Boolean(receiptPilot),
-      orderNumberPilot: !receiptPilot,
-    })
+    let reviewedRevision =
+      historical ??
+      analysis({
+        targetProjectId,
+        existing: { journeyId },
+        questions: [],
+        receiptOnly: savedHeading ? 'saved-heading' : Boolean(receiptPilot),
+        orderNumberPilot: !receiptPilot,
+      })
     expect(reviewedRevision.journey.journeyId).toBe(journeyId)
     await page.reload()
     const proposed = page.getByRole('article', { name: 'Proposed checks' })
@@ -616,7 +623,10 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     }
     await page.goto(chatUrl)
     await page.getByRole('button', { name: 'Review run permission' }).click()
-    const permission = page.getByRole('article', { name: 'Run permission' })
+    const permission = page.getByRole('article', { name: 'Run permission' }).filter({
+      has: page.getByRole('region', { name: 'Reviewed run scope' }),
+    })
+    await permission.getByText('Exact reviewed scope', { exact: true }).click()
     await expect(permission).toContainText(prepared.preparedRuntimeCapsuleIds[0]!)
     if (typedPreflight) await expect(permission.getByText('Typed v1', { exact: true })).toBeVisible()
     expect(await prisma.qualityJourneyExecutionCycle.count({ where: { journeyId } })).toBe(0)

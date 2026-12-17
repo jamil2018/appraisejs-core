@@ -1,3 +1,4 @@
+import { searchSteps, visitorStep } from '@/lib/quality-journey/search-steps'
 import { designPinSchema as pinSchema } from '@/lib/quality-journey/designer-pin'
 import { z } from 'zod'
 import { canonicalContractJson as json } from '@/lib/catalog-contracts'
@@ -79,8 +80,7 @@ function behavior(origin: string, { probe, bindings }: Check) {
   const steps: Array<{ action: string; expected: string; actions: Action[] }> = []
   const add = (action: string, expected: string, ...actions: Action[]) => steps.push({ action, expected, actions })
   add(
-    `Open ${probe.route} as a visitor`,
-    `The browser reaches ${probe.route}.`,
+    ...visitorStep(probe.route),
     { id: operation.goto, parameters: { url: new URL(probe.route, origin).href } },
     route(probe.route),
   )
@@ -115,11 +115,10 @@ function behavior(origin: string, { probe, bindings }: Check) {
     )
     return steps
   }
-  const label = probe.region === 'header' ? 'header search' : 'page search'
+  const [inputStep, submitStep, detailStep] = searchSteps(probe)
   if (probe.kind === 'blank') {
     add(
-      `Clear the ${label} field`,
-      'The search field is empty.',
+      ...inputStep,
       ...visible(field),
       { id: operation.clear, css: field },
       { id: operation.value, css: field, parameters: { value: '' } },
@@ -127,8 +126,7 @@ function behavior(origin: string, { probe, bindings }: Check) {
   } else {
     const value = required(probe.query, 'query')
     add(
-      `Focus the ${label} field and type “${value}”`,
-      `The visible field contains “${value}” without signing in.`,
+      ...inputStep,
       ...visible(field),
       { id: operation.fill, css: field, parameters: { value } },
       { id: operation.value, css: field, parameters: { value } },
@@ -141,19 +139,16 @@ function behavior(origin: string, { probe, bindings }: Check) {
     : { id: operation.enter, css: field, parameters: { key: 'Enter' } }
   const signal = required(probe.kind === 'detail' ? bindings.link : bindings.result, 'bindings.result')
   const actions: Action[] = [submit, ...exact(signal, text)]
-  let expected = `“${text}” is visible.`
   if (probe.kind === 'empty') {
     actions.push({
       id: operation.count,
       css: required(bindings.emptyResults, 'bindings.emptyResults'),
       parameters: { expected: 0 },
     })
-    expected = `“${text}” is visible and no unrelated results appear.`
   }
   if (probe.kind === 'blank') {
     const usable = required(bindings.usable, 'bindings.usable')
     actions.push(...visible(usable), { id: operation.enabled, css: usable, parameters: { expected: true } })
-    expected = `“${text}” is visible and the field remains usable.`
   }
   if (probe.retainQuery) {
     actions.push(...visible(field), {
@@ -161,22 +156,12 @@ function behavior(origin: string, { probe, bindings }: Check) {
       css: field,
       parameters: { value: required(probe.query, 'query') },
     })
-    expected = expected.slice(0, -1) + ' and the query remains visible.'
   }
-  add(
-    probe.kind === 'blank'
-      ? 'Submit the blank search'
-      : probe.pressEnter
-        ? 'Submit the search with Enter'
-        : 'Submit the search',
-    expected,
-    ...actions,
-  )
+  add(...submitStep, ...actions)
   if (probe.kind === 'detail') {
     const detail = required(probe.detailRoute, 'detailRoute')
     add(
-      `Open “${text}”`,
-      `The detail page at ${detail} shows “${text}”.`,
+      ...detailStep,
       { id: operation.click, css: signal },
       route(detail),
       ...exact(required(bindings.result, 'bindings.result'), text),

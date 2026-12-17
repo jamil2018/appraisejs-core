@@ -331,7 +331,7 @@ export async function verifyHistoricalCheckout(input: {
   await expect(outcome).toContainText(`Original run ${testRunId} recorded failed`)
   await expect(outcome).toContainText(`Successor rerun ${nextRunId}`)
   await expect(outcome).toContainText('Recorded result: passed')
-  await expect(outcome).toContainText('Report evidence is valid')
+  await expect(outcome).toContainText('The current report bytes match the sealed run evidence.')
   await expect(outcome.getByRole('link', { name: /^Test run Open original run/i })).toHaveAttribute('href', runPath)
   await expect(outcome.getByRole('link', { name: /^Test run Open successor run/i })).toHaveAttribute(
     'href',
