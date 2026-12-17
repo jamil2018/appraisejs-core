@@ -1,4 +1,8 @@
 import Link from 'next/link'
+import { TestRunResultBadge, TestRunStatusBadge } from '@/components/test-run/test-run-report-badges'
+import { getEvidenceHealthMeta, getTestCaseResultMeta } from '@/components/test-run/test-run-details-status'
+import type { TestRunTestCaseResult } from '@prisma/client'
+import { cn } from '@/lib/utils'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -20,6 +24,17 @@ type Props = {
 
 const reportHref = (projectId: string, reportId: string, moduleId?: string, q?: string) =>
   moduleExecutionHref(`/reports/${encodeURIComponent(reportId)}`, projectId, moduleId, { q })
+
+function CaseOutcome({ result }: { result: TestRunTestCaseResult | null }) {
+  if (!result) return <span className="text-muted-foreground">Not run</span>
+  const { label, icon: Icon, iconClassName } = getTestCaseResultMeta(result)
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Icon aria-hidden="true" className={cn('size-4', iconClassName)} />
+      {label}
+    </span>
+  )
+}
 
 export async function ReportComparison({
   projectId,
@@ -117,9 +132,11 @@ export async function ReportComparison({
                 >
                   {item.name}
                 </Link>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {item.status} · {item.result} · evidence {item.evidenceHealth}
-                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <TestRunStatusBadge status={item.status} />
+                  <TestRunResultBadge result={item.result} />
+                  <span>{getEvidenceHealthMeta(item.evidenceHealth, item.status).label}</span>
+                </div>
               </div>
             ))}
           </div>
@@ -135,8 +152,12 @@ export async function ReportComparison({
               {comparison.cases.map(item => (
                 <TableRow key={item.testCaseId}>
                   <TableCell>{item.title}</TableCell>
-                  <TableCell>{item.baseline ?? 'Not run'}</TableCell>
-                  <TableCell>{item.candidate ?? 'Not run'}</TableCell>
+                  <TableCell>
+                    <CaseOutcome result={item.baseline} />
+                  </TableCell>
+                  <TableCell>
+                    <CaseOutcome result={item.candidate} />
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

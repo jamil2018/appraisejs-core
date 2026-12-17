@@ -1,6 +1,7 @@
 'use client'
 
 import { FormFieldErrors, FormSubmitButton, TextFormField } from '@/components/form/form-controls'
+import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { environmentFormOpts, type Environment } from '@/constants/form-opts/environment-form-opts'
 import { useForm } from '@tanstack/react-form'
@@ -149,7 +150,7 @@ const EnvironmentForm = ({
       >
         {field => (
           <div className="flex min-w-0 flex-col gap-2 lg:col-span-2">
-            <label htmlFor="discoveryAuthTransitPolicyJson">Discovery sign-in transit policy (Optional)</label>
+            <Label htmlFor="discoveryAuthTransitPolicyJson">Discovery sign-in transit policy (Optional)</Label>
             <Textarea
               id="discoveryAuthTransitPolicyJson"
               name="discoveryAuthTransitPolicyJson"

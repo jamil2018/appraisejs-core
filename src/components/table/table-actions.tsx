@@ -152,6 +152,7 @@ const TableActions = ({
             {children}
 
             <DropdownMenuItem
+              className="text-danger data-[highlighted]:bg-danger-surface data-[highlighted]:ring-danger-border"
               disabled={deleteButtonDisabled}
               onClick={() => {
                 setIsDeleteDialogOpen(true)

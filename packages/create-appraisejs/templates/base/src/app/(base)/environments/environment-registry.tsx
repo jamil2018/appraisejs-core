@@ -1,6 +1,6 @@
 'use client'
 
-import { ExternalLink, Pencil } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { deleteEnvironmentAction } from '@/actions/environments/environment-actions'
@@ -170,7 +170,7 @@ export default function EnvironmentRegistry({ environments, projectId, createHre
                   deleteHandler={() => deleteEnvironmentAction([environment.id])}
                   editActionText="Edit environment"
                   deleteActionText="Delete environment"
-                  editActionIcon={<Pencil aria-hidden="true" />}
+                  deleteSubject="environment"
                 />
                 <EvidenceDisclosure title="Configuration details" compact className="col-span-full sm:col-start-2">
                   <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-3">

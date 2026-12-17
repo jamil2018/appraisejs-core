@@ -267,7 +267,7 @@ function WizardProgress({ selectingTemplate, steps, currentStep, onStepClick }: 
               <button
                 key={step}
                 type="button"
-                className="flex flex-col items-center gap-1 px-2 text-center"
+                className="app-focus flex flex-col items-center justify-end gap-1 rounded-md px-2 text-center"
                 onClick={() => onStepClick(index)}
                 disabled={isActive || selectingTemplate}
                 aria-current={isActive ? 'step' : undefined}

@@ -1,4 +1,5 @@
 'use client'
+import { useReducedMotion } from 'motion/react'
 
 import { ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { Bar, BarChart, XAxis, YAxis } from 'recharts'
@@ -25,6 +26,7 @@ export default function FeatureChart({ config, data }: FeatureChartProps) {
   const calculatedHeight = data.length * barHeight
   const minHeight = Math.min(Math.max(calculatedHeight, 200), maxHeight) // Cap at maxHeight
 
+  const reduceMotion = useReducedMotion()
   return (
     <>
       <p className="mb-4 mt-2 text-center text-sm text-muted-foreground">
@@ -57,6 +59,7 @@ export default function FeatureChart({ config, data }: FeatureChartProps) {
           />
           <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
           <Bar
+            isAnimationActive={!reduceMotion}
             dataKey="passed"
             stackId="scenarios"
             radius={[0, 0, 0, 0]}
@@ -64,6 +67,7 @@ export default function FeatureChart({ config, data }: FeatureChartProps) {
             stroke="none"
           />
           <Bar
+            isAnimationActive={!reduceMotion}
             dataKey="failed"
             stackId="scenarios"
             radius={[0, 0, 0, 0]}
@@ -71,6 +75,7 @@ export default function FeatureChart({ config, data }: FeatureChartProps) {
             stroke="none"
           />
           <Bar
+            isAnimationActive={!reduceMotion}
             dataKey="cancelled"
             stackId="scenarios"
             radius={[0, 0, 0, 0]}
@@ -78,6 +83,7 @@ export default function FeatureChart({ config, data }: FeatureChartProps) {
             stroke="none"
           />
           <Bar
+            isAnimationActive={!reduceMotion}
             dataKey="unknown"
             stackId="scenarios"
             radius={[0, 0, 0, 0]}

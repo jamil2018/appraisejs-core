@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils'
 import { ScenarioPreviewFocus } from './scenario-preview-focus'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -416,7 +417,7 @@ function LastRun({ row, projectId, back }: { row: AuthoringScenario; projectId: 
   return (
     <div className="space-y-0.5">
       <Link
-        className={linkClass}
+        className={cn(linkClass, { 'text-success': run.result === 'PASSED', 'text-danger': run.result === 'FAILED' })}
         href={recordHref(reportId ? '/reports' : '/test-runs', reportId ?? run.testRun.id, projectId, back)}
       >
         {reportId ? 'Report' : 'Run'} ·{' '}

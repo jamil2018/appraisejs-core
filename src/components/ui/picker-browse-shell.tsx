@@ -26,7 +26,7 @@ export function PickerBrowseTriggerButton({
   onClick: () => void
 }) {
   return (
-    <Button type="button" variant="outline" className="justify-between" onClick={onClick}>
+    <Button type="button" variant="field" className="justify-between px-3" onClick={onClick}>
       <span className={selected ? 'text-foreground' : 'text-muted-foreground'}>
         {selected ? summaryWhenSelected : placeholder}
       </span>

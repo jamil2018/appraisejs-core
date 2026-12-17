@@ -14,6 +14,7 @@ const buttonVariants = cva(
       variant: {
         default: 'border-transparent bg-[rgb(var(--action-rgb))] text-white hover:bg-[rgb(var(--action-hover-rgb))]',
         destructive: 'border-danger-border bg-danger-surface text-danger hover:bg-danger-surface/80',
+        field: 'app-field rounded-lg font-normal',
         outline: 'border-border bg-secondary/50 text-foreground hover:bg-accent hover:text-accent-foreground',
         secondary: 'border-border/70 bg-secondary text-secondary-foreground hover:bg-accent',
         ghost: 'border-transparent bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground',

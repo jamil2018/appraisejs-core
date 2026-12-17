@@ -1,5 +1,6 @@
 'use client'
 
+import { Textarea } from '@/components/ui/textarea'
 import { useState } from 'react'
 
 import {
@@ -109,9 +110,9 @@ function FeedbackEditor({
     <div className="space-y-2 px-2 pb-2 text-xs">
       <label className="block space-y-1">
         <span>{label}</span>
-        <textarea
+        <Textarea
           ref={focus ? focusLineNote : undefined}
-          className="app-focus block w-full min-w-0 resize-y rounded-md border bg-background p-2 text-sm"
+          className="min-h-0 min-w-0 resize-y p-2"
           maxLength={1000}
           rows={2}
           value={value}

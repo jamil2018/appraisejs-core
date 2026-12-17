@@ -254,7 +254,9 @@ function ArtifactCard({
           <CardTitle className="text-base">{entry.title}</CardTitle>
           <CardDescription className="break-all font-mono text-xs">{entry.entryId}</CardDescription>
         </div>
-        <Badge variant="outline">{label(entry.kind)}</Badge>
+        <Badge variant="outline" className="w-fit">
+          {label(entry.kind)}
+        </Badge>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 break-all text-muted-foreground">
