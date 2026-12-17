@@ -399,8 +399,9 @@ describe('AnalysisReviewControls', () => {
       }),
     )
     const originalIdentity = mocks.requestRevision.mock.calls[0][0]
-    await user.click(screen.getByRole('button', { name: 'Send change' }))
+    await user.click(await screen.findByRole('button', { name: 'Send change' }))
     expect(mocks.requestRevision.mock.calls[1][0]).toEqual(originalIdentity)
+    await screen.findByRole('button', { name: 'Send change' })
     await user.type(screen.getByLabelText('Your requested change'), ' Include tax.')
     await user.click(screen.getByRole('button', { name: 'Send change' }))
     expect(mocks.requestRevision.mock.calls[2][0].idempotencyKey).not.toBe(originalIdentity.idempotencyKey)
@@ -447,10 +448,10 @@ describe('AnalysisReviewControls', () => {
     expect(mocks.requestRevision).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Send change' }))
     expect(mocks.requestRevision).toHaveBeenCalledOnce()
-    expect(screen.getByRole('alert')).toHaveTextContent('The change response was interrupted.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The change response was interrupted.')
     expect(screen.getByLabelText('Your requested change')).toHaveValue('Include declined cards.')
     const original = mocks.requestRevision.mock.calls[0][0]
-    await user.click(screen.getByRole('button', { name: 'Send change' }))
+    await user.click(await screen.findByRole('button', { name: 'Send change' }))
     expect(mocks.requestRevision.mock.calls[1][0]).toEqual(original)
     mounted.unmount()
     render(<AnalysisReviewControls {...props} />)
