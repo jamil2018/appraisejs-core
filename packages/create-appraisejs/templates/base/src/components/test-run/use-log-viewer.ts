@@ -26,6 +26,9 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting')
   const [error, setError] = useState<string | null>(null)
 
+  const [archivedRun, setArchivedRun] = useState<string>()
+  const useStoredLogs = isTerminalRunStatus(status) || archivedRun === testRunId
+
   const logCountRef = useRef(0)
   const wasConnectedRef = useRef(false)
   const shouldStopReconnectingRef = useRef(false)
@@ -35,7 +38,7 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
   }, [logs.length])
 
   useEffect(() => {
-    if (!isTerminalRunStatus(status)) {
+    if (!useStoredLogs) {
       return
     }
 
@@ -58,15 +61,21 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
         setError('Failed to load logs from database')
         setConnectionStatus('error')
       })
-  }, [status, targetProjectId, testRunId])
+  }, [useStoredLogs, targetProjectId, testRunId])
 
   useEffect(() => {
-    if (isTerminalRunStatus(status)) {
+    if (useStoredLogs) {
       return
     }
 
     const query = targetProjectId ? `?targetProjectId=${encodeURIComponent(targetProjectId)}` : ''
     const eventSource = new EventSource(`/api/test-runs/${testRunId}/logs${query}`)
+
+    eventSource.addEventListener('archived', () => {
+      eventSource.close()
+      setArchivedRun(testRunId)
+      dispatchTestRunExit(testRunId)
+    })
 
     eventSource.onopen = () => {
       wasConnectedRef.current = true
@@ -200,7 +209,7 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
       shouldStopReconnectingRef.current = false
       eventSource.close()
     }
-  }, [status, targetProjectId, testRunId])
+  }, [useStoredLogs, targetProjectId, testRunId])
 
   return {
     logs,

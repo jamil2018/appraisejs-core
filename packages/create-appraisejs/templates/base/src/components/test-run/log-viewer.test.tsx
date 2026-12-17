@@ -62,6 +62,25 @@ describe('LogViewer', () => {
     getTestRunLogsAction.mockReset()
   })
 
+  it('switches to saved logs if the run finishes before the stream opens', async () => {
+    const source = new MockEventSource('test')
+    vi.stubGlobal(
+      'EventSource',
+      vi.fn(function () {
+        return source
+      }),
+    )
+    getTestRunLogsAction.mockResolvedValue({
+      status: 200,
+      data: [{ type: 'stderr', message: 'Final diagnostic', timestamp: new Date() }],
+    })
+    render(<LogViewer targetProjectId="scope" testRunId="fast" status={TestRunStatus.RUNNING} />)
+    source.emit('archived', {})
+    expect(await screen.findByText('Final diagnostic')).toBeInTheDocument()
+    expect(getTestRunLogsAction).toHaveBeenCalledWith('fast', 'scope')
+    expect(source.closed).toBe(true)
+  })
+
   it('loads persisted logs for completed test runs', async () => {
     getTestRunLogsAction.mockResolvedValue({
       status: 200,
