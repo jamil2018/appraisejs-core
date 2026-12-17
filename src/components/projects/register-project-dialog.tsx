@@ -116,7 +116,11 @@ export default function RegisterProjectDialog(
           Register project
         </DialogTrigger>
       )}
-      <DialogContent initialFocus={initialFocus} closeDisabled={isPending}>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto [overflow-wrap:anywhere]"
+        initialFocus={initialFocus}
+        closeDisabled={isPending}
+      >
         <DialogHeader>
           <DialogTitle>Register project</DialogTitle>
           <DialogDescription>Choose the type of app you want to test.</DialogDescription>

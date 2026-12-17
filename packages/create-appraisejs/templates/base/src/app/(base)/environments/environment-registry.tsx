@@ -44,6 +44,9 @@ export default function EnvironmentRegistry({ environments, projectId, createHre
     () => environments.filter(environment => includesQuery(environment, query)),
     [environments, query],
   )
+  const selected = new Set(selectedIds)
+  const selectedNames = environments.filter(item => selected.has(item.id)).map(item => item.name)
+  const hiddenCount = selected.size - filteredEnvironments.filter(item => selected.has(item.id)).length
   const filteredIds = filteredEnvironments.map(environment => environment.id)
   const allFilteredSelected = filteredIds.length > 0 && filteredIds.every(id => selectedIds.includes(id))
 
@@ -106,8 +109,12 @@ export default function EnvironmentRegistry({ environments, projectId, createHre
         {selectedIds.length > 0 && (
           <DeletePrompt
             dialogTitle="Delete environments"
-            dialogDescription="This removes the selected runtime configurations."
-            confirmationText={`Delete ${selectedIds.length} selected environment${selectedIds.length === 1 ? '' : 's'}?`}
+            dialogDescription={
+              hiddenCount
+                ? `${hiddenCount} selected outside the current search.`
+                : 'This removes the selected runtime configurations.'
+            }
+            confirmationText={`Delete ${selectedIds.length} selected environment${selectedIds.length === 1 ? '' : 's'}? ${selectedNames.join(', ')}`}
             deleteHandler={deleteSelected}
             triggerLabel="Delete selected environments"
           />

@@ -17,6 +17,11 @@ export const metadata = { title: 'Project knowledge' }
 type KnowledgeResult = Awaited<ReturnType<typeof listProjectKnowledgeRequirements>>
 type KnowledgeEntry = KnowledgeResult['entries'][number]
 
+function requirementSummary(entry: KnowledgeEntry) {
+  if (!entry.available) return 'Structure unavailable'
+  return entry.requirementCount === 1 ? '1 requirement' : `${entry.requirementCount} requirements`
+}
+
 function RequirementRevision({
   entry,
   projectId,
@@ -41,8 +46,7 @@ function RequirementRevision({
           <span className="block break-words font-medium">{entry.journeyTitle}</span>
           <span className="block text-sm text-muted-foreground">{entry.objective}</span>
           <span className="block text-xs text-muted-foreground">
-            Revision {entry.revision} ·{' '}
-            {entry.available ? `${entry.requirementCount} requirements` : 'Structure unavailable'}
+            Revision {entry.revision} · {requirementSummary(entry)}
             {' · '}
             {entry.createdAt.toLocaleString()}
           </span>
@@ -125,6 +129,20 @@ export default async function ProjectKnowledgePage({
           <AlertTitle>Couldn’t load project knowledge</AlertTitle>
           <AlertDescription>Try refreshing this page.</AlertDescription>
         </Alert>
+      ) : result.entries.length === 0 && result.total > 0 ? (
+        <CollectionEmpty title="No more requirement revisions" icon={<BookOpen />}>
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={
+              <Link
+                href={withProjectScope(q ? '/knowledge?' + new URLSearchParams({ q }) : '/knowledge', project.id)}
+              />
+            }
+          >
+            Back to first page
+          </Button>
+        </CollectionEmpty>
       ) : result.entries.length === 0 ? (
         <CollectionEmpty
           title={q ? 'No matching requirements' : page > 1 ? 'No more requirement revisions' : 'No requirements yet'}

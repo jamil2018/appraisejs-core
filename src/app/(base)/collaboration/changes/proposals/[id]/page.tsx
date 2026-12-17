@@ -293,6 +293,7 @@ export default async function SavedProposalPage({
         Back to saved reviews
       </Link>
       <PageHeader className="[overflow-wrap:anywhere]">{payload.title}</PageHeader>
+      <p className="text-sm text-muted-foreground">Saved proposal · Not applied · No verified run linked</p>
       <nav aria-label="Review view" className="flex min-w-0 flex-wrap gap-2">
         {(['scenario', 'file'] as const).map(view => (
           <Link

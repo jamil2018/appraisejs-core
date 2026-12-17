@@ -326,7 +326,7 @@ export function DataTable<TData, TValue>({
               <DeletePrompt
                 isDisabled={selectedIds.length === 0}
                 dialogTitle="Delete Item"
-                dialogDescription="Please confirm your action"
+                dialogDescription={`${tableLabel} · ${selectedIds.length} selected`}
                 confirmationText="Are you sure you want to delete the selected item(s)?"
                 deleteHandler={deleteHandler}
                 triggerLabel="Delete selected item(s)"

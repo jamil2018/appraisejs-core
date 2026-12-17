@@ -1,3 +1,4 @@
+import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import { EntityHeader } from '@/components/data-state/entity-screen'
 import { withProjectScope } from '@/lib/project-scope'
 import { getEnvironmentByIdAction, updateEnvironmentAction } from '@/actions/environments/environment-actions'
@@ -11,8 +12,8 @@ export const metadata: Metadata = {
   description: 'Update the environment configuration',
 }
 
-function optionalField(value: string | null) {
-  return value || ''
+function optionalField(value: string | null | undefined, fallback = '') {
+  return value || fallback
 }
 
 const ModifyEnvironment = async ({
@@ -26,13 +27,17 @@ const ModifyEnvironment = async ({
   const { id } = await params
   const { data: environmentToBeEditedData, error: environmentToBeEditedError } = await getEnvironmentByIdAction(id)
 
-  if (environmentToBeEditedError) {
-    return <div>Error: {environmentToBeEditedError}</div>
-  }
-
   const [environmentData] = getEnvironmentTableRows([environmentToBeEditedData])
-  if (!environmentData) {
-    return <div>Error: Environment data is unavailable.</div>
+  if (environmentToBeEditedError || !environmentData) {
+    return (
+      <AuthoringLoadError
+        subject="Environment"
+        title="Couldn’t load environment"
+        listHref={withProjectScope('/settings/environments', project.id)}
+        listLabel="Back to environments"
+        message={optionalField(environmentToBeEditedError, 'Environment data is unavailable.')}
+      />
+    )
   }
 
   return (
