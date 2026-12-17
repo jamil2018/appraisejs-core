@@ -74,7 +74,7 @@ export function LogViewer({ testRunId, targetProjectId, status, className }: Log
             Live Logs
           </span>
           {connectionStatus === 'completed' || connectionStatus === 'disconnected' ? (
-            <DownloadLogsButton testRunId={testRunId} />
+            <DownloadLogsButton testRunId={testRunId} targetProjectId={targetProjectId} />
           ) : null}
         </CardTitle>
       </CardHeader>

@@ -2,6 +2,7 @@ import type { CollaborationOperationState, Prisma, PrismaClient } from '@prisma/
 
 import prisma from '@/config/db-config'
 import { collaborationHash } from '@/lib/repository-collaboration/canonical'
+import { missingManifestGuidance } from '@/lib/repository-collaboration/reader'
 import { ServiceError } from '@/services/shared/errors'
 
 import { runCollaborationSchedulerTick } from './queue-service'
@@ -203,6 +204,7 @@ export async function readCollaborationBinding(targetProjectId: string, client: 
 }
 
 const operationReviewFields = {
+  blockerJson: true,
   id: true,
   intent: true,
   state: true,
@@ -263,6 +265,15 @@ function reviewItemsForUi(summary: ReturnType<typeof preparedSummary>) {
     : []
 }
 
+// Never expose raw Git diagnostics, checkout paths or other blocker details.
+function receiveGuidance(row: OperationReviewRow) {
+  if (row.intent !== 'RECEIVE' || row.state !== 'BLOCKED') return null
+  const blocker = parseJson(row.blockerJson) as { kind?: unknown; message?: unknown } | null
+  return blocker?.kind === 'RECEIVE_POST_FETCH_VALIDATION_FAILED' && blocker.message === missingManifestGuidance
+    ? missingManifestGuidance
+    : null
+}
+
 function operationReview(row: OperationReviewRow) {
   const summary = preparedSummary(row.preparedJson)
   return {
@@ -272,6 +283,7 @@ function operationReview(row: OperationReviewRow) {
     version: row.version,
     preparedDigest: collaborationPublicDigest(row.preparedDigest),
     acceptedDigest: collaborationPublicDigest(row.acceptedDigest),
+    guidance: receiveGuidance(row),
     proposal: readProposal(row.artifacts[0]),
     ...summary,
     reviewItems: reviewItemsForUi(summary),

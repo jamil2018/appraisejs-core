@@ -1461,11 +1461,14 @@ const TestCaseForm = ({
   const draftPendingRef = useRef(false)
   const [isSavingDraft, setIsSavingDraft] = useState(false)
   const [draftError, setDraftError] = useState('')
+  const [suiteId] = selectedTestSuites
+  const invalidDraftSuite =
+    !suiteId || selectedTestSuites.length !== 1 || (draftEditing?.suiteId && draftEditing.suiteId !== suiteId)
+  const suiteError = 'Select exactly one intended suite for this draft.'
   async function saveDraft() {
     if (!draftEditing || draftPendingRef.current) return
-    const [suiteId] = selectedTestSuites
-    if (!suiteId || selectedTestSuites.length !== 1 || (draftEditing.suiteId && draftEditing.suiteId !== suiteId)) {
-      setDraftError('Select exactly one intended suite for this draft.')
+    if (invalidDraftSuite) {
+      setDraftError(suiteError)
       return
     }
     draftPendingRef.current = true
@@ -1594,7 +1597,7 @@ const TestCaseForm = ({
             <Save className="size-4" aria-hidden />
             {isSavingDraft ? 'Saving draft…' : 'Save draft'}
           </Button>
-          {draftError && (
+          {draftError && (draftError !== suiteError || invalidDraftSuite) && (
             <p role="alert" className="text-sm text-danger">
               {draftError}
             </p>

@@ -105,4 +105,15 @@ describe('NavCommand', () => {
 
     expect(push).toHaveBeenCalledWith('/test-cases/modify/case-1')
   })
+  it('requests scoped, paginated run matches and opens the selected run', async () => {
+    const user = userEvent.setup()
+    getAllTestRunsAction.mockResolvedValue({ status: 200, data: { items: [{ id: 'run-1', name: 'Historic sample' }] } })
+    render(<NavCommand projectId="project-a" />)
+    await user.click(screen.getByRole('button', { name: 'Open Command Palette' }))
+    await user.click(screen.getByText('Search Test Runs'))
+    await user.type(screen.getByRole('combobox'), 'Historic')
+    await user.click(await screen.findByText('Historic sample'))
+    expect(getAllTestRunsAction).toHaveBeenCalledWith(undefined, { q: 'Historic' }, 'project-a')
+    expect(push).toHaveBeenCalledWith('/test-runs/run-1?project=project-a')
+  })
 })

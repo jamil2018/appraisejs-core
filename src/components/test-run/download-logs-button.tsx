@@ -7,16 +7,18 @@ import { toast } from '@/hooks/use-toast'
 
 interface DownloadLogsButtonProps {
   testRunId: string
+  targetProjectId?: string
   className?: string
 }
 
-export function DownloadLogsButton({ testRunId, className }: DownloadLogsButtonProps) {
+export function DownloadLogsButton({ testRunId, targetProjectId, className }: DownloadLogsButtonProps) {
   const [isDownloading, setIsDownloading] = useState(false)
 
   const handleDownload = async () => {
     setIsDownloading(true)
     try {
-      const response = await fetch(`/api/test-runs/${testRunId}/download`)
+      const scope = targetProjectId ? '?targetProjectId=' + encodeURIComponent(targetProjectId) : ''
+      const response = await fetch(`/api/test-runs/${encodeURIComponent(testRunId)}/download${scope}`)
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ error: 'Unknown error' }))

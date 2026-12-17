@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useId, useRef, useState, useTransition } from 'react'
+import { useState, useTransition } from 'react'
 
 import {
   cancelCollaborationAction,
@@ -39,10 +39,9 @@ function useCollaborationMutation() {
     startTransition(async () => {
       const response = await operation()
       setMessage(response.success ? 'Saved.' : (response.error ?? 'The operation failed.'))
-      if (response.success) {
-        onSuccess?.(response.data)
-        router.refresh()
-      }
+      if (response.success) onSuccess?.(response.data)
+      // A blocked preparation can still have persisted an operation.
+      router.refresh()
     })
   }
   return { message, pending, run }
@@ -206,15 +205,12 @@ function ConnectionPanel({ projectId, status, mutation }: { projectId: string; s
 }
 
 function PreparationPanel({ projectId, mutation }: { projectId: string; mutation: Mutation }) {
-  const idPrefix = useId()
-  const requestSequence = useRef(0)
-  const nextIdempotencyKey = () => `${idPrefix}-${++requestSequence.current}`
   const preparePublication = () =>
     mutation.run(() =>
       prepareCollaborationAction({
         targetProjectId: projectId,
         intent: 'PUBLISH',
-        idempotencyKey: nextIdempotencyKey(),
+        idempotencyKey: crypto.randomUUID(),
       }),
     )
   const prepareReceive = () =>
@@ -222,7 +218,7 @@ function PreparationPanel({ projectId, mutation }: { projectId: string; mutation
       prepareCollaborationAction({
         targetProjectId: projectId,
         intent: 'RECEIVE',
-        idempotencyKey: nextIdempotencyKey(),
+        idempotencyKey: crypto.randomUUID(),
       }),
     )
   return (
@@ -558,6 +554,11 @@ function ActiveOperationPanel({
           {operation.intent.toLowerCase()} · {operation.state.toLowerCase().replaceAll('_', ' ')} ·{' '}
           {operation.changeCount} reviewed records
         </p>
+        {operation.guidance ? (
+          <p role="status" className="mt-2 text-sm">
+            {operation.guidance}
+          </p>
+        ) : null}
         {exact ? <p className="wrap-anywhere font-mono text-xs text-muted-foreground">{operation.id}</p> : null}
       </div>
       {operation.reviewItems.length ? (

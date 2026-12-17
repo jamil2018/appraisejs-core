@@ -23,7 +23,9 @@ test.describe('Smoke @smoke', () => {
     await page.goto('/dashboard')
     await expectPageHeading(page, 'Dashboard')
     await expect(page.getByText('Test scenarios', { exact: true }).first()).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Test Suites' })).toBeVisible()
+    const suites = page.getByRole('link', { name: 'Test suites 2', exact: true })
+    await expect(suites).toBeVisible()
+    await expect(suites).toHaveAttribute('href', `/test-suites?project=${seededIds.targetProject}`)
     await expect(page.getByRole('link', { name: 'All project runs' })).toHaveAttribute(
       'href',
       `/test-runs?project=${seededIds.targetProject}`,

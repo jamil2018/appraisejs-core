@@ -1,3 +1,4 @@
+import { ServiceError } from '@/services/shared/errors'
 import { testRunSchema } from '@/constants/form-opts/test-run-form-opts'
 import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
 import { Prisma, TestRunResult, TestRunStatus } from '@prisma/client'
@@ -58,4 +59,24 @@ export function buildTestRunsWhereClause(filter?: string): Prisma.TestRunWhereIn
     }
   }
   return whereClause
+}
+
+// A capsule must bind each case once. A matching suite tag identifies its context
+// even if the case also belongs to other, untagged suites.
+export function taggedCaseSelection(testCase: {
+  id: string
+  title: string
+  TestSuite: Array<{ id: string; tags: { id: string }[] }>
+}) {
+  const tagged = testCase.TestSuite.filter(suite => suite.tags.length > 0)
+  const candidates = tagged.length ? tagged : testCase.TestSuite
+  if (!candidates.length)
+    throw new ServiceError(`Add "${testCase.title}" to a suite before running it by tag.`, 'VALIDATION', 400)
+  if (candidates.length > 1)
+    throw new ServiceError(
+      `"${testCase.title}" matches multiple suites. Choose By Test Suites and select one suite.`,
+      'VALIDATION',
+      400,
+    )
+  return { testCaseId: testCase.id, testSuiteId: candidates[0].id }
 }

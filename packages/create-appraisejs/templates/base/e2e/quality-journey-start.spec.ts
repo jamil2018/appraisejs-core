@@ -86,7 +86,7 @@ test('an open Journey brief keeps its edits when a provider disconnects and reco
 
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   await brief.fill('Check guest checkout.')
-  await page.getByRole('button', { name: 'Model and effort settings' }).click()
+  await page.getByRole('button', { name: 'Provider and model settings' }).click()
   const model = page.getByRole('combobox', { name: 'Model', exact: true })
   await model.click()
   await page.getByRole('option', { name: modelOption.label, exact: true }).click()
@@ -123,7 +123,7 @@ test('an open Journey brief keeps its edits when a provider disconnects and reco
   await expect(start).toBeEnabled()
   await expect(brief).toHaveValue('Check guest checkout and its page title.')
   await expect(page.getByRole('link', { name: 'Sign in to Grok Build' })).toHaveCount(0)
-  const settings = page.getByRole('button', { name: 'Model and effort settings' })
+  const settings = page.getByRole('button', { name: 'Provider and model settings' })
   await expect(settings).toContainText(modelOption.label)
   await settings.click()
   await expect(page.getByRole('combobox', { name: 'Provider', exact: true })).toContainText('Grok Build')
@@ -200,15 +200,11 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   const composer = page.locator('form').filter({ has: brief })
   await expectWorkspaceAlignment(composer, 'compact')
-  await expect
-    .poll(() => composer.evaluate(element => window.innerHeight - element.getBoundingClientRect().bottom))
-    .toBeLessThanOrEqual(52)
+  await expect(composer).toBeInViewport({ ratio: 1 })
   await page.setViewportSize({ width: 320, height: 900 })
   await brief.fill('Check guest checkout.')
   await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0)
-  await expect
-    .poll(() => composer.evaluate(element => window.innerHeight - element.getBoundingClientRect().bottom))
-    .toBeLessThanOrEqual(52)
+  await expect(composer).toBeInViewport({ ratio: 1 })
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
   expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(0)
   const setup = page.getByRole('link', { name: /^(Set up Codex|Sign in to Codex)$/ })
@@ -218,6 +214,8 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   await expect(setup).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Attach a text file' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: /Journey template:/ })).toBeFocused()
   await page.keyboard.press('Tab')
   const settingsPicker = page.getByRole('button', { name: 'Model and effort settings' })
   await expect(settingsPicker).toBeFocused()
@@ -595,6 +593,7 @@ test('checkout chat recovers the changed criterion after a missed update and fen
   const lookup = await prisma.projectConversationMessage.findFirstOrThrow({
     where: { conversationId, role: 'USER', content: 'Find test cases for checkout' },
   })
+  await page.getByText('Lookup settings', { exact: true }).click()
   const providers = page.getByRole('region', { name: 'Lookup provider' })
   await providers.getByRole('button', { name: 'Use ChatGPT for lookups' }).click()
   await expect(providers.getByText('Lookup provider · ChatGPT')).toBeVisible()

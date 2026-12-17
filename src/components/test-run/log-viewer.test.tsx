@@ -15,7 +15,11 @@ vi.mock('@/actions/test-run/test-run-actions', () => ({
 }))
 
 vi.mock('./download-logs-button', () => ({
-  DownloadLogsButton: ({ testRunId }: { testRunId: string }) => <div>Download logs for {testRunId}</div>,
+  DownloadLogsButton: ({ testRunId, targetProjectId }: { testRunId: string; targetProjectId?: string }) => (
+    <div>
+      Download logs for {testRunId} in {targetProjectId}
+    </div>
+  ),
 }))
 
 class MockEventSource {
@@ -58,6 +62,25 @@ describe('LogViewer', () => {
     getTestRunLogsAction.mockReset()
   })
 
+  it('switches to saved logs if the run finishes before the stream opens', async () => {
+    const source = new MockEventSource('test')
+    vi.stubGlobal(
+      'EventSource',
+      vi.fn(function () {
+        return source
+      }),
+    )
+    getTestRunLogsAction.mockResolvedValue({
+      status: 200,
+      data: [{ type: 'stderr', message: 'Final diagnostic', timestamp: new Date() }],
+    })
+    render(<LogViewer targetProjectId="scope" testRunId="fast" status={TestRunStatus.RUNNING} />)
+    source.emit('archived', {})
+    expect(await screen.findByText('Final diagnostic')).toBeInTheDocument()
+    expect(getTestRunLogsAction).toHaveBeenCalledWith('fast', 'scope')
+    expect(source.closed).toBe(true)
+  })
+
   it('loads persisted logs for completed test runs', async () => {
     getTestRunLogsAction.mockResolvedValue({
       status: 200,
@@ -70,11 +93,11 @@ describe('LogViewer', () => {
       ],
     })
 
-    render(<LogViewer testRunId="run-1" status={TestRunStatus.COMPLETED} />)
+    render(<LogViewer targetProjectId="project-a" testRunId="run-1" status={TestRunStatus.COMPLETED} />)
 
     expect(await screen.findByText('Run finished')).toBeInTheDocument()
     expect(screen.getByText('Completed')).toBeInTheDocument()
-    expect(screen.getByText('Download logs for run-1')).toBeInTheDocument()
+    expect(screen.getByText('Download logs for run-1 in project-a')).toBeInTheDocument()
   })
 
   it('renders duplicate log entries without dropping repeated messages', async () => {

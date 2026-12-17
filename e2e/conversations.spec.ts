@@ -81,6 +81,7 @@ test.describe('Project conversations', () => {
     await composer.press('Enter')
     await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
 
+    await page.getByText('Lookup settings', { exact: true }).click()
     const picker = page.getByRole('region', { name: 'Lookup provider' })
     const enable = picker.getByRole('button', { name: 'Use ChatGPT for lookups' })
     await enable.focus()
@@ -102,6 +103,7 @@ test.describe('Project conversations', () => {
       },
     })
     await page.reload()
+    await page.getByText('Lookup settings', { exact: true }).click()
     await expect(picker.getByRole('status')).toHaveText('ChatGPT lookup outcome unknown')
     await expect(picker.getByRole('button', { name: 'Use local lookups' })).toBeDisabled()
     await picker.getByRole('button', { name: 'Acknowledge unresolved lookup' }).click()
@@ -131,7 +133,7 @@ test.describe('Guarded chat editing', () => {
       const projectId = seededIds.targetProject
       await page.goto(`/conversations/new?project=${projectId}`)
       const input = page.getByRole('textbox', { name: 'Message' })
-      await input.fill('Prepare the checkout workspace.')
+      await input.fill('Show chat commands')
       await input.press('Enter')
       await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
       const chatPath = page.url()
@@ -139,6 +141,7 @@ test.describe('Guarded chat editing', () => {
       // Model a persisted preference reopened on a host without a connected provider.
       await setConversationReadProvider({ conversationId, targetProjectId: projectId }, choice, prisma, engine)
       await page.reload()
+      await page.getByText('Lookup settings', { exact: true }).click()
       const picker = page.getByRole('region', { name: 'Lookup provider' })
       await expect(picker.getByText(`Lookup provider · ${provider}`)).toBeVisible()
       await input.fill(`Create a module named “${title}”`)
@@ -169,13 +172,14 @@ test.describe('Guarded chat editing', () => {
       const expression = choice === 'CLAUDE' ? '@claude-checkout' : '@codex-checkout'
       await page.goto(`/conversations/new?project=${projectId}`)
       const input = page.getByRole('textbox', { name: 'Message' })
-      await input.fill('Prepare the checkout workspace.')
+      await input.fill('Show chat commands')
       await input.press('Enter')
       await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
       const chatPath = page.url()
       const conversationId = new URL(chatPath).pathname.split('/').at(-1)!
       await setConversationReadProvider({ conversationId, targetProjectId: projectId }, choice, prisma, engine)
       await page.reload()
+      await page.getByText('Lookup settings', { exact: true }).click()
       await expect(page.getByRole('region', { name: 'Lookup provider' })).toContainText(`Lookup provider · ${provider}`)
 
       await input.fill(`Create a tag named “${name}” with expression ${expression}`)
@@ -204,13 +208,14 @@ test.describe('Guarded chat editing', () => {
       const baseUrl = choice === 'CLAUDE' ? 'https://claude.example.test' : 'https://codex.example.test'
       await page.goto(`/conversations/new?project=${projectId}`)
       const input = page.getByRole('textbox', { name: 'Message' })
-      await input.fill('Prepare the checkout workspace.')
+      await input.fill('Show chat commands')
       await input.press('Enter')
       await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
       const chatPath = page.url()
       const conversationId = new URL(chatPath).pathname.split('/').at(-1)!
       await setConversationReadProvider({ conversationId, targetProjectId: projectId }, choice, prisma, engine)
       await page.reload()
+      await page.getByText('Lookup settings', { exact: true }).click()
       await expect(page.getByRole('region', { name: 'Lookup provider' })).toContainText(`Lookup provider · ${provider}`)
 
       await input.fill(`Create an environment named “${name}” with base URL ${baseUrl}`)
@@ -241,13 +246,14 @@ test.describe('Guarded chat editing', () => {
       const name = `${title} smoke suite`
       await page.goto(`/conversations/new?project=${projectId}`)
       const input = page.getByRole('textbox', { name: 'Message' })
-      await input.fill('Prepare the checkout workspace.')
+      await input.fill('Show chat commands')
       await input.press('Enter')
       await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+\?project=/)
       const chatPath = page.url()
       const conversationId = new URL(chatPath).pathname.split('/').at(-1)!
       await setConversationReadProvider({ conversationId, targetProjectId: projectId }, choice, prisma, engine)
       await page.reload()
+      await page.getByText('Lookup settings', { exact: true }).click()
       await expect(page.getByRole('region', { name: 'Lookup provider' })).toContainText(`Lookup provider · ${provider}`)
 
       await input.fill(`Create a test suite named “${name}” in module “${moduleRecord.name}”`)

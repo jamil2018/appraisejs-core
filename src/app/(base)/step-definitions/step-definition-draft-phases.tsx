@@ -67,7 +67,7 @@ const stages = ['Define behavior', 'Connect implementation', 'Verify readiness',
 const stageDescriptions = [
   'Describe the reusable behavior and the sentence people will use.',
   'Choose how the behavior runs and complete its generated handler contract.',
-  'Compile the implementation and produce executable readiness evidence.',
+  'Validate the definition or compile and test a custom handler.',
   'Inspect the exact human and agent projections before publishing.',
 ]
 
@@ -905,6 +905,7 @@ export function VerifyPhase({
   setExampleName: Dispatch<SetStateAction<string>>
   setDefinition: SetDefinition
 }) {
+  const custom = executionKind === 'reviewed-extension'
   const exampleInputs = definition.agent.examples[0]?.inputs ?? {}
   const [invalidExamples, setInvalidExamples] = useState<Set<string>>(() => new Set())
   const setExampleInput = (name: string, value: unknown) =>
@@ -932,10 +933,16 @@ export function VerifyPhase({
       <Button
         type="button"
         onClick={onCompile}
-        disabled={busy || invalidExamples.size > 0 || executionKind !== 'reviewed-extension'}
+        disabled={busy || invalidExamples.size > 0 || executionKind === 'unbound'}
       >
         <Code2 className="size-4" />
-        {busy ? 'Compiling and running…' : 'Compile and run conformance'}
+        {custom
+          ? busy
+            ? 'Compiling and running…'
+            : 'Compile and run conformance'
+          : busy
+            ? 'Validating…'
+            : 'Validate definition'}
       </Button>
       <Alert
         variant={!conformancePassed && diagnostics.length ? 'destructive' : 'default'}
@@ -948,15 +955,27 @@ export function VerifyPhase({
         }
       >
         {conformancePassed ? <CheckCircle2 /> : <AlertCircle />}
-        <AlertTitle>{conformancePassed ? 'Execution checks passed' : 'Not executable yet'}</AlertTitle>
-        <AlertDescription>{readinessDescription(diagnostics, conformancePassed)}</AlertDescription>
+        <AlertTitle>
+          {custom
+            ? conformancePassed
+              ? 'Execution checks passed'
+              : 'Not executable yet'
+            : conformancePassed
+              ? 'Definition validated'
+              : 'Definition needs validation'}
+        </AlertTitle>
+        <AlertDescription>{readinessDescription(diagnostics, conformancePassed, custom)}</AlertDescription>
       </Alert>
     </div>
   )
 }
 
-function readinessDescription(diagnostics: string[], conformancePassed: boolean) {
+function readinessDescription(diagnostics: string[], conformancePassed: boolean, custom: boolean) {
   if (diagnostics.length) return diagnostics.join(' ')
+  if (!custom)
+    return conformancePassed
+      ? 'The saved definition is valid. Review its bindings before publishing. No examples were executed.'
+      : 'Validate the saved definition and its bindings before review.'
   if (conformancePassed)
     return 'The handler passed static policy, compilation, and configured example execution. Review the behavior and projections before publishing.'
   return 'Replace the generated placeholder, then compile the handler to produce execution evidence.'

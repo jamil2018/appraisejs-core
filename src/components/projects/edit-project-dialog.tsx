@@ -46,10 +46,11 @@ export default function EditProjectDialog({
 
   function setEditorOpen(nextOpen: boolean) {
     setOpen(nextOpen)
-    if (!nextOpen) {
+    if (nextOpen) {
       setName(project.displayName)
       setDescription(project.description ?? '')
-      if (initiallyOpen) replace('/projects?project=' + encodeURIComponent(project.id), { scroll: false })
+    } else if (initiallyOpen) {
+      replace('/projects?project=' + encodeURIComponent(project.id), { scroll: false })
     }
   }
 
