@@ -349,21 +349,32 @@ function RecentItems({
                   <Icon className="size-3.5" aria-hidden="true" />
                 </Link>
               ))}
-              <EditProjectDialog
-                project={project}
-                title="Project settings"
-                popover
-                trigger={
-                  <button
-                    type="button"
-                    aria-label={`Project settings in ${project.displayName}`}
-                    title="Project settings"
-                    className={projectActionClass}
-                  >
-                    <Settings className="size-3.5" aria-hidden="true" />
-                  </button>
-                }
-              />
+              {project.id !== projectId ? (
+                <Link
+                  href={withProjectScope('/projects?configure=1', project.id)}
+                  aria-label={`Project settings in ${project.displayName}`}
+                  title="Project settings"
+                  className={projectActionClass}
+                >
+                  <Settings className="size-3.5" aria-hidden="true" />
+                </Link>
+              ) : (
+                <EditProjectDialog
+                  project={project}
+                  title="Project settings"
+                  popover
+                  trigger={
+                    <button
+                      type="button"
+                      aria-label={`Project settings in ${project.displayName}`}
+                      title="Project settings"
+                      className={projectActionClass}
+                    >
+                      <Settings className="size-3.5" aria-hidden="true" />
+                    </button>
+                  }
+                />
+              )}
             </div>
           </div>
         )

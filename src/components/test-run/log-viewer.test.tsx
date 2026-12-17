@@ -15,7 +15,11 @@ vi.mock('@/actions/test-run/test-run-actions', () => ({
 }))
 
 vi.mock('./download-logs-button', () => ({
-  DownloadLogsButton: ({ testRunId }: { testRunId: string }) => <div>Download logs for {testRunId}</div>,
+  DownloadLogsButton: ({ testRunId, targetProjectId }: { testRunId: string; targetProjectId?: string }) => (
+    <div>
+      Download logs for {testRunId} in {targetProjectId}
+    </div>
+  ),
 }))
 
 class MockEventSource {
@@ -70,11 +74,11 @@ describe('LogViewer', () => {
       ],
     })
 
-    render(<LogViewer testRunId="run-1" status={TestRunStatus.COMPLETED} />)
+    render(<LogViewer targetProjectId="project-a" testRunId="run-1" status={TestRunStatus.COMPLETED} />)
 
     expect(await screen.findByText('Run finished')).toBeInTheDocument()
     expect(screen.getByText('Completed')).toBeInTheDocument()
-    expect(screen.getByText('Download logs for run-1')).toBeInTheDocument()
+    expect(screen.getByText('Download logs for run-1 in project-a')).toBeInTheDocument()
   })
 
   it('renders duplicate log entries without dropping repeated messages', async () => {

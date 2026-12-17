@@ -49,6 +49,7 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
           return
         }
 
+        setError(null)
         setLogs(parseLogMessages(response.data))
         setConnectionStatus('completed')
       })

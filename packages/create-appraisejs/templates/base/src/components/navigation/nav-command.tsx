@@ -134,7 +134,12 @@ export default function NavCommand({
         <CommandList>
           <CommandEmpty>No results found.</CommandEmpty>
           {commandMode ? (
-            <NavCommandSearch commandMode={commandMode} searchQuery={searchQuery} onSelectRoute={handleNavigate} />
+            <NavCommandSearch
+              projectId={projectId}
+              commandMode={commandMode}
+              searchQuery={searchQuery}
+              onSelectRoute={handleNavigate}
+            />
           ) : (
             <>
               {navigationCommandGroups.map(group => (

@@ -393,7 +393,7 @@ function DeleteProjectDialog({ project }: { project: Project }) {
       open={open}
       onOpenChange={nextOpen => {
         setOpen(nextOpen)
-        if (!nextOpen) setConfirmation('')
+        setConfirmation('')
       }}
     >
       <DialogTrigger

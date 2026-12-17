@@ -48,7 +48,7 @@ type DefinitionSetter = (definition: DraftDefinition | ((current: DraftDefinitio
 type BooleanSetter = (value: boolean) => void
 type DiagnosticsSetter = (diagnostics: string[]) => void
 type PreviewSetter = (preview: unknown) => void
-type ArtifactFingerprintSetter = (fingerprint: string) => void
+type ArtifactFingerprintSetter = (fingerprint: string | null) => void
 type PublishedStep = { id: string; version: string; signature: string }
 type PublishedSetter = (published: PublishedStep | null) => void
 type Router = { push: (href: string) => void; replace: (href: string) => void }
@@ -173,6 +173,10 @@ async function saveChangedArtifact({
   savedArtifactFingerprint: string | null
   setSavedArtifactFingerprint: ArtifactFingerprintSetter
 }) {
+  if (definition.execution.kind !== 'reviewed-extension') {
+    setSavedArtifactFingerprint(null)
+    return true
+  }
   const nextFingerprint = artifactFingerprint(handlerSource, exampleName, definition)
   if (savedArtifactFingerprint === nextFingerprint) return true
   if (!(await saveDraftArtifact(record, handlerSource, exampleName, definition))) return false
@@ -250,8 +254,15 @@ async function persistDraft({ canSave, manageBusy = true, setBusy, ...input }: P
   }
 }
 
+async function validateBoundDraft(id: string) {
+  const result = await validateStepDefinitionDraftAction(id)
+  const report = result.data as { valid?: boolean; blockers?: { message: string }[] } | undefined
+  if (result.success && report?.valid) return []
+  if (report?.blockers?.length) return report.blockers.map(blocker => blocker.message)
+  return [actionError(result)]
+}
+
 async function compileDraft({
-  draft,
   definition,
   exampleName,
   handlerSource,
@@ -263,7 +274,6 @@ async function compileDraft({
   setBusy,
   setSavedArtifactFingerprint,
 }: {
-  draft: DraftRecord | null
   definition: DraftDefinition
   exampleName: string
   handlerSource: string
@@ -277,8 +287,15 @@ async function compileDraft({
 }) {
   setBusy(true)
   try {
-    const saved = (await persist()) ?? draft
+    setConformancePassed(false)
+    const saved = await persist()
     if (!saved) return
+    if (definition.execution.kind !== 'reviewed-extension') {
+      const diagnostics = await validateBoundDraft(saved.id)
+      setDiagnostics(diagnostics)
+      setConformancePassed(diagnostics.length === 0)
+      return
+    }
     const compiled = await compileAndReadDraft(saved)
     if (!compiled) return
     setDiagnostics(compiled.diagnostics ?? [])
@@ -460,7 +477,6 @@ function useEditorActions({
     })
   const compile = () =>
     compileDraft({
-      draft,
       definition,
       exampleName,
       handlerSource,

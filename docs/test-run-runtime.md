@@ -11,6 +11,11 @@ There are two execution intents:
 - `INDEPENDENT`: created from a target-owned authored snapshot and required to have no Journey binding. Its output is
   diagnostic and cannot satisfy Journey evidence, triage, decisions, or closure.
 
+For independent runs selected by tag, an active tagged suite provides the case context. A case tagged directly
+must belong to a single active suite when no selected tag identifies its suite. Ambiguous selections require
+choosing one suite explicitly. Each case occurs once per capsule. Linux Firefox workers without a home directory
+use an isolated temporary home for browser caches.
+
 Both paths share capsule materialization, immutable blob storage, preflight, execution-attempt ownership, process
 management, logs, and reports. A remote target uses its frozen non-secret environment packet; mutable environment
 state is never substituted after sealing.

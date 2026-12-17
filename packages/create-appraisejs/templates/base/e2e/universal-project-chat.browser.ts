@@ -111,6 +111,7 @@ test('project chat reports scoped seven-day outcomes and saves the reviewed suit
   const suite = { targetProjectId: local.targetProjectId, name: 'Checkout smoke' }
   await composer.fill('Create a test suite named "Checkout smoke"')
   await composer.press('Enter')
+  await transcript.getByText('Would you like to review this new test suite?', { exact: true }).click()
   const review = transcript.getByRole('link', { name: /review test suite/i })
   await expect(review).toBeVisible()
   expect(await prisma.testSuite.count({ where: suite })).toBe(0)
@@ -273,7 +274,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
   const help = await ask('Show chat commands')
   await expect(help).toContainText(/environment|locator|module/i)
   const savedChat = page.url()
-  const href = (path: string) => `${path}?project=${projectId}`
+  const href = (path: string) => `${path}${path.includes('?') ? '&' : '?'}project=${projectId}`
   for (const [plural, path] of [
     ['test cases', '/test-cases'],
     ['test suites', '/test-suites'],
@@ -283,7 +284,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
     ['environments', '/environments'],
     ['locators', '/locators'],
     ['locator groups', '/locator-groups'],
-    ['Quality Journeys', '/quality-journeys'],
+    ['Quality Journeys', '/conversations/new?history=journeys'],
     ['step definitions', '/step-definitions'],
     ['test runs', '/test-runs'],
     ['reports', '/reports'],

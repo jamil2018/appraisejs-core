@@ -158,7 +158,7 @@ const LocatorGroupForm = ({
                 value={field.state.value || null}
                 onValueChange={value => field.handleChange(value)}
               >
-                <SelectTrigger>
+                <SelectTrigger id={field.name}>
                   <SelectValue placeholder="Select a module" />
                 </SelectTrigger>
                 <SelectContent isEmpty={moduleList.length === 0}>

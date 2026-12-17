@@ -1,5 +1,6 @@
 'use client'
 
+import { useCallback } from 'react'
 import type { ActionResponseData } from '@/types/form/actionHandler'
 import type { TestCase, TestRun, TestSuite } from '@prisma/client'
 import { ListChecks, TestTubeDiagonal, TestTubes } from 'lucide-react'
@@ -12,6 +13,7 @@ import { EntitySearchCommand } from './entity-search-command'
 import type { SearchCommandMode } from './nav-command-helpers'
 
 type NavCommandSearchProps = {
+  projectId?: string
   commandMode: SearchCommandMode
   searchQuery: string
   onSelectRoute: (href: string) => void
@@ -38,10 +40,15 @@ function getTestCaseRows(data: ActionResponseData | undefined): TestCase[] {
 }
 
 function getTestRunRows(data: ActionResponseData | undefined): TestRun[] {
-  return Array.isArray(data) ? data.filter(isTestRunRow) : []
+  const rows = data && typeof data === 'object' && 'items' in data ? data.items : data
+  return Array.isArray(rows) ? rows.filter(isTestRunRow) : []
 }
 
-export function NavCommandSearch({ commandMode, searchQuery, onSelectRoute }: NavCommandSearchProps) {
+export function NavCommandSearch({ commandMode, searchQuery, onSelectRoute, projectId }: NavCommandSearchProps) {
+  const searchRuns = useCallback(
+    () => getAllTestRunsAction(undefined, { q: searchQuery.trim() }, projectId),
+    [projectId, searchQuery],
+  )
   switch (commandMode) {
     case 'search-test-suite':
       return (
@@ -72,7 +79,7 @@ export function NavCommandSearch({ commandMode, searchQuery, onSelectRoute }: Na
         <EntitySearchCommand
           searchQuery={searchQuery}
           entityName="Test Run"
-          fetchAction={getAllTestRunsAction}
+          fetchAction={searchRuns}
           getEntities={getTestRunRows}
           searchKey="name"
           icon={<ListChecks className="size-4" />}

@@ -29,7 +29,7 @@ import {
   type PrismaClient,
 } from '@prisma/client'
 import type { TestRunExecutionResult } from '@/lib/executor/types'
-import { formatLogsForStorage, type LogEntry } from '@/lib/test-run/log-formatter'
+import { formatLogsForStorage, parseStoredLogs, type LogEntry } from '@/lib/test-run/log-formatter'
 import { processManager } from '@/lib/test-run/process-manager'
 import { createTestRunLogger } from '@/lib/test-run/winston-logger'
 import { TestRunLogger } from '@/lib/test-run/test-run-logger'
@@ -60,6 +60,7 @@ import {
 } from '@/services/test-run/run-evidence-summary-service'
 import {
   buildOrExpression,
+  taggedCaseSelection,
   buildTestRunsWhereClause,
   isCancelledOrCancellingStatus,
   normalizeSuiteSelection,
@@ -211,7 +212,7 @@ export async function listTestSuiteTestCases(targetProjectId: string) {
   })
 }
 
-type TestRunTestCaseLink = { testCaseId: string; testSuiteId?: string | null }
+type TestRunTestCaseLink = { testCaseId: string; testSuiteId: string }
 
 type ResolvedTestRunFilters = {
   tagExpression: string | null
@@ -262,37 +263,22 @@ async function resolveTaggedTestRunFilters(tagIds: string[], targetProjectId: st
     throw new ServiceError('One or more selected tags do not belong to the active project.', 'VALIDATION', 400)
 
   const tagExpression = buildOrExpression(tags.map(tag => `(${tag.tagExpression})`))
-  const tagFilteredTestCases = await prisma.testCase.findMany({
+  const selectedTags = { id: { in: tagIds }, targetProjectId, archivedAt: null }
+  const activeSuite = { targetProjectId, archivedAt: null, module: { is: { targetProjectId, archivedAt: null } } }
+  const cases = await prisma.testCase.findMany({
     where: {
       targetProjectId,
       archivedAt: null,
-      OR: [
-        {
-          tags: {
-            some: { id: { in: tagIds }, archivedAt: null },
-          },
-        },
-        {
-          TestSuite: {
-            some: {
-              archivedAt: null,
-              module: { archivedAt: null },
-              tags: { some: { id: { in: tagIds }, archivedAt: null } },
-            },
-          },
-        },
-      ],
+      OR: [{ tags: { some: selectedTags } }, { TestSuite: { some: { ...activeSuite, tags: { some: selectedTags } } } }],
+    },
+    select: {
+      id: true,
+      title: true,
+      TestSuite: { where: activeSuite, select: { id: true, tags: { where: selectedTags, select: { id: true } } } },
     },
   })
 
-  return {
-    tagExpression,
-    tags,
-    testRunTestCases: tagFilteredTestCases.map(testCase => ({
-      testCaseId: testCase.id,
-      testSuiteId: null,
-    })),
-  }
+  return { tagExpression, tags, testRunTestCases: cases.map(taggedCaseSelection) }
 }
 
 async function resolveSuiteTestRunFilters(
@@ -1005,17 +991,12 @@ export async function createTestRunFromValidatedValue(
   if (moduleId && (value.tags.length || !value.testSuites.length))
     throw new ServiceError('Choose suites from this module.', 'VALIDATION', 400)
   const { tags, testRunTestCases } = await resolveTagExpressionAndTestCases(value, targetProjectId)
-  if (testRunTestCases.some(selection => !selection.testSuiteId))
-    throw new ServiceError('Independent authored runs require explicit suite/case selections.', 'VALIDATION', 400)
   return createIndependentAuthoredCapsuleTestRun({
     targetProjectId,
     moduleId,
     environmentId: value.environmentId,
     name: value.name,
-    selections: testRunTestCases.map(selection => ({
-      testSuiteId: selection.testSuiteId as string,
-      testCaseId: selection.testCaseId,
-    })),
+    selections: testRunTestCases,
     browserEngine: value.browserEngine,
     testWorkersCount: value.testWorkersCount || 1,
     tagIds: tags.map(tag => tag.id),
@@ -1038,6 +1019,8 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
   const selections = [
     ...new Map(input.selections.map(item => [`${item.testSuiteId}:${item.testCaseId}`, item])).values(),
   ]
+  if (new Set(selections.map(item => item.testCaseId)).size !== selections.length)
+    throw new ServiceError('Select each test case in only one suite.', 'VALIDATION', 400)
   if (selections.length === 0) throw new ServiceError('Select at least one authored test case.', 'VALIDATION', 400)
   const [environment, cases, targetProject] = await Promise.all([
     prisma.environment.findFirst({
@@ -1272,10 +1255,7 @@ export async function getTestRunLogsService(
     createTestRunArtifactAccess(createTestRunArtifactContext(appraiseRoot), client),
     { runId: testRunId, kind: 'log', expectedTargetProjectId },
   )
-  return text
-    .split('\n')
-    .filter(Boolean)
-    .map((message, index) => ({ type: 'stdout', message, timestamp: new Date(index) }))
+  return parseStoredLogs(text)
 }
 
 export async function getTestRunLogTailService(
@@ -1295,10 +1275,7 @@ export async function getTestRunLogTailService(
   const tail = await readLogTail(artifact.absolutePath, Math.min(maxBytes, artifact.maxBytes))
   return {
     ...tail,
-    logs: tail.text
-      .split('\n')
-      .filter(Boolean)
-      .map((message, index) => ({ type: 'stdout' as const, message, timestamp: new Date(index) })),
+    logs: parseStoredLogs(tail.text),
   }
 }
 

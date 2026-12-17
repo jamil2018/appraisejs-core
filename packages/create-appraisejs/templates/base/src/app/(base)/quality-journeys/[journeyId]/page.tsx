@@ -1,3 +1,4 @@
+import { journeyDisplayTitle } from './journey-display-title'
 import { readJourneyAccess } from '@/services/coordinator/journey-sign-in'
 import { JourneyAccess } from './journey-sign-in'
 import { readJourneyDesigner } from '@/services/coordinator/journey-design-service'
@@ -910,13 +911,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     !initialSnapshot?.activity?.running
   const checkAlternatives = showAgentSetup && detail.attempts.length === 0
   const title = requirementSummary.split('\n')[0].slice(0, 100)
-  const titleWords = requirementSummary
-    .split('\n', 1)[0]
-    .replace(/https?:\/\/\S+/gi, '')
-    .split(/(?<=[.!?])\s+/, 1)[0]
-    .trim()
-  const displayTitle =
-    (titleWords.length > 76 ? `${titleWords.slice(0, 77).replace(/\s+\S*$/, '')}…` : titleWords) || 'Quality Journey'
+  const displayTitle = journeyDisplayTitle(requirementSummary)
   const focusHasDecisionCard =
     (focus.destination === 'analysis' && Boolean(activeAnalysis)) ||
     (focus.kind === 'review-changes' && stage === 'SCENARIO_REVIEW')
