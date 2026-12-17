@@ -1,3 +1,4 @@
+import { parseQualityJourneyRequirement } from '../../src/lib/quality-journey/requirement-values'
 import { seedHistoricalJourney } from '../../src/test/historical-journey-fixture'
 import { randomUUID } from 'node:crypto'
 import prisma from '../../src/config/db-config'
@@ -155,6 +156,13 @@ async function seed({
     receiptOnly === 'saved-heading'
       ? 'The saved Receipt heading is visible and contains LOCAL-123'
       : 'An order ID is shown'
+  const revision = await prisma.qualityJourneyRevision.findFirstOrThrow({
+    where: { journeyId, id: journey.activeRevisionIds.journey },
+    select: { contentJson: true },
+  })
+  const intake = parseQualityJourneyRequirement(JSON.parse(revision.contentJson))
+  const sourceRefs = ['intake.objective']
+  if (intake.environmentIds !== undefined) sourceRefs.push('intake.environmentIds')
   const charter = {
     charterId: artifactId,
     analysisRevisionId: revisionId,
@@ -175,7 +183,7 @@ async function seed({
             {
               requirementId: 'REQ-CHECKOUT',
               statement: 'A shopper can read an existing receipt.',
-              sourceRefs: ['intake.objective'],
+              sourceRefs,
             },
           ],
           obligations: [
@@ -205,7 +213,7 @@ async function seed({
             {
               requirementId: 'REQ-CHECKOUT',
               statement: 'A shopper submits an order.',
-              sourceRefs: ['intake.objective'],
+              sourceRefs,
             },
           ],
           obligations: [

@@ -140,7 +140,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   const copyPage = await page.context().newPage()
   await copyPage.goto((await main.getByRole('link', { name: 'Duplicate as draft' }).getAttribute('href'))!)
   await expect(copyPage.getByRole('heading', { name: 'Copy of ' + title })).toBeVisible()
-  await expect(copyPage.getByText('Draft / Not runnable', { exact: true })).toBeVisible()
+  await expect(copyPage.getByText('Draft · Not runnable', { exact: true })).toBeVisible()
   await selectTestSuites(copyPage, 'Checkout / Smoke')
   await copyPage.getByRole('button', { name: /Continue/ }).click()
   await expect(copyPage.getByRole('button', { name: 'Save test case' })).toHaveCount(0)
