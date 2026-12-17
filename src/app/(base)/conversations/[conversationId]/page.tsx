@@ -153,7 +153,7 @@ export default async function ConversationPage({
         }
         header={
           <ChatThreadHeader title={conversation.title} projectName={scope.displayName}>
-            <details className="max-w-[55%] shrink-0 text-xs open:space-y-2">
+            <details className="max-w-[55%] shrink-0 text-xs open:max-h-[35dvh] open:space-y-2 open:overflow-y-auto open:px-1 open:pb-3">
               <summary className="app-focus cursor-pointer rounded-md py-1.5 text-muted-foreground hover:text-foreground">
                 Lookup settings
               </summary>
