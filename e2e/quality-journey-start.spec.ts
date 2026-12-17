@@ -428,8 +428,10 @@ test('Journey stage map remains readable for incomplete lifecycle snapshots @smo
     if (summary) {
       await expect(current).toHaveText(summary)
       await expect(stages.locator(':scope > li > details[open] > summary')).toHaveText([summary])
-      if (stage === 'CLOSED')
-        await expect(stages.locator('li[data-state="complete"] > details > summary')).toHaveText([summary])
+      if (stage === 'CLOSED') {
+        await expect(stages.locator(':scope > li > details > summary')).toHaveText(['Scenario design', 'Results'])
+        await expect(stages.locator(':scope > li:not([data-state="complete"])')).toHaveCount(0)
+      }
     } else {
       await expect(stages.locator('li')).toHaveCount(0)
       await expect(page.getByRole('listitem', { name: 'Your original brief' })).toContainText(
@@ -960,6 +962,7 @@ test('Journey accepts typed and keyboard-selected answers and resumes at 320px @
   const messages = page.getByRole('list', { name: 'Conversation messages' })
   await expect(messages.getByText('Answer recorded for this Journey.')).toBeVisible()
   await expect(page.getByRole('heading', { name: second.prompt })).toBeVisible()
+  await currentQuestion.getByRole('button', { name: 'Other', exact: true }).click()
   const answer = currentQuestion.getByRole('textbox', { name: /^Your answer\s*:/ })
   await answer.fill('Considering a different option')
   await page.reload()
