@@ -200,15 +200,11 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   const composer = page.locator('form').filter({ has: brief })
   await expectWorkspaceAlignment(composer, 'compact')
-  await expect
-    .poll(() => composer.evaluate(element => window.innerHeight - element.getBoundingClientRect().bottom))
-    .toBeLessThanOrEqual(52)
+  await expect(composer).toBeInViewport({ ratio: 1 })
   await page.setViewportSize({ width: 320, height: 900 })
   await brief.fill('Check guest checkout.')
   await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0)
-  await expect
-    .poll(() => composer.evaluate(element => window.innerHeight - element.getBoundingClientRect().bottom))
-    .toBeLessThanOrEqual(52)
+  await expect(composer).toBeInViewport({ ratio: 1 })
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
   expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(0)
   const setup = page.getByRole('link', { name: /^(Set up Codex|Sign in to Codex)$/ })

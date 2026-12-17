@@ -111,13 +111,13 @@ export interface ReadCollaborationSnapshotResult {
   snapshotHash: string
 }
 
+export const missingManifestGuidance =
+  'No collaboration manifest found. Publish a snapshot to the tracked branch before receiving changes.'
+
 export async function readCollaborationSnapshot(root: string): Promise<ReadCollaborationSnapshotResult> {
   const manifestBytes = await readBoundedFile(root, 'manifest.json', MAX_COLLABORATION_RECORD_BYTES).catch(
     (error: unknown) => {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
-        throw new Error(
-          'No collaboration manifest found. Publish a snapshot to the tracked branch before receiving changes.',
-        )
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') throw new Error(missingManifestGuidance)
       throw error
     },
   )

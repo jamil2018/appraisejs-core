@@ -554,6 +554,11 @@ function ActiveOperationPanel({
           {operation.intent.toLowerCase()} · {operation.state.toLowerCase().replaceAll('_', ' ')} ·{' '}
           {operation.changeCount} reviewed records
         </p>
+        {operation.guidance ? (
+          <p role="status" className="mt-2 text-sm">
+            {operation.guidance}
+          </p>
+        ) : null}
         {exact ? <p className="wrap-anywhere font-mono text-xs text-muted-foreground">{operation.id}</p> : null}
       </div>
       {operation.reviewItems.length ? (
