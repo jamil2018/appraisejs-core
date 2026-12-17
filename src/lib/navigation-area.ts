@@ -5,6 +5,6 @@ export function currentNavigationArea(pathname: string): NavigationArea {
   if (!segment || segment === 'quality-journeys' || segment === 'conversations') return 'chats'
   if (segment === 'studio') return 'studio'
   if (segment === 'collaboration') return 'integrations'
-  if (segment === 'settings' || segment === 'help') return 'settings'
+  if (segment === 'settings' || segment === 'help' || segment === 'environments') return 'settings'
   return 'workspace'
 }
