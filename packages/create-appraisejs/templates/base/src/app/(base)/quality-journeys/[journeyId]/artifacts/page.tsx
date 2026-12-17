@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { artifactParameters } from './artifact-parameters'
 import Link from 'next/link'
 import { Archive, Download, ExternalLink } from 'lucide-react'
 
@@ -48,6 +49,7 @@ export default async function QualityJourneyArtifactLibraryPage({ params, search
     query: query?.query,
     offset,
   })
+  const outOfRange = library.offset > 0 && !library.entries.length && library.total > 0
   const hasPrevious = library.offset > 0
   const hasNext = library.offset + library.entries.length < library.total
 
@@ -98,8 +100,13 @@ export default async function QualityJourneyArtifactLibraryPage({ params, search
             nativeButton={false}
             render={<Link href={href(journeyId, project.id, { query: query?.query })} />}
           >
-            All ({library.total})
+            {query?.kind ? 'All' : `All (${library.total})`}
           </Button>
+          {query?.kind && !library.kinds.some(kind => kind === query.kind) && (
+            <Badge variant="outline" className="max-w-full whitespace-normal [overflow-wrap:anywhere]">
+              {label(query.kind)}
+            </Badge>
+          )}
           {library.kinds.map(kind => (
             <Button
               key={kind}
@@ -133,62 +140,76 @@ export default async function QualityJourneyArtifactLibraryPage({ params, search
         </form>
       </header>
 
-      <ArtifactEntries
-        entries={library.entries}
-        journeyId={journeyId}
-        projectId={project.id}
-        clearHref={query?.kind || query?.query ? href(journeyId, project.id, {}) : undefined}
-      />
+      {outOfRange ? (
+        <CollectionEmpty title="No more artifacts on this page">
+          <Button
+            nativeButton={false}
+            variant="outline"
+            render={<Link href={href(journeyId, project.id, { kind: query?.kind, query: query?.query })} />}
+          >
+            Back to first page
+          </Button>
+        </CollectionEmpty>
+      ) : (
+        <ArtifactEntries
+          entries={library.entries}
+          journeyId={journeyId}
+          parameters={artifactParameters(project.id, query)}
+          clearHref={query?.kind || query?.query ? href(journeyId, project.id, {}) : undefined}
+        />
+      )}
 
-      <nav className="flex items-center justify-between gap-3" aria-label="Artifact library pagination">
-        {hasPrevious ? (
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={
-              <Link
-                href={href(journeyId, project.id, {
-                  kind: query?.kind,
-                  query: query?.query,
-                  offset: String(Math.max(0, offset - library.limit)),
-                })}
-              />
-            }
-          >
-            Previous
-          </Button>
-        ) : (
-          <Button disabled type="button" variant="outline">
-            Previous
-          </Button>
-        )}
-        <p className="text-sm text-muted-foreground">
-          {library.total
-            ? `${library.offset + 1}-${library.offset + library.entries.length} of ${library.total}`
-            : '0 artifacts'}
-        </p>
-        {hasNext ? (
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={
-              <Link
-                href={href(journeyId, project.id, {
-                  kind: query?.kind,
-                  query: query?.query,
-                  offset: String(offset + library.limit),
-                })}
-              />
-            }
-          >
-            Next
-          </Button>
-        ) : (
-          <Button disabled type="button" variant="outline">
-            Next
-          </Button>
-        )}
-      </nav>
+      {!outOfRange && (
+        <nav className="flex items-center justify-between gap-3" aria-label="Artifact library pagination">
+          {hasPrevious ? (
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={
+                <Link
+                  href={href(journeyId, project.id, {
+                    kind: query?.kind,
+                    query: query?.query,
+                    offset: String(Math.max(0, offset - library.limit)),
+                  })}
+                />
+              }
+            >
+              Previous
+            </Button>
+          ) : (
+            <Button disabled type="button" variant="outline">
+              Previous
+            </Button>
+          )}
+          <p className="text-sm text-muted-foreground">
+            {library.total
+              ? `${library.offset + 1}-${library.offset + library.entries.length} of ${library.total}`
+              : '0 artifacts'}
+          </p>
+          {hasNext ? (
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={
+                <Link
+                  href={href(journeyId, project.id, {
+                    kind: query?.kind,
+                    query: query?.query,
+                    offset: String(offset + library.limit),
+                  })}
+                />
+              }
+            >
+              Next
+            </Button>
+          ) : (
+            <Button disabled type="button" variant="outline">
+              Next
+            </Button>
+          )}
+        </nav>
+      )}
     </div>
   )
 }
@@ -197,19 +218,19 @@ type LibraryEntry = Awaited<ReturnType<typeof listQualityJourneyArtifactLibrary>
 function ArtifactEntries({
   entries,
   journeyId,
-  projectId,
+  parameters,
   clearHref,
 }: {
   entries: LibraryEntry[]
   journeyId: string
-  projectId: string
+  parameters: string
   clearHref?: string
 }) {
   return (
     <section className="space-y-3" aria-label="Journey artifacts">
       {entries.length ? (
         entries.map(entry => (
-          <ArtifactCard key={entry.entryId} entry={entry} journeyId={journeyId} projectId={projectId} />
+          <ArtifactCard key={entry.entryId} entry={entry} journeyId={journeyId} parameters={parameters} />
         ))
       ) : (
         <EmptyArtifacts clearHref={clearHref} />
@@ -217,7 +238,15 @@ function ArtifactEntries({
     </section>
   )
 }
-function ArtifactCard({ entry, journeyId, projectId }: { entry: LibraryEntry; journeyId: string; projectId: string }) {
+function ArtifactCard({
+  entry,
+  journeyId,
+  parameters,
+}: {
+  entry: LibraryEntry
+  journeyId: string
+  parameters: string
+}) {
   return (
     <Card>
       <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -238,7 +267,7 @@ function ArtifactCard({ entry, journeyId, projectId }: { entry: LibraryEntry; jo
           nativeButton={false}
           render={
             <Link
-              href={`/quality-journeys/${encodeURIComponent(journeyId)}/artifacts/${encodeURIComponent(entry.entryId)}?project=${encodeURIComponent(projectId)}`}
+              href={`/quality-journeys/${encodeURIComponent(journeyId)}/artifacts/${encodeURIComponent(entry.entryId)}?${parameters}`}
             />
           }
         >

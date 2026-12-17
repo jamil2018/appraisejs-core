@@ -1,3 +1,5 @@
+import { CollectionEmpty } from '@/components/data-state/collection-layout'
+import { Button } from '@/components/ui/button'
 import PageHeader from '@/components/typography/page-header'
 import React from 'react'
 import { Metadata } from 'next'
@@ -67,13 +69,34 @@ const CreateTestCaseFromTemplate = async ({
         )}
         <PageHeader>Create Test Case From Template</PageHeader>
       </div>
-      <CreateFromTemplateForm
-        resources={resources}
-        templateTestCases={templateTestCases}
-        selectedTemplateTestCase={selectedTemplateTestCase}
-        convertedTemplateData={convertedTemplateData}
-        returnPath={back ?? withProjectScope('/test-cases', project.id)}
-      />
+      {templateTestCases.length === 0 ? (
+        <CollectionEmpty
+          title="No case templates yet"
+          description="Create a reusable template or start a test case from scratch."
+        >
+          <Button
+            nativeButton={false}
+            render={<Link href={withProjectScope('/template-test-cases/create', project.id)} />}
+          >
+            Create case template
+          </Button>
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link href={withProjectScope('/test-cases/create', project.id)} />}
+          >
+            Start from scratch
+          </Button>
+        </CollectionEmpty>
+      ) : (
+        <CreateFromTemplateForm
+          resources={resources}
+          templateTestCases={templateTestCases}
+          selectedTemplateTestCase={selectedTemplateTestCase}
+          convertedTemplateData={convertedTemplateData}
+          returnPath={back ?? withProjectScope('/test-cases', project.id)}
+        />
+      )}
     </div>
   )
 }

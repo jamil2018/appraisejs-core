@@ -141,7 +141,13 @@ export function testCaseFormReducer(state: TestCaseFormState, action: TestCaseFo
         nodesOrder: action.payload.nodesOrder,
         flowBlocks: action.payload.flowBlocks,
         appliedTemplateId: action.payload.appliedTemplateId,
-        errors: { ...state.errors, steps: undefined, templateTestCaseId: undefined },
+        errors: {
+          ...state.errors,
+          steps: undefined,
+          templateTestCaseId: undefined,
+          title: undefined,
+          description: undefined,
+        },
       }
     case 'addTestSuite':
       return {

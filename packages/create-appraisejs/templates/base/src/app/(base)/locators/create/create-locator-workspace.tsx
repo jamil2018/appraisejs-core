@@ -231,7 +231,10 @@ export default function CreateLocatorWorkspace({
                       {session.currentUrl || session.launchSource.url}
                     </div>
                     <div className="break-words text-muted-foreground">
-                      {session.pageTitle || 'Waiting for page metadata'}
+                      {session.pageTitle ||
+                        (session.status === 'starting' || session.status === 'ready'
+                          ? 'Waiting for page metadata'
+                          : 'Page title unavailable')}
                     </div>
                   </div>
 
@@ -266,11 +269,15 @@ export default function CreateLocatorWorkspace({
                 </AlertDescription>
               </Alert>
             ) : (
-              <Alert>
-                <AlertTitle>Waiting for a picked selector</AlertTitle>
+              <Alert role="status">
+                <AlertTitle>
+                  {session?.status === 'ready' || session?.status === 'starting'
+                    ? 'Waiting for a picked selector'
+                    : 'Manual selector'}
+                </AlertTitle>
                 <AlertDescription>
-                  You can keep working manually below, but manual and file-backed selectors are uniqueness-unverified at
-                  authoring. Managed runtime validates their required cardinality before acting.
+                  {session?.status === 'error' && 'Retry the picker or enter a selector below. '}
+                  Appraise checks how many elements match a manual or file-backed selector when the test runs.
                 </AlertDescription>
               </Alert>
             )}

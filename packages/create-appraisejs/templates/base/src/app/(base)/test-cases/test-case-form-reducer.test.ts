@@ -15,6 +15,34 @@ const definition: StepDefinitionOption = {
 }
 
 describe('testCaseFormReducer', () => {
+  it('clears errors only for fields replaced by a new template', () => {
+    const state = createTestCaseFormState({
+      defaultNodesOrder: {},
+      defaultFlowBlocks: [],
+      testSuites: [],
+      tags: [],
+      initialWizardStep: 0,
+    })
+    const next = testCaseFormReducer(
+      {
+        ...state,
+        errors: { title: ['Missing title'], description: ['Missing description'], testSuiteIds: ['Select a suite'] },
+      },
+      {
+        type: 'applyTemplateConversion',
+        payload: {
+          title: 'Login',
+          description: 'Sign in',
+          nodesOrder: {},
+          flowBlocks: [],
+          appliedTemplateId: 'template',
+        },
+      },
+    )
+    expect(next.errors.title).toBeUndefined()
+    expect(next.errors.description).toBeUndefined()
+    expect(next.errors.testSuiteIds).toEqual(['Select a suite'])
+  })
   it('preserves authored node order and blocks when switching authoring views', () => {
     const first = createAuthoredFlowNode(definition, 'first')
     const second = { ...createAuthoredFlowNode(definition, 'second'), order: 2 }

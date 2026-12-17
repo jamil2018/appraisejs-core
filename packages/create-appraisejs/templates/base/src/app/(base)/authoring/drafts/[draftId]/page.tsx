@@ -99,7 +99,7 @@ export default async function ScenarioDraftPage({
   if (copy === null) {
     return (
       <div className="space-y-3">
-        <PageHeader>{heading}</PageHeader>
+        <PageHeader className="[overflow-wrap:anywhere]">{heading}</PageHeader>
         <p role="alert">
           AppraiseJS could not verify that this scenario’s step and resource references can be copied into a draft.
         </p>
@@ -116,7 +116,7 @@ export default async function ScenarioDraftPage({
         <Link href={back} className="app-focus inline-block text-sm text-info underline">
           {selectedSuite ? 'Back to suite' : 'Back to Authoring'}
         </Link>
-        <PageHeader>{heading}</PageHeader>
+        <PageHeader className="[overflow-wrap:anywhere]">{heading}</PageHeader>
         <p className="text-sm font-medium">Published · version {version}</p>
         {caseId ? (
           <Link
@@ -150,8 +150,8 @@ export default async function ScenarioDraftPage({
       <Link href={back} className="app-focus inline-block text-sm text-info underline">
         {selectedSuite ? 'Back to suite' : 'Back to Authoring'}
       </Link>
-      <PageHeader>{heading}</PageHeader>
-      <div className="space-y-1">
+      <PageHeader className="[overflow-wrap:anywhere]">{heading}</PageHeader>
+      <div className="space-y-1 [overflow-wrap:anywhere]">
         <p className="text-sm font-medium">Draft · Not runnable</p>
         {selectedModule && selectedSuite && (
           <p>

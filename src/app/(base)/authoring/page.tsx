@@ -576,7 +576,10 @@ export default async function AuthoringPage({
           <ul className="space-y-1">
             {drafts.map(draft => (
               <li key={draft.id} className="flex flex-wrap items-center gap-2">
-                <Link className={linkClass} href={scenarioDraftHref(projectId, draft.id)}>
+                <Link
+                  className={linkClass + ' min-w-0 [overflow-wrap:anywhere]'}
+                  href={scenarioDraftHref(projectId, draft.id)}
+                >
                   {draft.title}
                 </Link>
                 <span className="text-sm text-muted-foreground">

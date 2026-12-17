@@ -522,7 +522,9 @@ describe('QualityJourneyCreateForm', () => {
   })
 
   it('offers archived drafts a restore path', async () => {
-    mocks.restoreDraft.mockResolvedValue({ success: true, data: { draft: { id: 'draft-1' } } })
+    mocks.restoreDraft
+      .mockResolvedValueOnce({ success: false, error: 'The draft has changed. Reload it.' })
+      .mockResolvedValue({ success: true, data: { draft: { id: 'draft-1' } } })
     const user = userEvent.setup()
     render(
       <QualityJourneyCreateForm
@@ -537,6 +539,8 @@ describe('QualityJourneyCreateForm', () => {
         }}
       />,
     )
+    await user.click(screen.getByRole('button', { name: 'Restore draft' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The draft has changed. Reload it.')
     await user.click(screen.getByRole('button', { name: 'Restore draft' }))
     expect(mocks.restoreDraft).toHaveBeenCalledWith({ draftId: 'draft-1', expectedVersion: 3 }, 'project-1')
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
