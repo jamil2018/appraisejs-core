@@ -126,12 +126,15 @@ describe('LogViewer', () => {
   })
 
   it('keeps earlier logs visible across a transport interruption and reports a permanent disconnect', async () => {
-    const source = new MockEventSource('test')
+    let source!: MockEventSource
     vi.stubGlobal(
       'EventSource',
-      vi.fn(function () {
-        return source
-      }),
+      class extends MockEventSource {
+        constructor(url: string) {
+          super(url)
+          source = this
+        }
+      },
     )
     render(<LogViewer targetProjectId="scope" testRunId="running" status={TestRunStatus.RUNNING} />)
     source.readyState = MockEventSource.OPEN
