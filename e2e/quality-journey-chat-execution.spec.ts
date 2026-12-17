@@ -353,7 +353,7 @@ test('saved checkout chat restores one authorized failing attempt and its scoped
     await expect(timeline).toContainText('2 of 2 steps reported')
     await expect(timeline).toContainText('Passed')
     await expect(timeline).toContainText('Failed')
-    await expect(timeline.locator('pre')).toContainText('Target text did not contain')
+    await expect(timeline.locator('pre')).toContainText('Expected checkout-confirmation to equal "Order number:"')
     await cockpit.getByRole('link', { name: 'View technical logs' }).click()
     await expect(page.locator('#test-run-logs')).toHaveAttribute('open', '')
     const progressUrl = '/api/test-runs/' + originalRun.testRunId + '/progress?targetProjectId='
