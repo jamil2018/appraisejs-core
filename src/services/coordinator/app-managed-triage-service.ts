@@ -168,7 +168,13 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
     )
   )
     return { accepted: false, awaitingOperator: true }
-  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
+  const sender = await bindManagedJourneySender(
+    provider,
+    preferences,
+    journey.managedChatGptAccountKey,
+    undefined,
+    input,
+  )
   await sender.assertReady?.()
   const task = await triageTask(owner, client, 'native', worker)
   const marker = 'APP_SERVER_LOCAL_V1_TRIAGE'

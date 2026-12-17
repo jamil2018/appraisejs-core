@@ -1,6 +1,7 @@
 import { coverageCriteria, coverageGaps } from '@/lib/quality-journey/requirement-coverage'
 import {
   designChoices,
+  designScenarioKey,
   designMapping,
   designPin,
   assertDesignIntent,
@@ -102,7 +103,6 @@ function assertVerifiedCorrectionPlan(
   proposed: Array<{ bindingId: string; sourceStepIndex?: number }>,
   verified: Array<{ bindingId: string; sourceStepIndex: number }> | undefined,
   evidence?: ExplorePreparationEvidence,
-  ownEnvironmentNavigation = false,
 ) {
   if (!evidence?.loadingRaceVerified) return
   if (
@@ -165,7 +165,6 @@ function projectReviewedSelector(
   authorized: LocatorRequirement['reviewedSelector'],
   scenarioRevisionId: string,
   evidence?: ExplorePreparationEvidence,
-  ownEnvironmentNavigation = false,
 ): LocatorRequirement {
   if (locator.reviewedSelector?.evidenceHash) deny('A provider cannot supply its own preparation evidence digest.')
   if (!locator.reviewedSelector) return locator
@@ -429,7 +428,7 @@ export function appManagedPreparationProjection(
             layout: { x: index * 320, y: 0, sequence: index },
           }
           if (designer.designPlans && designScenarios) {
-            const plan = designer.designPlans.find(row => row.check.probe.id === scenario.scenarioKey)
+            const plan = designer.designPlans.find(row => designScenarioKey(row) === scenario.scenarioKey)
             if (!plan) throw new DesignFieldError(`scenarios[${index}].scenarioKey`, 'Choose an issued example.')
             assertDesignIntent(plan, compiled.behavioralIntent, index)
             const expected = designScenarios.find(row => row.scenarioKey === scenario.scenarioKey)!

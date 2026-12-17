@@ -141,4 +141,5 @@ export async function controlledChatReply(
       ? { kind: 'settled', text, ...(grounded ? { source: 'appraise' as const } : {}) }
       : { kind: 'settled', failed: true },
   )
+  return Boolean(text) && !local
 }

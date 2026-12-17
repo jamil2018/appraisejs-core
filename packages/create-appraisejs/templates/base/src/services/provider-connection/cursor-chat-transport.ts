@@ -1,3 +1,4 @@
+import { journeyRuntimeIdleMs } from './journey-runtime'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { markChat } from '@/services/conversation/chat-reply-progress'
 import type { CursorCli } from './cursor-cli'
@@ -18,11 +19,15 @@ function open(cli: CursorCli, key: string) {
   const ready = Promise.withResolvers<Channel>()
   const done = Promise.withResolvers<void>()
   let channel: Channel | undefined
+  let childClosed = false
   const closed = cli
     .lookup(
       async (child, cwd) => {
         channel = { child, cwd }
-        child.once('close', () => done.resolve())
+        child.once('close', () => {
+          childClosed = true
+          done.resolve()
+        })
         ready.resolve(channel)
         await done.promise
       },
@@ -34,6 +39,7 @@ function open(cli: CursorCli, key: string) {
     })
   return {
     key,
+    childClosed: () => childClosed,
     ready: ready.promise,
     preparation: Promise.resolve(true),
     reserved: false,
@@ -77,6 +83,7 @@ function open(cli: CursorCli, key: string) {
       const child = channel?.child
       return (
         child &&
+        !childClosed &&
         !child.killed &&
         child.exitCode == null &&
         child.stdin.writable &&
@@ -88,6 +95,96 @@ function open(cli: CursorCli, key: string) {
       lifetime.abort()
       done.resolve()
       return closed
+    },
+  }
+}
+
+// Journey leases are separate from Chat. Only the process can be reused.
+// requestCursorJourney allocates a new ACP session for each assignment.
+export function createCursorJourneyTransport() {
+  type Lease = { transport: ReturnType<typeof open>; scope: string; fingerprint: string; until: number }
+  let idle: Lease | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let generation = new AbortController()
+
+  function take() {
+    clearTimeout(timer)
+    const previous = idle
+    idle = undefined
+    return previous
+  }
+  async function clear() {
+    generation.abort()
+    generation = new AbortController()
+    await take()?.transport.close()
+  }
+  function lease(scope: string) {
+    if (idle?.scope === scope && idle.until > Date.now() && idle.transport.healthy()) return idle
+  }
+  async function send(
+    cli: CursorCli,
+    scope: string,
+    fingerprint: string,
+    signal: AbortSignal,
+    input: Parameters<typeof requestCursorJourney>[3],
+    onChildClosed: () => void,
+    expected?: Lease,
+  ) {
+    signal.throwIfAborted()
+    const epoch = generation
+    signal = AbortSignal.any([signal, epoch.signal])
+    // The caller checked expiry immediately before this synchronous take.
+    // Never silently open a different process on the strength of that check.
+    if (
+      expected &&
+      (idle !== expected ||
+        expected.scope !== scope ||
+        expected.fingerprint !== fingerprint ||
+        !expected.transport.healthy())
+    )
+      throw new Error('Grok Build connection changed.')
+    const reuse = !!expected || lease(scope)?.fingerprint === fingerprint
+    const previous = take()
+    if (previous && !reuse) await previous.transport.close()
+    signal.throwIfAborted()
+    if (epoch !== generation) throw new Error('Grok Build connection changed.')
+    const transport = reuse && previous ? previous.transport : open(cli, scope)
+    const cancel = () => {
+      void transport.close()
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    let parked = false
+    try {
+      input.reportProgress?.(reuse ? 'RUNTIME_REUSED' : 'RUNTIME_STARTING')
+      const { child, cwd } = await transport.ready
+      signal.throwIfAborted()
+      if (epoch !== generation) throw new Error('Grok Build connection changed.')
+      const reply = await requestCursorJourney(child, cwd, signal, input)
+      signal.throwIfAborted()
+      if (epoch === generation && transport.healthy() && !idle && transport.expires > Date.now()) {
+        const until = Math.min(transport.expires, Date.now() + journeyRuntimeIdleMs)
+        idle = { transport, scope, fingerprint, until }
+        timer = setTimeout(() => {
+          if (idle?.transport === transport) void take()?.transport.close()
+        }, until - Date.now())
+        timer.unref?.()
+        parked = true
+      }
+      return reply
+    } finally {
+      signal.removeEventListener('abort', cancel)
+      if (!parked) {
+        await transport.close()
+        if (transport.childClosed()) onChildClosed()
+      }
+    }
+  }
+  return {
+    clear,
+    lease,
+    send,
+    get epoch() {
+      return generation.signal
     },
   }
 }

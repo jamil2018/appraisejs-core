@@ -38,6 +38,7 @@ type Materialization = z.infer<typeof automationScenarioMaterializationSchema>
 type Step = Materialization['steps'][number]
 type Check = {
   id: string
+  reusableSearchField?: boolean
   claimRevisionId: string
   observationId: string
   evidenceHash: string
@@ -215,7 +216,40 @@ export function designPlan(origin: string, check: Check) {
   }
   return { check, steps, operations, resources, intent }
 }
-export type DesignPlan = ReturnType<typeof designPlan> & { discoveryObservationId: string }
+type SinglePlan = ReturnType<typeof designPlan> & { discoveryObservationId: string }
+export type DesignPlan = SinglePlan &
+  ({ searchSetup?: never; followUpCriterion?: never } | { searchSetup: SinglePlan; followUpCriterion: number })
+
+export function designScenarioKey(plan: DesignPlan) {
+  return plan.searchSetup ? 'search_follow_up_' + plan.followUpCriterion : plan.check.probe.id
+}
+
+export function designObservations(plan: DesignPlan) {
+  return plan.searchSetup
+    ? [plan.searchSetup.discoveryObservationId, plan.discoveryObservationId].sort()
+    : [plan.discoveryObservationId]
+}
+
+// Both checks retain their own evidence. Only the opening navigation of the
+// second check is omitted so its assertion runs in the first search's state.
+export function repeatSearch(setup: SinglePlan, result: SinglePlan, criterion: number): DesignPlan {
+  const steps = [...setup.steps, ...result.steps.slice(1)]
+  return {
+    ...result,
+    searchSetup: setup,
+    followUpCriterion: criterion,
+    steps,
+    operations: steps.map(step => step.actions.map(action => action.id)),
+    resources: [...new Set([...setup.resources, ...result.resources])].sort(),
+    intent: {
+      ...result.intent,
+      title: result.intent.title + ' after a completed search',
+      narrative: setup.intent.narrative + ' ' + result.intent.narrative,
+      steps: steps.map(({ action, expected }) => ({ action, expected })),
+      expectedSignals: steps.map(({ expected }) => expected),
+    },
+  }
+}
 
 function mapping(action: Action, stepId: string, revisionId: string, evidenceHash: string): Step {
   const { id, css, parameters = {} } = action
@@ -276,7 +310,16 @@ export function designMapping(
   return automationScenarioMaterializationSchema.parse({
     scenarioRevisionId,
     steps: plan.steps.flatMap(({ actions }, index) =>
-      actions.map(action => mapping(action, steps[index]!.stepId, scenarioRevisionId, plan.check.evidenceHash)),
+      actions.map(action =>
+        mapping(
+          action,
+          steps[index]!.stepId,
+          scenarioRevisionId,
+          plan.searchSetup && index < plan.searchSetup.steps.length
+            ? plan.searchSetup.check.evidenceHash
+            : plan.check.evidenceHash,
+        ),
+      ),
     ),
   })
 }
@@ -302,15 +345,15 @@ function digest(mapping: Materialization) {
     })),
   )
 }
+function verification({ id: verificationId, claimRevisionId, observationId, evidenceHash }: Check) {
+  return { verificationId, claimRevisionId, observationId, evidenceHash }
+}
 export function designPin(plan: DesignPlan, scenario: Pick<Scenario, 'scenarioRevisionId' | 'behavioralIntent'>) {
-  const { id: verificationId, claimRevisionId, observationId, evidenceHash } = plan.check
   return json(
     pinSchema.parse({
       kind,
-      verificationId,
-      claimRevisionId,
-      observationId,
-      evidenceHash,
+      ...verification(plan.check),
+      ...(plan.searchSetup && { searchSetup: verification(plan.searchSetup.check) }),
       operations: plan.operations,
       mappingHash: digest(designMapping(plan, scenario)),
     }),
@@ -330,13 +373,28 @@ export function matchesDesignMapping(scenario: Scenario, mapping: Materializatio
   const proof = designProof(scenario)
   return !!proof && mapping.scenarioRevisionId === scenario.scenarioRevisionId && proof.mappingHash === digest(mapping)
 }
+function assignedCriteria(plan: DesignPlan) {
+  return plan.followUpCriterion === undefined ? plan.check.probe.criterionIndices : [plan.followUpCriterion]
+}
 export function designChoices(plans: DesignPlan[]) {
   return plans.map(plan => ({
-    ...(plan.check.probe.criterionIndices && { criterionIndices: plan.check.probe.criterionIndices }),
-    scenarioKey: plan.check.probe.id,
-    behavioralIntent: plan.intent,
+    ...(assignedCriteria(plan) && { criterionIndices: assignedCriteria(plan) }),
+    scenarioKey: designScenarioKey(plan),
+    behavioralIntent: {
+      ...plan.intent,
+      ...(plan.searchSetup && {
+        coverageChecks: [
+          {
+            criterionIndex: plan.followUpCriterion,
+            actionStepIndex: plan.steps.length - 2,
+            assertionStepIndex: plan.steps.length - 1,
+            wouldFailIf: 'The second search keeps the previous empty state or omits the expected result.',
+          },
+        ],
+      }),
+    },
     enrichment: {
-      observationIds: [plan.discoveryObservationId],
+      observationIds: designObservations(plan),
       resourceAssumptionIds: plan.resources,
       feasibilityNotes: [],
     },
@@ -359,8 +417,20 @@ export function assertDesignIntent(plan: DesignPlan, intent: Scenario['behaviora
       'Use the exact approved example, verified behavior and requirement references.',
     )
   }
-  const assigned = plan.check.probe.criterionIndices
+  const assigned = assignedCriteria(plan)
   if (assigned && assigned.some(id => !intent.coverageChecks?.some(c => c.criterionIndex === id)))
+    correct('coverageChecks')
+  if (
+    assigned &&
+    (plan.check.probe.kind === 'search' || plan.check.probe.kind === 'empty') &&
+    (intent.coverageChecks?.length !== assigned.length ||
+      intent.coverageChecks.some(
+        check =>
+          check.actionStepIndex < plan.steps.length - 2 ||
+          check.actionStepIndex > check.assertionStepIndex ||
+          check.assertionStepIndex !== plan.steps.length - 1,
+      ))
+  )
     correct('coverageChecks')
   if (intent.title !== plan.intent.title) correct('title')
   if (intent.narrative !== plan.intent.narrative) correct('narrative')

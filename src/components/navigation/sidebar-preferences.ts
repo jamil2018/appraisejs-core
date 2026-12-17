@@ -1,5 +1,9 @@
 'use client'
 
+import {
+  managedWorkerProviderSchema,
+  type ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
 import { useSyncExternalStore } from 'react'
 
 export const navigationSidebarWidth = { min: 264, max: 360 }
@@ -10,6 +14,7 @@ export type SidebarArchiveEntry = {
   kind: 'chat' | 'journey'
   id: string
   title: string
+  provider?: ManagedWorkerProvider
 }
 
 function isArchiveEntry(value: unknown): value is SidebarArchiveEntry {
@@ -20,6 +25,7 @@ function isArchiveEntry(value: unknown): value is SidebarArchiveEntry {
     typeof item.projectId === 'string' &&
     typeof item.id === 'string' &&
     item.id.length > 0 &&
+    (item.provider === undefined || managedWorkerProviderSchema.safeParse(item.provider).success) &&
     typeof item.title === 'string'
   )
 }

@@ -2,7 +2,9 @@ import type { VerifiedRun } from '../../../packages/cucumber-runtime/src/verifie
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from '@/services/coordinator/prepared-approved-intent'
 import { exactReviewedScenarioRevision } from '@/services/coordinator/prepared-scenario-approval'
 import { designPlan, designPin, designProof } from '@/services/coordinator/journey-design-gates'
+import { currentDesignPlans, pinnedPlan } from '@/services/coordinator/journey-design-gates-service'
 import { readVerifiedDesign } from '@/services/coordinator/journey-design-knowledge'
+import { groupedRunId, matchesRunCases, preparedRunMembers } from '@/lib/quality-journey/execution-groups'
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { readPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
 import type { Prisma, PrismaClient } from '@prisma/client'
@@ -41,6 +43,8 @@ const sourceSchema = z
     nativeTarget: z.enum(['playwright', 'selenium']).optional(),
     nativePreflight: z.literal('typed-v1').optional(),
     preparedCapsuleId: z.string(),
+    members: z.never().optional(),
+    preparedCapsuleIds: z.never().optional(),
     capsuleHash: z.string(),
     manifestHash: z.string(),
     manifestJson: z.string(),
@@ -55,7 +59,7 @@ const sourceSchema = z
   })
   .passthrough()
 
-type FrozenSource = z.infer<typeof sourceSchema>
+export type FrozenSource = z.infer<typeof sourceSchema>
 type ExecutionCycle = Prisma.QualityJourneyExecutionCycleGetPayload<Record<string, never>>
 
 async function verifyTypedExecutionConsent(
@@ -101,7 +105,12 @@ async function verifyTypedExecutionConsent(
     throw new Error('Typed admission requires the consumed grant for this exact frozen execution scope.')
 }
 
-async function verifyPreparedSource(client: Prisma.TransactionClient, source: FrozenSource, cycle: ExecutionCycle) {
+async function verifyPreparedSource(
+  client: Prisma.TransactionClient,
+  source: FrozenSource,
+  cycle: ExecutionCycle,
+  designs: Map<string, Awaited<ReturnType<typeof readVerifiedDesign>>>,
+) {
   const prepared = await client.qualityJourneyPreparedRuntimeCapsule.findUniqueOrThrow({
     where: { id: source.preparedCapsuleId },
     include: {
@@ -165,19 +174,22 @@ async function verifyPreparedSource(client: Prisma.TransactionClient, source: Fr
       source.targetBindingHash
   )
     throw new Error('Journey run does not match its verified design.')
-  const design = await readVerifiedDesign(
-    {
-      journeyId: cycle.journeyId,
-      targetProjectId: cycle.targetProjectId,
-      discoveryRevisionId: row.portfolioRevision.discoveryRevisionId,
-    },
-    client,
-  )
+  const scope = {
+    journeyId: cycle.journeyId,
+    targetProjectId: cycle.targetProjectId,
+    discoveryRevisionId: row.portfolioRevision.discoveryRevisionId,
+  }
+  if (!designs.has(scope.discoveryRevisionId))
+    designs.set(scope.discoveryRevisionId, await readVerifiedDesign(scope, client))
+  const design = designs.get(scope.discoveryRevisionId)
   const check = design?.checks.find(candidate => candidate.id === pin.verificationId)
+  if (!design || !check || design.environmentId !== cycle.environmentId)
+    throw new Error('The approved design policy changed.')
+  const setup = pin.searchSetup
+    ? pinnedPlan(scenario, (await currentDesignPlans(scope, client)) ?? [], 0).searchSetup
+    : undefined
   if (
-    !design ||
-    !check ||
-    design.environmentId !== cycle.environmentId ||
+    !setup &&
     designPin(
       { ...designPlan(design.origin, check), discoveryObservationId: scenario.enrichment.observationIds[0] },
       scenario,
@@ -200,6 +212,15 @@ async function verifyPreparedSource(client: Prisma.TransactionClient, source: Fr
     ...(targetRole ? { targetRole } : {}),
     ...(expected ? { expected } : {}),
     ...(query ? { query } : {}),
+    ...(setup && {
+      searchSetup: {
+        query: setup.check.probe.query!,
+        expected: setup.check.probe.expected!,
+        retainQuery: setup.check.probe.retainQuery,
+        bindings: setup.check.bindings,
+        operationCount: setup.operations.flat().length,
+      },
+    }),
     bindings: check.bindings,
     operations: pin.operations.flat(),
   } satisfies VerifiedRun
@@ -238,20 +259,33 @@ export async function loadJourneyCapsuleSource(client: PrismaClient, testRunId: 
   return client.$transaction(tx => loadJourneyCapsuleSourceInTransaction(tx, testRunId))
 }
 
+function selectedMembers(sources: FrozenSource[], bindingId: string, testRunId: string, cycleId: string) {
+  const selected = preparedRunMembers(sources, bindingId, testRunId)
+  if (
+    !selected.length ||
+    new Set(selected.map(s => s.preparedCapsuleId)).size !== selected.length ||
+    new Set(selected.map(s => s.testCaseId)).size !== selected.length ||
+    (selected.length > 1 &&
+      (testRunId !== groupedRunId(cycleId, selected) || selected.some(s => s.nativeTarget || s.nativePreflight)))
+  )
+    throw new Error('The frozen execution selection is unavailable.')
+  return selected
+}
+
 /** Compare the sealed command against the persisted choice even when the command omits a mode. */
 export async function readFrozenNativePreflight(client: Prisma.TransactionClient, testRunId: string) {
   const binding = await client.qualityJourneyExecutionTestRun.findUnique({
     where: { testRunId },
     select: {
       preparedCapsuleId: true,
-      executionCycle: { select: { preparedCapsulesJson: true, preparedCapsulesHash: true } },
+      executionCycle: { select: { id: true, preparedCapsulesJson: true, preparedCapsulesHash: true } },
     },
   })
   if (!binding) return
   const raw: unknown = JSON.parse(binding.executionCycle.preparedCapsulesJson)
   const sources = z.array(sourceSchema).parse(raw)
-  const selected = sources.filter(source => source.preparedCapsuleId === binding.preparedCapsuleId)
-  if (selected.length !== 1 || hashRuntimeCapsuleValue(raw) !== binding.executionCycle.preparedCapsulesHash)
+  const selected = selectedMembers(sources, binding.preparedCapsuleId, testRunId, binding.executionCycle.id)
+  if (hashRuntimeCapsuleValue(raw) !== binding.executionCycle.preparedCapsulesHash)
     throw new Error('The frozen execution selection is unavailable.')
   return selected[0]!.nativePreflight
 }
@@ -288,9 +322,8 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
   const sources = z.array(sourceSchema).parse(JSON.parse(cycle.preparedCapsulesJson))
   if (hashRuntimeCapsuleValue(JSON.parse(cycle.preparedCapsulesJson)) !== cycle.preparedCapsulesHash)
     throw new Error('Journey execution source snapshot was modified.')
-  const source = sources.find(item => item.preparedCapsuleId === owner.preparedCapsuleId)
+  const members = selectedMembers(sources, owner.preparedCapsuleId, testRunId, cycle.id)
   if (
-    !source ||
     owner.testRun.targetProjectId !== cycle.targetProjectId ||
     owner.testRun.runId !== owner.runId ||
     owner.testRun.environmentId !== cycle.environmentId ||
@@ -301,9 +334,71 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
     where: { id: cycle.targetProjectId },
     select: { automationFramework: true },
   })
-  requireCompatibleProjectAutomation(cycle.targetProjectId, project?.automationFramework, source.nativeTarget)
-  const verifiedRun = await verifyPreparedSource(client, source, cycle)
-  if (source.nativePreflight) await verifyTypedExecutionConsent(client, source, cycle, sources)
+  if (!matchesRunCases(members, owner.testRun.testCases))
+    throw new Error('Journey runtime case selection differs from its immutable source.')
+  const designs = new Map<string, Awaited<ReturnType<typeof readVerifiedDesign>>>()
+  const selection: ReturnType<typeof reviewedJourneySelection> = []
+  const policies: VerifiedRun[] = []
+  for (const source of members) {
+    requireCompatibleProjectAutomation(cycle.targetProjectId, project?.automationFramework, source.nativeTarget)
+    const policy = await verifyPreparedSource(client, source, cycle, designs)
+    if (policy) policies.push(policy)
+    if (source.nativePreflight) await verifyTypedExecutionConsent(client, source, cycle, sources)
+    selection.push(...reviewedJourneySelection(await readBinding(client, cycle, source)))
+  }
+  if (policies.length && policies.length !== members.length)
+    throw new Error('A Journey run cannot mix verified and unverified scenarios.')
+  const recheckedProtection = await validateRetainedExecutionUseForTestRunInTransaction(client, testRunId)
+  if (
+    recheckedProtection.protection !== sharedResourceProtection ||
+    recheckedProtection.runSourceHash !== checked.runSourceHash
+  )
+    throw new Error('Journey source identity or protection changed during capture.')
+  const common = {
+    targetFingerprint: cycle.targetFingerprint,
+    journeyId: cycle.journeyId,
+    executionCycleId: cycle.id,
+    cycleId: cycle.cycleId,
+  }
+  const [first] = members
+  const identity: typeof common &
+    (
+      | FrozenSource
+      | {
+          preparedCapsuleId: string
+          preparedCapsuleIds: string[]
+          members: FrozenSource[]
+          nativeTarget?: never
+          nativePreflight?: never
+        }
+    ) =
+    members.length === 1
+      ? { ...first, ...common }
+      : {
+          ...common,
+          preparedCapsuleId: owner.preparedCapsuleId,
+          preparedCapsuleIds: members.map(s => s.preparedCapsuleId),
+          members,
+        }
+  const supplementalLocators = members.flatMap(source =>
+    reviewedSupplementalLocators({
+      manifestJson: source.manifestJson,
+      scenarioRevisionId: source.scenarioRevisionId,
+      preparedCapsuleId: source.preparedCapsuleId,
+      targetProjectId: cycle.targetProjectId,
+    }),
+  )
+  return {
+    sharedResourceProtection,
+    ...(policies.length ? { verifiedRun: policies.length === 1 ? policies[0] : policies } : {}),
+    supplementalLocators,
+    identity,
+    resourceHashes: members.length === 1 ? runtimeResourceHashes(first.resourceHashes) : groupedResourceHashes(members),
+    selection,
+  }
+}
+
+async function readBinding(client: Prisma.TransactionClient, cycle: ExecutionCycle, source: FrozenSource) {
   const bindingRow = await client.qualityJourneyAutomationTargetBinding.findUniqueOrThrow({
     where: { id: source.targetBindingId },
   })
@@ -319,34 +414,18 @@ export async function loadJourneyCapsuleSourceInTransaction(client: Prisma.Trans
     binding.suite.id !== source.suiteId
   )
     throw new Error('Journey prepared source binding is corrupt.')
-  const links = owner.testRun.testCases
-  if (links.length !== 1 || links[0].testCaseId !== binding.testCase.id || links[0].testSuiteId !== binding.suite.id)
-    throw new Error('Journey runtime case selection differs from its immutable source.')
-  const recheckedProtection = await validateRetainedExecutionUseForTestRunInTransaction(client, testRunId)
-  if (
-    recheckedProtection.protection !== sharedResourceProtection ||
-    recheckedProtection.runSourceHash !== checked.runSourceHash
-  )
-    throw new Error('Journey source identity or protection changed during capture.')
-  return {
-    sharedResourceProtection,
-    ...(verifiedRun ? { verifiedRun } : {}),
-    supplementalLocators: reviewedSupplementalLocators({
-      manifestJson: source.manifestJson,
-      scenarioRevisionId: source.scenarioRevisionId,
-      preparedCapsuleId: source.preparedCapsuleId,
-      targetProjectId: cycle.targetProjectId,
-    }),
-    identity: {
-      targetFingerprint: cycle.targetFingerprint,
-      journeyId: cycle.journeyId,
-      executionCycleId: cycle.id,
-      cycleId: cycle.cycleId,
-      ...source,
-    },
-    resourceHashes: runtimeResourceHashes(source.resourceHashes),
-    selection: reviewedJourneySelection(binding),
-  }
+  return binding
+}
+
+function groupedResourceHashes(members: FrozenSource[]) {
+  const hashes = new Map<string, string>()
+  for (const member of members)
+    for (const { id, contentHash } of member.resourceHashes) {
+      if (hashes.has(id) && hashes.get(id) !== contentHash)
+        throw new Error('Journey scenarios disagree on a shared resource hash.')
+      hashes.set(id, contentHash)
+    }
+  return Array.from(hashes, ([id, contentHash]) => ({ id, contentHash }))
 }
 
 export function reviewedSupplementalLocators(source: {

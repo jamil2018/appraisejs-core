@@ -1,3 +1,5 @@
+import { suggestedTitle, titleInstruction } from '@/lib/conversation/workspace-title'
+import { openJourneyConversation } from '@/services/conversation/journey-conversation-thread-storage'
 import { logManagedJourney } from './app-managed-journey-log'
 import type { PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
@@ -120,7 +122,7 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
     ))
   const sender = reuse
     ? undefined
-    : await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
+    : await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey, undefined, input)
   await sender?.assertReady?.()
   const task = await prepareAppManagedAnalysisTask(
     {
@@ -145,7 +147,9 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
   const prompt = [
     task.prompt,
     'TRANSPORT OUTPUT CONTRACT: Return exactly one JSON object, with no Markdown or surrounding commentary. Do not invoke tools yourself. The application will validate and forward this call through your scoped Appraise gateway.',
-    'The JSON object must have exactly two keys: "toolName":"quality_journey_analysis_submit" and "arguments": the complete submit arguments matching the supplied tool schema. Produce real Analysis content for the immutable brief; do not return a schema, template, example, or placeholder.',
+    'Include a top-level threadTitle string for the Journey. ' +
+      titleInstruction +
+      ' Keep it outside arguments. The two required submission keys are: "toolName":"quality_journey_analysis_submit" and "arguments": the complete submit arguments matching the supplied tool schema. Produce real Analysis content for the immutable brief; do not return a schema, template, example, or placeholder.',
     'Use the exact fixed submissionIdempotencyKey as arguments.idempotencyKey. Include no private binding or credential fields. Required unanswered questions are allowed and remain a human review prerequisite.',
   ].join('\n\n')
   const evidenceInstruction =
@@ -191,6 +195,7 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
     throw error
   }
   let confirmedActivity: { kind: string; path?: string; at: string } | undefined
+  let threadTitle: unknown
   let candidate: ReturnType<typeof appManagedAnalysisOutputSchema.parse> | undefined
   let senderCleanupVerified = false
   let nativeSendStarted = false
@@ -272,7 +277,13 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
       stage = 'OUTPUT_VALIDATION'
       logManagedJourney('validation.started', validation)
       if (Buffer.byteLength(raw, 'utf8') > 1_000_000) throw new Error('Analysis output exceeds the allowed bound.')
-      call = appManagedAnalysisOutputSchema.parse(JSON.parse(raw))
+      const output = JSON.parse(raw)
+      // Presentation metadata is never part of the submission or its hash.
+      if (output && typeof output === 'object' && !Array.isArray(output)) {
+        threadTitle = output.threadTitle
+        delete output.threadTitle
+      }
+      call = appManagedAnalysisOutputSchema.parse(output)
     }
     if (call.arguments.idempotencyKey !== task.submissionIdempotencyKey)
       throw new Error('Analysis output changed the original submission identity.')
@@ -309,6 +320,26 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
       where: { id: task.binding.attemptId, dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS' },
       data: { failureJson: null },
     })
+    if (!task.correction && typeof threadTitle === 'string') {
+      // A missing or malformed label must never consume a retry.
+      try {
+        const revision = await client.qualityJourneyRevision.findFirst({
+          where: { journeyId: input.journeyId },
+          orderBy: { revision: 'asc' },
+          select: { contentJson: true },
+        })
+        const title = suggestedTitle(threadTitle, JSON.parse(revision?.contentJson ?? '{}').objective ?? '')
+        if (title) {
+          const id = await openJourneyConversation(input, client)
+          await client.projectConversation.updateMany({
+            where: { id, targetProjectId: input.targetProjectId },
+            data: { title },
+          })
+        }
+      } catch {
+        /* The local title remains available. */
+      }
+    }
     return publication
   } catch (error) {
     const grokClosed =

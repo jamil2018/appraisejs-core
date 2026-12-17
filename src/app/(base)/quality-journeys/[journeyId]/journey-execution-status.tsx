@@ -92,6 +92,7 @@ export function JourneyExecutionStatus({
             </p>
             {cycle.status === 'COMPLETED' && cycle.testRuns.length > 0 ? (
               <p className="text-sm font-medium">
+                {cycle.testRuns.some(run => run.scenarioRevisionIds?.length) ? 'Test runs · ' : ''}
                 {cycle.testRuns.filter(run => run.result === 'PASSED').length} passed ·{' '}
                 {cycle.testRuns.filter(run => run.result === 'FAILED').length} failed
                 {cycle.testRuns.some(run => run.result !== 'PASSED' && run.result !== 'FAILED')
@@ -106,7 +107,9 @@ export function JourneyExecutionStatus({
                     className="app-focus break-all rounded-sm text-info underline underline-offset-4 hover:text-foreground"
                     href={`/test-runs/${encodeURIComponent(run.testRunId)}?project=${encodeURIComponent(targetProjectId)}`}
                   >
-                    {scenarioTitles[run.scenarioRevisionId ?? ''] ?? `View test run ${index + 1} and evidence`}
+                    {run.scenarioRevisionIds?.length
+                      ? `View test run ${index + 1} · ${run.scenarioRevisionIds.length} scenarios`
+                      : (scenarioTitles[run.scenarioRevisionId ?? ''] ?? `View test run ${index + 1} and evidence`)}
                   </Link>
                   <span>
                     {run.diagnostic
@@ -145,7 +148,9 @@ export function JourneyExecutionStatus({
                     evidenceIds={cycle.evidence.map(receipt => receipt.id)}
                     scenarioRevisionIds={[
                       ...new Set(
-                        cycle.testRuns.flatMap(run => (run.scenarioRevisionId ? [run.scenarioRevisionId] : [])),
+                        cycle.testRuns.flatMap(
+                          run => run.scenarioRevisionIds ?? (run.scenarioRevisionId ? [run.scenarioRevisionId] : []),
+                        ),
                       ),
                     ].sort()}
                     scenarioTitles={scenarioTitles}

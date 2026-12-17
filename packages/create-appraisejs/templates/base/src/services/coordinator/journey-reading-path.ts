@@ -1,15 +1,11 @@
-// A route is a read candidate only. Do not follow action links, including
-// GET endpoints like logout or delete, even when mentioned in the brief.
+import { actionPath } from '../../../packages/cucumber-runtime/src/verified-navigation'
+
+// Signed document reads may open a checkout for inspection, never a command.
 export function readingPath(path: string) {
-  const tokens = path
-    .replace(/([a-z])([A-Z])/g, '$1-$2')
-    .toLowerCase()
-    .split(/[^a-z]+/)
-  return (
-    !tokens.some(word =>
-      /^(?:delete|remove|logout|logoff|reset|submit|create|update|cancel|unsubscribe|subscribe|confirm|purchase|signout|destroy|approve|revoke|disable|enable|invite|send|add|join|leave|accept|reject|export|download|redirect|callback|grant|transfer|buy|pay|mutate|toggle|api|edit|write|save|clear|like|follow|unfollow|activate|deactivate|verify|redeem|archive|restore)$/.test(
-        word,
-      ),
-    ) && !/(?:sign|log)[_-]?(?:out|off)/i.test(path)
-  )
+  try {
+    const decoded = decodeURIComponent(path).normalize('NFKC')
+    return !/[%\\]|(?:^|[^\w])redirect(?:$|[^\w])/i.test(decoded) && !actionPath(decoded, false)
+  } catch {
+    return false
+  }
 }

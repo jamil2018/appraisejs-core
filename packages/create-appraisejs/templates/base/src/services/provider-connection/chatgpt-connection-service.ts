@@ -106,6 +106,7 @@ export function createChatGptConnection(
   store: ReturnType<typeof createChatGptCredentialStore>,
   fetchProvider: typeof fetch = fetch,
 ) {
+  let generation = 0
   let pending: Pending | undefined
   let operation: 'starting' | 'verifying' | 'disconnecting' | undefined
   let outcome: 'denied' | 'timed-out' | 'failed' | 'storage-unavailable' | undefined
@@ -280,6 +281,9 @@ export function createChatGptConnection(
   return {
     status,
     profiles,
+    get generation() {
+      return generation
+    },
     async readLookupProfile() {
       const selected = await lookupCredentials().catch(() => undefined)
       return (
@@ -297,6 +301,7 @@ export function createChatGptConnection(
     },
     async start(selection?: string): Promise<ChatGptSettingsStatus> {
       if (operation || pending) return status()
+      generation++
       operation = 'starting'
       outcome = undefined
       try {
@@ -333,6 +338,7 @@ export function createChatGptConnection(
     },
     async disconnect(): Promise<ChatGptSettingsStatus> {
       if (operation || pending) return status()
+      generation++
       operation = 'disconnecting'
       outcome = undefined
       retryClient = undefined

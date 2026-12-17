@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { designPlan } from './journey-design-gates'
 import { coverageGaps, missingDesignCoverage } from '@/lib/quality-journey/requirement-coverage'
 import { ambiguousTargets, automaticChecks, searchDesign } from './journey-design-automatic'
@@ -332,4 +332,87 @@ it('offers only distinct observed locations when the approved action leaves the 
   controls[1].enabled = true
   charter.obligations[0].statement = 'Click “Latest” in the main area.'
   expect(check()).toBeUndefined()
+})
+
+describe('approved search data', () => {
+  const title = 'The case for a slower kitchen'
+  const named = { title, role: 'heading' as const }
+  const other = { title: 'Featured story', role: 'link' as const }
+  const observed = { ...page, examples: [other, named] }
+  const match = 'Enter “' + title + '”, the first named heading, into “Search posts” and press Enter.'
+  const empty = 'Enter “' + title + '” twice without a separator into “Search posts”.'
+  const choose = (
+    statement = match,
+    message = '“No posts found” appears.',
+    negative = empty,
+    candidate: typeof observed & { access?: 'PROJECT_SESSION' } = observed,
+    heading = title,
+  ) =>
+    searchDesign({ ...preview, pages: [candidate] }, ['/'], env, {
+      requirements: [{ requirementId: 'a', statement: 'Find posts using search.' }],
+      obligations: (
+        [
+          { searchCase: 'MATCH', statement, acceptanceSignals: ['“' + heading + '” appears as a search result.'] },
+          { searchCase: 'NO_MATCH', statement: negative, acceptanceSignals: [message] },
+          { searchCase: 'PUNCTUATION', statement: negative + ' Append ?!', acceptanceSignals: [message] },
+          {
+            searchCase: 'LONG_TERM',
+            statement: 'Repeat “' + heading + '” without separators, keep the first 80 characters.',
+            acceptanceSignals: [message],
+          },
+        ] as const
+      ).map(o => ({ ...o, acceptanceSignals: [...o.acceptanceSignals], requirementId: 'a' }) as const),
+    })
+
+  it('uses the approved public title instead of the first link and preserves derived queries exactly', () => {
+    const design = choose()!
+    expect(design.source?.needsMessage).toBe(false)
+    const plan = design.fromContentExamples([other, named])
+    expect(plan?.probes.map(p => [p.query, p.expected])).toEqual([
+      [title, title],
+      [title + title, 'No posts found'],
+      [title + title + '?!', 'No posts found'],
+      [title.repeat(3).slice(0, 80), 'No posts found'],
+    ])
+    expect(design.fromContentExamples([other])).toBeUndefined()
+    expect(design.fromContentExamples([{ ...named, role: 'option' }])).toBeUndefined()
+  })
+
+  it('keeps the title and message when the doubled title cannot fit the punctuation case', () => {
+    const long = 'The case for a slower kitchen in the city'
+    const result = choose(
+      match.replace(title, long),
+      undefined,
+      empty.replace(title, long),
+      { ...observed, examples: [{ ...named, title: long }] },
+      long,
+    )!
+    expect(result.source).toBeUndefined()
+    expect(result.request.known).toEqual({ title: long, emptyMessage: 'No posts found', emptyQuery: undefined })
+  })
+  it('requests only an unknown empty message, then reuses the approved data', () => {
+    expect(choose(match, '"Nothing here" appears.')?.fromContentExamples([named])?.probes[1].expected).toBe(
+      'Nothing here',
+    )
+    const design = choose(match, 'An empty state appears.')!
+    expect(design.source?.needsMessage).toBe(true)
+    expect(design.fromContentExamples([named])).toBeUndefined()
+    expect(design.fromContentExamples([named], 'Nothing here')?.probes[1].expected).toBe('Nothing here')
+  })
+
+  it('will not substitute a different example for a conflicting, unseen or private title', () => {
+    expect(choose('Enter “Featured story” into “Search posts”.')?.source).toBeUndefined()
+    expect(choose(match, undefined, undefined, { ...observed, examples: [other] })?.source).toBeUndefined()
+    expect(choose(match, undefined, undefined, { ...observed, access: 'PROJECT_SESSION' })?.source).toBeUndefined()
+    const fixed = choose(match, undefined, 'Enter "reviewer input" into "Search posts".')!
+    expect(fixed.source).toBeUndefined()
+    expect(fixed.request.known).toMatchObject({ title, emptyMessage: 'No posts found' })
+  })
+
+  it('ignores quotes around the field alone when selecting an available example', () => {
+    const design = searchDesign(preview, ['/'], env, {
+      requirements: [{ requirementId: 'a', statement: 'Search for matching posts using "Search posts".' }],
+    })
+    expect(design?.fromContentExamples([named])?.probes[0].query).toBe(title)
+  })
 })

@@ -5,6 +5,6 @@ export {
   needsInteractionPermission,
   narrowedResults,
   policyLimitedVisibility,
-  resultItems,
+  emptyResultSelector,
   type Sample,
 } from '../../../packages/cucumber-runtime/src/verified-document'

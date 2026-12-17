@@ -89,10 +89,17 @@ export async function bindManagedJourneySender(
   requestedPreferences: ManagedWorkerPreferences = {},
   accountKey?: string | null,
   role?: string,
+  scope?: { journeyId: string; targetProjectId: string },
 ) {
   const preferences = parseManagedWorkerPreferences(provider, requestedPreferences)
+  const runtime = scope && {
+    journeyId: scope.journeyId,
+    targetProjectId: scope.targetProjectId,
+    model: preferences.managedWorkerModel,
+    effort: preferences.managedWorkerEffort,
+  }
   if (provider === 'CHATGPT') {
-    const sender = await bindChatGptJourneySender(accountKey, preferences.managedWorkerModel)
+    const sender = await bindChatGptJourneySender(accountKey, preferences.managedWorkerModel, runtime)
     return {
       provider,
       managedDispatchIdentityJson: canonicalContractJson({
@@ -104,7 +111,7 @@ export async function bindManagedJourneySender(
       assertReady: sender.assertCurrentAccount,
       run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) => {
         if (!custody?.signal) throw new ServiceError('Journey dispatch requires its controlled deadline.', 'CONFLICT')
-        return sender.run(prompt, outputSchema, custody.signal)
+        return sender.run(prompt, outputSchema, custody.signal, custody.reportProgress)
       },
       failureDetail: () =>
         'ChatGPT did not provide a confirmed usable result. Reconcile the original work before retrying.',
@@ -112,7 +119,7 @@ export async function bindManagedJourneySender(
     }
   }
   if (provider === 'CLAUDE_CODE') {
-    const sender = await bindClaudeCodeJourneySender()
+    const sender = await bindClaudeCodeJourneySender(runtime)
     const identity = claudeDispatchIdentity.parse(sender.identity)
     return {
       provider,
@@ -131,7 +138,7 @@ export async function bindManagedJourneySender(
     }
   }
   if (provider === 'CURSOR') {
-    const sender = await bindCursorJourney(undefined, role)
+    const sender = await bindCursorJourney(undefined, role, runtime)
     const identity = cursorDispatchIdentity.parse(sender.identity)
     return {
       provider,

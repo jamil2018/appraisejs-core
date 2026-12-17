@@ -124,10 +124,12 @@ export type ClaudeCodePreparedChat = {
   status?: (signal?: AbortSignal) => Promise<ClaudeCodeReply>
   dispose: () => Promise<void>
 }
+export type ClaudeCodePreparedJourney = Required<Pick<ClaudeCodePreparedChat, 'run' | 'status' | 'dispose'>>
 export type ClaudeCodeCli = {
   executableSha256?: string
   run: (command: ClaudeCodeCommand, options?: ClaudeCodeRunOptions) => Promise<ClaudeCodeReply>
   prepareChat?: (standby?: boolean) => Promise<ClaudeCodePreparedChat>
+  prepareJourney?: () => Promise<ClaudeCodePreparedJourney>
 }
 
 const journeyTimeoutMs = claudeCodeJourneyDeadlineMs
@@ -211,6 +213,8 @@ export async function runOwnedJourneyCommand(
   input: string,
 ): Promise<ClaudeCodeReply> {
   options.signal?.throwIfAborted()
+  options.reportJourneyProgress?.('SENDING_REQUEST')
+  options.signal?.throwIfAborted()
   let child: ChildProcessWithoutNullStreams
   try {
     child = spawn(executable, args, { cwd: options.cwd, env: options.env, detached: true, stdio: 'pipe' })
@@ -258,6 +262,9 @@ export async function runOwnedJourneyCommand(
   child.stderr.resume()
   child.stderr.on('error', () => stop('CHILD_IO_FAILED'))
   child.stdin.on('error', () => stop('CHILD_IO_FAILED'))
+  child.stdin.once('finish', () => {
+    if (!interrupted) options.reportJourneyProgress?.('REQUEST_SENT')
+  })
   child.stdin.end(input)
   if (options.onChatText) markChat('promptWritten')
   const result = await new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
@@ -641,6 +648,30 @@ export async function resolveClaudeCodeCli(): Promise<ClaudeCodeCli | undefined>
   return {
     executableSha256,
     run: (command, options) => run(command, options),
+    async prepareJourney() {
+      // Keep only the signed executable. Every status and --print invocation
+      // gets a separate working directory, and --print owns its child and proxy.
+      const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-claude-image-'))
+      let disposed = false
+      const dispose = async () => {
+        disposed = true
+        await rm(directory, { recursive: true, force: true })
+      }
+      try {
+        const staged = await stageExecutable(verifiedImage.executable, directory)
+        if (staged.digest !== executableSha256) throw new Error('Claude Code executable verification failed.')
+      } catch (error) {
+        await dispose()
+        throw error
+      }
+      const invoke = async (command: 'status' | 'journey', options: ClaudeCodeRunOptions) => {
+        if (disposed) throw new Error('Claude Code Journey runtime is no longer available.')
+        options.signal?.throwIfAborted()
+        const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-claude-request-'))
+        return run(command, options, directory, scratch)
+      }
+      return { status: signal => invoke('status', { signal }), run: options => invoke('journey', options), dispose }
+    },
     async prepareChat(standby = false) {
       const scratch = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-claude-chat-'))
       try {

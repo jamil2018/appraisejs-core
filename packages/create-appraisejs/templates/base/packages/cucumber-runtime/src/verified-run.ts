@@ -42,16 +42,47 @@ export type VerifiedRun = {
     >
   >
   operations: string[]
+  searchSetup?: {
+    query: string
+    expected: string
+    retainQuery?: true
+    bindings: VerifiedRun['bindings']
+    operationCount: number
+  }
 }
 
 function refuse(): never {
   throw new Error('The approved anonymous browser scope or page state changed. Review the affected Journey check.')
 }
 
-export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
-  const { origin, route, detailRoute, operations, bindings, expected, query = '', region = 'main' } = policy
+export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
+  const { origin, detailRoute, operations, region = 'main', searchSetup } = reviewed
+  if (
+    searchSetup &&
+    (reviewed.kind !== 'search' ||
+      !reviewed.pressEnter ||
+      detailRoute ||
+      !reviewed.query ||
+      !reviewed.expected ||
+      !reviewed.fieldName ||
+      searchSetup.bindings.mode !== 'keyboard' ||
+      reviewed.bindings.mode !== 'keyboard' ||
+      !searchSetup.bindings.destination ||
+      !reviewed.bindings.destination ||
+      searchSetup.bindings.field !== reviewed.bindings.field ||
+      searchSetup.operationCount <= 0 ||
+      searchSetup.operationCount >= operations.length)
+  )
+    refuse()
+  let policy: VerifiedRun = searchSetup ? { ...reviewed, ...searchSetup, kind: 'empty' } : reviewed
+  let { route, bindings, expected, query = '' } = policy
   const routes = detailRoute ? [route, detailRoute] : [route]
-  const scope = { origin, routes, loadResources: policy.loadResources, allowSearch: policy.kind !== 'inspect' }
+  const scope = {
+    origin,
+    routes,
+    loadResources: policy.loadResources,
+    allowSearch: policy.kind !== 'inspect',
+  }
   const passive =
     policy.kind === 'inspect' &&
     policy.loadResources &&
@@ -79,7 +110,7 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
   const session = await page.context().newCDPSession(page)
   const doc = await observerDocument(
     session,
-    [expected, policy.fieldName].filter((s): s is string => !!s),
+    [...new Set([expected, reviewed.expected, policy.fieldName])].filter((s): s is string => !!s),
     routes,
   )
   const local = policy.kind === 'activate' || policy.kind === 'type'
@@ -185,7 +216,8 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
       const target = search(state, bindings.field)
       const intent = state.fields.find(f => f.ref === target.ref)
       if (policy.kind !== 'fill' && (!intent || !!intent.keyboard !== (bindings.mode === 'keyboard'))) refuse()
-      if (intent?.keyboard) network.watchInput()
+      if (intent?.keyboard)
+        network.watchInput(policy.kind === 'search' || policy.kind === 'empty' ? query : undefined, policy.fieldName)
       field = { ref: target.ref, documentId: state.documentId }
     }
     if (
@@ -226,11 +258,14 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
           refuse()
       } else if ((form.submit && !policy.pressEnter) || bindings.submit) refuse()
       submitted = state
+      if (!form.keyboard && (policy.kind === 'search' || policy.kind === 'empty') && query && policy.fieldName)
+        network.watchInput(query, policy.fieldName)
       if (form.keyboard) {
         if (!(await doc.perform(state, { kind: 'keyboard', ref: target.ref, query }))) refuse()
         network.interact({
           route,
           query,
+          keyboardSearch: true,
           replayUrl: bindings.destination ?? route,
           emptyMessage: policy.kind === 'empty' ? expected : undefined,
         })
@@ -260,7 +295,8 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
     await network.settle()
     if (index !== next - 1 || !network.ready) refuse()
     if (bindings.mode !== 'keyboard' || submitted) network.disarm()
-    if (next !== operations.length) return
+    const setupComplete = next === searchSetup?.operationCount
+    if (!setupComplete && next !== operations.length) return
     const state = await sample()
     const url = new URL(page.url())
     if (
@@ -286,17 +322,36 @@ export async function guardVerifiedRun(page: Page, policy: VerifiedRun) {
       )
         refuse()
     }
-    if (policy.kind === 'search' && policy.fieldName && !state.resultSignals.includes(target.ref)) refuse()
-    if (policy.kind === 'empty' && (state.matches || state.hiddenMatches || !state.emptySignals.includes(target.ref)))
+    if (
+      policy.kind === 'search' &&
+      (network.emptySearchList || (policy.fieldName && !state.resultSignals.includes(target.ref)))
+    )
+      refuse()
+    if (
+      policy.kind === 'empty' &&
+      !(network.emptySearchList && state.countedEmptyRef === target.ref) &&
+      (state.matches || state.hiddenMatches || !state.emptySignals.includes(target.ref))
+    )
       refuse()
     if (policy.kind === 'blank') search(state, bindings.usable)
+    if (setupComplete) {
+      if (!bindings.destination || policy.kind !== 'empty') refuse()
+      search(state, bindings.field)
+      network.beginFollowUp(bindings.destination)
+      route = url.pathname
+      submitted = field = undefined
+      policy = reviewed
+      bindings = reviewed.bindings
+      expected = reviewed.expected
+      query = reviewed.query!
+    }
   }
   // Driver messages may contain network URLs, selector strings, query values and page text.
   return {
     before: (index: number) => before(index).catch(refuse),
     after: (index: number) => after(index).catch(refuse),
     complete: () => {
-      if (network.blocked || next !== operations.length) refuse()
+      if (network.blocked || next !== operations.length || policy !== reviewed) refuse()
     },
   }
 }

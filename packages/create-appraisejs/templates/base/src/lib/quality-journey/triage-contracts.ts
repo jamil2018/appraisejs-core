@@ -67,6 +67,7 @@ export const qualityJourneyTriageReportSchema = z
                   .object({
                     criterionIndex: z.number().int().nonnegative(),
                     testRunId: id,
+                    scenarioRevisionId: id.optional(),
                     reportStepIndex: z.number().int().nonnegative(),
                     observation: text,
                   })

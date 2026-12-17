@@ -1,3 +1,4 @@
+import { groupedRunId, preparedRunMembers } from '@/lib/quality-journey/execution-groups'
 import {
   canonicalRuntimeCapsuleJson,
   hashRuntimeCapsuleValue,
@@ -286,11 +287,16 @@ export function validateFrozenJourneySelection(
       ) !== cycle.preparedCapsulesJson
     )
       return frozenRefusal('FROZEN_SELECTION_CORRUPT')
-    const selected = sourceRows.filter(source => source?.preparedCapsuleId === binding.preparedCapsuleId)
+    const selected = preparedRunMembers(
+      sourceRows as (Record<string, unknown> & { preparedCapsuleId: string })[],
+      binding.preparedCapsuleId,
+      run.id,
+    )
     const source = selected[0]
     if (
-      selected.length !== 1 ||
       !source ||
+      (selected.length > 1 && groupedRunId(cycle.id, selected) !== run.id) ||
+      journey.preparedCapsuleId !== binding.preparedCapsuleId ||
       journey.journeyId !== cycle.journeyId ||
       journey.executionCycleId !== cycle.id ||
       journey.cycleId !== cycle.cycleId ||
@@ -300,31 +306,36 @@ export function validateFrozenJourneySelection(
       snapshot.environmentId !== cycle.environmentId ||
       snapshot.browserEngine !== cycle.browserEngine ||
       snapshot.environmentSnapshotHash !== cycle.environmentSnapshotHash ||
-      Object.keys(source).some(
-        key => canonicalRuntimeCapsuleJson(source[key]) !== canonicalRuntimeCapsuleJson(journey[key]),
-      )
+      (selected.length === 1
+        ? Object.keys(source).some(
+            key => canonicalRuntimeCapsuleJson(source[key]) !== canonicalRuntimeCapsuleJson(journey[key]),
+          )
+        : canonicalRuntimeCapsuleJson(journey.members) !== canonicalRuntimeCapsuleJson(selected) ||
+          canonicalRuntimeCapsuleJson(journey.preparedCapsuleIds) !==
+            canonicalRuntimeCapsuleJson(selected.map(s => s.preparedCapsuleId)))
     )
       return frozenRefusal('FROZEN_RUN_BINDING_MISMATCH')
-    const preparedManifest = JSON.parse(String(source.manifestJson))
-    if (
-      canonicalRuntimeCapsuleJson(preparedManifest) !== source.manifestJson ||
-      hashRuntimeCapsuleValue(preparedManifest) !== source.manifestHash
-    )
-      return frozenRefusal('FROZEN_SELECTION_CORRUPT')
+    for (const source of selected) {
+      const preparedManifest = JSON.parse(String(source.manifestJson))
+      if (
+        canonicalRuntimeCapsuleJson(preparedManifest) !== source.manifestJson ||
+        hashRuntimeCapsuleValue(preparedManifest) !== source.manifestHash
+      )
+        return frozenRefusal('FROZEN_SELECTION_CORRUPT')
+    }
     const tuples = manifest.expectedCases
     const selection = snapshot.selection.map(item => {
       const entry = frozenRecord(item)
       return { suiteId: frozenRecord(entry?.suite)?.id, caseId: frozenRecord(entry?.testCase)?.id }
     })
     if (
-      tuples.length === 0 ||
+      tuples.length !== selected.length ||
       tuples.length !== selection.length ||
       new Set(tuples.map(item => item.caseId)).size !== tuples.length ||
       new Set(tuples.map(item => item.scenarioId)).size !== tuples.length ||
       tuples.some(
         item =>
-          item.suiteId !== source.suiteId ||
-          item.caseId !== source.testCaseId ||
+          !selected.some(member => member.suiteId === item.suiteId && member.testCaseId === item.caseId) ||
           selection.filter(value => value.suiteId === item.suiteId && value.caseId === item.caseId).length !== 1,
       )
     )

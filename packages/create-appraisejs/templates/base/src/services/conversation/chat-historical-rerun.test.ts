@@ -67,6 +67,27 @@ describe('saved chat rerun review', () => {
       reportStepId: 'step',
     })
   })
+  it('persists the failed member and rejects a sibling submitted against the saved review', async () => {
+    f.approval.mockResolvedValue({ ...approval, grouped: true })
+    const answer = await answerChatRerun('project', 'original', undefined, client)
+    const selected = { ...binding, scenarioRevisionId: 'rev-1' }
+    expect(answer.records[0]?.historicalRerun).toEqual(selected)
+    expect(f.review.mock.calls[0][0]).toEqual({ ...scope, scenarioRevisionId: 'rev-1' })
+    f.message.mockResolvedValue({ recordsJson: JSON.stringify(answer.records) })
+    const request = {
+      ...scope,
+      scenarioRevisionId: 'rev-1',
+      reviewHash: binding.reviewHash,
+      conversationId: 'chat',
+      messageId: 'offer',
+    }
+    await expect(verifySavedChatRerun(request, client)).resolves.toBeUndefined()
+    await expect(verifySavedChatRerun({ ...request, scenarioRevisionId: 'rev-2' }, client)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    })
+    f.review.mockResolvedValue({ ...review, scenarioRevisionId: 'rev-2' })
+    expect(await readChatRerunReview('project', 'original', selected, client)).toBeNull()
+  })
   it('returns bounded step choices before reading authority for a run with multiple failed checks', async () => {
     f.steps.mockResolvedValue([step, { ...step, id: 'step2' }])
     const answer = await answerChatRerun('project', 'original', undefined, client)

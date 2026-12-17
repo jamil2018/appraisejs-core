@@ -15,7 +15,7 @@ import { logManagedJourney } from './app-managed-journey-log'
 import type { ObserverCheck, ObserverObservation } from './journey-observer-contract'
 import { designOutcome } from './journey-design-outcomes'
 import { expectedTextSelector } from '../../../packages/cucumber-runtime/src/verified-run'
-import { interactionSignals, needsInteractionPermission, resultItems } from './journey-observer-document'
+import { interactionSignals, needsInteractionPermission, emptyResultSelector } from './journey-observer-document'
 
 type Db = Prisma.TransactionClient
 export type DesignScope = { journeyId: string; targetProjectId: string; discoveryRevisionId: string }
@@ -239,7 +239,7 @@ function assertionBindings(probe: DesignProbe, check: ObserverCheck) {
   return {
     ...check.bindings,
     result: expectedTextSelector(probe.expected!),
-    ...(probe.kind === 'empty' && { emptyResults: resultItems }),
+    ...(probe.kind === 'empty' && { emptyResults: emptyResultSelector(check.bindings) }),
   }
 }
 function actionSubject(probe: DesignProbe) {
@@ -627,6 +627,23 @@ function verifiedResult(row: JourneyVerification, probe: DesignProbe) {
   return check
 }
 
+function searchFieldEvidence(
+  probe: DesignProbe,
+  check: ObserverCheck,
+  states: Awaited<ReturnType<typeof readEvidence>>['states'],
+) {
+  const fields = states
+    .find(s => s.id === check.afterId)
+    ?.tree.filter(node => node.region === probe.region && node.role === 'searchbox')
+  return {
+    ...(probe.kind === 'empty' &&
+      fields?.length === 1 &&
+      fields[0].enabled &&
+      fields[0].name === probe.fieldName &&
+      fields[0].locator === check.bindings.field && { reusableSearchField: true }),
+  }
+}
+
 async function readPinnedObservation(
   tx: Db,
   scope: DesignScope,
@@ -676,6 +693,7 @@ async function readPinnedObservation(
       signal: actionSignal,
       probe,
       tree: states.flatMap(s => s.tree),
+      ...searchFieldEvidence(probe, check, states),
       bindings: assertionBindings(probe, check),
     }
   }
@@ -707,6 +725,7 @@ async function readPinnedObservation(
     subject: check.subject,
     signal: check.signal,
     probe,
+    ...searchFieldEvidence(probe, check, states),
     tree: states.flatMap(s => s.tree),
     bindings: check.bindings,
   }

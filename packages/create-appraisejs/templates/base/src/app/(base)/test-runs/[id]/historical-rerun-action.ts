@@ -12,6 +12,7 @@ const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 const request = z
   .object({
     testRunId: qualityJourneyIdentifierSchema,
+    scenarioRevisionId: qualityJourneyIdentifierSchema.optional(),
     projectId: qualityJourneyIdentifierSchema,
     reviewHash: hash,
     chat: z.object({ conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict().optional(),

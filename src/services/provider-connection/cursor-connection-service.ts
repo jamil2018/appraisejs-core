@@ -1,3 +1,4 @@
+import { journeyRuntimeKey, type JourneyRuntimeScope } from './journey-runtime'
 import { markChat } from '@/services/conversation/chat-reply-progress'
 import { grokJourneyDeadlineMs, type ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { createHash } from 'node:crypto'
@@ -8,7 +9,7 @@ import { ServiceError } from '@/services/shared/errors'
 
 import { requestCursorJourney, requestCursorModelOptions } from './cursor-acp'
 import { cursorCanConnectWithoutProfile, type CursorCli, resolveCursorCli } from './cursor-cli'
-import { createCursorChatTransport } from './cursor-chat-transport'
+import { createCursorChatTransport, createCursorJourneyTransport } from './cursor-chat-transport'
 import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
 
@@ -72,6 +73,7 @@ export function createCursorConnection(
   let activeReads = 0
   const catalog = createNativeModelCatalog()
   const chatTransport = createCursorChatTransport()
+  let journeyTransport: ReturnType<typeof createCursorJourneyTransport> | undefined
   let lastChat: { scope: string; key: string; account: string } | undefined
   let discoveryAccount: string | undefined
   let rotation: AbortController | undefined
@@ -94,6 +96,7 @@ export function createCursorConnection(
     const observed = await observedAccount(cli)
     if (observed !== 'connected') {
       catalog.clear()
+      await journeyTransport?.clear()
       await retireChat()
     }
     if (startedAt !== revision) return status()
@@ -111,6 +114,7 @@ export function createCursorConnection(
     revision += 1
     failure = undefined
     catalog.clear()
+    await journeyTransport?.clear()
     await retireChat()
 
     async function finish(cli: CursorCli) {
@@ -286,7 +290,11 @@ export function createCursorConnection(
     }
   }
 
-  async function bindJourney(chat?: { project: string; model: string; secondaryModel?: string }, role?: string) {
+  async function bindJourney(
+    chat?: { project: string; model: string; secondaryModel?: string },
+    role?: string,
+    journey?: JourneyRuntimeScope,
+  ) {
     const disconnected = () =>
       new ServiceError('Connect Grok Build in AI providers before starting a Journey role.', 'CONFLICT')
     const boundRevision = revision
@@ -305,14 +313,30 @@ export function createCursorConnection(
       chatTransport.reusable(discoveryKey(cli.bundleSha256, discoveryAccount, boundRevision))
         ? discoveryAccount
         : undefined
+    const journeyScope =
+      !chat && journey ? JSON.stringify([journeyRuntimeKey(journey), cli.bundleSha256, boundRevision]) : undefined
+    const runtime = journeyScope ? (journeyTransport ??= createCursorJourneyTransport()) : undefined
+    const epoch = runtime?.epoch
+    const cached = journeyScope ? runtime?.lease(journeyScope) : undefined
+    const fingerprint = (value: string) =>
+      createHash('sha256').update('appraise.cursor.account.v1\0').update(value).digest('hex')
+    // Check an idle process against the live account before claiming work. A
+    // changed account must never consume an assignment or inherit that process.
     const account = warm?.account ?? discovered ?? (await readAccount(cli).catch(() => undefined))
-    if (!account || operation || revision !== boundRevision) {
+    if (
+      !account ||
+      (cached && fingerprint(account) !== cached.fingerprint) ||
+      operation ||
+      revision !== boundRevision ||
+      epoch?.aborted
+    ) {
       if (chat) await retireChat()
+      await runtime?.clear()
       throw disconnected()
     }
     const identity = {
       bundleSha256: cli.bundleSha256,
-      accountFingerprint: createHash('sha256').update('appraise.cursor.account.v1\0').update(account).digest('hex'),
+      accountFingerprint: fingerprint(account),
       protocol: 'cursor-acp/v1' as const,
     }
     let consumed = false
@@ -342,34 +366,55 @@ export function createCursorConnection(
           markChat('verifyStart')
           // The bound CLI owns a verified, leased bundle. Verify its account
           // while resolving the current bundle, then require both identities.
-          const runtime = resolveCli()
+          const currentRuntime = resolveCli()
             .then(value => {
               markChat('runtimeReady')
               return value
             })
             .catch(() => undefined)
-          const [current, currentAccount] = await Promise.all([
-            runtime,
-            (chat ? Promise.resolve(cli) : runtime)
-              .then(value =>
-                value?.bundleSha256 === identity.bundleSha256 && value ? readAccount(value, dispatchSignal) : undefined,
-              )
-              .catch(() => undefined),
-          ])
+          // Resolve the bundle before deciding whether this exact lease is
+          // still available. There is no await between a warm match and take().
+          const chatAccount = chat ? readAccount(cli, dispatchSignal).catch(() => undefined) : undefined
+          const current = await currentRuntime
+          const retained = cached && journeyScope && runtime?.lease(journeyScope) === cached
+          let currentAccount: string | undefined
+          if (retained) currentAccount = account
+          else if (chatAccount) currentAccount = await chatAccount
+          else if (current && current.bundleSha256 === identity.bundleSha256) {
+            if (journeyScope) reportProgress?.('VERIFYING_ACCOUNT')
+            currentAccount = await readAccount(current, dispatchSignal).catch(() => undefined)
+          }
           if (
             !current ||
             current.bundleSha256 !== identity.bundleSha256 ||
+            !currentAccount ||
             currentAccount !== account ||
+            epoch?.aborted ||
             operation ||
             revision !== boundRevision
           ) {
             if (chat) await retireChat()
+            await runtime?.clear()
             throw disconnected()
           }
           markChat('verified')
           const deadline = AbortSignal.timeout(grokJourneyDeadlineMs(chat ? undefined : role))
           const signal = dispatchSignal ? AbortSignal.any([dispatchSignal, deadline]) : deadline
           signal.throwIfAborted()
+          if (journeyScope && runtime) {
+            if (preferences.managedWorkerModel !== journey?.model || onChatText) throw disconnected()
+            return await runtime.send(
+              current,
+              journeyScope,
+              identity.accountFingerprint,
+              signal,
+              { prompt, outputSchema, model: journey?.model, reportProgress },
+              () => {
+                closed = true
+              },
+              retained ? cached : undefined,
+            )
+          }
           if (
             chat &&
             scope &&

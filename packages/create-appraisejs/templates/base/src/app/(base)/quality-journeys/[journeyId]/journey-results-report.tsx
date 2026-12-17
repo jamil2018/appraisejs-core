@@ -226,7 +226,8 @@ function TestDetails({
                 '/quality-journeys/' +
                   encodeURIComponent(scope.journeyId) +
                   '/release-review/' +
-                  encodeURIComponent(run.testRunId),
+                  encodeURIComponent(run.testRunId) +
+                  (run.scenarioRevisionId ? '?scenarioRevisionId=' + encodeURIComponent(run.scenarioRevisionId) : ''),
                 scope.projectId,
               )}
             >
@@ -240,7 +241,10 @@ function TestDetails({
 }
 
 type Props = {
-  gaps?: (import('@/lib/quality-journey/requirement-coverage').CoverageGap & { testRunIds: string[] })[]
+  gaps?: (import('@/lib/quality-journey/requirement-coverage').CoverageGap & {
+    testRunIds: string[]
+    scenarioRevisionIds?: string[]
+  })[]
   runs: Run[]
   scope: { journeyId: string; projectId: string }
   browser?: string
@@ -260,7 +264,7 @@ export function JourneyResultsReport({
   runCount,
 }: Props) {
   const [filter, setFilter] = useState('all')
-  const limited = new Set(gaps.flatMap(g => g.testRunIds))
+  const recordedRuns = new Set(runs.map(run => run.testRunId)).size
   const visible = runs.filter(run => filter === 'all' || run.outcome === filter)
   const evidence = selectEvidenceStep(visible)
   const limits = inspectionOnly
@@ -285,9 +289,9 @@ export function JourneyResultsReport({
           </span>
         )}
       </header>
-      {runCount && runCount > runs.length ? (
+      {runCount && runCount > recordedRuns ? (
         <p className="text-xs text-warning">
-          Showing {runs.length} of {runCount} recorded test runs.
+          Showing {recordedRuns} of {runCount} recorded test runs.
         </p>
       ) : null}
       {gaps.length > 0 && (
@@ -344,9 +348,15 @@ export function JourneyResultsReport({
         </div>
         {visible.map(run => (
           <TestDetails
-            key={run.testRunId}
+            key={run.scenarioRevisionId ?? run.testRunId}
             position={runs.indexOf(run) + 1}
-            limited={limited.has(run.testRunId)}
+            limited={gaps.some(
+              g =>
+                g.testRunIds.includes(run.testRunId) &&
+                (!run.scenarioRevisionId ||
+                  !g.scenarioRevisionIds?.length ||
+                  g.scenarioRevisionIds.includes(run.scenarioRevisionId)),
+            )}
             run={run}
             scope={scope}
             startOpen={visible.length === 1 || run.outcome === 'FAILED' || run.outcome === 'UNVERIFIED'}

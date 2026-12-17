@@ -1755,7 +1755,7 @@ it.each([false, true, 'mismatch'] as const)(
   90000,
 )
 
-it.each(['Latest', 'Delete entry', 'Newest', 'Featured', 'Recent'])(
+it.each(['Latest', 'Delete entry', 'Newest', 'Featured', 'Recent', 'Popular'])(
   'checks the managed interaction %s with permission only for consequences',
   async control => {
     const { createServer } = await import('node:http')
@@ -1766,6 +1766,16 @@ it.each(['Latest', 'Delete entry', 'Newest', 'Featured', 'Recent'])(
     const hits: string[] = []
     const server = createServer((req, res) => {
       hits.push(req.method + ' ' + req.url)
+      if (control === 'Popular') {
+        res
+          .writeHead(200, { 'Content-Type': 'text/html' })
+          .end(
+            req.method === 'POST'
+              ? 'New catalog'
+              : "<main><button onclick=\"fetch('/vote',{method:'POST'}).then(r=>r.text()).then(text=>document.querySelector('output').textContent=text)\">Popular</button><output></output></main>",
+          )
+        return
+      }
       if ((control === 'Featured' && hits.length === 2) || (control === 'Recent' && hits.length <= 3)) {
         req.socket.destroy()
         return
@@ -1841,6 +1851,23 @@ it.each(['Latest', 'Delete entry', 'Newest', 'Featured', 'Recent'])(
       expect(version).toBe(control === 'Delete entry' ? 1 : 0)
       await saveJourneyDesigner({ ...f.input, version: version!, command: { type: 'automatic' } }, f.client)
       const { readAppManagedJourneyContinuation } = await import('./app-managed-progression-service')
+      if (control === 'Popular') {
+        const pending = await read()
+        expect(pending?.permission?.once).toEqual('POST ' + origin + '/vote')
+        expect(await automaticDesignVersion(f.scope, f.client)).toBeUndefined()
+        const allow = (fingerprint: string) =>
+          saveJourneyDesigner(
+            { ...f.input, version: pending!.version, command: { type: 'allowEffect', fingerprint } },
+            f.client,
+          )
+        await expect(allow('sha256:' + '0'.repeat(64))).rejects.toThrow()
+        expect(hits).toEqual(['GET /'])
+        await allow(pending!.permission!.fingerprint)
+        expect((await read())?.status).toBe('READY')
+        await expect(allow(pending!.permission!.fingerprint)).rejects.toThrow()
+        expect(hits).toEqual(['GET /', 'GET /', 'POST /vote'])
+        return
+      }
       if (control === 'Recent') {
         const failed = await read()
         expect(failed).toMatchObject({

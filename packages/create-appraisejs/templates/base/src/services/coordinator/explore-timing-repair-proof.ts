@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { qualityJourneyTriageReportSchema } from '@/lib/quality-journey'
 import { hashRuntimeCapsuleBytes, hashRuntimeCapsuleValue } from '@/lib/runtime-capsule'
+import { sealedRunScenarios } from '@/services/test-run/journey-report-seal'
+import { preparedRunMembers } from '@/lib/quality-journey/execution-groups'
 import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
 import {
   explorePreparationOperations,
@@ -38,6 +40,7 @@ type RepairCheck = {
   kind: 'inventory' | 'search'
   index: number
   action: string
+  testCaseId?: string
   catalogIdentity: string
   runId: string
   descriptor: { contentHash: string; size: number }
@@ -86,7 +89,6 @@ function isSealedFailedRun(
   journey: QualityJourney,
   cycle: RepairCycle,
   run: RepairCycle['testRuns'][number],
-  capsule: RepairCapsule,
   receipt: RepairCycle['evidenceReceipts'][number],
 ) {
   const expected = {
@@ -96,7 +98,7 @@ function isSealedFailedRun(
     cycleId: journey.activeCycleId,
     testRunId: run.testRunId,
     runId: run.runId,
-    preparedCapsuleId: capsule.id,
+    preparedCapsuleId: run.preparedCapsuleId,
     preparedCapsulesHash: cycle.preparedCapsulesHash,
     status: 'COMPLETED',
     result: 'FAILED',
@@ -145,7 +147,9 @@ function readSealedReportDescriptor(
   content: RepairContent,
   journey: QualityJourney,
 ) {
-  const run = cycle.testRuns.find(row => row.preparedCapsuleId === capsule.id)!
+  const run =
+    cycle.testRuns.length === 1 ? cycle.testRuns[0] : cycle.testRuns.find(row => row.preparedCapsuleId === capsule.id)
+  if (!run) return null
   const receipt = cycle.evidenceReceipts.find(row => row.testRunId === run.testRunId)
   if (!receipt) return null
   const hasFinding = content.findings.some(
@@ -156,11 +160,18 @@ function readSealedReportDescriptor(
   )
   if (!hasFinding) return null
   const sealed = JSON.parse(receipt.evidenceJson)
-  if (!isSealedFailedRun(sealed, journey, cycle, run, capsule, receipt)) return null
+  if (!isSealedFailedRun(sealed, journey, cycle, run, receipt)) return null
+  const scenarios = sealedRunScenarios(cycle, run.preparedCapsuleId, sealed)
+  const scenario = scenarios?.find(
+    item =>
+      item.preparedCapsuleId === capsule.id && item.scenarioRevisionId === capsule.materialization.scenarioRevisionId,
+  )
+  if (!scenarios || scenario?.result !== 'FAILED') return null
+  const testCaseId = scenarios.length > 1 ? scenario.testCaseId : undefined
   const descriptor = reportDescriptor.safeParse(
     (sealed.artifacts as Array<{ kind: string }>).find(artifact => artifact.kind === 'report'),
   )
-  return descriptor.success ? { run, receipt, descriptor: descriptor.data } : null
+  return descriptor.success ? { run, receipt, testCaseId, descriptor: descriptor.data } : null
 }
 
 async function readRepairCheck(
@@ -184,6 +195,7 @@ async function readRepairCheck(
     action: intent.steps[kind === 'search' ? 2 : 1].action as string,
     catalogIdentity: exploreCatalogIdentity(evidence),
     runId: report.run.runId,
+    ...(report.testCaseId ? { testCaseId: report.testCaseId } : {}),
     descriptor: report.descriptor,
     receipt: {
       id: report.receipt.id,
@@ -222,10 +234,25 @@ export async function readExploreTimingRepairCandidate(journey: QualityJourney, 
     },
     include: { testRuns: true, evidenceReceipts: true },
   })
-  if (!cycle || cycle.testRuns.length !== 2 || cycle.evidenceReceipts.length !== 2) return null
+  if (
+    !cycle ||
+    cycle.testRuns.length < 1 ||
+    cycle.testRuns.length > 2 ||
+    cycle.evidenceReceipts.length !== cycle.testRuns.length
+  )
+    return null
+  const sources = z
+    .array(z.object({ preparedCapsuleId: z.string() }))
+    .length(2)
+    .safeParse(JSON.parse(cycle.preparedCapsulesJson))
+  if (!sources.success) return null
+  const ids = cycle.testRuns.flatMap(run =>
+    preparedRunMembers(sources.data, run.preparedCapsuleId, run.testRunId).map(item => item.preparedCapsuleId),
+  )
+  if (ids.length !== 2 || new Set(ids).size !== 2) return null
   const capsules = await db.qualityJourneyPreparedRuntimeCapsule.findMany({
     where: {
-      id: { in: cycle.testRuns.map(run => run.preparedCapsuleId) },
+      id: { in: ids },
       journeyId: journey.id,
       targetProjectId: journey.targetProjectId,
       cycleId: journey.activeCycleId,
@@ -249,6 +276,7 @@ const runReport = z
       elements: z
         .array(
           z.object({
+            tags: z.array(z.object({ name: z.string() })).optional(),
             steps: z
               .array(
                 z.object({
@@ -260,18 +288,28 @@ const runReport = z
               .max(132),
           }),
         )
-        .length(1),
+        .min(1)
+        .max(2),
     }),
   )
-  .length(1)
+  .min(1)
+  .max(2)
 
 export function showsPrematureExploreAssertion(
   value: unknown,
-  check: { kind: 'inventory' | 'search'; index: number; action: string },
+  check: Pick<RepairCheck, 'kind' | 'index' | 'action' | 'testCaseId'>,
 ) {
   const parsed = runReport.safeParse(value)
   if (!parsed.success) return false
-  const steps = parsed.data[0]!.elements[0]!.steps.filter(step => !step.hidden && step.name)
+  const elements = parsed.data.flatMap(feature => feature.elements)
+  if (elements.length !== (check.testCaseId ? 2 : 1)) return false
+  const selected = elements.filter(element => {
+    if (!check.testCaseId) return true
+    const ids = element.tags?.filter(tag => tag.name.startsWith('@tc_'))
+    return ids?.length === 1 && ids[0].name === '@tc_' + check.testCaseId
+  })
+  if (selected.length !== 1) return false
+  const steps = selected[0].steps.filter(step => !step.hidden && step.name)
   const failed = steps[check.index]
   const expectedError =
     check.kind === 'search'

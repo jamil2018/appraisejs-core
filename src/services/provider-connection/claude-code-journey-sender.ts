@@ -5,6 +5,7 @@ import { ClaudeCodeJourneyFailure, type ClaudeCodeJourneyFailureReason } from '.
 import { bindClaudeCodeJourney } from './claude-code-connection-service'
 import { createJourneyCommentaryReader } from './journey-commentary'
 import type { ManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
+import type { JourneyRuntimeScope } from './journey-runtime'
 
 const terminalResponse = z.object({
   type: z.literal('result'),
@@ -103,6 +104,7 @@ export async function createClaudeCodeJourneySender(bindJourney = bindClaudeCode
       try {
         output = readRoleOutput(reply.output, reply.exitCode, outputSchema)
       } catch (error) {
+        await bound.dispose()
         if (onChatText && error instanceof ClaudeCodeJourneyFailure && error.reason === 'TERMINAL_AUTHORIZATION') {
           bound.authorizationFailed()
         }
@@ -115,5 +117,6 @@ export async function createClaudeCodeJourneySender(bindJourney = bindClaudeCode
   }
 }
 
-export const bindClaudeCodeJourneySender = createClaudeCodeJourneySender
+export const bindClaudeCodeJourneySender = (scope?: JourneyRuntimeScope) =>
+  createClaudeCodeJourneySender(() => bindClaudeCodeJourney(false, scope))
 export const bindClaudeCodeChatSender = () => createClaudeCodeJourneySender(() => bindClaudeCodeJourney(true))

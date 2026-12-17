@@ -61,7 +61,7 @@ function AssignmentEvidence({ assignments }: { assignments: Triage['assignments'
             <p className="mt-2 text-xs text-muted-foreground">Input hash: {assignment.inputHash}</p>
             <ul className="mt-2 space-y-1 text-xs">
               {assignment.input.runs.map(run => (
-                <li key={run.testRunId}>
+                <li key={run.scenarioRevisionId}>
                   Run {run.runId} · TestRun {run.testRunId} · scenario {run.scenarioRevisionId} · sealed receipt{' '}
                   {run.evidenceReceiptId} ({run.receiptHash}) · outcome{' '}
                   {run.evidence.result ?? run.evidence.status ?? 'unknown'}

@@ -11,6 +11,7 @@ import {
 import {
   type ClaudeCodeCli,
   type ClaudeCodePreparedChat,
+  type ClaudeCodePreparedJourney,
   ClaudeCodeLegacyCredentialError,
   type ClaudeCodeReply,
   resolveClaudeCodeCli,
@@ -18,6 +19,7 @@ import {
 import { markChat } from '@/services/conversation/chat-reply-progress'
 import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
+import { journeyRuntimeIdleMs, journeyRuntimeKey, type JourneyRuntimeScope } from './journey-runtime'
 
 export type ClaudeCodeConnectionStatus = {
   state: 'unavailable' | 'disconnected' | 'authorizing' | 'connected' | 'failed'
@@ -123,6 +125,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     failure = undefined
     catalog.clear()
     releaseChat()
+    await retireJourney()
 
     const cli = await resolveCli()
     if (!cli) {
@@ -277,12 +280,48 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     return createHash('sha256').update('appraise.claude-code.account.v1\0').update(subscription).digest('hex')
   }
 
-  async function bindJourney(chat = false) {
+  // Single idle slot per connection. Verify the subscription before claiming work.
+  // Dispatch takes exclusive ownership so two roles cannot share a workspace.
+  type IdleJourney = {
+    key: string
+    revision: number
+    account: string
+    cli: ClaudeCodeCli
+    image: ClaudeCodePreparedJourney
+    expires: number
+    timer: ReturnType<typeof setTimeout>
+  }
+  let idleJourney: IdleJourney | undefined
+  async function retireJourney(expected = idleJourney) {
+    if (!expected || idleJourney !== expected) return
+    idleJourney = undefined
+    clearTimeout(expected.timer)
+    await expected.image.dispose().catch(() => undefined)
+  }
+  function retainJourney(key: string, account: string, cli: ClaudeCodeCli, image: ClaudeCodePreparedJourney) {
+    void retireJourney()
+    const timer = setTimeout(() => void retireJourney(entry), journeyRuntimeIdleMs)
+    timer.unref?.()
+    const entry = { key, revision, account, cli, image, expires: Date.now() + journeyRuntimeIdleMs, timer }
+    idleJourney = entry
+    return entry
+  }
+
+  async function bindJourney(chat = false, scope?: JourneyRuntimeScope) {
     const unavailableSession = () =>
       new ServiceError('Connect Claude Code in AI providers before starting a Journey role.', 'CONFLICT')
     const boundRevision = revision
     const boundEpoch = warmEpoch
     if (operation) throw unavailableSession()
+    const key = !chat && scope ? journeyRuntimeKey(scope) : undefined
+    const { model, effort } = scope ?? {}
+    if (
+      key &&
+      idleJourney &&
+      (idleJourney.key !== key || idleJourney.revision !== boundRevision || idleJourney.expires <= Date.now())
+    )
+      await retireJourney()
+    const retained = key && idleJourney?.key === key ? idleJourney : undefined
     // A verified standby is sufficient to bind the catalogue. The live
     // installation is still resolved independently at the dispatch boundary.
     const standby =
@@ -295,7 +334,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
       recent.expires > Date.now()
         ? idleImage
         : undefined
-    const cli = standby?.cli ?? (await resolveCli())
+    const cli = retained?.cli ?? standby?.cli ?? (await resolveCli())
     if (
       !cli?.executableSha256 ||
       !/^[a-f0-9]{64}$/.test(cli.executableSha256) ||
@@ -322,11 +361,12 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         : undefined
     const account =
       warm?.fingerprint ??
-      (await readSession(cli)
+      (await readSession(cli, undefined, retained?.image.status)
         .then(identifySubscription)
         .then(value => value && fingerprint(value))
         .catch(() => undefined))
-    if (!account || operation || revision !== boundRevision) {
+    if (!account || (retained && retained.account !== account) || operation || revision !== boundRevision) {
+      if (retained) await retireJourney(retained)
       await prepared?.then(image => image?.dispose())
       throw unavailableSession()
     }
@@ -336,9 +376,12 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
       protocol: 'claude-code-print/v1' as const,
     }
     let consumed = false
+    let returned: IdleJourney | undefined
     return {
       identity,
       async dispose() {
+        if (returned) await retireJourney(returned)
+        else if (!consumed && retained) await retireJourney(retained)
         if (consumed) return
         consumed = true
         await prepared?.then(image => image?.dispose())
@@ -348,6 +391,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         if (operation || revision !== boundRevision) return
         catalog.clear()
         releaseChat()
+        void retireJourney()
         revision += 1
         failure = {
           state: 'failed',
@@ -363,25 +407,41 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         reportProgress?: ReportManagedProviderProgress,
         onChatText?: (text: string) => void,
       ): Promise<ClaudeCodeReply> {
-        signal?.throwIfAborted()
         if (consumed || operation || revision !== boundRevision) throw unavailableSession()
         consumed = true
         activeReads += 1
+        let staged: ClaudeCodePreparedJourney | undefined
         try {
+          if (retained && retained === idleJourney && retained.expires > Date.now()) {
+            idleJourney = undefined
+            clearTimeout(retained.timer)
+            staged = retained.image
+          }
+          signal?.throwIfAborted()
+          if (!chat) {
+            if (
+              key &&
+              (onChatText || model !== preferences.managedWorkerModel || effort !== preferences.managedWorkerEffort)
+            )
+              throw unavailableSession()
+            reportProgress?.(staged ? 'RUNTIME_REUSED' : 'RUNTIME_STARTING')
+            if (key) staged ??= await cli.prepareJourney?.()
+            signal?.throwIfAborted()
+          }
           markChat('verifyStart')
-          // A Chat status check can use the already staged, digest-verified
-          // image. Resolve and hash the current runtime in parallel; reject if
-          // it differs before a prompt is written.
+          // A staged image can check status in parallel with verification
+          // of the installed executable. Both must match before any send.
           const runtime = resolveCli()
             .then(value => {
               markChat('runtimeReady')
               return value
             })
             .catch(() => undefined)
+          reportProgress?.('VERIFYING_ACCOUNT')
           const [current, currentSubscription] = await Promise.all([
             runtime,
-            (chat
-              ? Promise.resolve(prepared).then(image =>
+            (chat || staged
+              ? Promise.resolve(staged ?? prepared).then(image =>
                   readSession(cli, signal, image?.status).then(identifySubscription),
                 )
               : runtime.then(value =>
@@ -401,6 +461,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
           ) {
             releaseChat()
             catalog.clear()
+            await retireJourney()
             throw unavailableSession()
           }
           markChat('verified')
@@ -423,9 +484,19 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
           }
           const image = await prepared
           signal?.throwIfAborted()
+          if (staged && key) {
+            const reply = await staged.run(options)
+            signal?.throwIfAborted()
+            if (reply.exitCode === 0 && !operation && revision === boundRevision) {
+              returned = retainJourney(key, account, cli, staged)
+              staged = undefined
+            }
+            return reply
+          }
           return image ? await image.run(options) : await current.run('journey', options)
         } finally {
           activeReads -= 1
+          await staged?.dispose()
           await prepared?.then(image => image?.dispose())
         }
       },

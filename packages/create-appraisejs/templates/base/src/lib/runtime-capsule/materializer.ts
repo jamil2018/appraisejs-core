@@ -1,4 +1,4 @@
-import { readPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
+import { readPreparedSavedLocators, type FrozenSavedLocator } from '@/lib/quality-journey/saved-locator-snapshot'
 import { compileFrozenJourney, isNativePilotEnvironment } from './journey-native-plan'
 import { sealNativeExecution } from './native-execution-receipt'
 import type { Prisma, PrismaClient } from '@prisma/client'
@@ -235,6 +235,7 @@ function buildReviewedRuntimeCapsuleFiles(input: {
   extensionArtifacts: unknown[]
   sealedDefinitions?: Array<Pick<SealedRuntimeStepDefinition, 'step' | 'definition'>>
   verifiedRun?: JourneyCapsuleSource['verifiedRun']
+  grouped?: boolean
   verifiedExtensionArtifacts?: boolean
 }) {
   const cases = expectedCases(input.node, input.runtimeInput)
@@ -268,7 +269,7 @@ function buildReviewedRuntimeCapsuleFiles(input: {
   const selectors = Object.fromEntries(
     input.runtimeInput.locators.flatMap(locator => [
       [locator.binding.id, locator.binding.value],
-      [locator.binding.name, locator.binding.value],
+      ...(input.grouped ? [] : [[locator.binding.name, locator.binding.value]]),
     ]),
   )
   const extensions = input.extensionArtifacts
@@ -332,6 +333,7 @@ function buildReviewedRuntimeCapsuleFiles(input: {
           ),
           runtimeImport: APPRAISE_RUNTIME_IMPORT,
           guarded: !!input.verifiedRun,
+          grouped: input.grouped,
         }),
       ),
     },
@@ -457,6 +459,46 @@ async function authoredExtensionArtifacts(sealedDefinitions: SealedRuntimeStepDe
     })
 }
 
+// Resolve each scenario against its own approved inventory before combining
+// definitions and selectors. Another member cannot supply a missing grant.
+function journeySavedLocators(
+  source: JourneyCapsuleSource,
+  projectId: string,
+  definitions: Awaited<ReturnType<typeof resolveAuthoredDefinitions>>['definitionByRef'],
+) {
+  const { identity } = source
+  const saved = new Map<string, FrozenSavedLocator>()
+  for (const member of identity.members ?? [identity]) {
+    const rows = readPreparedSavedLocators(projectId, member.manifestJson, member.resourceHashes)
+    for (const row of rows ?? []) {
+      if (saved.has(row.id) && canonicalContractJson(saved.get(row.id)) !== canonicalContractJson(row))
+        throw new Error('Journey scenarios disagree on a saved locator.')
+      saved.set(row.id, row)
+    }
+    if (!identity.members) continue
+    const resources = new Set(member.resourceHashes.map(item => item.id))
+    const supplemental = new Set(
+      source.supplementalLocators
+        .filter(l => l.locatorGroupId === 'prepared:' + member.preparedCapsuleId)
+        .map(l => l.id),
+    )
+    const selected = source.selection.find(item => item.testCase.id === member.testCaseId)!
+    for (const { invocation } of selected.testCase.steps) {
+      const { id, version } = invocation.step
+      if (!resources.has('step:' + id + ':' + version))
+        throw new Error('Journey scenario does not own its step definition.')
+      const definition = definitions.get(id + '@' + version)!
+      for (const input of definition.inputs) {
+        if (input.type !== 'locator') continue
+        const locator = invocation.inputs[input.name]
+        if (typeof locator !== 'string' || (!resources.has('locator:' + locator) && !supplemental.has(locator)))
+          throw new Error('Journey scenario does not own its locator.')
+      }
+    }
+  }
+  return saved
+}
+
 export class RuntimeCapsuleMaterializer {
   constructor(
     private readonly prisma: PrismaClient,
@@ -481,29 +523,30 @@ export class RuntimeCapsuleMaterializer {
       for (const locator of source.supplementalLocators) resolved.locatorIds.delete(locator.id)
       for (const resource of source.resourceHashes)
         if (resource.id.startsWith('locator:')) resolved.locatorIds.add(resource.id.slice('locator:'.length))
-      const approvedLocators = readPreparedSavedLocators(
-        context.testRun.targetProjectId,
-        source.identity.manifestJson,
-        source.resourceHashes,
-      )
-      const readLocators = () =>
-        approvedLocators
-          ? Promise.resolve(
-              approvedLocators.map(row => ({ ...row, updatedAt: new Date(row.updatedAt), archivedAt: null })),
-            )
-          : tx.locator.findMany({
-              where: { id: { in: [...resolved.locatorIds] } },
-              select: {
-                id: true,
-                name: true,
-                value: true,
-                locatorGroupId: true,
-                updatedAt: true,
-                targetProjectId: true,
-                archivedAt: true,
-              },
-              orderBy: { id: 'asc' },
-            })
+      const approvedLocators = journeySavedLocators(source, context.testRun.targetProjectId, resolved.definitionByRef)
+      const liveIds = [...resolved.locatorIds].filter(id => !approvedLocators.has(id))
+      const readLocators = async () => {
+        const saved = [...approvedLocators.values()].map(row => ({
+          ...row,
+          updatedAt: new Date(row.updatedAt),
+          archivedAt: null,
+        }))
+        if (!liveIds.length) return saved
+        const live = await tx.locator.findMany({
+          where: { id: { in: liveIds } },
+          select: {
+            id: true,
+            name: true,
+            value: true,
+            locatorGroupId: true,
+            updatedAt: true,
+            targetProjectId: true,
+            archivedAt: true,
+          },
+          orderBy: { id: 'asc' },
+        })
+        return [...saved, ...live]
+      }
       const locators = await readLocators()
       if (
         locators.length !== resolved.locatorIds.size ||
@@ -776,20 +819,22 @@ export class RuntimeCapsuleMaterializer {
       (testRun.environment.credentialState !== 'NONE' ||
         testRun.environment.username ||
         testRun.environment.passwordEnvironmentVariable ||
-        new URL(testRun.environment.baseUrl).origin !== verifiedRun.origin ||
+        [verifiedRun].flat().some(policy => new URL(testRun.environment.baseUrl).origin !== policy.origin) ||
         testRun.browserEngine !== 'CHROMIUM' ||
         captured?.source.identity.nativeTarget)
     )
       throw new Error('Verified Journey execution requires its exact anonymous Chromium environment.')
     const built = buildReviewedRuntimeCapsuleFiles({
       verifiedRun,
+      grouped: !!captured?.source.identity.members,
       node,
       runtimeInput,
       extensionArtifacts,
       sealedDefinitions,
       verifiedExtensionArtifacts: true,
     })
-    const nativeTarget = captured?.source.identity.nativeTarget
+    const journeyIdentity = captured?.source.identity
+    const nativeTarget = journeyIdentity?.nativeTarget
     let nativeExecution
     if (nativeTarget && captured) {
       const env = testRun.environment
@@ -804,7 +849,10 @@ export class RuntimeCapsuleMaterializer {
         baseUrl: env.baseUrl,
         target: nativeTarget,
       })
-      nativeExecution = await sealNativeExecution(compiled, captured.source)
+      nativeExecution = await sealNativeExecution(compiled, {
+        identity: journeyIdentity,
+        selection: captured.source.selection,
+      })
       built.files.push({ path: compiled.filename, role: 'native-script', bytes: Buffer.from(compiled.source) })
     }
     // A visitor design, native run or extension must never inherit the user's stored account.

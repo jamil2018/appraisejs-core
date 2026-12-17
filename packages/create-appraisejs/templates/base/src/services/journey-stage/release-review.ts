@@ -9,7 +9,9 @@ import {
 } from '@/lib/quality-journey'
 import { readHistoricalRunApproval, readReportJourneyAssertion } from '@/services/report/journey-assertion-lineage'
 
-const scopeSchema = z.object({ targetProjectId: id, journeyId: id, testRunId: id }).strict()
+const scopeSchema = z
+  .object({ targetProjectId: id, journeyId: id, testRunId: id, scenarioRevisionId: id.optional() })
+  .strict()
 type Scope = z.infer<typeof scopeSchema>
 type Approval = NonNullable<Awaited<ReturnType<typeof readHistoricalRunApproval>>>
 const frozenRunScope = z.object({
@@ -41,14 +43,15 @@ async function readReleaseRisk(scope: Scope, approval: Approval, client: PrismaC
     const report = qualityJourneyTriageReportSchema.parse(JSON.parse(row.report.reportJson))
     const raw: unknown = JSON.parse(row.report.assignment.inputJson)
     const frozen = frozenRunScope.parse(raw)
-    const matches = frozen.runs.filter(r => r.testRunId === scope.testRunId)
+    const matches = frozen.runs.filter(
+      r => r.testRunId === scope.testRunId && r.scenarioRevisionId === approval.scenarioRevisionId,
+    )
     const run = matches[0]
     if (
       matches.length !== 1 ||
       !run ||
       run.evidenceReceiptId !== approval.receiptId ||
       run.receiptHash !== approval.receiptHash ||
-      run.scenarioRevisionId !== approval.scenarioRevisionId ||
       frozen.targetProjectId !== scope.targetProjectId ||
       frozen.journeyId !== scope.journeyId ||
       frozen.executionCycleId !== approval.sourceCycleId ||
@@ -90,7 +93,7 @@ async function readReleaseRisk(scope: Scope, approval: Approval, client: PrismaC
 export async function readReleaseReview(input: Scope, client: PrismaClient = prisma) {
   const scope = scopeSchema.safeParse(input)
   if (!scope.success) return null
-  const { targetProjectId, journeyId, testRunId } = scope.data
+  const { targetProjectId, journeyId, testRunId, scenarioRevisionId } = scope.data
   const binding = await client.qualityJourneyExecutionTestRun.findFirst({
     where: {
       testRunId,
@@ -113,16 +116,28 @@ export async function readReleaseReview(input: Scope, client: PrismaClient = pri
   )
     return unavailable
   const approval = await readHistoricalRunApproval(
-    { targetProjectId, testRunId, requiredResult: binding.testRun.result },
+    {
+      targetProjectId,
+      testRunId,
+      scenarioRevisionId,
+      requiredResult: scenarioRevisionId ? undefined : binding.testRun.result,
+    },
     client,
   )
   if (!approval || approval.journeyId !== journeyId || approval.sourceCycleId !== binding.executionCycleId)
     return unavailable
   const reportId = binding.testRun.reports[0]!.id
   let failedStep: { id: string; expected: string } | undefined
-  if (binding.testRun.result === 'FAILED') {
+  const result = approval.result
+  if (result === 'FAILED') {
     const steps = await client.reportStep.findMany({
-      where: { status: 'FAILED', reportScenario: { reportFeature: { reportId } } },
+      where: {
+        status: 'FAILED',
+        reportScenario: {
+          reportFeature: { reportId },
+          reportTestCases: { some: { reportId, testCaseId: approval.testCaseId } },
+        },
+      },
       select: { id: true },
       take: 2,
     })
@@ -133,6 +148,7 @@ export async function readReleaseReview(input: Scope, client: PrismaClient = pri
       !assertion ||
       assertion.journeyId !== journeyId ||
       assertion.testRunId !== testRunId ||
+      assertion.scenarioRevisionId !== approval.scenarioRevisionId ||
       assertion.approvalId !== approval.approvalId ||
       assertion.receiptHash !== approval.receiptHash
     )
@@ -141,7 +157,7 @@ export async function readReleaseReview(input: Scope, client: PrismaClient = pri
   }
   return {
     status: 'verified' as const,
-    result: binding.testRun.result,
+    result,
     reportId,
     failedStep,
     approval,

@@ -200,7 +200,7 @@ export async function readJourneyComposerArtifacts(
     .flatMap((cycle, index) =>
       cycle.testRuns.map(binding => {
         const { testRun } = binding
-        const scenarioId = capsuleScenarios.get(binding.preparedCapsuleId)
+        const scenarioId = testRun.id.startsWith('qjgtr_') ? undefined : capsuleScenarios.get(binding.preparedCapsuleId)
         const title = (scenarioId && scenarioTitles.get(scenarioId)) || testRun.name
         const label = `Execution ${index + 1}`
         for (const report of testRun.reports) {

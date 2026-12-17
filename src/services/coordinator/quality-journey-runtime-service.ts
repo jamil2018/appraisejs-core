@@ -1,3 +1,6 @@
+import { parseCucumberReportText } from '@/lib/test-run/report-parser'
+import { reconcileFrozenJourneyReport, validateFrozenJourneySelection } from '@/lib/test-run/matching'
+import { groupedRunId, preparedRunMembers, matchesRunCases } from '@/lib/quality-journey/execution-groups'
 import { assertExecutionStageReady } from './journey-stage-gate'
 import { assertQualityJourneyRecoverable } from './quality-journey-terminal'
 import { notifyAppManagedRuntimeTerminal } from './app-managed-runtime-wake'
@@ -171,8 +174,8 @@ type EvidenceCycle = Prisma.QualityJourneyExecutionCycleGetPayload<{
             testCases: true
             reports: {
               include: {
-                testCases: { select: { reportScenarioId: true; testCaseId: true } }
-                features: { include: { scenarios: { include: { steps: true } } } }
+                testCases: { select: { reportScenarioId: true; testCaseId: true; testRunTestCaseId: true } }
+                features: { include: { scenarios: { include: { steps: true; hooks: true } } } }
               }
             }
           }
@@ -183,17 +186,90 @@ type EvidenceCycle = Prisma.QualityJourneyExecutionCycleGetPayload<{
 }>
 type EvidenceBinding = EvidenceCycle['testRuns'][number]
 function verifyEvidencePreparedMembership(cycle: EvidenceCycle, binding: EvidenceBinding) {
-  const sources = JSON.parse(cycle.preparedCapsulesJson) as Array<{ preparedCapsuleId: string }>
+  const sources = JSON.parse(cycle.preparedCapsulesJson) as Array<{
+    preparedCapsuleId: string
+    testCaseId: string
+    suiteId: string
+    scenarioRevisionId: string
+  }>
+  const members = preparedRunMembers(sources, binding.preparedCapsuleId, binding.testRunId)
   if (
     hashRuntimeCapsuleValue(sources) !== cycle.preparedCapsulesHash ||
-    !sources.some(source => source.preparedCapsuleId === binding.preparedCapsuleId)
+    !members.length ||
+    (members.length > 1 &&
+      (groupedRunId(cycle.id, members) !== binding.testRunId || !matchesRunCases(members, binding.testRun.testCases)))
   )
     throw conflict('Runtime evidence prepared capsule is outside its frozen execution scope.')
+  return members
+}
+
+// Seal every scenario against its own report link. The run verdict is an
+// aggregate and cannot establish that any particular case passed or failed.
+function readGroupResults(cycle: EvidenceCycle, binding: EvidenceBinding, reportText?: string) {
+  const results = new Map<string, string>()
+  if (!reportText) return results
+  const run = binding.testRun
+  const frozen = validateFrozenJourneySelection({
+    ...run,
+    qualityJourneyExecutionBinding: { ...binding, executionCycle: cycle },
+  })
+  if (!frozen.ok) return results
+  const parsed = parseCucumberReportText(reportText)
+  const actual = parsed.features.flatMap(f =>
+    f.scenarios.map(s => ({ scenarioTags: s.tags.map(t => t.name), scenario: s })),
+  )
+  const reconciled = reconcileFrozenJourneyReport(frozen.selection, actual)
+  if (!reconciled.ok) return results
+  for (const [index, { link }] of reconciled.matches.entries()) {
+    const scenario = actual[index].scenario
+    const statuses = [...scenario.steps, ...scenario.hooks].map(step => step.status.toUpperCase())
+    const saved = run.reports.flatMap(report =>
+      report.testCases
+        .filter(t => t.testCaseId === link.testCaseId && t.testRunTestCaseId === link.id)
+        .flatMap(t => report.features.flatMap(f => f.scenarios.filter(s => s.id === t.reportScenarioId))),
+    )
+    if (saved.length !== 1 || saved[0].cucumberId !== scenario.cucumberId) continue
+    const result = statuses.includes('FAILED')
+      ? 'FAILED'
+      : !scenario.steps.length
+        ? 'UNKNOWN'
+        : statuses.every(s => s === 'PASSED')
+          ? 'PASSED'
+          : statuses.includes('SKIPPED')
+            ? 'SKIPPED'
+            : 'UNKNOWN'
+    results.set(link.testCaseId, result)
+  }
+  return results
+}
+
+export function groupedEvidence(cycle: EvidenceCycle, binding: EvidenceBinding, reportText?: string) {
+  const members = verifyEvidencePreparedMembership(cycle, binding)
+  if (members.length === 1) return {}
+  const run = binding.testRun
+  let results: Map<string, string>
+  try {
+    results = readGroupResults(cycle, binding, reportText)
+  } catch {
+    results = new Map()
+  }
+  const scenarios = members.map(({ preparedCapsuleId, scenarioRevisionId, testCaseId }) => ({
+    preparedCapsuleId,
+    scenarioRevisionId,
+    testCaseId,
+    result: results.get(testCaseId) ?? 'UNKNOWN',
+  }))
+  // A process failure after the final step cannot establish a clean run.
+  if (run.result === 'FAILED' && scenarios.every(s => s.result === 'PASSED')) {
+    for (const scenario of scenarios) scenario.result = 'UNKNOWN'
+  }
+  if (run.result === 'PASSED' && scenarios.some(s => s.result !== 'PASSED'))
+    throw conflict('A passing run needs a passing report for every scenario.')
+  return { scenarios }
 }
 
 function verifiedEvidenceCapsule(cycle: EvidenceCycle, binding: EvidenceBinding) {
   const run = binding.testRun
-  verifyEvidencePreparedMembership(cycle, binding)
   if (
     run.intent !== 'QUALITY_JOURNEY' ||
     run.id !== binding.testRunId ||
@@ -254,6 +330,7 @@ async function readEvidenceArtifacts(
     contentHash: string
     size: number
   }> = []
+  let reportText: string | undefined
   const missing: string[] = []
   const screenshots = run.reports.flatMap(report => {
     const casesByScenario = new Map(report.testCases.map(item => [item.reportScenarioId, item.testCaseId]))
@@ -286,8 +363,11 @@ async function readEvidenceArtifacts(
   const requests = [
     { kind: 'report' as const, storedPath: run.reportPath },
     { kind: 'log' as const, storedPath: run.logPath },
-    ...(traceWithheld ? [] : traceCases)
-      .map(item => ({ kind: 'trace' as const, testCaseId: item.testCaseId, storedPath: item.tracePath })),
+    ...(traceWithheld ? [] : traceCases).map(item => ({
+      kind: 'trace' as const,
+      testCaseId: item.testCaseId,
+      storedPath: item.tracePath,
+    })),
     ...screenshots,
   ]
   for (const request of requests) {
@@ -300,6 +380,7 @@ async function readEvidenceArtifacts(
       runId: run.runId,
       expectedTargetProjectId: targetProjectId,
     })
+    if (request.kind === 'report' && run.id.startsWith('qjgtr_')) reportText = Buffer.from(bytes).toString('utf8')
     artifacts.push({
       kind: request.kind,
       ...('testCaseId' in request ? { testCaseId: request.testCaseId } : {}),
@@ -308,7 +389,7 @@ async function readEvidenceArtifacts(
       size: bytes.length,
     })
   }
-  return { artifacts, missing }
+  return { artifacts, missing, reportText }
 }
 
 function capsuleEvidenceIdentity(capsule: EvidenceBinding['testRun']['runtimeCapsule']) {
@@ -326,7 +407,7 @@ async function collectRunEvidence(
 ) {
   const run = binding.testRun
   const capsule = verifiedEvidenceCapsule(cycle, binding)
-  const { artifacts, missing } = await readEvidenceArtifacts(access, cycle.targetProjectId, run)
+  const { artifacts, missing, reportText } = await readEvidenceArtifacts(access, cycle.targetProjectId, run)
   if (run.result === 'PASSED' && (missing.length || run.evidenceHealth !== 'valid'))
     throw conflict('A successful execution requires complete valid runtime evidence.')
   const evidence = {
@@ -340,6 +421,7 @@ async function collectRunEvidence(
     testRunId: run.id,
     runId: run.runId,
     ...capsuleEvidenceIdentity(capsule),
+    ...groupedEvidence(cycle, binding, reportText),
     environmentSnapshotHash: run.environmentSnapshotHash,
     status: run.status,
     result: run.result,
@@ -372,8 +454,8 @@ async function collectEvidence(client: PrismaClient, executionCycleId: string, a
               testCases: true,
               reports: {
                 include: {
-                  testCases: { select: { reportScenarioId: true, testCaseId: true } },
-                  features: { include: { scenarios: { include: { steps: true } } } },
+                  testCases: { select: { reportScenarioId: true, testCaseId: true, testRunTestCaseId: true } },
+                  features: { include: { scenarios: { include: { steps: true, hooks: true } } } },
                 },
               },
             },
@@ -386,6 +468,12 @@ async function collectEvidence(client: PrismaClient, executionCycleId: string, a
   // A cancellation request is nonterminal until owned stop is observed.
   // Final output collection and process cleanup must precede evidence sealing.
   if (cycle.testRuns.some(binding => processManager.get(binding.runId))) return null
+  const selection = cycle.testRuns.flatMap(binding => verifyEvidencePreparedMembership(cycle, binding))
+  if (
+    selection.length !== JSON.parse(cycle.preparedCapsulesJson).length ||
+    new Set(selection.map(s => s.preparedCapsuleId)).size !== selection.length
+  )
+    throw conflict('Runtime evidence must cover every prepared capsule exactly once.')
   const access = new TestRunArtifactAccessService(client, appraiseRoot)
   const receipts = []
   for (const binding of cycle.testRuns) {

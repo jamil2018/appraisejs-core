@@ -6,13 +6,13 @@ const path = z
   .regex(/^\/(?!\/)[a-zA-Z0-9_/-]*$/)
   .max(300)
 const id = z.string().min(1).max(200)
-const publicExample = z
+const publicText = z
   .string()
-  .trim()
   .min(1)
   .max(120)
   .regex(/^[\p{L}\p{N} .,!?_'’()–-]+$/u)
   .refine(text => !/\d{6}|[\w-]{32}|password|secret|bearer|token/i.test(text))
+const publicExample = z.string().trim().pipe(publicText)
 export const designProbeSchema = z
   .object({
     id: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/),
@@ -25,7 +25,8 @@ export const designProbeSchema = z
     fieldName: z.string().min(1).max(120).optional(),
     pressEnter: z.literal(true).optional(),
     retainQuery: z.literal(true).optional(),
-    query: publicExample.optional(),
+    // A generated boundary query may end in a space. Preserve it through plan replay.
+    query: publicText.refine(value => !!value.trim()).optional(),
     expected: publicExample.optional(),
     detailRoute: path.optional(),
   })
@@ -42,12 +43,7 @@ export const designProbeSchema = z
       (p.kind === 'detail' ? !!p.detailRoute : !p.detailRoute),
   )
 export type DesignProbe = z.infer<typeof designProbeSchema>
-const designResponses = [
-  'Expected change',
-  'Possible regression',
-  'Different context or data',
-  'Unsure',
-] as const
+const designResponses = ['Expected change', 'Possible regression', 'Different context or data', 'Unsure'] as const
 export const publicExampleSchema = z
   .object({
     role: z.enum(['heading', 'link', 'option', 'item']),
@@ -87,15 +83,17 @@ export const designerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('automatic') }).strict(),
   z.object({ type: z.literal('refreshDiscovery') }).strict(),
   z.object({ type: z.literal('retryInspection') }).strict(),
+  z.object({ type: z.literal('allowEffect'), fingerprint: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict(),
   z.object({ type: z.literal('allowPage'), fingerprint: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict(),
   z.object({ type: z.literal('resume') }).strict(),
   z.object({ type: z.literal('invalidate'), claimRevisionId: id }).strict(),
 ])
 export type DesignerCommand = z.infer<typeof designerCommandSchema>
 export type DesignerView = {
-  permission?: { fingerprint: string; page: string; action?: string }
+  permission?: { fingerprint: string; page: string; action?: string; once?: string }
   automatic?: boolean
   searchRequest?: {
+    known?: { title?: string; emptyMessage?: string; emptyQuery?: string }
     discovery?: { exhausted: boolean; needsMessage: boolean }
     variants?: SearchCase[]
     page: string

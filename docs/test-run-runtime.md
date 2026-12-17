@@ -3,6 +3,13 @@
 Every TestRun executes from an immutable runtime capsule with an exact command receipt, selected cases, Step
 Definitions, locators, environment identity, and expected-case manifest.
 
+A Journey groups compatible Cucumber scenarios from one approved execution into a single TestRun. Each scenario
+keeps its own browser context, case link and result. The run binds the ordered prepared capsules to the cycle.
+Report matching uses the validation, suite and case tags from the frozen selection, even when report order differs.
+A failure outside the scenarios leaves their verdicts unknown if all steps and hooks passed. Duplicate cases,
+conflicting shared resources and tag expression limits split the selection. Native plans keep one entry point
+per run. Earlier single-case runs retain their original evidence and links.
+
 There are two execution intents:
 
 - `QUALITY_JOURNEY`: created by a Journey execution cycle and required to have the exact
@@ -32,6 +39,8 @@ Each interactive design and preparation example uses an isolated browser. A bloc
 another example. A retry reuses verified checks. During keyboard navigation, the browser blocks duplicate
 suggestion requests even if the app retries on the results route. A blocked suggestion cannot establish
 an empty result. The separate results response and visible page must both support the approved message.
+When a criterion requires a second search, replay verifies the first destination, empty result and usable field
+before submitting the next approved query on that page. Both results must be checked in the same browser session.
 The browser still blocks disallowed requests. A label nested inside its link or button counts as one control.
 
 The Run cockpit on Test Run Details and in Journey activity separates live observations from saved report results.

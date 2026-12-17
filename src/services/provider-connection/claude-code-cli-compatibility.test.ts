@@ -177,6 +177,36 @@ it('primes only verified standby images with an offline version check outside th
   }
 })
 
+it('rechecks a reusable Journey image with isolated scratch space and refuses a changed installation', async () => {
+  vi.stubEnv('HOME', directory)
+  vi.stubEnv('APPRAISE_CLAUDE_USE_LOGIN_HOME', undefined)
+  await writeBuild('approved Journey image')
+  const cli = await resolveClaudeCodeCli()
+  const prepared = await cli!.prepareJourney!()
+  execute.mockClear()
+  execute.mockImplementation((_cmd, _args, options, callback) =>
+    callback(null, JSON.stringify({ configDirectory: options.env.CLAUDE_CONFIG_DIR })),
+  )
+  try {
+    await prepared.status()
+    await prepared.status()
+    const [[, args, first], [, otherArgs, second]] = execute.mock.calls
+    expect(args.at(-3)).toBe(otherArgs.at(-3))
+    expect(first.cwd).not.toBe(second.cwd)
+    expect(first.cwd).not.toBe(path.dirname(args.at(-3)))
+    await expect(readdir(first.cwd)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(readdir(second.cwd)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await readdir(path.dirname(args.at(-3)))).toEqual(['claude'])
+    await writeBuild('replacement Journey image')
+    await expect(prepared.run({ input: 'never sent' })).rejects.toThrow('executable changed before dispatch')
+    expect(execute).toHaveBeenCalledTimes(2)
+  } finally {
+    await prepared.dispose()
+  }
+  await expect(prepared.status()).rejects.toThrow('no longer available')
+  await expect(readdir(path.dirname(execute.mock.calls[0][1].at(-3)))).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
 it.each(['staged', 'installed'])(
   'requires fresh %s bytes at inference even after a successful account check',
   async target => {

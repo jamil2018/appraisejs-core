@@ -1,10 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { ClaudeCodeJourneyFailure, type ClaudeCodeCli, type ClaudeCodeReply } from './claude-code-cli'
+import {
+  ClaudeCodeJourneyFailure,
+  type ClaudeCodeCli,
+  type ClaudeCodeReply,
+  type ClaudeCodeRunOptions,
+} from './claude-code-cli'
 import { createClaudeCodeConnection } from './claude-code-connection-service'
 import { classifyClaudeCodeJourneyFailure, createClaudeCodeJourneySender } from './claude-code-journey-sender'
+import { journeyRuntimeIdleMs, type JourneyRuntimeScope } from './journey-runtime'
+import { createClaudeCodeJourneyStream } from './claude-code-journey-stream'
 
 const image = 'a'.repeat(64)
+const scope = { targetProjectId: 'project', journeyId: 'journey', model: 'opus', effort: 'high' }
+const preferences = { managedWorkerModel: 'opus', managedWorkerEffort: 'high' } as const
 
 function statusReply(email: string, loggedIn = true): ClaudeCodeReply {
   return {
@@ -30,6 +39,128 @@ function result(value: unknown, structured = false): ClaudeCodeReply {
     }),
   }
 }
+
+function scopedFixture() {
+  const runtime = { digest: image, email: 'fixture@example.test' }
+  const dispose = vi.fn(async () => {})
+  const status = vi.fn(async () => statusReply(runtime.email))
+  const print = vi.fn(async (options: ClaudeCodeRunOptions) => result({ role: options.input }))
+  const prepareJourney = vi.fn(async () => ({ status, run: print, dispose }))
+  const run = vi.fn<ClaudeCodeCli['run']>(async command => {
+    if (command === 'logout') runtime.email = ''
+    return command === 'status' ? statusReply(runtime.email, !!runtime.email) : { exitCode: 0, output: '' }
+  })
+  const resolve = vi.fn(async () => ({ executableSha256: runtime.digest, run, prepareJourney }))
+  const connection = createClaudeCodeConnection(resolve)
+  const bind = (owner: JourneyRuntimeScope = scope) =>
+    createClaudeCodeJourneySender(() => connection.bindJourney(false, owner))
+  return { runtime, dispose, status, print, prepareJourney, run, resolve, connection, bind }
+}
+
+describe('Claude Code Journey runtime', () => {
+  it('reuses only a staged executable across roles and verifies live identity before every isolated print', async () => {
+    const f = scopedFixture()
+    const progress = vi.fn()
+    const first = await f.bind()
+    expect(first.cleanupVerified()).toBe(false)
+    expect(await first.run('analysis', undefined, preferences, undefined, progress)).toBe('{"role":"analysis"}')
+    expect(first.cleanupVerified()).toBe(true)
+    const second = await f.bind()
+    expect(second.identity).toEqual(first.identity)
+    expect(second.cleanupVerified()).toBe(false)
+    expect(await second.run('designer', undefined, preferences, undefined, progress)).toBe('{"role":"designer"}')
+    expect(f.prepareJourney).toHaveBeenCalledOnce()
+    expect(f.run.mock.calls.map(([command]) => command)).toEqual(['status'])
+    // Claude --print reads the current CLI account independently of the staged binary.
+    // One preclaim check and one final check protect against a switch during preparation.
+    expect(f.status).toHaveBeenCalledTimes(3)
+    expect(f.resolve).toHaveBeenCalledTimes(3)
+    expect(f.print.mock.calls.map(([options]) => options.input)).toEqual(['analysis', 'designer'])
+    expect(progress.mock.calls.flat()).toEqual([
+      'RUNTIME_STARTING',
+      'VERIFYING_ACCOUNT',
+      'RUNTIME_REUSED',
+      'VERIFYING_ACCOUNT',
+    ])
+    await f.connection.signOut()
+    expect(f.dispose).toHaveBeenCalledOnce()
+    await expect(f.bind()).rejects.toThrow('Connect Claude Code')
+  })
+
+  it.each(['journeyId', 'targetProjectId', 'model', 'effort'])(
+    'does not reuse an image across %s changes',
+    async field => {
+      const f = scopedFixture()
+      await (await f.bind()).run('first', undefined, preferences)
+      await f.bind({ ...scope, [field]: 'other' })
+      expect(f.dispose).toHaveBeenCalledOnce()
+      expect(f.run).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  it.each(['account', 'executable', 'cancellation', 'preferences', 'terminal', 'interrupted'])(
+    'retires an image on %s and never resends',
+    async reason => {
+      const f = scopedFixture()
+      await (await f.bind()).run('first', undefined, preferences)
+      const next = await f.bind()
+      const controller = new AbortController()
+      if (reason === 'account') f.runtime.email = 'other@example.test'
+      if (reason === 'executable') f.runtime.digest = 'b'.repeat(64)
+      if (reason === 'cancellation') controller.abort()
+      if (reason === 'terminal') f.print.mockResolvedValueOnce({ exitCode: 0, output: 'invalid' })
+      if (reason === 'interrupted') f.print.mockRejectedValueOnce(new ClaudeCodeJourneyFailure('CHILD_INTERRUPTED'))
+      await expect(
+        next.run('second', undefined, reason === 'preferences' ? {} : preferences, controller.signal),
+      ).rejects.toThrow()
+      expect(next.cleanupVerified()).toBe(reason === 'terminal')
+      expect(f.dispose).toHaveBeenCalledOnce()
+      expect(f.print).toHaveBeenCalledTimes(['terminal', 'interrupted'].includes(reason) ? 2 : 1)
+      await f.bind()
+      expect(f.run).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  it('rejects a changed account before claiming another assignment', async () => {
+    const f = scopedFixture()
+    await (await f.bind()).run('first', undefined, preferences)
+    f.runtime.email = 'other@example.test'
+    await expect(f.bind()).rejects.toThrow('Connect Claude Code')
+    expect(f.dispose).toHaveBeenCalledOnce()
+    expect(f.print).toHaveBeenCalledOnce()
+  })
+
+  it('retires the image on idle timeout without running another command', async () => {
+    vi.useFakeTimers()
+    try {
+      const f = scopedFixture()
+      await (await f.bind()).run('first', undefined, preferences)
+      await vi.advanceTimersByTimeAsync(journeyRuntimeIdleMs)
+      expect(f.dispose).toHaveBeenCalledOnce()
+      expect(f.status).toHaveBeenCalledOnce()
+      await f.bind()
+      expect(f.run).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('signals structured output once without forwarding JSON or nested messages', () => {
+    const progress = vi.fn()
+    const stream = createClaudeCodeJourneyStream(progress)
+    const start = { type: 'stream_event', event: { type: 'message_start' } }
+    const json = {
+      type: 'stream_event',
+      event: { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: 'private' } },
+    }
+    for (const frame of [{ ...json, parent_tool_use_id: 'child' }, start, start, json, json, start])
+      stream.push(JSON.stringify(frame) + '\n')
+    expect(progress.mock.calls.flat()).toEqual(['TURN_STARTED', 'RESPONSE_STARTED'])
+    stream.push(result({ answer: 'private' }, true).output)
+    stream.finish()
+    expect(progress).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('Claude Code Journey sender', () => {
   it('binds an opaque account and returns one JSON object through the verified CLI', async () => {
@@ -58,7 +189,7 @@ describe('Claude Code Journey sender', () => {
     expect(await sender.run('bounded role prompt', undefined, {}, undefined, reportProgress)).toBe(
       '{"role":"analysis"}',
     )
-    expect(reportProgress.mock.calls).toEqual([['RESPONSE_STARTED']])
+    expect(reportProgress.mock.calls).toEqual([['RUNTIME_STARTING'], ['VERIFYING_ACCOUNT'], ['RESPONSE_STARTED']])
     expect(run.mock.calls.map(([command]) => command)).toEqual(['status', 'status', 'journey'])
     await expect(sender.run('duplicate')).rejects.toThrow('Connect Claude Code')
     expect(run.mock.calls.filter(([command]) => command === 'journey')).toHaveLength(1)

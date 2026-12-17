@@ -299,6 +299,7 @@ async function withCursorSession<T>(
   ) => Promise<T>,
   collect?: (packet: z.infer<typeof envelope>, rejectTool: () => void, toolRejected: () => boolean) => void,
   model?: string,
+  onPromptWritten?: () => void,
 ): Promise<T> {
   let channel = channels.get(child)
   if (!channel) {
@@ -319,7 +320,10 @@ async function withCursorSession<T>(
   async function request(method: string, params: object): Promise<unknown> {
     const id = ++state.requestId
     send({ id, method, params })
-    if (method === 'session/prompt') markChat('promptWritten')
+    if (method === 'session/prompt') {
+      markChat('promptWritten')
+      onPromptWritten?.()
+    }
     for (;;) {
       signal.throwIfAborted()
       const next = await replies.next()
@@ -481,6 +485,7 @@ export async function requestCursorJourney(
       if (input.onChatText && chunk) input.onChatText(chunk)
     },
     input.model,
+    () => input.reportProgress?.('REQUEST_SENT'),
   )
   void result
   if (commentary) message += commentary.finish()

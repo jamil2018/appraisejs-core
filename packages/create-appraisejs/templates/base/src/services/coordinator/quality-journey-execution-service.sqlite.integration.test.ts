@@ -1514,6 +1514,7 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
         return startQualityJourneyRerun(request, value.client)
       }
       const first = startedExecution(await rerun(initial.cycles[0]!.id, 'evidence-1', 'one'))
+      // The legacy fixture targets the same case twice, so it cannot share a run.
       expect(initial.cycles[0]!.testRuns).toHaveLength(2)
       expect(first.cycles[0]!.testRuns).toHaveLength(1)
       stateHash = await terminalize(first.cycles[0]!.id, 'evidence-2')

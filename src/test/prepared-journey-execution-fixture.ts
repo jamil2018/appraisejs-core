@@ -653,6 +653,7 @@ export async function seedPreparedJourneyExecution(
     actualOperationId = 'browser.forms.fill',
     manifestOperationId = actualOperationId,
     capsuleCount = 1,
+    separateSuites = false,
     realRuntime = false,
     baseUrl = 'http://127.0.0.1:3000',
     legacyResourceHashes = false,
@@ -670,6 +671,7 @@ export async function seedPreparedJourneyExecution(
     actualOperationId?: string
     manifestOperationId?: string
     capsuleCount?: number
+    separateSuites?: boolean
     realRuntime?: boolean
     baseUrl?: string
     legacyResourceHashes?: boolean
@@ -896,6 +898,7 @@ export async function seedPreparedJourneyExecution(
       created.journey.activeCycleId,
       manifest,
       verifiedApproval,
+      separateSuites,
     )
   }
   await client.$executeRawUnsafe('PRAGMA foreign_keys=ON')
@@ -905,6 +908,13 @@ export async function seedPreparedJourneyExecution(
       session,
       fixtureId('materialization-execution'),
       fixtureId('legacy-automator-authorization'),
+    )
+  if (realRuntime && capsuleCount === 2)
+    await seedRetainedProducerLineage(
+      client,
+      session,
+      'materialization-execution-2',
+      'legacy-automator-authorization-2',
     )
   return {
     journeyId: created.journey.journeyId,
@@ -925,7 +935,42 @@ async function seedSecondPreparedCapsule(
   cycleId: string,
   firstManifest: unknown,
   verifiedApproval = false,
+  separateSuites = false,
 ) {
+  const suiteId = separateSuites ? 'suite-execution-2' : 'suite-execution'
+  const testCaseId = separateSuites ? 'case-execution-2' : 'case-execution'
+  const bindingId = separateSuites ? 'binding-execution-2' : 'binding-execution'
+  if (separateSuites) {
+    const targetProjectId = 'target-execution'
+    await client.testSuite.create({
+      data: { id: suiteId, targetProjectId, moduleId: 'module-execution', name: 'second suite' },
+    })
+    await client.testCase.create({
+      data: {
+        id: testCaseId,
+        targetProjectId,
+        title: 'second scenario',
+        description: 'case',
+        TestSuite: { connect: { id: suiteId } },
+      },
+    })
+    const first = await client.qualityJourneyAutomationTargetBinding.findUniqueOrThrow({
+      where: { id: 'binding-execution' },
+    })
+    const binding = JSON.parse(first.bindingJson)
+    binding.suite = { ...binding.suite, id: suiteId, name: 'second suite' }
+    binding.testCase = { ...binding.testCase, id: testCaseId, title: 'second scenario' }
+    await client.qualityJourneyAutomationTargetBinding.create({
+      data: {
+        ...first,
+        id: bindingId,
+        suiteId,
+        testCaseId,
+        semanticHash: hashQualityJourneyExecutionValue(binding),
+        bindingJson: json(binding),
+      },
+    })
+  }
   const original = firstManifest as { steps: Array<{ stepId: string; operation: { id: string } }> }
   const secondId = (id: string) =>
     id === 'checkout-confirmation' ? id : id === 'scenario-r1' ? 'scenario-r2' : `${id}-2`
@@ -935,6 +980,8 @@ async function seedSecondPreparedCapsule(
   const manifest = verifiedApproval
     ? {
         ...(firstManifest as object),
+        suiteId,
+        testCaseId,
         materializationId: 'materialization-execution-2',
         sourceScenarioRevisionId: 'scenario-r2',
         sourceScenarioContentHash: approval!.scenarioContentHash,
@@ -1014,11 +1061,11 @@ async function seedSecondPreparedCapsule(
       materializationHash: digest('d'),
       artifactRecordId: 'artifact-materialization-2',
       artifactJson: frozenArtifact ? canonicalContractJson(frozenArtifact) : '{}',
-      ...(frozenArtifact && { suiteId: 'suite-execution', testCaseId: 'case-execution' }),
+      ...(frozenArtifact && { suiteId, testCaseId }),
     },
   })
   await client.qualityJourneyAutomationMaterializationBinding.create({
-    data: { materializationId: 'materialization-execution-2', bindingId: 'binding-execution' },
+    data: { materializationId: 'materialization-execution-2', bindingId },
   })
   const manifestHash = hashQualityJourneyExecutionValue(manifest)
   const capsuleHash = verifiedApproval

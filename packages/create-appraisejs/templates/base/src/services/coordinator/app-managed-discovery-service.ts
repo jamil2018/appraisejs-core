@@ -88,7 +88,13 @@ async function runAppManagedDiscovery(
       'CONFLICT',
     )
   // Reject an incompatible host before claiming or consuming a fresh Discovery assignment.
-  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey)
+  const sender = await bindManagedJourneySender(
+    provider,
+    preferences,
+    journey.managedChatGptAccountKey,
+    undefined,
+    input,
+  )
   if (provider === 'CHATGPT') {
     assertManagedJourneyRequest(provider, '', managedDiscoveryNativeOutputSchema(input.role))
     await sender.assertReady?.()

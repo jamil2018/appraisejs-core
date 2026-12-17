@@ -24,17 +24,20 @@ const hash = hashRuntimeCapsuleValue
 const identity = z.string().min(1)
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 const stepReference = z.object({ id: identity, version: identity })
+const memberSchema = z.object({
+  testCaseId: identity,
+  suiteId: identity,
+  nativeTarget: z.enum(['playwright', 'selenium']).optional(),
+  preparedCapsuleId: identity,
+  capsuleHash: digest,
+  manifestHash: digest,
+  materializationId: identity,
+  scenarioRevisionId: identity,
+  scenarioContentHash: digest,
+  manifestJson: z.string(),
+})
 const frozenSnapshotSchema = z.object({
-  journey: z.object({
-    nativeTarget: z.enum(['playwright', 'selenium']).optional(),
-    preparedCapsuleId: identity,
-    capsuleHash: digest,
-    manifestHash: digest,
-    materializationId: identity,
-    scenarioRevisionId: identity,
-    scenarioContentHash: digest,
-    manifestJson: z.string(),
-  }),
+  journey: z.union([z.object({ members: z.array(memberSchema).min(2) }), memberSchema]),
   selection: z
     .array(
       z.object({
@@ -55,7 +58,7 @@ const frozenSnapshotSchema = z.object({
         }),
       }),
     )
-    .length(1),
+    .min(1),
 })
 
 const preparedManifestSchema = z.object({
@@ -104,7 +107,11 @@ async function loadReportStep(client: PrismaClient, scope: Scope) {
 
 type HistoricalReport = NonNullable<Awaited<ReturnType<typeof loadReportStep>>>
 type HistoricalRun = HistoricalReport['testRun']
-type FrozenSnapshot = z.infer<typeof frozenSnapshotSchema>
+type FrozenSnapshot = {
+  journey: z.infer<typeof memberSchema>
+  selection: z.infer<typeof frozenSnapshotSchema>['selection'][number]
+}
+type ScenarioScope = { testCaseId?: string; scenarioRevisionId?: string }
 
 type ReadArtifacts = Pick<TestRunArtifactAccessService, 'readBytes'>
 async function readSealedReport(
@@ -141,7 +148,8 @@ function readSelectedStep(report: HistoricalReport) {
 function readExecutedScenario(
   parsed: ParsedReport,
   selection: FrozenJourneySelection,
-  selected: NonNullable<ReturnType<typeof readSelectedStep>>,
+  testCaseId: string,
+  selected?: NonNullable<ReturnType<typeof readSelectedStep>>,
 ) {
   const actualScenarios = parsed.features.flatMap(feature =>
     feature.scenarios.map(scenario => ({
@@ -153,9 +161,10 @@ function readExecutedScenario(
   const matched = reconcileFrozenJourneyReport(selection, actualScenarios)
   if (!matched.ok) return null
   const caseIndex = matched.matches.findIndex(
-    ({ link }) => link.id === selected.testRunTestCaseId && link.testCaseId === selected.testCaseId,
+    ({ link }) => link.testCaseId === testCaseId && (!selected || link.id === selected.testRunTestCaseId),
   )
   const actual = actualScenarios[caseIndex]
+  if (!selected) return actual?.scenario
   if (!actual || actual.uri !== selected.reportScenario.reportFeature.uri) return null
   return actual.scenario.cucumberId === selected.reportScenario.cucumberId ? actual.scenario : null
 }
@@ -181,7 +190,7 @@ function matchesExecutedSteps(
   executed: ParsedReport['features'][number]['scenarios'][number]['steps'],
   frozen: FrozenSnapshot,
 ) {
-  const authored = frozen.selection[0].testCase.steps.toSorted((a, b) => a.order - b.order)
+  const authored = frozen.selection.testCase.steps.toSorted((a, b) => a.order - b.order)
   if (authored.length !== executed.length || new Set(authored.map(step => step.order)).size !== authored.length)
     return false
   return executed.every((step, i) => !step.hidden && `${step.keyword} ${step.name}` === authored[i].gherkinStep)
@@ -235,7 +244,7 @@ function verifyPreparedIdentity(prepared: Prepared, frozen: FrozenSnapshot, seal
 
 function readPreparedSteps(prepared: Prepared, frozen: FrozenSnapshot) {
   const { journey } = frozen
-  const { suite, testCase } = frozen.selection[0]
+  const { suite, testCase } = frozen.selection
   const manifest = preparedManifestSchema.parse(JSON.parse(prepared.manifestJson))
   if (
     !matches(manifest, {
@@ -253,17 +262,37 @@ function readPreparedSteps(prepared: Prepared, frozen: FrozenSnapshot) {
   return manifest.steps.map(step => step.stepId)
 }
 
-function readFrozenExecution(run: HistoricalRun, seal: Seal) {
+function readFrozenExecution(run: HistoricalRun, seal: Seal, scope: ScenarioScope) {
   const selection = validateFrozenJourneySelection(run)
   if (!selection.ok) return null
   const manifest = parseCanonicalRuntimeCapsuleManifest(seal.capsule.manifestJson)
   if (manifest.source.kind !== 'AUTHORED_TEST_SNAPSHOT') return null
-  const frozen = frozenSnapshotSchema.parse(manifest.source.snapshot)
+  const snapshot = frozenSnapshotSchema.parse(manifest.source.snapshot)
+  const members = 'members' in snapshot.journey ? snapshot.journey.members : [snapshot.journey]
+  const candidates = members.filter(
+    item =>
+      (scope.testCaseId === undefined || item.testCaseId === scope.testCaseId) &&
+      (scope.scenarioRevisionId === undefined || item.scenarioRevisionId === scope.scenarioRevisionId),
+  )
+  if (candidates.length !== 1) return null
+  const journey = candidates[0]
+  const selected = snapshot.selection.find(
+    item => item.testCase.id === journey.testCaseId && item.suite.id === journey.suiteId,
+  )
+  const scenario = seal.scenarios?.find(
+    item =>
+      item.testCaseId === journey.testCaseId &&
+      item.preparedCapsuleId === journey.preparedCapsuleId &&
+      item.scenarioRevisionId === journey.scenarioRevisionId,
+  )
+  if (!selected || !scenario || (scenario.result !== 'PASSED' && scenario.result !== 'FAILED')) return null
+  const frozen = { journey, selection: selected }
   const nativeScript =
     frozen.journey.nativeTarget &&
     manifest.files.find(f => f.role === 'native-script' && f.path === `appraise.${frozen.journey.nativeTarget}.cjs`)
   return {
     selection: selection.selection,
+    result: scenario.result,
     frozen,
     nativeScriptHash: nativeScript?.hash,
     commandReceiptHash: manifest.commandReceipt.hash,
@@ -275,8 +304,13 @@ function verifyExecutedStep(
   snapshot: NonNullable<ReturnType<typeof readFrozenExecution>>,
   selected: NonNullable<ReturnType<typeof readSelectedStep>>,
 ) {
-  const executed = readExecutedScenario(parsed, snapshot.selection, selected)
+  const executed = readExecutedScenario(parsed, snapshot.selection, snapshot.frozen.journey.testCaseId, selected)
   if (!executed || !matchesExecutedSteps(executed.steps, snapshot.frozen)) return null
+  if (
+    snapshot.result === 'PASSED' &&
+    [...executed.steps, ...executed.hooks].some(step => step.status.toUpperCase() !== 'PASSED')
+  )
+    return null
   const stepIndex = readObservedStepIndex(executed.steps, selected.step)
   return stepIndex === null ? null : { stepIndex, observed: executed.steps[stepIndex]! }
 }
@@ -294,7 +328,7 @@ async function readExecutedStep(
   try {
     const seal = readReportSeal(run)
     if (!seal) return { status: 'stale' } as const
-    const snapshot = readFrozenExecution(run, seal)
+    const snapshot = readFrozenExecution(run, seal, selected)
     if (!snapshot) return { status: 'stale' } as const
     const parsed = await readSealedReport(access, run, seal.report)
     if (!parsed) return { status: 'stale' } as const
@@ -352,7 +386,7 @@ async function readVerifiedLineage(report: HistoricalReport, client: PrismaClien
           scenarioContentHash: frozen.journey.scenarioContentHash,
           stepIndex,
           approvedStepId: approval.step.stepId,
-          selectedStepId: frozen.selection[0].testCase.steps[stepIndex]?.id ?? '',
+          selectedStepId: frozen.selection.testCase.steps[stepIndex]?.id ?? '',
         })
       : undefined
   return {
@@ -366,9 +400,10 @@ async function readVerifiedLineage(report: HistoricalReport, client: PrismaClien
     receiptHash: seal.receiptHash,
     reportHash: seal.report.contentHash,
     testRunId: report.testRun.id,
+    ...(report.testRun.testCases.length > 1 ? { grouped: true } : {}),
     journeyId: seal.cycle.journeyId,
     executionCycleId: seal.cycle.id,
-    definition: frozen.selection[0].testCase.steps.toSorted((a, b) => a.order - b.order)[stepIndex].invocation.step,
+    definition: frozen.selection.testCase.steps.toSorted((a, b) => a.order - b.order)[stepIndex].invocation.step,
     observedError: failure.observed.errorMessage?.slice(0, 1000),
     ...(nativeObservation ? { nativeObservation } : {}),
     step: approval.step,
@@ -417,7 +452,7 @@ export async function readReportJourneyAssertion(
 
 /** Verify a run's retained approval and sealed report before offering that exact check again. */
 export async function readHistoricalRunApproval(
-  scope: { testRunId: string; targetProjectId: string; requiredResult?: 'PASSED' | 'FAILED' },
+  scope: ScenarioScope & { testRunId: string; targetProjectId: string; requiredResult?: 'PASSED' | 'FAILED' },
   client: PrismaClient = prisma,
   access: ReadArtifacts = new TestRunArtifactAccessService(client),
 ) {
@@ -429,31 +464,22 @@ export async function readHistoricalRunApproval(
   try {
     const seal = readReportSeal(run)
     if (!seal || seal.cycle.status !== 'COMPLETED') return null
-    const execution = readFrozenExecution(run, seal)
-    if (!execution) return null
+    const execution = readFrozenExecution(run, seal, scope)
+    if (!execution || (scope.requiredResult && execution.result !== scope.requiredResult)) return null
     const parsed = await readSealedReport(access, run, seal.report)
-    const executed = parsed?.features.flatMap(feature => feature.scenarios)
-    if (!executed || executed.length !== 1 || !matchesExecutedSteps(executed[0].steps, execution.frozen)) return null
+    const scenario = parsed && readExecutedScenario(parsed, execution.selection, execution.frozen.journey.testCaseId)
+    if (!scenario || !matchesExecutedSteps(scenario.steps, execution.frozen)) return null
     if (
-      !reconcileFrozenJourneyReport(
-        execution.selection,
-        executed.map(s => ({ scenarioTags: s.tags.map(t => t.name) })),
-      ).ok
+      execution.result === 'PASSED' &&
+      [...scenario.steps, ...scenario.hooks].some(step => step.status.toUpperCase() !== 'PASSED')
     )
       return null
-    if (scope.requiredResult) {
-      const scenario = executed[0]
-      if (
-        run.status !== 'COMPLETED' ||
-        run.evidenceHealth !== 'valid' ||
-        run.result !== scope.requiredResult ||
-        !scenario.steps.length ||
-        (scope.requiredResult === 'PASSED' &&
-          [...scenario.steps, ...scenario.hooks].some(step => step.status.toUpperCase() !== 'PASSED')) ||
-        (scope.requiredResult === 'FAILED' && !scenario.steps.some(step => step.status.toUpperCase() === 'FAILED'))
-      )
-        return null
-    }
+    if (
+      execution.result === 'FAILED' &&
+      (scope.requiredResult || execution.selection.expectedCases.length > 1) &&
+      ![...scenario.steps, ...scenario.hooks].some(step => step.status.toUpperCase() === 'FAILED')
+    )
+      return null
     const frozenJourney = execution.frozen.journey
     const prepared = await loadPreparedScenario(client, frozenJourney.preparedCapsuleId, scope.targetProjectId)
     if (!prepared || !verifyPreparedIdentity(prepared, execution.frozen, seal)) return null
@@ -469,6 +495,8 @@ export async function readHistoricalRunApproval(
       cycleId: seal.cycle.cycleId,
       sourceCycleId: seal.cycle.id,
       scenarioRevisionId: frozenJourney.scenarioRevisionId,
+      testCaseId: frozenJourney.testCaseId,
+      result: execution.result,
       scenarioContentHash: frozenJourney.scenarioContentHash,
       nativeTarget: frozenJourney.nativeTarget,
       preparedCapsuleId: prepared.id,

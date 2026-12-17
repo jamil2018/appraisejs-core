@@ -67,6 +67,7 @@ export function verifyTypedNativeSelection(scope: TrustedScope, bytes: CapsuleBy
   )
   requireMatch(native !== undefined, 'a sealed native command is required')
   const { identity, selection } = scope.journey
+  requireMatch(!identity.members, 'native execution requires a single Journey scenario')
   const selected = selection[0]
   requireMatch(
     selection.length === 1 &&

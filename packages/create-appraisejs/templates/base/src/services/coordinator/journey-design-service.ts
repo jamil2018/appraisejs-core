@@ -78,6 +78,163 @@ async function load(scope: Scope, tx: Db) {
 }
 
 type Current = NonNullable<Awaited<ReturnType<typeof load>>>
+// Keep request consent out of the plan, browser access grant and replay bindings.
+// The only way to use it is to consume this open finding in the reservation transaction.
+async function pendingEffect(tx: Db, scope: Scope, current: Current) {
+  const { design, journey, plan, revision } = current
+  if (
+    !plan ||
+    !revision ||
+    !design.environmentId ||
+    design.status !== 'QUESTIONS' ||
+    design.pendingOperation ||
+    plan.approval !== revision.analysisApprovalContentHash ||
+    revision.cycleId !== journey.activeCycleId
+  )
+    return
+  const where = { ...scope, discoveryRevisionId: revision.id }
+  const question = await tx.journeyDesignQuestion.findFirst({
+    where: { ...where, open: true, reason: 'ACTION_PERMISSION_REQUIRED' },
+    orderBy: { id: 'asc' },
+  })
+  if (!question) return
+  const probe = plan.probes.find(p => p.id === question.probeId)
+  if (!probe || !probe.fieldName || !['activate', 'type'].includes(probe.kind)) return
+  const row = await tx.journeyVerification.findFirst({
+    where: {
+      ...where,
+      id: question.verificationId,
+      probeId: probe.id,
+      probeHash: hash(probe),
+      scopeHash: design.scopeHash!,
+      status: 'PERMISSION',
+      reason: question.reason,
+    },
+  })
+  if (!row) return
+  const check: ObserverCheck = JSON.parse(row.resultJson)
+  const effect = check.effect
+  if (!effect || check.probeId !== probe.id || check.status !== row.status || check.reason !== row.reason) return
+  const { origin, scopeHash } = await designContext(journey, revision, design.environmentId, tx)
+  if (scopeHash !== design.scopeHash) blocked()
+  const label =
+    probe.kind === 'activate'
+      ? 'Click “' + probe.fieldName + '”'
+      : 'Type “' + probe.query + '” in “' + probe.fieldName + '”'
+  const binding = hash({
+    kind: 'single-request-v1',
+    scope,
+    scopeHash,
+    revision: revision.id,
+    version: design.version,
+    verification: row.id,
+    approval: plan.approval,
+    probe,
+    effect,
+  })
+  const request = await pendingBrowserPage(tx, scope, journey, probe.route, { label, binding })
+  if (!request || request.page !== origin + probe.route) blocked()
+  return {
+    permission: {
+      ...request,
+      once: effect.method + ' ' + origin + effect.path + (effect.includesInput ? ' with the text above' : ''),
+    },
+    grant: { probeId: probe.id, digest: effect.digest },
+  }
+}
+
+// A corrected assignment after a local runtime upgrade needs new operation
+// bindings. Reuse only the approved inputs. Observations stay on their original revision.
+export async function refreshRejectedSearchDesign(
+  scope: Scope,
+  binding: import('./quality-journey-coordinator-session').CoordinatorSessionBinding,
+  tx: Db,
+) {
+  const current = await load(scope, tx)
+  if (!current) blocked()
+  const { journey, design, revision, plan } = current
+  if (
+    journey.stage !== 'DISCOVERY' ||
+    journey.hostingMode !== 'APP_SERVER_LOCAL_V1' ||
+    !revision ||
+    revision.status !== 'COMPLETED' ||
+    !design.runId ||
+    !design.environmentId ||
+    !plan?.allowSearch ||
+    !plan.loadResources ||
+    plan.recheck ||
+    plan.originalPins ||
+    plan.probes.some(p => !['search', 'empty'].includes(p.kind) || p.detailRoute) ||
+    !(await readVerifiedDesign({ ...scope, discoveryRevisionId: revision.id }, tx)) ||
+    (await discoveryRegistryState(revision, tx)) !== 'RUNTIME_CHANGED'
+  )
+    blocked()
+  await assertNoManagedWorkerReservation(scope, tx)
+  await assertManagedJourneyProviderQuiescent(scope, tx)
+  const { discoveryRevision: fresh } = await retryQualityJourneyDiscovery(
+    {
+      ...scope,
+      expectedActiveDiscoveryRevisionId: revision.id,
+      idempotencyKey: 'design-correction:' + revision.id,
+      reason: 'Recheck the approved public searches with current operations before correcting scenario coverage.',
+    },
+    tx,
+    binding,
+  )
+  if (
+    fresh.scoutScopeJson !== revision.scoutScopeJson ||
+    fresh.analysisDecisionId !== revision.analysisDecisionId ||
+    fresh.analysisApprovalContentHash !== revision.analysisApprovalContentHash
+  )
+    blocked()
+  await checkpoint(
+    tx,
+    { ...scope, discoveryRevisionId: revision.id, runId: design.runId },
+    'refresh_rejected_design',
+    'SUPERSEDED',
+    { successor: fresh.id, planHash: hash(plan), environmentId: design.environmentId },
+  )
+  await tx.journeyDesign.update({
+    where: { journeyId: scope.journeyId, version: design.version },
+    data: { status: 'WAITING', version: { increment: 1 } },
+  })
+  return (await tx.qualityJourney.findUniqueOrThrow({ where: { id: scope.journeyId }, select: { stateHash: true } }))
+    .stateHash
+}
+
+async function refreshedSearchInputs(tx: Db, scope: Scope, { design, revision }: Current) {
+  if (
+    !revision ||
+    !revision.predecessorRevisionId ||
+    design.status !== 'WAITING' ||
+    !design.planJson ||
+    !design.runId ||
+    !design.environmentId ||
+    design.discoveryRevisionId !== revision.predecessorRevisionId
+  )
+    return
+  const plan = planSchema.parse(JSON.parse(design.planJson))
+  if (plan.approval !== revision.analysisApprovalContentHash) blocked()
+  const seal = await tx.journeyDesignCheckpoint.findFirst({
+    where: {
+      ...scope,
+      discoveryRevisionId: revision.predecessorRevisionId,
+      runId: design.runId,
+      operation: 'refresh_rejected_design',
+      status: 'SUPERSEDED',
+      detailJson: json({ successor: revision.id, planHash: hash(plan), environmentId: design.environmentId }),
+    },
+  })
+  if (seal)
+    return {
+      type: 'authorize' as const,
+      environmentId: design.environmentId,
+      allowSearch: true,
+      loadResources: true as const,
+      probes: plan.probes,
+    }
+}
+
 async function designAccess(
   tx: Db,
   scope: Scope,
@@ -91,7 +248,8 @@ async function designAccess(
       .map(b => ({ id: b.environmentId, origin: b.targetOrigin })) ?? []
   const automatic =
     !plan && frozen && journey.stage === 'DISCOVERY'
-      ? automaticChecks(preview, frozen.routes, environments, requirements, current.charter)
+      ? ((await refreshedSearchInputs(tx, scope, current)) ??
+        automaticChecks(preview, frozen.routes, environments, requirements, current.charter))
       : undefined
   const search =
     !plan && frozen && journey.stage === 'DISCOVERY' && !automatic
@@ -115,17 +273,20 @@ async function designAccess(
     journey.stage === 'ANALYSIS' || (journey.stage === 'DISCOVERY' && route)
       ? await pendingBrowserPage(tx, scope, journey, route)
       : undefined
-  const permission =
+  const saved = plan && ['QUESTIONS', 'PAUSED'].includes(current.design.status) ? plan : undefined
+  const interactionPermission =
     pagePermission ??
-    ((automatic || search) && current.revision
+    ((automatic || search || saved) && current.revision
       ? await pendingInteraction(
           tx,
           scope,
           journey,
           current.revision.analysisApprovalContentHash,
-          automatic?.probes ?? search?.interactions ?? [],
+          automatic?.probes ?? search?.interactions ?? saved?.probes ?? [],
         )
       : undefined)
+  const effect = !interactionPermission ? await pendingEffect(tx, scope, current) : undefined
+  const permission = interactionPermission ?? effect?.permission
   const targetChoice =
     candidates &&
     choices &&
@@ -177,6 +338,7 @@ async function designAccess(
     automatic,
     targetChoice,
     choices: targetChoice ? choices : undefined,
+    effect,
     permission,
     search,
     autoExamples,
@@ -346,12 +508,31 @@ async function refreshOutcomeChecks(tx: Db, scope: Scope, current: Current) {
     !questions.every(q => {
       const probe = plan.probes.find(p => p.id === q.probeId)
       const row = rows.find(v => v.id === q.verificationId)
+      if (
+        !probe ||
+        !row ||
+        row.probeId !== probe.id ||
+        row.probeHash !== hash(probe) ||
+        row.scopeHash !== design.scopeHash
+      )
+        return false
+      const check: ObserverCheck = JSON.parse(row.resultJson)
+      if (canTestOutcome(probe, check)) return true
+      // An old keyboard search may have been blocked after the app trimmed
+      // its final space. Recheck only this anonymous search after a runtime change.
       return (
-        probe &&
-        row &&
-        row.probeHash === hash(probe) &&
-        row.scopeHash === design.scopeHash &&
-        canTestOutcome(probe, JSON.parse(row.resultJson))
+        probe.id === 'search_long_term' &&
+        probe.kind === 'empty' &&
+        probe.query?.length === 80 &&
+        probe.query.endsWith(' ') &&
+        !plan.pins[probe.id] &&
+        q.reason === 'UNAPPROVED_REQUEST' &&
+        row.reason === q.reason &&
+        row.status === 'UNRESOLVED' &&
+        check.reason === q.reason &&
+        check.status === row.status &&
+        check.probeId === probe.id &&
+        check.bindings.mode === 'keyboard'
       )
     })
   )
@@ -645,7 +826,15 @@ async function reserve(
     current,
     current.plan ? undefined : await currentBrowserPreview(tx, scope),
   )
+  let effectGrant: { probeId: string; digest: string } | undefined
+  if (command.type === 'allowEffect') {
+    if (!access.effect || access.effect.permission.fingerprint !== command.fingerprint) blocked()
+    effectGrant = access.effect.grant
+    recoveryIds = [effectGrant.probeId]
+    command = { type: 'retryInspection' }
+  }
   if (command.type === 'allowPage') {
+    if (access.effect) blocked()
     if (
       !access.permission ||
       access.permission.fingerprint !== command.fingerprint ||
@@ -673,7 +862,7 @@ async function reserve(
     )
     return null
   }
-  if (access.permission) blocked('Confirm page access and sharing first.')
+  if (access.permission && !effectGrant) blocked('Confirm page access and sharing first.')
   if (command.type === 'chooseTarget') {
     const { fingerprint } = command
     const selected = access.choices?.find(c => c.fingerprint === fingerprint)
@@ -930,6 +1119,11 @@ async function reserve(
       }
       const open = await tx.journeyDesignQuestion.findMany({ where })
       if (design.status !== 'QUESTIONS' || !mayRetry(plan, open)) blocked()
+      if (effectGrant)
+        await checkpoint(tx, run, 'allow_effect', 'ONCE', {
+          verification: open[0].verificationId,
+          probeId: effectGrant.probeId,
+        })
       await tx.journeyDesignQuestion.updateMany({ where, data: { open: false } })
       await checkpoint(tx, run, 'retry_inspection', 'RECHECK', { questions: open.map(q => q.id) })
     } else if (command.type === 'answer') {
@@ -1005,6 +1199,7 @@ async function reserve(
     environmentId,
     plan,
     recoveryIds,
+    effectGrant,
     attemptOffset: automaticRestart ? interrupted.attempts : recoveryIds && !interrupted ? 1 : 0,
     expectedStateHash,
     ownerId: owner.id,

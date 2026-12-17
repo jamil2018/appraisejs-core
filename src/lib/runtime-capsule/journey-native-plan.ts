@@ -19,7 +19,7 @@ import {
   automationScenarioMaterializationSchema,
   operatorLocatorRequirementId,
 } from '@/lib/quality-journey/automation-contracts'
-import type { JourneyCapsuleSource } from './journey-source'
+import type { JourneyCapsuleSource, FrozenSource } from './journey-source'
 import type { SealedRuntimeStepDefinition } from './step-definition-closure'
 
 const mapped = automationScenarioMaterializationSchema.shape.steps.element
@@ -242,10 +242,7 @@ export function nativePilotTarget(input: {
 }
 
 type ReviewedNativeSource = {
-  identity: Pick<
-    JourneyCapsuleSource['identity'],
-    'manifestJson' | 'testCaseId' | 'scenarioRevisionId' | 'scenarioContentHash'
-  >
+  identity: Pick<FrozenSource, 'manifestJson' | 'testCaseId' | 'scenarioRevisionId' | 'scenarioContentHash'>
   selection: JourneyCapsuleSource['selection']
   definitions: Array<Pick<SealedRuntimeStepDefinition, 'step' | 'definition'>>
   locators: Array<{ id: string; value: string; name?: string }>
@@ -256,6 +253,7 @@ type ReviewedCompilation = ReviewedNativeSource & { baseUrl: string; target: Nat
 export function compileFrozenJourney(
   input: Omit<ReviewedCompilation, 'identity' | 'selection'> & { source: JourneyCapsuleSource },
 ) {
+  if (input.source.identity.members) throw new Error('Native execution requires a single Journey scenario.')
   return compileReviewedJourney({ ...input, identity: input.source.identity, selection: input.source.selection })
 }
 

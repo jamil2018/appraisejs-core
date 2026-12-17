@@ -184,8 +184,47 @@ export function automaticChecks(
     }
 }
 
-// Recompute the field, route,
-// environment and requirement links from the approved server-side snapshot.
+// A quoted control label isn't a query. A named title can only select an
+// existing public example, never introduce a new input from agent prose.
+function approvedSearchData(
+  criteria: ReturnType<typeof coverageCriteria>,
+  field: string,
+  examples: PublicExample[],
+  variants: boolean,
+) {
+  const matches = criteria.filter(c => (variants ? c.searchCase === 'MATCH' : !c.searchCase))
+  const instructions = matches.map(c => c.behavior).join(' ')
+  const quoted = /"[^"“”]+"|“[^"“”]+”/g
+  const values = (text: string) => (text.match(quoted) ?? []).map(s => s.slice(1, -1)).filter(s => s !== field)
+  const names = new Set(values(instructions))
+  const unquoted = instructions.replace(quoted, ' ')
+  for (const { outcome } of matches) {
+    const result = /^["“]([^"“”]+)["”] (?:appears|is shown|is displayed|is visible)\b/i.exec(outcome)
+    if (result && result[1] !== field) names.add(result[1])
+  }
+  const title = names.size === 1 ? examples.find(e => e.role !== 'option' && names.has(e.title))?.title : undefined
+  const noMatch = criteria.find(c => c.searchCase === 'NO_MATCH')?.behavior ?? ''
+  const terms = values(noMatch)
+  const doubled =
+    title && terms.length === 1 && terms[0] === title && /\btwice without (?:a )?separator\b/i.test(noMatch)
+  const emptyQuery = doubled ? title + title : undefined
+  const repeatLong =
+    doubled &&
+    criteria.some(
+      c =>
+        c.searchCase === 'LONG_TERM' &&
+        values(c.behavior).includes(title) &&
+        /without separators?.*first 80 characters/i.test(c.behavior),
+    )
+  const unresolved =
+    (names.size > 0 && !title) ||
+    (terms.length > 0 && !doubled) ||
+    /["“”]|\b(?:never|not|avoid|without)\b/i.test(unquoted) ||
+    (!title && /\b(?:exactly|literal|fixed|specific)\b/i.test(unquoted))
+  return { title, unresolved, emptyQuery, repeatLong, first: /\bfirst\b/i.test(unquoted), instructions }
+}
+
+// Recompute the field, route, environment and requirement links from the approved server-side snapshot.
 export function searchDesign(
   preview: Preview,
   routes: string[],
@@ -256,12 +295,8 @@ export function searchDesign(
   const page = preview.pages.find(p => p.path === route)!
   const interactions = interactiveChecks(page, other)
   if (!interactions) return
-  const instructions = criteria
-    .filter(c => (variants.length ? c.searchCase === 'MATCH' : !c.searchCase))
-    .map(c => c.behavior)
-    .join(' ')
-  const articlesOnly = /\b(?:posts?|articles?)\b/i.test(field.name + ' ' + instructions)
-  const fixed = /\b(?:never|not|avoid|without|exactly|literal|fixed|specific)\b|["“]/i.test(instructions)
+  const data = approvedSearchData(criteria, field.name, page.examples ?? [], !!variants.length)
+  const articlesOnly = /\b(?:posts?|articles?)\b/i.test(field.name + ' ' + data.instructions)
   const bodyCriteria = criteria.filter(
     c =>
       !c.searchCase &&
@@ -271,6 +306,12 @@ export function searchDesign(
   const messages = new Set(
     criteria.flatMap(c => {
       if (c.searchCase && exampleKind(c.searchCase) !== 'empty') return []
+      if (c.searchCase === 'NO_MATCH') {
+        const quoted =
+          /^(?:the message )?["“]([^"“”]+)["”](?: (?:appears|is shown|is displayed|is visible))?\.?$/i.exec(c.outcome)
+        if (quoted && designerCommandSchema.safeParse({ type: 'discoverExamples', emptyMessage: quoted[1] }).success)
+          return [quoted[1]]
+      }
       const match = c.outcome.match(
         /^(?:(?:the )?(?:message )?)?["“]?(No (?:matching )?(?:posts|articles|results)(?: (?:were )?found)?)["”]?(?: (?:appears|is (?:shown|displayed)|is visible))?[.]?$/i,
       )
@@ -278,20 +319,25 @@ export function searchDesign(
     }),
   )
   const emptyMessage = messages.size === 1 ? [...messages][0] : undefined
-  const source =
-    request.match &&
+  const publicPage =
     !page.access &&
     !preview.sensitiveStart &&
-    !fixed &&
     !sensitivePage(preview.origin, route) &&
     !/\b(?:users?|members?|profiles?|customers?|accounts?|contacts?|patients?|people|employees?)\b/i.test(field.name)
+  const tooLong =
+    data.emptyQuery &&
+    (data.emptyQuery.length > 80 ||
+      (variants.includes('PUNCTUATION') && data.emptyQuery.length > 78) ||
+      (variants.includes('LONG_TERM') && data.repeatLong && data.emptyQuery.length === 80))
+  const source =
+    request.match && publicPage && !data.unresolved && !tooLong
       ? {
           route,
           environmentId: preview.environmentId,
           origin: preview.origin,
           body: !!bodyCriteria.length,
           articlesOnly,
-          first: /\bfirst\b/i.test(instructions),
+          first: data.first,
           needsMessage: request.empty && !emptyMessage,
         }
       : undefined
@@ -316,7 +362,12 @@ export function searchDesign(
       if (!example) continue
       const assigned = criteria.filter(c => variant && c.searchCase === variant)
       const linked = requirements.filter(r => (variant ? assigned.some(c => c.requirementId === r.id) : r.needs?.[key]))
-      const query = variant ? searchTerm(variant, example.query) : example.query
+      const query =
+        variant === 'LONG_TERM' && data.repeatLong && example.query === data.emptyQuery
+          ? Array.from(example.query.repeat(80)).slice(0, 80).join('')
+          : variant
+            ? searchTerm(variant, example.query)
+            : example.query
       if (
         !query ||
         query.length > 80 ||
@@ -325,21 +376,21 @@ export function searchDesign(
       )
         return
       if (excluded(charter, example.expected) || example.expected === field.name) return
-      probes.push(
-        designProbeSchema.parse({
-          id: 'search_' + (variant?.toLowerCase() ?? key),
-          ...(assigned.length && { criterionIndices: assigned.map(c => c.criterionIndex) }),
-          kind: key === 'match' ? 'search' : 'empty',
-          route,
-          fieldName: field.name,
-          region: field.region,
-          ...example,
-          query,
-          requirementIds: linked.map(r => r.id),
-          ...(linked.some(r => r.needs?.enter) && { pressEnter: true }),
-          ...(linked.some(r => r.needs?.retain) && { retainQuery: true }),
-        }),
-      )
+      const probe = designProbeSchema.safeParse({
+        id: 'search_' + (variant?.toLowerCase() ?? key),
+        ...(assigned.length && { criterionIndices: assigned.map(c => c.criterionIndex) }),
+        kind: key === 'match' ? 'search' : 'empty',
+        route,
+        fieldName: field.name,
+        region: field.region,
+        ...example,
+        query,
+        requirementIds: linked.map(r => r.id),
+        ...(linked.some(r => r.needs?.enter) && { pressEnter: true }),
+        ...(linked.some(r => r.needs?.retain) && { retainQuery: true }),
+      })
+      if (!probe.success) return
+      probes.push(probe.data)
     }
     if (bodyWord && answer.match && bodyCriteria.length) {
       const title = probes.find(p => p.kind === 'search')
@@ -360,21 +411,30 @@ export function searchDesign(
   }
   function fromContentExamples(examples: PublicExample[], message?: string) {
     if (!source || !!message !== source.needsMessage) return
-    for (const { title, word, role } of source.first ? examples.slice(0, 1) : examples) {
+    const candidates = data.title
+      ? examples.filter(example => example.title === data.title)
+      : source.first
+        ? examples.slice(0, 1)
+        : examples
+    for (const { title, word, role } of candidates) {
       if (role === 'option' || (source.body && !word) || (word && title.toLowerCase().includes(word.toLowerCase())))
         continue
       const expected = emptyMessage ?? message
       const parsed = designerCommandSchema.safeParse({
         type: 'searchExamples',
         match: { query: title, expected: title },
-        ...(request.empty && { empty: { query: 'zzqvjkxunmatched', expected } }),
+        ...(request.empty && { empty: { query: data.emptyQuery ?? 'zzqvjkxunmatched', expected } }),
       })
       if (!parsed.success || parsed.data.type !== 'searchExamples') continue
       const plan = authorize(parsed.data, source.body ? word : undefined)
       if (plan) return plan
     }
   }
-  return { request, authorize, source, fromContentExamples, interactions }
+  const known =
+    publicPage && !source
+      ? { title: data.title, emptyMessage, emptyQuery: tooLong ? undefined : data.emptyQuery }
+      : undefined
+  return { request: { ...request, known }, authorize, source, fromContentExamples, interactions }
 }
 
 // Ask only when two observed controls satisfy the same approved action

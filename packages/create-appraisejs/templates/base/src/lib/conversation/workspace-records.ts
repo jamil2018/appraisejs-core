@@ -45,7 +45,7 @@ export type ConversationRecord = Omit<WorkspaceRecord, 'kind'> & {
   kind: ConversationRecordKind
   destination?: 'create' | 'list'
   rerunRole?: 'source' | 'successor'
-  historicalRerun?: { reviewHash: string; reportId?: string; reportStepId?: string }
+  historicalRerun?: { reviewHash: string; scenarioRevisionId?: string; reportId?: string; reportStepId?: string }
   suitePrefill?: { name?: string }
   editorPrefill?: EditorPrefill
   stageDefinitionHash?: string

@@ -3,7 +3,14 @@ export function grokJourneyDeadlineMs(role?: string) {
   return role === 'TEST_SCENARIO_DESIGNER' ? 300_000 : 180_000
 }
 
-export type ManagedProviderProgressKind = 'TURN_STARTED' | 'RESPONSE_STARTED'
+export type ManagedProviderProgressKind =
+  | 'VERIFYING_ACCOUNT'
+  | 'RUNTIME_STARTING'
+  | 'RUNTIME_REUSED'
+  | 'SENDING_REQUEST'
+  | 'REQUEST_SENT'
+  | 'TURN_STARTED'
+  | 'RESPONSE_STARTED'
 
 export type ManagedWorkerProgressKind =
   | ManagedProviderProgressKind

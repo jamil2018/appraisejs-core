@@ -29,6 +29,19 @@ describe('Explore timing repair', () => {
     expect(showsPrematureExploreAssertion(report(missing), { ...check, action: 'Other action' })).toBe(false)
   })
 
+  it('requires the failure on the selected case when two scenarios share report bytes', () => {
+    const check = { action, kind: 'inventory' as const, index: 1, testCaseId: 'inventory' }
+    const tagged = (id: string, error: string) => ({ ...report(error)[0].elements[0], tags: [{ name: '@tc_' + id }] })
+    const inventory = tagged('inventory', missing)
+    const search = tagged('search', 'different error')
+    expect(showsPrematureExploreAssertion([{ elements: [search, inventory] }], check)).toBe(true)
+    expect(showsPrematureExploreAssertion([{ elements: [search] }, { elements: [inventory] }], check)).toBe(true)
+    expect(
+      showsPrematureExploreAssertion([{ elements: [inventory, search] }], { ...check, testCaseId: 'search' }),
+    ).toBe(false)
+    expect(showsPrematureExploreAssertion([{ elements: [inventory, inventory] }], check)).toBe(false)
+  })
+
   it('recognizes only the exact canonical comparison refusal with proven cleanup', () => {
     const marker = {
       stage: 'CANONICAL_SUBMISSION',

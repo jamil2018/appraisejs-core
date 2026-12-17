@@ -12,22 +12,19 @@ type Selection = { reportId: string; reportStepId?: string }
 type Binding = NonNullable<ConversationRecord['historicalRerun']>
 type Review = Extract<Awaited<ReturnType<typeof readHistoricalRerun>>, { status: 'ready' }>
 
-async function verifiesSelectedFailure(
-  targetProjectId: string,
+function verifiesSelectedFailure(
   testRunId: string,
-  selected: { reportId: string; reportStepId: string },
-  review: Review | null,
-  client: PrismaClient,
+  lineage: Awaited<ReturnType<typeof readReportJourneyAssertion>>,
+  review: Review,
 ) {
-  const lineage = await readReportJourneyAssertion({ targetProjectId, ...selected }, client)
-  if (!lineage || lineage.testRunId !== testRunId) return false
-  return (
-    !review ||
-    (lineage.attemptId === review.attemptId &&
-      lineage.scenarioRevisionId === review.scenarioRevisionId &&
-      lineage.approvalId === review.approvalId &&
-      lineage.evidenceReceiptId === review.receiptId &&
-      lineage.receiptHash === review.receiptHash)
+  return Boolean(
+    lineage &&
+    lineage.testRunId === testRunId &&
+    lineage.attemptId === review.attemptId &&
+    lineage.scenarioRevisionId === review.scenarioRevisionId &&
+    lineage.approvalId === review.approvalId &&
+    lineage.evidenceReceiptId === review.receiptId &&
+    lineage.receiptHash === review.receiptHash,
   )
 }
 
@@ -54,19 +51,14 @@ export async function answerChatRerun(
       })),
     }
   const selection = { reportId: steps[0].reportScenario.reportFeature.reportId, reportStepId: steps[0].id }
-  const review = await readHistoricalRerun({ targetProjectId, testRunId }, client)
-  if (
-    !review ||
-    !(await verifiesSelectedFailure(
-      targetProjectId,
-      testRunId,
-      selection,
-      review.status === 'ready' ? review : null,
-      client,
-    ))
-  )
-    return { content: changed, records: [] }
-  if (review.status === 'started') return answerRerunOutcome(targetProjectId, testRunId, client)
+  const lineage = await readReportJourneyAssertion({ targetProjectId, ...selection }, client)
+  if (!lineage || lineage.testRunId !== testRunId) return { content: changed, records: [] }
+  const scope = lineage.grouped ? { scenarioRevisionId: lineage.scenarioRevisionId } : {}
+  const review = await readHistoricalRerun({ targetProjectId, testRunId, ...scope }, client)
+  if (!review) return { content: changed, records: [] }
+  if (review.status === 'started')
+    return answerRerunOutcome(targetProjectId, testRunId, client, scope.scenarioRevisionId)
+  if (!verifiesSelectedFailure(testRunId, lineage, review)) return { content: changed, records: [] }
   return {
     content: `Review the approved check from portfolio revision ${review.portfolioRevision}, original attempt ${review.attemptId}. A rerun requires fresh execution permission.`,
     records: [
@@ -74,7 +66,7 @@ export async function answerChatRerun(
         kind: 'TEST_RUN',
         id: testRunId,
         title: `Review approved check · ${review.scenarioTitle}`.slice(0, 512),
-        historicalRerun: { reviewHash: review.reviewHash, ...selection },
+        historicalRerun: { reviewHash: review.reviewHash, ...selection, ...scope },
       },
     ],
   }
@@ -84,6 +76,7 @@ export async function answerRerunOutcome(
   targetProjectId: string,
   sourceRunId: string,
   client: PrismaClient = prisma,
+  scenarioRevisionId?: string,
 ): Promise<Answer> {
   const source = await client.testRun.findFirst({
     where: { id: sourceRunId, targetProjectId },
@@ -96,7 +89,10 @@ export async function answerRerunOutcome(
     rerunRole: 'source',
     title: `Open original run · ${source.name}`.slice(0, 512),
   }
-  const started = await readHistoricalRerunSuccessor({ targetProjectId, testRunId: sourceRunId }, client)
+  const started = await readHistoricalRerunSuccessor(
+    { targetProjectId, testRunId: sourceRunId, ...(scenarioRevisionId && { scenarioRevisionId }) },
+    client,
+  )
   if (!started?.successorRunId)
     return {
       content: started
@@ -124,26 +120,46 @@ export async function readChatRerunReview(
   binding: Binding,
   client: PrismaClient = prisma,
 ) {
-  const review = await readHistoricalRerun({ targetProjectId, testRunId }, client)
+  const review = await readHistoricalRerun(
+    {
+      targetProjectId,
+      testRunId,
+      ...(binding.scenarioRevisionId && { scenarioRevisionId: binding.scenarioRevisionId }),
+    },
+    client,
+  )
   if (review?.status === 'started') return review
-  if (!review || review.reviewHash !== binding.reviewHash) return null
+  if (
+    !review ||
+    review.reviewHash !== binding.reviewHash ||
+    (binding.scenarioRevisionId && review.scenarioRevisionId !== binding.scenarioRevisionId)
+  )
+    return null
   if (
     binding.reportId &&
     (!binding.reportStepId ||
-      !(await verifiesSelectedFailure(
-        targetProjectId,
+      !verifiesSelectedFailure(
         testRunId,
-        { reportId: binding.reportId, reportStepId: binding.reportStepId },
+        await readReportJourneyAssertion(
+          { targetProjectId, reportId: binding.reportId, reportStepId: binding.reportStepId },
+          client,
+        ),
         review,
-        client,
-      )))
+      ))
   )
     return null
   return review
 }
 
 export async function verifySavedChatRerun(
-  scope: { targetProjectId: string; testRunId: string; reviewHash: string; conversationId: string; messageId: string },
+  scope: {
+    targetProjectId: string
+    testRunId: string
+    scenarioRevisionId?: string
+    reviewHash: string
+    conversationId: string
+    messageId: string
+  },
   client: PrismaClient = prisma,
 ) {
   const message = await client.projectConversationMessage.findFirst({
@@ -158,7 +174,10 @@ export async function verifySavedChatRerun(
   const records: ConversationRecord[] = JSON.parse(message?.recordsJson ?? '[]')
   const record = records.find(
     row =>
-      row.kind === 'TEST_RUN' && row.id === scope.testRunId && row.historicalRerun?.reviewHash === scope.reviewHash,
+      row.kind === 'TEST_RUN' &&
+      row.id === scope.testRunId &&
+      row.historicalRerun?.reviewHash === scope.reviewHash &&
+      row.historicalRerun.scenarioRevisionId === scope.scenarioRevisionId,
   )
   if (
     !record?.historicalRerun ||

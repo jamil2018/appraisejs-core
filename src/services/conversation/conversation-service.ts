@@ -1,3 +1,4 @@
+import { workspaceTitle } from '@/lib/conversation/workspace-title'
 import { chatNextStep } from '@/lib/conversation/chat-next-step'
 import { reserveChat, reconcileChat } from './chat-journal'
 import { z } from 'zod'
@@ -217,6 +218,10 @@ const chatContent = (value: unknown, name: string): string => {
 const historicalRerunSchema = z
   .object({
     reviewHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    scenarioRevisionId: z
+      .string()
+      .regex(/^[\x21-\x7e]{1,200}$/)
+      .optional(),
     reportId: z
       .string()
       .regex(/^[\x21-\x7e]{1,200}$/)
@@ -332,7 +337,7 @@ const replyRecords = (
 const summary = (row: ProjectConversation): ConversationSummary => ({
   id: row.id,
   targetProjectId: row.targetProjectId,
-  title: row.title,
+  title: workspaceTitle(row.title),
   ...(row.journeyDraftId ? { hasJourneyDraft: true } : {}),
   replySelection: readChatReplySelection(row.replySelectionJson),
   createdAt: row.createdAt.getTime(),
@@ -441,7 +446,7 @@ async function createLocalReviewConversation(client: PrismaClient, note: ReturnT
     data: {
       targetProjectId,
       initialIdempotencyKey: idempotencyKey,
-      title: content.replace(/\s+/g, ' ').slice(0, 100),
+      title: workspaceTitle(content),
       nextOrdinal: 3,
       messages: {
         create: [
@@ -1079,7 +1084,7 @@ export async function appendConversationTurn(
             id: conversationId ?? randomUUID(),
             targetProjectId,
             initialIdempotencyKey: idempotencyKey,
-            title: content.replace(/\s+/g, ' ').slice(0, 100),
+            title: workspaceTitle(content, 'Chat', context?.title),
           },
         })
       const existing = await tx.projectConversationMessage.findUnique({
@@ -1608,13 +1613,16 @@ export async function getLatestConversationCollaborationOperation(
 export async function listRecentProjectConversations(
   projectIds: string[],
   client: PrismaClient = prisma,
-): Promise<Record<string, { id: string; title: string; updatedAt: number }[]>> {
+): Promise<
+  Record<string, { id: string; title: string; updatedAt: number; provider?: ChatReplySelection['provider'] }[]>
+> {
   if (!Array.isArray(projectIds) || projectIds.some(id => !isSharedResourceId(id)))
     return bad('Project list is invalid.')
   const unique = [...new Set(projectIds)]
-  const result: Record<string, { id: string; title: string; updatedAt: number }[]> = Object.fromEntries(
-    unique.map(id => [id, []]),
-  )
+  const result: Record<
+    string,
+    { id: string; title: string; updatedAt: number; provider?: ChatReplySelection['provider'] }[]
+  > = Object.fromEntries(unique.map(id => [id, []]))
   if (!unique.length) return result
   for (let offset = 0; offset < unique.length; offset += 100) {
     const rows = await client.targetProject.findMany({
@@ -1629,14 +1637,19 @@ export async function listRecentProjectConversations(
               { initialIdempotencyKey: { not: { startsWith: journeyConversationPrefix } } },
             ],
           },
-          select: { id: true, title: true, updatedAt: true },
+          select: { id: true, title: true, updatedAt: true, replySelectionJson: true },
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
           take: 8,
         },
       },
     })
     for (const row of rows)
-      result[row.id] = row.conversations.map(item => ({ ...item, updatedAt: item.updatedAt.getTime() }))
+      result[row.id] = row.conversations.map(item => ({
+        id: item.id,
+        title: workspaceTitle(item.title),
+        provider: readChatReplySelection(item.replySelectionJson)?.provider,
+        updatedAt: item.updatedAt.getTime(),
+      }))
   }
   return result
 }

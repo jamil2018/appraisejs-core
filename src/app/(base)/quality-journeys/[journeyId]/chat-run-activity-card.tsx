@@ -88,6 +88,7 @@ export function ChatRunActivityCard({
                   className="app-focus rounded-sm text-info underline underline-offset-4 hover:text-foreground"
                 >
                   View test run {cycle.testRuns.length > 1 ? index + 1 : ''}
+                  {run.scenarioRevisionIds?.length ? ` · ${run.scenarioRevisionIds.length} scenarios` : ''}
                 </Link>
                 <span className="text-muted-foreground">
                   {run.diagnostic?.duplicateLaunchPrevented
@@ -108,7 +109,11 @@ export function ChatRunActivityCard({
           cycleId={cycle.id}
           evidenceIds={cycle.evidence.map(receipt => receipt.id)}
           scenarioRevisionIds={[
-            ...new Set(cycle.testRuns.flatMap(run => (run.scenarioRevisionId ? [run.scenarioRevisionId] : []))),
+            ...new Set(
+              cycle.testRuns.flatMap(
+                run => run.scenarioRevisionIds ?? (run.scenarioRevisionId ? [run.scenarioRevisionId] : []),
+              ),
+            ),
           ].sort()}
         />
       )}

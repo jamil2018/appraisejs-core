@@ -100,7 +100,7 @@ it('selects an available model in Ask mode and returns one clean JSON proposal',
     reportProgress,
   })
   expect(response).toBe('{"steps":[]}')
-  expect(reportProgress.mock.calls).toEqual([['RESPONSE_STARTED']])
+  expect(reportProgress.mock.calls).toEqual([['REQUEST_SENT'], ['RESPONSE_STARTED']])
   expect(sent.map(packet => packet.method)).toEqual([
     'initialize',
     'session/new',
@@ -147,6 +147,7 @@ it('publishes only tagged assistant text before the prompt completes', async () 
       }),
     ])
     expect(reportProgress.mock.calls).toEqual([
+      ['REQUEST_SENT'],
       ['RESPONSE_STARTED'],
       [{ kind: 'COMMENTARY', text: 'I’m checking the reservation flow.' }],
     ])
@@ -154,7 +155,7 @@ it('publishes only tagged assistant text before the prompt completes', async () 
     finish.resolve()
   }
   await expect(reply).resolves.toBe('{"criteria":["[Journey update]Inside JSON[/Journey update]"]}')
-  expect(reportProgress).toHaveBeenCalledTimes(2)
+  expect(reportProgress).toHaveBeenCalledTimes(3)
 })
 
 it('refuses a model absent from the account catalog before prompting', async () => {

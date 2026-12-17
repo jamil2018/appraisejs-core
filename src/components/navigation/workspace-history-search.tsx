@@ -1,5 +1,6 @@
 'use client'
 
+import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import { Route, Search, SquarePen } from 'lucide-react'
 import Link from 'next/link'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -105,7 +106,11 @@ function HistoryResults({
               onNavigate={close}
               className="app-focus flex min-h-11 items-center gap-2 rounded-xl px-2 py-2 text-sm hover:bg-muted focus-visible:bg-muted"
             >
-              <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              {item.provider ? (
+                <ProviderIcon provider={item.provider} label />
+              ) : (
+                <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
               <span className="line-clamp-2 min-w-0 flex-1 break-words">{item.title}</span>
               <span className="text-xs text-muted-foreground">{label}</span>
             </Link>

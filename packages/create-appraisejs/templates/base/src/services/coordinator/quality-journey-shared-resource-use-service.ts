@@ -1,3 +1,4 @@
+import { groupedRunId, preparedRunMembers, matchesRunCases } from '@/lib/quality-journey/execution-groups'
 import { assertDesignMappings } from './journey-design-gates-service'
 import { exactReviewedScenarioRevision } from './prepared-scenario-approval'
 import { createHash } from 'node:crypto'
@@ -1941,12 +1942,10 @@ async function readRetainedExecutionRun(tx: Prisma.TransactionClient, testRunId:
     new Set(parsed.data.map(item => item.materializationId)).size !== parsed.data.length
   )
     return refuse('RETAINED_EXECUTION_SELECTION')
-  const selected = parsed.data.filter(item => item.preparedCapsuleId === binding.preparedCapsuleId)
+  const selected = preparedRunMembers(parsed.data, binding.preparedCapsuleId, binding.testRunId)
   if (
-    selected.length !== 1 ||
-    run.testCases.length !== 1 ||
-    run.testCases[0]!.testCaseId !== selected[0]!.testCaseId ||
-    run.testCases[0]!.testSuiteId !== selected[0]!.suiteId
+    (selected.length > 1 && groupedRunId(cycle.id, selected) !== binding.testRunId) ||
+    !matchesRunCases(selected, run.testCases)
   )
     return refuse('RETAINED_EXECUTION_CASE_SUITE_IDENTITY')
   return { run, binding, cycle, journey, selection: parsed.data }

@@ -126,6 +126,8 @@ describe('owned Claude Code Journey child', () => {
     expect(complete).toBe(false)
     expect(await reply).toEqual({ exitCode: 0, output: JSON.stringify(terminal) })
     expect(updates).toEqual([
+      'SENDING_REQUEST',
+      'REQUEST_SENT',
       'TURN_STARTED',
       'RESPONSE_STARTED',
       { kind: 'COMMENTARY', text: 'I’m checking the booking brief.' },

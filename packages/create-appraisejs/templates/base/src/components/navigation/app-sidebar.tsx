@@ -1,5 +1,11 @@
 'use client'
 
+import { ProviderIcon } from '@/components/quality-journey/provider-icon'
+import {
+  managedWorkerProviderLabels,
+  type ManagedWorkerProvider,
+} from '@/lib/quality-journey/managed-worker-preferences'
+import { workspaceTitle } from '@/lib/conversation/workspace-title'
 import {
   Archive,
   ArchiveRestore,
@@ -76,6 +82,7 @@ export type RecentWorkspaceItem =
       kind: 'chat'
       id: string
       title: string
+      provider?: ManagedWorkerProvider
       updatedAt: number
       status: 'CHAT'
       presentation?: never
@@ -177,6 +184,7 @@ export function RecentItemLink({
   const action = archived ? 'Restore' : 'Archive'
   const isChat = item.kind === 'chat'
   const Icon = isChat ? SquarePen : Route
+  const providerName = item.provider && managedWorkerProviderLabels[item.provider]
 
   return (
     <div className="group/recent relative flex min-w-0 items-center">
@@ -188,10 +196,17 @@ export function RecentItemLink({
           'min-w-0 flex-1 group-focus-within/recent:pr-9 group-hover/recent:pr-9 [@media(hover:none)]:pr-9',
         )}
         aria-current={activePath === path ? 'page' : undefined}
-        title={`${item.title} · ${status}`}
+        title={[item.title, providerName, status].filter(Boolean).join(' · ')}
         onNavigate={onNavigate}
       >
-        <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {item.provider ? (
+          <span className="flex shrink-0 items-center gap-1 text-foreground/90">
+            <ProviderIcon provider={item.provider} label />
+            <Icon className="size-3 text-muted-foreground" aria-hidden="true" />
+          </span>
+        ) : (
+          <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        )}
         <span className="min-w-0 flex-1 truncate">{item.title}</span>
         {needsAttention && <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />}
         <span className="sr-only"> · {isChat ? 'Chat' : archived ? 'Journey' : 'Journey · ' + status}</span>
@@ -204,7 +219,12 @@ export function RecentItemLink({
         )}
         aria-label={`${action} ${isChat ? 'chat' : 'Journey'} ${item.title}`}
         title={action}
-        onClick={() => setSidebarArchived({ projectId, kind: item.kind, id: item.id, title: item.title }, !archived)}
+        onClick={() =>
+          setSidebarArchived(
+            { projectId, kind: item.kind, id: item.id, title: item.title, provider: item.provider },
+            !archived,
+          )
+        }
       >
         <ActionIcon aria-hidden="true" className="size-3.5" />
       </button>
@@ -265,7 +285,7 @@ export function SidebarArchive({
               <RecentItemLink
                 key={archiveKey(entry)}
                 archived
-                item={current ?? entry}
+                item={current ?? { ...entry, title: workspaceTitle(entry.title) }}
                 projectId={project.id}
                 activePath={pathname}
                 onNavigate={onNavigate}
