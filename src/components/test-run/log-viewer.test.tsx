@@ -57,6 +57,22 @@ class MockEventSource {
   }
 }
 
+function captureEventSources() {
+  const eventSources: MockEventSource[] = []
+
+  vi.stubGlobal(
+    'EventSource',
+    class extends MockEventSource {
+      constructor(url: string) {
+        super(url)
+        eventSources.push(this)
+      }
+    },
+  )
+
+  return eventSources
+}
+
 describe('LogViewer', () => {
   beforeEach(() => {
     getTestRunLogsAction.mockReset()
@@ -126,17 +142,9 @@ describe('LogViewer', () => {
   })
 
   it('keeps earlier logs visible across a transport interruption and reports a permanent disconnect', async () => {
-    let source!: MockEventSource
-    vi.stubGlobal(
-      'EventSource',
-      class extends MockEventSource {
-        constructor(url: string) {
-          super(url)
-          source = this
-        }
-      },
-    )
+    const eventSources = captureEventSources()
     render(<LogViewer targetProjectId="scope" testRunId="running" status={TestRunStatus.RUNNING} />)
+    const source = eventSources[0]
     source.readyState = MockEventSource.OPEN
     source.onopen?.(new Event('open'))
     source.emit('log', { type: 'stdout', message: 'Earlier output' })
@@ -160,17 +168,7 @@ describe('LogViewer', () => {
   it('streams live logs and dispatches the exit event when the run completes', async () => {
     const emittedEvents: Array<Event> = []
     const addEventListenerSpy = vi.spyOn(window, 'dispatchEvent')
-    const eventSources: MockEventSource[] = []
-
-    vi.stubGlobal(
-      'EventSource',
-      class extends MockEventSource {
-        constructor(url: string) {
-          super(url)
-          eventSources.push(this)
-        }
-      },
-    )
+    const eventSources = captureEventSources()
 
     render(<LogViewer testRunId="run-2" status={TestRunStatus.RUNNING} />)
 
