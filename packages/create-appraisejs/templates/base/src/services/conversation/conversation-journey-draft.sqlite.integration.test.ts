@@ -118,7 +118,7 @@ it('recovers the same edited Journey and original chat across confirmation, repl
     expect((await getProjectConversation(scope, client)).confirmedJourneyId).toBe(journey.journeyId)
     expect((await listRecentProjectConversations([targetProjectId], client))[targetProjectId]).toEqual([])
     expect((await listWorkspaceHistory(targetProjectId, 'guest checkout', 1, client)).items).toEqual([
-      { id: journey.journeyId, kind: 'journey', title: requirement.objective },
+      { id: journey.journeyId, kind: 'journey', title: 'Guest checkout tests', provider: 'CHATGPT' },
     ])
     await client.projectConversationMessage.create({
       data: {

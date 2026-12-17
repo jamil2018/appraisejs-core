@@ -337,7 +337,9 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     expect(reviewedRevision.journey.journeyId).toBe(journeyId)
     await page.reload()
     const proposed = page.getByRole('article', { name: 'Proposed checks' })
-    const reviewCard = receiptPilot ? proposed : page.getByRole('article', { name: 'Review changes' })
+    const reviewCard = receiptPilot
+      ? proposed
+      : page.getByRole('region', { name: 'Analysis questions and review controls' })
     if (receiptPilot) {
       await proposed.getByText('Scope and revision', { exact: true }).click()
       await expect(
@@ -355,7 +357,9 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
         ).toBeVisible()
       await expect(proposed).toContainText('1 acceptance signal in test approach revision 1.')
     } else {
-      await expect(proposed).toContainText('The confirmation page is shown')
+      await expect(reviewCard.getByRole('region', { name: 'Acceptance criteria review' })).toContainText(
+        'The confirmation page is shown',
+      )
       const manual = await context.newPage()
       await manual.goto(`/quality-journeys/${journeyId}?project=${targetProjectId}`)
       await manual.getByRole('button', { name: 'Request change: An order confirmation appears.' }).click()
@@ -386,9 +390,9 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     await page.reload()
     await expect(reviewCard.getByRole('button', { name: 'Approve criteria' })).toBeEnabled()
     await reviewCard.getByRole('button', { name: 'Approve criteria' }).click()
-    await expect(page.getByRole('list', { name: 'Conversation messages' })).toContainText(
-      `Test approach revision ${receiptPilot ? 1 : 2} approved.`,
-    )
+    const approvalReceipt = page.getByText(`Test approach revision ${receiptPilot ? 1 : 2} approved.`, { exact: true })
+    await expect(approvalReceipt).toHaveCount(1)
+    await expect(approvalReceipt).toBeVisible()
     const decisions = await prisma.qualityJourneyAnalysisDecision.findMany({ where: { journeyId } })
     expect(decisions).toHaveLength(1)
     expect(decisions[0]).toMatchObject({ analysisRevisionId: reviewedRevision.revisionId, decision: 'APPROVED' })

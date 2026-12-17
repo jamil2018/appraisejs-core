@@ -127,6 +127,7 @@ describe('operator preparation and evidence review', () => {
       inputHash: hash,
       findings: [
         {
+          scenarioRevisionId: 'scenario-1',
           testRunId: 'run-1',
           kind: 'INCONCLUSIVE',
           observation: 'The step was skipped.',
