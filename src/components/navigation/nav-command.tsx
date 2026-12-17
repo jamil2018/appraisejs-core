@@ -25,6 +25,7 @@ export type NavCommandProps = {
   label?: string
   providerRunsEnabled?: boolean
   projectId?: string
+  onNavigate?: () => void
   variant?: 'default' | 'sidebar' | 'icon'
 }
 
@@ -55,6 +56,7 @@ export default function NavCommand({
   providerRunsEnabled = false,
   projectId,
   variant = 'default',
+  onNavigate,
 }: NavCommandProps) {
   const { push } = useRouter()
   const {
@@ -79,6 +81,7 @@ export default function NavCommand({
         : href,
     )
     setOpen(false)
+    onNavigate?.()
   }
 
   const { className: triggerClassName, ...triggerStyle } = triggerStyles[variant]
@@ -134,7 +137,12 @@ export default function NavCommand({
         <CommandList>
           <CommandEmpty>No results found.</CommandEmpty>
           {commandMode ? (
-            <NavCommandSearch commandMode={commandMode} searchQuery={searchQuery} onSelectRoute={handleNavigate} />
+            <NavCommandSearch
+              projectId={projectId}
+              commandMode={commandMode}
+              searchQuery={searchQuery}
+              onSelectRoute={handleNavigate}
+            />
           ) : (
             <>
               {navigationCommandGroups.map(group => (

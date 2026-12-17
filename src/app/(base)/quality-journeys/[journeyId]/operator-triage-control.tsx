@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useId, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -28,6 +28,7 @@ function RunReview({
   finding?: OperatorFinding
   onChange: (value: OperatorFinding) => void
 }) {
+  const id = useId()
   return (
     <fieldset className="flex min-w-0 flex-col gap-3 rounded-lg border p-3">
       <legend className="px-1 text-sm font-medium">
@@ -55,7 +56,7 @@ function RunReview({
       </details>
       {finding ? (
         <>
-          <Label htmlFor={`finding-kind-${run.testRunId}`}>Attribution</Label>
+          <Label htmlFor={`finding-kind-${id}`}>Attribution</Label>
           <Select
             items={kinds.map(([value, label]) => ({ value, label }))}
             value={finding.kind}
@@ -63,7 +64,7 @@ function RunReview({
               if (kind) onChange({ ...finding, kind: kind as OperatorFinding['kind'] })
             }}
           >
-            <SelectTrigger id={`finding-kind-${run.testRunId}`}>
+            <SelectTrigger id={`finding-kind-${id}`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -88,11 +89,11 @@ function RunReview({
           ) : null}
           {(['observation', 'expectation', 'nextAction'] as const).map(key => (
             <div key={key} className="flex flex-col gap-2">
-              <Label htmlFor={`${key}-${run.testRunId}`}>
+              <Label htmlFor={`${key}-${id}`}>
                 {key === 'observation' ? 'What happened' : key === 'expectation' ? 'Expected behavior' : 'Next action'}
               </Label>
               <Textarea
-                id={`${key}-${run.testRunId}`}
+                id={`${key}-${id}`}
                 value={finding[key]}
                 required
                 maxLength={2000}
@@ -139,6 +140,7 @@ export function OperatorTriageControl({ journeyId, stateHash }: { journeyId: str
                         : [
                             {
                               testRunId: run.testRunId,
+                              scenarioRevisionId: run.scenarioRevisionId,
                               kind: 'INCONCLUSIVE',
                               observation: '',
                               expectation: '',
@@ -187,11 +189,20 @@ export function OperatorTriageControl({ journeyId, stateHash }: { journeyId: str
           <fieldset disabled={pending || submitted} className="flex min-w-0 flex-col gap-3">
             {preview.runs.map(run => (
               <RunReview
-                key={run.testRunId}
+                key={run.scenarioRevisionId}
                 run={run}
-                finding={findings.find(finding => finding.testRunId === run.testRunId)}
+                finding={findings.find(
+                  finding =>
+                    finding.testRunId === run.testRunId && finding.scenarioRevisionId === run.scenarioRevisionId,
+                )}
                 onChange={value =>
-                  setFindings(current => current.map(row => (row.testRunId === value.testRunId ? value : row)))
+                  setFindings(current =>
+                    current.map(row =>
+                      row.testRunId === value.testRunId && row.scenarioRevisionId === value.scenarioRevisionId
+                        ? value
+                        : row,
+                    ),
+                  )
                 }
               />
             ))}

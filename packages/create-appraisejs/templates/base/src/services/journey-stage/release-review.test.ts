@@ -11,10 +11,15 @@ const approval = {
   receiptHash: hash('receipt'),
   scenarioRevisionId: 'scenario-r1',
   approvalId: 'decision-1',
+  result: 'FAILED',
+  testCaseId: 'case-1',
 }
 const scope = { journeyId: 'journey', targetProjectId: 'project', testRunId: 'run-1' }
 vi.mock('@/services/report/journey-assertion-lineage', () => ({
-  readHistoricalRunApproval: () => approval,
+  readHistoricalRunApproval: (request: { scenarioRevisionId?: string; requiredResult?: string }) =>
+    request.scenarioRevisionId === 'scenario-r2' && !request.requiredResult
+      ? { ...approval, scenarioRevisionId: 'scenario-r2', result: 'PASSED', testCaseId: 'case-2' }
+      : approval,
   readReportJourneyAssertion: () => ({ ...approval, testRunId: scope.testRunId, step: { expected: 'Order number 1' } }),
 }))
 
@@ -124,5 +129,23 @@ it('reports recorded risk separately from the failed check and refuses a tampere
     status: 'verified',
     result: 'FAILED',
     risk: { status: 'unavailable' },
+  })
+})
+
+it('keeps the passing scenario separate from failures in the same run', async () => {
+  const client = {
+    qualityJourneyExecutionTestRun: {
+      findFirst: async () => ({
+        executionCycleId: 'execution',
+        testRun: { status: 'COMPLETED', result: 'FAILED', reports: [{ id: 'report' }] },
+      }),
+    },
+    qualityJourneyClosure: { findFirst: async () => null },
+  } as unknown as PrismaClient
+  await expect(readReleaseReview({ ...scope, scenarioRevisionId: 'scenario-r2' }, client)).resolves.toMatchObject({
+    status: 'verified',
+    result: 'PASSED',
+    approval: { scenarioRevisionId: 'scenario-r2' },
+    failedStep: undefined,
   })
 })

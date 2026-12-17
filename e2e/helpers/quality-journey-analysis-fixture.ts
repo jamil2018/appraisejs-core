@@ -1,3 +1,5 @@
+import { parseQualityJourneyRequirement } from '../../src/lib/quality-journey/requirement-values'
+import { seedPreDesignerHistory } from '../../src/test/migrated-test-database'
 import { seedHistoricalJourney } from '../../src/test/historical-journey-fixture'
 import { randomUUID } from 'node:crypto'
 import prisma from '../../src/config/db-config'
@@ -24,16 +26,21 @@ type FixtureQuestion = {
   required: boolean
   suggestedAnswers?: string[]
 }
-async function startJourney(targetProjectId: string) {
+async function startJourney(targetProjectId: string, historicalCheckout = false) {
+  const requirement = {
+    objective: historicalCheckout ? 'Check guest checkout and its order confirmation.' : 'Review checkout criteria',
+  }
   const { journey } = await seedHistoricalJourney(
     {
       hostingMode: 'APP_SERVER_LOCAL_V1',
       targetProjectId,
       idempotencyKey: randomUUID(),
-      requirement: { objective: 'Review checkout criteria' },
+      requirement,
     },
     prisma,
   )
+  // Only reconstruct the pre-design record at birth, before submitting its brief.
+  if (historicalCheckout) await seedPreDesignerHistory(prisma, journey.journeyId)
   const suffix = randomUUID()
   const scope = { journeyId: journey.journeyId, targetProjectId }
   await submitDurableQualityJourneyCommand(
@@ -48,7 +55,7 @@ async function startJourney(targetProjectId: string) {
       inputArtifactRefs: [],
       payload: {
         journeyRevisionId: journey.activeRevisionIds.journey,
-        requirementHash: hash({ objective: 'Review checkout criteria' }),
+        requirementHash: hash(requirement),
       },
     },
     prisma,
@@ -79,6 +86,7 @@ async function startJourney(targetProjectId: string) {
 type AnalysisFixtureInput = {
   targetProjectId: string
   questions: FixtureQuestion[]
+  historicalCheckout?: boolean
   existing?: { journeyId: string }
   receiptOnly?: boolean | 'saved-heading'
   orderNumberPilot?: { journeyId: string; predecessorRevisionId: string } | true
@@ -89,12 +97,14 @@ async function seed({
   targetProjectId,
   questions,
   existing,
+  historicalCheckout,
   orderNumberPilot,
   receiptOnly,
   successor: answered,
 }: AnalysisFixtureInput) {
   const successor = answered ?? (typeof orderNumberPilot === 'object' ? orderNumberPilot : undefined)
-  const journeyId = successor?.journeyId ?? existing?.journeyId ?? (await startJourney(targetProjectId))
+  const journeyId =
+    successor?.journeyId ?? existing?.journeyId ?? (await startJourney(targetProjectId, historicalCheckout))
   const scope = { journeyId, targetProjectId }
   let { journey } = await getQualityJourney(scope, prisma)
   if (existing && !journey.currentCoordinatorSessionId) {
@@ -155,6 +165,13 @@ async function seed({
     receiptOnly === 'saved-heading'
       ? 'The saved Receipt heading is visible and contains LOCAL-123'
       : 'An order ID is shown'
+  const revision = await prisma.qualityJourneyRevision.findFirstOrThrow({
+    where: { journeyId, id: journey.activeRevisionIds.journey },
+    select: { contentJson: true },
+  })
+  const intake = parseQualityJourneyRequirement(JSON.parse(revision.contentJson))
+  const sourceRefs = ['intake.objective']
+  if (intake.environmentIds !== undefined) sourceRefs.push('intake.environmentIds')
   const charter = {
     charterId: artifactId,
     analysisRevisionId: revisionId,
@@ -175,7 +192,7 @@ async function seed({
             {
               requirementId: 'REQ-CHECKOUT',
               statement: 'A shopper can read an existing receipt.',
-              sourceRefs: ['intake.objective'],
+              sourceRefs,
             },
           ],
           obligations: [
@@ -205,7 +222,7 @@ async function seed({
             {
               requirementId: 'REQ-CHECKOUT',
               statement: 'A shopper submits an order.',
-              sourceRefs: ['intake.objective'],
+              sourceRefs,
             },
           ],
           obligations: [

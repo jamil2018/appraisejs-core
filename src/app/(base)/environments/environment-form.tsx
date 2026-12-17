@@ -1,6 +1,7 @@
 'use client'
 
-import { FormSubmitButton, TextFormField } from '@/components/form/form-controls'
+import { FormFieldErrors, FormSubmitButton, TextFormField } from '@/components/form/form-controls'
+import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { environmentFormOpts, type Environment } from '@/constants/form-opts/environment-form-opts'
 import { useForm } from '@tanstack/react-form'
@@ -149,18 +150,29 @@ const EnvironmentForm = ({
       >
         {field => (
           <div className="flex min-w-0 flex-col gap-2 lg:col-span-2">
-            <label htmlFor="discoveryAuthTransitPolicyJson">Discovery sign-in transit policy (Optional)</label>
+            <Label htmlFor="discoveryAuthTransitPolicyJson">Discovery sign-in transit policy (Optional)</Label>
             <Textarea
               id="discoveryAuthTransitPolicyJson"
               name="discoveryAuthTransitPolicyJson"
+              aria-invalid={field.state.meta.isTouched && field.state.meta.errors.length > 0}
+              aria-describedby={
+                field.state.meta.isTouched && field.state.meta.errors.length
+                  ? 'policy-help policy-errors'
+                  : 'policy-help'
+              }
               value={field.state.value ?? ''}
               onChange={event => field.handleChange(event.target.value)}
               placeholder='{"schemaVersion":"appraise.discovery-auth-transit/v1","flows":[]}'
             />
-            <p className="max-w-prose text-sm text-muted-foreground">
+            <p id="policy-help" className="max-w-prose text-sm text-muted-foreground">
               Versioned exact redirect rules for a human-operated IdP flow. No credential, cookie, or target content is
               stored.
             </p>
+            <FormFieldErrors
+              id="policy-errors"
+              errors={field.state.meta.errors}
+              isTouched={field.state.meta.isTouched}
+            />
           </div>
         )}
       </form.Field>

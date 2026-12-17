@@ -1,4 +1,6 @@
 'use client'
+import { NativeSelect } from '@/components/ui/native-select'
+import { Checkbox } from '@/components/ui/checkbox'
 
 type Routing = {
   secondaryModel: string
@@ -33,9 +35,9 @@ export function ChatRoutingControls({
       <p className="font-medium">Optional model routing</p>
       <label className="block space-y-1 text-muted-foreground">
         <span>Secondary model</span>
-        <select
+        <NativeSelect
           aria-label="Secondary model"
-          className="app-focus h-8 w-full rounded-lg border border-border bg-background px-2 text-foreground"
+          className="h-8 text-xs"
           disabled={disabled || !alternatives.length}
           value={selected ? routing?.secondaryModel : ''}
           onChange={event => {
@@ -52,7 +54,7 @@ export function ChatRoutingControls({
               {option.value === 'default[]' ? 'Auto' : option.label}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       {selected && (
         <p className="text-muted-foreground">
@@ -60,27 +62,27 @@ export function ChatRoutingControls({
         </p>
       )}
       <label className="flex items-start gap-2">
-        <input
+        <Checkbox
           aria-label="Automatically route known short tasks"
           checked={selected && !!routing?.autoRoute}
           className="mt-0.5"
           disabled={disabled || !selected}
-          type="checkbox"
-          onChange={event => {
-            if (routing && selected) onRoutingChange({ ...routing, autoRoute: event.target.checked })
+
+          onCheckedChange={checked => {
+            if (routing && selected) onRoutingChange({ ...routing, autoRoute: checked === true })
           }}
         />
         <span>Automatically use secondary model for supported short commands</span>
       </label>
       <label className="flex items-start gap-2">
-        <input
+        <Checkbox
           aria-label="Allow primary model to delegate tasks"
           checked={selected && !!routing?.delegate}
           className="mt-0.5"
           disabled={disabled || !selected}
-          type="checkbox"
-          onChange={event => {
-            if (routing && selected) onRoutingChange({ ...routing, delegate: event.target.checked })
+
+          onCheckedChange={checked => {
+            if (routing && selected) onRoutingChange({ ...routing, delegate: checked === true })
           }}
         />
         <span>Allow primary model to delegate read-only subtasks</span>
@@ -88,27 +90,27 @@ export function ChatRoutingControls({
       {selected && routing?.delegate && (
         <label className="flex items-center justify-between gap-2">
           <span>Maximum workers</span>
-          <select
+          <NativeSelect
             aria-label="Maximum workers"
-            className="app-focus h-8 rounded-lg border border-border bg-background px-2"
+            className="h-8 text-xs"
             disabled={disabled}
             value={routing.maxWorkers}
             onChange={event => onRoutingChange({ ...routing, maxWorkers: event.target.value === '2' ? 2 : 1 })}
           >
             <option value="1">1</option>
             <option value="2">2</option>
-          </select>
+          </NativeSelect>
         </label>
       )}
       {(routing?.autoRoute || routing?.delegate) && (
         <label className="flex items-start gap-2 border-t border-border/60 pt-2">
-          <input
+          <Checkbox
             aria-label="Use primary model for next message"
             checked={primaryOnly}
             className="mt-0.5"
             disabled={disabled}
-            type="checkbox"
-            onChange={event => onPrimaryOnlyChange(event.target.checked)}
+
+            onCheckedChange={checked => onPrimaryOnlyChange(checked === true)}
           />
           <span>Use primary model for the next message</span>
         </label>

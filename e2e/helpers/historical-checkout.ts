@@ -191,7 +191,8 @@ export async function verifyHistoricalCheckout(input: {
   })
   for (const url of [releasePath.replace(projectId, foreignId), releasePath.replace(journeyId, 'qjy_other')]) {
     await release.goto(url)
-    await expect(release.getByRole('heading', { name: '404' })).toBeVisible()
+    await expect(release.getByRole('heading', { name: 'Page not found', exact: true })).toBeVisible()
+    await expect(release.getByText('404', { exact: true })).toBeVisible()
     await expect(release.getByText('Order number: LOCAL-123')).toHaveCount(0)
   }
   await release.goto(releasePath)
@@ -331,7 +332,7 @@ export async function verifyHistoricalCheckout(input: {
   await expect(outcome).toContainText(`Original run ${testRunId} recorded failed`)
   await expect(outcome).toContainText(`Successor rerun ${nextRunId}`)
   await expect(outcome).toContainText('Recorded result: passed')
-  await expect(outcome).toContainText('Report evidence is valid')
+  await expect(outcome).toContainText('The current report bytes match the sealed run evidence.')
   await expect(outcome.getByRole('link', { name: /^Test run Open original run/i })).toHaveAttribute('href', runPath)
   await expect(outcome.getByRole('link', { name: /^Test run Open successor run/i })).toHaveAttribute(
     'href',

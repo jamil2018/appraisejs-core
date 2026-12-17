@@ -6,11 +6,21 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { guardVerifiedPage, publicReadPath } from '../../../packages/cucumber-runtime/src/verified-navigation'
 
 const hits: { url: string; headers: IncomingHttpHeaders }[] = []
+let bundle = ''
 const server = createServer((request, response) => {
+  if (request.url === '/app.js') return response.writeHead(200, { 'content-type': 'text/javascript' }).end(bundle)
+  if (request.url === '/catalog/search' && request.method === 'POST') {
+    hits.push({ url: 'POST /catalog/search', headers: request.headers })
+    return response.writeHead(200, { 'content-type': 'application/json' }).end('[]')
+  }
   hits.push({ url: request.method + ' ' + request.url, headers: request.headers })
+  if (request.method === 'POST')
+    return response.writeHead(200, { 'content-type': 'text/x-component' }).end('0:{"a":"$@1"}\n1:[]\n')
   if (request.url === '/other') return response.writeHead(302, { location: '/article' }).end()
   if (request.headers.rsc) return response.writeHead(200, { 'content-type': 'text/x-component' }).end('flight')
-  response.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'first=hidden' }).end('<main>Public</main>')
+  response
+    .writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'first=hidden' })
+    .end('<main>Public</main>' + (bundle ? '<script src="/app.js"></script>' : ''))
 })
 let browser: Browser
 let origin: string
@@ -25,7 +35,8 @@ afterAll(async () => {
   await browser?.close()
 })
 
-async function open(passive = false) {
+async function open(passive = false, script = '') {
+  bundle = script
   hits.length = 0
   const page = await browser.newPage({ serviceWorkers: 'block' })
   const guard = await guardVerifiedPage(
@@ -43,7 +54,6 @@ it('rejects private and action routes even after decoding', () => {
     '/sign-in',
     '/log_out',
     '/admin',
-    '/api/results',
     '/userSettings',
     '/resetPassword',
     '/a/%64elete',
@@ -59,8 +69,86 @@ it('rejects private and action routes even after decoding', () => {
     '/a#x',
   ])
     expect(publicReadPath(path), path).toBe(false)
-  for (const path of ['/', '/browse', '/search/Orange%20jam', '/category/nature', '/items/18'])
+  for (const path of [
+    '/',
+    '/browse',
+    '/search/Orange%20jam',
+    '/category/nature',
+    '/items/18',
+    '/api/results',
+    '/items/2026/18',
+  ])
     expect(publicReadPath(path), path).toBe(true)
+})
+it('allows independent reads, custom facets and pagination without treating them as a result', async () => {
+  const { page, guard } = await open()
+  guard.interact({ route: '/browse', query: 'Jam', keyboardSearch: true })
+  await page.evaluate(async () => {
+    await fetch('/api/catalog?facet=green&facet=red&cursor=123456')
+    await fetch('/api/status', { method: 'HEAD' })
+    await fetch('/layout?_rsc=a', { headers: { RSC: '1' } })
+    history.pushState({}, '', '/catalog?keyword=Jam&rating=4')
+  })
+  await guard.settle()
+  expect(guard.ready).toBe(true)
+  expect(guard.confirmedEmpty).toBe(false)
+  expect(hits.map(x => x.url)).toEqual([
+    'GET /browse',
+    'GET /api/catalog?facet=green&facet=red&cursor=123456',
+    'HEAD /api/status',
+    'GET /layout?_rsc=a',
+  ])
+  await page.close()
+})
+it.each([
+  '/api/vote?id=1',
+  '/api/list?vote=1',
+  '/api/list?do=delete',
+  '/api/list?logout=1',
+  '/api/list?operation=update',
+  '/api/list?access_token=a',
+])('does not treat %s as a harmless filter', async path => {
+  const { page, guard } = await open()
+  await page.evaluate(url => fetch(url).catch(() => null), path)
+  expect(guard.blocked).toBeTruthy()
+  expect(hits).toHaveLength(1)
+  await page.close()
+})
+it.each([
+  { query: 'Jam  ', keyboardSearch: true as const },
+  { query: 'Jam ' },
+  { query: 'Jam ', keyboardSearch: true as const, replayUrl: '/search/Jam%20' },
+])('keeps a changed input or replay URL distinct', async input => {
+  const { page, guard } = await open()
+  guard.interact({ route: '/browse', ...input })
+  await page.goto(origin + '/search/Jam').catch(() => undefined)
+  expect(guard.blocked).toBeTruthy()
+  expect(hits).toHaveLength(1)
+  await page.close()
+})
+it('pauses a hidden GET effect, scopes approval to the original destination and never replays it', async () => {
+  const run = async (path: string, allowOnce?: string, repeat = false) => {
+    const { page, guard } = await open()
+    guard.interact({ route: '/browse', control: 'button', allowOnce })
+    await page.evaluate(
+      async ({ path, repeat }) => {
+        const send = () => fetch(path).catch(() => null)
+        await send()
+        if (repeat) await send()
+      },
+      { path, repeat },
+    )
+    await guard.settle()
+    await page.close()
+    return guard.pendingEffect
+  }
+  const pending = await run('/api/vote?id=1')
+  expect(pending).toMatchObject({ method: 'GET', path: '/api/vote?id=1' })
+  expect(hits).toHaveLength(1)
+  expect(await run('/api/vote?id=2', pending?.digest)).toMatchObject({ path: '/api/vote?id=2' })
+  expect(hits).toHaveLength(1)
+  await run('/api/vote?id=1', pending?.digest, true)
+  expect(hits.map(h => h.url)).toEqual(['GET /browse', 'GET /api/vote?id=1'])
 })
 it('allows one exact public SPA transition with validated, anonymous RSC headers', async () => {
   const { page, guard } = await open()
@@ -112,6 +200,128 @@ it('permits local filters and hash and binds search to the approved value', asyn
   await guard.settle()
   expect(guard.ready).toBe(true)
   expect(hits.map(x => x.url)).toEqual(['GET /browse', 'GET /search?q=Orange+jam', 'GET /search/Orange%20jam'])
+  await page.close()
+})
+it.each([
+  'named search',
+  'extra argument',
+  'no field',
+  'changed operation',
+  'mutation',
+  'composite',
+  'local function',
+  'conflict',
+  'comment',
+  'changed query',
+  'changed route',
+])('scopes anonymous search POSTs to the approved public query and operation (%s)', async variant => {
+  const action = '4'.repeat(42)
+  const reference = (name: string) =>
+    '(0,e.createServerReference)("' + action + '",e.callServer,void 0,e.findSourceMapURL,"' + name + '");'
+  const script =
+    'const e={createServerReference(){}};' +
+    (variant === 'comment' ? '//' : '') +
+    (variant === 'local function'
+      ? 'function createServerReference(){};createServerReference("' + action + '",null,null,null,"searchBooks");'
+      : reference(
+          variant === 'mutation' ? 'searchAndDelete' : variant === 'composite' ? 'findBooksAndNotify' : 'searchBooks',
+        )) +
+    (variant === 'conflict' ? reference('saveBook') : '')
+  const { page, guard } = await open(false, script)
+  guard.watchInput('Jam', variant === 'no field' ? undefined : 'Search')
+  const body = variant === 'extra argument' ? ['Jam', 1] : [variant === 'changed query' ? 'Ham' : 'Jam']
+  const result = await page.evaluate(
+    async ({ action, body, url }) => {
+      document.cookie = 'extra=private'
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'next-action': action, 'x-other': 'private', authorization: 'private' },
+        body: JSON.stringify(body),
+      })
+        .then(r => r.status)
+        .catch(() => null)
+    },
+    {
+      action: variant === 'changed operation' ? '5'.repeat(42) : action,
+      body,
+      url: variant === 'changed route' ? '/other' : '/browse',
+    },
+  )
+  await guard.settle()
+  if (variant === 'named search') {
+    expect(result).toBe(200)
+    expect(hits.map(h => h.url)).toEqual(['GET /browse', 'POST /browse'])
+    expect(hits[1].headers['next-action']).toBe(action)
+    for (const name of ['authorization', 'cookie', 'x-other']) expect(hits[1].headers[name]).toBeUndefined()
+  } else {
+    expect(result).toBeNull()
+    expect(hits).toHaveLength(1)
+    expect(guard.suppressed || !!guard.blocked).toBe(true)
+  }
+  await page.close()
+})
+it.each(['next', 'json'])('shares a single POST allowance when %s goes first', async order => {
+  const action = 'a'.repeat(42)
+  const { page, guard } = await open(
+    false,
+    'const e={createServerReference(){}};e.createServerReference("' +
+      action +
+      '",e.callServer,void 0,e.findSourceMapURL,"searchBooks");',
+  )
+  guard.watchInput('Jam', 'Search')
+  await page.evaluate(
+    async ({ order, action }) => {
+      const next = () =>
+        fetch('/browse', { method: 'POST', headers: { 'next-action': action }, body: '["Jam"]' }).catch(() => null)
+      const json = () =>
+        fetch('/catalog/search', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{"q":"Jam"}',
+        }).catch(() => null)
+      for (const send of order === 'next' ? [next, json] : [json, next]) await send()
+    },
+    { order, action },
+  )
+  await guard.settle()
+  expect(hits.map(h => h.url)).toEqual(['GET /browse', order === 'next' ? 'POST /browse' : 'POST /catalog/search'])
+  await page.close()
+})
+it.each([
+  ['/catalog/search', '{"query":"Jam"}', true],
+  ['/catalog/search', '{"query":"Ham"}', false],
+  ['/catalog/search', '{"query":"Jam","save":true}', false],
+  ['/catalog/search', '{"query":"Ham","query":"Jam"}', false],
+  ['/notifications/search', '{"query":"Jam"}', false],
+  ['/catalog/delete/search', '{"query":"Jam"}', false],
+  ['/catalog/search?save=true', '{"query":"Jam"}', false],
+  ['/catalog/search', 'q=Jam&q=Ham', false],
+  ['/catalog/search', 'q=Jam&confirm=true', false],
+  ['/catalog/search', 'q=Jam', true],
+] as const)('checks background search %s %s', async (url, body, allowed) => {
+  const { page, guard } = await open()
+  guard.watchInput('Jam', 'Search')
+  const status = await page.evaluate(
+    async ({ url, body }) =>
+      fetch(url, {
+        method: 'POST',
+        body,
+        headers: {
+          'content-type': body.startsWith('{') ? 'application/json' : 'application/x-www-form-urlencoded',
+          authorization: 'private',
+          'x-http-method-override': 'DELETE',
+        },
+      })
+        .then(r => r.status)
+        .catch(() => null),
+    { url, body },
+  )
+  await guard.settle()
+  expect(status).toBe(allowed ? 200 : null)
+  expect(hits.length).toBe(allowed ? 2 : 1)
+  if (allowed)
+    for (const name of ['authorization', 'cookie', 'x-http-method-override'])
+      expect(hits[1].headers[name]).toBeUndefined()
   await page.close()
 })
 it('suppresses opaque suggestion writes only within the same-page input window', async () => {

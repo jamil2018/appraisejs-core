@@ -1,9 +1,45 @@
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
+import { groupedRunId, preparedRunMembers } from '@/lib/quality-journey/execution-groups'
 import { hashRuntimeCapsuleBytes, hashRuntimeCapsuleValue as hash } from '@/lib/runtime-capsule/contracts'
 
 const identity = z.string().min(1)
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
+const scenarioIdentity = z.object({ preparedCapsuleId: identity, scenarioRevisionId: identity, testCaseId: identity })
+const caseResults = z.array(
+  scenarioIdentity.extend({ result: z.enum(['PASSED', 'FAILED', 'UNKNOWN', 'SKIPPED']) }).strict(),
+)
+
+export function sealedRunScenarios(
+  cycle: { id: string; preparedCapsulesJson: string; preparedCapsulesHash: string },
+  bindingId: string,
+  evidence: { testRunId: string; scenarios?: unknown; result?: unknown },
+) {
+  const sources = JSON.parse(cycle.preparedCapsulesJson)
+  if (hash(sources) !== cycle.preparedCapsulesHash) return null
+  const parsed = z.array(scenarioIdentity).safeParse(sources)
+  if (!parsed.success) return null
+  const members = preparedRunMembers(parsed.data, bindingId, evidence.testRunId)
+  if (!members.length || new Set(members.map(item => item.preparedCapsuleId)).size !== members.length) return null
+  if (members.length > 1 && groupedRunId(cycle.id, members) !== evidence.testRunId) return null
+  const results = caseResults.safeParse(
+    members.length === 1 && evidence.scenarios === undefined
+      ? [{ ...members[0], result: evidence.result }]
+      : evidence.scenarios,
+  )
+  if (!results.success) return null
+  const scenarios = results.data
+  if (
+    scenarios.length !== members.length ||
+    new Set(scenarios.map(item => item.testCaseId)).size !== members.length ||
+    members.some(member => !scenarios.some(item => matches(item, member))) ||
+    (evidence.result === 'PASSED' && scenarios.some(item => item.result !== 'PASSED')) ||
+    (evidence.result === 'FAILED' && scenarios.every(item => item.result === 'PASSED'))
+  )
+    return null
+  return scenarios
+}
+
 const evidenceSchema = z
   .object({
     schemaVersion: z.literal('appraise.quality-journey/v1'),
@@ -71,7 +107,20 @@ export function readReportSeal(run: ReportSealRun) {
     })
   )
     return null
-  return { capsule, cycle, report, receiptId: receipt.id, receiptHash: receipt.receiptHash, attemptId: attempt.id }
+  const scenarios =
+    cycle.preparedCapsulesJson || evidence.scenarios !== undefined
+      ? sealedRunScenarios(cycle, binding.preparedCapsuleId, evidence)
+      : undefined
+  if (scenarios === null) return null
+  return {
+    capsule,
+    cycle,
+    report,
+    scenarios,
+    receiptId: receipt.id,
+    receiptHash: receipt.receiptHash,
+    attemptId: attempt.id,
+  }
 }
 
 function readReceiptReport(

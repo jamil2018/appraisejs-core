@@ -1,3 +1,4 @@
+import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import { ArrowUpRight, CircleAlert, History } from 'lucide-react'
 import Link from 'next/link'
 
@@ -26,7 +27,11 @@ function BriefAttentionRow({ item, projectId }: { item: JourneyNavigationItem; p
         href={withProjectScope(`/quality-journeys/${id}`, projectId)}
         prefetch={false}
       >
-        <CircleAlert className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {item.provider ? (
+          <ProviderIcon provider={item.provider} label />
+        ) : (
+          <CircleAlert className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        )}
         <span className="min-w-0 flex-1 truncate" title={item.title}>
           {item.title}
         </span>

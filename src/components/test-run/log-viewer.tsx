@@ -12,7 +12,7 @@ import { StatusBadge } from '@/components/ui/status-badge'
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { DownloadLogsButton } from './download-logs-button'
-import { getConnectionStatusText } from './log-viewer-helpers'
+import { getConnectionStatusText, type ConnectionStatus } from './log-viewer-helpers'
 import { useLogViewer } from './use-log-viewer'
 
 type LogViewerProps = {
@@ -20,6 +20,27 @@ type LogViewerProps = {
   targetProjectId?: string
   status?: TestRunStatus
   className?: string
+}
+
+const waiting = { statusIcon: <LoaderCircle className="size-4 motion-safe:animate-spin" />, tone: 'info' } as const
+const logStatuses = {
+  connecting: waiting,
+  reconnecting: waiting,
+  loading: waiting,
+  connected: { statusIcon: <Wifi className="size-4" />, tone: 'success' },
+  disconnected: { statusIcon: <WifiOff className="size-4" />, tone: 'neutral' },
+  error: { statusIcon: <XCircle className="size-4" />, tone: 'danger' },
+  completed: { statusIcon: <CheckCircle className="size-4" />, tone: 'neutral' },
+} as const
+
+function EmptyLogs({ status }: { status: ConnectionStatus }) {
+  const busy = status === 'connecting' || status === 'loading' || status === 'reconnecting'
+  return (
+    <div className="flex items-center justify-center py-8 text-muted-foreground">
+      {busy && <LoaderCircle className="mr-2 size-4 motion-safe:animate-spin" />}
+      {!busy ? 'No logs available' : status === 'loading' ? 'Loading logs...' : 'Waiting for logs...'}
+    </div>
+  )
 }
 
 export function LogViewer({ testRunId, targetProjectId, status, className }: LogViewerProps) {
@@ -52,18 +73,7 @@ export function LogViewer({ testRunId, targetProjectId, status, className }: Log
     autoScrollRef.current = scrollTop + clientHeight >= scrollHeight - 10
   }
 
-  const statusIcon =
-    connectionStatus === 'connecting' || connectionStatus === 'loading' ? (
-      <LoaderCircle className="size-4 animate-spin" />
-    ) : connectionStatus === 'connected' ? (
-      <Wifi className="size-4" />
-    ) : connectionStatus === 'disconnected' ? (
-      <WifiOff className="size-4" />
-    ) : connectionStatus === 'error' ? (
-      <XCircle className="size-4" />
-    ) : (
-      <CheckCircle className="size-4" />
-    )
+  const { statusIcon, tone } = logStatuses[connectionStatus]
 
   return (
     <Card className="min-w-0">
@@ -71,29 +81,17 @@ export function LogViewer({ testRunId, targetProjectId, status, className }: Log
         <CardTitle className="flex flex-wrap items-center justify-between gap-3">
           <span className="flex items-center gap-2">
             <Logs className="size-6" />
-            Live Logs
+            Run logs
           </span>
           {connectionStatus === 'completed' || connectionStatus === 'disconnected' ? (
-            <DownloadLogsButton testRunId={testRunId} />
+            <DownloadLogsButton testRunId={testRunId} targetProjectId={targetProjectId} />
           ) : null}
         </CardTitle>
       </CardHeader>
       <CardContent className="p-4 pt-0">
         <div className={cn('flex min-w-0 flex-col gap-3', className)}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <StatusBadge
-              label={getConnectionStatusText(connectionStatus)}
-              icon={statusIcon}
-              tone={
-                connectionStatus === 'error'
-                  ? 'danger'
-                  : connectionStatus === 'connected'
-                    ? 'success'
-                    : connectionStatus === 'connecting' || connectionStatus === 'loading'
-                      ? 'info'
-                      : 'neutral'
-              }
-            />
+            <StatusBadge label={getConnectionStatusText(connectionStatus)} icon={statusIcon} tone={tone} />
             {logs.length > 0 ? (
               <Badge variant="outline" className="font-mono text-xs">
                 {logs.length} log{logs.length !== 1 ? 's' : ''}
@@ -112,15 +110,7 @@ export function LogViewer({ testRunId, targetProjectId, status, className }: Log
             className="h-[clamp(16rem,60vh,37.5rem)] w-full min-w-0 rounded-md border bg-muted/50 p-4 font-mono text-sm"
             onScroll={handleScroll}
           >
-            {logs.length === 0 && (connectionStatus === 'connecting' || connectionStatus === 'loading') ? (
-              <div className="flex items-center justify-center py-8 text-muted-foreground">
-                <LoaderCircle className="mr-2 size-4 animate-spin" />
-                {connectionStatus === 'loading' ? 'Loading logs...' : 'Connecting to log stream...'}
-              </div>
-            ) : null}
-            {logs.length === 0 && connectionStatus !== 'connecting' && connectionStatus !== 'loading' ? (
-              <div className="flex items-center justify-center py-8 text-muted-foreground">No logs available</div>
-            ) : null}
+            {logs.length === 0 && <EmptyLogs status={connectionStatus} />}
             {logs.map((log, index) => (
               <div
                 key={`${log.timestamp.toISOString()}-${log.type}-${log.message}-${index}`}

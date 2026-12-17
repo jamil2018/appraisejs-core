@@ -62,6 +62,20 @@ describe('test run logs route', () => {
     })
   })
 
+  it.each([TestRunStatus.COMPLETED, TestRunStatus.CANCELLED])(
+    'signals saved logs when %s wins the stream race',
+    async status => {
+      mockTestRunFindUnique.mockResolvedValue({ id: 'db-1', status })
+      const request = new NextRequest('http://localhost/api/test-runs/run-1/logs?targetProjectId=project-1', {
+        headers: { Accept: 'text/event-stream' },
+      })
+      const response = await GET(request, { params: Promise.resolve({ runId: 'run-1' }) })
+      expect(response!.headers.get('content-type')).toBe('text/event-stream')
+      expect(await response!.text()).toBe('event: archived\ndata: {}\n\n')
+      expect(mockGetTestRunLogsService).not.toHaveBeenCalled()
+    },
+  )
+
   it('returns only stderr entries for errorsOnly mode', async () => {
     const response = await GET(
       new NextRequest('http://localhost/api/test-runs/run-1/logs?targetProjectId=project-1&mode=errorsOnly'),

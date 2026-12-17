@@ -43,7 +43,25 @@ import {
   VerifyWithProvider,
 } from '../conversation-provider-controls'
 
-export const metadata: Metadata = { title: 'Chat' }
+import prisma from '@/config/db-config'
+import { workspaceTitle } from '@/lib/conversation/workspace-title'
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ conversationId: string }>
+  searchParams: Promise<ContextParams>
+}): Promise<Metadata> {
+  const { conversationId } = await params
+  const { project } = await searchParams
+  const scope = await requireActiveProject(project)
+  const row = await prisma.projectConversation.findFirst({
+    where: { id: conversationId, targetProjectId: scope.id },
+    select: { title: true },
+  })
+  return { title: workspaceTitle(row?.title ?? '') }
+}
 
 const location = z.object({
   conversationId: z.string().uuid(),
@@ -152,8 +170,12 @@ export default async function ConversationPage({
           journeyFocus ? { journeyId: journeyFocus.observation.journeyId, projectId: scope.id } : undefined
         }
         header={
-          <ChatThreadHeader title={conversation.title} projectName={scope.displayName}>
-            <details className="max-w-[55%] shrink-0 text-xs open:space-y-2">
+          <ChatThreadHeader
+            provider={conversation.replySelection?.provider}
+            title={conversation.title}
+            projectName={scope.displayName}
+          >
+            <details className="max-w-[55%] shrink-0 text-xs open:max-h-[35dvh] open:space-y-2 open:overflow-y-auto open:px-1 open:pb-3">
               <summary className="app-focus cursor-pointer rounded-md py-1.5 text-muted-foreground hover:text-foreground">
                 Lookup settings
               </summary>

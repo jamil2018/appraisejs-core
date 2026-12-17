@@ -55,6 +55,38 @@ beforeEach(() => {
 })
 
 describe('Journey designer', () => {
+  it('keeps known values when only a fixed no-match term is missing', async () => {
+    render(
+      <JourneyDesigner
+        {...scope}
+        view={{
+          ...view,
+          searchRequest: {
+            match: true,
+            empty: true,
+            page: 'https://example.test/',
+            label: 'Search posts',
+            known: { title: 'Cedar Desk', emptyMessage: 'No posts found' },
+          },
+        }}
+      />,
+    )
+    expect(screen.getByLabelText('Search term with a match')).toHaveValue('Cedar Desk')
+    expect(screen.getByLabelText('Exact title of a matching result')).toHaveValue('Cedar Desk')
+    expect(screen.getByLabelText('Exact no-results message')).toHaveValue('No posts found')
+    await userEvent.type(screen.getByLabelText('Search term with no matches'), 'zzfixture')
+    await userEvent.click(screen.getByRole('button', { name: 'Check these searches' }))
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: {
+          type: 'searchExamples',
+          match: { query: 'Cedar Desk', expected: 'Cedar Desk' },
+          empty: { query: 'zzfixture', expected: 'No posts found' },
+        },
+      }),
+    )
+  })
+
   it('offers a manual retry only after automatic data discovery is exhausted', async () => {
     render(
       <JourneyDesigner
@@ -168,6 +200,22 @@ describe('Journey designer', () => {
     }
   })
 
+  it('asks once for an unexpected request without granting general access', async () => {
+    const permission = {
+      page: 'https://example.test/',
+      action: 'Click “Popular”',
+      once: 'POST https://example.test/vote',
+      fingerprint: 'sha256:' + 'a'.repeat(64),
+    }
+    render(<JourneyDesigner {...scope} view={{ ...disputed, permission, retryInspection: true }} />)
+    expect(screen.getByText(permission.once)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Retry design' })).toBeNull()
+    expect(mocks.save).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ command: { type: 'allowEffect', fingerprint: permission.fingerprint } }),
+    )
+  })
   it('allows pausing a sensitive page and only submits the exact server permission on consent', async () => {
     const user = userEvent.setup()
     const permission = { page: 'https://example.test/billing', fingerprint: 'sha256:' + 'a'.repeat(64) }

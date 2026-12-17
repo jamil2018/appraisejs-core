@@ -7,7 +7,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import { runtimeCapsuleHashSchema } from './contracts'
 import type { compileFrozenJourney } from './journey-native-plan'
-import type { JourneyCapsuleSource } from './journey-source'
+import type { FrozenSource } from './journey-source'
 
 const absolutePath = z
   .string()
@@ -65,7 +65,7 @@ async function identifyFile(p: string) {
 }
 
 type NativeExecutionSource = {
-  identity: Pick<JourneyCapsuleSource['identity'], 'scenarioRevisionId' | 'scenarioContentHash' | 'nativePreflight'>
+  identity: Pick<FrozenSource, 'scenarioRevisionId' | 'scenarioContentHash' | 'nativePreflight'>
   selection: ReadonlyArray<{
     testCase: {
       title: string

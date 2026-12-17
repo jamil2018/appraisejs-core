@@ -4,6 +4,8 @@ import type { Prisma } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { hashQualityJourneyExecutionValue as hash, type AssignmentManifest } from '@/lib/quality-journey'
 import { ServiceError } from '@/services/shared/errors'
+import { groupedRunId, preparedRunMembers } from '@/lib/quality-journey/execution-groups'
+import { sealedScenarioResults } from './quality-journey-triage-members'
 
 export type TriageInput = {
   journeyId: string
@@ -27,6 +29,8 @@ export type TriageInput = {
     testRunId: string
     runId: string
     scenarioRevisionId: string
+    testCaseId?: string
+    preparedCapsuleId?: string
     evidenceReceiptId: string
     receiptHash: string
     evidence: { result: string; status: string; evidenceHealth: string; [key: string]: unknown }
@@ -111,6 +115,7 @@ export async function compileQualityJourneyTriageInput(
   const capsules = JSON.parse(cycle.preparedCapsulesJson) as Array<{
     preparedCapsuleId: string
     scenarioRevisionId: string
+    testCaseId: string
   }>
   if (hash(capsules) !== cycle.preparedCapsulesHash) throw conflict('Frozen execution capsule scope is corrupt.')
   const scenarios = await tx.qualityJourneyScenarioRevision.findMany({
@@ -142,10 +147,11 @@ export async function compileQualityJourneyTriageInput(
   const content = JSON.parse(analysis.artifact.artifactJson)
   if (hash(content) !== analysis.artifact.contentHash) throw conflict('Accepted analysis content is corrupt.')
   const runs = cycle.testRuns
-    .map(binding => {
+    .flatMap(binding => {
       const receipt = cycle.evidenceReceipts.find(r => r.testRunId === binding.testRunId)
-      const capsule = capsules.find(c => c.preparedCapsuleId === binding.preparedCapsuleId)
-      if (!receipt || !capsule) throw conflict('Sealed evidence is incomplete.')
+      const members = preparedRunMembers(capsules, binding.preparedCapsuleId, binding.testRunId)
+      if (!receipt || !members.length || (members.length > 1 && groupedRunId(cycle.id, members) !== binding.testRunId))
+        throw conflict('Sealed evidence is incomplete.')
       const evidence = JSON.parse(receipt.evidenceJson)
       if (
         hash(evidence) !== receipt.receiptHash ||
@@ -154,16 +160,28 @@ export async function compileQualityJourneyTriageInput(
         hash(evidence.artifacts) !== receipt.runtimeBytesHash
       )
         throw conflict('Sealed evidence identity or content is corrupt.')
-      return {
+      const shared = {
         testRunId: binding.testRunId,
         runId: binding.runId,
-        scenarioRevisionId: capsule.scenarioRevisionId,
         evidenceReceiptId: receipt.id,
         receiptHash: receipt.receiptHash,
-        evidence,
       }
+      if (members.length === 1 && evidence.scenarios === undefined)
+        return [{ ...shared, scenarioRevisionId: members[0].scenarioRevisionId, evidence }]
+      const { scenarios: results, ...common } = evidence
+      const sealed = sealedScenarioResults(members, results)
+      if (!sealed) throw conflict('Sealed scenario identities differ from the frozen execution selection.')
+      return sealed.map(member => ({
+        ...shared,
+        scenarioRevisionId: member.scenarioRevisionId,
+        testCaseId: member.testCaseId,
+        preparedCapsuleId: member.preparedCapsuleId,
+        evidence: { ...common, runResult: common.result, result: member.result },
+      }))
     })
-    .sort((a, b) => a.testRunId.localeCompare(b.testRunId))
+    .sort((a, b) => a.testRunId.localeCompare(b.testRunId) || a.scenarioRevisionId.localeCompare(b.scenarioRevisionId))
+  if (runs.length !== capsules.length || new Set(runs.map(r => r.scenarioRevisionId)).size !== capsules.length)
+    throw conflict('Sealed execution does not cover every selected scenario exactly once.')
   return {
     ...scope,
     cycleId: cycle.cycleId,
@@ -202,7 +220,7 @@ export function triageInputArtifacts(input: TriageInput): AssignmentManifest['in
       revisionId: s.revisionId,
       contentHash: s.contentHash,
     })),
-    ...input.runs.flatMap(r => [
+    ...Array.from(new Map(input.runs.map(run => [run.testRunId, run])).values()).flatMap(r => [
       {
         kind: 'TEST_RUN' as const,
         artifactId: r.testRunId,

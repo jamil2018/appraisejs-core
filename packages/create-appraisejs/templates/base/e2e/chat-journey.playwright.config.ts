@@ -25,6 +25,7 @@ export default defineConfig({
   testMatch: [
     'project-chat-journey-start.browser.ts',
     'chat-first-checkout-pilot.spec.ts',
+    'scoped-checkout.browser.ts',
     'module-first-authoring.spec.ts',
     'universal-project-chat.browser.ts',
   ],

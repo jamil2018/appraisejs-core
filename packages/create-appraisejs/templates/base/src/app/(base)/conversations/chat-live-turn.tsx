@@ -1,5 +1,6 @@
 'use client'
 
+import { workspaceTitle } from '@/lib/conversation/workspace-title'
 import { AgentWorking, type AgentWork } from '@/components/agent-activity/agent-activity'
 import { ChatActivityLog } from './chat-activity-log'
 import {
@@ -54,21 +55,25 @@ export function ChatLiveTurnProvider({ children }: { children: ReactNode }) {
 
 export function ChatThreadHeader({
   title,
+  provider,
   projectName,
   children,
 }: {
   title?: string
+  provider?: ChatReplySelection['provider']
   projectName: string
   children?: ReactNode
 }) {
   const live = useChatLiveTurn()?.turn
-  const heading = title ?? live?.prompt.replace(/\s+/g, ' ').slice(0, 100)
+  const heading = title ?? (live && workspaceTitle(live.prompt))
+  const selected = live?.providerId ?? provider
   if (!heading) return null
   return (
     <header className="flex min-h-12 min-w-0 max-w-[50rem] items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="truncate text-base font-medium leading-6" title={heading}>
-          {heading}
+        <h1 aria-label={heading} className="flex items-center gap-2 text-base font-medium leading-6" title={heading}>
+          {selected && <ProviderIcon provider={selected} label />}
+          <span className="truncate">{heading}</span>
         </h1>
         <p className="truncate text-xs text-muted-foreground" title={projectName}>
           {projectName}

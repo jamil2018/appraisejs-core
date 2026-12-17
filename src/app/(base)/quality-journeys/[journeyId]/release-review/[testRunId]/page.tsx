@@ -10,11 +10,16 @@ export default async function ReleaseReviewPage({
   searchParams,
 }: {
   params: Promise<{ journeyId: string; testRunId: string }>
-  searchParams: Promise<{ project?: string }>
+  searchParams: Promise<{ project?: string; scenarioRevisionId?: string }>
 }) {
   const [{ journeyId, testRunId }, query] = await Promise.all([params, searchParams])
   const project = await requireActiveProject(query.project)
-  const review = await readReleaseReview({ targetProjectId: project.id, journeyId, testRunId })
+  const review = await readReleaseReview({
+    targetProjectId: project.id,
+    journeyId,
+    testRunId,
+    scenarioRevisionId: query.scenarioRevisionId,
+  })
   if (!review) notFound()
   const verified = review.status === 'verified' ? review : null
   const back = withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}`, project.id)

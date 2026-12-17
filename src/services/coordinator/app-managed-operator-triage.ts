@@ -35,6 +35,7 @@ const note = z.string().trim().min(1).max(2000)
 export const operatorFindingSchema = z
   .object({
     testRunId: z.string().min(1),
+    scenarioRevisionId: z.string().min(1).optional(),
     kind: z.enum([
       'TARGET_DEFECT',
       'INCONCLUSIVE',
@@ -49,18 +50,10 @@ export const operatorFindingSchema = z
   .strict()
 export type OperatorFinding = z.infer<typeof operatorFindingSchema>
 
-function sealedSteps(text?: string) {
+function sealedScenarios(text?: string) {
   if (!text) return []
   try {
-    return parseCucumberReportText(text).features.flatMap(f =>
-      f.scenarios.flatMap(s =>
-        s.steps.map(step => ({
-          name: step.name.slice(0, 500),
-          status: step.status,
-          error: step.errorMessage?.slice(0, 1000),
-        })),
-      ),
-    )
+    return parseCucumberReportText(text).features.flatMap(f => f.scenarios)
   } catch {
     // A malformed report cannot support a target defect attribution.
     return []
@@ -71,14 +64,27 @@ export function reviewSealedRuns(
   input: TriageInput,
   artifacts: Awaited<ReturnType<typeof readAppManagedTriageEvidence>>,
 ) {
+  const reports = new Map(
+    artifacts.filter(a => a.artifactKind === 'report').map(a => [a.receiptId, sealedScenarios(a.text)]),
+  )
   return input.runs.map(run => {
-    const source = artifacts.find(a => a.receiptId === run.evidenceReceiptId && a.artifactKind === 'report')
+    const report = reports.get(run.evidenceReceiptId) ?? []
+    const matches = run.testCaseId
+      ? report.filter(scenario => {
+          const ids = scenario.tags.filter(t => t.name.startsWith('@tc_'))
+          return ids.length === 1 && ids[0].name === '@tc_' + run.testCaseId
+        })
+      : report
     const scenario = input.scenarios.find(s => s.revisionId === run.scenarioRevisionId)!
     const complete =
       run.evidence.evidenceHealth === 'valid' &&
       Array.isArray(run.evidence.missingArtifacts) &&
       !run.evidence.missingArtifacts.length
-    const steps = sealedSteps(source?.text)
+    const steps = (matches.length === 1 ? matches[0].steps : []).map(step => ({
+      name: step.name.slice(0, 500),
+      status: step.status,
+      error: step.errorMessage?.slice(0, 1000),
+    }))
     return {
       testRunId: run.testRunId,
       evidenceReceiptId: run.evidenceReceiptId,
@@ -99,15 +105,27 @@ export function composeOperatorReport(
   notes: OperatorFinding[],
 ) {
   const material = runs.filter(r => !r.passed)
-  if (notes.length !== material.length || new Set(notes.map(n => n.testRunId)).size !== notes.length)
+  const key = (r: { testRunId: string; scenarioRevisionId?: string }) =>
+    JSON.stringify([r.testRunId, r.scenarioRevisionId])
+  if (notes.length !== material.length || new Set(notes.map(key)).size !== notes.length)
     throw new ServiceError('Review each material run outcome once.', 'VALIDATION')
   const findings: QualityJourneyTriageReport['findings'] = material.map(run => {
-    const note = notes.find(n => n.testRunId === run.testRunId)
+    const grouped = runs.some(r => r.testRunId === run.testRunId && r.scenarioRevisionId !== run.scenarioRevisionId)
+    const note = notes.find(
+      n =>
+        n.testRunId === run.testRunId &&
+        (n.scenarioRevisionId === run.scenarioRevisionId || (!n.scenarioRevisionId && !grouped)),
+    )
     if (!note || (note.kind === 'TARGET_DEFECT' && !run.canAttributeTargetFailure))
       throw new ServiceError('This attribution requires a matching sealed failed test.', 'VALIDATION')
     const failed = run.steps.find(s => s.status.toLowerCase() === 'failed')
     return {
-      findingId: 'finding_' + hashCanonical([run.testRunId, run.evidenceReceiptId]).slice(7, 31),
+      findingId:
+        'finding_' +
+        hashCanonical([run.testRunId, run.evidenceReceiptId, ...(grouped ? [run.scenarioRevisionId] : [])]).slice(
+          7,
+          31,
+        ),
       testRunId: run.testRunId,
       evidenceReceiptId: run.evidenceReceiptId,
       scenarioRevisionId: run.scenarioRevisionId,
@@ -157,6 +175,7 @@ export function composeOperatorReport(
         verifiedChecks.push({
           criterionIndex,
           testRunId: run.testRunId,
+          scenarioRevisionId: run.scenarioRevisionId,
           reportStepIndex: step,
           observation: run.steps[step].name,
         })
@@ -165,7 +184,7 @@ export function composeOperatorReport(
     const row = {
       requirementId: req.requirementId,
       scenarioRevisionIds,
-      testRunIds: relevant.map(r => r.testRunId),
+      testRunIds: [...new Set(relevant.map(r => r.testRunId))],
       verifiedChecks,
     }
     const allPassed =
@@ -178,7 +197,7 @@ export function composeOperatorReport(
       ...(allPassed && { verifiedChecks }),
       requirementId: req.requirementId,
       scenarioRevisionIds,
-      testRunIds: relevant.map(r => r.testRunId),
+      testRunIds: row.testRunIds,
       outcome: matching.some(f => f.unresolved)
         ? 'UNRESOLVED'
         : matching.some(f => f.targetOutcome === 'FAILED')

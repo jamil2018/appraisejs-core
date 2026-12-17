@@ -61,7 +61,7 @@ export async function previewAppManagedOperatorTriage(owner: CoordinatorSessionB
   const access = new TestRunArtifactAccessService(client)
   const evidence: Parameters<typeof reviewSealedRuns>[1] = []
   let total = 0
-  for (const run of original.frozen.runs) {
+  for (const run of new Map(original.frozen.runs.map(r => [r.evidenceReceiptId, r])).values()) {
     const reports = artifacts.parse(run.evidence.artifacts).filter(artifact => artifact.kind === 'report')
     if (reports.length > 1) conflict('Sealed run evidence repeats its report descriptor.')
     for (const artifact of reports) {

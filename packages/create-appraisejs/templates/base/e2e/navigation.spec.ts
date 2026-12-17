@@ -25,8 +25,8 @@ test.describe('Navigation @navigation', () => {
   const listRoutes: RouteExpectation[] = [
     { path: '/', heading: 'What would you like to check?' },
     { path: '/dashboard', heading: 'Dashboard' },
-    { path: '/quality-journeys', heading: 'Quality Journeys' },
-    { path: '/collaboration', heading: 'Repository collaboration' },
+    { path: '/quality-journeys', heading: 'Search chats and Journeys' },
+    { path: '/collaboration', heading: 'Git & CI' },
     { path: '/settings', heading: 'Settings' },
     { path: '/modules', heading: 'Modules' },
     { path: '/environments', heading: 'Environments' },
@@ -326,6 +326,19 @@ test.describe('Navigation @navigation', () => {
     await expect(navigationButton).toBeFocused()
   })
 
+  test('mobile command selection reveals the destination and keeps project scope', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto('/conversations/new')
+    await page.getByRole('button', { name: 'Open navigation menu' }).click()
+    await page.getByRole('button', { name: 'Open Command Palette' }).click()
+    const command = page.getByRole('dialog', { name: 'Command Palette' })
+    await command.getByRole('combobox').fill('dashboard')
+    await command.getByRole('combobox').press('Enter')
+    await expect(page.getByRole('dialog', { name: 'Navigation menu' })).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()
+    await expect(page).toHaveURL(/dashboard\?project=/)
+  })
+
   test('removed Quality Plan, Assessment, and compatibility routes return ordinary not-found pages', async ({
     page,
   }) => {
@@ -396,7 +409,9 @@ test.describe('Navigation @navigation', () => {
     await page.goto('/dashboard')
     await page.getByRole('button', { name: 'Flaky Tests' }).click()
     await expect(page).toHaveURL(/\/reports\/test-cases\?filter=flaky/)
-    await expectPageHeading(page, 'Failing Test Cases Report')
+    await expectPageHeading(page, 'Flaky Test Cases Report')
+    await page.getByRole('link', { name: 'Back to dashboard' }).click()
+    await expectPageHeading(page, 'Dashboard')
 
     await page.goto('/dashboard')
     await page.getByRole('button', { name: 'Unexecuted Suites' }).click()

@@ -1,3 +1,6 @@
+import { workspaceTitle } from '@/lib/conversation/workspace-title'
+import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
+import type { ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker-preferences'
 import { browserFailure } from './app-managed-analysis-correction-contract'
 import { ZodError, type z } from 'zod'
 import { readBrowserGrant } from './analysis-browser-grant'
@@ -20,6 +23,7 @@ export type JourneyNavigationItem = {
   id: string
   kind: 'journey'
   title: string
+  provider?: ManagedWorkerProvider
   updatedAt: number
   status: string
   presentation?: JourneyPresentation
@@ -38,6 +42,7 @@ export async function listRecentJourneyNavigation(projectIds: string[]) {
         take: 20,
         select: {
           ...statusSelection({ in: projectIds }),
+          managedWorkerProvider: true,
           updatedAt: true,
           revisions: {
             orderBy: { revision: 'asc' },
@@ -49,13 +54,45 @@ export async function listRecentJourneyNavigation(projectIds: string[]) {
     },
   })
 
+  const ids = projects.flatMap(p => p.qualityJourneys.map(j => j.id))
+  const threads = ids.length
+    ? await prisma.projectConversation.findMany({
+        where: {
+          targetProjectId: { in: projectIds },
+          OR: [
+            { initialIdempotencyKey: { in: ids.map(id => journeyConversationPrefix + id) } },
+            { journeyDraft: { confirmedJourneyId: { in: ids } } },
+          ],
+        },
+        select: {
+          targetProjectId: true,
+          title: true,
+          initialIdempotencyKey: true,
+          journeyDraft: { select: { confirmedJourneyId: true } },
+        },
+      })
+    : []
+  const titles = new Map(
+    threads.map(t => [
+      JSON.stringify([
+        t.targetProjectId,
+        t.journeyDraft?.confirmedJourneyId ?? t.initialIdempotencyKey?.slice(journeyConversationPrefix.length),
+      ]),
+      t.title,
+    ]),
+  )
   const now = new Date()
   return Object.fromEntries(
     projects.map(project => {
       const journeys: JourneyNavigationItem[] = project.qualityJourneys.map(journey => ({
         id: journey.id,
         kind: 'journey',
-        title: requirementSummary(journey.revisions[0]?.contentJson ?? '', 'Untitled Journey'),
+        title: workspaceTitle(
+          titles.get(JSON.stringify([project.id, journey.id])) ??
+            requirementSummary(journey.revisions[0]?.contentJson ?? '', 'Untitled Journey'),
+          'Quality Journey',
+        ),
+        provider: journey.hostingMode === 'APP_SERVER_LOCAL_V1' ? journey.managedWorkerProvider : undefined,
         updatedAt: journey.updatedAt.getTime(),
         status: journey.status === 'ACTIVE' ? journey.stage : journey.status,
         presentation: summaryPresentation(journey, now),

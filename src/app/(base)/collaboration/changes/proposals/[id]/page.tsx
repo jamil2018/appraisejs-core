@@ -33,7 +33,7 @@ const card = 'app-surface min-w-0 space-y-2 rounded-lg border p-3'
 
 function Unavailable({ project }: { project?: string }) {
   return (
-    <div className="mx-auto max-w-3xl space-y-2">
+    <div className="max-w-3xl space-y-2">
       <PageHeader>Saved proposal</PageHeader>
       <p role="status">
         This saved proposal or feedback is unavailable for this project. Proposals from earlier previews can be
@@ -293,6 +293,7 @@ export default async function SavedProposalPage({
         Back to saved reviews
       </Link>
       <PageHeader className="[overflow-wrap:anywhere]">{payload.title}</PageHeader>
+      <p className="text-sm text-muted-foreground">Saved proposal · Not applied · No verified run linked</p>
       <nav aria-label="Review view" className="flex min-w-0 flex-wrap gap-2">
         {(['scenario', 'file'] as const).map(view => (
           <Link

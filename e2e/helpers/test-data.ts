@@ -112,6 +112,10 @@ export async function resetE2eData(): Promise<void> {
 
 export async function resetGuardedAuthoringE2eData(page: Page): Promise<void> {
   await resetE2eData()
+  await selectFreshAuthoringProject(page)
+}
+
+export async function selectFreshAuthoringProject(page: Page): Promise<void> {
   // The M06 retained guard/coverage triggers prohibit fixture identity reuse.
   // Each guarded browser test gets a fresh project and finite root set.
   for (const key of Object.keys(seededIds) as (keyof typeof seededIds)[]) {
@@ -714,7 +718,7 @@ export async function seedDashboardAttentionMetrics(): Promise<void> {
     },
   })
 
-  await prisma.dashboardMetrics.deleteMany()
+  await prisma.dashboardMetrics.deleteMany({ where: { targetProjectId: seededIds.targetProject } })
   await prisma.dashboardMetrics.create({
     data: {
       failedRecentRunsCount: 1,

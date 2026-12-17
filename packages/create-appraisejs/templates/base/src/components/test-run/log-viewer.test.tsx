@@ -15,7 +15,11 @@ vi.mock('@/actions/test-run/test-run-actions', () => ({
 }))
 
 vi.mock('./download-logs-button', () => ({
-  DownloadLogsButton: ({ testRunId }: { testRunId: string }) => <div>Download logs for {testRunId}</div>,
+  DownloadLogsButton: ({ testRunId, targetProjectId }: { testRunId: string; targetProjectId?: string }) => (
+    <div>
+      Download logs for {testRunId} in {targetProjectId}
+    </div>
+  ),
 }))
 
 class MockEventSource {
@@ -53,9 +57,44 @@ class MockEventSource {
   }
 }
 
+function captureEventSources() {
+  const eventSources: MockEventSource[] = []
+
+  vi.stubGlobal(
+    'EventSource',
+    class extends MockEventSource {
+      constructor(url: string) {
+        super(url)
+        eventSources.push(this)
+      }
+    },
+  )
+
+  return eventSources
+}
+
 describe('LogViewer', () => {
   beforeEach(() => {
     getTestRunLogsAction.mockReset()
+  })
+
+  it('switches to saved logs if the run finishes before the stream opens', async () => {
+    const source = new MockEventSource('test')
+    vi.stubGlobal(
+      'EventSource',
+      vi.fn(function () {
+        return source
+      }),
+    )
+    getTestRunLogsAction.mockResolvedValue({
+      status: 200,
+      data: [{ type: 'stderr', message: 'Final diagnostic', timestamp: new Date() }],
+    })
+    render(<LogViewer targetProjectId="scope" testRunId="fast" status={TestRunStatus.RUNNING} />)
+    source.emit('archived', {})
+    expect(await screen.findByText('Final diagnostic')).toBeInTheDocument()
+    expect(getTestRunLogsAction).toHaveBeenCalledWith('fast', 'scope')
+    expect(source.closed).toBe(true)
   })
 
   it('loads persisted logs for completed test runs', async () => {
@@ -70,11 +109,11 @@ describe('LogViewer', () => {
       ],
     })
 
-    render(<LogViewer testRunId="run-1" status={TestRunStatus.COMPLETED} />)
+    render(<LogViewer targetProjectId="project-a" testRunId="run-1" status={TestRunStatus.COMPLETED} />)
 
     expect(await screen.findByText('Run finished')).toBeInTheDocument()
-    expect(screen.getByText('Completed')).toBeInTheDocument()
-    expect(screen.getByText('Download logs for run-1')).toBeInTheDocument()
+    expect(screen.getByText('Log stream ended')).toBeInTheDocument()
+    expect(screen.getByText('Download logs for run-1 in project-a')).toBeInTheDocument()
   })
 
   it('renders duplicate log entries without dropping repeated messages', async () => {
@@ -102,20 +141,34 @@ describe('LogViewer', () => {
     expect(await screen.findAllByText(duplicateMessage)).toHaveLength(2)
   })
 
+  it('keeps earlier logs visible across a transport interruption and reports a permanent disconnect', async () => {
+    const eventSources = captureEventSources()
+    render(<LogViewer targetProjectId="scope" testRunId="running" status={TestRunStatus.RUNNING} />)
+    const source = eventSources[0]
+    source.readyState = MockEventSource.OPEN
+    source.onopen?.(new Event('open'))
+    source.emit('log', { type: 'stdout', message: 'Earlier output' })
+    expect(await screen.findByText('Connected')).toBeVisible()
+    source.readyState = MockEventSource.CONNECTING
+    source.onerror?.(new Event('error'))
+    expect(await screen.findByText('Reconnecting...')).toBeVisible()
+    expect(screen.getByText('Earlier output')).toBeVisible()
+    expect(source.closed).toBe(false)
+    source.readyState = MockEventSource.OPEN
+    source.onopen?.(new Event('open'))
+    expect(await screen.findByText('Connected')).toBeVisible()
+    source.readyState = MockEventSource.CLOSED
+    source.onerror?.(new Event('error'))
+    expect(await screen.findByText('Disconnected')).toBeVisible()
+    expect(screen.getByText(/Reopen Technical logs/)).toBeVisible()
+    expect(screen.queryByText('Log stream ended')).toBeNull()
+    expect(getTestRunLogsAction).not.toHaveBeenCalled()
+  })
+
   it('streams live logs and dispatches the exit event when the run completes', async () => {
     const emittedEvents: Array<Event> = []
     const addEventListenerSpy = vi.spyOn(window, 'dispatchEvent')
-    const eventSources: MockEventSource[] = []
-
-    vi.stubGlobal(
-      'EventSource',
-      class extends MockEventSource {
-        constructor(url: string) {
-          super(url)
-          eventSources.push(this)
-        }
-      },
-    )
+    const eventSources = captureEventSources()
 
     render(<LogViewer testRunId="run-2" status={TestRunStatus.RUNNING} />)
 
@@ -130,7 +183,7 @@ describe('LogViewer', () => {
     await waitFor(() => {
       expect(screen.getByText('Scenario started')).toBeInTheDocument()
       expect(screen.getByText('Process exited with code 0')).toBeInTheDocument()
-      expect(screen.getByText('Completed')).toBeInTheDocument()
+      expect(screen.getByText('Log stream ended')).toBeInTheDocument()
     })
 
     expect(addEventListenerSpy).toHaveBeenCalled()

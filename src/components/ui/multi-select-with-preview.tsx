@@ -58,12 +58,12 @@ function MultiSelectWithPreviewImpl({
           render={
             <Button
               id={id}
-              variant="outline"
+              variant="field"
               role="combobox"
               aria-expanded={open}
               aria-controls={listId}
               aria-label={placeholder}
-              className={cn('w-full justify-between text-muted-foreground', className)}
+              className={cn('w-full justify-between px-3 text-muted-foreground', className)}
             />
           }
         >

@@ -86,8 +86,13 @@ export const testCasesMetricTableCols: ColumnDef<TestCaseMetrics & { testCase: T
       const testCaseId = row.original.testCaseId
       return (
         <TableActions
+          deleteSubject="test case"
+          deleteActionText="Delete test case"
           rowName={row.original.testCase.title}
-          modifyLink={withProjectScope(`/test-cases/modify/${encodeURIComponent(testCaseId)}`, row.original.testCase.targetProjectId)}
+          modifyLink={withProjectScope(
+            `/test-cases/modify/${encodeURIComponent(testCaseId)}`,
+            row.original.testCase.targetProjectId,
+          )}
           deleteHandler={() => deleteTestCaseAction([testCaseId])}
         />
       )

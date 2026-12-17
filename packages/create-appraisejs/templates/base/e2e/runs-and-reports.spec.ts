@@ -88,6 +88,62 @@ test.describe('Runs and reports @runs', () => {
     await expect(page.getByText('E2E Auth Suite', { exact: true }).first()).toBeVisible()
   })
 
+  for (const kind of ['case', 'suite'] as const) {
+    test(`bulk deletion from metrics removes only the selected test ${kind} after reload`, async ({ page }) => {
+      const isCase = kind === 'case'
+      if (isCase) {
+        await prisma.testCaseMetrics.create({
+          data: { targetProjectId: seededIds.targetProject, testCaseId: seededIds.secondTestCase, isFlaky: true },
+        })
+      }
+      const report = isCase ? 'test-cases?filter=flaky' : 'test-suites?filter=notExecutedRecently'
+      const selected = isCase ? 'E2E secondary case' : 'E2E Secondary Suite'
+      const survivor = isCase ? 'E2E seeded login works' : 'E2E Auth Suite'
+      await page.goto(`/reports/${report}&project=${seededIds.targetProject}`)
+      const checkbox = page.getByRole('checkbox', { name: `Select ${selected}` })
+      await checkbox.check()
+      await page.getByRole('button', { name: 'Delete selected item(s)' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Delete Item', exact: true })
+      await expect(dialog).toContainText(`Delete the selected test ${kind}s from this project?`)
+      await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+      await expect(dialog).toBeHidden()
+      const deleted = isCase
+        ? await prisma.testCase.findUnique({ where: { id: seededIds.secondTestCase } })
+        : await prisma.testSuite.findUnique({ where: { id: seededIds.secondTestSuite } })
+      expect(deleted).toBeNull()
+      await page.reload()
+      await expect(page.getByRole('checkbox', { name: `Select ${survivor}` })).toBeVisible()
+      await expect(checkbox).toHaveCount(0)
+    })
+  }
+
+  test('interrupted logs show reconnecting and resume after reopening', async ({ page }) => {
+    const runId = seededIds.runningTestRunRunId
+    let streams = 0
+    await page.route(`**/api/test-runs/${runId}/logs**`, async route => {
+      if (route.request().headers().accept !== 'text/event-stream') return route.continue()
+      expect(new URL(route.request().url()).searchParams.get('targetProjectId')).toBe(seededIds.targetProject)
+      streams++
+      await route.fulfill({
+        contentType: 'text/event-stream',
+        body: `retry: 2000\nevent: log\ndata: {"type":"stdout","message":"Segment ${streams}"}\n\n`,
+      })
+    })
+    await page.goto(`/test-runs/${seededIds.runningTestRun}?project=${seededIds.targetProject}`)
+    const panel = page.locator('#test-run-logs')
+    await expect(panel.getByText('Segment 1')).toBeVisible()
+    await expect(panel.getByText('Reconnecting...', { exact: true })).toBeVisible()
+    await expect(panel.getByText('Segment 2')).toBeVisible()
+    await expect(panel.getByText('Segment 1')).toBeVisible()
+    await expect(panel.getByText('Log stream ended')).toHaveCount(0)
+    const toggle = panel.getByText('Technical logs')
+    await toggle.click()
+    await expect(panel.getByText('Run logs')).toBeHidden()
+    const next = streams + 1
+    await toggle.click()
+    await expect(panel.getByText(`Segment ${next}`, { exact: true })).toBeVisible()
+  })
+
   test('cancel run updates seeded running run status', async ({ page }) => {
     await page.goto(`/test-runs/${seededIds.runningTestRun}`)
     await expectPageHeading(page, 'Test Run Details')

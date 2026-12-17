@@ -166,7 +166,16 @@ async function restoreApprovedSearch(page: Page, journeyId: string) {
       allowSearch: true,
       loadResources: true,
       probes: [
-        { id: 'header', kind: 'fill', region: 'header', route: '/explore', query: 'Plum', requirementIds: ['header'] },
+        {
+          id: 'header',
+          kind: 'fill',
+          region: 'header',
+          route: '/explore',
+          query: 'Plum',
+          fieldName: 'Search posts',
+          criterionIndices: [0],
+          requirementIds: ['header'],
+        },
         {
           id: 'known',
           kind: 'detail',
@@ -175,6 +184,8 @@ async function restoreApprovedSearch(page: Page, journeyId: string) {
           query: 'Apricot',
           expected: 'Apricot Jam',
           detailRoute: '/posts/apricot',
+          fieldName: 'Find a post',
+          criterionIndices: [1],
           requirementIds: ['detail'],
         },
         {
@@ -184,6 +195,8 @@ async function restoreApprovedSearch(page: Page, journeyId: string) {
           route: '/explore',
           query: 'Kumquat',
           expected: 'No posts found',
+          fieldName: 'Find a post',
+          criterionIndices: [2],
           requirementIds: ['empty'],
         },
         {
@@ -192,6 +205,8 @@ async function restoreApprovedSearch(page: Page, journeyId: string) {
           region: 'main',
           route: '/explore',
           expected: 'All posts',
+          fieldName: 'Find a post',
+          criterionIndices: [3],
           requirementIds: ['blank'],
         },
       ],

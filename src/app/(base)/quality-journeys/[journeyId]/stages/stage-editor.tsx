@@ -65,7 +65,10 @@ function StageSelect<T extends string>({
           if (selected) onValueChange(selected.value)
         }}
       >
-        <SelectTrigger aria-label={label} className="w-full">
+        <SelectTrigger
+          aria-label={label}
+          className="h-auto min-h-9 w-full whitespace-normal text-left [&>span]:line-clamp-none"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -146,7 +149,7 @@ export function StageEditor({
   }
   return (
     <div className="space-y-6">
-      <fieldset disabled={locked} className="space-y-5">
+      <fieldset disabled={locked} className="min-w-0 space-y-5">
         <section className="space-y-3">
           <h2 className="font-semibold">Behavior</h2>
           {base > 0 && <p className="text-sm text-muted-foreground">Editing from published version {base}.</p>}

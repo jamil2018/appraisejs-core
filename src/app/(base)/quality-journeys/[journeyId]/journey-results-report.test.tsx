@@ -137,3 +137,20 @@ it('preserves the recorded check without presenting a requirement pass', () => {
   expect(screen.getByText('No verified search.')).toBeVisible()
   expect(screen.getByRole('link', { name: 'Test run details' })).toBeVisible()
 })
+
+it('keeps release review scoped to each scenario sharing a test run', () => {
+  render(
+    <JourneyResultsReport
+      runs={['first-revision', 'second-revision'].map(scenarioRevisionId => ({ ...passed, scenarioRevisionId }))}
+      scope={scope}
+      risks={[]}
+      recommendations={[]}
+    />,
+  )
+  const links = screen.getAllByText('Release sign-off preview')
+  expect(
+    links.map(link =>
+      new URL(link.getAttribute('href')!, 'https://appraise.local').searchParams.get('scenarioRevisionId'),
+    ),
+  ).toEqual(['first-revision', 'second-revision'])
+})

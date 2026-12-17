@@ -1,4 +1,8 @@
-import { missingDesignCoverage } from '@/lib/quality-journey/requirement-coverage'
+import {
+  coverageCriteria,
+  missingDesignCoverage,
+  type CoverageCharter,
+} from '@/lib/quality-journey/requirement-coverage'
 import type { Prisma, QualityJourneyScenarioRevision } from '@prisma/client'
 import { canonicalContractJson as json } from '@/lib/catalog-contracts'
 import { hashCanonical as hash } from '@/lib/quality-journey/analysis-contracts'
@@ -15,9 +19,12 @@ import { readVerifiedDesign } from './journey-design-knowledge'
 import {
   assertDesignIntent,
   designMapping,
+  designObservations,
   designPin,
   designPlan,
   designProof,
+  designScenarioKey,
+  repeatSearch,
   DesignFieldError,
   requireConcrete,
   type DesignPlan,
@@ -27,6 +34,79 @@ type Scope = { journeyId: string; targetProjectId: string; discoveryRevisionId: 
 type Db = Prisma.TransactionClient
 type Scenario = ScenarioPortfolio['scenarios'][number]
 type Mapping = ReturnType<typeof designMapping>
+
+// Parse only the action and result. An approved title can select a pinned
+// example, but never supplies new data for the browser.
+function followUpTarget(behavior: string, outcome: string) {
+  const action =
+    /^After (?:a |the )?(?:completed|initial|first|previous) search,? (?:type|enter) (.+) (?:into|in) ["“]([^"”]+)["”] in the header and press Enter(?: again)?\.?$/i.exec(
+      behavior,
+    )
+  const result =
+    /^["“]([^"”]+)["”] (?:appears|is shown|is visible|is displayed) in (?:the )?(?:search )?results\.?$/i.exec(outcome)
+  if (!action || !result) return
+  const title = /^(?:the )?(?:same|first(?: visible)?) (?:home[- ]page )?(?:post |article )?title$/i.test(action[1])
+  if (!title && /^["“]([^"”]+)["”]$/.exec(action[1])?.[1] !== result[1]) return
+  return { field: action[2], expected: result[1] }
+}
+
+// Compose only two approved examples. An identical outcome alone cannot
+// establish that the second search starts on a previous results page.
+export function includeFollowUpSearch(charter: CoverageCharter, plans: DesignPlan[]): DesignPlan[] {
+  const criteria = coverageCriteria(charter)
+  const repeated = criteria.flatMap(state => {
+    if (state.caseType !== 'STATE' || state.searchCase || !state.requirementId) return []
+    const target = followUpTarget(state.behavior, state.outcome)
+    return target ? [{ state, ...target }] : []
+  })
+  if (repeated.length !== 1) return plans
+  const [{ state, field, expected }] = repeated
+  const candidates = plans.filter(
+    ({ check: { probe, bindings } }) =>
+      probe.requirementIds.length === 1 &&
+      probe.requirementIds[0] === state.requirementId &&
+      probe.fieldName === field &&
+      probe.region === 'header' &&
+      probe.pressEnter &&
+      bindings.mode === 'keyboard' &&
+      bindings.destination &&
+      !bindings.submit,
+  )
+  const matches = candidates.filter(
+    ({ check: { probe } }) =>
+      probe.kind === 'search' &&
+      probe.query === expected &&
+      probe.expected === expected &&
+      probe.criterionIndices?.some(
+        i =>
+          criteria[i]?.searchCase === 'MATCH' &&
+          criteria[i].outcome === state.outcome &&
+          criteria[i].requirementId === state.requirementId,
+      ),
+  )
+  const setups = candidates.filter(
+    ({ check: { probe, reusableSearchField } }) =>
+      probe.kind === 'empty' &&
+      reusableSearchField &&
+      probe.query !== expected &&
+      probe.expected !== expected &&
+      probe.criterionIndices?.some(
+        i => criteria[i]?.searchCase === 'NO_MATCH' && criteria[i].requirementId === state.requirementId,
+      ),
+  )
+  if (matches.length !== 1 || setups.length !== 1) return plans
+  const [setup] = setups
+  const [result] = matches
+  if (
+    setup.check.probe.route !== result.check.probe.route ||
+    setup.check.bindings.field !== result.check.bindings.field ||
+    setup.check.bindings.destination === result.check.bindings.destination
+  )
+    return plans
+  const followUp = repeatSearch(setup, result, state.criterionIndex)
+  if (plans.some(plan => designScenarioKey(plan) === designScenarioKey(followUp))) return plans
+  return [...plans, followUp]
+}
 
 export async function currentDesignPlans(scope: Scope, tx: Db) {
   const design = await readVerifiedDesign(scope, tx)
@@ -49,9 +129,10 @@ export async function currentDesignPlans(scope: Scope, tx: Db) {
       targetObservationHash: true,
     },
   })
+  const charter: CoverageCharter = JSON.parse(revision.analysisRevision.artifact.artifactJson)
   if (
     missingDesignCoverage(
-      JSON.parse(revision.analysisRevision.artifact.artifactJson),
+      charter,
       design.checks.map(c => c.probe),
     )
   )
@@ -119,16 +200,19 @@ export async function currentDesignPlans(scope: Scope, tx: Db) {
     )
       throw new DesignFieldError(`step:${id}:1`, 'Restore the selected ready step and execution binding before review.')
   }
-  return plans
+  return includeFollowUpSearch(charter, plans)
 }
 
 export function pinnedPlan(scenario: Scenario, plans: DesignPlan[], index: number) {
   const proof = designProof(scenario)
-  const plan = plans.find(item => item.check.id === proof?.verificationId)
+  const plan = plans.find(
+    item =>
+      item.check.id === proof?.verificationId && item.searchSetup?.check.id === proof?.searchSetup?.verificationId,
+  )
   if (!plan) throw new DesignFieldError(`scenarios[${index}].enrichment`, 'The verification is no longer current.')
   assertDesignIntent(plan, scenario.behavioralIntent, index)
   if (
-    json(scenario.enrichment.observationIds) !== json([plan.discoveryObservationId]) ||
+    json(scenario.enrichment.observationIds) !== json(designObservations(plan)) ||
     json(scenario.enrichment.feasibilityNotes) !== json([designPin(plan, scenario)]) ||
     json(scenario.enrichment.resourceAssumptionIds) !== json(plan.resources)
   )
@@ -149,7 +233,7 @@ export async function assertDesignPortfolio(portfolio: ScenarioPortfolio, requir
   const used = new Set<string>()
   for (const [index, scenario] of portfolio.scenarios.entries()) {
     const plan = pinnedPlan(scenario, plans, index)
-    used.add(plan.check.id)
+    used.add(designScenarioKey(plan))
     for (const id of plan.intent.requirementIds) covered.add(id)
   }
   if (

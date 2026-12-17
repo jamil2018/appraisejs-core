@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
+import { parse } from '@babel/parser'
+import { traverseFast } from '@babel/types'
 import { request as http, type Page, type Route } from 'playwright'
 
-const searchKey = /^(q|query|search|term|s)$/i
-const filterKey = /^(page|limit|offset|sort|orderBy|direction|filter|category|tag|topic|type|tab|view|lang|locale)$/i
+const searchKey = /^(q|query|search|term|s|keyword|keywords|searchTerm|searchQuery|text|find)$/i
 const action =
-  /^(delete|remove|logout|logoff|reset|submit|create|update|cancel|unsubscribe|subscribe|confirm|purchase|signout|destroy|approve|revoke|disable|enable|invite|send|add|join|leave|accept|reject|export|download|callback|grant|transfer|buy|pay|mutate|toggle|edit|write|save|clear|like|follow|unfollow|activate|deactivate|verify|redeem|archive|restore|publish|postback|register|upload|execute|run|charge|refund|checkout|cart|basket|optout)$/
+  /^(delete|remove|logout|logoff|reset|submit|create|update|cancel|unsubscribe|subscribe|confirm|purchase|signout|destroy|approve|revoke|disable|enable|invite|send|add|join|leave|accept|reject|export|download|callback|grant|transfer|buy|pay|mutate|toggle|edit|write|save|clear|like|follow|unfollow|activate|deactivate|verify|redeem|archive|restore|publish|postback|register|upload|execute|run|charge|refund|checkout|cart|basket|optout|reserve|reply|comment|share|block|mute|connect|disconnect|merge|deploy|install|notify|notifications?|track|donate|vote|rate|favorite|bookmark|upvote|downvote|erase|change|apply|unpublish|unlike|modify|consent)$/
 const sensitive =
   /^(me|my|users?|members?|accounts?|profiles?|settings|security|private|admin|dashboard|passwords?|secrets?|tokens?|keys?|auth|oauth|sso|sessions?|login|signin|signup|billing|payments?|cards?|orders?|invoices?|wallet|banking|bank|financial|finance|transactions?|mail|inbox|messages?|chat|patients?|medical|health|records?|payroll|employees?|customers?|clients?|contacts?|addresses?|personal|confidential|credentials?|email|otp|passcode|people|authors?)$/
 
@@ -12,7 +13,19 @@ export const sensitivePathPattern = sensitive.source
 
 // Check decoded path components, including camelCase and compound action names.
 // A pass here alone never authorizes a request: origin, method and target must also match.
-function readablePath(path: string, resource: boolean) {
+export function actionPath(decoded: string, includeCheckout = true) {
+  const words = decoded
+    .normalize('NFKC')
+    .replace(/([a-z])([A-Z])/g, '$1-$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1-$2')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+  return (
+    words.some(word => action.test(word) && (includeCheckout || !['checkout', 'cart', 'basket'].includes(word))) ||
+    /(?:sign|log)[^a-z0-9]*(?:out|off)|opt[-_ ]*out/i.test(decoded)
+  )
+}
+function readablePath(path: string, resource = false) {
   if (!path.startsWith('/') || path.includes('//') || path.length > 1024 || /%2f/i.test(path)) return false
   let decoded: string
   try {
@@ -27,19 +40,94 @@ function readablePath(path: string, resource: boolean) {
     .toLowerCase()
     .split(/[^a-z0-9]+/)
   return (
-    (resource || !words.some(word => /^(api|redirect|\d{4,}|[0-9a-f]{8,})$/.test(word))) &&
-    !words.some(word => word.split(/\d+/).some(part => action.test(part) || sensitive.test(part))) &&
+    (resource || !words.includes('redirect')) &&
+    !actionPath(decoded) &&
+    !words.some(word => word.split(/\d+/).some(part => sensitive.test(part))) &&
     !/(?:sign|log)[^a-z0-9]*(?:in|up|out|off)|(?:opt|check)[-_ ]*out/i.test(decoded)
   )
 }
 
 export function publicReadPath(path: string): boolean {
-  return readablePath(path, false)
+  return readablePath(path)
 }
 
+const searchOperation = /^(?:search|find|suggest|autocomplete|lookup|query|typeahead)(?:[A-Z][a-z0-9]+|_[a-z]+)*$/
+const searchEndpoint = /\/(?:search|find|suggestions?|suggest|autocomplete|lookup|query|typeahead)\/?$/i
+
+// Next action IDs are build artifacts. Resolve literal client references only from
+// scripts delivered to this document, never from a saved check or browser headers.
+function indexSearchActions(body: Buffer, actions: Map<string, boolean>) {
+  if (body.length > 2_000_000 || !body.includes('createServerReference')) return
+  const references: [string, boolean][] = []
+  try {
+    traverseFast(parse(body.toString('utf8'), { sourceType: 'unambiguous' }), node => {
+      if (node.type !== 'CallExpression') return
+      const fn = node.callee.type === 'SequenceExpression' ? node.callee.expressions.at(-1) : node.callee
+      const name = fn?.type === 'MemberExpression' && !fn.computed ? fn.property : fn
+      if (name?.type !== 'Identifier' || name.name !== 'createServerReference') return
+      const [id, call, bound, source, label] = node.arguments
+      if (id?.type !== 'StringLiteral' || !/^[a-f0-9]{40,64}$/.test(id.value)) return
+      references.push([
+        id.value,
+        node.arguments.length === 5 &&
+          fn?.type === 'MemberExpression' &&
+          fn.object.type === 'Identifier' &&
+          call?.type === 'MemberExpression' &&
+          !call.computed &&
+          call.object.type === 'Identifier' &&
+          call.object.name === fn.object.name &&
+          call.property.type === 'Identifier' &&
+          call.property.name === 'callServer' &&
+          bound?.type === 'UnaryExpression' &&
+          bound.operator === 'void' &&
+          source?.type === 'MemberExpression' &&
+          !source.computed &&
+          source.object.type === 'Identifier' &&
+          source.object.name === fn.object.name &&
+          source.property.type === 'Identifier' &&
+          source.property.name === 'findSourceMapURL' &&
+          label?.type === 'StringLiteral' &&
+          searchOperation.test(label.value) &&
+          !/(?:And|Then|_and|_then)(?:[A-Z_]|$)/.test(label.value) &&
+          publicReadPath('/' + label.value),
+      ])
+    })
+  } catch {
+    return
+  }
+  for (const [id, read] of references) actions.set(id, read && actions.get(id) !== false)
+}
+
+// Accept exactly one search parameter. Reconstruct the outgoing body so duplicate
+// keys, extra arguments and method overrides cannot ride along with a search.
+function searchPayload(contentType: string, data: Buffer | null, query: string) {
+  if (!data || data.length > 2048) return
+  const body = data.toString('utf8')
+  const mime = contentType.split(';')[0].trim().toLowerCase()
+  if (mime === 'application/json') {
+    const match = /^\s*\{\s*"([a-z]+)"\s*:\s*("(?:[^"\\]|\\.)*")\s*\}\s*$/i.exec(body)
+    if (!match || !searchKey.test(match[1])) return
+    try {
+      if (JSON.parse(match[2]) === query) return { mime, body: JSON.stringify({ [match[1]]: query }) }
+    } catch {
+      return
+    }
+  }
+  if (mime === 'application/x-www-form-urlencoded') {
+    const params = new URLSearchParams(body)
+    const [[key, value] = []] = params
+    if (params.size === 1 && key && searchKey.test(key) && value === query) return { mime, body: params.toString() }
+  }
+}
+
+export type PendingEffect = { method: string; path: string; digest: string; includesInput: boolean }
+
 type Interaction = {
+  control?: string
+  allowOnce?: string
   route: string
   query?: string
+  keyboardSearch?: true
   destination?: string
   discoverNavigation?: boolean
   replayUrl?: string
@@ -61,7 +149,7 @@ function publicParameters(url: URL, resource: boolean) {
   const keys = new Set<string>()
   for (const [key, value] of url.searchParams) {
     const name = key.toLowerCase()
-    if (keys.has(name)) return false
+    if (keys.has(name) && searchKey.test(name)) return false
     keys.add(name)
     if (
       resource &&
@@ -69,13 +157,23 @@ function publicParameters(url: URL, resource: boolean) {
       /^[\w.-]{0,80}$/.test(value)
     )
       continue
-    if (resource && url.pathname === '/_next/image' && key === 'url' && readablePath(value, true)) continue
+    if (resource && url.pathname === '/_next/image' && key === 'url' && readablePath(value)) continue
     if (searchKey.test(key)) {
       if (!publicTerm(value)) return false
       continue
     }
-    if (!filterKey.test(key)) return false
-    if (!/^[\p{L}\p{N}\p{M} ._~()'!,-]{0,120}$/u.test(value)) return false
+    // Let applications name their own filters, facets, pagination and cache keys.
+    // A GET can still carry a command, a redirect or private information.
+    if (
+      !/^[\w.-]{1,80}$/.test(key) ||
+      !readablePath('/' + key) ||
+      /^(?:action|cmd|command|method|operation|intent|redirect|returnTo|callback|url|code|signature|sig|accessToken|apiKey)$/i.test(
+        key.replace(/[._-]/g, ''),
+      ) ||
+      !/^[\p{L}\p{N}\p{M} ._~()'!,+-]{0,256}$/u.test(value) ||
+      !readablePath('/' + value)
+    )
+      return false
   }
   return true
 }
@@ -87,21 +185,76 @@ export function publicControlDestination(value: string) {
     value === url.pathname + url.search + url.hash &&
     publicReadPath(url.pathname) &&
     publicParameters(url, false) &&
-    ![...url.searchParams.keys()].some(key => searchKey.test(key)) &&
     (!url.hash || publicReadPath('/' + url.hash.slice(1)))
   )
 }
 
-// Called after the ordinary route and query checks. A filter-only navigation
-// cannot corroborate search results even if it shows a similar empty message.
-function carriesQuery(url: URL, query: string) {
-  if ([...url.searchParams].some(([key, value]) => searchKey.test(key) && value === query)) return true
-  if (!/^\/search\/[^/]+\/?$/.test(url.pathname)) return false
+function searchSegment(path: string) {
+  const match = /^(.*\/(?:search|find|results|lookup|query))\/([^/]+)\/?$/i.exec(path)
+  return match && publicReadPath(match[1]) ? match[2] : undefined
+}
+
+function matchesSearchSegment(url: URL, input: Interaction) {
+  const { query } = input
+  if (!query) return false
+  const encoded = searchSegment(url.pathname)
+  if (!encoded) return false
   try {
-    return decodeURIComponent(url.pathname.split('/')[2]) === query
+    const segment = decodeURIComponent(encoded)
+    if (segment === query) return true
+    // A keyboard search can trim the field before encoding its result path.
+    // Keep the input exact, and never apply this to form data, filters or other paths.
+    return (
+      !!input.keyboardSearch &&
+      !url.search &&
+      !url.hash &&
+      segment.trim() === segment &&
+      segment + ' ' === query &&
+      publicReadPath(url.pathname)
+    )
   } catch {
     return false
   }
+}
+
+// A filter-only navigation cannot corroborate an empty search result.
+function carriesQuery(url: URL, input: Interaction) {
+  return (
+    matchesSearchSegment(url, input) ||
+    [...url.searchParams].some(([key, value]) => searchKey.test(key) && value === input.query)
+  )
+}
+
+// Next can send a search component with data, leaving presentation to the client.
+// The component, query, destination, visible count and message must all agree.
+function emptySearchResponse(body: Buffer, url: string) {
+  if (body.length > 65536) return false
+  const segment = searchSegment(new URL(url).pathname)
+  if (!segment) return false
+  const rows = body.toString('utf8').split('\n')
+  const roots = rows.filter(line => line.startsWith('0:'))
+  if (roots.length !== 1) return false
+  let found = false
+  for (const line of rows) {
+    if (!/^[\da-f]+:\["\$","\$L[\da-f]+",/.test(line)) continue
+    try {
+      const props = JSON.parse(line.slice(line.indexOf(':') + 1))[3]
+      if (typeof props?.searchQuery !== 'string' || !('results' in props)) continue
+      const id = line.slice(0, line.indexOf(':'))
+      if (!roots[0].includes('"$L' + id + '"') && !roots[0].includes('"$' + id + '"')) return false
+      if (
+        found ||
+        ![segment, decodeURIComponent(segment)].includes(props.searchQuery) ||
+        !Array.isArray(props.results) ||
+        props.results.length
+      )
+        return false
+      found = true
+    } catch {
+      return false
+    }
+  }
+  return found
 }
 
 // Accept only an explicit rendered root signal. Strings in translations,
@@ -127,11 +280,14 @@ function renderedEmptyMessage(body: Buffer, message: string) {
 function matchesInteraction(url: URL, input: Interaction) {
   if (!publicParameters(url, false)) return false
   if (url.hash && !publicReadPath('/' + url.hash.slice(1))) return false
+  if (input.destination !== undefined && input.query === undefined)
+    return (
+      url.pathname + url.search + url.hash === input.destination &&
+      (input.replayUrl === undefined || input.destination === input.replayUrl)
+    )
   const terms = [...url.searchParams].filter(([key]) => searchKey.test(key))
   if (terms.length && (terms.length !== 1 || terms[0][1] !== input.query)) return false
   if (input.replayUrl !== undefined && url.pathname + url.search + url.hash !== input.replayUrl) return false
-  if (input.destination !== undefined && input.query === undefined)
-    return url.pathname + url.search + url.hash === input.destination
   if (input.destination !== undefined)
     return (
       url.pathname === input.destination &&
@@ -139,16 +295,12 @@ function matchesInteraction(url: URL, input: Interaction) {
       (input.query === undefined ? !url.search : terms.length === 1 && url.searchParams.size === 1)
     )
   // The single encoded segment is approved search data, not another action path.
-  if (input.query && /^\/search\/[^/]+\/?$/.test(url.pathname)) {
-    try {
-      return decodeURIComponent(url.pathname.split('/')[2]) === input.query
-    } catch {
-      return false
-    }
+  if (input.query && searchSegment(url.pathname)) {
+    return matchesSearchSegment(url, input)
   }
   if (url.pathname === input.route) return true
   if (!input.query) return !!input.discoverNavigation && publicReadPath(url.pathname)
-  return /^\/search\/?$/.test(url.pathname) && terms.length === 1
+  return publicReadPath(url.pathname) && terms.length === 1
 }
 
 // Rebuild only the bounded Next flight protocol fields. In particular, a page may
@@ -207,13 +359,21 @@ export async function guardVerifiedPage(
   let expected: string | null = null
   let loaded: string | null = null
   let interaction: (Interaction & { until: number; flight?: string }) | undefined
-  let watching: { url: string; until: number; resultUrl?: string } | undefined
+  let watching: { url: string; until: number; resultUrl?: string; query?: string; field?: string } | undefined
   // A debounced suggestion can retry against the new route, even before
   // pushState commits. Keep only an ephemeral fingerprint, never its payload.
   let suggestion: { fingerprint: string; until: number; from: string; to?: string } | undefined
   let suppressed = false
   let confirmedEmptyUrl: string | undefined
+  let emptyListUrl: string | undefined
+  let receivedSearchList = false
+  let actions = new Map<string, boolean>()
+  let sentSearch = false
+  let followUpUrl: string | undefined
   let blocked: string | null = null
+  let pendingEffect: PendingEffect | undefined
+  let consumed = false
+  let effectUncertain = false
   let pending: Promise<void> | undefined
   let uncertain = false
   const resources = new Set<Promise<void>>()
@@ -224,12 +384,16 @@ export async function guardVerifiedPage(
   async function resource(
     route: Route,
     headersToSend: Record<string, string>,
-    result?: { url: string; message: string },
+    result?: { url: string; message?: string },
+    searchBody?: string,
   ) {
     const request = route.request()
+    const documentActions = actions
     const client = await http.newContext()
     try {
-      const response = await client.get(request.url(), {
+      const response = await client.fetch(request.url(), {
+        method: request.method(),
+        ...(searchBody && { data: searchBody }),
         headers: headersToSend,
         timeout: 5000,
         maxRedirects: 0,
@@ -245,10 +409,50 @@ export async function guardVerifiedPage(
       )
         throw new Error('RESOURCE_UNAVAILABLE')
       const body = await response.body()
+      if (
+        searchBody &&
+        headersToSend['next-action'] &&
+        (!/^text\/x-component\b/i.test(headers['content-type'] ?? '') ||
+          headers['x-action-redirect'] ||
+          (headers['x-action-revalidated'] && headers['x-action-revalidated'] !== '[[],0,0]') ||
+          !body
+            .toString('utf8')
+            .split('\n')
+            .some(line => /^1:\[/.test(line)))
+      )
+        throw new Error('SEARCH_READ_FAILED')
+      if (searchBody && !headersToSend['next-action']) {
+        if (!/^application\/(?:[\w.-]+\+)?json\b/i.test(headers['content-type'] ?? ''))
+          throw new Error('SEARCH_READ_FAILED')
+        const payload = JSON.parse(body.toString('utf8'))
+        if (!payload || typeof payload !== 'object' || payload.error || payload.errors || payload.success === false)
+          throw new Error('SEARCH_READ_FAILED')
+      }
+      if (
+        scope.allowSearch &&
+        request.resourceType() === 'script' &&
+        /^(?:application|text)\/(?:java|ecma)script\b/i.test(headers['content-type'] ?? '')
+      )
+        indexSearchActions(body, documentActions)
+      if (result) {
+        if (receivedSearchList) {
+          confirmedEmptyUrl = emptyListUrl = undefined
+          throw new Error('AMBIGUOUS_SEARCH_RESPONSE')
+        }
+        receivedSearchList = true
+      }
+      if (
+        result &&
+        /^text\/x-component\b/i.test(headers['content-type'] ?? '') &&
+        emptySearchResponse(body, result.url)
+      ) {
+        emptyListUrl = result.url
+        confirmedEmptyUrl = result.url
+      }
       // A failed suggestion cannot establish absence. Require the actual GET
       // response for the destination to corroborate the displayed empty state.
       if (
-        result &&
+        result?.message &&
         /^text\/x-component\b/i.test(headers['content-type'] ?? '') &&
         renderedEmptyMessage(body, result.message)
       )
@@ -292,8 +496,115 @@ export async function guardVerifiedPage(
       (!interaction.flight || interaction.flight === url.pathname + '?' + url.searchParams.toString())
     )
   }
+  // An unexpected operation behind a control has no implicit consent. Only
+  // the exact, reviewed anonymous request may run once on a fresh attempt.
+  async function effect(route: Route, active: NonNullable<typeof interaction>) {
+    const request = route.request()
+    const method = request.method()
+    const url = new URL(request.url())
+    const body = request.postDataBuffer()
+    const headers = request.headers()
+    const type = headers['content-type'] ?? ''
+    if (
+      !active.control ||
+      consumed ||
+      Date.now() > active.until ||
+      !['xhr', 'fetch'].includes(request.resourceType()) ||
+      request.frame() !== page.mainFrame() ||
+      request.redirectedFrom() ||
+      url.origin !== scope.origin ||
+      url.username ||
+      url.password ||
+      (url.search &&
+        ![...url.searchParams].every(([k, v]) => /^(?:id|itemId|postId|entryId)$/i.test(k) && /^\d{1,10}$/.test(v))) ||
+      url.hash ||
+      !/^\/[\w./-]{1,160}$/.test(url.pathname) ||
+      /(?:secret|token|password|credential|oauth|session|api[-_]?key|[\w-]{32})/i.test(url.pathname) ||
+      headers['next-action'] ||
+      headers.authorization ||
+      !['POST', 'PUT', 'PATCH', 'DELETE', 'GET'].includes(method) ||
+      (method === 'GET' && !actionPath(url.pathname)) ||
+      (body?.length &&
+        (!active.query || !/^text\/plain(?:;charset=utf-8)?$/i.test(type) || !body.equals(Buffer.from(active.query))))
+    )
+      return false
+    const digest = createHash('sha256')
+      .update(JSON.stringify([active.control, loaded, method, url.href, type, body?.toString('hex')]))
+      .digest('hex')
+    if (digest !== active.allowOnce) {
+      pendingEffect = { method, path: url.pathname + url.search, digest, includesInput: !!body?.length }
+      deny('ACTION_PERMISSION_REQUIRED')
+      await route.abort()
+      return true
+    }
+    consumed = true
+    effectUncertain = true
+    const client = await http.newContext()
+    try {
+      const response = await client.fetch(url.href, {
+        method,
+        ...(body?.length && { data: body, headers: { 'content-type': type } }),
+        maxRedirects: 0,
+        maxRetries: 0,
+        timeout: 5000,
+      })
+      if (!response.ok() || response.url() !== url.href) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
+      const content = await response.body()
+      await route.fulfill({
+        status: response.status(),
+        body: content,
+        headers: { 'content-type': response.headers()['content-type'] ?? 'application/octet-stream' },
+      })
+      effectUncertain = false
+    } finally {
+      await client.dispose()
+    }
+    return true
+  }
+  async function sendSearch(route: Route, headers: Record<string, string>, body: string) {
+    sentSearch = true
+    const read = resource(route, { ...headers, origin: scope.origin }, undefined, body).catch(async () => {
+      deny('RESOURCE_UNAVAILABLE')
+      await route.abort().catch(() => undefined)
+    })
+    resources.add(read)
+    try {
+      await read
+    } finally {
+      resources.delete(read)
+    }
+  }
   async function handle(route: Route) {
     const request = route.request()
+    if (
+      !blocked &&
+      !sentSearch &&
+      scope.allowSearch &&
+      scope.loadResources &&
+      watching?.query &&
+      watching.field &&
+      Date.now() <= watching.until &&
+      loaded === watching.url &&
+      page.url() === loaded &&
+      publicTerm(watching.query) &&
+      request.method() === 'POST' &&
+      ['fetch', 'xhr'].includes(request.resourceType()) &&
+      request.frame() === page.mainFrame() &&
+      !request.redirectedFrom() &&
+      !request.headers()['next-action']
+    ) {
+      const url = new URL(request.url())
+      if (
+        url.href === scope.origin + url.pathname &&
+        publicReadPath(url.pathname) &&
+        searchEndpoint.test(url.pathname)
+      ) {
+        const payload = searchPayload(request.headers()['content-type'] ?? '', request.postDataBuffer(), watching.query)
+        if (payload) {
+          return sendSearch(route, { 'content-type': payload.mime, accept: 'application/json' }, payload.body)
+        }
+      }
+    }
     if (
       !blocked &&
       (watching || suggestion) &&
@@ -322,15 +633,68 @@ export async function guardVerifiedPage(
       if (first || duplicate) {
         if (first && watching && !suggestion)
           suggestion = { fingerprint, until: watching.until, from: watching.url, to: watching.resultUrl }
+        const actionId = request.headers()['next-action']
+        const url = new URL(request.url())
+        const query = watching?.query
+        if (
+          first &&
+          !sentSearch &&
+          page.url() === loaded &&
+          watching?.field &&
+          query &&
+          publicTerm(query) &&
+          scope.loadResources &&
+          url.origin === scope.origin &&
+          !url.search &&
+          !url.hash &&
+          !url.username &&
+          !url.password &&
+          (scope.routes.includes(url.pathname) || url.href === followUpUrl) &&
+          actions.get(actionId) &&
+          request.postDataBuffer()?.equals(Buffer.from(JSON.stringify([query])))
+        ) {
+          return sendSearch(
+            route,
+            {
+              'next-action': actionId,
+              'content-type': 'text/plain;charset=UTF-8',
+              accept: 'text/x-component',
+            },
+            JSON.stringify([query]),
+          )
+        }
         suppressed = true
         await route.abort('blockedbyclient')
         return
       }
     }
+    if (
+      !blocked &&
+      loaded &&
+      interaction?.control &&
+      (request.method() !== 'GET' || !readablePath(new URL(request.url()).pathname))
+    ) {
+      let handled = false
+      const work = effect(route, interaction)
+        .then(value => {
+          handled = value
+        })
+        .catch(async () => {
+          deny('REQUEST_UNCERTAIN')
+          await route.abort().catch(() => undefined)
+        })
+      resources.add(work)
+      try {
+        await work
+      } finally {
+        resources.delete(work)
+      }
+      if (handled || blocked) return
+    }
     if (scope.loadResources && loaded && !blocked && resourceKinds.has(request.resourceType())) {
       const url = new URL(request.url())
       if (
-        request.method() === 'GET' &&
+        ['GET', 'HEAD'].includes(request.method()) &&
         !request.redirectedFrom() &&
         request.frame() === page.mainFrame() &&
         url.origin === scope.origin &&
@@ -370,14 +734,22 @@ export async function guardVerifiedPage(
         let outgoing: Record<string, string> = { accept: '*/*' }
         if (flight && interaction) {
           url.searchParams.delete('_rsc')
-          if (!authorized(url)) {
+          // Layouts and sibling components can read independently of the results route.
+          // Only a matching transition can set the destination or confirm an assertion.
+          const navigates = authorized(url)
+          if (
+            !navigates &&
+            (!publicReadPath(url.pathname) ||
+              searchSegment(url.pathname) ||
+              [...url.searchParams.keys()].some(key => searchKey.test(key)))
+          ) {
             deny('UNAPPROVED_REQUEST')
             await route.abort('blockedbyclient')
             return
           }
-          interaction.flight = url.pathname + '?' + url.searchParams.toString()
+          if (navigates) interaction.flight = url.pathname + '?' + url.searchParams.toString()
           outgoing = flightHeaders(headers, interaction.route)
-          if (watching && interaction.query && loaded === watching.url && carriesQuery(url, interaction.query)) {
+          if (navigates && watching && interaction.query && loaded === watching.url && carriesQuery(url, interaction)) {
             watching.resultUrl = url.href
             if (suggestion) suggestion.to = url.href
           }
@@ -391,10 +763,11 @@ export async function guardVerifiedPage(
         remaining--
         const result =
           flight &&
-          interaction?.emptyMessage &&
+          authorized(url) &&
+          interaction?.keyboardSearch &&
           interaction.query &&
           url.href !== loaded &&
-          carriesQuery(url, interaction.query)
+          carriesQuery(url, interaction)
             ? { url: url.href, message: interaction.emptyMessage }
             : undefined
         const read = resource(route, outgoing, result).catch(async () => {
@@ -428,6 +801,7 @@ export async function guardVerifiedPage(
     expected = null
     // Reserve synchronously, before even opening the private HTTP client. A second denied request
     // cannot finish or overwrite this particular dispatch.
+    actions = new Map()
     pending = dispatch(route, fresh)
     await pending
   }
@@ -523,8 +897,20 @@ export async function guardVerifiedPage(
     return loaded
   }
   return {
-    watchInput() {
-      watching = { url: currentPage(), until: Date.now() + 5000 }
+    // Start a new result check only after replay has verified the prior
+    // destination and its visible outcome. The second query may send one
+    // search request on that exact page under the same action and origin checks.
+    beginFollowUp(destination: string) {
+      const url = currentPage()
+      if (followUpUrl || url !== new URL(destination, scope.origin).href) throw new Error('OBSERVER_SCOPE')
+      followUpUrl = url
+      sentSearch = false
+      watching = suggestion = undefined
+      confirmedEmptyUrl = emptyListUrl = undefined
+      receivedSearchList = suppressed = false
+    },
+    watchInput(query?: string, field?: string) {
+      watching = { url: currentPage(), until: Date.now() + 5000, query, field }
     },
     interact(input: Interaction) {
       const current = new URL(currentPage())
@@ -554,9 +940,14 @@ export async function guardVerifiedPage(
         if (!scope.allowSearch || !searchKey.test(query.name)) throw new Error('OBSERVER_SCOPE')
         url.searchParams.set(query.name, query.value)
       }
-      watching = undefined
+      // A native search form may intercept submit and fetch the results instead.
+      if (!query || watching?.query !== query.value) watching = undefined
       suggestion = undefined
       confirmedEmptyUrl = undefined
+      emptyListUrl = undefined
+      receivedSearchList = false
+      sentSearch = false
+      followUpUrl = undefined
       expected = url.href
       return expected
     },
@@ -576,15 +967,21 @@ export async function guardVerifiedPage(
       const deadline = Date.now() + 5500
       while (!blocked && resources.size && Date.now() < deadline) await Promise.race(resources)
       if (resources.size) deny('RESOURCE_LIMIT')
-      if (uncertain) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
+      if (uncertain || effectUncertain) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
     },
     disarm() {
       expected = null
       interaction = undefined
       watching = undefined
     },
+    get emptySearchList() {
+      return !!emptyListUrl && emptyListUrl === loaded && loaded === page.url() && !blocked
+    },
     get confirmedEmpty() {
       return !!confirmedEmptyUrl && confirmedEmptyUrl === loaded && loaded === page.url() && !blocked
+    },
+    get pendingEffect() {
+      return pendingEffect
     },
     get suppressed() {
       return suppressed

@@ -21,6 +21,12 @@ async function project(name: string) {
   return { targetProjectId: id, environmentId: environment.id }
 }
 
+async function expectMissingEnvironment(page: Page) {
+  const alert = page.getByRole('alert').filter({ hasText: 'Environment unavailable' })
+  await alert.getByText('Error details', { exact: true }).click()
+  await expect(alert.getByText('Environment not found', { exact: true })).toBeVisible()
+}
+
 function projectChat(page: Page) {
   const composer = page.getByRole('textbox', { name: 'Message the assistant' })
   const transcript = page.getByRole('list', { name: 'Messages' })
@@ -111,11 +117,12 @@ test('project chat reports scoped seven-day outcomes and saves the reviewed suit
   const suite = { targetProjectId: local.targetProjectId, name: 'Checkout smoke' }
   await composer.fill('Create a test suite named "Checkout smoke"')
   await composer.press('Enter')
-  const review = transcript.getByRole('link', { name: /review test suite/i })
+  const review = transcript.getByText('Would you like to review this new test suite?', { exact: true })
   await expect(review).toBeVisible()
   expect(await prisma.testSuite.count({ where: suite })).toBe(0)
   await review.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Create Test Suite' })).toBeVisible()
+  await expect(transcript.getByText('Test Suite Details', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(savedChat)
   const name = page.getByRole('textbox', { name: 'Name', exact: true })
   await expect(name).toHaveValue(suite.name)
   expect(new URL(page.url()).searchParams.get('project')).toBe(local.targetProjectId)
@@ -124,6 +131,7 @@ test('project chat reports scoped seven-day outcomes and saves the reviewed suit
   await page.getByRole('option', { name: 'Storefront' }).click()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(savedChat)
+  await expect(transcript.getByText('This suite was saved.', { exact: true })).toBeVisible()
   const created = await prisma.testSuite.findFirstOrThrow({ where: suite })
   expect(created.moduleId).toBe(ownedModule.id)
   expect(await prisma.testSuite.count({ where: suite })).toBe(1)
@@ -273,7 +281,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
   const help = await ask('Show chat commands')
   await expect(help).toContainText(/environment|locator|module/i)
   const savedChat = page.url()
-  const href = (path: string) => `${path}?project=${projectId}`
+  const href = (path: string) => `${path}${path.includes('?') ? '&' : '?'}project=${projectId}`
   for (const [plural, path] of [
     ['test cases', '/test-cases'],
     ['test suites', '/test-suites'],
@@ -283,7 +291,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
     ['environments', '/environments'],
     ['locators', '/locators'],
     ['locator groups', '/locator-groups'],
-    ['Quality Journeys', '/quality-journeys'],
+    ['Quality Journeys', '/conversations/new?history=journeys'],
     ['step definitions', '/step-definitions'],
     ['test runs', '/test-runs'],
     ['reports', '/reports'],
@@ -321,7 +329,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
   await page.getByRole('textbox', { name: 'Base URL', exact: true }).fill('http://127.0.0.1:34486/checkout')
   const save = page.getByRole('button', { name: 'Save', exact: true })
   await save.click()
-  await expect(page).toHaveURL(url => url.pathname === '/environments' && url.searchParams.get('project') === projectId)
+  await expect(page).toHaveURL(`/settings/environments?project=${projectId}`)
   const created = await prisma.environment.findFirstOrThrow({ where })
   const editor = href(`/environments/modify/${created.id}`)
   await page.goto(savedChat)
@@ -337,7 +345,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
   await page.getByRole('textbox', { name: 'Expected page title (Optional)' }).fill(expectedTitle)
   expect((await prisma.environment.findUniqueOrThrow({ where: { id: created.id } })).expectedPageTitle).toBeNull()
   await save.click()
-  await expect(page).toHaveURL(url => url.pathname === '/environments')
+  await expect(page).toHaveURL(`/settings/environments?project=${projectId}`)
   expect(await prisma.environment.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({
     targetProjectId: projectId,
     expectedPageTitle: expectedTitle,
@@ -358,7 +366,7 @@ test('project chat opens scoped entity collections, disambiguates locators and h
   expect(await prisma.environment.count({ where })).toBe(0)
   await page.goto(savedChat)
   await editLink.press('Enter')
-  await expect(page.getByText(/environment not found/i)).toBeVisible()
+  await expectMissingEnvironment(page)
   expect(await prisma.environment.findUniqueOrThrow({ where: { id: foreign.id } })).toEqual(foreign)
   expect(await prisma.testRun.count({ where: { targetProjectId: projectId } })).toBe(0)
   await test.info().attach('entity-chat', {
@@ -395,8 +403,9 @@ test('direct Chat environment writes and the native editor use the same scoped r
   const savedChat = page.url()
   const conversationId = new URL(savedChat).pathname.split('/').at(-1)!
   const create = `Create an environment named "${name}" with base URL ${baseUrl}`
+  const sendUrl = new URL('/api/conversations/send?project=' + targetProjectId, savedChat).href
   const posted = page.waitForRequest(
-    request => request.method() === 'POST' && request.url() === savedChat && !!request.postData()?.includes(baseUrl),
+    request => request.method() === 'POST' && request.url() === sendUrl && request.postDataJSON().content === create,
   )
   const created = await ask(create)
   const request = await posted
@@ -407,13 +416,18 @@ test('direct Chat environment writes and the native editor use the same scoped r
   expect(record).toMatchObject({ targetProjectId, name, baseUrl })
 
   const actionHeaders = Object.fromEntries(
-    Object.entries(request.headers()).filter(([key]) =>
-      ['accept', 'content-type', 'next-action', 'next-router-state-tree', 'next-url', 'origin'].includes(key),
-    ),
+    Object.entries(await request.allHeaders()).filter(([key]) => ['content-type', 'origin'].includes(key)),
   )
+  expect(actionHeaders.origin).toBe(new URL(savedChat).origin)
   const body = request.postDataBuffer()
   expect(body).toBeTruthy()
-  expect((await page.request.post(request.url(), { headers: actionHeaders, data: body! })).ok()).toBe(true)
+  expect(request.postDataJSON()).toMatchObject({ conversationId, projectId: targetProjectId, content: create })
+  const replay = await page.request.post(request.url(), { headers: actionHeaders, data: body! })
+  expect(replay.ok()).toBe(true)
+  expect(JSON.parse((await replay.text()).trim().split('\n').at(-1)!)).toMatchObject({
+    kind: 'result',
+    result: { success: true, conversationId },
+  })
   expect(await prisma.environment.findMany({ where: { targetProjectId, name } })).toEqual([record])
   const turns = await prisma.projectConversationMessage.findMany({ where: { conversationId, content: create } })
   expect(turns).toHaveLength(1)
@@ -428,7 +442,7 @@ test('direct Chat environment writes and the native editor use the same scoped r
   const expectedPageTitle = 'Receipt saved'
   await page.getByRole('textbox', { name: 'Expected page title (Optional)' }).fill(expectedPageTitle)
   await save.click()
-  await expect(page).toHaveURL(url => url.pathname === '/environments')
+  await expect(page).toHaveURL(`/settings/environments?project=${targetProjectId}`)
   const edited = await prisma.environment.findUniqueOrThrow({ where: { id: record.id } })
   expect(edited.expectedPageTitle).toBe(expectedPageTitle)
 
@@ -481,7 +495,7 @@ test('direct Chat environment writes and the native editor use the same scoped r
   await expect(page.getByRole('textbox', { name: 'Expected page title (Optional)' })).toHaveValue(expectedPageTitle)
 
   await page.goto(`/environments/modify/${foreign.id}?project=${targetProjectId}`)
-  await expect(page.getByText(/environment not found/i)).toBeVisible()
+  await expectMissingEnvironment(page)
   expect(await prisma.environment.findUniqueOrThrow({ where: { id: foreign.id } })).toEqual(foreign)
   expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(0)
 })

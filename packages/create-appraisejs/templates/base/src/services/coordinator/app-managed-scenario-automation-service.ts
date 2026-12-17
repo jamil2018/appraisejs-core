@@ -115,7 +115,18 @@ async function runAppManagedScenarioAutomation(
   }
   await assertCurrentCoordinatorSession(owner, client)
   const preferences = parseManagedWorkerPreferences(provider, journey)
-  const sender = await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey, input.role)
+  // Browser inspection can take minutes. Bind the live provider only after it completes.
+  if (input.role === 'AUTOMATOR') {
+    const { ensureDesignRecheck } = await import('./journey-design-inspection')
+    await ensureDesignRecheck(input, client)
+  }
+  const sender = await bindManagedJourneySender(
+    provider,
+    preferences,
+    journey.managedChatGptAccountKey,
+    input.role,
+    input,
+  )
   if (journey.stage === 'DISCOVERY') {
     const discovery = journey.activeDiscoveryRevisionId
       ? await client.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } })
@@ -138,10 +149,6 @@ async function runAppManagedScenarioAutomation(
       owner,
     )
     if (result.outcome !== 'COMMITTED') conflict('Scenario design needs reconciliation before dispatch.')
-  }
-  if (input.role === 'AUTOMATOR') {
-    const { ensureDesignRecheck } = await import('./journey-design-inspection')
-    await ensureDesignRecheck(input, client)
   }
   await sender.assertReady?.()
   const task = await prepareAppManagedScenarioAutomationTask(

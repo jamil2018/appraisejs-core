@@ -17,10 +17,10 @@ function errorMessage(error: unknown): string {
   return String(error)
 }
 
-export function FormFieldErrors({ errors, isTouched }: { errors: unknown[]; isTouched: boolean }) {
+export function FormFieldErrors({ id, errors, isTouched }: { id?: string; errors: unknown[]; isTouched: boolean }) {
   if (!isTouched) return null
   return (
-    <div className="flex flex-col gap-1" aria-live="polite">
+    <div id={id} className="flex flex-col gap-1" aria-live="polite">
       {errors.map(error => (
         <ErrorMessage key={errorMessage(error)} message={errorMessage(error)} visible={true} />
       ))}
@@ -43,19 +43,28 @@ export function TextFormField({
   autoComplete?: string
   className?: string
 }) {
+  const invalid = field.state.meta.isTouched && field.state.meta.errors.length > 0
+  const descriptionId = description ? field.name + '-description' : undefined
+  const errorId = invalid ? field.name + '-errors' : undefined
   return (
     <div className={className}>
       <Label htmlFor={field.name}>{label}</Label>
       <Input
         id={field.name}
         name={field.name}
+        aria-invalid={invalid}
+        aria-describedby={[descriptionId, errorId].filter(Boolean).join(' ') || undefined}
         value={field.state.value ?? ''}
         onChange={event => field.handleChange(event.target.value)}
         placeholder={placeholder}
         autoComplete={autoComplete}
       />
-      {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
-      <FormFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
+      {description ? (
+        <p id={descriptionId} className="text-sm text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
+      <FormFieldErrors id={errorId} errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
     </div>
   )
 }

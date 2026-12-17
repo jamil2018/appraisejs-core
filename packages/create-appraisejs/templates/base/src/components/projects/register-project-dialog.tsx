@@ -16,6 +16,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
@@ -116,7 +117,11 @@ export default function RegisterProjectDialog(
           Register project
         </DialogTrigger>
       )}
-      <DialogContent initialFocus={initialFocus} closeDisabled={isPending}>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto [overflow-wrap:anywhere]"
+        initialFocus={initialFocus}
+        closeDisabled={isPending}
+      >
         <DialogHeader>
           <DialogTitle>Register project</DialogTitle>
           <DialogDescription>Choose the type of app you want to test.</DialogDescription>
@@ -214,16 +219,17 @@ export default function RegisterProjectDialog(
             </div>
             <fieldset className="space-y-1.5 rounded-md border border-border/65 px-3 py-2 text-sm">
               <legend className="px-1 font-medium">Automation framework</legend>
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="automation-framework"
-                  value="PLAYWRIGHT"
-                  defaultChecked
-                  disabled={isPending}
-                />
-                Playwright
-              </label>
+              <RadioGroup
+                name="automation-framework"
+                defaultValue="PLAYWRIGHT"
+                disabled={isPending}
+                aria-label="Automation framework"
+              >
+                <label className="flex items-center gap-2">
+                  <RadioGroupItem value="PLAYWRIGHT" aria-label="Playwright" />
+                  Playwright
+                </label>
+              </RadioGroup>
               <p className="text-xs text-muted-foreground">
                 Use Playwright for browser automation and standalone export for this project.
               </p>

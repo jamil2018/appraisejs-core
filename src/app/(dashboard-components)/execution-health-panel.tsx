@@ -26,7 +26,7 @@ const resultByTestSuiteBarChartConfig = {
     color: colorMap.failed,
   },
   cancelled: {
-    label: 'Cancelled',
+    label: 'Untested',
     color: colorMap.cancelled,
   },
   unknown: {
@@ -62,7 +62,8 @@ export const ExecutionHealthPanel = ({ featureData, createRunHref }: ExecutionHe
       <CardHeader className="relative px-4 pb-3 pt-4">
         <CardTitle className="text-base font-semibold text-foreground">Execution Health</CardTitle>
         <CardDescription className="text-xs leading-5 text-muted-foreground">
-          Pass/fail counts by test suite across last 10 completed runs
+          Reported cases from the last 10 completed runs, counted once per current suite. Runs without reported cases
+          are excluded.
         </CardDescription>
       </CardHeader>
       <CardContent className="relative px-4 pb-4 pt-0">
@@ -71,10 +72,12 @@ export const ExecutionHealthPanel = ({ featureData, createRunHref }: ExecutionHe
             <div className="rounded-xl border border-border/35 bg-muted/55 p-3">
               <div className="flex items-center justify-between">
                 <div className="space-y-1">
-                  <span className="text-xs font-medium text-muted-foreground">Average Success Rate</span>
-                  <div className="flex items-baseline gap-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">Reported pass rate</span>
+                  <div className="flex flex-wrap items-baseline gap-1.5">
                     <span className="text-3xl font-bold text-foreground">{successRate}%</span>
-                    <span className="text-xs font-medium text-muted-foreground">overall</span>
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {totals.passed} of {totals.total} passed
+                    </span>
                   </div>
                 </div>
 
@@ -118,7 +121,7 @@ export const ExecutionHealthPanel = ({ featureData, createRunHref }: ExecutionHe
                   </div>
                   <div className="flex items-center gap-1">
                     <PlayCircle className="size-3 text-muted-foreground" />
-                    <span>{totals.cancelled} Cancelled</span>
+                    <span>{totals.cancelled} Untested</span>
                   </div>
                   <div className="flex items-center gap-1">
                     <AlertCircle className="size-3 text-warning" />

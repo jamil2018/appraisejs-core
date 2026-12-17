@@ -149,3 +149,29 @@ it('archives and restores chats and Journeys independently, including after they
   expect(screen.getByText('No archived chats or Journeys')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Archive chat Login check' })).toBeVisible()
 })
+
+it('distinguishes threads with the same title by their saved providers', () => {
+  const title = 'Blogen search tests'
+  const { container } = render(
+    <AppSidebar
+      projects={projects}
+      recentItems={{
+        'project-1': [
+          { kind: 'chat', id: 'a', title, updatedAt: 3, status: 'CHAT', provider: 'CLAUDE_CODE' },
+          { kind: 'journey', id: 'b', title, updatedAt: 2, status: 'ANALYSIS', provider: 'CHATGPT' },
+          { kind: 'journey', id: 'c', title, updatedAt: 1, status: 'ANALYSIS', provider: 'CURSOR' },
+        ],
+      }}
+    />,
+  )
+  const project = container.querySelector('[data-project-journeys="project-1"]')!
+  for (const [name, icon] of [
+    ['Claude Code', 'claude'],
+    ['ChatGPT', 'openai'],
+    ['Grok Build', 'grok'],
+  ]) {
+    const logo = within(project as HTMLElement).getByRole('img', { name })
+    expect(logo.closest('a')).toHaveTextContent(title)
+    expect(logo.style.maskImage).toContain('/' + icon + '.svg')
+  }
+})

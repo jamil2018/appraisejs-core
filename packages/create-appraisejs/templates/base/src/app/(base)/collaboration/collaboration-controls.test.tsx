@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
+  prepare: vi.fn(),
   handoff: vi.fn(),
   cancel: vi.fn(),
   issueReceipt: vi.fn(),
@@ -20,7 +21,7 @@ vi.mock('@/actions/repository-collaboration/collaboration-actions', () => ({
   decideCollaborationAction: vi.fn(),
   executeCollaborationAction: vi.fn(),
   issueCollaborationAuthorityReceiptAction: mocks.issueReceipt,
-  prepareCollaborationAction: vi.fn(),
+  prepareCollaborationAction: mocks.prepare,
   recoverCollaborationFilesystemAction: vi.fn(),
   retryCollaborationRemoteCheckAction: mocks.retryRemote,
   updateCollaborationPolicyAction: vi.fn(),
@@ -137,5 +138,19 @@ describe('CollaborationControls', () => {
         decisions: [{ recordKey: 'module:module-1', decision: 'KEEP_LOCAL' }],
       }),
     )
+  })
+  it('allocates fresh preparation keys across reloads and refreshes blocked history', async () => {
+    const user = userEvent.setup()
+    mocks.prepare.mockResolvedValue({ success: false, error: 'Missing snapshot' })
+    mocks.refresh.mockClear()
+    for (const name of ['Prepare publication', 'Prepare publication', 'Prepare receive']) {
+      const view = render(<ChangesControls operation={null} projectId="project-1" />)
+      await user.click(screen.getByRole('button', { name }))
+      expect(await screen.findByText('Missing snapshot')).toBeVisible()
+      view.unmount()
+    }
+    const keys = mocks.prepare.mock.calls.map(([input]) => input.idempotencyKey)
+    expect(new Set(keys).size).toBe(3)
+    expect(mocks.refresh).toHaveBeenCalledTimes(3)
   })
 })

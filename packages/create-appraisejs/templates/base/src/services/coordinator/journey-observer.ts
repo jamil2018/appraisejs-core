@@ -27,7 +27,7 @@ import {
   needsInteractionPermission,
   observerDocument,
   policyLimitedVisibility,
-  resultItems,
+  emptyResultSelector,
   type Sample,
 } from './journey-observer-document'
 import { guardObserverPage, requiredForVisibility } from './journey-observer-runtime'
@@ -196,6 +196,7 @@ function captureState(
 }
 
 type Session = {
+  effectGrant?: ObserverHooks['effectGrant']
   scope: ObserverScope
   page: Page
   doc: DocumentReader
@@ -223,11 +224,15 @@ export function unresolvedCheck({ id, kind, region = 'main' }: ObserverProbe, re
 async function verify(
   probe: ObserverProbe,
   initial: Capture | null,
-  { scope, page, doc, guard, state, act }: Session,
+  { scope, page, doc, guard, state, act, effectGrant }: Session,
 ): Promise<ObserverCheck> {
   const { kind, query = '', region = 'main', id } = probe
   const result = unresolvedCheck(probe, 'NO_OBSERVATION')
   function end(reason: string, status: ObserverCheck['status'] = 'UNRESOLVED', signal?: string) {
+    if (guard.pendingEffect && reason === 'ACTION_PERMISSION_REQUIRED') {
+      result.effect = guard.pendingEffect
+      status = 'PERMISSION'
+    }
     result.status = status
     result.reason = reason
     if (signal) result.signal = signal
@@ -300,6 +305,8 @@ async function verify(
         guard.interact({
           route: probe.route,
           destination: target.destination,
+          control: target.node.locator!,
+          allowOnce: effectGrant?.probeId === id ? effectGrant.digest : undefined,
           discoverNavigation: kind === 'activate',
           ...(kind === 'type' && { query }),
         })
@@ -347,10 +354,14 @@ async function verify(
     if (!probe.fieldName || !query || !['search', 'empty'].includes(kind) || !publicReadPath(probe.route))
       return end('UNSUPPORTED_FORM', 'PERMISSION')
     result.bindings.mode = 'keyboard'
-    guard.watchInput()
   }
   if (form?.actionPath && !publicReadPath(form.actionPath)) return end('PROTECTED_DESTINATION', 'PERMISSION')
-  if (!(await act(id, 'fill', () => doc.perform(initial.sample, { kind: 'fill', ref: field.ref, query }))))
+  if (
+    !(await act(id, 'fill', () => {
+      if (result.bindings.mode === 'keyboard') guard.watchInput(query, probe.fieldName)
+      return doc.perform(initial.sample, { kind: 'fill', ref: field.ref, query })
+    }))
+  )
     return end(guard.blocked ?? 'STALE_FIELD')
   const filled = await state.inspect(sample => eligible(sample, region, 'searchbox').length > 0, {
     action: 'fill',
@@ -374,10 +385,16 @@ async function verify(
   const submitted = await act(id, 'submit', async () => {
     if (form.keyboard) {
       if (!(await doc.perform(filled.sample, { kind: 'keyboard', ref: field.ref, query }))) return false
-      guard.interact({ route: probe.route, query, emptyMessage: kind === 'empty' ? probe.expected : undefined })
+      guard.interact({
+        route: probe.route,
+        query,
+        keyboardSearch: true,
+        emptyMessage: kind === 'empty' ? probe.expected : undefined,
+      })
       await page.keyboard.press('Enter')
       return true
     }
+    if ((kind === 'search' || kind === 'empty') && query && probe.fieldName) guard.watchInput(query, probe.fieldName)
     if (form.actionPath) guard.interact({ route: probe.route, query, destination: form.actionPath })
     else guard.allow(probe.route, form.name ? { name: form.name, value: query } : undefined)
     return doc.perform(filled.sample, { kind: 'submit', ...form, query, pressEnter: probe.pressEnter })
@@ -424,6 +441,15 @@ async function verify(
       'The page displayed “' + response.sample.emptyVariant + '” instead of “' + probe.expected + '”.',
     )
   const signals = signalNodes(response.sample, probe)
+  if (kind === 'search' && guard.emptySearchList) {
+    return end(
+      'SIGNAL_NOT_FOUND',
+      'UNRESOLVED',
+      response.sample.countedEmptyRef && response.sample.emptyVariant
+        ? 'The results page showed 0 matches and “' + response.sample.emptyVariant + '”.'
+        : 'The search returned no results.',
+    )
+  }
   if (signals.length !== 1) return end(signals.length ? 'AMBIGUOUS_SIGNAL' : 'SIGNAL_NOT_FOUND')
   if (
     (probe.fieldName || response.sample.documentId === filled.sample.documentId) &&
@@ -446,10 +472,12 @@ async function verify(
   let signal = signals[0]
   if (!signal.enabled || !signal.locator) return end('SIGNAL_NOT_ACTIONABLE')
   if (kind === 'empty') {
-    if (response.sample.matches) return end('UNRELATED_MATCHES', 'MISMATCH', 'Result items remain visible')
-    if (response.sample.hiddenMatches) return end('HIDDEN_RESULT_ITEMS')
-    if (!response.sample.emptySignals.includes(signal.ref)) return end('AMBIGUOUS_RESULT_REGION')
-    result.bindings.emptyResults = resultItems
+    if (!guard.emptySearchList || response.sample.countedEmptyRef !== signal.ref) {
+      if (response.sample.matches) return end('UNRELATED_MATCHES', 'MISMATCH', 'Result items remain visible')
+      if (response.sample.hiddenMatches) return end('HIDDEN_RESULT_ITEMS')
+      if (!response.sample.emptySignals.includes(signal.ref)) return end('AMBIGUOUS_RESULT_REGION')
+    }
+    result.bindings.emptyResults = emptyResultSelector(result.bindings)
   }
   if (kind === 'blank') {
     const usable = eligible(response.sample, region, 'searchbox')
@@ -582,6 +610,7 @@ export async function observeJourney(
             ? unresolvedCheck(item, 'DOCUMENT_UNAVAILABLE')
             : await verify(item, resourceFailure ? null : (initial[offset] ?? null), {
                 scope,
+                effectGrant: hooks.effectGrant,
                 page,
                 doc,
                 guard,

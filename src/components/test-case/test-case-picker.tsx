@@ -228,7 +228,9 @@ function TestCasePicker({
                     {testCase.description?.trim() || 'No description provided.'}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <Badge variant="secondary">{testCase.steps.length} steps</Badge>
+                    <Badge variant="secondary">
+                      {testCase.steps.length} {testCase.steps.length === 1 ? 'step' : 'steps'}
+                    </Badge>
                     {testCase.tags.slice(0, 3).map(tag => (
                       <Badge key={tag.id} variant="outline">
                         {tag.name}

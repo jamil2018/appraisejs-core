@@ -184,11 +184,18 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const statusResult = await readTestRunStatusForLogs(runId, expectedTargetProjectId)
   if ('response' in statusResult) return statusResult.response
 
+  // A fast run may finish between page render and the EventSource handshake.
+  // Keep the stream protocol so the viewer can switch to its saved-log path.
   if (
-    statusResult.status === TestRunStatus.COMPLETED ||
-    statusResult.status === TestRunStatus.CANCELLED ||
-    !acceptsEventStream
+    acceptsEventStream &&
+    (statusResult.status === TestRunStatus.COMPLETED || statusResult.status === TestRunStatus.CANCELLED)
   ) {
+    return new Response('event: archived\ndata: {}\n\n', {
+      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' },
+    })
+  }
+
+  if (!acceptsEventStream) {
     try {
       return await storedLogsResponse({
         runId,

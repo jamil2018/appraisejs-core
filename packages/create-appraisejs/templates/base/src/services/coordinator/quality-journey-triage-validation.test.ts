@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { QualityJourneyTriageReport } from '@/lib/quality-journey'
 import type { TriageInput } from './quality-journey-triage-input'
 import { validateQualityJourneyTriageReport } from './quality-journey-triage-validation'
+import { composeOperatorReport, reviewSealedRuns } from './app-managed-operator-triage'
+import { triageInputArtifacts } from './quality-journey-triage-input'
+import { sealedScenarioResults } from './quality-journey-triage-members'
 
 const digest = (character: string) => `sha256:${character.repeat(64)}`
 
@@ -128,6 +131,107 @@ function report(): QualityJourneyTriageReport {
 }
 
 describe('Quality Journey triage report validation', () => {
+  it('attributes mixed results to exact scenarios in one sealed run, independent of report order', () => {
+    const frozen = input()
+    for (const run of frozen.runs) {
+      run.testRunId = 'shared'
+      run.runId = 'managed'
+      run.evidenceReceiptId = 'receipt'
+      run.receiptHash = digest('d')
+      run.testCaseId = 'case-' + run.scenarioRevisionId
+    }
+    const members = frozen.runs.map(r => ({
+      preparedCapsuleId: 'prepared-' + r.scenarioRevisionId,
+      testCaseId: r.testCaseId!,
+      scenarioRevisionId: r.scenarioRevisionId,
+      result: r.evidence.result,
+    }))
+    expect(sealedScenarioResults(members, members.toReversed())).toEqual(members)
+    expect(sealedScenarioResults(members, [members[0], members[0]])).toBeUndefined()
+    expect(
+      sealedScenarioResults(members, [members[0], { ...members[1], testCaseId: members[0].testCaseId }]),
+    ).toBeUndefined()
+    const artifacts = triageInputArtifacts(frozen)
+    expect(artifacts.filter(r => r.kind === 'TEST_RUN')).toHaveLength(1)
+    expect(artifacts.filter(r => r.kind === 'EVIDENCE_RECEIPT')).toHaveLength(1)
+    const elements = members.toReversed().map(row => ({
+      name: 'Same title',
+      tags: [{ name: '@tc_' + row.testCaseId }],
+      steps: [{ name: row.testCaseId, keyword: 'Then', result: { status: row.result.toLowerCase() } }],
+    }))
+    const runs = reviewSealedRuns(frozen, [
+      {
+        receiptId: 'receipt',
+        artifactKind: 'report',
+        contentHash: digest('b'),
+        size: 1,
+        text: JSON.stringify([{ tags: [], elements }]),
+      },
+    ])
+    expect(runs.map(r => r.steps.map(s => s.status))).toEqual([['passed'], ['failed']])
+    const note = {
+      testRunId: 'shared',
+      scenarioRevisionId: members[1].scenarioRevisionId,
+      kind: 'TARGET_DEFECT' as const,
+      observation: 'Missing text',
+      expectation: 'Text appears',
+      nextAction: 'Fix the text',
+    }
+    const compiled = { ...report(), ...composeOperatorReport(frozen, runs, [note]) }
+    expect(compiled.coverage.map(c => c.outcome)).toEqual(['PASSED', 'FAILED'])
+    expect(compiled.findings).toHaveLength(1)
+    expect(compiled.findings[0].scenarioRevisionId).toBe(members[1].scenarioRevisionId)
+    validateQualityJourneyTriageReport(compiled, frozen)
+    const ref = compiled.coverage[0].verifiedChecks![0]
+    ref.scenarioRevisionId = members[1].scenarioRevisionId
+    expect(() => validateQualityJourneyTriageReport(compiled, frozen)).toThrow('Coverage outcome')
+    delete ref.scenarioRevisionId
+    expect(() => validateQualityJourneyTriageReport(compiled, frozen)).toThrow('Coverage outcome')
+    expect(() => composeOperatorReport(frozen, runs, [{ ...note, scenarioRevisionId: undefined }])).toThrow(
+      'matching sealed failed test',
+    )
+  })
+  it('retains two independent findings on a shared run and lists the run once for a shared requirement', () => {
+    const frozen = input()
+    frozen.scenarios[1].intent.requirementIds = ['REQ-PASS', 'REQ-FAIL']
+    for (const run of frozen.runs) {
+      run.testRunId = 'shared'
+      run.evidenceReceiptId = 'receipt'
+      run.testCaseId = run.scenarioRevisionId
+      run.evidence.result = 'FAILED'
+    }
+    const elements = frozen.runs.map(run => ({
+      name: 'Duplicate title',
+      tags: [{ name: '@tc_' + run.testCaseId }],
+      steps: [{ name: 'Assertion', keyword: 'Then', result: { status: 'failed' } }],
+    }))
+    const runs = reviewSealedRuns(frozen, [
+      {
+        receiptId: 'receipt',
+        artifactKind: 'report',
+        contentHash: digest('b'),
+        size: 1,
+        text: JSON.stringify([{ tags: [], elements }]),
+      },
+    ])
+    const notes = runs.toReversed().map(run => ({
+      testRunId: 'shared',
+      scenarioRevisionId: run.scenarioRevisionId,
+      kind: 'TARGET_DEFECT' as const,
+      observation: run.scenarioRevisionId,
+      expectation: 'Show confirmation',
+      nextAction: 'Review confirmation',
+    }))
+    const compiled = { ...report(), ...composeOperatorReport(frozen, runs, notes) }
+    expect(compiled.coverage[0].testRunIds).toEqual(['shared'])
+    expect(compiled.findings.map(f => f.rationale)).toEqual(frozen.runs.map(run => run.scenarioRevisionId))
+    expect(new Set(compiled.findings.map(f => f.findingId)).size).toBe(2)
+    validateQualityJourneyTriageReport(compiled, frozen)
+    expect(() =>
+      validateQualityJourneyTriageReport({ ...compiled, findings: compiled.findings.slice(0, 1) }, frozen),
+    ).toThrow('Every material outcome')
+  })
+
   it('accepts exact lineage and derives passed and failed coverage from sealed runs', () => {
     expect(() => validateQualityJourneyTriageReport(report(), input())).not.toThrow()
   })

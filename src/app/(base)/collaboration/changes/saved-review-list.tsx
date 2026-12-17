@@ -44,7 +44,7 @@ function SavedReviewRow({ entry }: { entry: SavedReview }) {
 export function SavedReviewList({ entries }: { entries: readonly [SavedReview, ...SavedReview[]] }) {
   const project = entries[0].payload.scope.projectId
   return (
-    <div className="mx-auto min-w-0 max-w-3xl space-y-3">
+    <div className="min-w-0 max-w-3xl space-y-3">
       <Link
         className="app-focus inline-flex min-h-11 items-center rounded text-sm text-primary underline-offset-4 hover:underline"
         href={withProjectScope('/collaboration/changes', project)}

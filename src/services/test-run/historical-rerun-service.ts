@@ -1,3 +1,4 @@
+import { groupedRunId, preparedRunMembers } from '@/lib/quality-journey/execution-groups'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import {
@@ -14,7 +15,37 @@ import {
 import { readHistoricalRunApproval } from '@/services/report/journey-assertion-lineage'
 import { ServiceError } from '@/services/shared/errors'
 
-type Scope = { testRunId: string; targetProjectId: string }
+type Scope = { testRunId: string; targetProjectId: string; scenarioRevisionId?: string }
+export async function historicalRunChoices(scope: Scope, client: PrismaClient = prisma) {
+  const binding = await client.qualityJourneyExecutionTestRun.findFirst({
+    where: { testRunId: scope.testRunId, executionCycle: { targetProjectId: scope.targetProjectId } },
+    select: {
+      preparedCapsuleId: true,
+      executionCycle: { select: { id: true, preparedCapsulesHash: true, preparedCapsulesJson: true } },
+    },
+  })
+  if (!binding) return []
+  const cycle = binding.executionCycle
+  try {
+    const sources = JSON.parse(cycle.preparedCapsulesJson) as {
+      preparedCapsuleId: string
+      testCaseId: string
+      scenarioRevisionId: string
+    }[]
+    if (hashQualityJourneyExecutionValue(sources) !== cycle.preparedCapsulesHash) return []
+    const choices = preparedRunMembers(sources, binding.preparedCapsuleId, scope.testRunId)
+    return choices.length > 1 && groupedRunId(cycle.id, choices) === scope.testRunId ? choices : []
+  } catch {
+    return []
+  }
+}
+function rerunKey(scope: Scope) {
+  return historicalRunRerunKey(
+    scope.scenarioRevisionId
+      ? hashQualityJourneyExecutionValue([scope.testRunId, scope.scenarioRevisionId]).slice(7)
+      : scope.testRunId,
+  )
+}
 type Permission = { executionConsentId: string; scopeHash: string }
 const unavailable = () =>
   new ServiceError('This check or its target changed. Reopen the run to review its saved approval.', 'CONFLICT', 409)
@@ -27,7 +58,7 @@ export async function readHistoricalRerunSuccessor(
   const proposal = await client.qualityJourneyExecutionRerunProposal.findFirst({
     where: {
       targetProjectId: scope.targetProjectId,
-      idempotencyKey: historicalRunRerunKey(scope.testRunId),
+      idempotencyKey: rerunKey(scope),
       status: 'STARTED',
       sourceExecutionCycle: {
         targetProjectId: scope.targetProjectId,
@@ -44,7 +75,11 @@ export async function readHistoricalRerunSuccessor(
       sourceExecutionCycleId: true,
       idempotencyKey: true,
       sourceExecutionCycle: {
-        select: { testRuns: { where: { testRunId: scope.testRunId }, select: { preparedCapsuleId: true } } },
+        select: {
+          preparedCapsulesJson: true,
+          preparedCapsulesHash: true,
+          testRuns: { where: { testRunId: scope.testRunId }, select: { preparedCapsuleId: true } },
+        },
       },
       successorExecutionCycle: {
         select: {
@@ -63,6 +98,16 @@ export async function readHistoricalRerunSuccessor(
   if (!proposal) return null
   const successor = proposal.successorExecutionCycle
   const binding = successor?.testRuns[0]
+  const source = proposal.sourceExecutionCycle
+  const bindingId = source.testRuns[0]?.preparedCapsuleId
+  const frozen = JSON.parse(source.preparedCapsulesJson) as { preparedCapsuleId: string; scenarioRevisionId: string }[]
+  const members =
+    bindingId && hashQualityJourneyExecutionValue(frozen) === source.preparedCapsulesHash
+      ? preparedRunMembers(frozen, bindingId, scope.testRunId)
+      : []
+  const selected = scope.scenarioRevisionId
+    ? members.filter(s => s.scenarioRevisionId === scope.scenarioRevisionId)
+    : members
   const verified =
     successor?.targetProjectId === scope.targetProjectId &&
     successor.journeyId === proposal.journeyId &&
@@ -72,7 +117,8 @@ export async function readHistoricalRerunSuccessor(
     binding &&
     binding.testRun.targetProjectId === scope.targetProjectId &&
     binding.testRun.id !== scope.testRunId &&
-    binding.preparedCapsuleId === proposal.sourceExecutionCycle.testRuns[0]?.preparedCapsuleId
+    selected.length === 1 &&
+    binding.preparedCapsuleId === selected[0].preparedCapsuleId
   return { status: 'started' as const, successorRunId: verified ? binding.testRun.id : undefined }
 }
 
@@ -82,7 +128,7 @@ export async function readHistoricalRerun(scope: Scope, client: PrismaClient = p
   const approval = await readHistoricalRunApproval(scope, client)
   if (!approval) return null
   const { journeyId, environmentId } = approval
-  const idempotencyKey = historicalRunRerunKey(scope.testRunId)
+  const idempotencyKey = rerunKey(scope)
   const [journey, environment, receipts] = await Promise.all([
     client.qualityJourney.findFirst({
       where: { id: journeyId, targetProjectId: scope.targetProjectId },
@@ -130,6 +176,7 @@ export async function readHistoricalRerun(scope: Scope, client: PrismaClient = p
   return {
     status: 'ready' as const,
     ...approval,
+    ...(scope.scenarioRevisionId && { selectedScenarioRevisionId: scope.scenarioRevisionId }),
     reviewHash,
     stateHash: journey.stateHash,
     idempotencyKey,
@@ -144,7 +191,11 @@ export async function submitHistoricalRerun(
   client: PrismaClient = prisma,
 ) {
   const reviewed = await readHistoricalRerun(
-    { testRunId: input.testRunId, targetProjectId: input.targetProjectId },
+    {
+      testRunId: input.testRunId,
+      targetProjectId: input.targetProjectId,
+      ...(input.scenarioRevisionId && { scenarioRevisionId: input.scenarioRevisionId }),
+    },
     client,
   )
   if (reviewed?.status === 'started') return reviewed

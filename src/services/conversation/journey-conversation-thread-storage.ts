@@ -1,3 +1,4 @@
+import { workspaceTitle } from '@/lib/conversation/workspace-title'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@prisma/client'
 
@@ -139,7 +140,7 @@ export async function openJourneyConversation(scope: JourneyConversationScope, c
   const revision = journey?.revisions[0]
   if (!revision) throw new ServiceError('The original brief could not be found.', 'NOT_FOUND', 404)
   const content = qualityJourneyRequirementSummary(revision.contentJson)
-  const title = content.replace(/\s+/g, ' ').trim().slice(0, 100)
+  const title = workspaceTitle(content, 'Quality Journey')
   try {
     const thread = await client.projectConversation.upsert({
       where,

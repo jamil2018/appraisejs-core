@@ -67,6 +67,7 @@ export type ObserverEvent = {
   step: number
 }
 export type ObserverCheck = {
+  effect?: import('../../../packages/cucumber-runtime/src/verified-navigation').PendingEffect
   probeId: string
   status: 'VERIFIED' | 'UNRESOLVED' | 'MISMATCH' | 'PERMISSION'
   reason: string
@@ -86,6 +87,7 @@ export type ObserverCheck = {
 }
 type Hook<T> = (input: T) => Promise<void> | void
 export type ObserverHooks = {
+  effectGrant?: { probeId: string; digest: string }
   before: Hook<ObserverEvent>
   after: Hook<ObserverEvent>
   observe: Hook<ObserverObservation>

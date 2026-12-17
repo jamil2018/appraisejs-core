@@ -86,7 +86,7 @@ test('an open Journey brief keeps its edits when a provider disconnects and reco
 
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   await brief.fill('Check guest checkout.')
-  await page.getByRole('button', { name: 'Model and effort settings' }).click()
+  await page.getByRole('button', { name: 'Provider and model settings' }).click()
   const model = page.getByRole('combobox', { name: 'Model', exact: true })
   await model.click()
   await page.getByRole('option', { name: modelOption.label, exact: true }).click()
@@ -123,7 +123,7 @@ test('an open Journey brief keeps its edits when a provider disconnects and reco
   await expect(start).toBeEnabled()
   await expect(brief).toHaveValue('Check guest checkout and its page title.')
   await expect(page.getByRole('link', { name: 'Sign in to Grok Build' })).toHaveCount(0)
-  const settings = page.getByRole('button', { name: 'Model and effort settings' })
+  const settings = page.getByRole('button', { name: 'Provider and model settings' })
   await expect(settings).toContainText(modelOption.label)
   await settings.click()
   await expect(page.getByRole('combobox', { name: 'Provider', exact: true })).toContainText('Grok Build')
@@ -200,15 +200,11 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   const composer = page.locator('form').filter({ has: brief })
   await expectWorkspaceAlignment(composer, 'compact')
-  await expect
-    .poll(() => composer.evaluate(element => window.innerHeight - element.getBoundingClientRect().bottom))
-    .toBeLessThanOrEqual(52)
+  await expect(composer).toBeInViewport({ ratio: 1 })
   await page.setViewportSize({ width: 320, height: 900 })
   await brief.fill('Check guest checkout.')
   await expect(page.getByText('Unsaved changes', { exact: true })).toHaveCount(0)
-  await expect
-    .poll(() => composer.evaluate(element => window.innerHeight - element.getBoundingClientRect().bottom))
-    .toBeLessThanOrEqual(52)
+  await expect(composer).toBeInViewport({ ratio: 1 })
   expect(await prisma.qualityJourneyDraft.count({ where: { targetProjectId } })).toBe(0)
   expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(0)
   const setup = page.getByRole('link', { name: /^(Set up Codex|Sign in to Codex)$/ })
@@ -218,6 +214,8 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   await expect(setup).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Attach a text file' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: /Journey template:/ })).toBeFocused()
   await page.keyboard.press('Tab')
   const settingsPicker = page.getByRole('button', { name: 'Model and effort settings' })
   await expect(settingsPicker).toBeFocused()
@@ -254,7 +252,7 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   const journey = await prisma.qualityJourney.findFirstOrThrow({ where: { targetProjectId } })
   expect(journey).toMatchObject({ hostingMode: 'APP_SERVER_LOCAL_V1', stage: 'ANALYSIS' })
   await expect(page.getByRole('heading', { name: 'Check guest checkout.' })).toBeVisible()
-  await expect(page.getByRole('list', { name: 'Journey stages' }).locator('[aria-current="step"]')).toHaveText(
+  await expect(page.getByRole('list', { name: 'Agent stages' }).locator('[aria-current="step"]')).toHaveText(
     'Requirements',
   )
   const currentFocus = page.getByRole('region', { name: 'Current journey focus' })
@@ -312,8 +310,12 @@ test('Journey returns without saving from guided setup by keyboard at a narrow v
   await reopened.setViewportSize({ width: 1440, height: 900 })
   const navigation = reopened.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
   await expect(navigation.getByRole('link', { name: /^Check guest checkout\./ })).toHaveCount(1)
-  await navigation.getByRole('link', { name: 'View all chats', exact: true }).click()
-  const savedChat = reopened.getByRole('main').getByRole('link', { name: 'Check guest checkout.' })
+  await reopened
+    .getByRole('navigation', { name: 'App sections' })
+    .getByRole('link', { name: 'Chats', exact: true })
+    .click()
+  await expect(reopened).toHaveURL(`/conversations/new?project=${targetProjectId}`)
+  const savedChat = navigation.getByRole('link', { name: /^Check guest checkout\./ })
   await expect(savedChat).toHaveAttribute('href', journeyPath)
   await savedChat.click()
   await expect(transcript.getByText('Keep the guest checkout Journey in this chat.')).toBeVisible()
@@ -333,7 +335,7 @@ test('Claude stays selected after reopening the brief and cannot fall back to Co
   await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
   await page.goto(`/quality-journeys/new?project=${targetProjectId}`)
   await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill('Verify the disposable checkout.')
-  await page.getByRole('button', { name: 'Model and effort settings' }).click()
+  await page.getByRole('button', { name: 'Provider and model settings' }).click()
   await page.getByRole('combobox', { name: 'Provider', exact: true }).click()
   await page.getByRole('option', { name: 'Claude Code' }).click()
   await page.keyboard.press('Escape')
@@ -371,7 +373,7 @@ test('Claude stays selected after reopening the brief and cannot fall back to Co
   await context.addCookies([{ name: 'appraise-active-project', value: otherProjectId, url: baseURL! }])
   await settings.click()
   await expect(page.getByText('Set up Claude Code', { exact: true })).toBeVisible()
-  const goBack = page.getByRole('link', { name: 'Return to your brief' }).first()
+  const goBack = page.getByRole('link', { name: 'Return to Journey', exact: true }).first()
   await expect(goBack).toHaveAttribute('href', journeyPath + '#current-work')
   await goBack.click()
   await expect(page.getByRole('heading', { name: 'Verify the disposable checkout.' })).toBeVisible()
@@ -396,39 +398,45 @@ test('Journey stage map remains readable for incomplete lifecycle snapshots @smo
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   // These partial records exercise display at each stage without running the lifecycle transitions.
-  for (const [stage, label] of [
-    ['INTAKE', 'Brief'],
-    ['ANALYSIS', 'Requirements'],
-    ['ANALYSIS_REVIEW', 'Requirements'],
-    ['DISCOVERY', 'Inspection'],
-    ['SCENARIO_DESIGN', 'Scenarios'],
-    ['SCENARIO_REVIEW', 'Scenarios'],
-    ['AUTOMATION', 'Preparation'],
-    ['EXECUTION', 'Execution'],
-    ['TRIAGE', 'Results'],
-    ['REPORT_REVIEW', 'Results'],
-    ['CLOSED', null],
+  for (const [stage, label, summary] of [
+    ['INTAKE', 'Brief', null],
+    ['ANALYSIS', 'Requirements', 'Requirements'],
+    ['ANALYSIS_REVIEW', 'Requirements', 'Requirements'],
+    ['DISCOVERY', 'Scenario design', 'Scenario design'],
+    ['SCENARIO_DESIGN', 'Scenario design', 'Scenario design'],
+    ['SCENARIO_REVIEW', 'Scenario review', 'Scenario review'],
+    ['AUTOMATION', 'Test preparation', 'Test preparation'],
+    ['EXECUTION', 'Test run', 'Run tests'],
+    ['TRIAGE', 'Results', 'Results'],
+    ['REPORT_REVIEW', 'Results', 'Results'],
+    ['CLOSED', 'Results · Complete', 'Results'],
   ] as const) {
     await prisma.qualityJourney.update({
       where: { id: journey.journeyId },
       data: { stage, status: stage === 'CLOSED' ? 'CLOSED' : 'ACTIVE' },
     })
     await page.goto(`/quality-journeys/${journey.journeyId}?project=${targetProjectId}`)
-    await expect(page.getByRole('list', { name: 'Journey stages' }).locator('li')).toHaveText([
-      'Brief',
-      'Requirements',
-      'Inspection',
-      'Scenarios',
-      'Preparation',
-      'Execution',
-      'Results',
-    ])
-    const stages = page.getByRole('list', { name: 'Journey stages' })
-    if (label) {
-      await expect(stages.locator('[aria-current="step"]')).toHaveText(label)
+    // The timeline shows stages with activity. The brief is displayed separately above it.
+    const header = page.getByRole('main').locator('header').first()
+    await expect(header.getByRole('paragraph').first()).toHaveText(new RegExp(`^${label}(?: · .+)?$`))
+    await expect(header.getByRole('link', { name: 'Journey stages' })).toHaveAttribute(
+      'href',
+      `/quality-journeys/${journey.journeyId}/stages?project=${targetProjectId}`,
+    )
+    const stages = page.getByRole('list', { name: 'Agent stages' })
+    const current = stages.locator('summary[aria-current="step"]')
+    if (summary) {
+      await expect(current).toHaveText(summary)
+      await expect(stages.locator(':scope > li > details[open] > summary')).toHaveText([summary])
+      if (stage === 'CLOSED') {
+        await expect(stages.locator(':scope > li > details > summary')).toHaveText(['Scenario design', 'Results'])
+        await expect(stages.locator(':scope > li:not([data-state="complete"])')).toHaveCount(0)
+      }
     } else {
-      await expect(stages.locator('[aria-current="step"]')).toHaveCount(0)
-      await expect(stages.getByRole('listitem', { name: /, complete$/ })).toHaveCount(7)
+      await expect(stages.locator('li')).toHaveCount(0)
+      await expect(page.getByRole('listitem', { name: 'Your original brief' })).toContainText(
+        'Partial lifecycle display',
+      )
     }
     await expect(page.getByRole('region', { name: 'Current journey focus' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
@@ -595,6 +603,7 @@ test('checkout chat recovers the changed criterion after a missed update and fen
   const lookup = await prisma.projectConversationMessage.findFirstOrThrow({
     where: { conversationId, role: 'USER', content: 'Find test cases for checkout' },
   })
+  await page.getByText('Lookup settings', { exact: true }).click()
   const providers = page.getByRole('region', { name: 'Lookup provider' })
   await providers.getByRole('button', { name: 'Use ChatGPT for lookups' }).click()
   await expect(providers.getByText('Lookup provider · ChatGPT')).toBeVisible()
@@ -677,7 +686,9 @@ for (const approvalMethod of ['typed reply', 'button'] as const) {
     if (approvalMethod === 'typed reply') {
       const card = page.getByRole('article', { name: 'Question' })
       await expect(card).toContainText(question.prompt)
-      await expect(card.getByRole('list', { name: 'Suggested answers' })).toContainText('Staging checkout')
+      const answers = card.getByRole('group', { name: `Suggested answers for ${question.prompt}` })
+      await expect(answers.getByRole('button', { name: 'Staging checkout, recommended' })).toBeVisible()
+      await expect(answers.getByRole('button', { name: 'Test sandbox' })).toBeVisible()
       await composer.fill('Answer: Staging checkout')
       await composer.press('Enter')
       await expect(transcript.getByText('Answer recorded for this Journey.')).toBeVisible()
@@ -724,6 +735,7 @@ for (const approvalMethod of ['typed reply', 'button'] as const) {
       revisionId: analysis.artifactRevisionId,
       reviewHash: current.analysisReviewHash,
       stateHash: current.stateHash,
+      discoveryTargetUrl: 'https://checkout.example.test/checkout',
     }
     const idempotencyKey: string = randomUUID()
     const request = {
@@ -906,7 +918,7 @@ test('Journey accepts typed and keyboard-selected answers and resumes at 320px @
     required: true,
     suggestedAnswers: ['Staging checkout', 'Test sandbox'],
   }
-  const { targetProjectId, journey } = await analysisFixture([payment, environment])
+  const { targetProjectId, journey, revisionId } = await analysisFixture([payment, environment])
   await context.addCookies([{ name: 'appraise-active-project', value: targetProjectId, url: baseURL! }])
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -950,6 +962,7 @@ test('Journey accepts typed and keyboard-selected answers and resumes at 320px @
   const messages = page.getByRole('list', { name: 'Conversation messages' })
   await expect(messages.getByText('Answer recorded for this Journey.')).toBeVisible()
   await expect(page.getByRole('heading', { name: second.prompt })).toBeVisible()
+  await currentQuestion.getByRole('button', { name: 'Other', exact: true }).click()
   const answer = currentQuestion.getByRole('textbox', { name: /^Your answer\s*:/ })
   await answer.fill('Considering a different option')
   await page.reload()
@@ -972,12 +985,30 @@ test('Journey accepts typed and keyboard-selected answers and resumes at 320px @
     include: { artifact: true },
   })
   expect(JSON.parse(suggested.artifact.artifactJson).answer).toBe(secondAnswer)
+  const focus = page.getByRole('region', { name: 'Current journey focus' })
+  await expect(focus.getByText('Saved answers (2)', { exact: true })).toBeVisible()
+  await expect(focus.getByRole('button', { name: 'Approve criteria' })).toHaveCount(0)
+  // The controlled runner publishes a successor bound to both recorded answers.
+  runAnalysisFixture({
+    targetProjectId,
+    questions: [],
+    successor: { journeyId: journey.journeyId, predecessorRevisionId: revisionId },
+  })
   await expect(page.getByRole('heading', { name: 'Acceptance criteria', exact: true })).toBeFocused()
   await page.reload()
-  await page.getByText('Saved answers (2)', { exact: true }).click()
-  const focus = page.getByRole('region', { name: 'Current journey focus' })
-  await focus.getByText(first.prompt, { exact: true }).click()
-  await expect(focus.getByRole('paragraph').filter({ hasText: firstAnswer })).toHaveText(firstAnswer)
+  // Editing is only available once this revision and its local drafts have hydrated.
+  await expect(focus.getByRole('button', { name: 'Request change: An order confirmation appears.' })).toBeEnabled()
+  const summary = focus.getByText('Previous versions and answers (1)', { exact: true })
+  const history = summary.locator('..')
+  await summary.press('Enter')
+  await expect(history).toHaveAttribute('open', '')
+  for (const [prompt, value] of [
+    [first.prompt, firstAnswer],
+    [second.prompt, secondAnswer],
+  ]) {
+    const saved = history.getByText(prompt, { exact: true }).locator('..')
+    await expect(saved.getByRole('paragraph').filter({ hasText: value })).toHaveText(value)
+  }
   expect(await prisma.qualityJourneyAnalysisAnswer.count({ where: { journeyId: journey.journeyId } })).toBe(2)
   const viewport = page.getByRole('region', { name: 'Journey conversation' })
   await viewport.evaluate(element => {

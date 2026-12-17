@@ -8,7 +8,7 @@ import { ROOT_MODULE_UUID } from '../src/constants/form-opts/module-form-opts'
 import { createModule, updateModule } from '../src/services/module/module-service'
 import { createTestSuiteFromInput, updateTestSuiteFromInput } from '../src/services/test-suite/test-suite-service'
 import { createTestCaseDraft, updateTestCaseFromInput } from '../src/services/test-case/test-case-service'
-import { disconnectPrisma, resetGuardedAuthoringE2eData, seedCoreData, seededIds } from './helpers/test-data'
+import { disconnectPrisma, selectFreshAuthoringProject, seedCoreData, seededIds } from './helpers/test-data'
 import { addStepDefinitionToFlow, selectTestSuites } from './helpers/forms'
 
 test.afterAll(disconnectPrisma)
@@ -21,7 +21,8 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
     if (message.text().includes('Encountered two children with the same key')) duplicateKeys.push(message.text())
   })
   await page.setViewportSize({ width: 1440, height: 900 })
-  await resetGuardedAuthoringE2eData(page)
+  // Other Journeys in the same disposable database retain immutable run evidence.
+  await selectFreshAuthoringProject(page)
   await seedCoreData(true)
   const projectId = seededIds.targetProject
   const checkout = seededIds.module
@@ -131,6 +132,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await expect(main.getByRole('link', { name: title, exact: true })).toHaveCount(1)
   await main.getByRole('link', { name: 'Preview ' + title }).press('Enter')
   const preview = main.getByRole('complementary', { name: 'Scenario preview' })
+  await expect(preview).toBeFocused()
   await expect(preview.getByRole('heading', { name: title })).toBeVisible()
   if (process.env.AUTHORING_REVIEW_SCREENSHOT)
     await page.screenshot({ path: process.env.AUTHORING_REVIEW_SCREENSHOT, animations: 'disabled' })
@@ -139,7 +141,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   const copyPage = await page.context().newPage()
   await copyPage.goto((await main.getByRole('link', { name: 'Duplicate as draft' }).getAttribute('href'))!)
   await expect(copyPage.getByRole('heading', { name: 'Copy of ' + title })).toBeVisible()
-  await expect(copyPage.getByText('Draft / Not runnable', { exact: true })).toBeVisible()
+  await expect(copyPage.getByText('Draft · Not runnable', { exact: true })).toBeVisible()
   await selectTestSuites(copyPage, 'Checkout / Smoke')
   await copyPage.getByRole('button', { name: /Continue/ }).click()
   await expect(copyPage.getByRole('button', { name: 'Save test case' })).toHaveCount(0)
@@ -381,11 +383,13 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   await expect(navigationTrigger).toBeFocused()
   await main.getByLabel('Search scenarios').fill(title)
   await main.getByRole('button', { name: 'Apply filters' }).press('Enter')
+  await expect(page).toHaveURL(url => url.searchParams.get('q') === title && !url.searchParams.has('preview'))
   await main.getByRole('link', { name: 'Preview ' + title }).press('Enter')
   await expect(page.getByRole('complementary', { name: 'Scenario preview' })).toBeFocused()
   await expect(page).toHaveURL(/#scenario-preview$/)
   await page.getByRole('link', { name: 'Close preview' }).press('Enter')
-  await expect(page).toHaveURL(/#scenario-/)
+  await expect(page).toHaveURL(url => url.hash === '#scenario-' + caseId && !url.searchParams.has('preview'))
+  await expect(page.getByRole('complementary', { name: 'Scenario preview' })).toHaveCount(0)
   await expect(main.getByRole('link', { name: 'Preview ' + title })).toBeFocused()
   await expect(main.getByLabel('Search scenarios')).toHaveValue(title)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
@@ -433,7 +437,7 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   expect(await prisma.authoringScenarioDraft.count({ where: { targetProjectId: otherId } })).toBe(1)
   await page.reload()
   await expect(main.getByRole('textbox', { name: 'Title' })).toHaveValue('Catalog row draft')
-  await expect(main.getByText('Draft / Not runnable', { exact: true })).toBeVisible()
+  await expect(main.getByText('Draft · Not runnable', { exact: true })).toBeVisible()
   await expect(main.getByRole('button', { name: /save test case|publish|approve|export|start/i })).toHaveCount(0)
   const staleTab = await page.context().newPage()
   await staleTab.goto(oneOffUrl)

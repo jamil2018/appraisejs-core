@@ -23,6 +23,12 @@ export const metadata: Metadata = { title: 'Set up a Journey assistant' }
 
 type Search = Record<string, string | string[] | undefined>
 
+function setupDestination(work: Awaited<ReturnType<typeof resolveSavedWorkReturn>>) {
+  if (work?.kind === 'chat') return 'chat'
+  if (work?.kind === 'journey') return 'Journey'
+  return 'your brief'
+}
+
 function alternateDraftHref(returnTo: string | null, provider: ManagedJourneyProvider) {
   if (!returnTo) return null
   const url = new URL(returnTo, 'http://appraise.local')
@@ -43,6 +49,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
   const returnTo = savedWork?.href ?? null
   const backHref = returnTo ?? `/quality-journeys/new?project=${encodeURIComponent(project.id)}`
   const savedJourney = savedWork?.kind === 'journey' ? savedWork.journey : null
+  const destination = setupDestination(savedWork)
   const provider: ManagedJourneyProvider = savedJourney ? managedJourneyProvider(savedJourney) : requested.data
   const scope = { targetProjectId: project.id, returnTo: backHref }
   const selected = await getManagedJourneyReadinessForProvider(scope, provider)
@@ -74,7 +81,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
   return (
     <div className="mx-auto flex min-w-0 max-w-2xl flex-col gap-4">
       <Link className="app-focus w-fit text-sm text-muted-foreground underline" href={backHref}>
-        Return to your brief
+        Return to {destination}
       </Link>
       <Card className="min-w-0">
         <CardHeader className="p-4 pb-3">
@@ -126,7 +133,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
           ) : null}
           {selected.ready ? (
             <Button nativeButton={false} render={<Link href={backHref} />}>
-              Continue your brief
+              Continue {destination}
             </Button>
           ) : selected.state === 'unavailable' ? (
             <p className="text-sm text-muted-foreground">This assistant cannot be enabled from this page.</p>
@@ -144,7 +151,7 @@ export default async function AgentSetupPage({ searchParams }: { searchParams?: 
           ) : null}
           {!selected.ready ? (
             <Button nativeButton={false} variant="outline" render={<Link href={backHref} />}>
-              Return to your brief
+              Return to {destination}
             </Button>
           ) : null}
         </CardContent>

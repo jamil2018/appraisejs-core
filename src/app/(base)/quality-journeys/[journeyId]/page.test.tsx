@@ -470,9 +470,21 @@ describe('QualityJourneyDetailPage', () => {
         const board = within(screen.getByRole('list', { name: 'Conversation messages' }))
         push({ ...snapshot, targetProjectId: 'another-project', observedAt: '2026-11-29T10:00:00.000Z' })
         const timeline = screen.getByRole('region', { name: 'Journey timeline' })
-        expect(timeline).not.toHaveTextContent('Connecting to the agent')
+        expect(timeline).not.toHaveTextContent('Handing the assignment to the agent')
         push({ ...snapshot, observedAt: '2026-11-29T10:00:01.000Z' })
-        expect(timeline.querySelector('[data-agent-icon="connect"]')).toBeVisible()
+        expect(timeline).toHaveTextContent('Handing the assignment to the agent')
+        for (const [event, label] of [
+          ['VERIFYING_ACCOUNT', 'Checking the selected account'],
+          ['RUNTIME_REUSED', 'Reusing the verified provider setup'],
+          ['REQUEST_SENT', 'Waiting for the agent’s response'],
+        ]) {
+          push({
+            ...snapshot,
+            observedAt: '2026-11-29T10:00:01.500Z',
+            agentProgress: { ...snapshot.agentProgress, events: [event] },
+          })
+          expect(within(timeline).getByRole('status')).toHaveTextContent(label)
+        }
         const commentary = 'Checking which parts of the brief need clarification.'
         const progress = { ...snapshot.agentProgress, events: ['TURN_STARTED'], messages: [commentary] }
         push({ ...snapshot, observedAt: '2026-11-29T10:00:02.000Z', agentProgress: progress })

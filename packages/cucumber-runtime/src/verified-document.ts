@@ -49,11 +49,18 @@ export function needsInteractionPermission(label: string) {
     )
   )
     return true
+  // Clearing an unsaved filter only changes the current view.
+  if (/^(?:clear|reset|remove|apply)(?: all)? (?:search|filters?|facets?|sorting|sort order)$/i.test(normalized))
+    return false
   // Distinguish reading a post or changing sort order from posting or ordering.
   const action = normalized
-    .replace(/^(?:view|show|open|read|next|previous|latest|filter by) (?:the )?post\b/i, '')
-    .replace(/\bsort order\b/gi, '')
-  return /\b(?:purchas\w*|buy|pay\w*|order|checkout|transfer|charge|delete|remove|archive|save|create|add|edit|update|reset|clear all|destroy|cancel|approve|revoke|invite|join|leave|enable|disable|subscribe|unsubscribe|follow|unfollow|like|share|send|post|publish|upload|download|export|submit|sign (?:in|up|out)|log (?:in|out)|account|billing|private|personal|profile|credentials?|security|password|secret|token|medical|messages?|inbox|confirm|accept|reject|apply changes)\b/i.test(
+    .replace(
+      /^(?:view|show|open|read|sort by|order by|filter by|search by|find by) (?:the )?(?:book|rate|comment|bookmark|favorite)\b/i,
+      '',
+    )
+    .replace(/^(?:view|show|open|read|next|previous|latest|filter by|search|find|browse) (?:the )?post\b/i, '')
+    .replace(/\b(?:sort order|order by|post (?:title|details|preview|category|date)|download count)\b/gi, '')
+  return /\b(?:book|reserve|reply|comment|report abuse|block|mute|connect|disconnect|merge|deploy|install|donate|vote|rate|favorite|bookmark|purchas\w*|buy|pay\w*|order|checkout|transfer|charge|delete|remove|archive|save|create|add|edit|update|reset|clear all|destroy|cancel|approve|revoke|invite|join|leave|enable|disable|subscribe|unsubscribe|follow|unfollow|like|share|send|post|publish|upload|download|export|submit|sign (?:in|up|out)|log (?:in|out)|account|billing|private|personal|profile|credentials?|security|password|secret|token|medical|messages?|inbox|confirm|accept|reject|apply changes)\b/i.test(
     action,
   )
 }
@@ -67,6 +74,14 @@ export function policyLimitedVisibility(sample: Sample) {
 export const resultItems =
   ':is(article, [role="article"], [role="listitem"], li, a[href]):not(header *, nav *, footer *, [role="banner"] *)'
 
+// Search suggestions navigate to other searches. The guard separately
+// checks the label of every excluded link and the response for this query.
+export function emptyResultSelector(bindings: { mode?: string; destination?: string }) {
+  return bindings.mode === 'keyboard' && bindings.destination?.startsWith('/search/')
+    ? resultItems + ':not(a[href^="/search/"])'
+    : resultItems
+}
+
 type Field = { keyboard?: true; actionPath?: string; ref: string; name: string; submit: string | null }
 export type Sample = {
   tree: ObserverNode[]
@@ -79,6 +94,7 @@ export type Sample = {
   resultSignals: string[]
   emptySignals: string[]
   emptyVariant?: string
+  countedEmptyRef?: string
   fields: Field[]
   interactions: Array<{ ref: string; destination?: string }>
   links: Array<{ ref: string; route: string }>
@@ -110,8 +126,8 @@ const publicLink = link => {
   if (!link) return true
   const u=URL.parse(link.href)
   if (!u || u.origin!==location.origin || u.username || u.password ||
-      u.search && !Array.from(u.searchParams).every(([k,v])=>/^(filter|tab|sort|page|category|view|tag|direction)$/i.test(k) && /^[a-z0-9_-]{1,32}$/i.test(v)) ||
-      u.hash && !/^#[a-z-]{1,40}$/i.test(u.hash)) return false
+      u.search && !Array.from(u.searchParams).every(([k,v])=>/^[\w.-]{1,80}$/.test(k) && !/token|secret|auth|pass|key|email|account|private|session|signature/i.test(k) && /^[\p{L}\p{N}\p{M} ._~()'!,+-]{0,256}$/u.test(v)) ||
+      u.hash && !/^#[\w.-]{1,120}$/i.test(u.hash)) return false
   try {
     const path=decodeURIComponent(u.pathname).normalize('NFKC')
     const sensitive=new RegExp(sensitivePattern)
@@ -264,7 +280,7 @@ const program = String.raw`function (approved, routes, items, command, explore, 
     if (!restricted && role === 'link' && !e.target && !e.hasAttribute('download') && !e.hasAttribute('ping')) {
       const address=URL.parse(e.href)
       if (address && publicLink(e) &&
-          /^\/[a-zA-Z0-9_/-]{0,260}$/.test(address.pathname) && node.enabled && name && !e.closest('form,[data-private],[data-sensitive]'))
+          /^\/[\w.%~/-]{0,1023}$/.test(address.pathname) && node.enabled && name && !e.closest('form,[data-private],[data-sensitive]'))
         interactions.push({ref:node.ref,destination:address.pathname+address.search+address.hash})
       let route = safePath(e.href)
       if(!route && explore && enabled(e)){
@@ -300,8 +316,8 @@ const program = String.raw`function (approved, routes, items, command, explore, 
       form.method !== 'get' ||
       form.target ||
       !action || action.href!==location.origin+action.pathname ||
-      (action.pathname!==location.pathname && (!e.name || !/^\/(?:[\w-]+\/)*(?:search|results|find|browse)\/?$/i.test(action.pathname))) ||
-      (e.name && !/^(q|search|term|query|s)$/i.test(e.name))
+      (action.pathname!==location.pathname && !e.name) ||
+      (e.name && !/^(q|search|term|query|s|keyword|keywords|searchTerm|searchQuery|text|find)$/i.test(e.name))
     )
       continue
     const extras = Array.from(form.elements).filter(other => other !== e)
@@ -335,6 +351,20 @@ const program = String.raw`function (approved, routes, items, command, explore, 
     e.closest('main,[role=main]') && !e.closest('article,a,aside,nav,header,footer,form,[role=listbox]') &&
     e.matches('h1,h2,h3,h4,h5,h6,[role=heading],[role=status],p') && /^No (matching )?(posts|results|articles|items)( were)? found[.!]?$/i.test(clean(e.innerText)))
   const emptyVariant=variants.length===1 ? clean(variants[0][0].innerText) : undefined
+  // A richer results page may include suggestions under the empty heading.
+  // Only use this candidate together with the submitted query's empty server list.
+  let countedEmptyRef
+  if(variants.length===1){
+    const [element,node]=variants[0]
+    const main=element.closest('main,[role=main]')
+    const counts=Array.from(main.querySelectorAll('span,p,output,[role=status]')).filter(e=>
+      !e.children.length && visible(e) && !marked(e) && /^\d+ (?:matches?|results?)$/i.test(clean(e.innerText)))
+    const suggestion=e=>e.matches('a[href^="/search/"]') && main.contains(e) &&
+      !e.closest('article,li,[role=article],[role=listitem]') &&
+      /^(?:suggested searches|popular topics|related searches)$/i.test(clean(e.parentElement.previousElementSibling?.innerText))
+    if(element.matches('h1,h2,h3,h4,h5,h6,[role=heading],[role=status]') &&
+      counts.length===1 && /^0 /.test(clean(counts[0].innerText)) && results.every(suggestion)) countedEmptyRef=node.ref
+  }
   for (const [element, node] of nodes) {
     if (!node.name || !node.enabled || element.children.length || node.region !== 'main') continue
     const area = element.parentElement
@@ -353,7 +383,7 @@ const program = String.raw`function (approved, routes, items, command, explore, 
     emptySignals.push(node.ref)
   }
   if (!command)
-    return { tree, complete, limitations, access, matches, fields, links, interactions, visibleResultCount, resultSignals, emptySignals, emptyVariant, hiddenMatches: !matches && results.length > 0 }
+    return { tree, complete, limitations, access, matches, fields, links, interactions, visibleResultCount, resultSignals, emptySignals, emptyVariant, countedEmptyRef, hiddenMatches: !matches && results.length > 0 }
   const [e, node] = Array.from(nodes.entries()).find(([, n]) => n.ref === command.ref) || []
   if (
     !complete ||

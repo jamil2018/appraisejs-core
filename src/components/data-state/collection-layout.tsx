@@ -30,7 +30,7 @@ export function CollectionEmpty({
 }) {
   return (
     <Empty className="rounded-xl border border-border">
-      <EmptyHeader role={role}>
+      <EmptyHeader role={role} className="w-full [overflow-wrap:anywhere]">
         <EmptyMedia variant="icon" aria-hidden="true">
           {icon}
         </EmptyMedia>

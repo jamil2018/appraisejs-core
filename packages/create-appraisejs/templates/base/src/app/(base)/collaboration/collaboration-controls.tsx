@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useId, useRef, useState, useTransition } from 'react'
+import { useState, useTransition } from 'react'
 
 import {
   cancelCollaborationAction,
@@ -39,10 +39,9 @@ function useCollaborationMutation() {
     startTransition(async () => {
       const response = await operation()
       setMessage(response.success ? 'Saved.' : (response.error ?? 'The operation failed.'))
-      if (response.success) {
-        onSuccess?.(response.data)
-        router.refresh()
-      }
+      if (response.success) onSuccess?.(response.data)
+      // A blocked preparation can still have persisted an operation.
+      router.refresh()
     })
   }
   return { message, pending, run }
@@ -57,6 +56,39 @@ function MutationMessage({ message }: { message?: string }) {
 }
 
 type RepositoryDefaults = { branch: string; remote: string }
+
+function RepositoryField({
+  name,
+  label,
+  value,
+  onChange,
+}: {
+  name: string
+  label: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  const invalid = value.trim().length > 255
+  return (
+    <div className="min-w-0 space-y-2">
+      <Label htmlFor={name}>{label}</Label>
+      <Input
+        id={name}
+        name={name}
+        required
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? name + '-error' : undefined}
+      />
+      {invalid && (
+        <p className="text-sm text-danger" role="alert" id={name + '-error'}>
+          {label} must be 255 characters or fewer.
+        </p>
+      )}
+    </div>
+  )
+}
 
 function ConnectForm({
   projectId,
@@ -80,29 +112,18 @@ function ConnectForm({
         </p>
       </div>
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-        <div className="min-w-0 space-y-2">
-          <Label htmlFor="trackedBranch">Tracked branch</Label>
-          <Input
-            id="trackedBranch"
-            name="trackedBranch"
-            onChange={event => setTrackedBranch(event.target.value)}
-            required
-            value={trackedBranch}
-          />
-        </div>
-        <div className="min-w-0 space-y-2">
-          <Label htmlFor="remoteName">Remote</Label>
-          <Input
-            id="remoteName"
-            name="remoteName"
-            onChange={event => setRemoteName(event.target.value)}
-            required
-            value={remoteName}
-          />
-        </div>
+        <RepositoryField
+          name="trackedBranch"
+          label="Tracked branch"
+          value={trackedBranch}
+          onChange={setTrackedBranch}
+        />
+        <RepositoryField name="remoteName" label="Remote" value={remoteName} onChange={setRemoteName} />
       </div>
       <Button
-        disabled={mutation.pending || !trackedBranch.trim() || !remoteName.trim()}
+        disabled={
+          mutation.pending || [trackedBranch, remoteName].some(value => !value.trim() || value.trim().length > 255)
+        }
         onClick={() =>
           mutation.run(() => connectCollaborationAction({ targetProjectId: projectId, trackedBranch, remoteName }))
         }
@@ -206,15 +227,12 @@ function ConnectionPanel({ projectId, status, mutation }: { projectId: string; s
 }
 
 function PreparationPanel({ projectId, mutation }: { projectId: string; mutation: Mutation }) {
-  const idPrefix = useId()
-  const requestSequence = useRef(0)
-  const nextIdempotencyKey = () => `${idPrefix}-${++requestSequence.current}`
   const preparePublication = () =>
     mutation.run(() =>
       prepareCollaborationAction({
         targetProjectId: projectId,
         intent: 'PUBLISH',
-        idempotencyKey: nextIdempotencyKey(),
+        idempotencyKey: crypto.randomUUID(),
       }),
     )
   const prepareReceive = () =>
@@ -222,7 +240,7 @@ function PreparationPanel({ projectId, mutation }: { projectId: string; mutation
       prepareCollaborationAction({
         targetProjectId: projectId,
         intent: 'RECEIVE',
-        idempotencyKey: nextIdempotencyKey(),
+        idempotencyKey: crypto.randomUUID(),
       }),
     )
   return (
@@ -558,6 +576,11 @@ function ActiveOperationPanel({
           {operation.intent.toLowerCase()} · {operation.state.toLowerCase().replaceAll('_', ' ')} ·{' '}
           {operation.changeCount} reviewed records
         </p>
+        {operation.guidance ? (
+          <p role="status" className="mt-2 text-sm">
+            {operation.guidance}
+          </p>
+        ) : null}
         {exact ? <p className="wrap-anywhere font-mono text-xs text-muted-foreground">{operation.id}</p> : null}
       </div>
       {operation.reviewItems.length ? (

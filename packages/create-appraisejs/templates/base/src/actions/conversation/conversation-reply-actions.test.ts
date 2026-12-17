@@ -9,6 +9,8 @@ import {
 import { replyToPlainConversationMessage } from './conversation-reply-actions'
 
 const mocks = vi.hoisted(() => ({
+  after: vi.fn(),
+  rename: vi.fn(),
   currentTurn: vi.fn(),
   unsent: vi.fn(),
   dispatch: vi.fn(),
@@ -38,10 +40,11 @@ vi.mock('@/services/conversation/chat-journal', () => ({
     stopped: mocks.stopped,
   }),
 }))
+vi.mock('next/server', () => ({ after: mocks.after }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/config/db-config', () => ({
   default: {
-    projectConversation: { findFirst: async () => ({ id: 'scoped' }) },
+    projectConversation: { updateMany: mocks.rename, findFirst: async () => ({ id: 'scoped' }) },
     chatTurn: { findFirst: mocks.currentTurn },
   },
 }))
@@ -216,4 +219,23 @@ it.each(['CHATGPT', 'CLAUDE_CODE', 'CURSOR'] as const)('discards partial and lat
   expect(mocks.ask.mock.calls[0][1].aborted).toBe(true)
   expect(mocks.stopped).toHaveBeenCalledWith('unknown')
   expect(mocks.complete).not.toHaveBeenCalled()
+})
+
+it('names the first answered request in the background with no tools or change to the reply', async () => {
+  mocks.profile.mockResolvedValue({ key: 'fixture' })
+  const conversation = { ...saved.conversation, targetProjectId: input.targetProjectId, title: 'Confirmation tests' }
+  mocks.append.mockResolvedValue({ conversation, messages: [{ role: 'USER', ordinal: 1 }, ...saved.messages] })
+  mocks.ask
+    .mockResolvedValueOnce({ status: 'completed', text: 'Check the receipt.' })
+    .mockResolvedValueOnce({ status: 'completed', text: 'Confirmation page test plan' })
+  await replyToPlainConversationMessage(input, selection)
+  expect(mocks.ask).toHaveBeenCalledOnce()
+  expect(mocks.after).toHaveBeenCalledOnce()
+  await mocks.after.mock.calls[0][0]()
+  expect(mocks.ask).toHaveBeenLastCalledWith(expect.stringContaining(input.content), expect.any(AbortSignal))
+  expect(mocks.complete).toHaveBeenCalledOnce()
+  expect(mocks.rename).toHaveBeenCalledWith({
+    where: { ...conversation, journeyDraftId: null },
+    data: { title: 'Confirmation page test plan' },
+  })
 })

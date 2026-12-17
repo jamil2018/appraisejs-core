@@ -56,7 +56,7 @@ export const testRunTableCols = (
     cell: ({ row }) => (
       <div className="min-w-28 sm:min-w-36">
         <div className="font-medium">{row.original.name}</div>
-        <div className="break-all text-xs text-muted-foreground">
+        <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {row.original.runSummary?.attempt ? `Attempt ${row.original.runSummary.attempt.id}` : 'No recorded attempt'}
         </div>
       </div>

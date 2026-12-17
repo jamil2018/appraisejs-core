@@ -7,7 +7,8 @@ import { requireExecutionModule, requireModuleRun } from '@/services/module/modu
 import { authoringReturnTo } from '@/lib/authoring-location'
 import { NativeSourcePanel } from './native-source-panel'
 import { HistoricalRerunControl } from './historical-rerun-control'
-import { readHistoricalRerun } from '@/services/test-run/historical-rerun-service'
+import Link from 'next/link'
+import { historicalRunChoices, readHistoricalRerun } from '@/services/test-run/historical-rerun-service'
 import { getTestRunByIdAction } from '@/actions/test-run/test-run-actions'
 import { TestRunDetails } from '@/components/test-run/test-run-details'
 import { TestRunHeader } from '@/components/test-run/test-run-header'
@@ -30,13 +31,14 @@ interface TestRunDetailPageProps {
     module?: string
     filter?: string
     q?: string
+    scenario?: string
     cursor?: string
   }>
 }
 
 export default async function TestRunDetailPage({ params, searchParams }: TestRunDetailPageProps) {
   const { id } = await params
-  const { project, view, back: returnTo, module: moduleId, filter, q, cursor } = await searchParams
+  const { scenario, project, view, back: returnTo, module: moduleId, filter, q, cursor } = await searchParams
   const activeProject = await requireActiveProject(project)
   const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
   if (selectedModule) await requireModuleRun(activeProject.id, selectedModule.id, id)
@@ -46,6 +48,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
   if (response.error || !testRun) {
     return (
       <AuthoringLoadError
+        subject="Test run"
         title={response.status === 404 ? 'Test Run Not Found' : 'Couldn’t load test run'}
         listHref={moduleExecutionHref('/test-runs', activeProject.id, selectedModule?.id, {
           filter,
@@ -70,9 +73,14 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
         ? undefined
         : moduleExecutionHref('/test-runs', testRun.targetProjectId, undefined, { filter, q: entityQuery(q), cursor })))
   const completedJourneyRun = testRun.intent === 'QUALITY_JOURNEY' && testRun.status === 'COMPLETED'
-  const rerun = completedJourneyRun
-    ? await readHistoricalRerun({ testRunId: testRun.id, targetProjectId: testRun.targetProjectId })
-    : null
+  const scope = { testRunId: testRun.id, targetProjectId: testRun.targetProjectId }
+  const grouped = completedJourneyRun && testRun.id.startsWith('qjgtr_')
+  const choices = grouped ? await historicalRunChoices(scope) : []
+  const selected = choices.find(item => item.scenarioRevisionId === scenario)
+  const rerun =
+    completedJourneyRun && (!grouped || selected)
+      ? await readHistoricalRerun({ ...scope, ...(selected && { scenarioRevisionId: selected.scenarioRevisionId }) })
+      : null
   return (
     <>
       <TestRunHeader
@@ -104,12 +112,43 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
           )}
         <TemplateProvenance projectId={testRun.targetProjectId} testRunId={testRun.id} />
         <TestRunDetails testRun={testRun} />
-        {completedJourneyRun && !rerun && (
+        {choices.length > 0 && (
+          <nav className="space-y-2 text-sm" aria-label="Scenario reruns">
+            <h3 className="font-medium">Select a scenario to review a rerun</h3>
+            <ul className="space-y-1">
+              {choices.map(row => {
+                const item = testRun.testCases.find(t => t.testCaseId === row.testCaseId)
+                if (!item) return null
+                const query = new URLSearchParams({
+                  project: testRun.targetProjectId,
+                  scenario: row.scenarioRevisionId,
+                })
+                if (view === journeyArtifactView) query.set('view', view)
+                if (selectedModule) query.set('module', selectedModule.id)
+                if (authoringBack) query.set('back', authoringBack)
+                return (
+                  <li key={row.scenarioRevisionId}>
+                    <Link
+                      href={'/test-runs/' + encodeURIComponent(testRun.id) + '?' + query}
+                      scroll={false}
+                      prefetch={false}
+                      aria-current={row === selected ? 'page' : undefined}
+                      className="underline underline-offset-4 aria-[current=page]:font-semibold"
+                    >
+                      {item.recordedTitle ?? item.testCase.title}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </nav>
+        )}
+        {completedJourneyRun && !rerun && (!choices.length || selected) && (
           <p className="text-sm text-muted-foreground">A verified rerun scope is unavailable for this saved run.</p>
         )}
         {rerun && (
           <HistoricalRerunControl
-            key={testRun.id}
+            key={testRun.id + (selected?.scenarioRevisionId ?? '')}
             artifactView={view === journeyArtifactView}
             review={rerun}
             testRunId={testRun.id}

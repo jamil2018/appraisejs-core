@@ -1209,7 +1209,9 @@ export async function refreshQualityJourneyWorkAuthorizationInTransaction(
     journeyId,
     targetProjectId: journey.targetProjectId,
   })
-  await createWorkAuthorization(journey, item, tx, 3, predecessor.id)
+  // Reinspection must not reset an exhausted Designer's correction budget.
+  const correction = item.role === 'TEST_SCENARIO_DESIGNER' && item.status === 'REPLACEMENT_REQUESTED'
+  await createWorkAuthorization(journey, item, tx, correction ? 1 : 3, predecessor.id)
 }
 
 async function isNewHumanCauseAfterCompletedCorrection(
@@ -2806,12 +2808,12 @@ async function resumeRefusedFactoryWork(row: QualityJourney, now: Date, tx: Pris
   return resumedAttemptIds
 }
 
-/** Reconcile a rejected local Designer draft or verified closed ACP turn before submission.
- * The original dispatch stays consumed. Existing claim logic issues a distinct replacement assignment under
- * the same remaining hard attempt budget; neither a lease nor an authorization is reset here. */
+// Automatic replacement spends only the existing authorization. The operator can
+// explicitly request a new assignment for a completed, rejected coverage check.
 export async function requestQualityJourneyRejectedDesignerReplacement(
   input: CoordinatorSessionBinding & { attemptId: string; expectedStateHash: string; expectedFailureHash: string },
   client: PrismaClient = prisma,
+  requestedBy: 'AUTOMATIC_VALIDATION' | 'LOCAL_UI' = 'AUTOMATIC_VALIDATION',
 ) {
   return client.$transaction(tx =>
     withJourneyBusinessWriteJoinInTransaction(tx, input, input, async beforeWrite => {
@@ -2876,17 +2878,26 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
       )
         throw new ServiceError('The original Designer may have canonical or unresolved provider effects.', 'CONFLICT')
       const authorization = await readIssuedClaimAuthorization(attempt.workItem, tx)
-      if (interrupted && authorization.id !== attempt.authorizationId)
-        throw new ServiceError('Design authorization changed after the interruption.', 'CONFLICT')
+      if (authorization.id !== attempt.authorizationId)
+        throw new ServiceError('Design authorization changed after the attempt.', 'CONFLICT')
       const exhausted = await isClaimBudgetExhausted(authorization, tx)
-      if (exhausted && failure.rejection.kind !== 'COVERAGE')
+      const coverageRetry =
+        requestedBy === 'LOCAL_UI' &&
+        !interrupted &&
+        failure.state === 'REJECTED' &&
+        failure.rejection.kind === 'SCHEMA' &&
+        failure.rejection.issues.length === 1 &&
+        failure.rejection.issues[0]?.path === 'behavioralIntent.coverageChecks' &&
+        failure.rejection.issues[0]?.code === 'custom'
+      if (exhausted && !coverageRetry && failure.rejection.kind !== 'COVERAGE')
         throw new ServiceError('Quality Journey work has exhausted its maximum attempt budget.', 'CONFLICT')
       const readiness = getInternalScenarioAutomationReadiness('TEST_SCENARIO_DESIGNER')
       if (!readiness) throw new ServiceError('Designer readiness is unavailable.', 'CONFLICT')
-      await readiness(journey, attempt.workItem, tx)
+      const refresh = coverageRetry && (await needsRejectedDesignRefresh(journey, tx))
+      if (!refresh) await readiness(journey, attempt.workItem, tx)
       await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, input)
       await beforeWrite(tx, input)
-      if (exhausted) {
+      if (exhausted && !coverageRetry) {
         await blockDesignerCoverageExhausted(journey, attempt, tx)
         return {
           eventId: null,
@@ -2895,6 +2906,34 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
           workItemId: attempt.workItemId,
           nativeSend: false,
         }
+      }
+      const changed = await tx.qualityJourneyWorkAttempt.updateMany({
+        where: { id: attempt.id, status: 'IN_PROGRESS', failureJson: attempt.failureJson },
+        data: { status: 'FAILED', completedAt: new Date(), dispatchReservedAt: null, dispatchStartedAt: null },
+      })
+      if (changed.count !== 1) throw new ServiceError('The rejected Designer changed concurrently.', 'CONFLICT')
+      await tx.qualityJourneyWorkItem.update({
+        where: { id: attempt.workItemId },
+        data: { status: 'REPLACEMENT_REQUESTED', version: { increment: 1 } },
+      })
+      let successorStateHash = journey.stateHash
+      if (refresh) {
+        const scope = { journeyId: journey.id, targetProjectId: journey.targetProjectId }
+        // Only a proven pre-submission failure may return to inspection. Preserve
+        // the cycle, approved analysis, prior evidence and rejected worker history.
+        await tx.qualityJourney.update({
+          where: { id: journey.id },
+          data: {
+            stage: 'DISCOVERY',
+            activeWorkItemIdsJson: '[]',
+            stateHash: hashQualityJourneyState({ ...projection(journey), stage: 'DISCOVERY', activeWorkItemIds: [] }),
+            version: { increment: 1 },
+          },
+        })
+        const { refreshRejectedSearchDesign } = await import('./journey-design-service')
+        successorStateHash = await refreshRejectedSearchDesign(scope, input, tx)
+      } else if (exhausted) {
+        await createWorkAuthorization(journey, attempt.workItem, tx, 1, authorization.id)
       }
       // Archive the exact original failure and dispatch timestamps before clearing only the reconciled hub occupancy.
       const sequence = (await tx.qualityJourneyEvent.count({ where: { journeyId: journey.id } })) + 1
@@ -2909,7 +2948,7 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
             ? 'DESIGNER_INTERRUPTION_RETRY_REQUESTED'
             : 'DESIGNER_REJECTED_OUTPUT_REPLACEMENT_REQUESTED',
           predecessorStateHash: journey.stateHash,
-          successorStateHash: journey.stateHash,
+          successorStateHash,
           payloadJson: json({
             schemaVersion: interrupted
               ? 'appraise.designer-interruption-retry/v1'
@@ -2920,6 +2959,7 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
             workItemId: attempt.workItemId,
             cycleId: journey.activeCycleId,
             authorizationId: authorization.id,
+            ...(coverageRetry && { requestedBy, refresh, renewed: exhausted }),
             successorAttempt: attempt.attempt + 1,
             failureJson: attempt.failureJson,
             failureHash: input.expectedFailureHash,
@@ -2931,15 +2971,6 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
           }),
         },
       })
-      const changed = await tx.qualityJourneyWorkAttempt.updateMany({
-        where: { id: attempt.id, status: 'IN_PROGRESS', failureJson: attempt.failureJson },
-        data: { status: 'FAILED', completedAt: new Date(), dispatchReservedAt: null, dispatchStartedAt: null },
-      })
-      if (changed.count !== 1) throw new ServiceError('The rejected Designer changed concurrently.', 'CONFLICT')
-      await tx.qualityJourneyWorkItem.update({
-        where: { id: attempt.workItemId },
-        data: { status: 'REPLACEMENT_REQUESTED', version: { increment: 1 } },
-      })
       return {
         eventId,
         predecessorAttemptId: attempt.id,
@@ -2949,6 +2980,24 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
       }
     }),
   )
+}
+
+async function needsRejectedDesignRefresh(journey: QualityJourney, tx: Prisma.TransactionClient) {
+  const revision =
+    journey.activeDiscoveryRevisionId &&
+    (await tx.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } }))
+  if (
+    !revision ||
+    revision.status !== 'COMPLETED' ||
+    revision.cycleId !== journey.activeCycleId ||
+    journey.activeScenarioPortfolioRevisionId ||
+    parseArray(journey.blockerIdsJson).length ||
+    parseArray(journey.unresolvedQuestionIdsJson).length ||
+    parseArray(journey.activeWorkItemIdsJson).length !== 1
+  )
+    throw new ServiceError('The active design scope changed. Reload before retrying.', 'CONFLICT')
+  const { discoveryRegistryState } = await import('./quality-journey-discovery-service')
+  return (await discoveryRegistryState(revision, tx)) === 'RUNTIME_CHANGED'
 }
 
 async function blockDesignerCoverageExhausted(

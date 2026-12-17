@@ -5,6 +5,14 @@ blockers, review decisions, and operational controls as the source of truth. A s
 Test Run does not advance a Journey. See [lifecycle flow](agent-lifecycle-flow.md) and
 [hosting/session contracts](quality-journey-host-sessions.md).
 
+The sidebar shows the recorded provider beside each named thread when available. Appraise gives a new
+thread an immediate local title. After the first substantive chat reply, the same provider can make a short
+background request to name the chat. A Journey gets its suggested title during initial analysis. The original
+request stays in the thread. Viewing older threads does not send a naming request.
+
+Compatible scenarios share a run. Open the run to see each case result and select the scenario you want to
+review for a rerun. Selecting a scenario opens its review without starting another execution.
+
 Start from one brief. Describe what should happen, choose a provider and model, and set its effort if you want
 to change the default. You can attach one small `.txt`, `.md`, or `.json` file. The composer keeps edits local
 until you choose **Start journey**. Leaving the composer, including to set up a provider, discards unsubmitted
@@ -84,13 +92,29 @@ for evaluation. Live provider qualification is still pending.
    selected environment and rechecks the page signed out automatically. A visible field establishes its presence
    only. Journey looks for public examples in the rendered page, including cards, lists, row headings and
    available options. It can use these examples across features. When searching, it selects a matching
-   item and generates a no-match term. If you specified the first post or a word from its visible text,
+   item and generates a no-match term. If the approved search names a public title from the page preview,
+   Journey checks that the same title is still visible before using it. It preserves an approved no-results
+   message and can derive a no-match query by doubling the title when the criteria specify that rule.
+   Quoting a search field label alone does not require manual input. If you specified the first post or a word from its visible text,
    it follows that rule. Journey preserves the approved expected result and asks if that result is unclear.
    After three unsuccessful reads, check the selected environment and use **Retry discovery**.
    Journey can click a button or tab, follow a public link, type into a filter or use Enter in a search box.
    Design and preparation check the visible outcome. Seeing the original control alone cannot prove success.
-   If a control could change data, review that action before continuing. The approval applies to that exact
-   check through preparation and execution. Unverified background writes remain blocked.
+   Browsing, public search, sort order, filters and pagination continue without a permission prompt.
+   The site can trim the last space of a keyboard search while Appraise keeps the exact text entered.
+   If a control could change data or affect someone, review that action first. Approval covers that
+   control through preparation and execution. If a control unexpectedly requests a change, Appraise can
+   show its method and destination before sending it. **Allow once** repeats the interaction and permits
+   the exact signed-out request once during that check. It does not authorize a later test run.
+   Appraise cannot forward unrecognized payloads or credentials. An incomplete result stays unverified.
+
+   Appraise recognizes public searches from the current page on each visit. It can send the exact approved
+   query to a same-site search endpoint as JSON or form data, or to a named Next.js search action declared
+   by the page. Changing a deployment ID requires no configuration. Appraise sends these requests signed out.
+   A suggestion alone cannot verify a result. If a background operation cannot be identified, Appraise
+   skips it and looks for independent evidence on the submitted results page. An inconclusive check
+   stays unverified.
+
 3. A potentially sensitive starting page such as an account, billing or messages page pauses before access.
    Review the exact page and what will be shared with the agent. **Not now** leaves access paused. Permission
    applies to that page, Journey and provider only. Optional sensitive links are skipped. Unavailable resources
@@ -221,6 +245,16 @@ provider and attempt.
 
 For Grok Build, [connect your Grok Build account](design/chat-first/provider-proof.md#enable-grok-build-on-macos) and choose
 **Grok Build** in the brief. Appraise verifies the vendor release and checks ACP compatibility automatically.
+
+ChatGPT, Claude Code and Grok Build can reuse verified resources for up to three idle minutes in the same
+Journey, project, account and model configuration. ChatGPT reuses model availability, Claude Code reuses
+the verified executable and Grok Build can keep its agent process running. Each assignment starts with its own
+prompt and conversation. A change of account, configuration or runtime requires fresh setup. Activity shows
+the current step, including request delivery, waiting for a reply and checking the result.
+
+When a rejected design missed a required search result, **Create corrected design assignment** lets you
+request one more attempt after the normal retries. Appraise keeps the approved criteria and search examples.
+If the verification runtime changed, Appraise inspects the page again before handing off the corrected design.
 
 Open an existing Journey to continue eligible work. Appraise checks the selected provider's setup and waits for human
 review, browser access, or permission when the stage requires it.

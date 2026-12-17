@@ -86,6 +86,18 @@ describe('EnvironmentRegistry', () => {
     expect(screen.getByRole('heading', { name: 'No matching environments' })).toBeVisible()
   })
 
+  it('identifies selected environments hidden by the current search', async () => {
+    const user = userEvent.setup()
+    render(<EnvironmentRegistry environments={environments} />)
+    await user.click(screen.getByRole('checkbox', { name: 'Select Local' }))
+    await user.type(screen.getByRole('searchbox', { name: 'Search environments' }), 'staging')
+    await user.click(screen.getByRole('button', { name: 'Delete selected environments' }))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent('1 selected outside the current search')
+    expect(dialog).toHaveTextContent('Local')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+  })
+
   it('keeps the displayed project on environment edit links', () => {
     render(<EnvironmentRegistry environments={environments} projectId="project-a" />)
 

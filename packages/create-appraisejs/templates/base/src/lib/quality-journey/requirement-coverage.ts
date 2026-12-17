@@ -1,3 +1,5 @@
+import { canonicalContractJson } from '../catalog-contracts/canonical-json'
+import { searchSteps, visitorStep } from './search-steps'
 import { exampleKind, type SearchCase } from './behavior-cases'
 import { approvedBinding } from './approved-browser-assertions'
 import { coverageCheckSchema } from './scenario-contracts'
@@ -194,12 +196,94 @@ function coversInteraction(charter: CoverageCharter, criteria: Criterion[], prob
   return claimed.size === criteria.length
 }
 
+function searchOutcome(kind: DesignProbe['kind'], outcome: string, link?: string) {
+  if (kind === 'fill') return {}
+  if (kind === 'detail') {
+    const detail = /^The detail page at (\/\S*) shows “([^“”]+)”\.$/.exec(outcome)
+    return { detailRoute: detail?.[1], expected: link }
+  }
+  return { expected: /^“([^“”]+)”/.exec(outcome)?.[1] }
+}
+
+// Explicitly authorized search probes can verify an input without submitting,
+// open a result, or submit a blank field. A generic search match cannot stand
+// in for any of these operations. Match the entire approved instruction and
+// outcome before crediting either the plan or its sealed browser steps.
+function parseSearchInstruction(criterion: Criterion) {
+  const { requirementId, behavior, outcome, criterionIndex } = criterion
+  const instruction =
+    /^On (\/[^, ]*), (fill|submit) the (header|main) search field “([^“”]+)” (?:blank|with “([^“”]+)”(?: and open “([^“”]+)”)?)\.$/.exec(
+      behavior,
+    )
+  if (!instruction) return
+  const [, route, operation, region, fieldName, query, link] = instruction
+  if (operation === 'fill' && link) return
+  const kind = operation === 'fill' ? 'fill' : link ? 'detail' : query ? 'empty' : 'blank'
+  const parsed = designProbeSchema.safeParse({
+    id: 'approved',
+    kind,
+    route,
+    region,
+    fieldName,
+    query,
+    ...searchOutcome(kind, outcome, link),
+    requirementIds: [requirementId],
+    criterionIndices: [criterionIndex],
+  })
+  return parsed.data
+}
+
+function inSearchScope(charter: CoverageCharter, probe: DesignProbe) {
+  const { fieldName, query, expected, route, detailRoute } = probe
+  return (
+    charter.scope?.included.every(path => /^\/(?!\/)[a-z0-9_/-]*$/.test(path)) &&
+    [route, detailRoute].every(path => !path || charter.scope?.included.includes(path)) &&
+    ![fieldName, query, expected, route, detailRoute].some(value => value && excluded(charter, value))
+  )
+}
+
+function explicitSearch(charter: CoverageCharter, assigned: Criterion[]) {
+  if (assigned.length !== 1) return
+  const [criterion] = assigned
+  if (criterion.caseType || criterion.searchCase) return
+  if (
+    !charter.requirements.some(r => r.requirementId === criterion.requirementId && r.statement === criterion.behavior)
+  )
+    return
+  const probe = parseSearchInstruction(criterion)
+  if (probe && inSearchScope(charter, probe) && criterion.outcome === searchSteps(probe).at(-1)?.[1]) return probe
+}
+
+function matchesSearchProbe(approved: DesignProbe | undefined, linked: DesignProbe[]) {
+  if (!approved || linked.length !== 1) return false
+  const [probe] = linked
+  return (
+    designProbeSchema.safeParse(probe).success &&
+    canonicalContractJson({ ...probe, id: approved.id }) === canonicalContractJson(approved)
+  )
+}
+
+function explicitInstruction(c: Criterion | CoverageCharter['requirements'][number]) {
+  return /^On \/[^, ]*, (fill|submit) the (header|main) search field “/.test('behavior' in c ? c.behavior : c.statement)
+}
+
+function explicitRequirements(charter: CoverageCharter, criteria: Criterion[]) {
+  return new Set([...charter.requirements, ...criteria].filter(explicitInstruction).map(item => item.requirementId))
+}
+
+function hasUnassignedSearch(charter: CoverageCharter, criteria: Criterion[], probes: DesignProbe[]) {
+  const ids = new Set(charter.requirements.map(r => r.requirementId))
+  return criteria.some(c => !c.requirementId) || probes.some(p => p.requirementIds.some(id => !ids.has(id)))
+}
+
 export function missingDesignCoverage(charter: CoverageCharter, probes: DesignProbe[]) {
   const criteria = coverageCriteria(charter)
+  const explicit = explicitRequirements(charter, criteria)
+  if (explicit.size && hasUnassignedSearch(charter, criteria, probes)) return true
   const interactive = criteria.some(interactionIntent) || probes.some(p => p.kind === 'activate' || p.kind === 'type')
   const localIds = new Set<string>()
   if (interactive) {
-    for (const r of charter.requirements) {
+    for (const r of charter.requirements.filter(r => !explicit.has(r.requirementId))) {
       const needs = searchNeeds(charter, r.requirementId)
       if (!needs?.match && !needs?.empty) localIds.add(r.requirementId)
     }
@@ -223,7 +307,9 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
     if (localIds.has(id)) return false
     const linked = probes.filter(p => p.requirementIds.includes(id))
     if (!linked.length || linked.some(p => p.expected && excluded(charter, p.expected))) return true
-    const cases = criteria.filter(c => c.requirementId === id && c.searchCase)
+    const assigned = criteria.filter(c => c.requirementId === id)
+    if (explicit.has(id)) return !matchesSearchProbe(explicitSearch(charter, assigned), linked)
+    const cases = assigned.filter(c => c.searchCase)
     if (
       cases.some(
         c =>
@@ -412,15 +498,65 @@ function directCheck(criterion: Criterion, action: Step, assertion: Step, wouldF
   return true
 }
 
+function matchesSearchCheck(probe: DesignProbe, coverageChecks: unknown, stepCount: number) {
+  if (!Array.isArray(coverageChecks) || coverageChecks.length !== 1) return false
+  const check = coverageCheckSchema.safeParse(coverageChecks[0])
+  return (
+    check.success &&
+    check.data.criterionIndex === probe.criterionIndices?.[0] &&
+    check.data.actionStepIndex === 1 &&
+    check.data.assertionStepIndex === stepCount - 1
+  )
+}
+
+function matchesSearchSteps(probe: DesignProbe | undefined, linked: Scenario[]) {
+  if (!probe || linked.length !== 1) return false
+  const intent = linked[0].intent
+  const expected = [visitorStep(probe.route), ...searchSteps(probe)]
+  const { steps, coverageChecks, requirementIds } = intent
+  return (
+    requirementIds?.length === 1 &&
+    Array.isArray(steps) &&
+    matchesSearchCheck(probe, coverageChecks, expected.length) &&
+    steps.length === expected.length &&
+    expected.every(([action, result], i) => action === steps[i]?.action && result === steps[i]?.expected)
+  )
+}
+
+function reviewIssue(review: ReturnType<typeof verifyChecks>, requirementId: string) {
+  const unchecked = review.missing.filter(c => !c.requirementId || c.requirementId === requirementId)
+  return unchecked.length
+    ? 'Missing a direct check for “' +
+        unchecked[0].outcome +
+        '”' +
+        (unchecked.length > 1 ? ' and ' + (unchecked.length - 1) + ' more approved outcomes.' : '.')
+    : review.invalid.has(requirementId)
+      ? 'A linked scenario does not show which action and assertion verify this requirement.'
+      : undefined
+}
+
 // Inspect the executable intent sealed by designPlan. Titles, free-form
 // narratives and requirement IDs alone never establish a search outcome.
 export function coverageGaps(input: { analysis: { content: CoverageCharter }; scenarios: Scenario[] }): CoverageGap[] {
   const charter = input.analysis.content
   const gaps: CoverageGap[] = []
   const review = verifyChecks(charter, input.scenarios)
+  const criteria = coverageCriteria(charter)
+  const explicit = explicitRequirements(charter, criteria)
   for (const { requirementId, statement } of charter.requirements) {
     const needs = searchNeeds(charter, requirementId)
     const linked = input.scenarios.filter(s => s.intent.requirementIds?.includes(requirementId))
+    const reason = reviewIssue(review, requirementId)
+    if (explicit.has(requirementId)) {
+      const assigned = criteria.filter(c => c.requirementId === requirementId)
+      if (reason || !matchesSearchSteps(explicitSearch(charter, assigned), linked))
+        gaps.push({
+          requirementId,
+          statement,
+          reason: reason ?? 'Missing the exact approved search action and result.',
+        })
+      continue
+    }
     let match = false,
       noMatch = false,
       unrelated = false,
@@ -451,15 +587,6 @@ export function coverageGaps(input: { analysis: { content: CoverageCharter }; sc
     if (needs?.match && !match) missing.push('a matching search')
     if (needs?.empty && !noMatch) missing.push('a search with no matches')
     if (needs && !needs.match && !needs.empty && !field) missing.push('the search field')
-    const unchecked = review.missing.filter(c => !c.requirementId || c.requirementId === requirementId)
-    const reason = unchecked.length
-      ? 'Missing a direct check for “' +
-        unchecked[0].outcome +
-        '”' +
-        (unchecked.length > 1 ? ' and ' + (unchecked.length - 1) + ' more approved outcomes.' : '.')
-      : review.invalid.has(requirementId)
-        ? 'A linked scenario does not show which action and assertion verify this requirement.'
-        : undefined
     if (missing.length || unrelated || reason)
       gaps.push({
         requirementId,

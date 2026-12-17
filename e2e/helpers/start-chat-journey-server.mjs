@@ -7,7 +7,7 @@ const repo = process.cwd()
 const scratch = join(repo, '.appraisejs')
 mkdirSync(scratch, { recursive: true })
 const app = mkdtempSync(join(scratch, 'e2e-chat-'))
-process.once('exit', () => rmSync(app, { recursive: true, force: true }))
+process.once('exit', () => rmSync(app, { recursive: true, force: true, maxRetries: 3 }))
 
 const database = process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
 if (!database || process.env.DATABASE_URL !== `file:${database}` || existsSync(database)) {
@@ -30,7 +30,7 @@ copyFileSync(
 )
 writeFileSync(
   join(app, 'next.config.mjs'),
-  `export default {devIndicators:false,turbopack:{root:${JSON.stringify(repo)}}}`,
+  `export default {devIndicators:false,serverExternalPackages:['@napi-rs/keyring'],turbopack:{root:${JSON.stringify(repo)}}}`,
 )
 
 const controlled = process.argv[3] === '--controlled-design'
@@ -49,13 +49,10 @@ const server = spawn(
     stdio: 'inherit',
     env: {
       ...process.env,
-      // Keep Playwright's isolated SQLite server on one connection, as in the execution fixtures.
-      ...(controlled
-        ? {
-            HOME: app,
-            DATABASE_URL: process.env.DATABASE_URL + '?connection_limit=1&socket_timeout=30',
-          }
-        : {}),
+      // Serialize capsule writes and concurrent Journey reads on the disposable SQLite server.
+      DATABASE_URL: process.env.DATABASE_URL + '?connection_limit=1' + (controlled ? '&socket_timeout=30' : ''),
+      ...(controlled ? { HOME: app } : {}),
+      APPRAISE_E2E_CONTROLLED_DESIGN: controlled ? '1' : '0',
       APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED: 'false',
       ENVIRONMENT: 'local',
     },

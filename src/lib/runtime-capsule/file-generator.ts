@@ -42,7 +42,7 @@ export function generateSupportFiles(
   runtimeImport: string,
   hooksImport: string,
   withholdTrace = false,
-  policy?: VerifiedRun,
+  policy?: VerifiedRun | VerifiedRun[],
 ) {
   const install = policy
     ? `import {installVerifiedRun} from '${hooksImport}'\ninstallVerifiedRun(${JSON.stringify(policy)})`

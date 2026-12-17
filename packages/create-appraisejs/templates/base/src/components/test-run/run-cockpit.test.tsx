@@ -12,6 +12,22 @@ vi.mock('./use-run-progress', () => ({
 }))
 
 describe('RunCockpit', () => {
+  it('does not claim a live runner when termination is unverified', () => {
+    const check = { id: 'one', title: 'Check totals' }
+    snapshot.progress = {
+      name: 'Cart',
+      status: 'RUNNING',
+      result: 'PENDING',
+      cases: [{ ...check, state: 'RUNNING' }],
+      selected: { ...check, source: null, totalSteps: 0, steps: [] },
+    }
+    render(<RunCockpit runId="run" projectId="store" logsHref="#test-run-logs" ownershipUnconfirmed />)
+    expect(screen.getByText('Termination unverified')).toBeVisible()
+    expect(screen.queryByText(/Running now|Waiting for the runner/)).toBeNull()
+    expect(screen.getByText('No steps were recorded for this test.')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'View technical logs' })).toBeVisible()
+  })
+
   it('distinguishes skipped steps from unavailable step evidence', () => {
     const checkout = { id: 'checkout', title: 'Guest checkout' }
     const base: RunProgress = {

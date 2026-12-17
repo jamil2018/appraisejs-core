@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
 
 import { connectCollaboration } from './binding-service'
+import { missingManifestGuidance } from '@/lib/repository-collaboration/reader'
 import { getCollaborationStatus, readCollaborationChanges, readCollaborationOperation } from './query-service'
 
 const fixtures: Array<{ client: PrismaClient; workspace: string }> = []
@@ -126,6 +127,33 @@ describe('passive collaboration reads', () => {
     const exact = await readCollaborationOperation(target.id, aged.id, client)
     expect(exact).toMatchObject({ id: aged.id, state: 'COMPLETED' })
     expect(JSON.stringify(exact)).not.toMatch(/PRIVATE_CHECKOUT_DIAGNOSTIC|PRIVATE_MUTATION_RECEIPT/)
+    const blocked = await client.collaborationOperation.create({
+      data: {
+        ...operation,
+        bindingId: binding.id,
+        intent: 'RECEIVE',
+        state: 'BLOCKED',
+        idempotencyKey: 'missing-manifest',
+        blockerJson: JSON.stringify({
+          kind: 'RECEIVE_POST_FETCH_VALIDATION_FAILED',
+          message: missingManifestGuidance,
+          detail: 'PRIVATE_CHECKOUT_DIAGNOSTIC',
+        }),
+      },
+    })
+    const active = (await readCollaborationChanges(target.id, client))?.active
+    expect(active?.guidance).toBe(missingManifestGuidance)
+    expect(JSON.stringify(active)).not.toContain('PRIVATE_CHECKOUT_DIAGNOSTIC')
+    await client.collaborationOperation.update({
+      where: { id: blocked.id },
+      data: {
+        blockerJson: JSON.stringify({
+          kind: 'RECEIVE_POST_FETCH_VALIDATION_FAILED',
+          message: 'PRIVATE_CHECKOUT_DIAGNOSTIC',
+        }),
+      },
+    })
+    expect((await readCollaborationOperation(target.id, blocked.id, client))?.guidance).toBeNull()
     await expect(readCollaborationOperation(target.id, other.id, client)).resolves.toBeNull()
     await expect(readCollaborationOperation(foreign.id, aged.id, client)).resolves.toBeNull()
     await expect(readCollaborationOperation(target.id, 'missing-op', client)).resolves.toBeNull()

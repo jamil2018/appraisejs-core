@@ -1,5 +1,7 @@
 'use client'
 
+import { ProviderIcon } from '@/components/quality-journey/provider-icon'
+export { ProviderIcon }
 import type { ReactNode } from 'react'
 import { ChevronDown, RotateCcw } from 'lucide-react'
 
@@ -18,19 +20,8 @@ import {
 } from '@/lib/quality-journey/managed-worker-preferences'
 
 const providers = managedWorkerProviders.map(value => ({ value, label: managedWorkerProviderLabels[value] }))
-const providerIcons = { CHATGPT: 'openai', CODEX: 'openai', CLAUDE_CODE: 'claude', CURSOR: 'grok' }
 const effortLabels = { low: 'Low', medium: 'Medium', high: 'High' }
 const efforts = [null, ...managedWorkerEfforts] as const
-
-export function ProviderIcon({ provider }: { provider: ManagedWorkerProvider }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="size-3.5 shrink-0 bg-current [mask-position:center] [mask-repeat:no-repeat] [mask-size:contain]"
-      style={{ maskImage: `url(/journey-provider-icons/${providerIcons[provider]}.svg)` }}
-    />
-  )
-}
 
 type ModelOption = { value: string; label: string; disabled?: boolean }
 
@@ -227,7 +218,11 @@ export function JourneyComposerSettings({
             onValueChange={value => onProviderChange(managedWorkerProviderSchema.parse(value))}
             value={provider}
           >
-            <SelectTrigger aria-label="Provider" variant="quiet" className="h-7 min-w-0 px-1.5 text-xs [&_svg]:size-3">
+            <SelectTrigger
+              aria-label="Provider"
+              variant="quiet"
+              className="h-auto min-h-7 min-w-0 whitespace-normal px-1.5 py-1 text-left text-xs [&>span]:line-clamp-none [&_svg]:size-3"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">

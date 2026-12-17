@@ -16,9 +16,13 @@ import { observeJourney } from '@/services/coordinator/journey-observer'
 import { generateExecutableBindings } from './binding-generator'
 import { generateSupportFiles } from './file-generator'
 
-it.each(['detail', 'empty'] as const)(
-  'executes the verified %s search in a fresh Cucumber process and reports drift as failed',
-  async kind => {
+it.each([
+  ['detail', false],
+  ['empty', false],
+  ['empty', true],
+] as const)(
+  'executes the verified %s search (grouped %s) in a fresh Cucumber process and reports drift as failed',
+  async (kind, grouped) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-guard-'))
     const requests: string[] = []
     let drift = 'none'
@@ -26,6 +30,7 @@ it.each(['detail', 'empty'] as const)(
       requests.push(req.method + ' ' + req.url)
       if (drift === 'redirect') return res.writeHead(302, { Location: '/private' }).end()
       res.setHeader('Content-Type', 'text/html')
+      if (grouped && req.url === '/explore?q=Peach') return res.end('<h2>No matching posts</h2>')
       if (req.url === '/explore?q=Apricot' && kind === 'empty') {
         const extra =
           drift === 'div'
@@ -116,30 +121,60 @@ it.each(['detail', 'empty'] as const)(
       }))
       const runtimeImport = pathToFileURL(path.resolve('packages/cucumber-runtime/dist/index.js')).href
       const hooksImport = pathToFileURL(path.resolve('packages/cucumber-runtime/dist/hooks.js')).href
+      // Identical visible Gherkin phrases use separate frozen invocations and guard policies.
+      const bindings = [{ caseId: 'test', steps }]
+      if (grouped) {
+        const other = structuredClone(steps)
+        for (const { invocation } of other)
+          for (const [key, value] of Object.entries(invocation.inputs))
+            if (value === 'Apricot') invocation.inputs[key] = 'Peach'
+        bindings.push({ caseId: 'other', steps: other })
+      }
       const source = generateExecutableBindings({
+        grouped,
         guarded: true,
         runtimeImport,
         sealedDefinitions,
         extensionModules: {},
         selectors,
-        bindings: [{ caseId: 'test', steps }],
+        bindings,
       })
-      const support = generateSupportFiles(runtimeImport, hooksImport, true, {
+      const policy = {
         ...probe,
         origin,
         caseId: 'test',
         bindings: check.bindings,
         operations: plan.operations.flat(),
-      })
+      }
+      const support = generateSupportFiles(
+        runtimeImport,
+        hooksImport,
+        true,
+        grouped ? [policy, { ...policy, caseId: 'other', query: 'Peach' }] : policy,
+      )
       await fs.writeFile(path.join(root, 'actions.mjs'), source)
       await fs.writeFile(path.join(root, 'hooks.mjs'), support[1].bytes)
       await fs.writeFile(
         path.join(root, 'test.feature'),
-        'Feature: Guarded\n  @ts_suite @tc_test\n  Scenario: Check\n' +
-          steps.map(s => '    ' + s.keywordText).join('\n') +
-          '\n',
+        'Feature: Guarded\n' +
+          bindings
+            .map(
+              ({ caseId, steps }) =>
+                '  @ts_suite_' +
+                caseId +
+                ' @tc_' +
+                caseId +
+                '\n  Scenario: Check\n' +
+                steps.map(s => '    ' + s.keywordText).join('\n') +
+                '\n',
+            )
+            .join('\n'),
       )
-      for (drift of kind === 'empty' ? ['none', 'div', 'row'] : ['none', 'form', 'redirect']) {
+      for (drift of grouped
+        ? ['none', 'div']
+        : kind === 'empty'
+          ? ['none', 'div', 'row']
+          : ['none', 'form', 'redirect']) {
         requests.length = 0
         const result = await promisify(execFile)(
           process.execPath,
@@ -169,11 +204,15 @@ it.each(['detail', 'empty'] as const)(
         expect(result.stdout + result.stderr).not.toContain('Apricot')
         expect(result.ok, result.stdout.slice(-2000) + result.stderr.slice(-1000)).toBe(drift === 'none')
         const outcome = result.stdout.match(/\{"event":"scenario::end".*?\}\}/g)
-        expect(outcome).toHaveLength(1)
+        expect(outcome).toHaveLength(bindings.length)
+        if (grouped) {
+          expect(result.stdout + result.stderr).not.toContain('Peach')
+          expect(JSON.parse(outcome![1]).data).toMatchObject({ status: 'passed', scenarioName: 'other' })
+        }
         expect(JSON.parse(outcome![0]).data.status).toBe(drift === 'none' ? 'passed' : 'failed')
         expect(requests).toEqual(
           kind === 'empty'
-            ? ['GET /explore', 'GET /explore?q=Apricot']
+            ? ['GET /explore', 'GET /explore?q=Apricot', ...(grouped ? ['GET /explore', 'GET /explore?q=Peach'] : [])]
             : drift === 'none'
               ? ['GET /explore', 'GET /explore?q=Apricot', 'GET /post']
               : ['GET /explore'],

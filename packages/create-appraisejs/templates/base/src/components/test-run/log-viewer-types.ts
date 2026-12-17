@@ -4,4 +4,5 @@ export interface LogMessage {
   timestamp: Date
 }
 
-export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected' | 'error' | 'completed' | 'loading'
+export type ConnectionStatus =
+  'connecting' | 'reconnecting' | 'connected' | 'disconnected' | 'error' | 'completed' | 'loading'

@@ -49,11 +49,13 @@ export default function ProjectSelector({
   cookieProjectId,
   className,
   composer = false,
+  onNavigate,
 }: {
   projects: NonNullable<ProjectNavigationProps['projects']>
   cookieProjectId?: string
   className?: string
   composer?: boolean
+  onNavigate?: () => void
 }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -75,6 +77,7 @@ export default function ProjectSelector({
         toast({ title: 'Project selection failed', description: response.message, variant: 'destructive' })
         return
       }
+      onNavigate?.()
       push(withProjectScope(fromAuthoring ? '/authoring' : equivalentProjectRoute(pathname), targetProjectId))
     })
   }
@@ -138,7 +141,7 @@ export default function ProjectSelector({
           className="size-8 shrink-0"
           aria-label="Project settings"
           title="Project settings"
-          render={<Link href={withProjectScope('/projects?configure=1', activeProject.id)} />}
+          render={<Link onNavigate={onNavigate} href={withProjectScope('/projects?configure=1', activeProject.id)} />}
         >
           <Settings aria-hidden="true" />
         </Button>

@@ -36,7 +36,7 @@ export async function verifyHistoricalRunFromProjectChat(
     await expect(statusAnswer).toContainText(
       `Runner start was recorded at ${originalAttempt.startedAt!.toISOString()}.`,
     )
-    await expect(statusAnswer).toContainText('Report evidence is valid')
+    await expect(statusAnswer).toContainText('The current report bytes match the sealed run evidence.')
     await expect(statusAnswer.getByRole('link', { name: /^Test run /i })).toHaveAttribute('href', runHref)
     const reportLink = statusAnswer.getByRole('link', { name: 'Report Open report', exact: true })
     await expect(reportLink).toHaveAttribute('href', `/reports/${reportId}?project=${projectId}`)

@@ -9,12 +9,21 @@ import { startRuntimeTrace, stopRuntimeTrace } from './trace-policy.ts'
 import { CustomWorld } from './world.ts'
 import { guardVerifiedRun, type VerifiedRun } from './verified-run.ts'
 
-let policy: VerifiedRun | undefined
+let policies: Map<string, VerifiedRun> | undefined
+const caseIds = new WeakMap<CustomWorld, string>()
 const verified = new WeakMap<CustomWorld, Awaited<ReturnType<typeof guardVerifiedRun>>>()
 /** Called once by the sealed capsule support module, before Cucumber creates its first world. */
-export function installVerifiedRun(input: VerifiedRun) {
-  if (policy || launchPromise || !input?.caseId) throw new Error('Unexpected verified run policy.')
-  policy = input
+export function installVerifiedRun(input: VerifiedRun | VerifiedRun[]) {
+  const entries = Array.isArray(input) ? input : [input]
+  if (
+    policies ||
+    launchPromise ||
+    !entries.length ||
+    entries.some(p => !p?.caseId) ||
+    new Set(entries.map(p => p.caseId)).size !== entries.length
+  )
+    throw new Error('Unexpected verified run policy.')
+  policies = new Map(entries.map(p => ['@tc_' + p.caseId, p]))
 }
 
 config()
@@ -87,13 +96,15 @@ BeforeAll(async function () {
 Before(async function (this: CustomWorld, scenario) {
   this.clearVars()
   this.clearBrowserRuntimeIssues()
-  if (policy) {
+  if (policies) {
+    const tags = scenario.pickle.tags.filter(tag => tag.name.startsWith('@tc_'))
+    const policy = tags.length === 1 ? policies.get(tags[0]!.name) : undefined
     if (
+      !policy ||
       (process.env.BROWSER || 'chromium') !== 'chromium' ||
       process.env.APPRAISE_ENV_PASSWORD ||
       process.env.APPRAISE_ENV_USERNAME ||
       new URL(process.env.APPRAISE_BASE_URL!).origin !== policy.origin ||
-      !scenario.pickle.tags.some(tag => tag.name === '@tc_' + policy!.caseId) ||
       scenario.pickle.steps.length !== policy.operations.length
     )
       throw new Error('Run does not match the approved anonymous scope.')
@@ -104,6 +115,7 @@ Before(async function (this: CustomWorld, scenario) {
       locale: 'en-US',
     })
     this.page = await this.context.newPage()
+    caseIds.set(this, policy.caseId)
     verified.set(this, await guardVerifiedRun(this.page, policy))
     return
   }
@@ -135,7 +147,7 @@ Before(async function (this: CustomWorld, scenario) {
 })
 
 BeforeStep(async function (this: CustomWorld, result) {
-  if (!policy) return
+  if (!policies) return
   const guard = verified.get(this)
   if (!guard) throw new Error('The verified run policy was not installed.')
   await guard.before(result.pickle.steps.findIndex(step => step.id === result.pickleStep.id))
@@ -143,12 +155,12 @@ BeforeStep(async function (this: CustomWorld, result) {
 
 AfterStep(async function (this: CustomWorld, result) {
   const status = result.result?.status
-  if (policy && status === 'PASSED')
+  if (policies && status === 'PASSED')
     await verified.get(this)!.after(result.pickle.steps.findIndex(step => step.id === result.pickleStep.id))
   if (status === 'FAILED') {
     currentScenarioStatus = 'failed'
 
-    if (!policy && !process.env.APPRAISE_ENV_PASSWORD && result.pickleStep?.text) {
+    if (!policies && !process.env.APPRAISE_ENV_PASSWORD && result.pickleStep?.text) {
       try {
         const screenshotDir = getAutomationScreenshotDir()
         await fs.mkdir(screenshotDir, { recursive: true })
@@ -190,15 +202,15 @@ After(async function (this: CustomWorld, scenario) {
       JSON.stringify({
         event: 'scenario::end',
         data: {
-          featureName: policy ? 'Verified Journey' : scenario.gherkinDocument?.feature?.name,
-          scenarioName: policy ? policy.caseId : scenario.pickle.name,
+          featureName: policies ? 'Verified Journey' : scenario.gherkinDocument?.feature?.name,
+          scenarioName: policies ? (caseIds.get(this) ?? 'unknown') : scenario.pickle.name,
           scenarioTags: scenario.pickle.tags?.map(tag => tag.name) ?? [],
           status,
           tracePath: relativeTracePath,
         },
       }) + '\n',
     )
-  if (!policy) report(currentScenarioStatus)
+  if (!policies) report(currentScenarioStatus)
   const blockedEvent = this.humanVerificationRequiredEvent()
 
   currentScenarioStatus = 'unknown'
@@ -206,13 +218,13 @@ After(async function (this: CustomWorld, scenario) {
   try {
     await this.page?.close()
     await this.context?.close()
-    if (policy && scenario.result?.status === 'PASSED') verified.get(this)!.complete()
+    if (policies && scenario.result?.status === 'PASSED') verified.get(this)!.complete()
   } catch (error) {
-    if (!policy) throw error
+    if (!policies) throw error
     report('failed')
     throw new Error('The verified browser session could not be finalized.')
   }
-  if (policy) report(scenario.result?.status.toLowerCase() ?? 'unknown')
+  if (policies) report(scenario.result?.status.toLowerCase() ?? 'unknown')
   // Emit only after the scenario-owned browser resources are closed. The
   // coordinator may terminate parallel managed execution as soon as it sees
   // this terminal automation-boundary event.

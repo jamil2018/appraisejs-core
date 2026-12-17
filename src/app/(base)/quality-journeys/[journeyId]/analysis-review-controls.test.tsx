@@ -399,8 +399,9 @@ describe('AnalysisReviewControls', () => {
       }),
     )
     const originalIdentity = mocks.requestRevision.mock.calls[0][0]
-    await user.click(screen.getByRole('button', { name: 'Send change' }))
+    await user.click(await screen.findByRole('button', { name: 'Send change' }))
     expect(mocks.requestRevision.mock.calls[1][0]).toEqual(originalIdentity)
+    await screen.findByRole('button', { name: 'Send change' })
     await user.type(screen.getByLabelText('Your requested change'), ' Include tax.')
     await user.click(screen.getByRole('button', { name: 'Send change' }))
     expect(mocks.requestRevision.mock.calls[2][0].idempotencyKey).not.toBe(originalIdentity.idempotencyKey)
@@ -447,10 +448,10 @@ describe('AnalysisReviewControls', () => {
     expect(mocks.requestRevision).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Send change' }))
     expect(mocks.requestRevision).toHaveBeenCalledOnce()
-    expect(screen.getByRole('alert')).toHaveTextContent('The change response was interrupted.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The change response was interrupted.')
     expect(screen.getByLabelText('Your requested change')).toHaveValue('Include declined cards.')
     const original = mocks.requestRevision.mock.calls[0][0]
-    await user.click(screen.getByRole('button', { name: 'Send change' }))
+    await user.click(await screen.findByRole('button', { name: 'Send change' }))
     expect(mocks.requestRevision.mock.calls[1][0]).toEqual(original)
     mounted.unmount()
     render(<AnalysisReviewControls {...props} />)
@@ -494,6 +495,53 @@ describe('AnalysisReviewControls', () => {
       }),
     )
   })
+  it('keeps the saved answer visible and moves focus only after the successor is published', async () => {
+    const props = {
+      journeyId: 'journey-focus',
+      stateHash: digest('c'),
+      analysisReviewHash: digest('b'),
+      answerable: true,
+      stage: 'ANALYSIS',
+      unresolvedQuestionIds: [],
+    }
+    const question = { ...analysis.questions[0], suggestedAnswers: ['Cards only', 'Cards and wallets'] }
+    const pending = { ...analysis, publication: null, questions: [question] }
+    const view = render(
+      <AnalysisReviewControls {...props} analysis={pending} unresolvedQuestionIds={[question.questionId]} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Cards only, recommended' }))
+    const answered = {
+      ...pending,
+      questions: [
+        {
+          ...question,
+          answers: [
+            {
+              answerId: 'answer-1',
+              answer: 'Cards only',
+              contentHash: digest('d'),
+              correctionOfAnswerId: null,
+              createdAt: new Date(),
+            },
+          ],
+        },
+      ],
+    }
+    view.rerender(<AnalysisReviewControls {...props} analysis={answered} />)
+    expect(screen.getByText('Saved answers (1)')).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'Acceptance criteria' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve criteria' })).not.toBeInTheDocument()
+    view.rerender(
+      <AnalysisReviewControls
+        {...props}
+        stage="ANALYSIS_REVIEW"
+        previousAnalyses={[answered]}
+        analysis={{ ...analysis, analysisRevisionId: 'revision-2', revision: 2, questions: [] }}
+      />,
+    )
+    expect(screen.getByRole('heading', { name: 'Acceptance criteria' })).toHaveFocus()
+  })
+
   it('shows durable feedback beside revised wording in a fresh browser context', () => {
     sessionStorage.clear()
     const previous = {
@@ -548,6 +596,35 @@ it('keeps a draft and the last published version out of the review while the ana
   view.rerender(<AnalysisReviewControls {...props} stage="ANALYSIS_REVIEW" analysis={{ ...analysis, questions: [] }} />)
   expect(screen.getByText('Pay by card.')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Approve criteria' })).toBeEnabled()
+})
+
+it('shows a restored custom draft without another click on Other or submitting it', async () => {
+  const user = userEvent.setup()
+  const question = { ...analysis.questions[0], suggestedAnswers: ['Card', 'Wallet', 'Other'] }
+  const review = (
+    <AnalysisReviewControls
+      journeyId="journey-1"
+      stage="ANALYSIS"
+      answerable
+      stateHash={digest('c')}
+      analysisReviewHash={digest('b')}
+      unresolvedQuestionIds={['payment-method']}
+      analysis={{ ...analysis, publication: null, questions: [question] }}
+    />
+  )
+  const view = render(review)
+  await user.click(screen.getByRole('button', { name: 'Other' }))
+  await user.type(screen.getByRole('textbox'), 'Bank transfer')
+  view.unmount()
+  render(review)
+  expect(screen.getByRole('textbox')).toHaveValue('Bank transfer')
+  const other = screen.getByRole('button', { name: 'Other' })
+  expect(other).toHaveAttribute('aria-expanded', 'true')
+  await user.click(other)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  await user.click(other)
+  expect(screen.getByRole('textbox')).toHaveValue('Bank transfer')
+  expect(mocks.answer).not.toHaveBeenCalled()
 })
 
 it('reveals a custom field only on Other and never reuses its text for a new question', async () => {

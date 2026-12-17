@@ -21,7 +21,7 @@ export default function OngoingTestRunsCard({ initialCount, link, projectId }: O
   const content = (
     <>
       <span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-        Running tests
+        Active runs
         <Activity className="size-4 shrink-0" aria-hidden />
       </span>
       <div className="flex flex-wrap items-center gap-2">

@@ -733,11 +733,21 @@ async function prepareM10AutomationFixtureInternal(
                 assertionStepIndex: operations.length - 1,
                 wouldFailIf: 'The final checkout assertion does not match the expected page.',
               },
+              ...(existing && !existing.receiptPilot
+                ? [
+                    {
+                      criterionIndex: 1,
+                      actionStepIndex: 0,
+                      assertionStepIndex: operations.length - 1,
+                      wouldFailIf: 'The exact confirmation title lists anything other than the selected pen.',
+                    },
+                  ]
+                : []),
             ],
             expectedSignals: savedHeading
               ? ['The saved Receipt heading is visible and contains LOCAL-123']
               : existing
-                ? ['An order ID is shown']
+                ? ['An order ID is shown', ...(existing.receiptPilot ? [] : ['Only the selected item is purchased'])]
                 : ['Checkout route'],
             steps: operations.map(({ definition, operation }, index) => ({
               stepId: `m10-step-${index}`,

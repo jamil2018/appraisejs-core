@@ -222,12 +222,13 @@ function TestCaseFormFieldError({ id, message }: { id: string; message?: string[
 }
 
 type WizardProgressProps = {
+  selectingTemplate: boolean
   steps: string[]
   currentStep: number
   onStepClick: (stepIndex: number) => void
 }
 
-function WizardProgress({ steps, currentStep, onStepClick }: WizardProgressProps) {
+function WizardProgress({ selectingTemplate, steps, currentStep, onStepClick }: WizardProgressProps) {
   const stepLineInset = `${50 / steps.length}%`
   const stepProgressWidth = steps.length > 1 ? `${(currentStep / (steps.length - 1)) * 100}%` : '0%'
 
@@ -266,9 +267,9 @@ function WizardProgress({ steps, currentStep, onStepClick }: WizardProgressProps
               <button
                 key={step}
                 type="button"
-                className="flex flex-col items-center gap-1 px-2 text-center"
+                className="app-focus flex flex-col items-center justify-end gap-1 rounded-md px-2 text-center"
                 onClick={() => onStepClick(index)}
-                disabled={isActive}
+                disabled={isActive || selectingTemplate}
                 aria-current={isActive ? 'step' : undefined}
               >
                 <span
@@ -1461,11 +1462,14 @@ const TestCaseForm = ({
   const draftPendingRef = useRef(false)
   const [isSavingDraft, setIsSavingDraft] = useState(false)
   const [draftError, setDraftError] = useState('')
+  const [suiteId] = selectedTestSuites
+  const invalidDraftSuite =
+    !suiteId || selectedTestSuites.length !== 1 || (draftEditing?.suiteId && draftEditing.suiteId !== suiteId)
+  const suiteError = 'Select exactly one intended suite for this draft.'
   async function saveDraft() {
     if (!draftEditing || draftPendingRef.current) return
-    const [suiteId] = selectedTestSuites
-    if (!suiteId || selectedTestSuites.length !== 1 || (draftEditing.suiteId && draftEditing.suiteId !== suiteId)) {
-      setDraftError('Select exactly one intended suite for this draft.')
+    if (invalidDraftSuite) {
+      setDraftError(suiteError)
       return
     }
     draftPendingRef.current = true
@@ -1594,7 +1598,7 @@ const TestCaseForm = ({
             <Save className="size-4" aria-hidden />
             {isSavingDraft ? 'Saving draft…' : 'Save draft'}
           </Button>
-          {draftError && (
+          {draftError && (draftError !== suiteError || invalidDraftSuite) && (
             <p role="alert" className="text-sm text-danger">
               {draftError}
             </p>
@@ -1602,6 +1606,7 @@ const TestCaseForm = ({
         </div>
       )}
       <WizardProgress
+        selectingTemplate={hasTemplateSelectionStep && currentStep === 0}
         steps={wizardSteps}
         currentStep={currentStep}
         onStepClick={step => (step === flowStepIndex ? goToFlowStep() : onWizardStepClick(step))}

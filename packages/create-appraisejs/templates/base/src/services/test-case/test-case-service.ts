@@ -4,7 +4,7 @@ import { encodeCleanPublicationBindingV2 } from '@/lib/quality-journey/first-pub
 import { inspectCleanFirstPublicationInTransaction } from '@/services/authoring/first-publication-v2-census'
 import { withFirstPublicationV2Custody } from '@/services/authoring/first-publication-v2-custody'
 import { inspectStoredFirstPublicationV2 } from '@/services/authoring/first-publication-v2-reader'
-import storageV2 from '../../../scripts/first-scenario-review/storage-v2-pins.json'
+import storageV2 from '../../../scripts/first-scenario-review/storage-v2-pins.json' with { type: 'json' }
 import { createHash, randomUUID } from 'node:crypto'
 import { testCaseSchema } from '@/constants/form-opts/test-case-form-opts'
 import { generateUniqueTestCaseIdentifier } from '@/lib/test-case-utils'

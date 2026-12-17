@@ -2,6 +2,7 @@
 
 import { ClipboardList, FileText, ListChecks, PanelRight, Play, X } from 'lucide-react'
 import Link from 'next/link'
+import { NativeSelect } from '@/components/ui/native-select'
 import {
   createContext,
   use,
@@ -339,8 +340,7 @@ function ArtifactSwitcher({ artifact }: { artifact: OpenArtifact }) {
   return (
     <label className="flex shrink-0 flex-col gap-1 border-b border-border px-4 py-2 text-xs text-muted-foreground">
       Switch artifact
-      <select
-        className="app-focus h-9 w-full min-w-0 rounded-md border border-input bg-card px-2 text-sm text-foreground"
+      <NativeSelect
         value={artifact.href}
         onChange={event => {
           const entry = groups
@@ -360,7 +360,7 @@ function ArtifactSwitcher({ artifact }: { artifact: OpenArtifact }) {
               ))}
             </optgroup>
           ))}
-      </select>
+      </NativeSelect>
     </label>
   )
 }

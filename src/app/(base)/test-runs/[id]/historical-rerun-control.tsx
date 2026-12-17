@@ -59,6 +59,7 @@ export function HistoricalRerunControl({
       </p>
     )
   if (review.status !== 'ready') return null
+  const scenarioRevisionId = review.selectedScenarioRevisionId
   const permission = result?.status === 'permission' ? result : undefined
   function submit(reviewHash: string) {
     startTransition(async () => {
@@ -67,6 +68,7 @@ export function HistoricalRerunControl({
           testRunId,
           projectId,
           reviewHash,
+          ...(scenarioRevisionId && { scenarioRevisionId }),
           ...(chat && { chat }),
           ...(permission ? { permission: permission.permission } : {}),
         })

@@ -1,13 +1,12 @@
 'use client'
 
-import { Button } from '@/components/ui/button'
+import { FormSubmitButton } from '@/components/form/form-controls'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { locatorGroupFormOpts, locatorGroupSchema, LocatorGroup } from '@/constants/form-opts/locator-group-form-opts'
 import { toast } from '@/hooks/use-toast'
 import { ActionResponse } from '@/types/form/actionHandler'
 import { useForm } from '@tanstack/react-form'
-import { Save } from 'lucide-react'
 import { TanStackForm } from '@/lib/form/tanstack-form'
 import React, { useCallback, useRef } from 'react'
 import { z } from 'zod'
@@ -158,7 +157,7 @@ const LocatorGroupForm = ({
                 value={field.state.value || null}
                 onValueChange={value => field.handleChange(value)}
               >
-                <SelectTrigger>
+                <SelectTrigger id={field.name}>
                   <SelectValue placeholder="Select a module" />
                 </SelectTrigger>
                 <SelectContent isEmpty={moduleList.length === 0}>
@@ -196,7 +195,7 @@ const LocatorGroupForm = ({
                 id={field.name}
                 value={field.state.value}
                 onChange={e => field.handleChange(e.target.value)}
-                placeholder="Enter the route of page the locator group is for. Default is '/' (root)"
+                placeholder="Enter / for the root page or /login"
               />
               {field.state.meta.isTouched &&
                 field.state.meta.errors.map(error => (
@@ -214,12 +213,7 @@ const LocatorGroupForm = ({
 
       <div className="flex border-t border-border pt-4 lg:col-span-2">
         <form.Subscribe selector={formState => [formState.canSubmit, formState.isSubmitting]}>
-          {([canSubmit, isSubmitting]) => (
-            <Button type="submit" disabled={!canSubmit}>
-              <Save className="size-4" aria-hidden />
-              <span className="font-bold">{isSubmitting ? '...' : 'Save'}</span>
-            </Button>
-          )}
+          {([canSubmit, isSubmitting]) => <FormSubmitButton canSubmit={canSubmit} isSubmitting={isSubmitting} />}
         </form.Subscribe>
       </div>
     </TanStackForm>

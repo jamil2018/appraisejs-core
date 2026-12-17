@@ -7,7 +7,7 @@ describe('project scope cleanup route', () => {
   it('clears the active project cookie and returns to a local path', () => {
     const response = GET(new NextRequest('http://localhost:3000/api/internal/project-scope/clear?returnTo=%2Freports'))
 
-    expect(response.headers.get('location')).toBe('http://localhost:3000/reports')
+    expect(response.headers.get('location')).toBe('/reports')
     expect(response.cookies.get('appraise-active-project')?.value).toBe('')
   })
 
@@ -16,6 +16,6 @@ describe('project scope cleanup route', () => {
       new NextRequest('http://localhost:3000/api/internal/project-scope/clear?returnTo=%2F%2Fevil.example'),
     )
 
-    expect(response.headers.get('location')).toBe('http://localhost:3000/')
+    expect(response.headers.get('location')).toBe('/')
   })
 })

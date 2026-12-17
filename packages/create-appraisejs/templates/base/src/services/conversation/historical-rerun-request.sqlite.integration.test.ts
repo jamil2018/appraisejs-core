@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { groupedRunId } from '@/lib/quality-journey/execution-groups'
 import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
 import { seedPreparedJourneyExecution } from '@/test/prepared-journey-execution-fixture'
 import { resolveFailureReference } from './failure-chat-references'
@@ -35,52 +36,116 @@ describe('historical rerun lookup in project chat', () => {
       },
     })
     for (const id of ['first', 'second']) {
-      await client.testRun.create({
-        data: {
-          id,
-          runId: `run-${id}`,
-          name: `Quality Journey ${id}`,
-          environmentId: 'environment-execution',
-          targetProjectId: target.targetProjectId,
-          environmentSnapshotJson: '{}',
-          environmentSnapshotHash: 'fixture',
-          environmentSnapshotVersion: 1,
-          intent: 'QUALITY_JOURNEY',
-          status: 'COMPLETED',
-          result: 'FAILED',
-          testCases: {
-            create: { testCaseId: target.testCaseId, ...(id === 'first' ? { testSuiteId: 'checkout-suite' } : {}) },
-          },
-          reports: { create: { id: `report-${id}`, name: 'Saved report', targetProjectId: target.targetProjectId } },
+      await seedRun(client, target, id)
+    }
+  }, 30_000)
+
+  async function seedRun(
+    client: PrismaClient,
+    target: Awaited<ReturnType<typeof seedPreparedJourneyExecution>>,
+    id: string,
+    sources?: { preparedCapsuleId: string; scenarioRevisionId: string; testCaseId: string }[],
+  ) {
+    await client.testRun.create({
+      data: {
+        id,
+        runId: `run-${id}`,
+        name: `Quality Journey ${id}`,
+        environmentId: 'environment-execution',
+        targetProjectId: target.targetProjectId,
+        environmentSnapshotJson: '{}',
+        environmentSnapshotHash: 'fixture',
+        environmentSnapshotVersion: 1,
+        intent: 'QUALITY_JOURNEY',
+        status: 'COMPLETED',
+        result: 'FAILED',
+        testCases: {
+          create: sources
+            ? sources.map(s => ({ testCaseId: s.testCaseId }))
+            : { testCaseId: target.testCaseId, ...(id === 'first' ? { testSuiteId: 'checkout-suite' } : {}) },
         },
-      })
-      await client.qualityJourneyExecutionCycle.create({
-        data: {
-          id: `cycle-${id}`,
-          journeyId: target.journeyId,
-          targetProjectId: target.targetProjectId,
-          cycleId: target.cycleId,
-          preparedCapsulesJson: JSON.stringify([{ preparedCapsuleId: target.preparedRuntimeCapsuleIds[0] }]),
-          preparedCapsulesHash: 'fixture',
-          environmentId: 'environment-execution',
-          environmentSnapshotJson: '{}',
-          environmentSnapshotHash: 'fixture',
-          environmentSnapshotVersion: 1,
-          targetFingerprint: 'fixture',
-          stateHash: 'fixture',
-          idempotencyKey: id,
-          requestHash: 'fixture',
-          status: 'COMPLETED',
-          testRuns: {
-            create: {
-              id: `binding-${id}`,
-              runId: `run-${id}`,
-              testRunId: id,
-              preparedCapsuleId: target.preparedRuntimeCapsuleIds[0]!,
-            },
+        reports: { create: { id: `report-${id}`, name: 'Saved report', targetProjectId: target.targetProjectId } },
+      },
+    })
+    await client.qualityJourneyExecutionCycle.create({
+      data: {
+        id: `cycle-${id}`,
+        journeyId: target.journeyId,
+        targetProjectId: target.targetProjectId,
+        cycleId: target.cycleId,
+        preparedCapsulesJson: JSON.stringify(sources ?? [{ preparedCapsuleId: target.preparedRuntimeCapsuleIds[0] }]),
+        preparedCapsulesHash: 'fixture',
+        environmentId: 'environment-execution',
+        environmentSnapshotJson: '{}',
+        environmentSnapshotHash: 'fixture',
+        environmentSnapshotVersion: 1,
+        targetFingerprint: 'fixture',
+        stateHash: 'fixture',
+        idempotencyKey: id,
+        requestHash: 'fixture',
+        status: 'COMPLETED',
+        testRuns: {
+          create: {
+            id: `binding-${id}`,
+            runId: `run-${id}`,
+            testRunId: id,
+            preparedCapsuleId: target.preparedRuntimeCapsuleIds[0]!,
           },
         },
+      },
+    })
+  }
+
+  it('requires a specific approved scenario within a shared run and targets it by case or revision', async () => {
+    const file = join(workspace, 'grouped.db')
+    await copyMigratedTestDatabase(file)
+    const grouped = new PrismaClient({ datasources: { db: { url: `file:${file}?connection_limit=1` } } })
+    try {
+      const seed = await seedPreparedJourneyExecution(grouped, workspace, {
+        label: 'Guest checkout',
+        capsuleCount: 2,
+        separateSuites: true,
       })
+      const sources = seed.preparedRuntimeCapsuleIds.map((preparedCapsuleId, i) => ({
+        preparedCapsuleId,
+        scenarioRevisionId: 'scenario-r' + (i + 1),
+        testCaseId: i ? 'case-execution-2' : seed.testCaseId,
+      }))
+      const testRunId = groupedRunId(seed.cycleId, sources)
+      await seedRun(grouped, seed, testRunId, sources)
+      const context = { kind: 'TEST_RUN', id: testRunId }
+      const ambiguous = await answerHistoricalRerun(seed.targetProjectId, '', context, grouped)
+      expect(ambiguous.content).toContain('Several historical checks')
+      expect(ambiguous.content).toContain('scenario-r1')
+      expect(ambiguous.content).toContain('scenario-r2')
+      expect(ambiguous.records.map(row => row.id)).toEqual([testRunId])
+      expect(review).not.toHaveBeenCalled()
+      review.mockResolvedValue({
+        status: 'ready',
+        scenarioRevisionId: 'scenario-r2',
+        scenarioTitle: 'Second',
+        reviewHash: 'sha256:' + 'b'.repeat(64),
+        portfolioRevision: 1,
+        attemptId: 'second',
+      })
+      for (const query of ['case-execution-2', 'scenario-r2']) {
+        const answer = await answerHistoricalRerun(seed.targetProjectId, query, context, grouped)
+        expect(review.mock.lastCall?.[0]).toEqual({
+          targetProjectId: seed.targetProjectId,
+          testRunId,
+          scenarioRevisionId: 'scenario-r2',
+        })
+        expect(answer.records[0]?.historicalRerun?.scenarioRevisionId).toBe('scenario-r2')
+      }
+      const first = await answerHistoricalRerun(
+        seed.targetProjectId,
+        'case-execution-2',
+        { kind: 'TEST_CASE', id: seed.testCaseId },
+        grouped,
+      )
+      expect(first.records).toEqual([])
+    } finally {
+      await grouped.$disconnect()
     }
   }, 30_000)
 

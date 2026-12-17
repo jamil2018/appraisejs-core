@@ -2056,7 +2056,11 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       await expect(
         startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
       ).rejects.toThrow('UNKNOWN')
-      expect(localSender.cursorBind).toHaveBeenCalledWith(undefined, 'TEST_SCENARIO_DESIGNER')
+      expect(localSender.cursorBind).toHaveBeenCalledWith(
+        undefined,
+        'TEST_SCENARIO_DESIGNER',
+        expect.objectContaining(f.scope),
+      )
       const before = await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })
       const original = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
         where: { dispatchAdapterId: 'APP_SERVER_LOCAL_V1_PREPARATION_TEST_SCENARIO_DESIGNER' },
@@ -2285,6 +2289,54 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       }),
     ).toBe(0)
   }, 30_000)
+
+  it('issues one new attempt only on explicit correction of a rejected coverage check', async () => {
+    const f = await localFixture()
+    localSender.run.mockResolvedValue('[]')
+    for (let n = 1; n <= 3; n++) {
+      await expect(
+        startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
+      ).rejects.toThrow('UNKNOWN')
+      const correction = await getAppManagedScenarioDesignCorrection(f.scope, f.client)
+      const request = {
+        ...(await f.input('TEST_SCENARIO_DESIGNER')),
+        attemptId: correction!.attemptId,
+        expectedFailureHash: correction!.failureHash,
+      }
+      if (n < 3) {
+        await requestAppManagedScenarioDesignCorrection(request, f.client)
+        continue
+      }
+      const attempt = await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: request.attemptId } })
+      const failure = {
+        ...JSON.parse(attempt.failureJson!),
+        state: 'REJECTED',
+        rejection: {
+          kind: 'SCHEMA',
+          issues: [{ code: 'custom', path: 'behavioralIntent.coverageChecks', message: 'Missing a direct check' }],
+        },
+      }
+      await f.client.qualityJourneyWorkAttempt.update({
+        where: { id: attempt.id },
+        data: { failureJson: canonicalContractJson(failure) },
+      })
+      await expect(requestAppManagedScenarioDesignCorrection(request, f.client)).rejects.toThrow()
+      const exact = { ...request, expectedFailureHash: hashCanonical(failure) }
+      const result = await requestAppManagedScenarioDesignCorrection(exact, f.client)
+      expect(result.successorAttempt).toBe(4)
+      await expect(requestAppManagedScenarioDesignCorrection(exact, f.client)).rejects.toThrow()
+      expect(localSender.run).toHaveBeenCalledTimes(3)
+      const successor = await f.client.qualityJourneyWorkAuthorization.findFirstOrThrow({
+        where: { supersedesAuthorizationId: attempt.authorizationId },
+      })
+      expect(successor.maxAttempts).toBe(1)
+      await expect(
+        startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
+      ).rejects.toThrow('UNKNOWN')
+      expect(localSender.run).toHaveBeenCalledTimes(4)
+      expect(await f.client.qualityJourneyWorkAttempt.count({ where: { authorizationId: successor.id } })).toBe(1)
+    }
+  }, 30000)
 
   it('keeps the original authorization attempt ceiling across distinct rejected design assignments', async () => {
     const f = await localFixture()

@@ -50,7 +50,10 @@ export function ChatJourneyResultCard({
           const failure = run.outcome === 'FAILED' ? run.steps.find(step => step.status === 'FAILED') : undefined
           const skipped = run.outcome !== 'UNVERIFIED' ? run.steps.filter(step => step.status === 'SKIPPED').length : 0
           return (
-            <li key={run.testRunId} className="space-y-2 rounded-xl border border-border/35 bg-muted/30 px-3 py-3">
+            <li
+              key={run.scenarioRevisionId ?? run.testRunId}
+              className="space-y-2 rounded-xl border border-border/35 bg-muted/30 px-3 py-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="min-w-0 break-words font-medium">{run.title ?? `Test run ${index + 1}`}</span>
                 <StatusBadge {...outcomes[run.outcome]} />
@@ -86,7 +89,7 @@ export function ChatJourneyResultCard({
                 <a
                   className="app-focus text-xs text-info underline underline-offset-4"
                   href={withProjectScope(
-                    `/quality-journeys/${encodeURIComponent(scope.journeyId)}/release-review/${encodeURIComponent(run.testRunId)}`,
+                    `/quality-journeys/${encodeURIComponent(scope.journeyId)}/release-review/${encodeURIComponent(run.testRunId)}${run.scenarioRevisionId ? '?scenarioRevisionId=' + encodeURIComponent(run.scenarioRevisionId) : ''}`,
                     scope.projectId,
                   )}
                 >

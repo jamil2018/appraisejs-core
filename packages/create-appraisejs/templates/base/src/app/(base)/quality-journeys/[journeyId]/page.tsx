@@ -1,3 +1,6 @@
+import { ProviderIcon } from '@/components/quality-journey/provider-icon'
+import { journeyConversationWhere } from '@/services/conversation/journey-conversation-thread-storage'
+import { journeyDisplayTitle } from './journey-display-title'
 import { readJourneyAccess } from '@/services/coordinator/journey-sign-in'
 import { JourneyAccess } from './journey-sign-in'
 import { readJourneyDesigner } from '@/services/coordinator/journey-design-service'
@@ -354,7 +357,12 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     select: { revisions: { orderBy: { revision: 'asc' }, take: 1, select: { contentJson: true } } },
   })
   const requirement = journey?.revisions[0]?.contentJson
-  return { title: requirement ? qualityJourneyRequirementSummary(requirement) : 'Quality Journey' }
+  if (!requirement) return { title: 'Quality Journey' }
+  const thread = await prisma.projectConversation.findFirst({
+    where: journeyConversationWhere({ targetProjectId, journeyId }),
+    select: { title: true },
+  })
+  return { title: journeyDisplayTitle(thread?.title ?? qualityJourneyRequirementSummary(requirement)) }
 }
 
 function detailPresentation(
@@ -535,7 +543,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard,
     case 'ANALYSIS_REVIEW':
       return activeAnalysis &&
         ((stage === 'ANALYSIS_REVIEW' && activeAnalysis.publication) ||
-          (answerable && activeAnalysis.questions.some(question => !question.answers.length))) ? (
+          (answerable && activeAnalysis.questions.length > 0)) ? (
         <section id="analysis" tabIndex={-1} className="space-y-3">
           <AnalysisReviewControls
             discoveryReady={discoverySetup?.ready ?? true}
@@ -910,13 +918,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     !initialSnapshot?.activity?.running
   const checkAlternatives = showAgentSetup && detail.attempts.length === 0
   const title = requirementSummary.split('\n')[0].slice(0, 100)
-  const titleWords = requirementSummary
-    .split('\n', 1)[0]
-    .replace(/https?:\/\/\S+/gi, '')
-    .split(/(?<=[.!?])\s+/, 1)[0]
-    .trim()
-  const displayTitle =
-    (titleWords.length > 76 ? `${titleWords.slice(0, 77).replace(/\s+\S*$/, '')}…` : titleWords) || 'Quality Journey'
+  const displayTitle = thread?.conversation.title || journeyDisplayTitle(requirementSummary)
   const focusHasDecisionCard =
     (focus.destination === 'analysis' && Boolean(activeAnalysis)) ||
     (focus.kind === 'review-changes' && stage === 'SCENARIO_REVIEW')
@@ -1134,6 +1136,8 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             runs={recordedResults}
             gaps={reportItem?.gaps?.map(g => ({
               ...g,
+              scenarioRevisionIds:
+                activeReport?.coverage.find(row => row.requirementId === g.requirementId)?.scenarioRevisionIds ?? [],
               testRunIds: activeReport?.coverage.find(row => row.requirementId === g.requirementId)?.testRunIds ?? [],
             }))}
             scope={{ projectId: project.id, journeyId }}
@@ -1201,7 +1205,15 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                   stage={stage}
                   question={hasQuestion}
                 />
-                <h1 className="break-words text-xl font-semibold tracking-tight sm:text-2xl">{displayTitle}</h1>
+                <h1
+                  aria-label={displayTitle}
+                  className="flex items-center gap-2 break-words text-xl font-semibold tracking-tight sm:text-2xl"
+                >
+                  {journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' && (
+                    <ProviderIcon provider={selectedProvider} label />
+                  )}
+                  <span className="min-w-0">{displayTitle}</span>
+                </h1>
                 <TemplateProvenance projectId={project.id} journeyId={journeyId} />
               </div>
               <div className="flex flex-wrap items-center gap-2">

@@ -10,9 +10,50 @@ import { automaticChecks } from './journey-design-automatic'
 
 const hits: string[] = []
 let html = ''
+let currentReference = ''
+const servedActions: string[] = []
 const server = createServer((req, res) => {
   hits.push(req.method + ' ' + req.url)
   const path = req.url?.split('?')[0]
+  if (path === '/main.js')
+    return res
+      .writeHead(200, { 'content-type': 'application/javascript' })
+      .end(
+        'const client={createServerReference(id){return id}}; const current = client.createServerReference("' +
+          currentReference +
+          '",client.callServer,void 0,client.findSourceMapURL,"findBooks");',
+      )
+  if (req.method === 'POST' && req.headers['next-action']) {
+    servedActions.push(String(req.headers['next-action']))
+    return res.writeHead(200, { 'content-type': 'text/x-component' }).end('0:{"a":"$@1"}\n1:[]\n')
+  }
+  if (path === '/catalog/search' && req.method === 'POST') {
+    let body = ''
+    req.on('data', chunk => {
+      body += chunk
+    })
+    req.on('end', () =>
+      res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          title: ['{"query":"New catalog"}', 'q=New+catalog'].includes(body) ? 'New catalog' : 'Wrong',
+        }),
+      ),
+    )
+    return
+  }
+  if (req.headers.rsc === '1' && path?.startsWith('/search/Structured')) {
+    const value = path.slice('/search/'.length)
+    const searchQuery = value === 'StructuredWrong' ? 'Other' : value
+    const results = value === 'StructuredNonEmpty' ? [{ title: 'Article' }] : []
+    res
+      .writeHead(200, { 'content-type': 'text/x-component' })
+      .end(
+        (value === 'StructuredOrphan' ? '0:{}' : '0:{"f":["$L6"]}') +
+          '\n6:' +
+          JSON.stringify(['$', '$L10', null, { searchQuery, results }]),
+      )
+    return
+  }
   if (req.headers.rsc === '1') {
     res
       .writeHead(200, { 'content-type': 'text/x-component' })
@@ -110,22 +151,43 @@ async function verify(probe: ObserverProbe) {
     await browser.close()
   }
 }
-async function replay(probe: ObserverProbe, bindings: Awaited<ReturnType<typeof verify>>['bindings']) {
+type SearchBindings = Awaited<ReturnType<typeof verify>>['bindings']
+async function replay(
+  probe: ObserverProbe,
+  bindings: SearchBindings,
+  setup?: { probe: ObserverProbe; bindings: SearchBindings },
+) {
   const { page, close } = await startJourneyObserver()
   try {
-    const steps = designPlan(scope.origin, {
-      id: 'v',
-      claimRevisionId: 'c',
-      observationId: 'o',
-      evidenceHash: 'h',
-      probe: { ...probe, requirementIds: ['r'] },
-      bindings,
-    }).steps.flatMap(s => s.actions)
+    const plan = (probe: ObserverProbe, bindings: SearchBindings) =>
+      designPlan(scope.origin, {
+        id: 'v',
+        claimRevisionId: 'c',
+        observationId: 'o',
+        evidenceHash: 'h',
+        probe: { ...probe, requirementIds: ['r'] },
+        bindings,
+      }).steps
+    const initial = setup ? plan(setup.probe, setup.bindings).flatMap(s => s.actions) : []
+    const steps = [
+      ...initial,
+      ...plan(probe, bindings)
+        .slice(setup ? 1 : 0)
+        .flatMap(s => s.actions),
+    ]
     const guard = await guardVerifiedRun(page, {
       ...probe,
       origin: scope.origin,
       caseId: 'case',
       bindings,
+      ...(setup && {
+        searchSetup: {
+          query: setup.probe.query!,
+          expected: setup.probe.expected!,
+          bindings: setup.bindings,
+          operationCount: initial.length,
+        },
+      }),
       loadResources: true,
       operations: steps.map(s => s.id),
     })
@@ -134,11 +196,13 @@ async function replay(probe: ObserverProbe, bindings: Awaited<ReturnType<typeof 
       const target = op.css ? page.locator(op.css) : undefined
       if (op.id === 'browser.navigation.goto') await page.goto(scope.origin + '/')
       if (op.id === 'browser.mouse.click') await target!.click()
-      if (op.id === 'browser.forms.fill') await target!.fill(probe.query!)
+      if (op.id === 'browser.forms.fill') await target!.fill(String(op.parameters!.value))
       if (op.id === 'browser.keyboard.press.key.on.element') await target!.press('Enter')
-      if (op.id === 'browser.assertions.value') expect(await target!.inputValue()).toBe(probe.query)
+      if (op.id === 'browser.assertions.value') expect(await target!.inputValue()).toBe(op.parameters!.value)
+      if (op.id === 'browser.element.property.assertion.assert.element.count')
+        expect(await target!.count()).toBe(op.parameters!.expected)
       if (op.id === 'browser.text.assertion.assert.element.equals.text')
-        expect(await target!.innerText()).toBe(probe.expected)
+        expect(await target!.innerText()).toBe(op.parameters!.elementText)
       await guard.after(index)
     }
     guard.complete()
@@ -146,6 +210,38 @@ async function replay(probe: ObserverProbe, bindings: Awaited<ReturnType<typeof 
     await close()
   }
 }
+it('checks a second search from the first result page and refuses stale results', async () => {
+  const probe = { ...search, pressEnter: true as const }
+  const empty = { ...probe, kind: 'empty' as const, query: 'Missing', expected: 'No posts found' }
+  html = clientSearch
+    .replace("fetch('/',", 'fetch(location.pathname,')
+    .replace(
+      "='<article><h2>'+text+'</h2></article>'",
+      "=input.value==='Missing' ? '<section><h2>No posts found</h2></section>' : '<article><h2>'+text+'</h2></article>'",
+    )
+  const first = await verify(empty)
+  const second = await verify(probe)
+  expect(first.status, first.reason).toBe('VERIFIED')
+  expect(second.status, second.reason).toBe('VERIFIED')
+  hits.length = 0
+  const setup = { probe: empty, bindings: first.bindings }
+  await replay(probe, second.bindings, setup)
+  expect(hits.filter(h => h === 'GET /')).toHaveLength(1)
+  expect(hits.some(h => h.startsWith('GET /search/Missing'))).toBe(true)
+  expect(hits.some(h => h.startsWith('GET /search/New%20catalog'))).toBe(true)
+  expect(hits.every(h => h.startsWith('GET '))).toBe(true)
+  servedActions.length = 0
+  currentReference = '3'.repeat(42)
+  html =
+    '<script src="/main.js"></script>' +
+    html
+      .replace("'next-action':'opaque'", "'next-action':current")
+      .replace("body:'ignored'", 'body:JSON.stringify([input.value])')
+  await replay(probe, second.bindings, setup)
+  expect(servedActions).toEqual([currentReference, currentReference])
+  html = html.replace("input.value==='Missing'", 'true')
+  await expect(replay(probe, second.bindings, setup)).rejects.toThrow(/scope or page state changed/)
+}, 25000)
 it.each([
   {
     name: 'JS search with Next suggestions and client-side results',
@@ -158,6 +254,25 @@ it.each([
     probe: search,
     content: retrySuggestion(),
     destination: '/search/New%20catalog',
+  },
+  {
+    name: 'a keyboard search trimmed by the app',
+    probe: { ...search, query: 'The case for a slower kitchen'.repeat(3).slice(0, 79) + ' ' },
+    content: clientSearch.replace('encodeURIComponent(input.value)', 'encodeURIComponent(input.value.trim())'),
+    destination: '/search/' + encodeURIComponent('The case for a slower kitchen'.repeat(3).slice(0, 79)),
+  },
+  {
+    name: 'nested catalog result path',
+    probe: search,
+    content: clientSearch.replace("'/search/'", "'/library/results/'"),
+    destination: '/library/results/New%20catalog',
+  },
+  {
+    name: 'a site-specific search form and field',
+    probe: search,
+    content:
+      '<header><form action="/catalog"><input name="keyword" type="search" aria-label="Search posts"></form></header>',
+    destination: '/catalog?keyword=New+catalog',
   },
   {
     name: 'native separate results route',
@@ -180,6 +295,12 @@ it.each([
     probe: activate,
     content: tab.replace('document.querySelector', "history.pushState({},'', '/catalog');document.querySelector"),
     destination: '/catalog',
+  },
+  {
+    name: 'public link with a custom filter',
+    probe: { ...activate, targetRole: 'link' as const },
+    content: '<main><a href="/catalog?rating=4&facet=green">Latest</a></main>',
+    destination: '/catalog?rating=4&facet=green',
   },
   {
     name: 'link with a filter parameter',
@@ -207,6 +328,50 @@ it.each([
     expect((await verify(probe)).bindings).toEqual(design.bindings)
     await replay(probe, design.bindings)
     expect(hits.every(h => h.startsWith('GET '))).toBe(true)
+  },
+  25000,
+)
+
+it('resolves the current search action again after a deployment without changing the approved scenario', async () => {
+  html =
+    '<script src="/main.js"></script>' +
+    clientSearch
+      .replace("'next-action':'opaque'", "'next-action':current")
+      .replace("body:'ignored'", 'body:JSON.stringify([input.value])')
+  servedActions.length = 0
+  currentReference = '1'.repeat(42)
+  const check = await verify(search)
+  expect(check.status, check.reason).toBe('VERIFIED')
+  currentReference = '2'.repeat(42)
+  await replay(search, check.bindings)
+  expect(servedActions).toEqual(['1'.repeat(42), '2'.repeat(42)])
+}, 25000)
+
+it.each(['application/json', 'application/x-www-form-urlencoded'])(
+  'designs and replays a catalog search using %s',
+  async mime => {
+    const probe = { ...search, fieldName: 'Find books' }
+    html =
+      '<header><input role="searchbox" aria-label="Find books"></header><main></main><script>' +
+      'const box=document.querySelector("input");box.onkeydown=async e=>{if(e.key!=="Enter")return;' +
+      'const result=await fetch("/catalog/search",{method:"POST",headers:{"content-type":"' +
+      mime +
+      '"},body:' +
+      (mime === 'application/json' ? 'JSON.stringify({query:box.value})' : 'new URLSearchParams({q:box.value})') +
+      '}).then(r=>r.json());document.querySelector("main").innerHTML="<article><h2>"+result.title+"</h2></article>"}</script>'
+    if (mime === 'application/x-www-form-urlencoded')
+      html = html
+        .replace('<input', '<form><input name="q"')
+        .replace('</header>', '</form></header>')
+        .replace(
+          'box.onkeydown=async e=>{if(e.key!=="Enter")return;',
+          'box.form.onsubmit=async e=>{e.preventDefault();',
+        )
+    hits.length = 0
+    const design = await verify(probe)
+    expect(design.status, design.reason).toBe('VERIFIED')
+    await replay(probe, design.bindings)
+    expect(hits.filter(h => h === 'POST /catalog/search')).toHaveLength(2)
   },
   25000,
 )
@@ -244,6 +409,29 @@ it('collects actual labels during exploration and turns a specific requirement i
   } finally {
     await close()
   }
+})
+it('distinguishes reading and filtering from changing data', async () => {
+  const { needsInteractionPermission } = await import('./journey-observer-document')
+  for (const label of [
+    'Search by book',
+    'Sort by rate',
+    'View comment',
+    'Clear all filters',
+    'Order by title',
+    'View post',
+  ])
+    expect(needsInteractionPermission(label), label).toBe(false)
+  for (const label of [
+    'Create draft',
+    'Edit post',
+    'Delete entry',
+    'Send',
+    'Vote',
+    'Post comment',
+    'Book now',
+    'Clear all',
+  ])
+    expect(needsInteractionPermission(label), label).toBe(true)
 })
 it('requires specific permission before a consequential click and never treats a blocked write as a success', async () => {
   hits.length = 0
@@ -325,6 +513,43 @@ it.each([
   expect(hits.every(h => h.startsWith('GET '))).toBe(true)
 })
 
+it.each([
+  'Structured',
+  'StructuredOrphan',
+  'StructuredWrong',
+  'StructuredNonEmpty',
+  'StructuredPost',
+  'StructuredCount',
+  'StructuredHidden',
+])(
+  'checks the result list, count, visible message and suggestion links for %s',
+  async query => {
+    const probe = { ...search, kind: 'empty' as const, query, expected: 'No posts found' }
+    const extra =
+      query === 'StructuredPost'
+        ? '<a href="/posts/story">Story</a>'
+        : query === 'StructuredHidden'
+          ? '<article hidden>Hidden</article>'
+          : ''
+    html = clientSearch.replace(
+      "<article><h2>'+text+'</h2></article>",
+      '<span>' +
+        (query === 'StructuredCount' ? 1 : 0) +
+        ' matches</span><div><h2>No posts found</h2><p>Suggested searches</p><div><a href="/search/Fruit">Fruit</a></div>' +
+        extra +
+        '</div>',
+    )
+    const result = await verify(probe)
+    if (query === 'Structured') {
+      expect(result.status, result.reason).toBe('VERIFIED')
+      await replay(probe, result.bindings)
+      const mismatch = await verify({ ...search, query })
+      expect(mismatch.reason).toBe('SIGNAL_NOT_FOUND')
+      expect(mismatch.signal).toContain('0 matches')
+    } else expect(result.status).not.toBe('VERIFIED')
+  },
+  20000,
+)
 it('requires separate GET evidence after a failed suggestion and reports a changed message', async () => {
   const probe = { ...search, kind: 'empty' as const, query: 'Missing', expected: 'No posts found' }
   html = retrySuggestion().replace("<article><h2>'+text+'</h2></article>", "<section><h2>'+text+'</h2></section>")

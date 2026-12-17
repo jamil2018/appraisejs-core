@@ -1,3 +1,4 @@
+import { groupedRunId, preparedRunGroups, preparedRunMembers } from '@/lib/quality-journey/execution-groups'
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
 import { nativePilotTarget } from '@/lib/runtime-capsule/journey-native-plan'
 import { verifyCurrentPreparedSavedLocators } from '@/lib/quality-journey/saved-locator-snapshot'
@@ -825,12 +826,16 @@ async function persistExecutionReservation(input: {
       where: { id: consumedConsentId },
       data: { executionCycleId: cycle.id },
     })
-  for (const capsule of frozen) {
+  for (const { id: bindingId, members } of preparedRunGroups(frozen)) {
     const run = await tx.testRun.create({
       data: {
-        id: stableId('qjtr', executionCycleId, capsule.preparedCapsuleId),
+        id:
+          members.length > 1 ? groupedRunId(executionCycleId, members) : stableId('qjtr', executionCycleId, bindingId),
         runId: randomUUID(),
-        name: `Quality Journey ${request.journeyId} ${capsule.scenarioRevisionId}`,
+        name:
+          members.length > 1
+            ? 'Quality Journey · ' + members.length + ' scenarios'
+            : `Quality Journey ${request.journeyId} ${members[0]!.scenarioRevisionId}`,
         targetProjectId: request.targetProjectId,
         environmentId: request.environmentId,
         environmentSnapshotJson: environmentSnapshot.json,
@@ -840,14 +845,16 @@ async function persistExecutionReservation(input: {
         intent: 'QUALITY_JOURNEY',
         status: 'QUEUED',
         result: 'PENDING',
-        testCases: { create: [{ testCaseId: capsule.testCaseId, testSuiteId: capsule.suiteId }] },
+        testCases: {
+          create: members.map(capsule => ({ testCaseId: capsule.testCaseId, testSuiteId: capsule.suiteId })),
+        },
       },
     })
     await tx.qualityJourneyExecutionTestRun.create({
       data: {
-        id: stableId('qjet', executionCycleId, capsule.preparedCapsuleId),
+        id: stableId('qjet', executionCycleId, bindingId),
         executionCycleId,
-        preparedCapsuleId: capsule.preparedCapsuleId,
+        preparedCapsuleId: bindingId,
         testRunId: run.id,
         runId: run.runId,
       },
@@ -970,16 +977,19 @@ export async function getQualityJourneyExecution(value: unknown, client: PrismaC
       environmentId: cycle.environmentId,
       browserEngine: cycle.browserEngine,
       testRuns: cycle.testRuns.map(binding => {
+        const scenarioRevisionIds = preparedRunMembers(
+          JSON.parse(cycle.preparedCapsulesJson) as Array<{ preparedCapsuleId: string; scenarioRevisionId: string }>,
+          binding.preparedCapsuleId,
+          binding.testRunId,
+        ).map(m => m.scenarioRevisionId)
         return {
           testRunId: binding.testRunId,
           runId: binding.runId,
           status: binding.testRun.status,
           bindingStatus: binding.status,
           result: binding.testRun.result,
-          scenarioRevisionId:
-            (
-              JSON.parse(cycle.preparedCapsulesJson) as Array<{ preparedCapsuleId: string; scenarioRevisionId: string }>
-            ).find(item => item.preparedCapsuleId === binding.preparedCapsuleId)?.scenarioRevisionId ?? null,
+          scenarioRevisionId: scenarioRevisionIds.length === 1 ? scenarioRevisionIds[0]! : null,
+          ...(scenarioRevisionIds.length > 1 && { scenarioRevisionIds }),
           ...(hasUnknownJourneyExecutionOwnership(cycle.status, binding.status, {
             ...binding.testRun,
             runId: binding.runId,

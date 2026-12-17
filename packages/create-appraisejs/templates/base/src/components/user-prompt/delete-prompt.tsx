@@ -11,7 +11,7 @@ import {
 } from '../ui/dialog'
 import { Button } from '../ui/button'
 import { AlertCircle, Trash, X } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 export type DeletePromptProps = {
   isDisabled?: boolean
@@ -38,6 +38,7 @@ export default function DeletePrompt({
   confirmLabel = 'Delete',
   cancelLabel = 'Cancel',
 }: DeletePromptProps) {
+  const cancel = useRef<HTMLButtonElement>(null)
   const [internalOpen, setInternalOpen] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -81,7 +82,10 @@ export default function DeletePrompt({
           }
         />
       )}
-      <DialogContent>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] overflow-y-auto [overflow-wrap:anywhere]"
+        initialFocus={cancel}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-end gap-2">
             <AlertCircle className="size-5" aria-hidden="true" />
@@ -106,6 +110,7 @@ export default function DeletePrompt({
           </Button>
           <Button
             type="button"
+            ref={cancel}
             variant="secondary"
 
             onClick={() => handleOpenChange(false)}

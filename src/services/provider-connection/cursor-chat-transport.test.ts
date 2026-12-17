@@ -67,7 +67,10 @@ function fixture(rejectSpare = false, holdFast?: Promise<void>) {
           })
         if (method === 'session/prompt') {
           promptSessions.push(params.sessionId)
-          const text = params.prompt[0].text.split('\n').at(-1)
+          const journey = params.prompt[0].text.includes('fixture-task-')
+          const text = journey
+            ? params.prompt[0].text.match(/fixture-task-(\w+)/)[1]
+            : params.prompt[0].text.split('\n').at(-1)
           prompts.push(text)
           if (text === 'hang') return
           if (text === 'broken') return end()
@@ -75,7 +78,7 @@ function fixture(rejectSpare = false, holdFast?: Promise<void>) {
             method: 'session/update',
             params: {
               sessionId: text === 'stale' ? '1' : params.sessionId,
-              update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok' } },
+              update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: journey ? '{}' : 'ok' } },
             },
           })
           send({ id, result: { stopReason: 'end_turn' } })
@@ -522,4 +525,95 @@ it('sends the primary while the other process is stalled selecting its model', a
     await pool.clear()
   }
   expect(f.closed).toHaveBeenCalledTimes(2)
+})
+
+function journeyFixture() {
+  const f = fixture()
+  const connection = createCursorConnection(async () => f.cli)
+  const bind = (role = 'SCOUT', journeyId = 'one', model = 'auto', targetProjectId = 'project') =>
+    connection.bindJourney(undefined, role, { targetProjectId, journeyId, model })
+  return { ...f, connection, bind }
+}
+
+it('keeps one authenticated process across roles with fresh sessions and one live status check on each warm handoff', async () => {
+  const f = journeyFixture()
+  for (const [index, role] of ['SCOUT', 'RESOURCE_EXPLORER', 'TEST_SCENARIO_DESIGNER'].entries()) {
+    const sender = await f.bind(role)
+    const progress = vi.fn()
+    expect(await sender.run('fixture-task-valid', {}, { managedWorkerModel: 'auto' }, undefined, progress)).toBe('{}')
+    expect(sender.cleanupVerified()).toBe(false)
+    expect(progress.mock.calls.map(([event]) => event)).toEqual([
+      ...(index ? ['RUNTIME_REUSED'] : ['VERIFYING_ACCOUNT', 'RUNTIME_STARTING']),
+      'REQUEST_SENT',
+      'RESPONSE_STARTED',
+    ])
+    await expect(sender.run('fixture-task-again')).rejects.toThrow()
+  }
+  expect(f.auth).toHaveBeenCalledTimes(4)
+  expect(f.children).toHaveLength(1)
+  expect(f.promptSessions).toEqual(['1', '2', '3'])
+  f.switchAccount()
+  await expect(f.bind()).rejects.toThrow('Connect Grok Build')
+  expect(f.closed).toHaveBeenCalledOnce()
+  expect(f.prompts).toHaveLength(3)
+})
+
+it('isolates Journey, project and model and retires on sign out', async () => {
+  const f = journeyFixture()
+  for (const [journey, model, project] of [
+    ['one', 'auto', 'a'],
+    ['two', 'auto', 'a'],
+    ['two', 'auto', 'b'],
+    ['two', 'fast', 'b'],
+  ]) {
+    await (await f.bind('SCOUT', journey, model, project)).run('fixture-task-ok', {}, { managedWorkerModel: model })
+  }
+  expect(f.children).toHaveLength(4)
+  expect(f.closed).toHaveBeenCalledTimes(3)
+  await f.connection.signOut()
+  expect(f.closed).toHaveBeenCalledTimes(4)
+})
+it('expires an idle Journey without sending another prompt', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  const f = journeyFixture()
+  await (await f.bind()).run('fixture-task-ok', {}, { managedWorkerModel: 'auto' })
+  await vi.advanceTimersByTimeAsync(180001)
+  expect(f.closed).toHaveBeenCalledOnce()
+  expect(f.prompts).toHaveLength(1)
+})
+it.each(['stale', 'hang'])('closes a failed Journey session on %s without resending', async fault => {
+  const f = journeyFixture()
+  await (await f.bind()).run('fixture-task-ok', {}, { managedWorkerModel: 'auto' })
+  const sender = await f.bind()
+  const controller = new AbortController()
+  const reply = sender.run('fixture-task-' + fault, {}, { managedWorkerModel: 'auto' }, controller.signal)
+  const rejected = expect(reply).rejects.toThrow()
+  if (fault === 'hang') {
+    await vi.waitFor(() => expect(f.prompts).toHaveLength(2))
+    controller.abort()
+  }
+  await rejected
+  expect(sender.cleanupVerified()).toBe(true)
+  expect(f.closed).toHaveBeenCalledOnce()
+  expect(f.prompts).toEqual(['ok', fault])
+})
+
+it('fences a disconnected account during Journey session setup before writing the prompt', async () => {
+  const hold = Promise.withResolvers<void>()
+  const f = fixture(false, hold.promise)
+  const connection = createCursorConnection(async () => f.cli)
+  const sender = await connection.bindJourney(undefined, 'SCOUT', {
+    journeyId: 'one',
+    targetProjectId: 'project',
+    model: 'fast',
+  })
+  const reply = sender.run('fixture-task-never', {}, { managedWorkerModel: 'fast' })
+  const rejected = expect(reply).rejects.toThrow()
+  await vi.waitFor(() => expect(f.selectedModels).toHaveLength(1))
+  f.auth.mockResolvedValueOnce({ exitCode: 1, output: '' })
+  await connection.status()
+  hold.resolve()
+  await rejected
+  expect(f.prompts).toHaveLength(0)
+  expect(f.closed).toHaveBeenCalledOnce()
 })

@@ -1,4 +1,4 @@
-import definitions from '../../../packages/cucumber-runtime/src/operations/definitions.json'
+import definitions from '../../../packages/cucumber-runtime/src/operations/definitions.json' with { type: 'json' }
 import {
   browserOperationHandlerDescriptors,
   createOperationRegistry,

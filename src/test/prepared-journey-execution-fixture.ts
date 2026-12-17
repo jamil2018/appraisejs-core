@@ -86,12 +86,35 @@ function fixtureResourceHashes(
   return resourceHashes
 }
 
+function approvedCheckoutSteps(
+  fixtureId: (value: string) => string,
+  operationId: string | undefined,
+  includeAssertion: boolean,
+) {
+  const locator = fixtureId('checkout-confirmation')
+  const action =
+    operationId === 'browser.mouse.click'
+      ? { action: `Click locator ${locator}`, expected: 'Click performed' }
+      : operationId === 'browser.assertions.visible'
+        ? { action: `Assert visible locator ${locator}`, expected: 'Element is visible' }
+        : { action: 'Navigate to environment base URL', expected: 'Environment is open' }
+  const steps = [{ stepId: fixtureId('checkout-navigation-step'), ...action }]
+  if (includeAssertion)
+    steps.push({
+      stepId: fixtureId('checkout-assertion-step'),
+      action: `Assert element equals text for locator ${locator}`,
+      expected: 'Order number:',
+    })
+  return steps
+}
+
 function checkoutLineageFields(
   checkoutFailure: boolean,
   label: string,
   fixtureId: (value: string) => string,
   consentFixture = false,
   approvedOperationId?: string,
+  includeCheckoutAssertion = false,
 ) {
   if (!checkoutFailure && !consentFixture)
     return {
@@ -117,23 +140,7 @@ function checkoutLineageFields(
     exploratoryRationale: 'Disposable checkout browser qualification.',
     expectedSignals: ['The confirmation includes Order number:.'],
     steps: consentFixture
-      ? [
-          {
-            stepId: fixtureId('checkout-navigation-step'),
-            action:
-              approvedOperationId === 'browser.mouse.click'
-                ? `Click locator ${fixtureId('checkout-confirmation')}`
-                : approvedOperationId === 'browser.assertions.visible'
-                  ? `Assert visible locator ${fixtureId('checkout-confirmation')}`
-                  : 'Navigate to environment base URL',
-            expected:
-              approvedOperationId === 'browser.mouse.click'
-                ? 'Click performed'
-                : approvedOperationId === 'browser.assertions.visible'
-                  ? 'Element is visible'
-                  : 'Environment is open',
-          },
-        ]
+      ? approvedCheckoutSteps(fixtureId, approvedOperationId, includeCheckoutAssertion)
       : [
           {
             stepId: fixtureId('checkout-navigation-step'),
@@ -467,7 +474,9 @@ async function seedFixtureDefinitions(
     },
   })
   const confirmationOperation = checkoutFailure
-    ? defaultOperationDefinitions.find(item => item.id === 'browser.assertions.text' && item.version === '1')!
+    ? defaultOperationDefinitions.find(
+        item => item.id === 'browser.text.assertion.assert.element.equals.text' && item.version === '1',
+      )!
     : null
   const confirmationDefinition = confirmationOperation
     ? builtInStepDefinitions.find(
@@ -572,7 +581,7 @@ async function seedFixtureBinding(
           ? [
               {
                 order: 1,
-                gherkinStep: 'Then the "confirmation" element should contain the text "Order number:"',
+                gherkinStep: 'Then the element "confirmation" should true equal the text "Order number:"',
                 label: 'Order confirmation includes an order number',
                 icon: 'VALIDATION',
                 invocationJson: canonicalStepDefinitionJson({
@@ -581,7 +590,7 @@ async function seedFixtureBinding(
                     version: confirmationDefinition.identity.version,
                     definitionHash: computeStepReferenceHash(confirmationDefinition),
                   },
-                  inputs: { target: confirmationLocator.id, text: 'Order number:' },
+                  inputs: { elementName: confirmationLocator.id, shouldEqual: true, elementText: 'Order number:' },
                   presentation: {
                     keyword: 'Then',
                     description: 'Order confirmation includes an order number',
@@ -644,6 +653,7 @@ export async function seedPreparedJourneyExecution(
     actualOperationId = 'browser.forms.fill',
     manifestOperationId = actualOperationId,
     capsuleCount = 1,
+    separateSuites = false,
     realRuntime = false,
     baseUrl = 'http://127.0.0.1:3000',
     legacyResourceHashes = false,
@@ -661,6 +671,7 @@ export async function seedPreparedJourneyExecution(
     actualOperationId?: string
     manifestOperationId?: string
     capsuleCount?: number
+    separateSuites?: boolean
     realRuntime?: boolean
     baseUrl?: string
     legacyResourceHashes?: boolean
@@ -684,6 +695,7 @@ export async function seedPreparedJourneyExecution(
     fixtureId,
     consentFixture,
     approvedOperationId,
+    checkoutFailure,
   )
   const confirmationLocator = await seedFixtureTarget(
     client,
@@ -726,6 +738,16 @@ export async function seedPreparedJourneyExecution(
     realRuntime || consentFixture,
     checkoutFailure,
   )
+  const confirmationRequirements =
+    confirmationLocator && checkoutFailure
+      ? [
+          {
+            requirementId: fixtureId('checkout-confirmation-requirement'),
+            parameterName: 'elementName',
+            locatorId: confirmationLocator.id,
+          },
+        ]
+      : []
   const consentManifest = consentFixture
     ? {
         schemaVersion: 'appraise.quality-journey/v1',
@@ -755,9 +777,33 @@ export async function seedPreparedJourneyExecution(
                   ]
                 : [],
           },
+          ...(confirmationDefinition && confirmationOperation
+            ? [
+                {
+                  stepId: fixtureId('checkout-assertion-step'),
+                  definition: {
+                    id: confirmationDefinition.identity.id,
+                    version: confirmationDefinition.identity.version,
+                    definitionHash: computeStepReferenceHash(confirmationDefinition),
+                  },
+                  operation: {
+                    id: confirmationOperation.id,
+                    version: confirmationOperation.version,
+                    handler: confirmationOperation.handler,
+                  },
+                  parameters: [
+                    { name: 'shouldEqual', type: 'boolean', value: true },
+                    { name: 'elementText', type: 'string', value: 'Order number:' },
+                  ],
+                  testData: [],
+                  locatorRequirements: confirmationRequirements,
+                },
+              ]
+            : []),
         ],
-        locatorRequirements:
-          confirmationLocator && approvedOperationId
+        locatorRequirements: checkoutFailure
+          ? confirmationRequirements
+          : confirmationLocator && approvedOperationId
             ? [
                 {
                   requirementId: fixtureId('checkout-primary-requirement'),
@@ -852,6 +898,7 @@ export async function seedPreparedJourneyExecution(
       created.journey.activeCycleId,
       manifest,
       verifiedApproval,
+      separateSuites,
     )
   }
   await client.$executeRawUnsafe('PRAGMA foreign_keys=ON')
@@ -861,6 +908,13 @@ export async function seedPreparedJourneyExecution(
       session,
       fixtureId('materialization-execution'),
       fixtureId('legacy-automator-authorization'),
+    )
+  if (realRuntime && capsuleCount === 2)
+    await seedRetainedProducerLineage(
+      client,
+      session,
+      'materialization-execution-2',
+      'legacy-automator-authorization-2',
     )
   return {
     journeyId: created.journey.journeyId,
@@ -881,7 +935,42 @@ async function seedSecondPreparedCapsule(
   cycleId: string,
   firstManifest: unknown,
   verifiedApproval = false,
+  separateSuites = false,
 ) {
+  const suiteId = separateSuites ? 'suite-execution-2' : 'suite-execution'
+  const testCaseId = separateSuites ? 'case-execution-2' : 'case-execution'
+  const bindingId = separateSuites ? 'binding-execution-2' : 'binding-execution'
+  if (separateSuites) {
+    const targetProjectId = 'target-execution'
+    await client.testSuite.create({
+      data: { id: suiteId, targetProjectId, moduleId: 'module-execution', name: 'second suite' },
+    })
+    await client.testCase.create({
+      data: {
+        id: testCaseId,
+        targetProjectId,
+        title: 'second scenario',
+        description: 'case',
+        TestSuite: { connect: { id: suiteId } },
+      },
+    })
+    const first = await client.qualityJourneyAutomationTargetBinding.findUniqueOrThrow({
+      where: { id: 'binding-execution' },
+    })
+    const binding = JSON.parse(first.bindingJson)
+    binding.suite = { ...binding.suite, id: suiteId, name: 'second suite' }
+    binding.testCase = { ...binding.testCase, id: testCaseId, title: 'second scenario' }
+    await client.qualityJourneyAutomationTargetBinding.create({
+      data: {
+        ...first,
+        id: bindingId,
+        suiteId,
+        testCaseId,
+        semanticHash: hashQualityJourneyExecutionValue(binding),
+        bindingJson: json(binding),
+      },
+    })
+  }
   const original = firstManifest as { steps: Array<{ stepId: string; operation: { id: string } }> }
   const secondId = (id: string) =>
     id === 'checkout-confirmation' ? id : id === 'scenario-r1' ? 'scenario-r2' : `${id}-2`
@@ -891,6 +980,8 @@ async function seedSecondPreparedCapsule(
   const manifest = verifiedApproval
     ? {
         ...(firstManifest as object),
+        suiteId,
+        testCaseId,
         materializationId: 'materialization-execution-2',
         sourceScenarioRevisionId: 'scenario-r2',
         sourceScenarioContentHash: approval!.scenarioContentHash,
@@ -970,11 +1061,11 @@ async function seedSecondPreparedCapsule(
       materializationHash: digest('d'),
       artifactRecordId: 'artifact-materialization-2',
       artifactJson: frozenArtifact ? canonicalContractJson(frozenArtifact) : '{}',
-      ...(frozenArtifact && { suiteId: 'suite-execution', testCaseId: 'case-execution' }),
+      ...(frozenArtifact && { suiteId, testCaseId }),
     },
   })
   await client.qualityJourneyAutomationMaterializationBinding.create({
-    data: { materializationId: 'materialization-execution-2', bindingId: 'binding-execution' },
+    data: { materializationId: 'materialization-execution-2', bindingId },
   })
   const manifestHash = hashQualityJourneyExecutionValue(manifest)
   const capsuleHash = verifiedApproval

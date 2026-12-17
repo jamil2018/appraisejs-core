@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule'
+import { groupedRunId } from '@/lib/quality-journey/execution-groups'
 
 import { readConversationJourneyEvidence, readJourneyRunEvidence } from './conversation-journey-evidence'
 
@@ -101,12 +102,71 @@ function fixture(
     report: { findMany: vi.fn().mockResolvedValue(options.report === false ? [] : [report]) },
     reportStep: { findMany: vi.fn().mockResolvedValue(options.report === false ? [] : [step]) },
   } as unknown as PrismaClient
-  return { client, binding, receipt }
+  return { client, binding, receipt, report, step, evidence }
 }
 
 beforeEach(() => linkedJourney.mockReset().mockResolvedValue(scope.journeyId))
 
 describe('saved Journey evidence projection', () => {
+  it('corroborates each grouped result with only its own report steps and screenshots', async () => {
+    const { client, binding, receipt, report, step, evidence } = fixture()
+    const sources = [1, 2].map(i => ({
+      preparedCapsuleId: 'capsule-' + i,
+      scenarioRevisionId: 'revision-' + i,
+      testCaseId: 'case-' + i,
+      suiteId: 'suite',
+      resourceHashes: [],
+    }))
+    const testRunId = groupedRunId(binding.executionCycleId, sources)
+    binding.testRunId = receipt.testRunId = report.testRunId = testRunId
+    const sealed = {
+      ...evidence,
+      testRunId,
+      preparedCapsulesHash: hashRuntimeCapsuleValue(sources),
+      scenarios: sources.map((source, i) => ({ ...source, result: i ? 'PASSED' : 'FAILED' })).reverse(),
+    }
+    Object.assign(binding.executionCycle, {
+      preparedCapsulesJson: JSON.stringify(sources),
+      preparedCapsulesHash: sealed.preparedCapsulesHash,
+    })
+    binding.testRun.testCases = sources.map((s, i) => ({
+      id: 'run-case-' + (i + 1),
+      testCaseId: s.testCaseId,
+      testSuiteId: s.suiteId,
+    }))
+    report.testCases.unshift({ reportScenarioId: 'scenario-2', testRunTestCaseId: 'run-case-2', testCaseId: 'case-2' })
+    client.reportStep.findMany = vi.fn().mockResolvedValue([
+      {
+        ...step,
+        id: 'step-2',
+        status: 'PASSED',
+        errorMessage: null,
+        reportScenario: { ...step.reportScenario, id: 'scenario-2' },
+      },
+      step,
+    ])
+    const read = () => {
+      receipt.evidenceJson = JSON.stringify(sealed)
+      receipt.receiptHash = hashRuntimeCapsuleValue(sealed)
+      return readConversationJourneyEvidence(scope, client)
+    }
+    const { runs } = await read()
+    expect(runs).toMatchObject([
+      {
+        testRunId,
+        scenarioRevisionId: 'revision-1',
+        outcome: 'FAILED',
+        steps: [{ id: 'step-1', screenshotHref: expect.any(String) }],
+      },
+      { testRunId, scenarioRevisionId: 'revision-2', outcome: 'PASSED', steps: [{ id: 'step-2' }] },
+    ])
+    expect(runs[1].steps[0].screenshotHref).toBeUndefined()
+    binding.testRunId = receipt.testRunId = report.testRunId = sealed.testRunId = groupedRunId('other-cycle', sources)
+    expect((await read()).runs).toMatchObject([{ outcome: 'UNVERIFIED', reason: 'EVIDENCE_INVALID', steps: [] }])
+    binding.testRunId = receipt.testRunId = report.testRunId = sealed.testRunId = testRunId
+    sealed.scenarios[0].testCaseId = 'case-1'
+    expect((await read()).runs).toMatchObject([{ outcome: 'UNVERIFIED', reason: 'EVIDENCE_INVALID', steps: [] }])
+  })
   it('uses the project-scoped Journey without depending on a current chat and converts step times to milliseconds', async () => {
     const { client } = fixture()
     const result = await readJourneyRunEvidence(

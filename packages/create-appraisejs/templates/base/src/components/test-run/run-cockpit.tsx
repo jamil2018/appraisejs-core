@@ -133,7 +133,15 @@ function ActiveTests({ cases, onSelect }: { cases: RunProgress['cases']; onSelec
 
 type SelectedTest = NonNullable<RunProgress['selected']>
 
-function StepTimeline({ selected, status }: { selected: SelectedTest; status: RunProgress['status'] }) {
+function StepTimeline({
+  selected,
+  status,
+  recorded,
+}: {
+  selected: SelectedTest
+  status: RunProgress['status']
+  recorded?: boolean
+}) {
   const reported = selected.steps.filter(step => step.state !== 'RUNNING').length
   const terminal = status === 'COMPLETED' || status === 'CANCELLED'
 
@@ -147,7 +155,7 @@ function StepTimeline({ selected, status }: { selected: SelectedTest; status: Ru
         {selected.totalSteps > 0 && (
           <span className="text-xs text-muted-foreground">
             {reported} of {selected.totalSteps} steps reported ·{' '}
-            {selected.source === 'report' ? 'Saved report' : 'Live'}
+            {selected.source === 'report' ? 'Saved report' : recorded ? 'Last recorded' : 'Live'}
           </span>
         )}
       </div>
@@ -196,7 +204,10 @@ function StepTimeline({ selected, status }: { selected: SelectedTest; status: Ru
                       <span className="mr-2 font-mono text-xs text-muted-foreground">{step.index + 1}</span>
                       {step.label}
                     </p>
-                    <StatusBadge tone={meta.tone} label={meta.label} />
+                    <StatusBadge
+                      tone={meta.tone}
+                      label={recorded && step.state === 'RUNNING' ? 'Last active' : meta.label}
+                    />
                   </div>
                   {step.error && (
                     <pre className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-md border border-danger-border/50 bg-danger-surface p-2 text-xs text-danger">
@@ -211,9 +222,11 @@ function StepTimeline({ selected, status }: { selected: SelectedTest; status: Ru
       )}
       {!selected.steps.length && (
         <p className="rounded-lg border border-border p-3 text-sm text-muted-foreground">
-          {terminal
-            ? 'Step evidence is unavailable for this check.'
-            : 'Waiting for the runner to report steps for this test.'}
+          {recorded
+            ? 'No steps were recorded for this test.'
+            : terminal
+              ? 'Step evidence is unavailable for this check.'
+              : 'Waiting for the runner to report steps for this test.'}
         </p>
       )}
     </section>
@@ -226,16 +239,25 @@ type RunCockpitProps = {
   logsHref: string
   actions?: ReactNode
   stepsInStage?: boolean
+  ownershipUnconfirmed?: boolean
   onProgress?: (runId: string, progress: RunProgress | null) => void
 }
 
-export function RunCockpit({ runId, projectId, logsHref, actions, onProgress, stepsInStage }: RunCockpitProps) {
+export function RunCockpit({
+  runId,
+  projectId,
+  logsHref,
+  actions,
+  onProgress,
+  stepsInStage,
+  ownershipUnconfirmed,
+}: RunCockpitProps) {
   const [caseId, setCaseId] = useState<string>()
   const { progress, unavailable, refresh } = useRunProgress(runId, projectId, caseId)
   useEffect(() => {
-    onProgress?.(runId, unavailable ? null : progress)
+    onProgress?.(runId, unavailable || ownershipUnconfirmed ? null : progress)
     return () => onProgress?.(runId, null)
-  }, [onProgress, runId, progress, unavailable])
+  }, [onProgress, runId, progress, unavailable, ownershipUnconfirmed])
 
   return (
     <section aria-label="Run cockpit" className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-3 sm:p-4">
@@ -248,10 +270,19 @@ export function RunCockpit({ runId, projectId, logsHref, actions, onProgress, st
           {progress && <p className="mt-1 break-words text-sm text-muted-foreground">{progress.name}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {progress && <StatusBadge {...runOutcome(progress)} />}
+          {ownershipUnconfirmed ? (
+            <StatusBadge label="Termination unverified" tone="warning" />
+          ) : (
+            progress && <StatusBadge {...runOutcome(progress)} />
+          )}
           {actions}
         </div>
       </header>
+      {ownershipUnconfirmed && (
+        <p role="status" className="text-sm text-warning">
+          Showing the last recorded progress. Appraise cannot confirm whether the runner is still active.
+        </p>
+      )}
       {unavailable ? (
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="status">
           <p>
@@ -271,7 +302,9 @@ export function RunCockpit({ runId, projectId, logsHref, actions, onProgress, st
       {progress && (
         <>
           <TestProgressBar cases={progress.cases} />
-          {(!stepsInStage || progress.cases.length > 1) && <ActiveTests cases={progress.cases} onSelect={setCaseId} />}
+          {!ownershipUnconfirmed && (!stepsInStage || progress.cases.length > 1) && (
+            <ActiveTests cases={progress.cases} onSelect={setCaseId} />
+          )}
           {progress.selected && (
             <div className="space-y-3">
               {progress.cases.length > 1 ? (
@@ -294,7 +327,9 @@ export function RunCockpit({ runId, projectId, logsHref, actions, onProgress, st
               ) : (
                 <p className="break-words text-sm font-medium">{progress.selected.title}</p>
               )}
-              {!stepsInStage && <StepTimeline selected={progress.selected} status={progress.status} />}
+              {!stepsInStage && (
+                <StepTimeline selected={progress.selected} status={progress.status} recorded={ownershipUnconfirmed} />
+              )}
             </div>
           )}
         </>

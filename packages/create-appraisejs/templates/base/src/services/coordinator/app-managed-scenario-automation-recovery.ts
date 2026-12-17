@@ -213,7 +213,10 @@ export async function getAppManagedScenarioDesignCorrection(input: Omit<Scope, '
   return {
     attemptId: attempt.id,
     failureHash: hashCanonical(failure),
-    detail: `The completed proposal was rejected at ${issues.map(issue => `${issue.path} (${issue.code})`).join(', ')}. Its original attempt remains consumed.`,
+    detail:
+      issues.length === 1 && issues[0].path === 'behavioralIntent.coverageChecks' && issues[0].code === 'custom'
+        ? 'The draft missed a direct check for an approved criterion. Request a corrected draft using the approved requirements. After a runtime update, Appraise repeats the saved public searches and refreshes inspection first.'
+        : `The completed proposal was rejected at ${issues.map(issue => `${issue.path} (${issue.code})`).join(', ')}. Its original attempt remains consumed.`,
   }
 }
 
@@ -237,6 +240,7 @@ export async function requestAppManagedScenarioDesignCorrection(
       coordinatorPrincipalId: principalId,
     },
     client,
+    'LOCAL_UI',
   )
 }
 

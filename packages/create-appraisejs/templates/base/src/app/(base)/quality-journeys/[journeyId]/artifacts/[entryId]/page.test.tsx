@@ -27,7 +27,7 @@ describe('Journey artifact detail', () => {
     render(
       await Page({
         params: Promise.resolve({ journeyId: 'journey', entryId }),
-        searchParams: Promise.resolve({ project: 'project one' }),
+        searchParams: Promise.resolve({ project: 'project one', query: 'closure', offset: '40' }),
       }),
     )
 
@@ -38,7 +38,7 @@ describe('Journey artifact detail', () => {
     })
     expect(screen.getByRole('link', { name: 'Back to artifact library' })).toHaveAttribute(
       'href',
-      '/quality-journeys/journey/artifacts?project=project%20one',
+      '/quality-journeys/journey/artifacts?project=project+one&query=closure&offset=40',
     )
     expect(screen.getByRole('heading', { name: 'Closure receipt' })).toBeInTheDocument()
   })

@@ -31,7 +31,8 @@ function SearchExamples({
   disabled: boolean
   save: (command: DesignerCommand) => void
 }) {
-  const [terms, setTerms] = useState({ match: '', empty: '' })
+  const { title, emptyQuery, emptyMessage } = request.known ?? {}
+  const [terms, setTerms] = useState({ match: title ?? '', empty: emptyQuery ?? '' })
   if (request.discovery) {
     const { exhausted, needsMessage } = request.discovery
     return (
@@ -104,6 +105,7 @@ function SearchExamples({
                 <input
                   onChange={i ? undefined : e => setTerms({ ...terms, [key]: e.target.value })}
                   name={i ? key + 'Result' : key}
+                  defaultValue={key === 'match' ? title : i ? emptyMessage : emptyQuery}
                   className="app-focus mt-1 block w-full min-w-0 rounded-md border bg-background p-2 text-sm text-foreground"
                   autoComplete="off"
                   required

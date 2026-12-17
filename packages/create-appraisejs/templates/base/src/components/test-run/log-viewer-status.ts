@@ -21,6 +21,8 @@ export function getConnectionStatusText(connectionStatus: ConnectionStatus) {
   switch (connectionStatus) {
     case 'connecting':
       return 'Connecting...'
+    case 'reconnecting':
+      return 'Reconnecting...'
     case 'connected':
       return 'Connected'
     case 'disconnected':
@@ -28,7 +30,7 @@ export function getConnectionStatusText(connectionStatus: ConnectionStatus) {
     case 'error':
       return 'Error'
     case 'completed':
-      return 'Completed'
+      return 'Log stream ended'
     case 'loading':
       return 'Loading...'
   }

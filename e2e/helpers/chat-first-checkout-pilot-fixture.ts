@@ -63,7 +63,7 @@ async function run() {
       journeyId,
       targetProjectId,
       requirementId: 'REQ-CHECKOUT',
-      expectedPageTitle: 'Order number: LOCAL-123',
+      expectedPageTitle: receiptPilot ? 'Order number: LOCAL-123' : 'Order number: LOCAL-123 | 1 pen',
       receiptPilot,
       includeRouteAssertion:
         (process.env.APPRAISE_E2E_PORTABLE_CHECKOUT_PROJECT ?? process.env.APPRAISE_NATIVE_JOURNEY_PROJECT) !==

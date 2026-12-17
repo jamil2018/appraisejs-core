@@ -7,7 +7,7 @@ type GeneratedBindingStep = {
   locatorCardinalities?: Record<string, 'exactlyOne' | 'collection'>
 }
 
-function registrationLines(bindings: unknown): string {
+function registrationLines(bindings: unknown, grouped = false): string {
   if (!Array.isArray(bindings)) return ''
   const expressions = new Set<string>()
   return bindings
@@ -24,7 +24,7 @@ function registrationLines(bindings: unknown): string {
       expressions.add(expressionText)
       const expression = expressionText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       return [
-        `registrations[${JSON.stringify(keyword)}](new RegExp(${JSON.stringify(`^${expression}$`)}), async function () { await dispatch(this, ${canonicalRuntimeCapsuleJson(step)}) })`,
+        `registrations[${JSON.stringify(keyword)}](new RegExp(${JSON.stringify(`^${expression}$`)}), async function () { await dispatch(this, ${grouped ? 'currentStep(this)' : canonicalRuntimeCapsuleJson(step)}) })`,
       ]
     })
     .join('\n')
@@ -67,8 +67,9 @@ export function generateExecutableBindings(input: {
   extensionModules: Record<string, string>
   runtimeImport: string
   guarded?: boolean
+  grouped?: boolean
 }) {
-  const staticRegistrations = registrationLines(input.bindings)
+  const staticRegistrations = registrationLines(input.bindings, input.grouped)
   const editFailureHandler = input.guarded
     ? `const dispatchWithValueFreeEditFailure = async input => {
   try { return await dispatchStepInvocation(input) }
@@ -118,7 +119,38 @@ ${editFailureHandler}const dispatch = async (world, step) => {
     },
   })
 }
-const registeredExpressions = new Map()
+${input.grouped ? groupedSteps(input.runtimeImport) : uniqueSteps}${staticRegistrations}
+`
+}
+
+// Gherkin phrases can be identical across approved scenarios with different
+// inputs. Select from the frozen invocations by world, case and step index.
+function groupedSteps(runtimeImport: string) {
+  return `import { createRequire } from 'node:module'
+const { BeforeStep } = createRequire(${JSON.stringify(runtimeImport)})('@cucumber/cucumber')
+const active = new WeakMap()
+const byCase = new Map(cases.map(c => ['@tc_' + c.caseId, c]))
+if (byCase.size !== cases.length) throw new Error('Duplicate Journey case.')
+BeforeStep(function ({pickle, pickleStep}) {
+  const tags = pickle.tags.filter(t => t.name.startsWith('@tc_'))
+  const test = tags.length === 1 && byCase.get(tags[0].name)
+  const index = pickle.steps.findIndex(s => s.id === pickleStep.id)
+  const step = test && test.steps[index]
+  if (!step || test.steps.length !== pickle.steps.length ||
+      step.keywordText.slice(step.keywordText.indexOf(' ') + 1) !== pickleStep.text)
+    throw new Error('The Journey case or step differs from its approved binding.')
+  active.set(this, step)
+})
+function currentStep(world) {
+  const step = active.get(world)
+  if (!step) throw new Error('Missing Journey step binding.')
+  active.delete(world)
+  return step
+}
+`
+}
+
+const uniqueSteps = `const registeredExpressions = new Map()
 for (const testCase of cases) for (const step of testCase.steps) {
   const expressionText = step.keywordText.slice(step.keywordText.indexOf(' ') + 1)
   const { presentation: _presentation, ...executionInvocation } = step.invocation
@@ -130,6 +162,4 @@ for (const testCase of cases) for (const step of testCase.steps) {
   }
   registeredExpressions.set(expressionText, signature)
 }
-${staticRegistrations}
 `
-}

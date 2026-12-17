@@ -5,6 +5,8 @@ import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey'
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule'
 import { reportStepEvidenceHref, reportStepScreenshotHref } from '@/lib/report-step-evidence'
 import { ServiceError } from '@/services/shared/errors'
+import { groupedRunId, preparedRunMembers, matchesRunCases } from '@/lib/quality-journey/execution-groups'
+import { sealedScenarioResults } from '@/services/coordinator/quality-journey-triage-members'
 
 import { getLatestConversationJourney } from './conversation-service'
 
@@ -31,6 +33,8 @@ export type ConversationJourneyEvidenceStep = {
 }
 
 export type ConversationJourneyEvidenceRun = {
+  scenarioRevisionId?: string
+  testCaseId?: string
   executionCycleId: string
   testRunId: string
   runId: string
@@ -47,6 +51,7 @@ export type ConversationJourneyEvidenceRun = {
 }
 
 type SealedEvidence = {
+  scenarios?: unknown
   journeyId: string
   targetProjectId: string
   executionCycleId: string
@@ -63,7 +68,8 @@ type SealedEvidence = {
 }
 
 const maxRuns = 100
-const maxSteps = 512
+const maxSteps = 4096
+const maxCases = 512
 const maxReceiptBytes = 256_000
 
 function readSeal(raw: string, hash: string): SealedEvidence | null {
@@ -138,7 +144,7 @@ export async function readJourneyRunEvidence(
       preparedCapsuleId: true,
       testRunId: true,
       runId: true,
-      executionCycle: { select: { cycleId: true, preparedCapsulesHash: true } },
+      executionCycle: { select: { cycleId: true, preparedCapsulesHash: true, preparedCapsulesJson: true } },
       testRun: {
         select: {
           status: true,
@@ -147,7 +153,7 @@ export async function readJourneyRunEvidence(
           targetProjectId: true,
           intent: true,
           runId: true,
-          testCases: { select: { id: true, testCaseId: true }, take: 2 },
+          testCases: { select: { id: true, testCaseId: true, testSuiteId: true }, take: maxCases + 1 },
           qualityJourneyExecutionEvidence: {
             select: { id: true, executionCycleId: true, testRunId: true, receiptHash: true, evidenceJson: true },
           },
@@ -164,7 +170,10 @@ export async function readJourneyRunEvidence(
         select: {
           id: true,
           testRunId: true,
-          testCases: { select: { reportScenarioId: true, testRunTestCaseId: true, testCaseId: true }, take: 2 },
+          testCases: {
+            select: { reportScenarioId: true, testRunTestCaseId: true, testCaseId: true },
+            take: maxCases + 1,
+          },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: maxRuns + 1,
@@ -190,115 +199,156 @@ export async function readJourneyRunEvidence(
     : []
   const stepsTruncated = steps.length > maxSteps
 
-  const runs = bindings.map(binding => {
+  const runs = bindings.flatMap(binding => {
     const observed = binding.testRun
     const receipt = observed.qualityJourneyExecutionEvidence
     const reportMatches = reports.filter(report => report.testRunId === binding.testRunId)
     const report = reportMatches.length === 1 ? reportMatches[0]! : null
-    const runCase = observed.testCases.length === 1 ? observed.testCases[0]! : null
-    const reportCase =
-      report &&
-      report.testCases.length === 1 &&
-      runCase &&
-      report.testCases[0]?.testRunTestCaseId === runCase.id &&
-      report.testCases[0]?.testCaseId === runCase.testCaseId
-        ? report.testCases[0]
-        : null
-    const reportSteps =
-      report && reportCase?.reportScenarioId
-        ? steps.filter(
-            step =>
-              step.reportScenario.id === reportCase.reportScenarioId &&
-              step.reportScenario.reportFeature.reportId === report.id,
-          )
-        : []
     const evidence = receipt ? readSeal(receipt.evidenceJson, receipt.receiptHash) : null
-    const screenshotIds = new Set(
-      evidence?.artifacts.filter(artifact => artifact.kind === 'screenshot').map(artifact => artifact.reportStepId) ??
-        [],
-    )
-    const linkedSteps: ConversationJourneyEvidenceStep[] =
-      report && evidence
-        ? reportSteps.map(step => ({
-            id: step.id,
-            label: `${step.keyword} ${step.name}`,
-            status: step.status,
-            ...(/^\d{1,16}$/.test(step.duration) && { durationMs: Number(step.duration) / 1_000_000 }),
-            errorMessage: step.errorMessage?.slice(0, 2_000) ?? null,
-            reportHref: reportStepEvidenceHref(input.targetProjectId, report.id, step.id),
-            ...(step.screenshotPath && screenshotIds.has(step.id)
-              ? { screenshotHref: reportStepScreenshotHref(input.targetProjectId, step.id) }
-              : {}),
-          }))
-        : []
-    const base = {
-      executionCycleId: binding.executionCycleId,
-      testRunId: binding.testRunId,
-      runId: binding.runId,
-      status: observed.status,
-      result: observed.result,
-      title: reportSteps[0]?.reportScenario.name ?? null,
-      evidenceReceiptId: receipt?.id ?? null,
-      receiptHash: receipt?.receiptHash ?? null,
-      reportId: report?.id ?? null,
-      reportHref: report
-        ? `/reports/${encodeURIComponent(report.id)}?project=${encodeURIComponent(input.targetProjectId)}`
-        : null,
-      steps: linkedSteps,
+    const grouped = binding.testRunId.startsWith('qjgtr_') || evidence?.scenarios !== undefined
+    function readGroup() {
+      try {
+        const cycle = binding.executionCycle
+        const sources = JSON.parse(cycle.preparedCapsulesJson) as {
+          preparedCapsuleId: string
+          testCaseId: string
+          scenarioRevisionId: string
+          suiteId: string
+        }[]
+        if (hashRuntimeCapsuleValue(sources) !== cycle.preparedCapsulesHash) return
+        const members = preparedRunMembers(sources, binding.preparedCapsuleId, binding.testRunId)
+        if (
+          members.length > maxCases ||
+          groupedRunId(binding.executionCycleId, members) !== binding.testRunId ||
+          !matchesRunCases(members, observed.testCases)
+        )
+          return
+        return sealedScenarioResults(members, evidence?.scenarios)
+      } catch {
+        return
+      }
     }
-    if (observed.status === 'CANCELLED') return unverified(base, 'RUN_CANCELLED')
-    if (observed.status !== 'COMPLETED') return unverified(base, 'RUN_IN_PROGRESS')
-    if (!receipt) return unverified(base, 'EVIDENCE_MISSING')
-    if (
-      !evidence ||
-      receipt.executionCycleId !== binding.executionCycleId ||
-      receipt.testRunId !== binding.testRunId ||
-      evidence.journeyId !== input.journeyId ||
-      evidence.targetProjectId !== input.targetProjectId ||
-      evidence.executionCycleId !== binding.executionCycleId ||
-      evidence.cycleId !== binding.executionCycle.cycleId ||
-      evidence.preparedCapsuleId !== binding.preparedCapsuleId ||
-      evidence.preparedCapsulesHash !== binding.executionCycle.preparedCapsulesHash ||
-      evidence.testRunId !== binding.testRunId ||
-      evidence.runId !== binding.runId ||
-      observed.runId !== binding.runId ||
-      observed.targetProjectId !== input.targetProjectId ||
-      observed.intent !== 'QUALITY_JOURNEY' ||
-      evidence.status !== observed.status ||
-      evidence.result !== observed.result ||
-      evidence.evidenceHealth !== observed.evidenceHealth
-    )
-      return unverified({ ...base, steps: [] }, 'EVIDENCE_INVALID')
-    if (!reportMatches.length) return unverified(base, 'REPORT_MISSING')
-    if (!report || reports.length > maxRuns) return unverified({ ...base, steps: [] }, 'REPORT_AMBIGUOUS')
-    if (
-      stepsTruncated ||
-      !reportCase ||
-      !reportSteps.length ||
-      !evidence.artifacts.some(artifact => artifact.kind === 'report') ||
-      evidence.missingArtifacts.includes('report')
-    )
-      return unverified({ ...base, steps: [] }, 'REPORT_INCOMPLETE')
-    if (
-      observed.result === 'FAILED' &&
-      observed.evidenceHealth === 'valid' &&
-      reportSteps.some(step => step.status === 'FAILED')
-    )
-      return { ...base, outcome: 'FAILED' as const, reason: null }
-    if (
-      observed.result === 'PASSED' &&
-      observed.evidenceHealth === 'valid' &&
-      reportSteps.every(step => step.status === 'PASSED')
-    )
-      return { ...base, outcome: 'PASSED' as const, reason: null }
-    if (
-      observed.result === 'BLOCKED' &&
-      observed.evidenceHealth === 'valid' &&
-      reportSteps.some(step => step.status === 'SKIPPED') &&
-      reportSteps.every(step => step.status === 'SKIPPED' || step.status === 'PASSED')
-    )
-      return { ...base, outcome: 'SKIPPED' as const, reason: null }
-    return unverified(base, 'OUTCOME_UNCORROBORATED')
+    const group = grouped ? readGroup() : undefined
+    const cases = group ?? [undefined]
+    const exactReportLinks =
+      report &&
+      report.testCases.length === cases.length &&
+      new Set(report.testCases.map(row => row.reportScenarioId)).size === cases.length &&
+      new Set(report.testCases.map(row => row.testRunTestCaseId)).size === cases.length
+    return cases.map((member): ConversationJourneyEvidenceRun => {
+      const runCase = member
+        ? observed.testCases.find(c => c.testCaseId === member.testCaseId)
+        : !grouped && observed.testCases.length === 1
+          ? observed.testCases[0]!
+          : null
+      const reportCase =
+        exactReportLinks && runCase
+          ? report.testCases.find(c => c.testRunTestCaseId === runCase.id && c.testCaseId === runCase.testCaseId)
+          : null
+      const reportSteps =
+        report && reportCase?.reportScenarioId
+          ? steps.filter(
+              step =>
+                step.reportScenario.id === reportCase.reportScenarioId &&
+                step.reportScenario.reportFeature.reportId === report.id,
+            )
+          : []
+      const screenshotIds = new Set(
+        evidence?.artifacts.filter(artifact => artifact.kind === 'screenshot').map(artifact => artifact.reportStepId) ??
+          [],
+      )
+      const linkedSteps: ConversationJourneyEvidenceStep[] =
+        report && evidence
+          ? reportSteps.map(step => ({
+              id: step.id,
+              label: `${step.keyword} ${step.name}`,
+              status: step.status,
+              ...(/^\d{1,16}$/.test(step.duration) && { durationMs: Number(step.duration) / 1_000_000 }),
+              errorMessage: step.errorMessage?.slice(0, 2_000) ?? null,
+              reportHref: reportStepEvidenceHref(input.targetProjectId, report.id, step.id),
+              ...(step.screenshotPath && screenshotIds.has(step.id)
+                ? { screenshotHref: reportStepScreenshotHref(input.targetProjectId, step.id) }
+                : {}),
+            }))
+          : []
+      const result: TestRunResult = !member
+        ? observed.result
+        : member.result === 'SKIPPED'
+          ? 'BLOCKED'
+          : member.result === 'UNKNOWN'
+            ? 'PENDING'
+            : member.result
+      const base = {
+        ...(member && { scenarioRevisionId: member.scenarioRevisionId, testCaseId: member.testCaseId }),
+        executionCycleId: binding.executionCycleId,
+        testRunId: binding.testRunId,
+        runId: binding.runId,
+        status: observed.status,
+        result,
+        title: reportSteps[0]?.reportScenario.name ?? null,
+        evidenceReceiptId: receipt?.id ?? null,
+        receiptHash: receipt?.receiptHash ?? null,
+        reportId: report?.id ?? null,
+        reportHref: report
+          ? `/reports/${encodeURIComponent(report.id)}?project=${encodeURIComponent(input.targetProjectId)}`
+          : null,
+        steps: linkedSteps,
+      }
+      if (observed.status === 'CANCELLED') return unverified(base, 'RUN_CANCELLED')
+      if (observed.status !== 'COMPLETED') return unverified(base, 'RUN_IN_PROGRESS')
+      if (!receipt) return unverified(base, 'EVIDENCE_MISSING')
+      if (
+        !evidence ||
+        (grouped && !group) ||
+        receipt.executionCycleId !== binding.executionCycleId ||
+        receipt.testRunId !== binding.testRunId ||
+        evidence.journeyId !== input.journeyId ||
+        evidence.targetProjectId !== input.targetProjectId ||
+        evidence.executionCycleId !== binding.executionCycleId ||
+        evidence.cycleId !== binding.executionCycle.cycleId ||
+        evidence.preparedCapsuleId !== binding.preparedCapsuleId ||
+        evidence.preparedCapsulesHash !== binding.executionCycle.preparedCapsulesHash ||
+        evidence.testRunId !== binding.testRunId ||
+        evidence.runId !== binding.runId ||
+        observed.runId !== binding.runId ||
+        observed.targetProjectId !== input.targetProjectId ||
+        observed.intent !== 'QUALITY_JOURNEY' ||
+        evidence.status !== observed.status ||
+        evidence.result !== observed.result ||
+        evidence.evidenceHealth !== observed.evidenceHealth
+      )
+        return unverified({ ...base, steps: [] }, 'EVIDENCE_INVALID')
+      if (!reportMatches.length) return unverified(base, 'REPORT_MISSING')
+      if (!report || reports.length > maxRuns) return unverified({ ...base, steps: [] }, 'REPORT_AMBIGUOUS')
+      if (
+        stepsTruncated ||
+        !reportCase ||
+        !reportSteps.length ||
+        !evidence.artifacts.some(artifact => artifact.kind === 'report') ||
+        evidence.missingArtifacts.includes('report')
+      )
+        return unverified({ ...base, steps: [] }, 'REPORT_INCOMPLETE')
+      if (
+        result === 'FAILED' &&
+        observed.evidenceHealth === 'valid' &&
+        reportSteps.some(step => step.status === 'FAILED')
+      )
+        return { ...base, outcome: 'FAILED' as const, reason: null }
+      if (
+        result === 'PASSED' &&
+        observed.evidenceHealth === 'valid' &&
+        reportSteps.every(step => step.status === 'PASSED')
+      )
+        return { ...base, outcome: 'PASSED' as const, reason: null }
+      if (
+        result === 'BLOCKED' &&
+        observed.evidenceHealth === 'valid' &&
+        reportSteps.some(step => step.status === 'SKIPPED') &&
+        reportSteps.every(step => step.status === 'SKIPPED' || step.status === 'PASSED')
+      )
+        return { ...base, outcome: 'SKIPPED' as const, reason: null }
+      return unverified(base, 'OUTCOME_UNCORROBORATED')
+    })
   })
   return { latestCycleId, runs }
 }

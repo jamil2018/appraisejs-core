@@ -51,8 +51,15 @@ function ReadAction({
   }
 
   return (
-    <div className="space-y-1">
-      <Button type="button" size="sm" variant={variant} disabled={disabled || pending} onClick={send}>
+    <div className="min-w-0 max-w-full space-y-1">
+      <Button
+        type="button"
+        size="sm"
+        className="h-auto min-h-8 max-w-full whitespace-normal"
+        variant={variant}
+        disabled={disabled || pending}
+        onClick={send}
+      >
         {children}
       </Button>
       {pending && (

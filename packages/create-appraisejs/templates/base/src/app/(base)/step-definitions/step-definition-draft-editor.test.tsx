@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { createHumanStepDraft } from './step-definition-draft-helpers'
 import { StepDefinitionDraftEditor } from './step-definition-draft-editor'
 
 const mocks = vi.hoisted(() => ({
@@ -411,5 +412,35 @@ describe('StepDefinitionDraftEditor', () => {
     expect(screen.getByText('Not executable yet')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Compile and run conformance' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
+  })
+  it('validates combined steps before review without creating a custom handler', async () => {
+    const user = userEvent.setup()
+    const definition = createHumanStepDraft()
+    definition.intent.title = 'Open checkout'
+    definition.intent.description = 'Go to checkout'
+    definition.human.signature = 'I view checkout'
+    definition.execution = {
+      kind: 'composition',
+      steps: [
+        {
+          step: { id: 'browser.navigation.goto', version: '1.0.0', definitionHash: `sha256:${'a'.repeat(64)}` },
+          inputs: {},
+        },
+      ],
+    }
+    render(<StepDefinitionDraftEditor initialDraft={{ id: 'draft-1', revision: 1, definition }} initialStage={2} />)
+    const validate = screen.getByRole('button', { name: 'Validate definition' })
+    mocks.validate.mockResolvedValueOnce({
+      success: true,
+      data: { valid: false, blockers: [{ message: 'Missing child input' }] },
+    })
+    await user.click(validate)
+    expect(await screen.findByText('Missing child input')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
+    await user.click(validate)
+    await user.click(screen.getByRole('button', { name: 'Save and continue' }))
+    expect(await screen.findByRole('button', { name: 'Review exact publication preview' })).toBeEnabled()
+    expect(mocks.compile).not.toHaveBeenCalled()
+    expect(mocks.saveArtifact).not.toHaveBeenCalled()
   })
 })

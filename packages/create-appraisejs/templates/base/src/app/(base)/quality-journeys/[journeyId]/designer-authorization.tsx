@@ -35,13 +35,23 @@ export function PagePermission({
   return (
     <section aria-label="Page access" className="space-y-2">
       <h3 className="font-medium">
-        {permission.action
-          ? 'Allow this action in this Journey?'
-          : 'Explore this page and share observations with the agent?'}
+        {permission.once
+          ? 'Allow this request once?'
+          : permission.action
+            ? 'Allow this action in this Journey?'
+            : 'Explore this page and share observations with the agent?'}
       </h3>
       <p className="break-all text-xs text-muted-foreground">{permission.page}</p>
       <p className="text-sm text-muted-foreground">
-        {permission.action ? (
+        {permission.once ? (
+          <>
+            {permission.action}. This control tried to send a request that may change stored data or affect other
+            people.
+            <strong className="block break-all">{permission.once}</strong>
+            Appraise stopped before sending it. Allow once repeats the interaction and permits only this exact request,
+            signed out. Future requests need separate approval.
+          </>
+        ) : permission.action ? (
           <>
             {permission.action}. This may change the app’s state. Journey can repeat this exact action during
             preparation and approved tests. It won’t send credentials or forward unverified writes.
@@ -59,9 +69,11 @@ export function PagePermission({
           type="button"
           size="sm"
           disabled={disabled}
-          onClick={() => save({ type: 'allowPage', fingerprint: permission.fingerprint })}
+          onClick={() =>
+            save({ type: permission.once ? 'allowEffect' : 'allowPage', fingerprint: permission.fingerprint })
+          }
         >
-          {permission.action ? 'Allow this action' : 'Allow exploration and sharing'}
+          {permission.once ? 'Allow once' : permission.action ? 'Allow this action' : 'Allow exploration and sharing'}
         </Button>
         <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => setPaused(true)}>
           Not now

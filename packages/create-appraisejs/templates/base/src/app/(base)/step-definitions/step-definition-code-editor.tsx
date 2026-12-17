@@ -1,7 +1,9 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useRef } from 'react'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
+import { useEffect, useRef, useState } from 'react'
 import type { BeforeMount, OnMount } from '@monaco-editor/react'
 import type * as Monaco from 'monaco-editor'
 
@@ -83,6 +85,7 @@ export function StepDefinitionCodeEditor({
   onChange: (value: string) => void
   value: string
 }) {
+  const [plainText, setPlainText] = useState(false)
   const monacoRef = useRef<typeof Monaco | null>(null)
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
 
@@ -106,9 +109,28 @@ export function StepDefinitionCodeEditor({
     if (monaco && model) monaco.editor.setModelMarkers(model, markerOwner, serverMarkers(monaco, diagnostics))
   }, [diagnostics])
 
+  if (plainText)
+    return (
+      <Textarea
+        autoFocus
+        aria-label="User-owned handler source"
+        className="h-96 font-mono text-sm"
+        spellCheck={false}
+        value={value}
+        onChange={event => onChange(event.target.value)}
+      />
+    )
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
       <MonacoEditor
+        loading={
+          <div className="space-y-3 p-4 text-center text-sm">
+            <p>Waiting for the code editor. You can edit offline in plain text.</p>
+            <Button type="button" variant="outline" onClick={() => setPlainText(true)}>
+              Use plain text editor
+            </Button>
+          </div>
+        }
         beforeMount={beforeMount}
         height="24rem"
         language="typescript"

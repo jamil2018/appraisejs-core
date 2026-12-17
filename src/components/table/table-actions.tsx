@@ -20,6 +20,7 @@ import DeletePrompt from '../user-prompt/delete-prompt'
 
 const TableActions = ({
   rowName,
+  deleteSubject = 'item',
   modifyLink,
   resolveConflictsHandler,
   deleteHandler,
@@ -39,6 +40,7 @@ const TableActions = ({
   children,
 }: {
   rowName: string
+  deleteSubject?: string
   modifyLink?: string
   deleteHandler: () => Promise<ActionResponse>
   resolveConflictsHandler?: () => Promise<ActionResponse>
@@ -82,8 +84,8 @@ const TableActions = ({
     <>
       <DeletePrompt
         dialogTitle="Delete Item"
-        dialogDescription="Please confirm your action"
-        confirmationText="Are you sure you want to delete this item?"
+        dialogDescription={`You’re deleting this ${deleteSubject} from the project.`}
+        confirmationText={`Delete “${rowName}”?`}
         deleteHandler={handleDelete}
         open={isDeleteDialogOpen}
         onOpenChange={setIsDeleteDialogOpen}
@@ -150,6 +152,7 @@ const TableActions = ({
             {children}
 
             <DropdownMenuItem
+              className="text-danger data-[highlighted]:bg-danger-surface data-[highlighted]:ring-danger-border"
               disabled={deleteButtonDisabled}
               onClick={() => {
                 setIsDeleteDialogOpen(true)

@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
@@ -166,12 +167,12 @@ function ClosureDecisionForm({
           </label>
           <Textarea id="closure-rationale" value={rationale} onChange={event => onRationale(event.target.value)} />
           <label className="flex items-start gap-2">
-            <input type="checkbox" checked={accepted} onChange={event => onAccepted(event.target.checked)} />I accept
-            every listed failure and limitation for this exact report.
+            <Checkbox className="mt-0.5" checked={accepted} onCheckedChange={checked => onAccepted(checked === true)} />
+            I accept every listed failure and limitation for this exact report.
           </label>
         </>
       ) : null}
-      <Button onClick={onClose} disabled={disabled}>
+      <Button className="h-auto min-h-9 max-w-full whitespace-normal" onClick={onClose} disabled={disabled}>
         {risk ? 'Accept risks and close journey' : 'Approve report and close journey'}
       </Button>
     </>

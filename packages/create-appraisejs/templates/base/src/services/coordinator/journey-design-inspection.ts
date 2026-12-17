@@ -36,6 +36,7 @@ type Reservation = Awaited<ReturnType<typeof designContext>> & {
   environmentId: string
   plan: DesignPlan
   recoveryIds?: string[]
+  effectGrant?: { probeId: string; digest: string }
   attemptOffset?: number
   expectedStateHash: string
   ownerId: string
@@ -278,6 +279,7 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
                 : p,
             ),
             {
+              effectGrant: attempt === (r.attemptOffset ?? 0) ? r.effectGrant : undefined,
               before: async event => {
                 if (event.action !== 'navigate') interacted.add(event.probeId)
                 await effect(event, 'RESERVED')

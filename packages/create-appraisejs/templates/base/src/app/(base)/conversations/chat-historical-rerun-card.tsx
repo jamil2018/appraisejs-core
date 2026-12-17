@@ -26,7 +26,7 @@ export async function ChatHistoricalRerunCard({
       </p>
     )
   if (review.status === 'started') {
-    const outcome = await answerRerunOutcome(projectId, testRunId)
+    const outcome = await answerRerunOutcome(projectId, testRunId, undefined, binding.scenarioRevisionId)
     return (
       <section aria-label="Successor rerun" className="mt-2 space-y-2 rounded-lg border p-3 text-sm">
         <h3 className="font-medium">Successor rerun</h3>

@@ -186,7 +186,10 @@ test('Journey triage renders persisted report lineage and full-report revision c
   await expect(page.getByLabel('Triage report history').getByText('Results', { exact: true })).toBeVisible()
   await page.getByText('Technical details and sealed evidence', { exact: true }).click()
   await expect(page.getByText('sealed receipt')).toBeVisible()
-  await expect(page.getByText('The immutable evidence identifies an automation checkout defect.')).toBeVisible()
+  await expect(page.getByLabel('Triage report history').getByText('0 passed · 0 failed · 1 unverified')).toBeVisible()
+  await expect(
+    page.getByText('VALIDATION_REALIZATION_DEFECT: The sealed run failed before confirmation.'),
+  ).toBeVisible()
   await page.getByText('View evidence', { exact: true }).click()
   await expect(
     page.getByLabel('Triage report history').getByText('VALIDATION_REALIZATION_DEFECT', { exact: true }),

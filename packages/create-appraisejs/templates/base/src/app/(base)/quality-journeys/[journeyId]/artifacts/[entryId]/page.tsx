@@ -1,5 +1,6 @@
 export const metadata = { title: 'Journey Artifact' }
 
+import { artifactParameters } from '../artifact-parameters'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
@@ -15,7 +16,7 @@ import { ArtifactDetailContent, artifactDisplayTitle } from './artifact-detail-c
 
 type PageProps = {
   params: Promise<{ journeyId: string; entryId: string }>
-  searchParams?: Promise<{ project?: string; view?: string }>
+  searchParams?: Promise<{ project?: string; view?: string; kind?: string; query?: string; offset?: string }>
 }
 
 function label(value: string) {
@@ -52,7 +53,7 @@ export default async function QualityJourneyArtifactDetailPage({ params, searchP
           nativeButton={false}
           render={
             <Link
-              href={`/quality-journeys/${encodeURIComponent(journeyId)}/artifacts?project=${encodeURIComponent(project.id)}`}
+              href={`/quality-journeys/${encodeURIComponent(journeyId)}/artifacts?${artifactParameters(project.id, query)}`}
             />
           }
         >

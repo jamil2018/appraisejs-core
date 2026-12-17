@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
+import * as contracts from '@/lib/runtime-capsule/contracts'
+import * as matching from '@/lib/test-run/matching'
+import { groupedRunId } from '@/lib/quality-journey/execution-groups'
+import { hashRuntimeCapsuleBytes, hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { readHistoricalRunApproval, readReportJourneyAssertion } from './journey-assertion-lineage'
 
 const { findReport, findRun, findPrepared, readBytes } = vi.hoisted(() => ({
@@ -157,4 +160,93 @@ describe('historical approved rerun scope', () => {
     expect(findPrepared).not.toHaveBeenCalled()
     expect(readBytes).not.toHaveBeenCalled()
   })
+})
+
+it('resolves a passing case inside a failed run by frozen tags and refuses an ambiguous request', async () => {
+  const run = retainedRun()
+  const binding = run.qualityJourneyExecutionBinding
+  const cycle = binding.executionCycle
+  const definition = { id: 'check', version: '1' }
+  const members = ['a', 'b'].map(id => ({
+    preparedCapsuleId: 'prepared-' + id,
+    scenarioRevisionId: 'revision-' + id,
+    testCaseId: id,
+    suiteId: 'suite',
+    resourceHashes: [],
+    capsuleHash: checksum(id),
+    manifestHash: checksum(id),
+    manifestJson: '{}',
+    materializationId: 'materialization-' + id,
+    scenarioContentHash: checksum(id),
+  }))
+  const selection = members.map(({ testCaseId }) => ({
+    suite: { id: 'suite' },
+    testCase: {
+      id: testCaseId,
+      steps: [{ order: 1, gherkinStep: 'Given ' + testCaseId, invocation: { step: definition } }],
+    },
+  }))
+  const elements = members.map(({ testCaseId }) => ({
+    tags: ['@appraise_validation_v', '@ts_suite', '@tc_' + testCaseId].map(name => ({ name })),
+    steps: [{ keyword: 'Given', name: testCaseId, result: { status: testCaseId === 'b' ? 'passed' : 'failed' } }],
+  }))
+  const bytes = Buffer.from(JSON.stringify([{ elements, tags: [] }]))
+  binding.preparedCapsuleId = members[0].preparedCapsuleId
+  run.id = groupedRunId(cycle.id, members)
+  run.runtimeCapsuleExecutionAttempt.testRunId = run.id
+  Object.assign(cycle, {
+    status: 'COMPLETED',
+    preparedCapsulesJson: JSON.stringify(members),
+    preparedCapsulesHash: hashRuntimeCapsuleValue(members),
+  })
+  const receipt = receiptFor(run, 'attempt-r1')
+  const evidence = {
+    ...JSON.parse(receipt.evidenceJson),
+    artifacts: [{ kind: 'report', contentHash: hashRuntimeCapsuleBytes(bytes), size: bytes.length }],
+    scenarios: members.map(({ testCaseId, scenarioRevisionId, preparedCapsuleId }) => ({
+      testCaseId,
+      scenarioRevisionId,
+      preparedCapsuleId,
+      result: testCaseId === 'b' ? 'PASSED' : 'FAILED',
+    })),
+  }
+  findRun.mockResolvedValue({
+    ...run,
+    qualityJourneyExecutionEvidence: {
+      ...receipt,
+      evidenceJson: JSON.stringify(evidence),
+      runtimeBytesHash: hashRuntimeCapsuleValue(evidence.artifacts),
+      receiptHash: hashRuntimeCapsuleValue(evidence),
+    },
+  })
+  readBytes.mockResolvedValue({ bytes })
+  const expectedCases = members.map(({ testCaseId }) => ({
+    validationId: 'v',
+    suiteId: 'suite',
+    caseId: testCaseId,
+    scenarioId: testCaseId,
+    link: { id: 'link-' + testCaseId, testRunId: run.id, testSuiteId: 'suite', testCaseId },
+  }))
+  using validate = vi
+    .spyOn(matching, 'validateFrozenJourneySelection')
+    .mockReturnValue({ ok: true, selection: { expectedCases } })
+  using manifest = vi.spyOn(contracts, 'parseCanonicalRuntimeCapsuleManifest').mockReturnValue({
+    source: { kind: 'AUTHORED_TEST_SNAPSHOT', snapshot: { journey: { members }, selection: selection.toReversed() } },
+    commandReceipt: { hash: checksum('command') },
+  } as unknown as contracts.RuntimeCapsuleManifest)
+  const request = { testRunId: run.id, targetProjectId: scope.targetProjectId }
+  await expect(readHistoricalRunApproval(request)).resolves.toBeNull()
+  await expect(
+    readHistoricalRunApproval({ ...request, scenarioRevisionId: 'revision-b', requiredResult: 'FAILED' }),
+  ).resolves.toBeNull()
+  expect(readBytes).not.toHaveBeenCalled()
+  findPrepared.mockResolvedValue(null)
+  await expect(
+    readHistoricalRunApproval({ ...request, scenarioRevisionId: 'revision-b', requiredResult: 'PASSED' }),
+  ).resolves.toBeNull()
+  expect(findPrepared).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ where: { id: 'prepared-b', targetProjectId: scope.targetProjectId } }),
+  )
+  expect(validate).toHaveBeenCalled()
+  expect(manifest).toHaveBeenCalled()
 })

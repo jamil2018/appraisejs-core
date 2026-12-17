@@ -8,7 +8,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 type JourneyRunCockpitProps = {
   projectId: string
-  runs: Array<{ testRunId: string; status: string; result?: string | null }>
+  runs: Array<{
+    testRunId: string
+    status: string
+    result?: string | null
+    diagnostic?: { duplicateLaunchPrevented?: boolean } | null
+  }>
 }
 
 export function JourneyRunCockpit({ projectId, runs }: JourneyRunCockpitProps) {
@@ -31,7 +36,9 @@ export function JourneyRunCockpit({ projectId, runs }: JourneyRunCockpitProps) {
             {runs.map((item, index) => (
               <SelectItem key={item.testRunId} value={item.testRunId}>
                 Test run {index + 1} ·{' '}
-                {(item.result && item.result !== 'PENDING' ? item.result : item.status).toLowerCase()}
+                {item.diagnostic?.duplicateLaunchPrevented
+                  ? 'termination unverified'
+                  : (item.result && item.result !== 'PENDING' ? item.result : item.status).toLowerCase()}
               </SelectItem>
             ))}
           </SelectContent>
@@ -39,6 +46,7 @@ export function JourneyRunCockpit({ projectId, runs }: JourneyRunCockpitProps) {
       )}
       <RunCockpit
         key={run.testRunId}
+        ownershipUnconfirmed={run.diagnostic?.duplicateLaunchPrevented}
         onProgress={stageRun?.report}
         stepsInStage={stageRun?.shownRunId === run.testRunId}
         runId={run.testRunId}

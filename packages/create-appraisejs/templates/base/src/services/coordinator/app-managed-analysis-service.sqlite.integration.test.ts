@@ -857,7 +857,14 @@ describe('local managed Analysis dispatch', () => {
               {
                 type: 'message',
                 role: 'assistant',
-                content: [{ type: 'output_text', text: analysis ? output(message) : 'Reply to ' + message }],
+                content: [
+                  {
+                    type: 'output_text',
+                    text: analysis
+                      ? JSON.stringify({ ...JSON.parse(output(message)), threadTitle: 'Product catalogue coverage' })
+                      : 'Reply to ' + message,
+                  },
+                ],
               },
             ],
           },
@@ -1012,6 +1019,12 @@ describe('local managed Analysis dispatch', () => {
       const journey = await f.client.qualityJourney.findFirstOrThrow({
         where: { id: journeyId, targetProjectId: entry.projectId },
       })
+      if (observed)
+        expect(
+          await f.client.projectConversation.findFirst({
+            where: { targetProjectId: entry.projectId, title: 'Product catalogue coverage' },
+          }),
+        ).not.toBeNull()
       if (outcome === 'navigation') {
         expect(inspect.mock.calls.map(call => call[2]).slice(1)).toEqual([
           '/products',

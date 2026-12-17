@@ -11,14 +11,16 @@ const TestSuitesMetricTable = async ({ filter, projectId }: { filter: 'notExecut
     return <div>Error: {testSuiteMetricsError}</div>
   }
 
+  const rows = testSuiteMetrics as (TestSuiteMetrics & {
+    testSuite: TestSuite & { tags: Tag[]; testCases: TestCase[] }
+  })[]
   return (
     <>
       <DataTable
         tableLabel="Test suite metrics"
         columns={testSuitesMetricTableCols}
-        data={
-          testSuiteMetrics as (TestSuiteMetrics & { testSuite: TestSuite & { tags: Tag[]; testCases: TestCase[] } })[]
-        }
+        data={rows.map(row => ({ ...row, id: row.testSuiteId }))}
+        deleteConfirmation="Delete the selected test suites from this project? This also removes their metrics."
         filterColumn="testSuite.name"
         filterPlaceholder="Filter by name..."
         deleteAction={deleteTestSuiteAction}
