@@ -5,6 +5,7 @@ import { hashQualityJourneyExecutionValue, qualityJourneyContractVersion } from 
 import { scenarioBehavioralIntentHash } from '../../src/lib/quality-journey/scenario-contracts'
 import { pauseQualityJourneyOperational } from '../../src/services/coordinator/quality-journey-recovery-service'
 import { TestRunArtifactAccessService } from '../../src/services/test-run/test-run-artifact-access-service'
+import { createTargetProjectFixture } from '../../src/test/migrated-test-database'
 import { seedPreparedJourneyExecution } from '../../src/test/prepared-journey-execution-fixture'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -26,6 +27,18 @@ async function fixture(workspace: string, baseUrl: string, variant: 'failed' | '
     checkoutFailure: variant === 'failed',
     fixtureSuffix: variant === 'passed' ? 'passed' : '',
   })
+  // The cross-project evidence check also runs alone on a freshly migrated database.
+  if (variant === 'failed') {
+    const id = randomUUID()
+    await createTargetProjectFixture(client, {
+      id,
+      kind: 'LOCAL_WORKSPACE',
+      canonicalIdentity: `e2e-foreign-checkout:${id}`,
+      canonicalPath: `${workspace}/foreign-checkout`,
+      displayName: 'Unrelated checkout project',
+      fingerprint: hashQualityJourneyExecutionValue(id),
+    })
+  }
   const { targetProjectId } = prepared
   const { conversation } = await appendConversationTurn(
     {

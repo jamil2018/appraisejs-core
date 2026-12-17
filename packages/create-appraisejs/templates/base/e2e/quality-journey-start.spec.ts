@@ -373,7 +373,7 @@ test('Claude stays selected after reopening the brief and cannot fall back to Co
   await context.addCookies([{ name: 'appraise-active-project', value: otherProjectId, url: baseURL! }])
   await settings.click()
   await expect(page.getByText('Set up Claude Code', { exact: true })).toBeVisible()
-  const goBack = page.getByRole('link', { name: 'Return to your brief' }).first()
+  const goBack = page.getByRole('link', { name: 'Return to Journey', exact: true }).first()
   await expect(goBack).toHaveAttribute('href', journeyPath + '#current-work')
   await goBack.click()
   await expect(page.getByRole('heading', { name: 'Verify the disposable checkout.' })).toBeVisible()
