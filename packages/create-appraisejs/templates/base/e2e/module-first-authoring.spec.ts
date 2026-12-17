@@ -8,7 +8,7 @@ import { ROOT_MODULE_UUID } from '../src/constants/form-opts/module-form-opts'
 import { createModule, updateModule } from '../src/services/module/module-service'
 import { createTestSuiteFromInput, updateTestSuiteFromInput } from '../src/services/test-suite/test-suite-service'
 import { createTestCaseDraft, updateTestCaseFromInput } from '../src/services/test-case/test-case-service'
-import { disconnectPrisma, resetGuardedAuthoringE2eData, seedCoreData, seededIds } from './helpers/test-data'
+import { disconnectPrisma, selectFreshAuthoringProject, seedCoreData, seededIds } from './helpers/test-data'
 import { addStepDefinitionToFlow, selectTestSuites } from './helpers/forms'
 
 test.afterAll(disconnectPrisma)
@@ -21,7 +21,8 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
     if (message.text().includes('Encountered two children with the same key')) duplicateKeys.push(message.text())
   })
   await page.setViewportSize({ width: 1440, height: 900 })
-  await resetGuardedAuthoringE2eData(page)
+  // Other Journeys in the same disposable database retain immutable run evidence.
+  await selectFreshAuthoringProject(page)
   await seedCoreData(true)
   const projectId = seededIds.targetProject
   const checkout = seededIds.module
