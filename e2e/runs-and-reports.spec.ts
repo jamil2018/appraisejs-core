@@ -103,7 +103,7 @@ test.describe('Runs and reports @runs', () => {
       const checkbox = page.getByRole('checkbox', { name: `Select ${selected}` })
       await checkbox.check()
       await page.getByRole('button', { name: 'Delete selected item(s)' }).click()
-      const dialog = page.getByRole('dialog')
+      const dialog = page.getByRole('dialog', { name: 'Delete Item', exact: true })
       await expect(dialog).toContainText(`Delete the selected test ${kind}s from this project?`)
       await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
       await expect(dialog).toBeHidden()
