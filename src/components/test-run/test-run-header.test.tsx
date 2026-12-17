@@ -71,6 +71,19 @@ describe('TestRunHeader', () => {
     expect(run.result).toBe(TestRunResult.PENDING)
   })
 
+  it('does not promise a report for an infrastructure failure without one', () => {
+    render(
+      <TestRunHeader
+        initialTestRun={createTestRun({
+          status: TestRunStatus.COMPLETED,
+          result: TestRunResult.FAILED,
+          evidenceHealth: 'infrastructure_failure',
+        })}
+      />,
+    )
+    expect(screen.getByRole('button', { name: /report not available/i })).toBeDisabled()
+  })
+
   it('refreshes report state after a completed run publishes a report', async () => {
     vi.useFakeTimers()
     getTestRunByIdAction.mockResolvedValue({

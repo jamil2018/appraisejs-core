@@ -116,9 +116,14 @@ export default async function SetupCiPage({
         Back to Playwright export
       </Link>
       <PageHeader>Set up CI</PageHeader>
-      <p>Review GitHub Actions setup against your local checkout. This review is read-only.</p>
+      <p className="text-sm text-muted-foreground">
+        Review GitHub Actions setup against your local checkout. This review is read-only.
+      </p>
       {preview.status === 'stale' ? (
-        <p role="alert">
+        <p
+          role="alert"
+          className="rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-sm text-foreground"
+        >
           The export or destination changed or could not be verified. Open a fresh Playwright export review.
         </p>
       ) : (

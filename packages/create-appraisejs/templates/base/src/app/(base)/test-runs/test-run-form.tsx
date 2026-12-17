@@ -297,9 +297,13 @@ const TestRunForm = ({
                         id={field.name}
                         value={field.state.value}
                         onChange={e => field.handleChange(e.target.value)}
+                        aria-invalid={field.state.meta.isTouched && field.state.meta.errors.length > 0}
+                        aria-describedby="test-run-name-errors"
                         placeholder="Enter name for your test run"
                       />
-                      <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
+                      <div id="test-run-name-errors" className="empty:hidden">
+                        <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
+                      </div>
                     </div>
                   )
                 }}

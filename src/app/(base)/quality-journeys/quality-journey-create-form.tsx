@@ -181,6 +181,11 @@ export function QualityJourneyCreateForm({
         <p className="mt-2 text-sm text-muted-foreground">
           Restore it to continue editing. Archived drafts are never deleted automatically.
         </p>
+        {state.error && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {state.error}
+          </p>
+        )}
         <Button className="mt-4" disabled={isPending} onClick={actions.restore} type="button">
           Restore draft
         </Button>

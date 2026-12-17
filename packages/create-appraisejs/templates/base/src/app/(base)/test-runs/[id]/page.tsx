@@ -46,6 +46,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
   if (response.error || !testRun) {
     return (
       <AuthoringLoadError
+        subject="Test run"
         title={response.status === 404 ? 'Test Run Not Found' : 'Couldn’t load test run'}
         listHref={moduleExecutionHref('/test-runs', activeProject.id, selectedModule?.id, {
           filter,

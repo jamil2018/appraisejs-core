@@ -48,6 +48,7 @@ export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps)
         runId={testRun.runId}
         projectId={testRun.targetProjectId}
         logsHref="#test-run-logs"
+        ownershipUnconfirmed={ownershipUnconfirmed}
         actions={
           testRun.status === TestRunStatus.RUNNING ? (
             <Button onClick={handleCancelRun} disabled={isCancelling} variant="destructive" size="sm">

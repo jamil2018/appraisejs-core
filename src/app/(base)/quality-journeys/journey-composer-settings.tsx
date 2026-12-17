@@ -227,7 +227,11 @@ export function JourneyComposerSettings({
             onValueChange={value => onProviderChange(managedWorkerProviderSchema.parse(value))}
             value={provider}
           >
-            <SelectTrigger aria-label="Provider" variant="quiet" className="h-7 min-w-0 px-1.5 text-xs [&_svg]:size-3">
+            <SelectTrigger
+              aria-label="Provider"
+              variant="quiet"
+              className="h-auto min-h-7 min-w-0 whitespace-normal px-1.5 py-1 text-left text-xs [&>span]:line-clamp-none [&_svg]:size-3"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">

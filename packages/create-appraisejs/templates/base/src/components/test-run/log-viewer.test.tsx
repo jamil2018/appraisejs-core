@@ -96,7 +96,7 @@ describe('LogViewer', () => {
     render(<LogViewer targetProjectId="project-a" testRunId="run-1" status={TestRunStatus.COMPLETED} />)
 
     expect(await screen.findByText('Run finished')).toBeInTheDocument()
-    expect(screen.getByText('Completed')).toBeInTheDocument()
+    expect(screen.getByText('Log stream ended')).toBeInTheDocument()
     expect(screen.getByText('Download logs for run-1 in project-a')).toBeInTheDocument()
   })
 
@@ -153,7 +153,7 @@ describe('LogViewer', () => {
     await waitFor(() => {
       expect(screen.getByText('Scenario started')).toBeInTheDocument()
       expect(screen.getByText('Process exited with code 0')).toBeInTheDocument()
-      expect(screen.getByText('Completed')).toBeInTheDocument()
+      expect(screen.getByText('Log stream ended')).toBeInTheDocument()
     })
 
     expect(addEventListenerSpy).toHaveBeenCalled()

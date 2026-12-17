@@ -38,6 +38,13 @@ const receipt: AgentPreflightReceiptSummary = {
         serverStartedAt: '2026-07-18T03:00:00.000Z',
         mcpSurfaceVersion: '2026-07-18.unified-agent-preflight',
       },
+      contractCompatibility: {
+        status: 'stale',
+        expected: { mcpSurfaceVersion: 'current', mcpContractHash: 'sha256:' + 'a'.repeat(64) },
+        observed: { mcpSurfaceVersion: 'previous' },
+        message: 'Reconnect to use the current contract.',
+        reconnect: { required: true },
+      },
       currentTaskCapabilities: {
         status: 'blocked',
         tools: { status: 'blocked', missing: ['quality_journey_read'] },
@@ -89,6 +96,8 @@ describe('ProjectManagement agent readiness', () => {
     )
 
     expect(screen.queryByRole('dialog', { name: 'Register project' })).not.toBeInTheDocument()
+    expect(screen.getByText('MCP contract compatibility')).toBeVisible()
+    expect(screen.getByText('Stale')).toBeVisible()
     expect(screen.getByRole('dialog', { name: 'Agent preflight receipt' })).toBeInTheDocument()
     expect(screen.getByText('Application and identity')).toBeInTheDocument()
     expect(screen.getByText('Active MCP transport')).toBeInTheDocument()

@@ -1,4 +1,5 @@
 'use client'
+import { useReducedMotion } from 'motion/react'
 
 import { ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { Bar, BarChart, XAxis, YAxis } from 'recharts'
@@ -10,6 +11,7 @@ export default function DurationChart({
   config: ChartConfig
   data: Array<{ feature: string; duration: number }>
 }) {
+  const reduceMotion = useReducedMotion()
   return (
     <>
       <p className="mb-4 mt-2 text-center text-sm text-muted-foreground">Duration by feature (seconds)</p>
@@ -25,7 +27,7 @@ export default function DurationChart({
           <YAxis dataKey="feature" type="category" tickLine={false} tickMargin={10} axisLine={false} width={100} />
           <XAxis dataKey="duration" type="number" tickLine={false} axisLine={false} tickMargin={8} />
           <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
-          <Bar dataKey="duration" fill="var(--chart-2)" />
+          <Bar isAnimationActive={!reduceMotion} dataKey="duration" fill="var(--chart-2)" />
         </BarChart>
       </ChartContainer>
       <dl

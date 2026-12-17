@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { EntityHeader } from '@/components/data-state/entity-screen'
+import { Button } from '@/components/ui/button'
 
 import { requireActiveProject } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
@@ -209,16 +211,20 @@ export default async function GitHubActionsPage({ searchParams }: { searchParams
 
   return (
     <section className="min-w-0 space-y-4" aria-labelledby="github-actions-heading">
-      <Link className={linkClass} href={links.runs}>
-        Back to Test Runs
-      </Link>
-      <Link className={linkClass + ' ml-4'} prefetch={false} href={links.projectHref('/collaboration/export-ci')}>
-        Export &amp; CI
-      </Link>
-      <h1 className="text-2xl font-semibold" id="github-actions-heading">
-        GitHub Actions status
-      </h1>
-      <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{project.displayName}</p>
+      <EntityHeader
+        title={<span id="github-actions-heading">GitHub Actions status</span>}
+        context={project.displayName}
+        back={{ label: 'Back to Test Runs', href: links.runs }}
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link prefetch={false} href={links.projectHref('/collaboration/export-ci')} />}
+        >
+          Export &amp; CI
+        </Button>
+      </EntityHeader>
       {status.state === 'observed' ? (
         <StatusSummary status={status} links={links} selected={selected} />
       ) : (

@@ -84,9 +84,9 @@ export function ViewReportButton({
   if (testRunStatus === TestRunStatus.COMPLETED && reports.length === 0) {
     return (
       <AnimatedReportShell>
-        <Button variant="outline" size="sm" className={className}>
+        <Button variant="outline" size="sm" className={className} disabled>
           <AnimatedButtonContent>
-            <LoaderCircle className="size-4 animate-spin" />
+            <LoaderCircle className="size-4 motion-safe:animate-spin" />
             Generating report
           </AnimatedButtonContent>
         </Button>

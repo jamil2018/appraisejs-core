@@ -95,6 +95,7 @@ const ViewReport = async ({
   if (reportResponse.status !== 200 || !reportResponse.data) {
     return (
       <AuthoringLoadError
+        subject="Report"
         title="Couldn’t load report"
         listHref={moduleExecutionHref('/reports', activeProject.id, selectedModule?.id)}
         listLabel={selectedModule ? 'Back to module reports' : 'Back to project reports'}

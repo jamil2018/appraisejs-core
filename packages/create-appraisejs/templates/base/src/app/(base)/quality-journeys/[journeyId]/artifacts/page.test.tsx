@@ -49,7 +49,7 @@ it('persists search and kind scope through inspection, export, and pagination', 
   expect(screen.getByRole('searchbox', { name: 'Search artifacts' })).toHaveValue('closure receipt')
   expect(screen.getByRole('link', { name: 'Inspect' })).toHaveAttribute(
     'href',
-    '/quality-journeys/journey/artifacts/CLOSURE%3Aone?project=project%20one',
+    '/quality-journeys/journey/artifacts/CLOSURE%3Aone?project=project+one&kind=JOURNEY_CLOSURE&query=closure+receipt&offset=40',
   )
   expect(screen.getByRole('link', { name: 'Next' })).toHaveAttribute(
     'href',

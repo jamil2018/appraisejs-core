@@ -167,3 +167,10 @@ it.each([
   render(await AgentSetupPage({ searchParams: Promise.resolve({ project: 'project-1', provider: 'CODEX', returnTo }) }))
   expect(screen.getByRole('link', { name: 'Continue your brief' })).toHaveAttribute('href', expected)
 })
+
+it('names the verified chat destination when returning from assistant setup', async () => {
+  const returnTo = '/conversations/new?project=project-1'
+  render(await AgentSetupPage({ searchParams: Promise.resolve({ project: 'project-1', provider: 'CODEX', returnTo }) }))
+  expect(screen.getByRole('link', { name: 'Return to chat' })).toHaveAttribute('href', returnTo)
+  expect(screen.getByRole('link', { name: 'Continue chat' })).toHaveAttribute('href', returnTo)
+})

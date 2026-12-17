@@ -73,6 +73,7 @@ describe('TableActions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Actions for Checkout flow' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('Delete “Checkout flow”?')
     await user.click(screen.getByRole('button', { name: /^delete$/i }))
 
     await waitFor(() => {

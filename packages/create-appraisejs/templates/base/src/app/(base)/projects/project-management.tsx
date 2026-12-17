@@ -265,6 +265,7 @@ function ProjectRow({
 const preflightLayerLabels = {
   applicationAndIdentity: 'Application and identity',
   activeMcpTransport: 'Active MCP transport',
+  contractCompatibility: 'MCP contract compatibility',
   currentTaskCapabilities: 'Current task capabilities',
   targetProjectBinding: 'Target project binding',
 } as const
@@ -284,10 +285,10 @@ function PreflightStatus({ status }: { status: AgentPreflightLayerStatus }) {
         <CircleCheck aria-hidden="true" className="size-3.5" /> Ready
       </Badge>
     )
-  if (status === 'blocked')
+  if (status === 'blocked' || status === 'stale')
     return (
       <Badge className="gap-1 border-danger-border bg-danger-surface text-danger" variant="outline">
-        <CircleX aria-hidden="true" className="size-3.5" /> Blocked
+        <CircleX aria-hidden="true" className="size-3.5" /> {status === 'stale' ? 'Stale' : 'Blocked'}
       </Badge>
     )
   return (
@@ -321,7 +322,7 @@ function AgentPreflightDialog({
           status={receipt.preflight.status === 'needs_observation' ? 'unverified' : receipt.preflight.status}
         />
       </Button>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle>Agent preflight receipt</DialogTitle>
           <DialogDescription>
@@ -331,7 +332,7 @@ function AgentPreflightDialog({
         <div className="grid gap-3">
           {Object.entries(receipt.preflight.layers).map(([key, layer]) => (
             <div
-              className="flex min-w-0 items-start justify-between gap-4 rounded-lg border border-border bg-secondary/30 p-3"
+              className="flex min-w-0 flex-col items-start justify-between gap-2 rounded-lg border border-border bg-secondary/30 p-3 sm:flex-row sm:gap-4"
               key={key}
             >
               <div className="min-w-0">

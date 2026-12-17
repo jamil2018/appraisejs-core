@@ -24,7 +24,7 @@ export function CursorSettings({ initialStatus }: { initialStatus: CursorConnect
       provider="cursor"
       name="Grok Build"
       description={description}
-      setup={{ href: 'https://cursor.com/docs/cli/installation', label: 'Grok Build CLI installation guide' }}
+      setup={{ href: 'https://cursor.com/docs/cli/installation', label: 'CLI installation guide on cursor.com' }}
       read={readCursorConnection}
       connect={beginCursorConnection}
       disconnect={disconnectCursorConnection}

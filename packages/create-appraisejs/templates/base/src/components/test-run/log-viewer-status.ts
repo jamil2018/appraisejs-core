@@ -28,7 +28,7 @@ export function getConnectionStatusText(connectionStatus: ConnectionStatus) {
     case 'error':
       return 'Error'
     case 'completed':
-      return 'Completed'
+      return 'Log stream ended'
     case 'loading':
       return 'Loading...'
   }

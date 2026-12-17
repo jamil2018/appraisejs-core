@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { Menu, Route, Search, SquarePen } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
 
 import Logo from '@/components/logo'
 import { Button } from '@/components/ui/button'
@@ -45,6 +45,14 @@ export default function MobileNavigation({
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const area = currentNavigationArea(pathname)
   const close = () => setOpen(false)
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 64rem)')
+    const closeOnDesktop = () => {
+      if (desktop.matches && !document.querySelector('[role="dialog"][data-nested]')) setOpen(false)
+    }
+    desktop.addEventListener('change', closeOnDesktop)
+    return () => desktop.removeEventListener('change', closeOnDesktop)
+  }, [])
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -80,8 +88,14 @@ export default function MobileNavigation({
           <Logo compact />
         </div>
         <div className="px-3 py-2">
-          <ProjectSelector projects={projects} cookieProjectId={cookieProjectId} className="mb-2 h-11 text-sm" />
+          <ProjectSelector
+            onNavigate={close}
+            projects={projects}
+            cookieProjectId={cookieProjectId}
+            className="mb-2 h-11 text-sm"
+          />
           <NavCommand
+            onNavigate={close}
             variant="sidebar"
             label="Search"
             projectId={projectId}
@@ -95,7 +109,7 @@ export default function MobileNavigation({
               <Link
                 key={id}
                 href={projectScopedHref(href, projectId)}
-                className={mobileLinkClass}
+                className={mobileLinkClass + ' aria-[current=true]:bg-accent'}
                 aria-current={area === id ? 'true' : undefined}
                 onClick={close}
               >

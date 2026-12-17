@@ -1,3 +1,6 @@
+import Link from 'next/link'
+import { withProjectScope } from '@/lib/project-scope'
+import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
 import PageHeader from '@/components/typography/page-header'
 import HeaderSubtitle from '@/components/typography/page-header-subtitle'
 import { TestTubes } from 'lucide-react'
@@ -24,6 +27,12 @@ const TestSuitesMetricsReport = async ({
   return (
     <>
       <div className="mb-4">
+        <Link
+          href={withProjectScope('/dashboard', project.id)}
+          className="app-focus mb-2 inline-block rounded-sm text-sm text-muted-foreground hover:text-foreground"
+        >
+          Back to dashboard
+        </Link>
         <PageHeader>
           <span className="flex items-center">
             <TestTubes className="mr-2 size-8 shrink-0" />
@@ -31,7 +40,7 @@ const TestSuitesMetricsReport = async ({
           </span>
         </PageHeader>
         <HeaderSubtitle>
-          Test suites are collections of tests that are used to test a specific feature or functionality
+          Suites with no recorded execution in the last {RECENT_PERIOD_DAYS} days, including suites that have never run.
         </HeaderSubtitle>
       </div>
       <Suspense fallback={<DataTableSkeleton />}>

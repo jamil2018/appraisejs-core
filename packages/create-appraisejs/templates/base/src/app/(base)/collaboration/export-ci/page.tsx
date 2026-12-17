@@ -110,7 +110,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
         ) : null}
         <p className="wrap-anywhere text-sm text-muted-foreground">
           Review adding{' '}
-          <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">{playwrightWorkflowPath}</code> and
+          <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">{playwrightWorkflowPath}</code> and{' '}
           <code className="rounded bg-muted px-1 py-0.5 text-xs text-foreground">{playwrightExportDirectory}/</code> to
           the checkout before creating a setup pull request.
         </p>
@@ -118,7 +118,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
           {!fingerprint ? (
             <p
               role="status"
-              className="basis-full rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-foreground"
+              className="basis-full rounded-lg border border-warning-border bg-warning-surface px-3 py-2 text-sm text-foreground"
             >
               Resolve the test export requirements above before setting up GitHub Actions.
             </p>

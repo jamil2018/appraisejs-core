@@ -6,11 +6,13 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
 export default function AuthoringLoadError({
+  subject = 'Form',
   title,
   listHref,
   listLabel,
   message,
 }: {
+  subject?: 'Form' | 'Test run' | 'Report' | 'Environment'
   title: string
   listHref: string
   listLabel: string
@@ -23,9 +25,13 @@ export default function AuthoringLoadError({
       </div>
       <Alert>
         <CircleAlert className="size-4" aria-hidden="true" />
-        <AlertTitle>Form unavailable</AlertTitle>
+        <AlertTitle>{subject} unavailable</AlertTitle>
         <AlertDescription>
-          <p>Appraise couldn’t load the test assets this form needs. No changes were made.</p>
+          <p>
+            {subject === 'Form'
+              ? 'Appraise couldn’t load the test assets this form needs. No changes were made.'
+              : 'Check that the link is correct and the item belongs to this project.'}
+          </p>
           <details className="mt-3">
             <summary className="app-focus w-fit cursor-pointer text-muted-foreground">Error details</summary>
             <p className="mt-2 break-words text-muted-foreground">{message}</p>

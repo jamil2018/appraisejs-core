@@ -106,7 +106,9 @@ describe('saved chat run cards', () => {
     )
 
     const card = screen.getByRole('article', { name: 'Activity' })
-    expect(within(card).getAllByText('Running')).toHaveLength(2)
+    expect(within(card).queryByText('Running')).toBeNull()
+    expect(within(card).getByText('Needs attention')).toBeVisible()
+    expect(within(card).getAllByText('Termination unverified').length).toBeGreaterThan(0)
     expect(within(card).getByRole('alert')).toHaveTextContent('cannot confirm whether the original run is still active')
     expect(within(card).getByRole('link', { name: 'View test run' })).toHaveAttribute(
       'href',

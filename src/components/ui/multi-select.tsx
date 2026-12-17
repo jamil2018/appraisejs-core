@@ -91,7 +91,7 @@ export function MultiSelect({
             aria-required={required}
             tabIndex={0}
             className={cn(
-              'app-field app-focus aria-invalid:border-danger flex min-h-9 w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-1 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+              'app-field app-focus aria-invalid:border-danger flex min-h-9 w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-1 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50',
               className,
             )}
             onKeyDown={event => {
