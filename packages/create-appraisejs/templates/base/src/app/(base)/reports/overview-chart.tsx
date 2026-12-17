@@ -24,7 +24,13 @@ export default function OverviewChart({ config, data }: OverviewChartProps) {
       <ChartContainer config={config} className="mx-auto aspect-square max-h-[250px]">
         <PieChart accessibilityLayer>
           <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
-          <Pie data={data} dataKey="value" nameKey="result" innerRadius={60} strokeWidth={5}>
+          <Pie
+            data={data.map(item => ({ ...item, 'aria-label': `${item.value} ${item.result}` }))}
+            dataKey="value"
+            nameKey="result"
+            innerRadius={60}
+            strokeWidth={5}
+          >
             <Label
               content={({ viewBox }) => {
                 if (viewBox && 'cx' in viewBox && 'cy' in viewBox) {

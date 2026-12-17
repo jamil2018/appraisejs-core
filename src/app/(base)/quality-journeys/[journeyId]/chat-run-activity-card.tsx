@@ -43,7 +43,7 @@ export function ChatRunActivityCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Activity</h2>
         <StatusBadge
-          label={label(cycle.status)}
+          label={unknown ? 'Needs attention' : label(cycle.status)}
           tone={
             cycle.status === 'FAILED'
               ? 'danger'
@@ -90,7 +90,9 @@ export function ChatRunActivityCard({
                   View test run {cycle.testRuns.length > 1 ? index + 1 : ''}
                 </Link>
                 <span className="text-muted-foreground">
-                  {label(run.result && run.result !== 'PENDING' ? run.result : run.status)}
+                  {run.diagnostic?.duplicateLaunchPrevented
+                    ? 'Termination unverified'
+                    : label(run.result && run.result !== 'PENDING' ? run.result : run.status)}
                 </span>
               </li>
             ))}

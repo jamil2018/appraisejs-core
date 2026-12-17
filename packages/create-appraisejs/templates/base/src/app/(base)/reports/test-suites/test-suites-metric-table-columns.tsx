@@ -54,8 +54,13 @@ export const testSuitesMetricTableCols: ColumnDef<
       const testSuite = row.original.testSuite
       return (
         <TableActions
+          deleteSubject="test suite"
+          deleteActionText="Delete test suite"
           rowName={testSuite.name}
-          modifyLink={withProjectScope(`/test-suites/modify/${encodeURIComponent(testSuite.id)}`, testSuite.targetProjectId)}
+          modifyLink={withProjectScope(
+            `/test-suites/modify/${encodeURIComponent(testSuite.id)}`,
+            testSuite.targetProjectId,
+          )}
           deleteHandler={() => deleteTestSuiteAction([testSuite.id])}
         />
       )

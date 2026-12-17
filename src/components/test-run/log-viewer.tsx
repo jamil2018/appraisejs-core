@@ -54,7 +54,7 @@ export function LogViewer({ testRunId, targetProjectId, status, className }: Log
 
   const statusIcon =
     connectionStatus === 'connecting' || connectionStatus === 'loading' ? (
-      <LoaderCircle className="size-4 animate-spin" />
+      <LoaderCircle className="size-4 motion-safe:animate-spin" />
     ) : connectionStatus === 'connected' ? (
       <Wifi className="size-4" />
     ) : connectionStatus === 'disconnected' ? (
@@ -71,7 +71,7 @@ export function LogViewer({ testRunId, targetProjectId, status, className }: Log
         <CardTitle className="flex flex-wrap items-center justify-between gap-3">
           <span className="flex items-center gap-2">
             <Logs className="size-6" />
-            Live Logs
+            Run logs
           </span>
           {connectionStatus === 'completed' || connectionStatus === 'disconnected' ? (
             <DownloadLogsButton testRunId={testRunId} />
@@ -114,7 +114,7 @@ export function LogViewer({ testRunId, targetProjectId, status, className }: Log
           >
             {logs.length === 0 && (connectionStatus === 'connecting' || connectionStatus === 'loading') ? (
               <div className="flex items-center justify-center py-8 text-muted-foreground">
-                <LoaderCircle className="mr-2 size-4 animate-spin" />
+                <LoaderCircle className="mr-2 size-4 motion-safe:animate-spin" />
                 {connectionStatus === 'loading' ? 'Loading logs...' : 'Connecting to log stream...'}
               </div>
             ) : null}

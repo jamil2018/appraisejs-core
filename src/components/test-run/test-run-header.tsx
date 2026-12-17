@@ -7,9 +7,9 @@ import { ViewReportButton } from '@/components/test-run/view-report-button'
 import { TestRunResultBadge } from '@/components/test-run/test-run-report-badges'
 import { Button } from '@/components/ui/button'
 import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
-import { TestRunResult, TestRunStatus, TestRunTestCaseResult } from '@prisma/client'
+import { TestRunResult, TestRunTestCaseResult } from '@prisma/client'
 import Link from 'next/link'
-import { getEvidenceHealthMeta, type TestRunDetailsData } from './test-run-details-helpers'
+import { getEvidenceHealthMeta, isTerminalTestRunStatus, type TestRunDetailsData } from './test-run-details-helpers'
 import { useTestRunHeader } from './use-test-run-header'
 
 type TestRunHeaderProps = {
@@ -19,6 +19,15 @@ type TestRunHeaderProps = {
   back?: { href: string; label: string }
   moduleId?: string
   filter?: string
+}
+
+function attemptDescription(summary: NonNullable<TestRunDetailsData['runSummary']>) {
+  const { attempt, ownershipUnconfirmed, neverStarted } = summary
+  if (!attempt) return 'No recorded attempt'
+  const state = attempt.state.toLowerCase()
+  if (ownershipUnconfirmed) return `${attempt.id} · last recorded as ${state}`
+  if (neverStarted && attempt.state === 'FAILED') return `${attempt.id} · preflight blocked`
+  return `${attempt.id} · ${state}`
 }
 
 export function TestRunHeader({
@@ -46,9 +55,7 @@ export function TestRunHeader({
           [TestRunResult.PENDING]: 'Run result pending',
         }[testRun.result]
   const untestedLabel =
-    testRun.status === TestRunStatus.COMPLETED || testRun.status === TestRunStatus.CANCELLED
-      ? 'without a recorded result'
-      : 'pending'
+    isTerminalTestRunStatus(testRun.status) || summary?.ownershipUnconfirmed ? 'without a recorded result' : 'pending'
 
   return (
     <div className="mb-4 flex min-w-0 flex-col gap-3">
@@ -71,7 +78,11 @@ export function TestRunHeader({
         <ViewReportButton
           testRunStatus={testRun.status}
           reports={testRun.reports}
-          reportUnavailable={testRun.evidenceHealth === 'invalid_missing_report' || summary?.neverStarted}
+          reportUnavailable={
+            testRun.evidenceHealth === 'invalid_missing_report' ||
+            testRun.evidenceHealth === 'infrastructure_failure' ||
+            summary?.neverStarted
+          }
           artifactView={artifactView}
           moduleId={moduleId}
           filter={filter}
@@ -104,11 +115,7 @@ export function TestRunHeader({
             </div>
             <div>
               <dt className="text-muted-foreground">Execution attempt</dt>
-              <dd className="break-all">
-                {summary.attempt
-                  ? `${summary.attempt.id} · ${summary.neverStarted && summary.attempt.state === 'FAILED' ? 'preflight blocked' : summary.attempt.state.toLowerCase()}`
-                  : 'No recorded attempt'}
-              </dd>
+              <dd className="[overflow-wrap:anywhere]">{attemptDescription(summary)}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Evidence</dt>
