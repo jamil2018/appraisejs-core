@@ -34,6 +34,8 @@ export const observerProbeSchema = z.object({
   targetRole: z.enum(['searchbox', 'textbox', 'link', 'button', 'heading', 'status']).optional(),
   fieldName: z.string().min(1).max(120).optional(),
   pressEnter: z.literal(true).optional(),
+  live: z.literal(true).optional(),
+  initialQuery: z.string().min(1).max(80).optional(),
   retainQuery: z.literal(true).optional(),
   query: z.string().max(80).optional(),
   expected: z.string().trim().max(128).optional(),
@@ -87,6 +89,7 @@ export type ObserverCheck = {
 }
 type Hook<T> = (input: T) => Promise<void> | void
 export type ObserverHooks = {
+  discoverEmpty?: true
   effectGrant?: { probeId: string; digest: string }
   before: Hook<ObserverEvent>
   after: Hook<ObserverEvent>

@@ -1,5 +1,9 @@
+import { visibleSearchSample, type PublicExample } from './public-examples.ts'
+import { selectPublicData, bindVerifiedStep, type DataRule } from './verified-data.ts'
 import type { Page } from 'playwright'
 import {
+  bindSearchDestination,
+  publicTerm,
   publicReadPath,
   publicControlDestination,
   guardVerifiedPage,
@@ -10,6 +14,7 @@ import {
   interactionSignals,
   needsInteractionPermission,
   narrowedResults,
+  liveSearchSignals,
   observerDocument,
   policyLimitedVisibility,
   type Sample,
@@ -23,6 +28,9 @@ export function expectedTextSelector(text: string) {
 }
 export type VerifiedRun = {
   loadResources?: boolean
+  dataRule?: DataRule
+  live?: true
+  initialQuery?: string
   caseId: string
   origin: string
   route: string
@@ -43,6 +51,7 @@ export type VerifiedRun = {
   >
   operations: string[]
   searchSetup?: {
+    dataRule?: DataRule
     query: string
     expected: string
     retainQuery?: true
@@ -55,8 +64,29 @@ function refuse(): never {
   throw new Error('The approved anonymous browser scope or page state changed. Review the affected Journey check.')
 }
 
+class MissingPublicData extends Error {
+  constructor() {
+    super('Test data unavailable. No eligible public record was found for the approved step.')
+  }
+}
+
 export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
   const { origin, detailRoute, operations, region = 'main', searchSetup } = reviewed
+  if (
+    reviewed.live &&
+    (searchSetup ||
+      detailRoute ||
+      !['search', 'empty'].includes(reviewed.kind) ||
+      !reviewed.fieldName ||
+      !reviewed.query ||
+      !reviewed.expected ||
+      reviewed.bindings.mode !== 'live' ||
+      reviewed.bindings.destination ||
+      reviewed.bindings.submit ||
+      reviewed.pressEnter ||
+      operations.some(id => id === 'browser.mouse.click' || id === 'browser.keyboard.press.key.on.element'))
+  )
+    refuse()
   if (
     searchSetup &&
     (reviewed.kind !== 'search' ||
@@ -74,7 +104,9 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
       searchSetup.operationCount >= operations.length)
   )
     refuse()
-  let policy: VerifiedRun = searchSetup ? { ...reviewed, ...searchSetup, kind: 'empty' } : reviewed
+  let policy: VerifiedRun = searchSetup
+    ? { ...reviewed, ...searchSetup, dataRule: searchSetup.dataRule, kind: 'empty' }
+    : reviewed
   let { route, bindings, expected, query = '' } = policy
   const routes = detailRoute ? [route, detailRoute] : [route]
   const scope = {
@@ -108,16 +140,30 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
       : undefined,
   )
   const session = await page.context().newCDPSession(page)
-  const doc = await observerDocument(
-    session,
-    [...new Set([expected, reviewed.expected, policy.fieldName])].filter((s): s is string => !!s),
-    routes,
-  )
+  const labels = [...new Set([expected, reviewed.expected, policy.fieldName])].filter((s): s is string => !!s)
+  const doc = await observerDocument(session, labels, routes)
+  let resolvedReview = reviewed
+  let original = policy
   const local = policy.kind === 'activate' || policy.kind === 'type'
   let next = 0
   let field: { ref: string; documentId: string } | undefined
   let submitted: Sample | undefined
   let opened = false
+  let liveBefore: Sample | undefined
+  let liveFill = 0
+  let activeQuery = query
+  const keyboardMode = () => bindings.mode === 'keyboard' || (!!policy.live && bindings.mode === 'live')
+  function recordsForSetup(rule: DataRule, title: string, records: PublicExample[]) {
+    if (!rule.setup) return
+    const base =
+      rule.setup === 'FIRST'
+        ? records.find(record => record.role !== 'option' && publicTerm(record.title))?.title
+        : title
+    if (!base) throw new MissingPublicData()
+    const value = rule.setup === 'TYPO' ? base + 'x' : base
+    if (value.length > 80) throw new MissingPublicData()
+    return value
+  }
 
   async function sample() {
     if (!network.ready) refuse()
@@ -130,6 +176,97 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
     )
       refuse()
     return state
+  }
+  async function discover() {
+    if (!reviewed.dataRule && !searchSetup?.dataRule) return
+    if (detailRoute || page.url() !== origin + route) refuse()
+    const initial = await sample()
+    const resolve = async (plan: VerifiedRun) => {
+      const rule = plan.dataRule
+      if (!rule) return plan
+      if (!plan.query || !plan.expected || !['search', 'empty', 'type'].includes(plan.kind) || plan.bindings.permission)
+        refuse()
+      let previous: ReturnType<typeof selectPublicData>
+      let chosen: typeof previous
+      let selectedRecords: PublicExample[] = []
+      const deadline = Date.now() + 3000
+      for (;;) {
+        const { examples: records, absent } = await visibleSearchSample(
+          session,
+          rule.variant === 'BODY_WORD',
+          rule.articlesOnly,
+          plan.kind === 'empty',
+        )
+        chosen = selectPublicData(rule, records, absent)
+        if (chosen && previous?.title === chosen.title && previous.query === chosen.query) {
+          selectedRecords = records
+          break
+        }
+        if (Date.now() >= deadline) throw new MissingPublicData()
+        previous = chosen
+        await new Promise(resolve => setTimeout(resolve, 125))
+        await network.settle()
+        if ((await sample()).documentId !== initial.documentId || page.url() !== origin + route) refuse()
+      }
+      if ((plan.kind === 'empty') !== !chosen.expected || chosen.query === plan.fieldName) refuse()
+      if (
+        plan.kind === 'type' &&
+        (!plan.fieldName ||
+          !/^filter\b/i.test(plan.fieldName) ||
+          needsInteractionPermission(plan.fieldName) ||
+          rule.variant !== 'MATCH')
+      )
+        refuse()
+      const current = plan.kind === 'type' ? plan.expected : (chosen.expected ?? plan.expected)
+      const updated = { ...plan.bindings }
+      if (updated.result === expectedTextSelector(plan.expected))
+        updated.result =
+          plan.live && region === 'header'
+            ? ':is(header,[role=banner]) ' + expectedTextSelector(current)
+            : expectedTextSelector(current)
+      if (updated.destination)
+        updated.destination = bindSearchDestination(updated.destination, plan.query, chosen.query)
+      labels.push(current)
+      const first = rule.setup ? recordsForSetup(rule, chosen.title, selectedRecords) : undefined
+      return {
+        ...plan,
+        bindings: updated,
+        expected: current,
+        query: chosen.query,
+        ...(first && { initialQuery: first }),
+      }
+    }
+    resolvedReview = await resolve(reviewed)
+    policy = searchSetup ? await resolve(original) : resolvedReview
+    if ((await sample()).documentId !== initial.documentId || page.url() !== origin + route) refuse()
+    ;({ bindings, expected, query = '' } = policy)
+    activeQuery = policy.initialQuery ?? query
+  }
+
+  function bindOperation(index: number) {
+    if (!policy.dataRule) return
+    const operation = operations[index]
+    const edit = operation === 'browser.forms.fill' || operation === 'browser.assertions.value'
+    const filled = operations.slice(0, index + 1).filter(id => id === 'browser.forms.fill').length
+    const liveFirst = !!policy.live && !!policy.initialQuery && filled === 1
+    const selectedQuery = liveFirst ? policy.initialQuery! : query
+    const selectedOriginal = liveFirst ? (original.initialQuery ?? original.query!) : original.query!
+    const assertText = operation === 'browser.text.assertion.assert.element.equals.text'
+    const result =
+      (submitted || (policy.live && index >= operations.length - 3)) &&
+      bindings.result !== original.bindings.result &&
+      (assertText ||
+        operation === 'browser.synchronization.wait.for.element.state' ||
+        operation === 'browser.assertions.visible')
+    bindVerifiedStep(page, {
+      operation,
+      ...(edit
+        ? { input: { name: 'value' as const, approved: selectedOriginal, current: selectedQuery } }
+        : assertText
+          ? { input: { name: 'elementText' as const, approved: original.expected!, current: expected! } }
+          : {}),
+      ...(result && { result: { approved: original.bindings.result!, current: bindings.result! } }),
+    })
   }
   function search(state: Sample, selector: string | undefined) {
     const fields = state.tree.filter(n => n.role === 'searchbox' && n.region === region)
@@ -181,6 +318,13 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
       network.allow(route)
       return
     }
+    if (index === 1) await discover()
+    if (policy.live && operations[index] === 'browser.forms.fill') {
+      if (liveFill === 1 && policy.initialQuery) network.beginFollowUp(route)
+      liveFill++
+      activeQuery = policy.initialQuery && liveFill === 1 ? policy.initialQuery : query
+    }
+    bindOperation(index)
     const action = operations[index]
     if (!network.ready) refuse()
     if (action === 'browser.synchronization.wait.for.element.state') return
@@ -214,10 +358,14 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
     }
     if (action === 'browser.forms.fill' || action === 'browser.input.clear') {
       const target = search(state, bindings.field)
+      if (policy.live) liveBefore = state
       const intent = state.fields.find(f => f.ref === target.ref)
-      if (policy.kind !== 'fill' && (!intent || !!intent.keyboard !== (bindings.mode === 'keyboard'))) refuse()
-      if (intent?.keyboard)
-        network.watchInput(policy.kind === 'search' || policy.kind === 'empty' ? query : undefined, policy.fieldName)
+      if (policy.kind !== 'fill' && (!intent || (!policy.live && !!intent.keyboard !== keyboardMode()))) refuse()
+      if (intent?.keyboard || policy.live)
+        network.watchInput(
+          policy.kind === 'search' || policy.kind === 'empty' ? activeQuery : undefined,
+          policy.fieldName,
+        )
       field = { ref: target.ref, documentId: state.documentId }
     }
     if (
@@ -243,12 +391,12 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
         !field ||
         field.ref !== target.ref ||
         field.documentId !== state.documentId ||
-        !(await doc.perform(state, { kind: 'matches', ref: target.ref, query }))
+        !(await doc.perform(state, { kind: 'matches', ref: target.ref, query: activeQuery }))
       )
         refuse()
       if (action === 'browser.assertions.value') return
       const form = state.fields.find(item => item.ref === field?.ref)
-      if (!form || !!form.keyboard !== (bindings.mode === 'keyboard')) refuse()
+      if (!form || !!form.keyboard !== keyboardMode()) refuse()
       if (action === 'browser.mouse.click') {
         if (
           !bindings.submit ||
@@ -280,8 +428,16 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
       } else network.allow(route, form.name ? { name: form.name, value: query } : undefined)
       return
     }
-    if (action === 'browser.text.assertion.assert.element.equals.text')
-      signal(state, detailRoute && !opened ? bindings.link : bindings.result)
+    if (action === 'browser.text.assertion.assert.element.equals.text') {
+      if (policy.live) {
+        if (
+          !liveBefore ||
+          !expected ||
+          liveSearchSignals(liveBefore, state, expected, region, policy.kind === 'empty').length !== 1
+        )
+          refuse()
+      } else signal(state, detailRoute && !opened ? bindings.link : bindings.result)
+    }
     if (action === 'browser.element.state.assertion.assert.element.enabled') {
       if (policy.kind === 'inspect') signal(state, bindings.result)
       else search(state, bindings.usable)
@@ -290,10 +446,33 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
   async function after(index: number) {
     // Match the design observation's stability window. Let debounced input
     // handlers finish while the original document is still guarded.
-    if (bindings.mode === 'keyboard' && operations[index] === 'browser.forms.fill')
+    if (keyboardMode() && operations[index] === 'browser.forms.fill')
       await new Promise(resolve => setTimeout(resolve, 300))
     await network.settle()
     if (index !== next - 1 || !network.ready) refuse()
+    if (policy.live) {
+      if (page.url() !== origin + route || network.suppressed || network.blocked) refuse()
+      if (index === operations.length - 1) {
+        const state = await sample()
+        const fieldNode = search(state, bindings.field)
+        if (
+          !field ||
+          field.documentId !== state.documentId ||
+          field.ref !== fieldNode.ref ||
+          !(await doc.perform(state, { kind: 'matches', ref: field.ref, query }))
+        )
+          refuse()
+        if (
+          !liveBefore ||
+          !expected ||
+          !bindings.result ||
+          liveSearchSignals(liveBefore, state, expected, region, policy.kind === 'empty').length !== 1
+        )
+          refuse()
+        network.disarm()
+      }
+      return
+    }
     if (bindings.mode !== 'keyboard' || submitted) network.disarm()
     const setupComplete = next === searchSetup?.operationCount
     if (!setupComplete && next !== operations.length) return
@@ -340,18 +519,24 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
       network.beginFollowUp(bindings.destination)
       route = url.pathname
       submitted = field = undefined
-      policy = reviewed
-      bindings = reviewed.bindings
-      expected = reviewed.expected
-      query = reviewed.query!
+      original = reviewed
+      policy = resolvedReview
+      bindings = policy.bindings
+      expected = policy.expected
+      query = policy.query!
+      activeQuery = query
     }
   }
   // Driver messages may contain network URLs, selector strings, query values and page text.
   return {
-    before: (index: number) => before(index).catch(refuse),
+    before: (index: number) =>
+      before(index).catch(error => {
+        if (error instanceof MissingPublicData) throw error
+        refuse()
+      }),
     after: (index: number) => after(index).catch(refuse),
     complete: () => {
-      if (network.blocked || next !== operations.length || policy !== reviewed) refuse()
+      if (network.blocked || next !== operations.length || policy !== resolvedReview) refuse()
     },
   }
 }

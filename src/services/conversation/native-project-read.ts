@@ -34,7 +34,7 @@ export function nativeProjectRead(
   const allowed = independentProjectReads(tools)
   const catalogue = createChatCatalogue(tools, scope)
   const delegation = canDelegate && delegationFor(message)
-  const prompt = [
+  const lines = [
     'Appraise testing assistant. Reply in plain text. For project facts return only APPRAISE_READ:name (comma-separate independent names, no spaces).',
     ...allowed.map(tool => tool.name + '=' + tool.label),
     'For any other Appraise capability return only APPRAISE_DISCOVER:category (comma-separate at most two categories, no spaces).',
@@ -48,9 +48,11 @@ export function nativeProjectRead(
     ...(delegation ? [delegation.instructions] : []),
     'Never invent data or claim changes. Clarify unsupported requests. For new testing work, give concrete checks and expected outcomes. Never reply with just a title or a restatement. Continue the last unfinished task when asked to continue.',
     chatActionGuidance(message),
-    ...priorChatContext(),
     'User message: ' + JSON.stringify(message),
-  ].join('\n')
+  ]
+  const history = priorChatContext()
+  const prompt = [...lines.slice(0, -1), ...history, lines.at(-1)!].join('\n')
+  const continuationPrompt = lines.join('\n')
   let pending = ''
   let plain = false
   const resetPreview = () => {
@@ -90,6 +92,7 @@ export function nativeProjectRead(
   }
   return {
     prompt,
+    continuationPrompt,
     get localOutput() {
       return localOutput
     },

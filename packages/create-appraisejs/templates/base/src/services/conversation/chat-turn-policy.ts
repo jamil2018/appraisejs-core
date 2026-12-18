@@ -7,7 +7,9 @@ import { markChat, reportChatActivity, completeChatActivity } from './chat-reply
 
 import type { ChatHistory } from './chat-history'
 type Policy = {
+  journeyId?: string
   history?: ChatHistory
+  session?: { key: string; previousTurn?: string; turn: string }
   selection: ChatReplySelection
   project: string
   conversation: string
@@ -15,6 +17,10 @@ type Policy = {
   delegated?: number
 }
 export const chatTurnPolicy = new AsyncLocalStorage<Policy>()
+
+export function currentChatSession() {
+  return chatTurnPolicy.getStore()?.session
+}
 
 export function priorChatContext() {
   const history = chatTurnPolicy.getStore()?.history

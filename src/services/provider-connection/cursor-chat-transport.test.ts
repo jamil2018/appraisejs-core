@@ -65,6 +65,7 @@ function fixture(rejectSpare = false, holdFast?: Promise<void>) {
               },
             },
           })
+        if (method === 'session/set_mode') send({ id, result: {} })
         if (method === 'session/prompt') {
           promptSessions.push(params.sessionId)
           const journey = params.prompt[0].text.includes('fixture-task-')
@@ -616,4 +617,53 @@ it('fences a disconnected account during Journey session setup before writing th
   await rejected
   expect(f.prompts).toHaveLength(0)
   expect(f.closed).toHaveBeenCalledOnce()
+})
+
+it('continues a Journey role session on its warm process and separates other Journeys', async () => {
+  const f = journeyFixture()
+  const first = await f.bind('REQUIREMENT_ANALYZER', 'one')
+  await first.run('fixture-task-first', {}, { managedWorkerModel: 'auto' }, undefined, undefined, undefined, {
+    key: 'journey-one',
+    turn: 'attempt-one',
+  })
+  const second = await f.bind('REQUIREMENT_ANALYZER', 'one')
+  await second.run('fixture-task-second', {}, { managedWorkerModel: 'auto' }, undefined, undefined, undefined, {
+    key: 'journey-one',
+    previousTurn: 'attempt-one',
+    turn: 'attempt-two',
+  })
+  expect(f.children).toHaveLength(1)
+  expect(f.promptSessions).toEqual(['1', '1'])
+  const nextRole = await f.bind('TEST_SCENARIO_DESIGNER', 'one')
+  await nextRole.run('fixture-task-third', {}, { managedWorkerModel: 'auto' }, undefined, undefined, undefined, {
+    key: 'journey-one',
+    previousTurn: 'attempt-two',
+    turn: 'attempt-three',
+  })
+  expect(f.promptSessions).toEqual(['1', '1', '2'])
+  const other = await f.bind('REQUIREMENT_ANALYZER', 'other')
+  await other.run('fixture-task-other', {}, { managedWorkerModel: 'auto' }, undefined, undefined, undefined, {
+    key: 'journey-other',
+    turn: 'other-one',
+  })
+  expect(f.children).toHaveLength(2)
+  expect(f.promptSessions).toEqual(['1', '1', '2', '1'])
+})
+
+it('continues Chat in its conversation and rebuilds after a missing confirmed turn', async () => {
+  const f = fixture()
+  const connection = createCursorConnection(async () => f.cli)
+  const send = async (key: string, previousTurn: string | undefined, turn: string) => {
+    const sender = await connection.bindJourney({ project: 'project', model: 'auto' })
+    return sender.run('message-' + turn, undefined, { managedWorkerModel: 'auto' }, undefined, undefined, () => {}, {
+      key,
+      previousTurn,
+      turn,
+      continuationPrompt: 'current-' + turn,
+    })
+  }
+  await send('chat-one', undefined, 'one')
+  await send('chat-one', 'one', 'two')
+  await send('chat-one', 'missing', 'three')
+  expect(f.promptSessions).toEqual(['1', '1', '2'])
 })

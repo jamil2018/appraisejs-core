@@ -1,13 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { prepareChatReplySelection } from './chat-reply-catalog-actions'
+import { prepareChatReplySelection, readChatReplyCatalog } from './chat-reply-catalog-actions'
 const f = vi.hoisted(() => ({
   select: vi.fn(),
+  choices: vi.fn(),
   active: vi.fn(async () => ({ id: 'project' })),
   review: vi.fn(() => false),
 }))
 vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: f.active }))
 vi.mock('@/services/conversation/chat-readiness', () => ({ chatReadiness: { select: f.select } }))
-vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({}))
+vi.mock('@/services/coordinator/app-managed-journey-provider-cache', () => ({
+  readCurrentManagedJourneyProviderChoices: f.choices,
+}))
 vi.mock('@/services/provider-connection/chatgpt-connection-service', () => ({ isChatGptReviewMode: f.review }))
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -24,4 +27,16 @@ it('only warms validated Grok selections in the active project with live Chat co
   expect(f.select).not.toHaveBeenCalled()
   await prepareChatReplySelection('project', choice)
   expect(f.select).toHaveBeenCalledWith('project', choice)
+})
+
+it('keeps setup requirements ahead of cached chat models', async () => {
+  f.choices.mockResolvedValueOnce({
+    readiness: { CHATGPT: { state: 'sign_in' }, CLAUDE_CODE: { state: 'install' } },
+    availableModels: { CHATGPT: [{ value: 'old', label: 'Old' }] },
+    refreshing: false,
+  })
+  expect(await readChatReplyCatalog('project')).toMatchObject({
+    CHATGPT: { state: 'sign_in', models: [] },
+    CLAUDE_CODE: { state: 'install', models: [] },
+  })
 })

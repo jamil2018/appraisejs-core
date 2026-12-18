@@ -12,6 +12,7 @@ import {
   assertManagedJourneyRequest,
   assertManagedProviderAtReservation,
   bindManagedJourneySender,
+  journeyRoleSession,
   managedJourneyProvider,
   managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
@@ -125,7 +126,7 @@ async function runAppManagedScenarioAutomation(
     preferences,
     journey.managedChatGptAccountKey,
     input.role,
-    input,
+    await journeyRoleSession(client, owner, journey.activeCycleId, input.role),
   )
   if (journey.stage === 'DISCOVERY') {
     const discovery = journey.activeDiscoveryRevisionId

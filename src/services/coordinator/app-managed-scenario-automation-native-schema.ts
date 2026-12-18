@@ -6,6 +6,7 @@ import {
 type Schema = Record<string, unknown>
 
 export type ManagedPreparationOutputReason =
+  | 'VERIFIED_SCENARIO_SELECTION_MISMATCH'
   | 'OUTPUT_TOO_LARGE'
   | 'OUTPUT_NOT_JSON'
   | 'CLAUDE_ENVELOPE_MISMATCH'
@@ -176,6 +177,42 @@ export function bindClaudeManagedAutomatorScenarioChoices(
     return native.normalize({
       toolName: value.toolName,
       arguments: { idempotencyKey: args.idempotencyKey, scenarios: rows },
+    })
+  }
+  return { schema, normalize }
+}
+
+// The provider can select only whole issued designs. Recheck the full portfolio
+// through the same canonical validator after binding the trusted steps.
+export function bindVerifiedScenarioChoices(
+  native: ReturnType<typeof appManagedPreparationNativeSchema>,
+  issued: { scenarioKey: string; behavioralIntent: unknown; enrichment: unknown }[],
+) {
+  const schema = structuredClone(native.schema)
+  const properties = (node: Schema) => node.properties as Record<string, Schema>
+  const portfolio = properties(properties(properties(schema).arguments).portfolio)
+  const keys = issued.map(row => row.scenarioKey)
+  if (!keys.length || new Set(keys).size !== keys.length)
+    throw new ManagedPreparationOutputError('VERIFIED_SCENARIO_SELECTION_MISMATCH')
+  portfolio.scenarios = {
+    type: 'array',
+    items: { type: 'string', enum: keys },
+    minItems: keys.length,
+    maxItems: keys.length,
+  }
+  function normalize(value: unknown) {
+    const call = value as { arguments?: { portfolio?: { scenarios?: unknown } } }
+    const selection = call?.arguments?.portfolio?.scenarios
+    if (!Array.isArray(selection) || selection.length !== keys.length || keys.some((key, i) => selection[i] !== key))
+      throw new ManagedPreparationOutputError('VERIFIED_SCENARIO_SELECTION_MISMATCH')
+    const scenarios = issued.map(({ scenarioKey, behavioralIntent, enrichment }) => ({
+      scenarioKey,
+      behavioralIntent,
+      enrichment,
+    }))
+    return native.normalize({
+      ...call,
+      arguments: { ...call.arguments, portfolio: { ...call.arguments?.portfolio, scenarios } },
     })
   }
   return { schema, normalize }

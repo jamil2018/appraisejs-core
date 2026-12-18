@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useState, type ReactNode } from 'react'
 import styles from './journey-stage-timeline.module.css'
 import { cn } from '@/lib/utils'
 
@@ -18,9 +18,20 @@ import type { RunProgress } from '@/lib/test-run/run-progress'
 import { StageRunContext, StageMessages, StageSignalContext, type StageSignal } from './stage-messages'
 import { useJourneyStatusObservationContext } from './journey-status-observation'
 
+function StageConnector() {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(styles.line, 'absolute -bottom-5 left-1 top-5 w-px -translate-x-1/2 bg-muted-foreground/40')}
+    />
+  )
+}
+
 export function JourneyStageTimeline({
   activity,
   currentWork,
+  discussion,
+  externalFocus,
   stageStatus,
   taskMessages,
   stageContent,
@@ -39,6 +50,8 @@ export function JourneyStageTimeline({
 }: {
   activity: JourneyStageActivity[]
   currentWork?: ReactNode
+  discussion?: ReactNode
+  externalFocus?: boolean
   stageStatus?: ReactNode
   hasReport?: boolean
   stageContent?: Partial<Record<JourneyAgentStage, ReactNode>>
@@ -107,6 +120,7 @@ export function JourneyStageTimeline({
       (currentAttemptStage === group.id && Boolean(attempt?.running || attempt?.needsRecovery)) ||
       (renderedStage === group.id && stage !== 'ANALYSIS' && !isPartialHistory),
   )
+  const discussionStage = visibleStages.findIndex(group => group.id === (currentStage ?? renderedStage))
   const nestedContent = visibleStages.some(group => group.id === renderedStage)
 
   return (
@@ -155,94 +169,94 @@ export function JourneyStageTimeline({
                   ? 'current'
                   : 'idle'
           return (
-            <li
-              key={group.id}
-              data-state={state}
-              className={cn(styles.stage, 'relative min-w-0 pb-4 pl-5 last:pb-0 sm:px-7')}
-            >
-              {index < visibleStages.length - 1 && (
+            <Fragment key={group.id}>
+              {discussion && index === discussionStage && (
+                <li className="relative list-none pb-4 ps-5 sm:ps-7">
+                  {index > 0 && <StageConnector />}
+                  {discussion}
+                </li>
+              )}
+              <li data-state={state} className={cn(styles.stage, 'relative min-w-0 pb-4 pl-5 last:pb-0 sm:px-7')}>
+                {index < visibleStages.length - 1 && <StageConnector />}
                 <span
                   aria-hidden="true"
                   className={cn(
-                    styles.line,
-                    'absolute -bottom-5 left-1 top-5 w-px -translate-x-1/2 bg-muted-foreground/40',
+                    styles.dot,
+                    'absolute left-0 top-4 size-2 rounded-full bg-current text-muted-foreground',
+                    current && 'text-info',
+                    completed && 'text-success',
+                    (state === 'question' || statusText === 'Needs attention') && 'text-warning',
                   )}
                 />
-              )}
-              <span
-                aria-hidden="true"
-                className={cn(
-                  styles.dot,
-                  'absolute left-0 top-4 size-2 rounded-full bg-current text-muted-foreground',
-                  current && 'text-info',
-                  completed && 'text-success',
-                  (state === 'question' || statusText === 'Needs attention') && 'text-warning',
-                )}
-              />
-              <details
-                open={current || (renderedStage === group.id && currentStage === undefined)}
-                className="rounded-lg border border-border/60 bg-card/35"
-              >
-                <summary
-                  aria-current={current ? 'step' : undefined}
-                  className="app-focus cursor-pointer rounded-md px-3 py-2 text-sm font-medium"
+                <details
+                  open={current || (renderedStage === group.id && currentStage === undefined)}
+                  className="rounded-lg border border-border/60 bg-card/35"
                 >
-                  {label}
-                  {statusText && (
-                    <span className="ml-2 inline-block text-xs font-normal text-muted-foreground"> {statusText}</span>
-                  )}
-                </summary>
-                <section
-                  id={current ? 'current-work' : undefined}
-                  aria-label={current ? 'Current journey focus' : undefined}
-                  className="min-w-0 space-y-2 border-t border-border/60 px-3 py-2.5"
-                >
-                  {group.id === 'TRIAGE' && hasReport && !runningId ? (
-                    current ? (
-                      stageStatus
-                    ) : null
-                  ) : (
-                    <StageMessages
-                      messages={items}
-                      tasks={steps ? [...(tasks ?? []), ...steps.completed] : tasks}
-                      events={events}
-                      progress={stageProgress}
-                      runningId={runningId}
-                      browsedPages={group.id === 'ANALYSIS' ? snapshot?.browsedPages : undefined}
-                      work={
-                        steps?.current
-                          ? ['run', steps.current]
-                          : current && hasActivity && Array.isArray(signal)
-                            ? signal
-                            : undefined
-                      }
-                    >
-                      {current ? stageStatus : null}
-                    </StageMessages>
-                  )}
-                  {stageContent?.[group.id]}
-                  {renderedStage === group.id ? (
-                    <StageRunContext.Provider
-                      value={
-                        current && group.id === 'EXECUTION' && runningTestIds?.length
-                          ? {
-                              report: reportProgress,
-                              shownRunId: steps?.current || steps?.completed.length ? liveRun?.id : undefined,
-                            }
-                          : null
-                      }
-                    >
-                      <StageSignalContext.Provider value={setSignal}>{currentWork}</StageSignalContext.Provider>
-                    </StageRunContext.Provider>
-                  ) : null}
-                </section>
-              </details>
-            </li>
+                  <summary
+                    aria-current={current ? 'step' : undefined}
+                    className="app-focus cursor-pointer rounded-md px-3 py-2 text-sm font-medium"
+                  >
+                    {label}
+                    {statusText && (
+                      <span className="ml-2 inline-block text-xs font-normal text-muted-foreground"> {statusText}</span>
+                    )}
+                  </summary>
+                  <section
+                    id={current && !externalFocus ? 'current-work' : undefined}
+                    aria-label={current && !externalFocus ? 'Current journey focus' : undefined}
+                    className="min-w-0 space-y-2 border-t border-border/60 px-3 py-2.5"
+                  >
+                    {group.id === 'TRIAGE' && hasReport && !runningId ? (
+                      current ? (
+                        stageStatus
+                      ) : null
+                    ) : (
+                      <StageMessages
+                        messages={items}
+                        tasks={steps ? [...(tasks ?? []), ...steps.completed] : tasks}
+                        events={events}
+                        progress={stageProgress}
+                        runningId={runningId}
+                        browsedPages={group.id === 'ANALYSIS' ? snapshot?.browsedPages : undefined}
+                        work={
+                          steps?.current
+                            ? ['run', steps.current]
+                            : current && hasActivity && Array.isArray(signal)
+                              ? signal
+                              : undefined
+                        }
+                      >
+                        {current ? stageStatus : null}
+                      </StageMessages>
+                    )}
+                    {stageContent?.[group.id]}
+                    {renderedStage === group.id ? (
+                      <StageRunContext.Provider
+                        value={
+                          current && group.id === 'EXECUTION' && runningTestIds?.length
+                            ? {
+                                report: reportProgress,
+                                shownRunId: steps?.current || steps?.completed.length ? liveRun?.id : undefined,
+                              }
+                            : null
+                        }
+                      >
+                        <StageSignalContext.Provider value={setSignal}>{currentWork}</StageSignalContext.Provider>
+                      </StageRunContext.Provider>
+                    ) : null}
+                  </section>
+                </details>
+              </li>
+            </Fragment>
           )
         })}
+        {discussion && discussionStage < 0 && <li className="list-none pb-4 ps-5 sm:ps-7">{discussion}</li>}
       </ol>
       {!currentStage && (stageStatus || currentWork) ? (
-        <section id="current-work" aria-label="Current journey focus">
+        <section
+          id={externalFocus ? undefined : 'current-work'}
+          aria-label={externalFocus ? undefined : 'Current journey focus'}
+        >
           {stageStatus}
           {!nestedContent ? currentWork : null}
         </section>

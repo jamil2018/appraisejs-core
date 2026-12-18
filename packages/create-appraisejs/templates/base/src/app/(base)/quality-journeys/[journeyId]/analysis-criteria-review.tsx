@@ -50,6 +50,7 @@ function groupCriteria(rows: AnalysisRevisionView['obligations']) {
 }
 
 export function AnalysisCriteriaReview({
+  compact,
   analysis,
   previous,
   previousFeedback = {},
@@ -68,6 +69,7 @@ export function AnalysisCriteriaReview({
   onSendChange: (key: string) => void
   editable: boolean
   isPending: boolean
+  compact?: boolean
   reviewAction?: ReactNode
 }) {
   const [editing, setEditing] = useState<string | null>(null)
@@ -180,6 +182,72 @@ export function AnalysisCriteriaReview({
     previous?.obligations.filter(
       row => !analysis.obligations.some(current => current.obligationId === row.obligationId),
     ) ?? []
+  const criteria = (
+    <>
+      {analysis.obligations.length ? (
+        <section aria-label="Acceptance criteria review" className="space-y-6">
+          {groupCriteria(analysis.obligations).map(({ title, items, start }) => (
+            <div key={title} className="space-y-3">
+              {title && (
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold">{title}</h3>
+                  <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">
+                    ({items.length})
+                  </span>
+                  <div className="ms-1 h-px flex-1 bg-border" />
+                </div>
+              )}
+              <ol
+                aria-label={title || undefined}
+                start={start}
+                className="list-decimal space-y-4 ps-6 marker:text-sm marker:font-medium marker:text-muted-foreground"
+              >
+                {items.map(row =>
+                  criterion(
+                    'obligation',
+                    row.obligationId,
+                    row.statement,
+                    row.acceptanceSignals,
+                    row.caseType,
+                    row.searchCase,
+                  ),
+                )}
+              </ol>
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {analysis.risks.length > 0 && <DocumentList title="Risks" items={analysis.risks} />}
+      {analysis.requirements.length ? (
+        <section aria-label="Requirements review">
+          <h3 className="mb-3 text-sm font-semibold">Requirements</h3>
+          <ul className="space-y-3">
+            {analysis.requirements.map(row => criterion('requirement', row.requirementId, row.statement))}
+          </ul>
+        </section>
+      ) : null}
+      {removedRequirements.length || removedObligations.length ? (
+        <DocumentList
+          title="Removed from this version"
+          items={[...removedRequirements, ...removedObligations].map(row => row.statement)}
+        />
+      ) : null}
+      <details>
+        <summary className="cursor-pointer text-sm font-medium">Scope and context</summary>
+        <div className="mt-4 space-y-5">
+          <DocumentList title="Objectives" items={analysis.objectives} />
+          <div className="grid gap-4 md:grid-cols-2">
+            <DocumentList title="In scope" items={analysis.scope.included} />
+            <DocumentList title="Excluded" items={analysis.scope.excluded} />
+          </div>
+          <DocumentList title="Constraints" items={analysis.constraints} />
+          <DocumentList title="Assumptions" items={analysis.assumptions} />
+
+          <DocumentList title="How we will know it works" items={analysis.acceptanceSignals} />
+        </div>
+      </details>
+    </>
+  )
   return (
     <Card className="journey-chat-surface">
       <CardHeader className="p-4 pb-3">
@@ -189,74 +257,24 @@ export function AnalysisCriteriaReview({
           </h2>
         </CardTitle>
         <CardDescription>
-          {previous
-            ? `Version ${analysis.revision}. Changes compared with version ${previous.revision}.`
-            : 'Check each step and its expected result before approving.'}
+          {compact
+            ? `Revision ${analysis.revision} · Ready for review`
+            : previous
+              ? `Version ${analysis.revision}. Changes compared with version ${previous.revision}.`
+              : 'Check each step and its expected result before approving.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 p-4 pt-0">
-        {analysis.obligations.length ? (
-          <section aria-label="Acceptance criteria review" className="space-y-6">
-            {groupCriteria(analysis.obligations).map(({ title, items, start }) => (
-              <div key={title} className="space-y-3">
-                {title && (
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-semibold">{title}</h3>
-                    <span aria-hidden="true" className="text-xs tabular-nums text-muted-foreground">
-                      ({items.length})
-                    </span>
-                    <div className="ms-1 h-px flex-1 bg-border" />
-                  </div>
-                )}
-                <ol
-                  aria-label={title || undefined}
-                  start={start}
-                  className="list-decimal space-y-4 ps-6 marker:text-sm marker:font-medium marker:text-muted-foreground"
-                >
-                  {items.map(row =>
-                    criterion(
-                      'obligation',
-                      row.obligationId,
-                      row.statement,
-                      row.acceptanceSignals,
-                      row.caseType,
-                      row.searchCase,
-                    ),
-                  )}
-                </ol>
-              </div>
-            ))}
-          </section>
-        ) : null}
-        {analysis.risks.length > 0 && <DocumentList title="Risks" items={analysis.risks} />}
-        {analysis.requirements.length ? (
-          <section aria-label="Requirements review">
-            <h3 className="mb-3 text-sm font-semibold">Requirements</h3>
-            <ul className="space-y-3">
-              {analysis.requirements.map(row => criterion('requirement', row.requirementId, row.statement))}
-            </ul>
-          </section>
-        ) : null}
-        {removedRequirements.length || removedObligations.length ? (
-          <DocumentList
-            title="Removed from this version"
-            items={[...removedRequirements, ...removedObligations].map(row => row.statement)}
-          />
-        ) : null}
-        <details>
-          <summary className="cursor-pointer text-sm font-medium">Scope and context</summary>
-          <div className="mt-4 space-y-5">
-            <DocumentList title="Objectives" items={analysis.objectives} />
-            <div className="grid gap-4 md:grid-cols-2">
-              <DocumentList title="In scope" items={analysis.scope.included} />
-              <DocumentList title="Excluded" items={analysis.scope.excluded} />
-            </div>
-            <DocumentList title="Constraints" items={analysis.constraints} />
-            <DocumentList title="Assumptions" items={analysis.assumptions} />
-
-            <DocumentList title="How we will know it works" items={analysis.acceptanceSignals} />
-          </div>
-        </details>
+        {compact ? (
+          <details key={analysis.analysisRevisionId} className="space-y-4">
+            <summary className="cursor-pointer text-sm font-medium">
+              Review criteria ({analysis.obligations.length})
+            </summary>
+            {criteria}
+          </details>
+        ) : (
+          criteria
+        )}
         {reviewAction}
       </CardContent>
     </Card>

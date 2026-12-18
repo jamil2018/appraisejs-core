@@ -9,6 +9,8 @@ import {
   assertNoManagedWorkerReservation,
 } from './quality-journey-provider-recovery'
 import { missingDesignCoverage, coverageCriteria } from '@/lib/quality-journey/requirement-coverage'
+import { observeJourney, type ObserverProbe } from './journey-observer'
+import { startJourneyObserver } from './journey-observer-runtime'
 import { readPublicExamples } from './journey-public-examples'
 import { automaticChecks, searchDesign, ambiguousTargets } from './journey-design-automatic'
 import { pendingBrowserPage, saveBrowserRecord, currentBrowserPreview } from './analysis-browser-grant'
@@ -71,7 +73,9 @@ async function load(scope: Scope, tx: Db) {
     (r: { requirementId: string; statement: string }) => ({ id: r.requirementId, label: r.statement }),
   )
   const plan =
-    design.planJson && revision?.id === design.discoveryRevisionId
+    // WAITING still holds the prior plan during a corrected example lookup.
+    // Binding the new read to its revision must not reactivate stale pins.
+    design.status !== 'WAITING' && design.planJson && revision?.id === design.discoveryRevisionId
       ? planSchema.parse(JSON.parse(design.planJson))
       : null
   return { design, journey, revision, requirements, plan, frozen, charter }
@@ -225,6 +229,9 @@ async function refreshedSearchInputs(tx: Db, scope: Scope, { design, revision }:
       detailJson: json({ successor: revision.id, planHash: hash(plan), environmentId: design.environmentId }),
     },
   })
+  // Recompute public data and case selection from the approved charter after
+  // a runtime correction. A stale plan can lack newly supported interactions.
+  if (seal && plan.probes.every(p => p.dataRule?.source === 'public')) return
   if (seal)
     return {
       type: 'authorize' as const,
@@ -326,7 +333,8 @@ async function designAccess(
   const savedMessage: string | undefined = source?.needsMessage ? prior?.emptyMessage : undefined
   const needsMessage = !!source?.needsMessage && !savedMessage
   const exhausted = priorAttempts >= 3
-  const autoExamples = !!source && !needsMessage && !reading && !exhausted
+  const attemptedMessage = !!prior?.messageProbe
+  const autoExamples = !!source && !(needsMessage && attemptedMessage) && !reading && !exhausted
   const searchRequest =
     search && !autoExamples && !reading
       ? {
@@ -346,6 +354,7 @@ async function designAccess(
     searchRequest,
     priorAttempts,
     savedMessage,
+    savedSubmittedMessage: prior?.submittedMessage as string | undefined,
   }
 }
 
@@ -563,12 +572,19 @@ async function discoveryRecovery(
   try {
     const state = await discoveryRegistryState(revision, tx)
     if (state === 'CURRENT') return
+    // Only settled, read-only searches may be re-inspected. A previous
+    // interaction grant or a private browser session cannot be reused.
+    const publicSearch =
+      plan.allowSearch &&
+      plan.probes.every(
+        p => (p.kind === 'search' || p.kind === 'empty') && p.fieldName && p.dataRule?.source === 'public',
+      )
     if (
       state !== 'RUNTIME_CHANGED' ||
       design.pendingOperation ||
       !design.environmentId ||
       !design.runId ||
-      (plan.allowSearch && !resumeFindings) ||
+      (plan.allowSearch && !resumeFindings && !publicSearch) ||
       plan.recheck ||
       plan.originalPins ||
       !plan.loadResources ||
@@ -600,10 +616,14 @@ async function discoveryRecovery(
     const preview = await currentBrowserPreview(tx, scope)
     if (
       !preview?.recheck ||
+      (publicSearch &&
+        (preview.sensitiveStart ||
+          preview.pages.some(page => page.access) ||
+          (await designAccess(tx, scope, current, preview)).permission)) ||
       preview.environmentId !== design.environmentId ||
       plan.probes.some(
         p =>
-          (!resumeFindings && p.kind !== 'inspect') ||
+          (!resumeFindings && !publicSearch && p.kind !== 'inspect') ||
           p.detailRoute ||
           !preview.pages.some(page => page.observed && page.path === p.route),
       )
@@ -802,19 +822,33 @@ type ExampleRead = {
   origin: string
   body: boolean
   articlesOnly: boolean
+  needsAbsent: boolean
   attempt: number
   scopeHash: string
   approval: string
   emptyMessage?: string
+  submittedMessage?: string
 }
 async function reserve(
   input: Request,
   tx: Db,
-  resolved?: { read: ExampleRead; examples: Awaited<ReturnType<typeof readPublicExamples>> },
-): Promise<Parameters<typeof runDesignInspection>[0] | { read: ExampleRead } | null> {
+  resolved?: { read: ExampleRead; examples: Awaited<ReturnType<typeof readPublicExamples>>; messageProbe?: boolean },
+  restoringVerifiedPlan = false,
+): Promise<
+  | Parameters<typeof runDesignInspection>[0]
+  | { read: ExampleRead }
+  | { probe: ObserverProbe; submittedProbe?: ObserverProbe }
+  | null
+> {
   const { journeyId, targetProjectId, version, expectedStateHash } = input
   let command = designerCommandSchema.parse(input.command)
   const directAuthorization = command.type === 'authorize'
+  if (
+    command.type === 'authorize' &&
+    !restoringVerifiedPlan &&
+    command.probes.some(probe => probe.dataRule || probe.live || probe.initialQuery)
+  )
+    blocked('Runtime data selection requires a server-discovered public example.')
   let recoveryIds: string[] | undefined
   const scope = { journeyId, targetProjectId }
   const current = await load(scope, tx)
@@ -942,7 +976,8 @@ async function reserve(
     const { environmentId, origin, route, body } = source
     const { scopeHash } = await designContext(journey, revision, environmentId, tx)
     if (resolved) {
-      const { read, examples } = resolved
+      const { read, examples: sample } = resolved
+      const examples = sample?.examples
       if (
         !access.reading ||
         read.run.runId !== design.runId ||
@@ -953,10 +988,20 @@ async function reserve(
         read.approval !== revision.analysisApprovalContentHash
       )
         blocked()
-      const authorized = examples && search.fromContentExamples(examples, read.emptyMessage)
+      if (examples && source.needsMessage && !read.emptyMessage && !resolved.messageProbe) {
+        const probe = search.emptyProbe(examples, sample?.absent)
+        if (probe) {
+          await checkpoint(tx, read.run, 'select_examples', 'STARTED', { attempt: read.attempt, messageProbe: true })
+          return { probe, submittedProbe: search.emptyProbe(examples, sample?.absent, true) }
+        }
+      }
+      const authorized =
+        examples && search.fromContentExamples(examples, read.emptyMessage, read.submittedMessage, sample?.absent)
       await checkpoint(tx, read.run, 'select_examples', authorized ? 'DONE' : 'UNAVAILABLE', {
         attempt: read.attempt,
+        ...(resolved.messageProbe && { messageProbe: true }),
         ...(read.emptyMessage && { emptyMessage: read.emptyMessage }),
+        ...(read.submittedMessage && { submittedMessage: read.submittedMessage }),
       })
       if (!authorized) {
         const updated = await tx.journeyDesign.updateMany({
@@ -979,7 +1024,7 @@ async function reserve(
       const run = { ...scope, discoveryRevisionId: revision.id, runId: randomUUID() }
       const saved = await tx.journeyDesign.updateMany({
         where: { ...scope, version, status: 'WAITING', pendingOperation: null },
-        data: { version: { increment: 1 }, runId: run.runId, discoveryRevisionId: revision.id },
+        data: { version: { increment: 1 }, runId: run.runId, discoveryRevisionId: revision.id, planJson: null },
       })
       if (!saved.count) blocked()
       const attempt = access.priorAttempts >= 3 ? 1 : access.priorAttempts + 1
@@ -992,10 +1037,12 @@ async function reserve(
           route,
           body,
           articlesOnly: source.articlesOnly,
+          needsAbsent: source.needsAbsent,
           attempt,
           scopeHash,
           approval: revision.analysisApprovalContentHash,
           emptyMessage,
+          submittedMessage: access.savedSubmittedMessage,
         },
       }
     }
@@ -1057,6 +1104,8 @@ async function reserve(
         },
       },
       tx,
+      undefined,
+      true,
     )
   }
   const run = { ...scope, discoveryRevisionId: revision.id, runId: randomUUID() }
@@ -1228,12 +1277,45 @@ export async function saveJourneyDesigner(input: Request, client: PrismaClient =
       read.route,
       read.body,
       read.articlesOnly,
+      read.needsAbsent,
     )
-    reservation = await client.$transaction(tx =>
-      reserve({ ...input, version: input.version + 1 }, tx, { read, examples }),
-    )
+    const next = { ...input, version: input.version + 1 }
+    reservation = await client.$transaction(tx => reserve(next, tx, { read, examples }))
+    if (reservation && 'probe' in reservation) {
+      const discover = async (probe: ObserverProbe) => {
+        const browser = await startJourneyObserver()
+        try {
+          const [check] = await observeJourney(
+            browser.page,
+            {
+              journeyId: input.journeyId,
+              targetProjectId: input.targetProjectId,
+              environmentId: read.environmentId,
+              origin: read.origin,
+              scopeHash: read.scopeHash,
+              routes: [read.route],
+              allowSearch: true,
+              loadResources: true,
+            },
+            [probe],
+            { discoverEmpty: true, before() {}, after() {}, observe() {}, check() {} },
+          )
+          if (check.reason === 'EMPTY_STATE_DISCOVERED') return check.signal
+        } catch {
+          // A blocked or uncertain search cannot supply an expectation. Do not replay it.
+        } finally {
+          await browser.close()
+        }
+      }
+      const emptyMessage = await discover(reservation.probe)
+      const submittedMessage =
+        emptyMessage && reservation.submittedProbe ? await discover(reservation.submittedProbe) : undefined
+      reservation = await client.$transaction(tx =>
+        reserve(next, tx, { read: { ...read, emptyMessage, submittedMessage }, examples, messageProbe: true }),
+      )
+    }
   }
-  if (!reservation || 'read' in reservation) return
+  if (!reservation || 'read' in reservation || 'probe' in reservation) return
   const successor = await runDesignInspection(reservation, client)
   return successor ?? (input.command.type === 'refreshDiscovery' ? reservation.expectedStateHash : undefined)
 }

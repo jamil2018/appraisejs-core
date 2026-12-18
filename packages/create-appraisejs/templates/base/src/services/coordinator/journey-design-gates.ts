@@ -1,4 +1,4 @@
-import { searchSteps, visitorStep } from '@/lib/quality-journey/search-steps'
+import { searchSteps, visitorStep, queryDescription } from '@/lib/quality-journey/search-steps'
 import { designPinSchema as pinSchema } from '@/lib/quality-journey/designer-pin'
 import { z } from 'zod'
 import { canonicalContractJson as json } from '@/lib/catalog-contracts'
@@ -108,14 +108,24 @@ function behavior(origin: string, { probe, bindings }: Check) {
     const text = required(probe.expected, 'expected')
     const value = probe.kind === 'type' ? required(probe.query, 'query') : undefined
     add(
-      value ? `Type “${value}” in “${target}”` : `Click “${target}”`,
+      value ? `Type ${queryDescription(probe)} in “${target}”` : `Click “${target}”`,
       `“${text}” is visible.`,
       value ? { id: operation.fill, css: field, parameters: { value } } : { id: operation.click, css: field },
       ...exact(required(bindings.result, 'bindings.result'), text),
     )
     return steps
   }
-  const [inputStep, submitStep, detailStep] = searchSteps(probe)
+  const search = searchSteps(probe)
+  if (probe.initialQuery) {
+    const value = probe.initialQuery
+    add(
+      ...search.shift()!,
+      ...visible(field),
+      { id: operation.fill, css: field, parameters: { value } },
+      { id: operation.value, css: field, parameters: { value } },
+    )
+  }
+  const [inputStep, submitStep, detailStep] = search
   if (probe.kind === 'blank') {
     add(
       ...inputStep,
@@ -134,6 +144,10 @@ function behavior(origin: string, { probe, bindings }: Check) {
   }
   if (probe.kind === 'fill') return steps
   const text = required(probe.expected, 'expected')
+  if (probe.live) {
+    add(...submitStep, ...exact(required(bindings.result, 'bindings.result'), text))
+    return steps
+  }
   const submit: Action = bindings.submit
     ? { id: operation.click, css: bindings.submit }
     : { id: operation.enter, css: field, parameters: { key: 'Enter' } }
@@ -184,9 +198,13 @@ export function designPlan(origin: string, check: Check) {
     type: steps[1].action,
     inspect: `Find “${probe.expected}”`,
     fill: `Enter text in the ${probe.region === 'header' ? 'header' : 'page'} search field`,
-    search: `Search for “${probe.query}”`,
+    search: probe.initialQuery
+      ? probe.dataRule?.setup === 'TYPO'
+        ? 'Correct a typo in the search field'
+        : 'Replace the current search with another record'
+      : `Search for ${queryDescription(probe)}`,
     detail: `Find and open “${probe.expected}”`,
-    empty: `Search with no matches for “${probe.query}”`,
+    empty: `Search with no matches for ${queryDescription(probe)}${probe.live ? ' while typing' : ''}`,
     blank: 'Submit an empty search',
   }[probe.kind]
   const intent = {
@@ -340,6 +358,13 @@ export function designPin(plan: DesignPlan, scenario: Pick<Scenario, 'scenarioRe
       ...verification(plan.check),
       ...(plan.searchSetup && { searchSetup: verification(plan.searchSetup.check) }),
       operations: plan.operations,
+      ...((plan.check.probe.dataRule || plan.searchSetup?.check.probe.dataRule) && {
+        publicDataHash: hash([
+          'public-record/v1',
+          plan.searchSetup?.check.probe.dataRule ?? null,
+          plan.check.probe.dataRule ?? null,
+        ]),
+      }),
       mappingHash: digest(designMapping(plan, scenario)),
     }),
   )
@@ -367,6 +392,20 @@ export function designChoices(plans: DesignPlan[]) {
     scenarioKey: designScenarioKey(plan),
     behavioralIntent: {
       ...plan.intent,
+      ...((plan.check.probe.kind === 'search' || plan.check.probe.kind === 'empty') &&
+        plan.check.probe.dataRule &&
+        !plan.searchSetup &&
+        plan.check.probe.criterionIndices && {
+          coverageChecks: plan.check.probe.criterionIndices.map(criterionIndex => ({
+            criterionIndex,
+            actionStepIndex: plan.steps.length - 2,
+            assertionStepIndex: plan.steps.length - 1,
+            wouldFailIf:
+              plan.check.probe.kind === 'empty'
+                ? 'A matching item remains or the expected empty message is missing.'
+                : 'The results omit the selected record after the query changes.',
+          })),
+        }),
       ...(plan.searchSetup && {
         coverageChecks: [
           {

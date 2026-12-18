@@ -655,6 +655,12 @@ export function appManagedPreparationProjection(
   }
   return {
     choices,
+    verifiedSelections:
+      designScenarios?.length &&
+      designer.designPlans?.some(p => p.check.probe.live) &&
+      designScenarios.every(s => s.behavioralIntent.coverageChecks?.length)
+        ? designScenarios
+        : undefined,
     compile,
     appOwnedNavigation: appOwnedNavigation.size > 0 || Boolean(designMappings || designScenarios),
   }

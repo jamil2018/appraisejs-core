@@ -8,6 +8,7 @@ import {
   assertManagedJourneyRequest,
   assertManagedProviderAtReservation,
   bindManagedJourneySender,
+  journeyRoleSession,
   managedJourneyProvider,
   managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
@@ -87,28 +88,25 @@ async function runAppManagedDiscovery(
       'Discovery requires the current app-owned coordinator. Use recovery to inspect ownership.',
       'CONFLICT',
     )
+  const owner = {
+    ...input,
+    coordinatorSessionId: session.id,
+    coordinatorGeneration: session.generation,
+    coordinatorPrincipalId: session.ownerPrincipalId,
+  }
   // Reject an incompatible host before claiming or consuming a fresh Discovery assignment.
   const sender = await bindManagedJourneySender(
     provider,
     preferences,
     journey.managedChatGptAccountKey,
-    undefined,
-    input,
+    input.role,
+    await journeyRoleSession(client, owner, journey.activeCycleId, input.role),
   )
   if (provider === 'CHATGPT') {
     assertManagedJourneyRequest(provider, '', managedDiscoveryNativeOutputSchema(input.role))
     await sender.assertReady?.()
   }
-  const task = await prepareAppManagedDiscoveryTask(
-    {
-      ...input,
-      coordinatorSessionId: session.id,
-      coordinatorGeneration: session.generation,
-      coordinatorPrincipalId: session.ownerPrincipalId,
-    },
-    client,
-    worker,
-  )
+  const task = await prepareAppManagedDiscoveryTask(owner, client, worker)
   const adapter = `APP_SERVER_LOCAL_V1_DISCOVERY_${input.role}`
   let selection: unknown
   const started = Date.now()

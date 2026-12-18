@@ -14,7 +14,8 @@ import {
 } from '@/services/provider-connection/claude-code-journey-sender'
 import { bindCursorJourney } from '@/services/provider-connection/cursor-connection-service'
 import { ServiceError } from '@/services/shared/errors'
-import type { Prisma } from '@prisma/client'
+import type { Prisma, PrismaClient, QualityJourneyRole } from '@prisma/client'
+import { createHash } from 'node:crypto'
 import {
   parseManagedWorkerPreferences,
   type ManagedWorkerPreferences,
@@ -83,14 +84,62 @@ export async function assertManagedProviderAtReservation(
     throw new ServiceError('The Journey provider or authority changed before dispatch.', 'CONFLICT')
 }
 
+type SessionOwner = {
+  journeyId: string
+  targetProjectId: string
+  coordinatorSessionId: string
+  coordinatorGeneration: number
+}
+
+// Read before claiming the new assignment. A later failed, cancelled or unconfirmed
+// dispatch breaks continuity even when an older successful attempt still exists.
+export async function journeyRoleSession(
+  client: PrismaClient,
+  owner: SessionOwner,
+  cycleId: string,
+  role: QualityJourneyRole,
+) {
+  const { journeyId, targetProjectId, coordinatorSessionId: sessionId, coordinatorGeneration } = owner
+  const previous = await client.qualityJourneyWorkAttempt.findFirst({
+    where: { workItem: { journeyId, targetProjectId, cycleId, role } },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    select: {
+      id: true,
+      status: true,
+      resultHash: true,
+      completedAt: true,
+      cancelledAt: true,
+      managedDispatchIdentityJson: true,
+      sessionBinding: { select: { sessionId: true, coordinatorGeneration: true } },
+    },
+  })
+  const confirmed =
+    previous?.status === 'COMPLETED' &&
+    previous.completedAt &&
+    !previous.cancelledAt &&
+    previous.resultHash &&
+    previous.sessionBinding?.sessionId === sessionId &&
+    previous.sessionBinding.coordinatorGeneration === coordinatorGeneration
+  return {
+    journeyId,
+    targetProjectId,
+    role,
+    key: createHash('sha256')
+      .update(JSON.stringify([targetProjectId, journeyId, cycleId, role, sessionId, coordinatorGeneration]))
+      .digest('hex'),
+    previous: confirmed ? { turn: previous.id, identity: previous.managedDispatchIdentityJson } : undefined,
+  }
+}
+
 /** Bind the selected executable and account before a role claim. No provider fallback is allowed. */
 export async function bindManagedJourneySender(
   provider: ManagedJourneyProvider,
   requestedPreferences: ManagedWorkerPreferences = {},
   accountKey?: string | null,
-  role?: string,
-  scope?: { journeyId: string; targetProjectId: string },
+  role?: QualityJourneyRole,
+  scope?: Awaited<ReturnType<typeof journeyRoleSession>>,
 ) {
+  if (scope && scope.role !== role) throw new ServiceError('Journey session role changed.', 'CONFLICT')
   const preferences = parseManagedWorkerPreferences(provider, requestedPreferences)
   const runtime = scope && {
     journeyId: scope.journeyId,
@@ -98,20 +147,35 @@ export async function bindManagedJourneySender(
     model: preferences.managedWorkerModel,
     effort: preferences.managedWorkerEffort,
   }
+  const continuity = (identity: string, custody?: DispatchCustody) =>
+    scope && custody
+      ? {
+          key: scope.key,
+          turn: custody.attemptId,
+          previousTurn: scope.previous?.identity === identity ? scope.previous.turn : undefined,
+        }
+      : undefined
   if (provider === 'CHATGPT') {
     const sender = await bindChatGptJourneySender(accountKey, preferences.managedWorkerModel, runtime)
+    const managedDispatchIdentityJson = canonicalContractJson({
+      provider,
+      protocol: 'chatgpt-plan-responses/v1',
+      accountFingerprint: sender.accountKey,
+      model: sender.model,
+    })
     return {
       provider,
-      managedDispatchIdentityJson: canonicalContractJson({
-        provider,
-        protocol: 'chatgpt-plan-responses/v1',
-        accountFingerprint: sender.accountKey,
-        model: sender.model,
-      }),
+      managedDispatchIdentityJson,
       assertReady: sender.assertCurrentAccount,
       run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) => {
         if (!custody?.signal) throw new ServiceError('Journey dispatch requires its controlled deadline.', 'CONFLICT')
-        return sender.run(prompt, outputSchema, custody.signal, custody.reportProgress)
+        return sender.run(
+          prompt,
+          outputSchema,
+          custody.signal,
+          custody.reportProgress,
+          continuity(managedDispatchIdentityJson, custody),
+        )
       },
       failureDetail: () =>
         'ChatGPT did not provide a confirmed usable result. Reconcile the original work before retrying.',
@@ -121,18 +185,27 @@ export async function bindManagedJourneySender(
   if (provider === 'CLAUDE_CODE') {
     const sender = await bindClaudeCodeJourneySender(runtime)
     const identity = claudeDispatchIdentity.parse(sender.identity)
+    const managedDispatchIdentityJson = canonicalContractJson({
+      provider,
+      executableSha256: identity.executableSha256,
+      accountFingerprint: identity.accountFingerprint,
+      protocol: identity.protocol,
+      ...(preferences.managedWorkerModel ? { model: preferences.managedWorkerModel } : {}),
+      ...(preferences.managedWorkerEffort ? { effort: preferences.managedWorkerEffort } : {}),
+    })
     return {
       provider,
-      managedDispatchIdentityJson: canonicalContractJson({
-        provider,
-        executableSha256: identity.executableSha256,
-        accountFingerprint: identity.accountFingerprint,
-        protocol: identity.protocol,
-        ...(preferences.managedWorkerModel ? { model: preferences.managedWorkerModel } : {}),
-        ...(preferences.managedWorkerEffort ? { effort: preferences.managedWorkerEffort } : {}),
-      }),
+      managedDispatchIdentityJson,
       run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) =>
-        sender.run(prompt, outputSchema, preferences, custody?.signal, custody?.reportProgress),
+        sender.run(
+          prompt,
+          outputSchema,
+          preferences,
+          custody?.signal,
+          custody?.reportProgress,
+          undefined,
+          continuity(managedDispatchIdentityJson, custody),
+        ),
       failureDetail: classifyClaudeCodeJourneyFailure,
       cleanupVerified: () => sender.cleanupVerified(),
     }
@@ -140,15 +213,24 @@ export async function bindManagedJourneySender(
   if (provider === 'CURSOR') {
     const sender = await bindCursorJourney(undefined, role, runtime)
     const identity = cursorDispatchIdentity.parse(sender.identity)
+    const managedDispatchIdentityJson = canonicalContractJson({
+      provider,
+      ...identity,
+      ...(preferences.managedWorkerModel ? { model: preferences.managedWorkerModel } : {}),
+    })
     return {
       provider,
-      managedDispatchIdentityJson: canonicalContractJson({
-        provider,
-        ...identity,
-        ...(preferences.managedWorkerModel ? { model: preferences.managedWorkerModel } : {}),
-      }),
+      managedDispatchIdentityJson,
       run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) =>
-        sender.run(prompt, outputSchema, preferences, custody?.signal, custody?.reportProgress),
+        sender.run(
+          prompt,
+          outputSchema,
+          preferences,
+          custody?.signal,
+          custody?.reportProgress,
+          undefined,
+          continuity(managedDispatchIdentityJson, custody),
+        ),
       failureDetail: () => 'Grok Build sender did not complete; the original outcome may be unknown.',
       cleanupVerified: () => sender.cleanupVerified(),
     }

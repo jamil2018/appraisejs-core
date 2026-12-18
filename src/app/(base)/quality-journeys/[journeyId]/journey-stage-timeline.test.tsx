@@ -272,3 +272,47 @@ it('lets the scenario author mix multiple and single choices without advancing o
     expect.stringContaining('Which triggers?\n• Enter\n• Click\nWhich page? Home'),
   )
 })
+
+it('keeps discussion immediately before the active stage after approval advances it', () => {
+  const shared = {
+    activity: [
+      { stage: 'ANALYSIS' as const, id: 'one', kind: 'entered' as const, at: 0 },
+      { stage: 'DISCOVERY' as const, id: 'two', kind: 'entered' as const, at: 1 },
+    ],
+    messages: [],
+    status: 'ACTIVE',
+    followLive: true,
+    isPartialHistory: false,
+    lastSavedOrdinal: 0,
+    discussion: (
+      <div>
+        Last agent response <span>Analysis approved</span>
+      </div>
+    ),
+  }
+  const view = render(
+    <JourneyStageTimeline {...shared} stage="ANALYSIS_REVIEW" currentWork={<button>Approve criteria</button>} />,
+  )
+  const list = screen.getByRole('list', { name: 'Agent stages' })
+  const order = () => Array.from(list.children).map(child => child.textContent)
+  const discussionLine = () =>
+    screen.getByText('Last agent response').closest('li')?.querySelector(':scope > span[aria-hidden="true"]')
+  expect(discussionLine()).toBeNull()
+  expect(order()).toEqual([
+    expect.stringContaining('Last agent response'),
+    expect.stringContaining('Approve criteria'),
+    expect.stringContaining('Inspection'),
+  ])
+  expect(list.querySelectorAll('#current-work')).toHaveLength(1)
+  view.rerender(
+    <JourneyStageTimeline {...shared} stage="DISCOVERY" currentWork={<button>Continue discovery</button>} />,
+  )
+  expect(order()).toEqual([
+    expect.stringContaining('Requirements'),
+    expect.stringContaining('Last agent response'),
+    expect.stringContaining('Continue discovery'),
+  ])
+  expect(discussionLine()).toHaveClass('absolute', 'top-5', '-bottom-5', 'left-1')
+  expect(discussionLine()?.parentElement).toHaveClass('relative')
+  expect(list.querySelectorAll('#current-work')).toHaveLength(1)
+})

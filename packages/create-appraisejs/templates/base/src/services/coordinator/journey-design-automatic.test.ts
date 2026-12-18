@@ -105,6 +105,189 @@ it('binds matching and no-match outcomes to the approved search, never Explore o
     },
   }))
   expect(coverageGaps({ analysis: { content }, scenarios: reviewed })).toEqual([])
+  expect(plan.probes.every(p => !p.dataRule)).toBe(true)
+  const discovered = request.fromContentExamples(
+    [{ role: 'heading', title: 'Plum Tart' }],
+    empty.expected,
+    undefined,
+    'zzunused',
+  )!
+  expect(discovered.probes.map(p => p.dataRule?.variant)).toEqual(['MATCH', 'NO_MATCH'])
+  const dynamic = discovered.probes.map((probe, i) => ({
+    intent: {
+      ...designPlan(origin, { ...scenarios[i].check, probe }).intent,
+      coverageChecks: reviewed[i].intent.coverageChecks,
+    },
+  }))
+  expect(JSON.stringify(dynamic)).not.toContain('Plum Tart')
+  expect(coverageGaps({ analysis: { content }, scenarios: dynamic })).toEqual([])
+})
+
+it('keeps live and submitted search observations separate across all approved cases', () => {
+  const behaviors = [
+    [
+      'CORE',
+      'MATCH',
+      'Type the first currently visible public post title on the home page into “Search posts” in the header.',
+      'The first currently visible public post title appears.',
+    ],
+    [
+      'ALTERNATE',
+      undefined,
+      'Type a different currently visible public post title on the home page into “Search posts” in the header.',
+      'That different currently visible public post title appears.',
+    ],
+    [
+      'ALTERNATE',
+      'CASE_VARIANT',
+      'Type the first currently visible public post title on the home page with every letter switched to the opposite case into “Search posts” in the header.',
+      'The first currently visible public post title appears.',
+    ],
+    [
+      'ALTERNATE',
+      'PREFIX',
+      'Type the first half of the first currently visible public post title on the home page into “Search posts” in the header.',
+      'The first currently visible public post title appears.',
+    ],
+    [
+      'STATE',
+      undefined,
+      'After typing the first currently visible public post title on the home page into “Search posts” in the header, replace the text with a different currently visible public post title.',
+      'That different currently visible public post title appears.',
+    ],
+    [
+      'RECOVERY',
+      undefined,
+      'Type the first currently visible public post title on the home page with one extra letter at the end into “Search posts” in the header, then correct it to that exact title.',
+      'The first currently visible public post title appears.',
+    ],
+    [
+      'NEGATIVE',
+      'NO_MATCH',
+      'Type a short term that does not appear in any currently visible public post title or body into “Search posts” in the header.',
+      '“No results found” appears.',
+    ],
+    [
+      'NEGATIVE',
+      'PUNCTUATION',
+      'Type that same nonmatching term with ?! added at the end into “Search posts” in the header.',
+      '“No results found” appears.',
+    ],
+    [
+      'BOUNDARY',
+      'LONG_TERM',
+      'Type an 80-character term built from that nonmatching term so it still does not appear in current public post data into “Search posts” in the header.',
+      '“No results found” appears.',
+    ],
+    [
+      'STATE',
+      undefined,
+      'Type that same nonmatching term into “Search posts” in the header, then press Enter.',
+      '“No posts found” appears.',
+    ],
+  ] as const
+  const content = {
+    requirements: [{ requirementId: 'a', statement: 'Find posts by entering text in Search posts.' }],
+    obligations: behaviors.map(([caseType, searchCase, statement, signal], i) => ({
+      obligationId: `obligation-${i}`,
+      requirementId: 'a',
+      caseType,
+      ...(searchCase && { searchCase }),
+      statement,
+      acceptanceSignals: [signal],
+    })),
+  }
+  const publicPreview = {
+    ...preview,
+    pages: [
+      {
+        ...page,
+        examples: [
+          { role: 'heading' as const, title: 'First Story' },
+          { role: 'heading' as const, title: 'Second Story' },
+        ],
+      },
+    ],
+  }
+  const design = searchDesign(publicPreview, ['/'], env, content)!
+  expect(design.source?.needsMessage).toBe(false)
+  const plan = design.fromContentExamples(publicPreview.pages[0].examples, undefined, undefined, 'zzunused')!
+  expect(design.fromContentExamples(publicPreview.pages[0].examples)).toBeUndefined()
+  expect(plan.probes.find(p => p.dataRule?.variant === 'CASE_VARIANT')?.query).toBe('fIRST sTORY')
+  expect(plan.probes).toHaveLength(10)
+  expect(plan.probes.map(p => [p.criterionIndices?.[0], p.live, p.pressEnter, p.expected])).toEqual([
+    [0, true, undefined, 'First Story'],
+    [2, true, undefined, 'First Story'],
+    [3, true, undefined, 'First Story'],
+    [6, true, undefined, 'No results found'],
+    [7, true, undefined, 'No results found'],
+    [8, true, undefined, 'No results found'],
+    [1, true, undefined, 'Second Story'],
+    [4, true, undefined, 'Second Story'],
+    [5, true, undefined, 'First Story'],
+    [9, undefined, true, 'No posts found'],
+  ])
+  expect(plan.probes.every(p => p.dataRule)).toBe(true)
+  expect(plan.probes.find(p => p.criterionIndices?.[0] === 4)?.dataRule).toMatchObject({
+    different: true,
+    setup: 'FIRST',
+  })
+  expect(plan.probes.find(p => p.criterionIndices?.[0] === 5)?.dataRule).toMatchObject({ setup: 'TYPO' })
+  expect(missingDesignCoverage(content, plan.probes)).toBe(false)
+  const scenarios = plan.probes.map(probe => {
+    const intent = designPlan(origin, {
+      probe,
+      id: 'check_' + probe.id,
+      claimRevisionId: 'claim',
+      observationId: 'observation',
+      evidenceHash: 'hash',
+      bindings: { field: 'input', result: 'a', emptyResults: 'li' },
+    }).intent
+    const fillIndex = probe.initialQuery ? 2 : 1
+    return {
+      intent: {
+        ...intent,
+        coverageChecks: [
+          {
+            criterionIndex: probe.criterionIndices![0],
+            actionStepIndex: fillIndex,
+            assertionStepIndex: fillIndex + 1,
+            wouldFailIf: 'The observed search did not return the approved result.',
+          },
+        ],
+      },
+    }
+  })
+  expect(coverageGaps({ analysis: { content }, scenarios })).toEqual([])
+  const unknown = {
+    ...content,
+    obligations: content.obligations.map((item, index) =>
+      index === 6 ? { ...item, acceptanceSignals: ['An empty state appears.'] } : item,
+    ),
+  }
+  const discovery = searchDesign(publicPreview, ['/'], env, unknown)!
+  const both = searchDesign(publicPreview, ['/'], env, {
+    ...unknown,
+    obligations: unknown.obligations.map((item, index) =>
+      index === 9 ? { ...item, acceptanceSignals: ['No matches are shown.'] } : item,
+    ),
+  })!
+  const records = publicPreview.pages[0].examples
+  expect(both.emptyProbe(records, 'zzunused', true)).toMatchObject({ pressEnter: true })
+  expect(both.fromContentExamples(records, 'Live empty')).toBeUndefined()
+  const observed = both.fromContentExamples(records, 'Live empty', 'Submitted empty', 'zzunused')!
+  expect(observed.probes[3].expected).toBe('Live empty')
+  expect(observed.probes.at(-1)?.expected).toBe('Submitted empty')
+  expect(discovery.source?.needsMessage).toBe(true)
+  expect(discovery.emptyProbe(publicPreview.pages[0].examples, 'zzunused')).toMatchObject({
+    live: true,
+    query: expect.any(String),
+  })
+  expect(discovery.emptyProbe(publicPreview.pages[0].examples, 'zzunused')).not.toHaveProperty('pressEnter')
+  expect(
+    discovery.fromContentExamples(publicPreview.pages[0].examples, 'Observed absence', undefined, 'zzunused')?.probes[3]
+      .expected,
+  ).toBe('Observed absence')
 })
 
 it('declines unrelated fields and passive substitutes for other interactions', () => {
@@ -171,6 +354,9 @@ it('discovers public inventory examples without a post instruction, excluding pr
   const statement = 'Search products and return matching products'
   const plan = choose(statement)?.fromContentExamples([{ role: 'heading', title: 'Cedar Desk' }])
   expect(plan?.probes).toMatchObject([{ kind: 'search', expected: 'Cedar Desk', query: 'Cedar Desk' }])
+  const refreshed = choose(statement)?.fromContentExamples([{ role: 'heading', title: 'Oak Table' }])
+  expect(refreshed?.probes).toMatchObject([{ kind: 'search', expected: 'Oak Table', query: 'Oak Table' }])
+  expect(choose(statement)?.fromContentExamples([])).toBeUndefined()
   expect(choose(statement, { ...shop, access: 'PROJECT_SESSION' })?.source).toBeUndefined()
   expect(choose(statement, { ...shop, path: '/accounts' })?.source).toBeUndefined()
   expect(choose('Search products for the literal "Birch"')?.source).toBeUndefined()
@@ -415,4 +601,69 @@ describe('approved search data', () => {
     })
     expect(design?.fromContentExamples([named])?.probes[0].query).toBe(title)
   })
+})
+
+it('discovers the first public filter value but preserves the independent status assertion', () => {
+  const content = {
+    requirements: [{ requirementId: 'a', statement: 'Filter products' }],
+    obligations: [
+      {
+        caseType: 'CORE',
+        obligationId: 'a',
+        requirementId: 'a',
+        statement: 'Type the first visible product name into “Filter products” in the main area.',
+        acceptanceSignals: ['“Filter applied” appears.'],
+      },
+    ],
+  }
+  const control = { name: 'Filter products', role: 'textbox', region: 'main', enabled: true }
+  const select = (title: string, sensitiveStart = false) =>
+    automaticChecks(
+      {
+        ...preview,
+        sensitiveStart: sensitiveStart || undefined,
+        pages: [{ ...page, controls: [control], examples: [{ role: 'heading', title }] }],
+      },
+      ['/'],
+      env,
+      [{ id: 'a', label: 'Filter products' }],
+      content,
+    )
+  expect(select('Cedar Desk', true)).toBeUndefined()
+  for (const title of ['Cedar Desk', 'Oak Table']) {
+    const plan = select(title)!
+    expect(plan.probes).toMatchObject([
+      { query: title, dataRule: { first: true, variant: 'MATCH' }, expected: 'Filter applied' },
+    ])
+    expect(missingDesignCoverage(content, plan.probes)).toBe(false)
+    const { intent } = designPlan(origin, {
+      probe: plan.probes[0],
+      id: 'check',
+      claimRevisionId: 'claim',
+      observationId: 'observation',
+      evidenceHash: 'hash',
+      bindings: { field: 'input', result: '#status' },
+    })
+    expect(JSON.stringify(intent)).not.toContain(title)
+    expect(
+      coverageGaps({
+        analysis: { content },
+        scenarios: [
+          {
+            intent: {
+              ...intent,
+              coverageChecks: [
+                {
+                  criterionIndex: 0,
+                  actionStepIndex: 1,
+                  assertionStepIndex: 1,
+                  wouldFailIf: 'No status is displayed.',
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    ).toEqual([])
+  }
 })

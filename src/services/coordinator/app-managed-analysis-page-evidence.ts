@@ -13,6 +13,27 @@ function hidden(node: DefaultTreeAdapterTypes.Element) {
   return node.attrs.some(attr => attr.name === 'hidden' || (attr.name === 'aria-hidden' && attr.value === 'true'))
 }
 
+// Keep observed records in the browser evidence for later discovery. The analyzer
+// needs their source and availability, not a snapshot of mutable values.
+export function analysisDataSources<
+  T extends {
+    controls: { name: string; role: string }[]
+    examples?: { title: string; role: string }[]
+  },
+>(page: T) {
+  const { examples, controls, ...other } = page
+  if (!examples?.length) return page
+  const titles = new Set(examples.map(example => example.title.toLowerCase()))
+  return {
+    ...other,
+    controls: controls.filter(
+      control =>
+        !['heading', 'option', 'link', 'item'].includes(control.role) || !titles.has(control.name.toLowerCase()),
+    ),
+    availableRecordRoles: [...new Set(examples.map(example => example.role))],
+  }
+}
+
 export function inspectPageLabels(html: string) {
   const labels: Array<{ kind: string; label: string }> = []
   const pending: Node[] = [parse(html)]

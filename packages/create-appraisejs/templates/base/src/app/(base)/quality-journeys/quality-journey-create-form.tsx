@@ -31,7 +31,7 @@ import {
   type JourneyRecordContext,
 } from '@/lib/quality-journey/record-context'
 import { JourneyTemplatePicker, type JourneyTemplateOption } from './journey-template-picker'
-import { JourneyComposerSettings } from './journey-composer-settings'
+import { JourneyComposerSettings, providerSetupHint } from './journey-composer-settings'
 import type { DraftSnapshot } from './quality-journey-create-form-shared'
 import { useJourneyProviderChoices } from './use-journey-provider-choices'
 import { useQualityJourneyCreateIntake, type ChatJourneyOffer } from './use-quality-journey-create-intake'
@@ -400,6 +400,16 @@ export function QualityJourneyCreateForm({
           )}
           <div className="flex min-w-0 max-w-full items-center justify-end gap-1 sm:gap-2">
             <JourneyComposerSettings
+              unavailableProviders={Object.fromEntries(
+                Object.values(providerChoices.readiness)
+                  .filter(choice => !choice.ready)
+                  .map(choice => [
+                    choice.provider,
+                    choice.state === 'sign_in' || choice.state === 'install'
+                      ? providerSetupHint(choice.provider)
+                      : (choice.reason ?? 'Provider unavailable'),
+                  ]),
+              )}
               loadingModels={providerChoices.refreshing && selectedModels === undefined && !knownModels.length}
               provider={state.managedWorkerProvider}
               model={state.managedWorkerModel ?? null}

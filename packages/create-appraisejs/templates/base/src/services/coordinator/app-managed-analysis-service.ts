@@ -11,15 +11,20 @@ import {
   assertManagedJourneyRequest,
   assertManagedProviderAtReservation,
   bindManagedJourneySender,
+  journeyRoleSession,
   managedJourneyProvider,
   managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
 import { readAppManagedAnalysisCorrectionIssuanceInTransaction } from './app-managed-analysis-correction'
 import { pendingBrowserPage } from './analysis-browser-grant'
 import { exploreBeforeAnalysis } from './analysis-browser'
-import { readAnalysisPageEvidence } from './app-managed-analysis-page-evidence'
+import { analysisDataSources, readAnalysisPageEvidence } from './app-managed-analysis-page-evidence'
 import { prepareAppManagedAnalysisTask } from './app-managed-analysis-task'
-import { appManagedAnalysisDefinitions, appManagedAnalysisOutputSchema } from './app-managed-analysis-contract'
+import {
+  appManagedAnalysisDefinitions,
+  appManagedAnalysisOutputSchema,
+  environmentTraceTarget,
+} from './app-managed-analysis-contract'
 import { appManagedAnalysisCredential } from './app-managed-analysis-credential'
 import { publishQualityJourneyAnalysis } from './quality-journey-analysis-service'
 import {
@@ -122,7 +127,13 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
     ))
   const sender = reuse
     ? undefined
-    : await bindManagedJourneySender(provider, preferences, journey.managedChatGptAccountKey, undefined, input)
+    : await bindManagedJourneySender(
+        provider,
+        preferences,
+        journey.managedChatGptAccountKey,
+        'REQUIREMENT_ANALYZER',
+        await journeyRoleSession(client, owner, journey.activeCycleId, 'REQUIREMENT_ANALYZER'),
+      )
   await sender?.assertReady?.()
   const task = await prepareAppManagedAnalysisTask(
     {
@@ -212,8 +223,8 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
       if (!task.correction?.reuseProposalHash) conflict('Missing saved criteria.')
       const saved = appManagedAnalysisOutputSchema.parse(JSON.parse(task.correction.failureJson).candidate)
       if (hashCanonical(saved) !== task.correction.reuseProposalHash) conflict('The saved criteria changed.')
-      // Only the new, input-bound assignment key changes. The original answers and criteria
-      // pass through the same validator without opening a browser or contacting the provider.
+      // Verify the original proposal before binding the new key and applying any scope link.
+      // The original answers and criteria still pass through the same validator.
       call = { ...saved, arguments: { ...saved.arguments, idempotencyKey: task.submissionIdempotencyKey } }
       senderCleanupVerified = true
     } else {
@@ -262,7 +273,7 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
         : undefined
       if (pages && !pages.some(page => page.observed))
         throw new ServiceError('Browser exploration could not read a public page.', 'CONFLICT')
-      const evidence = pages ? { ...hints, status: 'BROWSER_INSPECTED', pages } : hints
+      const evidence = pages ? { ...hints, status: 'BROWSER_INSPECTED', pages: pages.map(analysisDataSources) } : hints
       await recordActivity({ kind: 'WRITING' })
       const nativePrompt = [prompt, evidenceInstruction, canonicalContractJson(evidence)].join('\n\n')
       assertManagedJourneyRequest(provider, nativePrompt)
@@ -287,6 +298,12 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
     }
     if (call.arguments.idempotencyKey !== task.submissionIdempotencyKey)
       throw new Error('Analysis output changed the original submission identity.')
+    if (
+      task.requirement.data.environmentIds?.length &&
+      call.arguments.charter.requirementRevisionId === task.requirement.artifactId
+    ) {
+      environmentTraceTarget(call)?.sourceRefs.push('intake.environmentIds')
+    }
     candidate = call
     stage = 'CANONICAL_SUBMISSION'
     const retained = await client.qualityJourneyWorkAttempt.updateMany({

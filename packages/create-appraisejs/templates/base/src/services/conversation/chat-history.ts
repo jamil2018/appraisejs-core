@@ -16,6 +16,17 @@ export async function recentChatHistory(
   provider: ChatReplySelection['provider'],
   scope: string,
 ): Promise<ChatHistory> {
+  return (await recentChatContext(client, owner, provider, scope)).history
+}
+
+/** The predecessor is usable only when the immediately preceding exchange is eligible. */
+export async function recentChatContext(
+  client: PrismaClient,
+  owner: { project: string; conversation: string; messageId: string; generation: string },
+  provider: ChatReplySelection['provider'],
+  scope: string,
+  journeyId?: string,
+): Promise<{ history: ChatHistory; previousTurn?: string }> {
   const current = await client.chatTurn.findFirst({
     where: {
       messageId: owner.messageId,
@@ -25,7 +36,7 @@ export async function recentChatHistory(
     },
     select: { message: { select: { ordinal: true } } },
   })
-  if (!current || current.message.ordinal <= 2) return []
+  if (!current || current.message.ordinal <= 2) return { history: [] }
   const rows = await client.projectConversationMessage.findMany({
     where: {
       conversationId: owner.conversation,
@@ -33,6 +44,7 @@ export async function recentChatHistory(
       ordinal: { lt: current.message.ordinal - 1 },
     },
     select: {
+      id: true,
       role: true,
       content: true,
       turnId: true,
@@ -45,6 +57,7 @@ export async function recentChatHistory(
     take: 24,
   })
   const history: ChatHistory = []
+  let previousTurn: string | undefined
   let remaining = 24000
   const prefix = chatReplyProviderNames[provider] + ' reply · '
   for (let i = 0; i < rows.length - 1; i++) {
@@ -56,7 +69,9 @@ export async function recentChatHistory(
       answer.turnId !== question.turnId ||
       answer.chatTurn?.state !== 'completed' ||
       !answer.content.startsWith(prefix) ||
-      [answer, question].some(row => row.contextJson || row.recordsJson || row.caseDeletionReviewJson) ||
+      answer.contextJson ||
+      (journeyId ? !matchesJourney(question.contextJson, journeyId) : question.contextJson) ||
+      [answer, question].some(row => row.recordsJson || row.caseDeletionReviewJson) ||
       question.content.trimStart().startsWith('/')
     )
       continue
@@ -67,8 +82,18 @@ export async function recentChatHistory(
     const text = answer.content.slice(split + 2)
     remaining -= question.content.length + text.length
     if (remaining < 0) break
+    if (i === 0) previousTurn = answer.id
     if (text) history.unshift({ role: 'assistant', content: text })
     history.unshift({ role: 'user', content: question.content })
   }
-  return history
+  return { history, ...(previousTurn ? { previousTurn } : {}) }
+}
+
+function matchesJourney(raw: string | null, id: string) {
+  try {
+    const context = raw && JSON.parse(raw)
+    return context?.kind === 'QUALITY_JOURNEY' && context.id === id && !context.file
+  } catch {
+    return false
+  }
 }

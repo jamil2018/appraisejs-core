@@ -44,9 +44,22 @@ function relevance(label: string, control: Control) {
   )
 }
 
+function publicSource(preview: NonNullable<Preview>, page: NonNullable<Preview>['pages'][number], label: string) {
+  return (
+    !page.access &&
+    !preview.sensitiveStart &&
+    !sensitivePage(preview.origin, page.path) &&
+    !/\b(?:users?|members?|profiles?|customers?|accounts?|contacts?|patients?|people|employees?)\b/i.test(label)
+  )
+}
+
 // An action must name exactly one actual control. A public example can
 // support an observation, but cannot supply a target or authorize input.
-function interactiveChecks(page: NonNullable<Preview>['pages'][number], criteria: ReturnType<typeof coverageCriteria>) {
+function interactiveChecks(
+  preview: NonNullable<Preview>,
+  page: NonNullable<Preview>['pages'][number],
+  criteria: ReturnType<typeof coverageCriteria>,
+) {
   const probes: DesignProbe[] = []
   for (const criterion of criteria) {
     const intent = interactionIntent(criterion)
@@ -63,6 +76,9 @@ function interactiveChecks(page: NonNullable<Preview>['pages'][number], criteria
         page.examples?.some(example => example.title === intent.expected))
     )
       return
+    const example = intent?.dynamic ? page.examples?.[0] : undefined
+    if (intent?.dynamic && (!example || example.role === 'option' || !publicSource(preview, page, intent.fieldName)))
+      return
     const parsed = designProbeSchema.safeParse({
       id: 'check_' + criterion.criterionIndex,
       criterionIndices: [criterion.criterionIndex],
@@ -73,7 +89,10 @@ function interactiveChecks(page: NonNullable<Preview>['pages'][number], criteria
       kind: intent?.kind ?? 'inspect',
       expected: intent?.expected ?? control.name,
       ...(intent && { fieldName: intent.fieldName }),
-      ...(intent?.query && { query: intent.query }),
+      ...(intent?.query && { query: example?.title ?? intent.query }),
+      ...(example && {
+        dataRule: { source: 'public', role: example.role, articlesOnly: false, first: true, variant: 'MATCH' },
+      }),
     })
     if (!parsed.success) return
     probes.push(parsed.data)
@@ -106,7 +125,7 @@ export function automaticChecks(
   for (const page of preview.pages) {
     if (!page.observed || !routes.includes(page.path) || !/^[a-z0-9_/-]+$/.test(page.path)) continue
     if (interactive) {
-      const probes = interactiveChecks(page, criteria)
+      const probes = interactiveChecks(preview, page, criteria)
       if (!probes) continue
       best = { score: 0, probes }
       break
@@ -293,7 +312,7 @@ export function searchDesign(
     empty: requirements.some(r => r.needs?.empty),
   }
   const page = preview.pages.find(p => p.path === route)!
-  const interactions = interactiveChecks(page, other)
+  const interactions = interactiveChecks(preview, page, other)
   if (!interactions) return
   const data = approvedSearchData(criteria, field.name, page.examples ?? [], !!variants.length)
   const articlesOnly = /\b(?:posts?|articles?)\b/i.test(field.name + ' ' + data.instructions)
@@ -303,34 +322,44 @@ export function searchDesign(
       /\b(?:word|term)\b/i.test(c.behavior) &&
       /\b(?:first |visible |available )+(?:[\p{L}]+)(?:['’]s)? (?:body|content|contents)\b/iu.test(c.behavior),
   )
-  const messages = new Set(
-    criteria.flatMap(c => {
-      if (c.searchCase && exampleKind(c.searchCase) !== 'empty') return []
-      if (c.searchCase === 'NO_MATCH') {
-        const quoted =
-          /^(?:the message )?["“]([^"“”]+)["”](?: (?:appears|is shown|is displayed|is visible))?\.?$/i.exec(c.outcome)
-        if (quoted && designerCommandSchema.safeParse({ type: 'discoverExamples', emptyMessage: quoted[1] }).success)
-          return [quoted[1]]
-      }
-      const match = c.outcome.match(
-        /^(?:(?:the )?(?:message )?)?["“]?(No (?:matching )?(?:posts|articles|results)(?: (?:were )?found)?)["”]?(?: (?:appears|is (?:shown|displayed)|is visible))?[.]?$/i,
-      )
-      return match ? [match[1]] : []
-    }),
+  const messageFor = (index: number) => {
+    const outcome = criteria.find(c => c.criterionIndex === index)?.outcome ?? ''
+    const exact = /["“]([^"“”]+)["”] (?:appears|is shown|is displayed|is visible)\.?$/i.exec(outcome)
+    return exact && designerCommandSchema.safeParse({ type: 'discoverExamples', emptyMessage: exact[1] }).success
+      ? exact[1]
+      : undefined
+  }
+  const emptyCriteria = criteria.filter(
+    c =>
+      (c.searchCase && exampleKind(c.searchCase) === 'empty') ||
+      (!c.searchCase &&
+        (!variants.length || (/\bnonmatching term\b/i.test(c.behavior) && /press Enter/i.test(c.behavior)))),
   )
-  const emptyMessage = messages.size === 1 ? [...messages][0] : undefined
-  const publicPage =
-    !page.access &&
-    !preview.sensitiveStart &&
-    !sensitivePage(preview.origin, route) &&
-    !/\b(?:users?|members?|profiles?|customers?|accounts?|contacts?|patients?|people|employees?)\b/i.test(field.name)
+  const knownMessages = emptyCriteria.map(c => messageFor(c.criterionIndex)).filter((x): x is string => !!x)
+  const emptyMessage = knownMessages.length === emptyCriteria.length ? knownMessages[0] : undefined
+  const unknown = emptyCriteria.filter(c => !messageFor(c.criterionIndex))
+  const liveUnknown = unknown.filter(
+    c => c.searchCase && /^Type /i.test(c.behavior) && !/press Enter/i.test(c.behavior),
+  )
+  const mixedUnknown = liveUnknown.length > 0 && liveUnknown.length < unknown.length
+  const needsEmptyMessage = request.empty && unknown.length > 0
+  const extras = criteria.filter(
+    c =>
+      !c.searchCase &&
+      !!c.caseType &&
+      c.behavior.toLowerCase().includes(field.name.toLowerCase()) &&
+      /\bdifferent (?:currently )?visible\b|\breplace the (?:text|query)\b|\bthen correct it\b|\bpress Enter\b/i.test(
+        c.behavior,
+      ),
+  )
+  const publicPage = publicSource(preview, page, field.name)
   const tooLong =
     data.emptyQuery &&
     (data.emptyQuery.length > 80 ||
       (variants.includes('PUNCTUATION') && data.emptyQuery.length > 78) ||
       (variants.includes('LONG_TERM') && data.repeatLong && data.emptyQuery.length === 80))
   const source =
-    request.match && publicPage && !data.unresolved && !tooLong
+    (request.match || request.empty) && publicPage && !data.unresolved && !tooLong
       ? {
           route,
           environmentId: preview.environmentId,
@@ -338,12 +367,16 @@ export function searchDesign(
           body: !!bodyCriteria.length,
           articlesOnly,
           first: data.first,
-          needsMessage: request.empty && !emptyMessage,
+          needsAbsent: !!request.empty && !data.emptyQuery,
+          needsMessage: request.empty && needsEmptyMessage,
         }
       : undefined
   function authorize(
     answer: Extract<DesignerCommand, { type: 'searchExamples' }>,
     bodyWord?: string,
+    examplesForExtra?: PublicExample[],
+    discovered = false,
+    submittedMessage?: string,
   ): Extract<DesignerCommand, { type: 'authorize' }> | undefined {
     if (request.match !== !!answer.match || request.empty !== !!answer.empty) return
     if (
@@ -384,13 +417,74 @@ export function searchDesign(
         fieldName: field.name,
         region: field.region,
         ...example,
+        ...(key === 'empty' &&
+          assigned.length && {
+            expected:
+              messageFor(assigned[0].criterionIndex) ??
+              (assigned.some(c => /press Enter/i.test(c.behavior)) ? submittedMessage : undefined) ??
+              example.expected,
+          }),
+        ...(variant &&
+          assigned.some(c => /^Type /i.test(c.behavior) && !/press Enter/i.test(c.behavior)) && { live: true }),
         query,
         requirementIds: linked.map(r => r.id),
-        ...(linked.some(r => r.needs?.enter) && { pressEnter: true }),
+        ...((variant ? assigned.some(c => /press Enter/i.test(c.behavior)) : linked.some(r => r.needs?.enter)) && {
+          pressEnter: true,
+        }),
         ...(linked.some(r => r.needs?.retain) && { retainQuery: true }),
       })
       if (!probe.success) return
       probes.push(probe.data)
+    }
+    for (const criterion of extras) {
+      const behavior = criterion.behavior
+      const different = /\bdifferent (?:currently )?visible\b|\breplace the (?:text|query)\b/i.test(behavior)
+      const replace = /replace the (?:text|query)/i.test(behavior)
+      const typo = /then correct it/i.test(behavior)
+      const enter = /press Enter/i.test(behavior)
+      const base = different
+        ? examplesForExtra?.find(e => e.title !== answer.match?.query && e.role !== 'option')
+        : undefined
+      if (different && !base) return
+      const title = base?.title ?? answer.match?.query
+      if (!title && !enter) return
+      const original = probes.find(p => p.kind === 'search')
+      const negative = probes.find(p => p.kind === 'empty')
+      const prior = enter ? negative : original
+      if (!prior) return
+      const expected = enter
+        ? (messageFor(criterion.criterionIndex) ?? submittedMessage ?? answer.empty?.expected)
+        : title
+      if (!expected) return
+      const dataRule =
+        discovered && !data.title && examplesForExtra
+          ? {
+              source: 'public' as const,
+              role: base?.role ?? examplesForExtra.find(e => e.title === answer.match?.query)?.role,
+              first: source?.first ?? false,
+              articlesOnly: source?.articlesOnly ?? false,
+              variant: enter ? ('NO_MATCH' as const) : ('MATCH' as const),
+              ...(different && { different: true as const }),
+              ...(replace && { setup: 'FIRST' as const }),
+              ...(typo && { setup: 'TYPO' as const }),
+            }
+          : undefined
+      if ((replace || typo) && !dataRule) return
+      const next = designProbeSchema.safeParse({
+        ...prior,
+        id: 'search_extra_' + criterion.criterionIndex,
+        criterionIndices: [criterion.criterionIndex],
+        requirementIds: [criterion.requirementId],
+        kind: enter ? 'empty' : 'search',
+        query: enter ? negative!.query : title,
+        expected,
+        live: enter ? undefined : true,
+        pressEnter: enter ? true : undefined,
+        ...(replace || typo ? { initialQuery: typo ? title + 'x' : answer.match?.query } : {}),
+        dataRule,
+      })
+      if (!next.success) return
+      probes.push(next.data)
     }
     if (bodyWord && answer.match && bodyCriteria.length) {
       const title = probes.find(p => p.kind === 'search')
@@ -409,8 +503,16 @@ export function searchDesign(
     if (probes.length > 16 || missingDesignCoverage(charter, probes)) return
     return { type: 'authorize', environmentId: preview!.environmentId, allowSearch: true, loadResources: true, probes }
   }
-  function fromContentExamples(examples: PublicExample[], message?: string) {
+  function fromContentExamples(
+    examples: PublicExample[],
+    message?: string,
+    submittedMessage?: string,
+    absent?: string,
+  ) {
+    if (mixedUnknown && !submittedMessage) return
     if (!source || !!message !== source.needsMessage) return
+    const emptyQuery = request.empty ? (data.emptyQuery ?? absent) : undefined
+    if (request.empty && !emptyQuery) return
     const candidates = data.title
       ? examples.filter(example => example.title === data.title)
       : source.first
@@ -419,22 +521,63 @@ export function searchDesign(
     for (const { title, word, role } of candidates) {
       if (role === 'option' || (source.body && !word) || (word && title.toLowerCase().includes(word.toLowerCase())))
         continue
-      const expected = emptyMessage ?? message
+      const expected = source.needsMessage ? message : emptyMessage
       const parsed = designerCommandSchema.safeParse({
         type: 'searchExamples',
-        match: { query: title, expected: title },
-        ...(request.empty && { empty: { query: data.emptyQuery ?? 'zzqvjkxunmatched', expected } }),
+        ...(request.match && { match: { query: title, expected: title } }),
+        ...(request.empty && { empty: { query: emptyQuery, expected } }),
       })
       if (!parsed.success || parsed.data.type !== 'searchExamples') continue
-      const plan = authorize(parsed.data, source.body ? word : undefined)
-      if (plan) return plan
+      const plan = authorize(parsed.data, source.body ? word : undefined, examples, true, submittedMessage)
+      if (!plan) continue
+      if (!data.title) {
+        // Only a fresh, scoped observation can confer a dynamic binding.
+        // Manual examples and specifically named fixtures remain literal.
+        for (const probe of plan.probes) {
+          if (probe.kind !== 'search' && (probe.kind !== 'empty' || data.emptyQuery)) continue
+          const variant =
+            probe.id === 'search_body'
+              ? 'BODY_WORD'
+              : (variants.find(v => probe.id === 'search_' + v.toLowerCase()) ??
+                (probe.kind === 'search' ? 'MATCH' : 'NO_MATCH'))
+          if (probe.dataRule) continue
+          probe.dataRule = {
+            source: 'public',
+            role,
+            first: source.first,
+            articlesOnly: source.articlesOnly,
+            variant,
+            ...(probe.id.startsWith('search_extra_') &&
+              probe.query !== title &&
+              probe.kind === 'search' && { different: true }),
+            ...(probe.initialQuery && { setup: probe.initialQuery.endsWith('x') ? 'TYPO' : 'FIRST' }),
+          }
+        }
+      }
+      return plan
     }
   }
   const known =
     publicPage && !source
       ? { title: data.title, emptyMessage, emptyQuery: tooLong ? undefined : data.emptyQuery }
       : undefined
-  return { request: { ...request, known }, authorize, source, fromContentExamples, interactions }
+  function emptyProbe(examples: PublicExample[], absent?: string, submitted = false) {
+    if (submitted && !mixedUnknown) return
+    if (!source?.needsMessage || !examples.length) return
+    const query = data.emptyQuery ?? absent
+    if (!query || (data.title && !examples.some(e => e.title === data.title && e.role !== 'option'))) return
+    const live = liveUnknown.length > 0 && !submitted
+    return {
+      id: 'discover_empty',
+      kind: 'empty' as const,
+      route,
+      fieldName: field.name,
+      region: field.region === 'header' ? ('header' as const) : ('main' as const),
+      query,
+      ...(live ? { live: true as const } : requirements.some(r => r.needs?.enter) ? { pressEnter: true as const } : {}),
+    }
+  }
+  return { request: { ...request, known }, authorize, source, fromContentExamples, emptyProbe, interactions }
 }
 
 // Ask only when two observed controls satisfy the same approved action

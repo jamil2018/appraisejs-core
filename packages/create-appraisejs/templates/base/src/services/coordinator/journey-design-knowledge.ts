@@ -148,10 +148,12 @@ function finalRoute(probe: DesignProbe, { destination, mode, submit }: ObserverC
   if (
     mode !== undefined &&
     (!['search', 'empty', 'blank', 'detail'].includes(probe.kind) ||
-      !['native', 'keyboard'].includes(mode) ||
+      !['native', 'keyboard', 'live'].includes(mode) ||
+      (mode === 'live' && (!probe.live || submit !== undefined)) ||
       (mode === 'keyboard' && submit !== undefined))
   )
     blocked()
+  if (probe.live && (mode !== 'live' || submit !== undefined || destination !== undefined)) blocked()
   const expected = probe.detailRoute ?? probe.route
   if (destination === undefined) return expected
   const origin = 'https://scope.invalid'
@@ -316,7 +318,7 @@ async function readEvidence(
       blocked()
     const events = await tx.journeyDesignCheckpoint.findMany({ where: { ...scope, status: 'DONE' } })
     const actions = events.filter(event => JSON.parse(event.detailJson).probeId === probe.id).map(e => e.operation)
-    const required = transitions[probe.kind]
+    const required = probe.live ? (probe.initialQuery ? ['fill', 'fill'] : ['fill']) : transitions[probe.kind]
     if (actionOnly && check.status !== 'VERIFIED') {
       const before = states[0]
       const matches = before.tree.filter(
@@ -338,9 +340,10 @@ async function readEvidence(
         blocked()
     } else verifyControls(probe, check, states[0], states.at(-1)!)
     if (
-      states.length !== required.length + 1 ||
+      states.length !== required.length + (probe.live ? 2 : 1) ||
       states[0].id !== check.beforeId ||
       states.at(-1)?.id !== check.afterId ||
+      (probe.live && (states.at(-1)?.transition || states.at(-1)?.route !== states.at(-2)?.route)) ||
       required.some((action, i) => {
         const transition = states[i + 1].transition
         return (
@@ -348,7 +351,7 @@ async function readEvidence(
           !transition ||
           transition.action !== action ||
           transition.beforeId !== states[i].id ||
-          (i === 0 && transition.targetRef !== check.targetRef) ||
+          ((i === 0 || probe.live) && transition.targetRef !== check.targetRef) ||
           !states[i].tree.some(
             n =>
               n.enabled &&

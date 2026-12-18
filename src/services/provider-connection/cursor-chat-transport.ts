@@ -10,10 +10,20 @@ import {
 } from './cursor-acp'
 
 type Channel = { child: ChildProcessWithoutNullStreams; cwd: string }
-type Prompt = { prompt: string; model?: string; secondaryModel?: string; onChatText: (text: string) => void }
+type Prompt = {
+  prompt: string
+  continuationPrompt?: string
+  sessionKey?: string
+  previousTurn?: string
+  turn?: string
+  model?: string
+  secondaryModel?: string
+  onChatText: (text: string) => void
+}
 
 // Keep lookup's supervisor, private workspace, profile lease and relay together.
-// A completed prompt returns the transport, never its session, to the idle slot.
+// A completed prompt returns the transport to the idle slot. Sessions stay in its
+// bounded child-local cache only for a matching confirmed turn.
 function open(cli: CursorCli, key: string) {
   const lifetime = new AbortController()
   const ready = Promise.withResolvers<Channel>()
@@ -100,7 +110,7 @@ function open(cli: CursorCli, key: string) {
 }
 
 // Journey leases are separate from Chat. Only the process can be reused.
-// requestCursorJourney allocates a new ACP session for each assignment.
+// requestCursorJourney resumes only when the exact confirmed turn matches.
 export function createCursorJourneyTransport() {
   type Lease = { transport: ReturnType<typeof open>; scope: string; fingerprint: string; until: number }
   let idle: Lease | undefined

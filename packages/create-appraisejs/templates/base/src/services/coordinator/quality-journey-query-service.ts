@@ -1,7 +1,7 @@
 import { workspaceTitle } from '@/lib/conversation/workspace-title'
 import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
 import type { ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker-preferences'
-import { browserFailure } from './app-managed-analysis-correction-contract'
+import { browserFailure, environmentRejection } from './app-managed-analysis-correction-contract'
 import { ZodError, type z } from 'zod'
 import { readBrowserGrant } from './analysis-browser-grant'
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from './prepared-approved-intent'
@@ -157,6 +157,7 @@ export type QualityJourneyStatusSnapshot = {
     completedAt: string | null
     leaseExpiresAt: string
     criteriaSubmissionInterrupted?: boolean
+    criteriaSubmissionRejection?: 'MISSING_INTAKE_TRACE' | 'CANONICAL_REJECTED'
     browserIssue?: z.infer<typeof browserFailure>['browserIssue']
     preparationFailure?: NonNullable<ReturnType<typeof readPreparationFailure>>
     needsRecovery: boolean
@@ -391,6 +392,17 @@ function currentManagedActivity(
   const { item, attempt } = current
   const activity = localAttemptActivity(attempt, now)
   const failure = attempt.failureJson && item.role === 'REQUIREMENT_ANALYZER' ? object(json(attempt.failureJson)) : null
+  const rejection = object(failure?.rejection)
+  const canonicalRejection =
+    activity === 'RECOVERY' &&
+    failure?.stage === 'CANONICAL_SUBMISSION' &&
+    rejection?.kind === 'CANONICAL' &&
+    (rejection.code === 'CONFLICT' || rejection.code === 'VALIDATION')
+  const criteriaSubmissionRejection = canonicalRejection
+    ? environmentRejection.safeParse(rejection).success
+      ? 'MISSING_INTAKE_TRACE'
+      : 'CANONICAL_REJECTED'
+    : undefined
   const phase = object(failure?.activity)
   const inspection = activity === 'RECOVERY' && browserFailure.safeParse(failure)
   const confirmedPhase =
@@ -412,6 +424,7 @@ function currentManagedActivity(
     phase: confirmedPhase,
     ...(inspection && inspection.success && { browserIssue: inspection.data.browserIssue ?? 'INCOMPLETE' }),
     ...(preparationFailure ? { preparationFailure } : {}),
+    ...(criteriaSubmissionRejection ? { criteriaSubmissionRejection } : {}),
     criteriaSubmissionInterrupted:
       item.role === 'REQUIREMENT_ANALYZER' &&
       activity === 'RECOVERY' &&

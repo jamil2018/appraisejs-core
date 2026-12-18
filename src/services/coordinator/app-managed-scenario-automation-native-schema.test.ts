@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   appManagedPreparationNativeSchema,
   bindClaudeManagedAutomatorScenarioChoices,
+  bindVerifiedScenarioChoices,
   bindManagedScenarioObservationChoices,
 } from './app-managed-scenario-automation-native-schema'
 import {
@@ -178,4 +179,29 @@ describe('managed preparation native schema', () => {
     expect(() => bindClaudeManagedAutomatorScenarioChoices(native, ['scenario-2', 'scenario-1'])).toThrow()
     expect(native.schema).toMatchObject({ properties: { arguments: { properties: { scenarios: { type: 'array' } } } } })
   })
+})
+
+it('binds only the complete ordered set of verified designs and retains other fields for canonical validation', () => {
+  const native = appManagedPreparationNativeSchema('TEST_SCENARIO_DESIGNER')
+  const issued = ['first', 'next'].map(scenarioKey => ({
+    scenarioKey,
+    criterionIndices: [1],
+    behavioralIntent: { title: 'Search' },
+    enrichment: { observationIds: ['observed'] },
+  }))
+  const { normalize, schema } = bindVerifiedScenarioChoices(native, issued)
+  const call = (scenarios: unknown) => ({
+    arguments: { portfolio: { scenarios, coverageRationale: 'Check the matching record.' } },
+  })
+  expect(schema).toHaveProperty('properties.arguments.properties.portfolio.properties.scenarios.items.enum', [
+    'first',
+    'next',
+  ])
+  expect(normalize(call(['first', 'next']))).toEqual(
+    call(
+      issued.map(({ scenarioKey, behavioralIntent, enrichment }) => ({ scenarioKey, behavioralIntent, enrichment })),
+    ),
+  )
+  for (const invalid of [['first'], ['first', 'first'], ['next', 'first'], ['first', 'unknown'], issued, null])
+    expect(() => normalize(call(invalid))).toThrow('exact submission contract')
 })

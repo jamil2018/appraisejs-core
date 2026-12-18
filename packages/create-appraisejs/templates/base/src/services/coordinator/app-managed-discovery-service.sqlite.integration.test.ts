@@ -172,7 +172,7 @@ async function discoveryReady(
   additionalRoutes: string[] = [],
   history: 'existing' | 'new' = 'existing',
   origin = 'http://127.0.0.1:44081',
-  search: boolean | 'post' = false,
+  search: boolean | 'post' | 'discover' = false,
   control?: string,
 ) {
   const f = await ready(history)
@@ -246,7 +246,7 @@ async function discoveryReady(
       }))
       if (search === true)
         charter.obligations[0].statement = 'Use the fixed literal search term provided by the reviewer.'
-      if (search === 'post') {
+      if (search === 'post' || search === 'discover') {
         charter.obligations[0].statement =
           'Enter the first visible post title from the home page in Search posts and run the search.'
         charter.obligations.push({
@@ -1483,7 +1483,7 @@ it('guards a sensitive design check before navigation and retries only a settled
   }
 }, 30000)
 
-it.each([true, false])(
+it.each([true, false, 'discover'] as const)(
   'derives the approved search data in a signed-out browser when a post is available (%s)',
   async available => {
     const { createServer } = await import('node:http')
@@ -1500,9 +1500,9 @@ it.each([true, false])(
         res.writeHead(404).end()
         return
       }
-      // Initial selection succeeds. Only the following design navigation
+      // Selection and empty-message discovery succeed. Only the following design navigation
       // fails, before a single field was filled.
-      const missingScript = available && hits.length === 2 ? '<script src="/missing.js"></script>' : ''
+      const missingScript = available && hits.length === 3 ? '<script src="/missing.js"></script>' : ''
       res.writeHead(200, { 'Content-Type': 'text/html' }).end(
         `<header><form><input type="search" aria-label="Search posts" name="q"><button>Search</button></form></header>
         ${missingScript}<main><section>${content}</section></main>
@@ -1513,7 +1513,7 @@ it.each([true, false])(
     await once(server, 'listening')
     try {
       const origin = 'http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port
-      const f = await discoveryReady(null, ['/'], 'new', origin, 'post')
+      const f = await discoveryReady(null, ['/'], 'new', origin, available === 'discover' ? 'discover' : 'post')
       const { journey } = await getQualityJourney(f.scope, f.client)
       const revision = await f.client.qualityJourneyRevision.findUniqueOrThrow({
         where: { id: journey.activeRevisionIds.journey },
@@ -1548,13 +1548,16 @@ it.each([true, false])(
       const checked = await readJourneyDesigner(f.scope, f.client)
       expect(await automaticDesignVersion(f.scope, f.client)).toBe(available ? undefined : checked?.version)
       if (available) {
+        expect(checked?.probes[1].expected).toBe('No results found')
+        const absent = checked?.probes[1].query
+        expect(absent).toMatch(/^[a-z]{16}$/)
         expect(checked?.probes.map(p => p.query)).toEqual([
           'Apricot Jam',
-          'zzqvjkxunmatched',
-          'APRICOT JAM',
+          absent,
+          'aPRICOT jAM',
           'Aprico',
           'A',
-          'zzqvjkxunmatched?!',
+          absent + '?!',
           expect.stringMatching(/^.{80}$/),
           'marmalade',
         ])
@@ -1572,6 +1575,26 @@ it.each([true, false])(
         expect(actions.filter(c => c.operation === 'submit' && c.status === 'DONE')).toHaveLength(8)
         expect(actions.filter(c => c.operation === 'submit' && c.status === 'RESERVED')).toHaveLength(8)
         expect(JSON.stringify(checked)).not.toContain('Fresh marmalade recipes')
+        if (available === 'discover') {
+          const { defaultOperationDefinitions } = await import('@/lib/operation-catalog')
+          const handler = defaultOperationDefinitions[0].handler
+          const oldHash = handler.contentHash
+          try {
+            Object.assign(handler, { contentHash: 'sha256:' + 'a'.repeat(64) })
+            expect((await readJourneyDesigner(f.scope, f.client))?.discoveryRecovery).toBe('REFRESH')
+            const refreshed = await saveJourneyDesigner(
+              { ...f.input, version: checked!.version, command: { type: 'refreshDiscovery' } },
+              f.client,
+            )
+            expect(refreshed).toBeTruthy()
+            const fresh = await readJourneyDesigner(f.scope, f.client)
+            expect(fresh?.status).toBe('READY')
+            expect(fresh?.discoveryRecovery).toBeUndefined()
+            expect(fresh?.probes).toEqual(checked?.probes)
+          } finally {
+            Object.assign(handler, { contentHash: oldHash })
+          }
+        }
       } else {
         expect(checked?.searchRequest).toBeUndefined()
         expect(checked?.automatic).toBe(true)
@@ -1599,7 +1622,7 @@ it.each([true, false])(
       server.close()
     }
   },
-  45000,
+  90000,
 )
 
 it.each([false, true, 'mismatch'] as const)(

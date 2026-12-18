@@ -1,4 +1,4 @@
-import type { SearchCase } from './behavior-cases'
+import { searchCases, type SearchCase } from './behavior-cases'
 import { z } from 'zod'
 
 const path = z
@@ -13,6 +13,19 @@ const publicText = z
   .regex(/^[\p{L}\p{N} .,!?_'’()–-]+$/u)
   .refine(text => !/\d{6}|[\w-]{32}|password|secret|bearer|token/i.test(text))
 const publicExample = z.string().trim().pipe(publicText)
+// Issued only by the server from approved, public discovery. A client may
+// submit a fixed example but cannot supply its own runtime selection rule.
+export const publicDataRuleSchema = z
+  .object({
+    source: z.literal('public'),
+    articlesOnly: z.boolean(),
+    first: z.boolean(),
+    different: z.literal(true).optional(),
+    setup: z.enum(['FIRST', 'TYPO']).optional(),
+    role: z.enum(['heading', 'link', 'item']).optional(),
+    variant: z.enum([...searchCases, 'BODY_WORD']),
+  })
+  .strict()
 export const designProbeSchema = z
   .object({
     id: z.string().regex(/^[A-Za-z0-9_-]{1,48}$/),
@@ -23,16 +36,31 @@ export const designProbeSchema = z
     region: z.enum(['header', 'main']).optional(),
     targetRole: z.enum(['searchbox', 'textbox', 'link', 'button', 'heading', 'status']).optional(),
     fieldName: z.string().min(1).max(120).optional(),
+    live: z.literal(true).optional(),
+    initialQuery: publicExample.refine(v => v.length <= 80).optional(),
     pressEnter: z.literal(true).optional(),
     retainQuery: z.literal(true).optional(),
     // A generated boundary query may end in a space. Preserve it through plan replay.
     query: publicText.refine(value => !!value.trim()).optional(),
     expected: publicExample.optional(),
     detailRoute: path.optional(),
+    dataRule: publicDataRuleSchema.optional(),
   })
   .strict()
   .refine(
     p =>
+      (!p.live || (!!p.fieldName && !!p.region && !p.pressEnter && ['search', 'empty'].includes(p.kind))) &&
+      !!p.initialQuery === !!p.dataRule?.setup &&
+      (!p.initialQuery ||
+        (p.live &&
+          p.initialQuery !== p.query &&
+          p.kind === 'search' &&
+          p.dataRule?.variant === 'MATCH' &&
+          (p.dataRule.setup === 'FIRST' ? !!p.dataRule.different : p.initialQuery === p.query + 'x'))) &&
+      (!p.dataRule?.different || (p.kind === 'search' && p.dataRule.variant === 'MATCH')) &&
+      (!p.dataRule ||
+        ((p.kind === 'search' || p.kind === 'empty' || p.kind === 'type') &&
+          (p.kind === 'empty') === ['NO_MATCH', 'PUNCTUATION', 'LONG_TERM'].includes(p.dataRule.variant))) &&
       (p.kind === 'activate'
         ? !!p.fieldName && !!p.region && (p.targetRole === 'button' || p.targetRole === 'link')
         : p.kind === 'type'

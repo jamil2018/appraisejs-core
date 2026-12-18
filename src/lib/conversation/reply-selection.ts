@@ -52,7 +52,7 @@ export type ChatReplyCatalog = Record<
   NativeChatReplyProvider | 'CHATGPT',
   {
     models: { value: string; label: string }[]
-    state: 'available' | 'unsupported' | 'unavailable' | 'sign_in'
+    state: 'available' | 'unsupported' | 'unavailable' | 'sign_in' | 'install'
   }
 >
 

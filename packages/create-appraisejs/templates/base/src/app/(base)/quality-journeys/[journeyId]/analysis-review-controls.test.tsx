@@ -64,6 +64,36 @@ beforeEach(() => {
 })
 
 describe('AnalysisReviewControls', () => {
+  it('allows an explicit approval beside discussion with expandable current criteria', async () => {
+    const user = userEvent.setup()
+    render(
+      <AnalysisReviewControls
+        compact
+        analysis={{ ...analysis, questions: [] }}
+        analysisReviewHash={digest('b')}
+        answerable
+        journeyId="journey-1"
+        stage="ANALYSIS_REVIEW"
+        stateHash={digest('c')}
+        unresolvedQuestionIds={[]}
+      />,
+    )
+    const button = screen.getByRole('button', { name: 'Approve criteria' })
+    expect(button).toBeEnabled()
+    expect(screen.getByText('Pay by card.')).not.toBeVisible()
+    await user.click(screen.getByText(/Review criteria/))
+    expect(screen.getByText('Pay by card.')).toBeVisible()
+    expect(mocks.approve).not.toHaveBeenCalled()
+    await user.click(button)
+    expect(mocks.approve).toHaveBeenCalledWith(
+      expect.objectContaining({
+        analysisRevisionId: analysis.analysisRevisionId,
+        expectedStateHash: digest('c'),
+        contentHash: digest('a'),
+      }),
+    )
+  })
+
   it('groups mixed criteria once per type and keeps changes tied to the selected item', async () => {
     const user = userEvent.setup()
     function row(id: string, caseType?: string) {

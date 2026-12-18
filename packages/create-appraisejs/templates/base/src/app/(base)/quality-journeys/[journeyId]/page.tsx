@@ -93,6 +93,7 @@ import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { readJourneyConversation } from '@/services/conversation/journey-conversation-service'
 import { readJourneyRunEvidence } from '@/services/conversation/conversation-journey-evidence'
 import { withProjectScope } from '@/lib/project-scope'
+import { ChatLiveTurnProvider } from '../../conversations/chat-live-turn'
 import { ConversationComposer } from '../../conversations/conversation-composer'
 import { ChatChoiceReceipt } from '../../conversations/chat-choice'
 import { ConversationMessageItem } from '../../conversations/conversation-message'
@@ -424,6 +425,7 @@ type CurrentWorkProps = {
   projectId: string
   closure: Awaited<ReturnType<typeof getQualityJourneyClosure>>
   runCard?: ReactNode
+  compactReview?: boolean
   hasReport?: boolean
 }
 
@@ -469,7 +471,15 @@ function JourneyHistory({ detail, projectId, closed }: { detail: Detail; project
   )
 }
 
-function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard, hasReport }: CurrentWorkProps) {
+function JourneyCurrentWork({
+  detail,
+  presentation,
+  projectId,
+  closure,
+  runCard,
+  hasReport,
+  compactReview,
+}: CurrentWorkProps) {
   const {
     journey,
     activeAnalysis,
@@ -546,6 +556,7 @@ function JourneyCurrentWork({ detail, presentation, projectId, closure, runCard,
           (answerable && activeAnalysis.questions.length > 0)) ? (
         <section id="analysis" tabIndex={-1} className="space-y-3">
           <AnalysisReviewControls
+            compact={compactReview}
             discoveryReady={discoverySetup?.ready ?? true}
             needsTargetUrl={discoverySetup?.needsTargetUrl}
             suggestedTargetUrl={discoverySetup?.suggestedTargetUrl}
@@ -978,6 +989,59 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const stageActivity = projectJourneyStageActivity(journey.events, detail.attempts, journey.workItems)
   const conversationPath = thread ? `/conversations/${thread.conversation.id}` : threadPath
 
+  const transcript = thread?.messages.map((message, index) => {
+    if (!legacy && groupedMessageIds.has(message.id)) return null
+    if (
+      message.records.some(
+        record => record.journeyDraftId && record.kind === 'QUALITY_JOURNEY' && record.destination === 'create',
+      )
+    ) {
+      if (thread.confirmedJourneyId !== journeyId) return null
+      return (
+        <li key={message.id}>
+          <ChatChoiceReceipt
+            question={displayTitle}
+            primary="Start journey"
+            selected
+            href={threadPath + '#current-work'}
+          />
+        </li>
+      )
+    }
+    const previous = thread.messages[index - 1]
+    return (
+      <ConversationMessageItem
+        key={message.id}
+        nextStepRequest={previous?.role === 'USER' && !previous.context ? previous.content : undefined}
+        message={
+          message.context?.kind === 'QUALITY_JOURNEY' && message.context.id === journeyId
+            ? { ...message, context: null }
+            : message
+        }
+        projectId={project.id}
+        conversationPath={conversationPath}
+      />
+    )
+  })
+  const firstFollowup = thread?.messages.findIndex(
+    message =>
+      message.role === 'USER' &&
+      message.ordinal > 1 &&
+      message.context?.kind === 'QUALITY_JOURNEY' &&
+      message.context.id === journeyId,
+  )
+  const discussionStart = firstFollowup != null && firstFollowup >= 0 ? firstFollowup : transcript?.length
+  const latest = thread?.messages.at(-1)
+  const unanswered =
+    !beforeOrdinal &&
+    latest?.role === 'USER' &&
+    latest.ordinal > 1 &&
+    !latest.file &&
+    latest.context?.kind === 'QUALITY_JOURNEY' &&
+    latest.context.id === journeyId
+      ? latest.content
+      : undefined
+
   const stageStatus = !(hasReport && stage === 'CLOSED') && !detail.designer?.permission && (
     <JourneyActivity
       stage={stage}
@@ -1059,6 +1123,20 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       />
     </details>
   )
+  // Keep a single revision-bound set of controls, immediately after discussion.
+  const reviewInDiscussion = Boolean(
+    !beforeOrdinal &&
+    (bindings?.analysisReview || bindings?.scenarioReview) &&
+    firstFollowup != null &&
+    firstFollowup >= 0 &&
+    thread?.messages.findLast(message => !groupedMessageIds.has(message.id))?.role === 'APPRAISE',
+  )
+  const approvalReceipt =
+    activeAnalysis?.decision?.decision === 'APPROVED' &&
+    !receiptInTranscript &&
+    activeAnalysis.analysisRevisionId === journey.journey.activeRevisionIds.analysis ? (
+      <AnalysisApprovalReceipt revision={activeAnalysis.revision} />
+    ) : null
   const currentWork = (
     <div className="space-y-3">
       {!paused &&
@@ -1161,6 +1239,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       {!distributePanels ? designerPanel : null}
       {!paused && !legacy && !detail.designer?.permission ? (
         <JourneyCurrentWork
+          compactReview={reviewInDiscussion}
           detail={detail}
           presentation={presentation}
           projectId={project.id}
@@ -1191,224 +1270,214 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       stateHash={journey.journey.stateHash}
       version={journey.journey.version}
     >
-      <ConversationViewport
-        label="Journey conversation"
-        followLatest={!beforeOrdinal}
-        journeyArtifacts={{ journeyId, projectId: project.id }}
-        header={
-          <header className="space-y-4 pb-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-[1_1_12rem] space-y-1">
-                <JourneyStageLabel
-                  scenarioPending={scenarioPending}
-                  unifiedDesign={Boolean(detail.designer)}
-                  stage={stage}
-                  question={hasQuestion}
-                />
-                <h1
-                  aria-label={displayTitle}
-                  className="flex items-center gap-2 break-words text-xl font-semibold tracking-tight sm:text-2xl"
-                >
-                  {journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' && (
-                    <ProviderIcon provider={selectedProvider} label />
+      <ChatLiveTurnProvider key={journeyId}>
+        <ConversationViewport
+          savedPromptIds={thread?.messages.map(message => message.id)}
+          followRevision={stage + ':' + journey.journey.version}
+          label="Journey conversation"
+          followLatest={!beforeOrdinal}
+          journeyArtifacts={{ journeyId, projectId: project.id }}
+          header={
+            <header className="space-y-4 pb-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-[1_1_12rem] space-y-1">
+                  <JourneyStageLabel
+                    scenarioPending={scenarioPending}
+                    unifiedDesign={Boolean(detail.designer)}
+                    stage={stage}
+                    question={hasQuestion}
+                  />
+                  <h1
+                    aria-label={displayTitle}
+                    className="flex items-center gap-2 break-words text-xl font-semibold tracking-tight sm:text-2xl"
+                  >
+                    {journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' && (
+                      <ProviderIcon provider={selectedProvider} label />
+                    )}
+                    <span className="min-w-0">{displayTitle}</span>
+                  </h1>
+                  <TemplateProvenance projectId={project.id} journeyId={journeyId} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {recordedResults.length > 0 && (
+                    <Button nativeButton={false} size="sm" variant="outline" render={<a href="#run-results" />}>
+                      <ListChecks aria-hidden="true" />
+                      View run results
+                    </Button>
                   )}
-                  <span className="min-w-0">{displayTitle}</span>
-                </h1>
-                <TemplateProvenance projectId={project.id} journeyId={journeyId} />
+                  <Link
+                    className="app-focus rounded-sm text-sm underline underline-offset-4"
+                    href={withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}/stages`, project.id)}
+                  >
+                    Journey stages
+                  </Link>
+                  <JourneyRecoveryPanel
+                    journeyId={journeyId}
+                    preparationStopped={initialSnapshot?.activity?.preparationFailure?.stepIssue}
+                    status={journey.journey.status}
+                    stateHash={journey.journey.stateHash}
+                    version={journey.journey.version}
+                  />
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {recordedResults.length > 0 && (
-                  <Button nativeButton={false} size="sm" variant="outline" render={<a href="#run-results" />}>
-                    <ListChecks aria-hidden="true" />
-                    View run results
-                  </Button>
-                )}
-                <Link
-                  className="app-focus rounded-sm text-sm underline underline-offset-4"
-                  href={withProjectScope(`/quality-journeys/${encodeURIComponent(journeyId)}/stages`, project.id)}
-                >
-                  Journey stages
-                </Link>
-                <JourneyRecoveryPanel
+              {access && (
+                <JourneyAccess
+                  key={access.id}
                   journeyId={journeyId}
-                  preparationStopped={initialSnapshot?.activity?.preparationFailure?.stepIssue}
-                  status={journey.journey.status}
-                  stateHash={journey.journey.stateHash}
-                  version={journey.journey.version}
+                  id={access.id}
+                  environment={access.environment}
+                  origin={access.origin}
                 />
-              </div>
-            </div>
-            {access && (
-              <JourneyAccess
-                key={access.id}
-                journeyId={journeyId}
-                id={access.id}
-                environment={access.environment}
-                origin={access.origin}
-              />
+              )}
+            </header>
+          }
+          composer={
+            <ConversationComposer
+              conversationId={thread?.conversation.id}
+              projectId={project.id}
+              initialContext={{ kind: 'QUALITY_JOURNEY', id: journeyId, title }}
+              journey={{
+                id: journeyId,
+                unanswered,
+                provider: selectedProvider === 'CODEX' ? undefined : selectedProvider,
+                model: journey.journey.managedWorkerModel ?? undefined,
+                answerChoices: hasQuestion
+                  ? activeAnalysis?.questions.find(question => question.required && !question.answers.length)
+                      ?.suggestedAnswers
+                  : undefined,
+                open: openJourneyConversationAction.bind(null, project.id, journeyId),
+              }}
+              {...bindings}
+              runPermissionReview={
+                chatExecution && 'runPermissionReview' in chatExecution ? chatExecution.runPermissionReview : undefined
+              }
+              runStopReview={
+                chatExecution && 'runStopReview' in chatExecution
+                  ? runStopReviewSchema.safeParse(chatExecution.runStopReview).data
+                  : undefined
+              }
+            />
+          }
+        >
+          {firstOrdinal > 1 && (
+            <Link
+              className="app-focus w-fit rounded-lg text-sm text-selection hover:underline"
+              href={`${threadPath}&before=${firstOrdinal}`}
+            >
+              Older messages
+            </Link>
+          )}
+          {beforeOrdinal && (
+            <Link className="app-focus w-fit rounded-lg text-sm text-selection hover:underline" href={threadPath}>
+              Latest messages
+            </Link>
+          )}
+          <ol aria-label="Conversation messages" className="space-y-5">
+            {thread ? (
+              transcript?.slice(0, discussionStart)
+            ) : (
+              <li aria-label="Your original brief">
+                <p className={userMessageClass}>{requirementSummary}</p>
+              </li>
             )}
-          </header>
-        }
-        composer={
-          <ConversationComposer
-            conversationId={thread?.conversation.id}
-            projectId={project.id}
-            initialContext={{ kind: 'QUALITY_JOURNEY', id: journeyId, title }}
-            journey={{
-              id: journeyId,
-              answerChoices: hasQuestion
-                ? activeAnalysis?.questions.find(question => question.required && !question.answers.length)
-                    ?.suggestedAnswers
-                : undefined,
-              open: openJourneyConversationAction.bind(null, project.id, journeyId),
-            }}
-            {...bindings}
-            runPermissionReview={
-              chatExecution && 'runPermissionReview' in chatExecution ? chatExecution.runPermissionReview : undefined
-            }
-            runStopReview={
-              chatExecution && 'runStopReview' in chatExecution
-                ? runStopReviewSchema.safeParse(chatExecution.runStopReview).data
-                : undefined
-            }
-          />
-        }
-      >
-        {firstOrdinal > 1 && (
-          <Link
-            className="app-focus w-fit rounded-lg text-sm text-selection hover:underline"
-            href={`${threadPath}&before=${firstOrdinal}`}
-          >
-            Older messages
-          </Link>
-        )}
-        {beforeOrdinal && (
-          <Link className="app-focus w-fit rounded-lg text-sm text-selection hover:underline" href={threadPath}>
-            Latest messages
-          </Link>
-        )}
-        <ol aria-label="Conversation messages" className="space-y-5">
-          {thread ? (
-            thread.messages.map((message, index) => {
-              if (!legacy && groupedMessageIds.has(message.id)) return null
-              if (
-                message.records.some(
-                  record =>
-                    record.journeyDraftId && record.kind === 'QUALITY_JOURNEY' && record.destination === 'create',
-                )
-              ) {
-                if (thread.confirmedJourneyId !== journeyId) return null
-                return (
-                  <li key={message.id}>
-                    <ChatChoiceReceipt
-                      question={displayTitle}
-                      primary="Start journey"
-                      selected
-                      href={threadPath + '#current-work'}
-                    />
-                  </li>
+          </ol>
+          <JourneyHistory detail={detail} projectId={project.id} closed={presentation.hasClosureReceipt} />
+          {!legacy && (
+            <JourneyStageTimeline
+              designNeedsAttention={Boolean(
+                (!detail.designer?.automatic &&
+                  (detail.designer?.retryInspection || detail.designer?.issues?.some(i => i.open))) ||
+                detail.designer?.discoveryRecovery,
+              )}
+              question={
+                hasQuestion ||
+                Boolean(detail.designer?.targetChoice || detail.designer?.searchRequest?.discovery?.needsMessage)
+              }
+              working={
+                detail.designer?.status === 'RUNNING' ||
+                Boolean(detail.designer?.automatic && !detail.designer.permission) ||
+                detail.discoveryCaptureStatus === 'INSPECTING' ||
+                executionActivity === 'running' ||
+                executionActivity === 'stopping'
+              }
+              unifiedDesign={Boolean(detail.designer)}
+              stageStatus={beforeOrdinal ? undefined : stageStatus}
+              stageContent={
+                distributePanels
+                  ? {
+                      SCENARIO_DESIGN: designerPanel && (
+                        <details className="space-y-2">
+                          <summary className="app-focus w-fit cursor-pointer rounded-sm text-sm">
+                            Design evidence
+                          </summary>
+                          {designerPanel}
+                        </details>
+                      ),
+                      AUTOMATION: preparedPanel,
+                      EXECUTION: cockpitPanel,
+                    }
+                  : undefined
+              }
+              hasReport={hasReport}
+              taskMessages={{
+                AUTOMATION: preparationMessages(prepared, detail.designer?.checkpoints),
+                EXECUTION: executionMessages(latestCycle, recordedResults),
+              }}
+              runningTestIds={
+                stage === 'EXECUTION'
+                  ? latestCycle?.testRuns.filter(run => run.status === 'RUNNING').map(run => run.testRunId)
+                  : undefined
+              }
+              discussion={
+                transcript && discussionStart !== undefined && discussionStart < transcript.length ? (
+                  <div className="space-y-5">
+                    <ol aria-label="Journey discussion" className="space-y-5">
+                      {transcript.slice(discussionStart)}
+                    </ol>
+                    {approvalReceipt}
+                  </div>
+                ) : (
+                  approvalReceipt
                 )
               }
-              const previous = thread.messages[index - 1]
-              return (
-                <ConversationMessageItem
-                  key={message.id}
-                  nextStepRequest={previous?.role === 'USER' && !previous.context ? previous.content : undefined}
-                  message={
-                    message.context?.kind === 'QUALITY_JOURNEY' && message.context.id === journeyId
-                      ? { ...message, context: null }
-                      : message
-                  }
-                  projectId={project.id}
-                  conversationPath={conversationPath}
-                />
-              )
-            })
-          ) : (
-            <li aria-label="Your original brief">
-              <p className={userMessageClass}>{requirementSummary}</p>
-            </li>
+              externalFocus={Boolean(beforeOrdinal)}
+              currentWork={beforeOrdinal ? undefined : currentWork}
+              activity={stageActivity}
+              followLive={!beforeOrdinal}
+              isPartialHistory={Boolean(beforeOrdinal || firstOrdinal > 1)}
+              lastSavedOrdinal={thread?.messages.at(-1)?.ordinal ?? 0}
+              messages={stageMessages}
+              stage={stage}
+              status={journey.journey.status}
+            />
           )}
-        </ol>
-        {!legacy && (
-          <JourneyStageTimeline
-            designNeedsAttention={Boolean(
-              (!detail.designer?.automatic &&
-                (detail.designer?.retryInspection || detail.designer?.issues?.some(i => i.open))) ||
-              detail.designer?.discoveryRecovery,
-            )}
-            question={
-              hasQuestion ||
-              Boolean(detail.designer?.targetChoice || detail.designer?.searchRequest?.discovery?.needsMessage)
-            }
-            working={
-              detail.designer?.status === 'RUNNING' ||
-              Boolean(detail.designer?.automatic && !detail.designer.permission) ||
-              detail.discoveryCaptureStatus === 'INSPECTING' ||
-              executionActivity === 'running' ||
-              executionActivity === 'stopping'
-            }
-            unifiedDesign={Boolean(detail.designer)}
-            stageStatus={beforeOrdinal ? undefined : stageStatus}
-            stageContent={
-              distributePanels
-                ? {
-                    SCENARIO_DESIGN: designerPanel && (
-                      <details className="space-y-2">
-                        <summary className="app-focus w-fit cursor-pointer rounded-sm text-sm">Design evidence</summary>
-                        {designerPanel}
-                      </details>
-                    ),
-                    AUTOMATION: preparedPanel,
-                    EXECUTION: cockpitPanel,
-                  }
-                : undefined
-            }
-            hasReport={hasReport}
-            taskMessages={{
-              AUTOMATION: preparationMessages(prepared, detail.designer?.checkpoints),
-              EXECUTION: executionMessages(latestCycle, recordedResults),
-            }}
-            runningTestIds={
-              stage === 'EXECUTION'
-                ? latestCycle?.testRuns.filter(run => run.status === 'RUNNING').map(run => run.testRunId)
-                : undefined
-            }
-            currentWork={beforeOrdinal ? undefined : currentWork}
-            activity={stageActivity}
-            followLive={!beforeOrdinal}
-            isPartialHistory={Boolean(beforeOrdinal || firstOrdinal > 1)}
-            lastSavedOrdinal={thread?.messages.at(-1)?.ordinal ?? 0}
-            messages={stageMessages}
-            stage={stage}
-            status={journey.journey.status}
-          />
-        )}
-        {activeAnalysis?.decision?.decision === 'APPROVED' &&
-          !receiptInTranscript &&
-          activeAnalysis.analysisRevisionId === journey.journey.activeRevisionIds.analysis && (
-            <AnalysisApprovalReceipt revision={activeAnalysis.revision} />
-          )}
-        {managedActive &&
-        !detail.designer?.permission &&
-        !detail.designer?.discoveryRecovery &&
-        (!detail.designer ||
-          detail.designer.automatic ||
-          !['DISCOVERY', 'AUTOMATION'].includes(stage) ||
-          ['READY', 'WAITING'].includes(detail.designer.status)) ? (
-          <ManagedJourneyProgression
-            journeyId={journeyId}
-            stateHash={journey.journey.stateHash}
-            discoveryCaptureStatus={detail.discoveryCaptureStatus}
-          />
-        ) : null}
-        {legacy || beforeOrdinal ? (
-          <section id="current-work" aria-label="Current journey focus">
-            {currentWork}
-          </section>
-        ) : null}
-        <JourneyHistory detail={detail} projectId={project.id} closed={presentation.hasClosureReceipt} />
-      </ConversationViewport>
+          {managedActive &&
+          !detail.designer?.permission &&
+          !detail.designer?.discoveryRecovery &&
+          (!detail.designer ||
+            detail.designer.automatic ||
+            !['DISCOVERY', 'AUTOMATION'].includes(stage) ||
+            ['READY', 'WAITING'].includes(detail.designer.status)) ? (
+            <ManagedJourneyProgression
+              journeyId={journeyId}
+              stateHash={journey.journey.stateHash}
+              discoveryCaptureStatus={detail.discoveryCaptureStatus}
+            />
+          ) : null}
+          {legacy || beforeOrdinal ? (
+            <>
+              <section id="current-work" aria-label="Current journey focus">
+                {currentWork}
+              </section>
+              {legacy && transcript && discussionStart !== undefined && discussionStart < transcript.length && (
+                <ol aria-label="Journey discussion" className="space-y-5">
+                  {transcript.slice(discussionStart)}
+                </ol>
+              )}
+            </>
+          ) : null}
+        </ConversationViewport>
+      </ChatLiveTurnProvider>
     </JourneyStatusObservationProvider>
   )
 }

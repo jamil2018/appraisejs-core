@@ -194,6 +194,38 @@ function searchSegment(path: string) {
   return match && publicReadPath(match[1]) ? match[2] : undefined
 }
 
+// Replace only the pinned search value. Retain the exact bytes of all other
+// parameters. The navigation guard still authorizes the resulting request.
+export function bindSearchDestination(path: string, prior: string, current: string) {
+  if (prior === current) return path
+  const url = new URL(path, 'https://scope.invalid')
+  if (
+    url.origin !== 'https://scope.invalid' ||
+    path !== url.pathname + url.search + url.hash ||
+    path.startsWith('//') ||
+    !publicTerm(current)
+  )
+    throw new Error('OBSERVER_SCOPE')
+  const segment = searchSegment(url.pathname)
+  if (segment && !url.search && !url.hash && decodeURIComponent(segment) === prior && !/^\.{1,2}$/.test(current)) {
+    const index = url.pathname.lastIndexOf(segment)
+    return url.pathname.slice(0, index) + encodeURIComponent(current) + url.pathname.slice(index + segment.length)
+  }
+  const terms = [...url.searchParams].filter(([key]) => searchKey.test(key))
+  if (terms.length !== 1 || terms[0][1] !== prior) return path
+  const parts = url.search.slice(1).split('&')
+  const index = parts.findIndex(part => new URLSearchParams(part).get(terms[0][0]) === prior)
+  if (index < 0) throw new Error('OBSERVER_SCOPE')
+  const prefix = parts[index].slice(0, parts[index].indexOf('=') + 1)
+  const value = parts[index].slice(prefix.length)
+  parts[index] =
+    prefix +
+    (value.includes('+') || /%2[1789]|%7E/i.test(value)
+      ? new URLSearchParams({ q: current }).toString().slice(2)
+      : encodeURIComponent(current))
+  return url.pathname + '?' + parts.join('&') + url.hash
+}
+
 function matchesSearchSegment(url: URL, input: Interaction) {
   const { query } = input
   if (!query) return false
