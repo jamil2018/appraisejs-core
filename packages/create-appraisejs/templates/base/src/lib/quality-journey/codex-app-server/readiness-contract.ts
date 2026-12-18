@@ -33,7 +33,7 @@ const requiredMcpSchema = z
 
 function parseInput<Schema extends z.ZodTypeAny>(schema: Schema, value: unknown) {
   try {
-    return schema.safeParse(value) as z.SafeParseReturnType<z.input<Schema>, z.output<Schema>>
+    return schema.safeParse(value) as z.ZodSafeParseResult<z.output<Schema>>
   } catch {
     // Untrusted semantic objects can have throwing accessors; never publish their error payload.
     return null

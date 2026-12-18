@@ -13,7 +13,7 @@ import {
 } from '@/lib/quality-journey/scenario-contracts'
 import { hashRuntimeCapsuleValue as hash } from '@/lib/runtime-capsule/contracts'
 
-const scenarioRevisionSchema = scenarioPortfolioSchema.innerType().shape.scenarios.element
+const scenarioRevisionSchema = scenarioPortfolioSchema.shape.scenarios.element
 type Prepared = Prisma.QualityJourneyPreparedRuntimeCapsuleGetPayload<{
   include: { materialization: { include: { scenarioRevision: true; portfolioRevision: true; decision: true } } }
 }>

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { zodToJsonSchema } from 'zod-to-json-schema'
+import { zodToJsonSchema } from './worker-json-schema'
 import { analysisAnswerSchema, analysisCharterSchema } from '@/lib/quality-journey'
 import type { CanonicalMcpDefinition } from '@/lib/quality-journey/managed-worker-gateway'
 
@@ -12,7 +12,9 @@ const appManagedAnalysisArgumentsSchema = z
   .object({
     idempotencyKey: id,
     predecessorAnalysisRevisionId: id.optional(),
-    charter: analysisCharterSchema.innerType().omit({ schemaVersion: true, journeyId: true, targetProjectId: true }),
+    charter: z
+      .strictObject(analysisCharterSchema.shape)
+      .omit({ schemaVersion: true, journeyId: true, targetProjectId: true }),
   })
   .strict()
 

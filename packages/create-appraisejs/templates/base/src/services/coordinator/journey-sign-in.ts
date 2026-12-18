@@ -15,8 +15,8 @@ export const signInRequest = z
     command: z.discriminatedUnion('type', [
       z.object({ type: z.literal('read') }).strict(),
       z.object({ type: z.literal('open') }).strict(),
-      z.object({ type: z.literal('disconnect'), id: z.string().uuid() }).strict(),
-      z.object({ type: z.literal('approve'), id: z.string().uuid(), account: accountSchema.optional() }).strict(),
+      z.object({ type: z.literal('disconnect'), id: z.guid() }).strict(),
+      z.object({ type: z.literal('approve'), id: z.guid(), account: accountSchema.optional() }).strict(),
     ]),
   })
   .strict()

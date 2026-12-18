@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 import { discoveryTargetUrlSchema } from './discovery-target-url'
 
 export const qualityJourneyContractVersion = 'appraise.quality-journey/v1' as const
@@ -339,7 +340,7 @@ export const assignmentManifestSchema = z
         diagnostics: z
           .object({
             status: z.string().min(1).max(100),
-            completedAt: z.string().datetime().optional(),
+            completedAt: utcTimestamp.optional(),
             resultHash: digest.optional(),
             failureHash: digest.optional(),
           })
@@ -347,9 +348,7 @@ export const assignmentManifestSchema = z
       })
       .strict()
       .optional(),
-    lease: z
-      .object({ leaseId: id, expiresAt: z.string().datetime(), heartbeatSeconds: z.number().int().positive() })
-      .strict(),
+    lease: z.object({ leaseId: id, expiresAt: utcTimestamp, heartbeatSeconds: z.number().int().positive() }).strict(),
     idempotencyKey: id,
     completionCriteria: z.array(nonEmptyText).min(1),
   })
@@ -463,7 +462,7 @@ export const workerSpawnReceiptSchema = z.union([
           toolIds: z.array(id),
         })
         .strict(),
-      startedAt: z.string().datetime(),
+      startedAt: utcTimestamp,
     })
     .strict()
     .superRefine((receipt, context) => {
@@ -478,7 +477,7 @@ export const workerSpawnReceiptSchema = z.union([
     .extend({
       outcome: z.literal('REFUSED'),
       refusalCode: z.enum(['REQUIRED_BOUNDARY_UNSUPPORTED', 'REQUIRED_BOUNDARY_UNVERIFIED']),
-      refusedAt: z.string().datetime(),
+      refusedAt: utcTimestamp,
     })
     .strict()
     .superRefine((receipt, context) => {
@@ -514,7 +513,7 @@ export const workerResultEnvelopeSchema = z
         .strict(),
     ),
     unresolvedQuestions: z.array(z.object({ questionId: id, prompt: nonEmptyText, required: z.boolean() }).strict()),
-    submittedAt: z.string().datetime(),
+    submittedAt: utcTimestamp,
   })
   .strict()
   .superRefine((result, context) => {
@@ -758,10 +757,10 @@ export const journeyClosureSchema = z
       z.object({ itemId: id, summary: nonEmptyText, artifactRefs: z.array(artifactReferenceSchema) }).strict(),
     ),
     riskAcceptance: z
-      .object({ rationale: nonEmptyText, acceptedItemIds: z.array(id).min(1), acceptedAt: z.string().datetime() })
+      .object({ rationale: nonEmptyText, acceptedItemIds: z.array(id).min(1), acceptedAt: utcTimestamp })
       .strict()
       .optional(),
-    closedAt: z.string().datetime(),
+    closedAt: utcTimestamp,
   })
   .strict()
   .superRefine((closure, context) => {

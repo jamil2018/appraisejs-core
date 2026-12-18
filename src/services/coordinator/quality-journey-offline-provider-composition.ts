@@ -294,7 +294,7 @@ export function createOfflineQualityJourneyProviderComposition(
     const initialized = await bounded(() => port!.initialize(abort.signal), timeouts.initializationMs)
     assertOpen()
     const parsed = z
-      .object({ status: z.literal('INITIALIZED'), binding: z.unknown() })
+      .object({ status: z.literal('INITIALIZED'), binding: z.unknown().optional() })
       .strict()
       .parse(initialized)
     if (offlineCompositionDigest(parsed.binding) !== offlineCompositionDigest(binding))

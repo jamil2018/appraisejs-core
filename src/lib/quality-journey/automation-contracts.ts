@@ -65,10 +65,10 @@ const operationMappingSchema = z
   })
   .strict()
 const parameterSchema = z
-  .object({ name: z.string().min(1).max(200), type: z.string().min(1).max(100), value: z.unknown() })
+  .object({ name: z.string().min(1).max(200), type: z.string().min(1).max(100), value: z.unknown().optional() })
   .strict()
 const testDataRequirementSchema = z
-  .object({ key: z.string().min(1).max(200), type: z.string().min(1).max(100), value: z.unknown() })
+  .object({ key: z.string().min(1).max(200), type: z.string().min(1).max(100), value: z.unknown().optional() })
   .strict()
 const locatorRequirementSchema = z
   .object({

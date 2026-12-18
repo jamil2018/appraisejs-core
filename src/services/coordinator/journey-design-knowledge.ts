@@ -25,11 +25,15 @@ export const planSchema = z
     probes: z.array(designProbeSchema).min(1).max(16),
     allowSearch: z.boolean(),
     loadResources: z.literal(true).optional(),
-    pins: z.record(z.string()),
+    pins: z.record(z.string(), z.string()),
     approval: z.string(),
-    originalPins: z.record(z.string()).optional(),
+    originalPins: z.record(z.string(), z.string()).optional(),
     recheck: z
-      .object({ portfolioId: z.string(), pins: z.record(z.string()), answers: z.record(z.string()).optional() })
+      .object({
+        portfolioId: z.string(),
+        pins: z.record(z.string(), z.string()),
+        answers: z.record(z.string(), z.string()).optional(),
+      })
       .optional(),
   })
   .strict()

@@ -72,7 +72,7 @@ async function retainedCollision(value: unknown, startedAt: Date, expired: boole
 }
 
 function postReturnFailure(value: unknown, expired: boolean, grok: boolean, reuseProposalHash?: string) {
-  const marker = z.record(z.unknown()).parse(value)
+  const marker = z.record(z.string(), z.unknown()).parse(value)
   const interrupted =
     marker.stage === undefined &&
     marker.handoffPhase === 'CANONICAL_SUBMISSION' &&

@@ -75,7 +75,9 @@ const externalSubmissionOutcomeFieldsSchema = z.object({
   leaseId: nonemptyExternalSubmissionText,
   assignmentSecret: nonemptyExternalSubmissionText,
   idempotencyKey: nonemptyExternalSubmissionText,
-  assignmentGeneration: z.number().int().min(1),
+  // Recovery identifies all positive integers, including values outside the safe range.
+  // Actual assignment acceptance independently requires a safe integer.
+  assignmentGeneration: z.number().min(1).refine(Number.isInteger),
 })
 
 function externalSubmissionOutcomeContext(operation: string[], source: Record<string, unknown> | undefined) {

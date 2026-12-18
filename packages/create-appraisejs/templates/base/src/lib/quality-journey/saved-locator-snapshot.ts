@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
 import { ServiceError } from '@/services/shared/errors'
 import { hashQualityJourneyExecutionValue } from './execution-contracts'
@@ -10,7 +11,7 @@ const savedLocatorSnapshotSchema = z
     name: z.string(),
     value: z.string().min(1),
     locatorGroupId: z.string().nullable(),
-    updatedAt: z.string().datetime(),
+    updatedAt: utcTimestamp,
     targetProjectId: z.string().min(1),
   })
   .strict()

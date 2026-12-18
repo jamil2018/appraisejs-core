@@ -136,7 +136,7 @@ export function registerProjectOperations(context: McpRegistryContext): void {
           z.object({
             mode: z.literal('ensure'),
             name: z.string().min(1).max(200),
-            route: z.string().startsWith('/').max(2_000),
+            route: z.string().regex(/^\/.*/).max(2_000),
             module: z.discriminatedUnion('mode', [
               z.object({ mode: z.literal('existing'), id: z.string().min(1) }),
               z.object({ mode: z.literal('ensure'), name: z.string().min(1).max(200) }),

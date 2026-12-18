@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import archiver from 'archiver'
+import { zipBuffer, type ZipFile } from '@/lib/zip-buffer'
 import prisma from '@/config/db-config'
 import { journeyReportSealInclude, verifyReportBytes } from '@/services/test-run/journey-report-seal'
 import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
@@ -9,7 +9,6 @@ import { ACTIVE_PROJECT_COOKIE } from '@/lib/active-project'
 
 export const runtime = 'nodejs'
 
-type Archive = ReturnType<typeof archiver>
 const MAX_CAPSULE_ARCHIVE_ENTRIES = 64
 const MAX_CAPSULE_ARCHIVE_BYTES = 256 * 1024 * 1024
 
@@ -23,12 +22,8 @@ async function getDownloadTestRun(runId: string, targetProjectId: string) {
   })
 }
 
-function createZipArchive() {
-  return archiver('zip', { zlib: { level: 9 } })
-}
-
 async function addCapsuleDownloadArtifacts(
-  archive: Archive,
+  archive: ZipFile[],
   testRun: NonNullable<Awaited<ReturnType<typeof getDownloadTestRun>>>,
 ) {
   const access = new TestRunArtifactAccessService(prisma)
@@ -37,7 +32,7 @@ async function addCapsuleDownloadArtifacts(
   const append = (bytes: Buffer, archivePath: string) => {
     if (count + 1 > MAX_CAPSULE_ARCHIVE_ENTRIES || totalBytes + bytes.length > MAX_CAPSULE_ARCHIVE_BYTES)
       throw new ServiceError('Capsule artifact archive exceeds its aggregate limit.', 'CONFLICT', 409)
-    archive.append(bytes, { name: archivePath })
+    archive.push({ bytes, name: archivePath })
     count += 1
     totalBytes += bytes.length
   }
@@ -83,17 +78,6 @@ async function addCapsuleDownloadArtifacts(
   return count > 0
 }
 
-function finalizeArchive(archive: Archive) {
-  const chunks: Buffer[] = []
-  const archivePromise = new Promise<Buffer>((resolve, reject) => {
-    archive.on('data', (chunk: Buffer) => chunks.push(chunk))
-    archive.on('end', () => resolve(Buffer.concat(chunks)))
-    archive.on('error', reject)
-  })
-  archive.finalize()
-  return archivePromise
-}
-
 function createZipDownloadResponse(zipBuffer: Buffer, runId: string) {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5)
   return new NextResponse(new Uint8Array(zipBuffer), {
@@ -131,10 +115,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         },
       })
     }
-    const archive = createZipArchive()
+    const archive: ZipFile[] = []
     if (!(await addCapsuleDownloadArtifacts(archive, testRun)))
       return NextResponse.json({ error: 'No run artifacts available for this test run' }, { status: 404 })
-    return createZipDownloadResponse(await finalizeArchive(archive), runId)
+    return createZipDownloadResponse(await zipBuffer(archive, { zlib: { level: 9 } }), runId)
   } catch (error) {
     return opaqueArtifactError(error)
   }

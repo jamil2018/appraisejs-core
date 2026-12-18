@@ -42,11 +42,11 @@ const runtimeCapsuleManifestEnvelopeSchema = z
     runtimeInputHash: runtimeCapsuleHashSchema,
     source: z
       .object({
-          kind: z.literal('AUTHORED_TEST_SNAPSHOT'),
-          sourceHash: runtimeCapsuleHashSchema,
-          snapshot: z.unknown(),
-        })
-        .strict(),
+        kind: z.literal('AUTHORED_TEST_SNAPSHOT'),
+        sourceHash: runtimeCapsuleHashSchema,
+        snapshot: z.unknown().optional(),
+      })
+      .strict(),
     commandReceipt: z.object({ path: z.literal('command-receipt.json'), hash: runtimeCapsuleHashSchema }).strict(),
     generator: z.object({ id: z.literal('appraise.validation-ast-capsule'), version: z.literal('2') }).strict(),
     expectedCases: z
@@ -66,7 +66,16 @@ const runtimeCapsuleManifestEnvelopeSchema = z
         z
           .object({
             path: runtimeCapsuleFilePathSchema,
-            role: z.enum(['feature', 'binding', 'extension', 'support', 'config', 'expected-cases', 'command-receipt', 'native-script']),
+            role: z.enum([
+              'feature',
+              'binding',
+              'extension',
+              'support',
+              'config',
+              'expected-cases',
+              'command-receipt',
+              'native-script',
+            ]),
             hash: runtimeCapsuleHashSchema,
             size: z
               .number()
@@ -139,8 +148,8 @@ function sealedDefinitionMatchesContent(sealed: z.infer<typeof sealedStepDefinit
   )
 }
 
-const runtimeCapsuleManifestSchemaInternal = runtimeCapsuleManifestEnvelopeSchema
-  .innerType()
+const runtimeCapsuleManifestSchemaInternal = z
+  .strictObject(runtimeCapsuleManifestEnvelopeSchema.shape)
   .extend({
     rootInvocations: z
       .array(

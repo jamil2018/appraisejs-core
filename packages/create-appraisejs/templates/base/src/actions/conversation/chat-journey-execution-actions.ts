@@ -11,7 +11,7 @@ import {
 } from '@/services/conversation/conversation-execution-service'
 import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionResponse } from '@/services/shared/errors'
 
-const scope = z.object({ conversationId: z.string().uuid(), journeyId: qualityJourneyIdentifierSchema }).strict()
+const scope = z.object({ conversationId: z.guid(), journeyId: qualityJourneyIdentifierSchema }).strict()
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 const request = scope.extend({
   environmentId: qualityJourneyIdentifierSchema,

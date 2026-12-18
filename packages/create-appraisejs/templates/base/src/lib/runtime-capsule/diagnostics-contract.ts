@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 import { CAPSULE_PREFLIGHT_STAGES, CAPSULE_PREFLIGHT_FAILURE_CODES } from './command-receipt-contract'
 import { runtimeCapsuleHashSchema, runtimeCapsuleSegmentSchema } from './contracts'
 
@@ -49,8 +50,8 @@ export const runtimeCapsuleDiagnosticV1Schema = z
         evidenceHealth: bounded,
         active: z.boolean(),
         processRegistered: z.boolean(),
-        startedAt: z.string().datetime().optional(),
-        completedAt: z.string().datetime().optional(),
+        startedAt: utcTimestamp.optional(),
+        completedAt: utcTimestamp.optional(),
       })
       .strict(),
     ownership: z
@@ -66,8 +67,8 @@ export const runtimeCapsuleDiagnosticV1Schema = z
       .object({
         state: z.enum(['PREPARED', 'STARTING', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED']),
         active: z.boolean(),
-        startedAt: z.string().datetime().optional(),
-        completedAt: z.string().datetime().optional(),
+        startedAt: utcTimestamp.optional(),
+        completedAt: utcTimestamp.optional(),
       })
       .strict(),
     command: z
@@ -100,7 +101,7 @@ export const runtimeCapsuleDiagnosticV1Schema = z
     preflight: z
       .object({
         status: z.enum(['ready', 'blocked']),
-        checkedAt: z.string().datetime(),
+        checkedAt: utcTimestamp,
         checks: z
           .array(
             z
