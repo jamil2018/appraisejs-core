@@ -7,6 +7,8 @@ import fs from 'fs-extra'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import {
   assertSharedTemplateDatabaseInputs,
+  BLANK_TEMPLATE_PREP_SYNC_SCRIPTS,
+  TEMPLATE_PREP_SYNC_SCRIPTS,
   getTemplatePrepSyncScripts,
   shouldAbortOnFallbackSeed,
   verifyPreparedTemplateState,
@@ -49,12 +51,12 @@ describe('shared template database inputs', () => {
 })
 
 describe('getTemplatePrepSyncScripts', () => {
-  it('returns the starter sync order for starter', () => {
-    expect(getTemplatePrepSyncScripts('starter')).toEqual(['sync-step-definitions'])
-  })
-
-  it('registers the same shared definitions for blank projects', () => {
-    expect(getTemplatePrepSyncScripts('blank')).toEqual(['sync-step-definitions'])
+  it.each([
+    ['starter', TEMPLATE_PREP_SYNC_SCRIPTS],
+    ['blank', BLANK_TEMPLATE_PREP_SYNC_SCRIPTS],
+  ] as const)('registers shared definitions using the configured %s sync order', (template, scripts) => {
+    expect(scripts).toEqual(['sync-step-definitions'])
+    expect(getTemplatePrepSyncScripts(template)).toEqual(scripts)
   })
 })
 
