@@ -116,6 +116,78 @@ export function narrowedResults(before: Sample, after: Sample, title: string) {
   )
 }
 
+// The visible result must be attributable to this input. A pre-existing card
+// with the same label cannot establish that a live suggestion responded.
+export function liveSearchSignals(
+  before: Sample,
+  after: Sample,
+  expected: string,
+  region: 'main' | 'header',
+  empty: boolean,
+): ObserverNode[] {
+  if (!before.complete || !after.complete || before.access || after.access || before.documentId !== after.documentId)
+    return []
+  const all = after.tree.filter(
+    node =>
+      node.enabled &&
+      !!node.locator &&
+      node.name === expected &&
+      node.region === region &&
+      ['heading', 'status', 'text', 'link', 'item'].includes(node.role),
+  )
+  const header =
+    region === 'header'
+      ? all.filter(
+          node =>
+            node.region === 'header' &&
+            !before.tree.some(previous => previous.ref === node.ref && previous.name === expected),
+        )
+      : []
+  const matches = header.length ? header : all
+  const ranks = empty ? ['status', 'text', 'heading', 'item', 'link'] : ['item', 'link', 'heading', 'status', 'text']
+  const preferred = ranks.map(role => matches.filter(node => node.role === role)).find(nodes => nodes.length)
+  if (!preferred || preferred.length !== 1) return []
+  const target = preferred[0]
+  const byRef = new Map(after.tree.map(node => [node.ref, node]))
+  const ancestor = (child: ObserverNode, parent: ObserverNode) => {
+    let ref: string | null = child.ref
+    while (ref) {
+      if (ref === parent.ref) return true
+      ref = byRef.get(ref)?.parent ?? null
+    }
+    return false
+  }
+  if (!matches.every(node => ancestor(node, target) || ancestor(target, node))) return []
+  if (empty) {
+    if (
+      region === 'header' &&
+      after.tree.some(
+        node =>
+          node.enabled &&
+          node.region === 'header' &&
+          ['item', 'link', 'button'].includes(node.role) &&
+          !ancestor(node, target) &&
+          !ancestor(target, node) &&
+          !before.tree.some(previous => previous.ref === node.ref && previous.enabled),
+      )
+    )
+      return []
+    if (!header.length && (after.visibleResultCount || after.hiddenMatches || after.matches)) return []
+    if (!header.length && !after.emptySignals.includes(target.ref) && after.emptyVariant !== expected) return []
+  } else if (
+    !after.resultSignals.includes(target.ref) &&
+    !narrowedResults(before, after, expected) &&
+    !(region === 'header' && ['item', 'link'].includes(target.role))
+  )
+    return []
+  if (
+    before.tree.some(node => node.ref === target.ref && node.name === expected) &&
+    (empty || !narrowedResults(before, after, expected))
+  )
+    return []
+  return [target]
+}
+
 // Static program in a private world. The page cannot redefine the DOM methods used for measurements.
 // Inputs are CDP value arguments, never interpolated expressions. No text is returned outside the allowlist.
 // Both the control list and test-data sampler run in an isolated browser world.
@@ -134,7 +206,9 @@ const publicLink = link => {
     return !/[%\\]/.test(path) && !path.replace(/([a-z])([A-Z])/g,'$1-$2').replace(/([A-Z])([A-Z][a-z])/g,'$1-$2').toLowerCase().split(/[^a-z]+/).some(word=>sensitive.test(word))
   } catch { return false }
 }`
-const program = String.raw`function (approved, routes, items, command, explore, sensitivePattern) {
+export const publicEmptyPattern =
+  /^(?:No (?:matching )?(?:results?|matches|items|products|records|posts|articles|entries|listings|documents|events|files|pages|jobs|results for your search)(?: (?:were )?found| available)?|Nothing (?:was )?found|Your search returned no results|0 (?:results|matches))[.!]?$/i
+const program = String.raw`function (approved, routes, items, command, explore, sensitivePattern, discoverEmpty) {
   ${publicLinkCheck}
   const elements = document.querySelectorAll(
     'header,main,[role=banner],[role=main],form,input,button,[role=tab],[role=menuitem],[role=option],a[href],h1,h2,h3,h4,h5,h6,[role=heading],[role=button],[role=status],[role=alert],output,p,article,li,div,span',
@@ -188,6 +262,7 @@ const program = String.raw`function (approved, routes, items, command, explore, 
     if (!world.refs.has(e)) world.refs.set(e, 'n' + ++world.next)
     return world.refs.get(e)
   }
+  const emptyLabels = new Set()
   const nodes = new Map(),
     tree = [],
     fields = [],
@@ -228,7 +303,15 @@ const program = String.raw`function (approved, routes, items, command, explore, 
       !/\d{5}|password|api key|token|private|secret|prompt|instruction|ignore|confidential|authorization/i.test(label) &&
       !e.closest('[rel=author],[itemprop=author],[data-author]') &&
       publicLink(e.closest('a[href]') || e.querySelector('a[href]'))
-    const name = publicLabel || approved.includes(label) || search || (explore && approved.some(word=>word.toLowerCase()===label.toLowerCase())) ? label : ''
+    // During a signed-out discovery probe only, expose a bounded empty-state
+    // label. Never copy arbitrary result prose, the submitted query or links.
+    const listbox = e.closest('[role=listbox]')
+    const soleNotice = listbox && e.parentElement === listbox && listbox.children.length === 1 &&
+      e.matches('p,[role=status],[role=alert]') && clean(listbox.innerText) === label
+    const emptyLabel = discoverEmpty && !e.children.length && (!listbox || soleNotice) &&
+      !e.closest('article,a,aside,nav,footer,form,button,[role=button],[role=option]') &&
+      ${publicEmptyPattern}.test(label)
+    const name = emptyLabel || publicLabel || approved.includes(label) || search || (explore && approved.some(word=>word.toLowerCase()===label.toLowerCase())) ? label : ''
     let role = e.matches('header,[role=banner]')
       ? 'banner'
       : e.matches('main,[role=main]')
@@ -264,6 +347,7 @@ const program = String.raw`function (approved, routes, items, command, explore, 
       parent: parent ? ref(parent) : null,
       locator: locator(e),
     }
+    if (emptyLabel) emptyLabels.add(e)
     nodes.set(e, node)
     tree.push(node)
     if (tree.length >= 128) {
@@ -350,7 +434,10 @@ const program = String.raw`function (approved, routes, items, command, explore, 
   const variants=Array.from(nodes).filter(([e,n])=>n.region==='main' && n.enabled && !marked(e) &&
     e.closest('main,[role=main]') && !e.closest('article,a,aside,nav,header,footer,form,[role=listbox]') &&
     e.matches('h1,h2,h3,h4,h5,h6,[role=heading],[role=status],p') && /^No (matching )?(posts|results|articles|items)( were)? found[.!]?$/i.test(clean(e.innerText)))
-  const emptyVariant=variants.length===1 ? clean(variants[0][0].innerText) : undefined
+  const discovered=Array.from(nodes).filter(([e,n])=>emptyLabels.has(e)&&n.enabled&&n.region==='main')
+  const messages=discovered.filter(([e])=>!/^0 (?:results|matches)$/i.test(clean(e.innerText)))
+  const candidates=discoverEmpty?(messages.length ? messages : discovered):variants
+  const emptyVariant=candidates.length===1 ? clean(candidates[0][0].innerText) : undefined
   // A richer results page may include suggestions under the empty heading.
   // Only use this candidate together with the submitted query's empty server list.
   let countedEmptyRef
@@ -436,7 +523,13 @@ type Command = {
   submit?: string | null
 }
 
-export async function observerDocument(cdp: CDPSession, approved: string[], routes: string[], explore = false) {
+export async function observerDocument(
+  cdp: CDPSession,
+  approved: string[],
+  routes: string[],
+  explore = false,
+  discoverEmpty = false,
+) {
   // A blocked fetch must never become evidence of an empty result, even when page code catches the rejection.
   await cdp.send('Page.enable')
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
@@ -472,6 +565,7 @@ export async function observerDocument(cdp: CDPSession, approved: string[], rout
         command ? { ...command, tree: sample?.tree } : null,
         explore,
         sensitivePathPattern,
+        discoverEmpty,
       ].map(value => ({
         value,
       })),

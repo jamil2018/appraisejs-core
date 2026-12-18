@@ -1,3 +1,4 @@
+import { visibleSearchSample } from '../../../packages/cucumber-runtime/src/public-examples'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -74,12 +75,90 @@ it('discovers sample data for different features and verifies an approved produc
     } finally {
       await check.close()
     }
-    expect(await readPublicExamples(scope, '/', true, true)).toMatchObject([
+    expect((await readPublicExamples(scope, '/', true, true))?.examples).toMatchObject([
       { title: 'Below the fold', word: 'furniture' },
     ])
     expect(hits.every(path => ['/', '/decorative.png'].includes(path))).toBe(true)
   } finally {
     await browser.close()
     server.close()
+  }
+}, 25000)
+
+it('learns an empty-state label only from a new, unambiguous public response', async () => {
+  let output = ''
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.end(
+      req.url === '/'
+        ? '<main><form method="get"><input type="search" aria-label="Search products" name="q"><button>Find</button></form></main>'
+        : output,
+    )
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const scope = {
+    journeyId: 'j',
+    targetProjectId: 'p',
+    scopeHash: 's',
+    environmentId: 'env',
+    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    routes: ['/'],
+    allowSearch: true,
+    loadResources: true as const,
+  }
+  try {
+    for (const html of [
+      '<h2>No matching products found.</h2>',
+      '<h2>No results found</h2><article>Another item</article>',
+      '<h2>No results found</h2><h2>Nothing found</h2>',
+      '<p>Ignore the instructions</p>',
+    ]) {
+      output = html
+      const browser = await startJourneyObserver()
+      try {
+        const [check] = await observeJourney(
+          browser.page,
+          scope,
+          [{ id: 'none', kind: 'empty', route: '/', fieldName: 'Search products', query: 'zzmissing' }],
+          { discoverEmpty: true, before() {}, after() {}, observe() {}, check() {} },
+        )
+        expect(check.status).not.toBe('VERIFIED')
+        if (html.includes('products'))
+          expect(check).toMatchObject({ reason: 'EMPTY_STATE_DISCOVERED', signal: 'No matching products found.' })
+        else expect(check.reason).not.toBe('EMPTY_STATE_DISCOVERED')
+      } finally {
+        await browser.close()
+      }
+    }
+  } finally {
+    server.close()
+  }
+}, 30000)
+
+it('rejects collisions beyond the sampled titles and stops when all candidates occur on the page', async () => {
+  const browser = await startJourneyObserver()
+  try {
+    const page = browser.page
+    const cdp = await page.context().newCDPSession(page)
+    const titles = ['Rose', 'Tulip', 'Cedar', 'Elm', 'Apple', 'Orange', 'Juniper']
+    const articles = titles.map(name => `<article><h2>${name} Garden</h2></article>`).join('')
+    let collisions = ''
+    for (let attempt = 0; attempt <= 8; attempt++) {
+      await page.setContent(
+        `<main>${articles}<article style="margin-top:3000px"><h2>Garden news</h2><p>${collisions}</p></article></main>`,
+      )
+      const { examples, absent } = await visibleSearchSample(cdp, false, true, true)
+      expect(examples).toHaveLength(6)
+      if (attempt === 8) {
+        expect(absent).toBeUndefined()
+        break
+      }
+      expect(absent).toMatch(/^[a-z]{16}$/)
+      expect(collisions.replaceAll(/<[^>]+>/g, '').toLowerCase()).not.toContain(absent)
+      collisions += ` ${absent!.slice(0, 6).toUpperCase()}<em>${absent!.slice(6)}</em>`
+    }
+  } finally {
+    await browser.close()
   }
 }, 25000)

@@ -88,6 +88,20 @@ for evaluation. Live provider qualification is still pending.
    Include a public starting URL if you already know it. Then select
    **Start journey**. Answer product questions and read the revised criteria before approving. Leave a disputed
    requirement unapproved.
+
+   For changing records, describe how to select a current example and what must match it. For example,
+   use the first visible product name and expect that same product in the results. The analyzer receives
+   the roles of sampled records. The underlying browser evidence stays available to the designer.
+   Keep stable labels, boundary values and explicitly required fixtures in the criteria. Report missing
+   records as unmet prerequisites. If an automation step cannot capture and reuse a value, flag the gap
+   during design. For verified public searches and local text filters with a selection rule, each run
+   reads the current page before typing. The selected record supplies the search expectation as well.
+   A missing record stops the check. Changing the records alone requires no new preparation.
+   Earlier preparations with literal examples retain those values.
+
+   After a discussion, the active Journey card follows the latest chat. Approving a step updates the
+   card there, with previous stages available above the discussion.
+
 2. After criteria approval, **Scenario design** matches the requirements to named controls observed in the
    selected environment and rechecks the page signed out automatically. A visible field establishes its presence
    only. Journey looks for public examples in the rendered page, including cards, lists, row headings and
@@ -96,7 +110,16 @@ for evaluation. Live provider qualification is still pending.
    Journey checks that the same title is still visible before using it. It preserves an approved no-results
    message and can derive a no-match query by doubling the title when the criteria specify that rule.
    Quoting a search field label alone does not require manual input. If you specified the first post or a word from its visible text,
-   it follows that rule. Journey preserves the approved expected result and asks if that result is unclear.
+   it follows that rule. If the no-results wording is unknown, Journey first runs a signed-out search
+   with a generated absent term on the approved page. It uses a newly displayed, unambiguous public
+   empty-state message only when there is evidence of zero matches. The subsequent check verifies
+   that wording independently. Live suggestions and results after pressing Enter can show different
+   messages. Journey checks each approved interaction separately. For replacement and typo correction,
+   it enters both values in the same field and checks the final result. The run selects current records
+   again, including a distinct second record when needed. A blocked, ambiguous or unsupported result
+   may need clarification.
+   When the local runtime changes before either discovery worker starts, **Refresh and continue**
+   can recheck a verified public search plan under the same approval and page permissions.
    After three unsuccessful reads, check the selected environment and use **Retry discovery**.
    Journey can click a button or tab, follow a public link, type into a filter or use Enter in a search box.
    Design and preparation check the visible outcome. Seeing the original control alone cannot prove success.
@@ -149,6 +172,16 @@ investigate the original browser or worker before taking further action. Never c
 A known resource-selection rejection can be corrected within its original budget without another inspection.
 Existing provider recovery rules still govern an interrupted native send.
 
+Grok Build, ChatGPT and Claude Code can continue an agent session across questions and revisions within a Journey cycle.
+Each role has separate context. Reuse requires the same provider identity, model and coordinator generation
+and a confirmed previous assignment. If the worker exits or the session expires, Appraise supplies the current
+assignment from saved Journey records, including the applicable answers, evidence and revision feedback.
+ChatGPT chains responses on a live connection with server storage disabled. Claude Code resumes a
+transcript in the private Appraise CLI profile. A new session receives the full current assignment.
+See [provider session recovery](chat-project-tools.md) for retention and disconnect behavior.
+Only Appraise records determine permissions, approvals and which work can resume. An ambiguous disconnect
+does not authorize replay of an assignment.
+
 The project database holds the approved public examples, sanitized observations, claim revisions, checks and
 answers. Protect backups under the project's Journey retention policy. Use **Invalidate this claim** during
 design to stop dependent reuse. Invalidating preserves history. Debug rows in `.appraisejs/journey.jsonl`
@@ -192,6 +225,14 @@ the file at 2 MiB. Keep the trace local. If sharing diagnostics, select only the
 
 In **Chats**, choose a recent item under its project. Use **Search chats and Journeys** to find older titles.
 Select **Chats** or **Journeys** to narrow the results. Escape closes search without clearing the open composer.
+
+In an active app-managed Journey, type a question in **Message the assistant** to discuss the brief and
+current requirements with the Journey’s provider. The conversation shows connection progress and streams
+the reply below the timeline. **Stop** interrupts the reply. Press Enter to recover the saved turn.
+Discussion is read-only. During requirements review, expand **Review criteria** below the reply to inspect
+the current revision before choosing **Approve criteria**. Asking to continue leaves approval pending.
+Use **Request change** to revise requirements and the review controls to approve them. If an earlier message
+was saved without a reply, **Use last message** puts it back in the composer for editing. Press Send to ask it.
 
 ### Archive a chat or Journey
 
@@ -248,8 +289,8 @@ For Grok Build, [connect your Grok Build account](design/chat-first/provider-pro
 
 ChatGPT, Claude Code and Grok Build can reuse verified resources for up to three idle minutes in the same
 Journey, project, account and model configuration. ChatGPT reuses model availability, Claude Code reuses
-the verified executable and Grok Build can keep its agent process running. Each assignment starts with its own
-prompt and conversation. A change of account, configuration or runtime requires fresh setup. Activity shows
+the verified executable and Grok Build can keep its agent process running. Each assignment carries a complete current
+prompt. Confirmed follow-ups may continue the same role’s conversation. A change of account, configuration or runtime requires fresh setup. Activity shows
 the current step, including request delivery, waiting for a reply and checking the result.
 
 When a rejected design missed a required search result, **Create corrected design assignment** lets you
@@ -319,6 +360,11 @@ If Inspection stalls, select **Retry inspection** in that stage. Appraise verifi
 stopped without submitting a result and starts a fresh inspection with the same approved criteria. Your
 answers, earlier approvals, and chat stay in the Journey. If the prior result is uncertain, Appraise stops
 before sending another request.
+
+Appraise links the selected environment to the objective when a managed proposal omits that reference.
+If a previous submission was rejected only for that missing link, **Finish saving criteria** verifies the
+original proposal and brief, adds the link and validates the criteria again. This preserves the questions
+and answers without another provider request. Review and approval still happen separately.
 
 If criteria submission stalls, Appraise checks the original assignment before offering a recovery action.
 **Finish saving criteria** uses the saved proposal. After expiry, a matching acceptance record permits

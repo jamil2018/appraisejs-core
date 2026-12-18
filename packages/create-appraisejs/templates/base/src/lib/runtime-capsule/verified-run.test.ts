@@ -1,3 +1,4 @@
+import { absentTerm } from '../../../packages/cucumber-runtime/src/public-examples'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { promises as fs } from 'node:fs'
@@ -82,7 +83,7 @@ it.each([
           check: () => {},
         },
       ).finally(browser.close)
-      expect(check.status).toBe('VERIFIED')
+      expect(check.status, check.reason).toBe('VERIFIED')
       const plan = {
         discoveryObservationId: 'discovery',
         ...designPlan(origin, {
@@ -224,4 +225,216 @@ it.each([
     }
   },
   110000,
+)
+
+it.each(['MATCH', 'NO_MATCH', 'PREFIX', 'CASE_VARIANT', 'LIVE_TYPO'] as const)(
+  'reuses one prepared %s search when the visible article changes and fails closed on absent or wrong results',
+  async variant => {
+    const live = variant === 'LIVE_TYPO'
+    const negative = variant === 'NO_MATCH'
+    const queryFor = (name: string) =>
+      negative
+        ? absentTerm([
+            { role: 'heading', title: name },
+            { role: 'heading', title: 'Other post' },
+          ])!
+        : variant === 'CASE_VARIANT'
+          ? name === 'Apricot Jam'
+            ? 'aPRICOT jAM'
+            : 'pLUM tART'
+          : variant === 'PREFIX'
+            ? name.slice(0, Math.ceil(name.length / 2)).trim()
+            : name
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-dynamic-'))
+    const requests: string[] = []
+    let title: string | undefined = 'Apricot Jam'
+    let wrongResult = false
+    const server = createServer((request, response) => {
+      requests.push(request.method + ' ' + request.url)
+      response.setHeader('Content-Type', 'text/html')
+      const query = new URL(request.url!, 'http://local.invalid').searchParams.get('q')
+      if (live) {
+        response.end(
+          '<header><form method="GET"><input type="search" name="q" aria-label="Search posts"><button>Search</button></form><section></section></header><main>' +
+            (title ? '<article><h2>' + title + '</h2></article>' : '') +
+            '</main>' +
+            '<script>const field=document.querySelector("input");let typo=false;field.oninput=()=>{const title=document.querySelector("article h2")?.textContent; if(field.value===title+"x") typo=true;document.querySelector("section").innerHTML=typo&&field.value===title&&' +
+            String(!wrongResult) +
+            '?"<ul><li>"+title+"</li></ul>":"<ul><li>Wrong result</li></ul>"}</script>',
+        )
+        return
+      }
+      if (query) {
+        const result =
+          negative && title && query === queryFor(title)
+            ? '<h2>No matching posts</h2>' + (wrongResult ? '<div>Unrelated item</div>' : '')
+            : title && query === queryFor(title) && !wrongResult
+              ? `<article><h2>${title}</h2></article>`
+              : '<article><h2>Wrong result</h2></article>'
+        response.end(
+          negative
+            ? result
+            : `<main><form method="GET"><input type="search" name="q" aria-label="Search posts"><button>Search</button></form>${result}</main>`,
+        )
+        return
+      }
+      response.end(
+        `<main><form method="GET"><input type="search" name="q" aria-label="Search posts"><button>Search</button></form>` +
+          (title ? `<article><h2>${title}</h2></article><article><h2>Other post</h2></article>` : '<h2>No posts</h2>') +
+          '</main>',
+      )
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    try {
+      const probe = {
+        id: 'current-public-post',
+        requirementIds: ['find-post'],
+        route: '/explore',
+        kind: negative ? ('empty' as const) : ('search' as const),
+        region: live ? ('header' as const) : ('main' as const),
+        ...(live && { live: true as const, initialQuery: 'Apricot Jamx' }),
+        fieldName: 'Search posts',
+        query: queryFor('Apricot Jam'),
+        expected: negative ? 'No matching posts' : 'Apricot Jam',
+        dataRule: {
+          source: 'public' as const,
+          articlesOnly: true as const,
+          first: true as const,
+          variant: live ? ('MATCH' as const) : variant,
+          ...(live && { setup: 'TYPO' as const }),
+        },
+      }
+      const observer = await startJourneyObserver()
+      const [check] = await observeJourney(
+        observer.page,
+        {
+          origin,
+          allowSearch: true,
+          routes: ['/explore'],
+          environmentId: 'environment',
+          journeyId: 'journey',
+          targetProjectId: 'project',
+          scopeHash: hashCanonical('dynamic-scope'),
+        },
+        [probe],
+        { before: () => {}, after: () => {}, observe: () => {}, check: () => {} },
+      ).finally(observer.close)
+      expect(check.status, check.reason).toBe('VERIFIED')
+      const plan = {
+        discoveryObservationId: 'discovery',
+        ...designPlan(origin, {
+          probe,
+          id: 'verified',
+          observationId: check.afterId!,
+          claimRevisionId: 'claim',
+          evidenceHash: hashCanonical(check),
+          bindings: check.bindings,
+        }),
+      }
+      const mapping = designMapping(plan, {
+        scenarioRevisionId: 'review',
+        behavioralIntent: {
+          ...plan.intent,
+          steps: plan.intent.steps.map((step, index) => ({ ...step, stepId: 'step' + index })),
+        },
+      })
+      const sealedDefinitions = mapping.steps.map(row => ({
+        step: row.stepDefinition,
+        definition: builtInStepDefinitions.find(definition => definition.identity.id === row.stepDefinition.id)!,
+      }))
+      const selectors = Object.fromEntries(
+        mapping.steps.flatMap(row =>
+          row.locatorRequirements.map(requirement => [
+            requirement.requirementId,
+            requirement.reviewedSelector!.selector,
+          ]),
+        ),
+      )
+      const steps = mapping.steps.map((row, index) => ({
+        keywordText: 'When step ' + index,
+        invocation: {
+          step: row.stepDefinition,
+          inputs: Object.fromEntries([
+            ...row.parameters.map(parameter => [parameter.name, parameter.value]),
+            ...row.locatorRequirements.map(requirement => [requirement.parameterName, requirement.requirementId]),
+          ]),
+        },
+      }))
+      const runtimeImport = pathToFileURL(path.resolve('packages/cucumber-runtime/dist/index.js')).href
+      const hooksImport = pathToFileURL(path.resolve('packages/cucumber-runtime/dist/hooks.js')).href
+      const bindings = [{ caseId: 'dynamic', steps }]
+      const policy = {
+        ...probe,
+        origin,
+        caseId: 'dynamic',
+        bindings: check.bindings,
+        operations: plan.operations.flat(),
+      }
+      const actionSource = generateExecutableBindings({
+        grouped: true,
+        guarded: true,
+        runtimeImport,
+        sealedDefinitions,
+        extensionModules: {},
+        selectors,
+        bindings,
+      })
+      const support = generateSupportFiles(runtimeImport, hooksImport, true, policy)
+      await fs.writeFile(path.join(root, 'actions.mjs'), actionSource)
+      await fs.writeFile(path.join(root, 'hooks.mjs'), support[1].bytes)
+      await fs.writeFile(
+        path.join(root, 'test.feature'),
+        'Feature: Dynamic public search\n  @ts_suite @tc_dynamic\n  Scenario: Find the current post\n' +
+          steps.map(step => '    ' + step.keywordText).join('\n') +
+          '\n',
+      )
+      for (const situation of ['initial', 'changed', 'missing', 'wrong-result'] as const) {
+        title = situation === 'missing' ? undefined : situation === 'initial' ? 'Apricot Jam' : 'Plum Tart'
+        wrongResult = situation === 'wrong-result'
+        requests.length = 0
+        const result = await promisify(execFile)(
+          process.execPath,
+          [
+            path.resolve('node_modules/@cucumber/cucumber/bin/cucumber.js'),
+            'test.feature',
+            '--import',
+            'actions.mjs',
+            '--import',
+            'hooks.mjs',
+          ],
+          {
+            cwd: root,
+            env: {
+              ...process.env,
+              APPRAISE_BASE_URL: origin,
+              BROWSER: 'chromium',
+              HEADLESS: 'true',
+              APPRAISE_ENV_PASSWORD: '',
+              APPRAISE_ENV_USERNAME: '',
+            },
+            timeout: 30000,
+          },
+        )
+          .then(data => ({ ok: true, ...data }))
+          .catch(error => ({ ok: false, stdout: String(error.stdout), stderr: String(error.stderr) }))
+        expect(result.stdout + result.stderr).not.toContain('Apricot Jam')
+        expect(result.stdout + result.stderr).not.toContain('Plum Tart')
+        expect(result.ok, result.stdout.slice(-1000) + result.stderr.slice(-500)).toBe(
+          situation === 'initial' || situation === 'changed',
+        )
+        const outcome = result.stdout.match(/\{"event":"scenario::end".*?\}\}/g)
+        expect(outcome, situation).toHaveLength(1)
+        expect(JSON.parse(outcome![0]).data.status).toBe(result.ok ? 'passed' : 'failed')
+        expect(requests[0]).toBe('GET /explore')
+        if (live || situation === 'missing') expect(requests).toEqual(['GET /explore'])
+        else expect(requests).toContain('GET /explore?' + new URLSearchParams({ q: queryFor(title!) }))
+      }
+    } finally {
+      server.close()
+      await fs.rm(root, { recursive: true, force: true })
+    }
+  },
+  150000,
 )

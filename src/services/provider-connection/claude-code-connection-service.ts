@@ -1,5 +1,5 @@
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
 import { ServiceError } from '@/services/shared/errors'
@@ -20,6 +20,7 @@ import { markChat } from '@/services/conversation/chat-reply-progress'
 import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
 import { journeyRuntimeIdleMs, journeyRuntimeKey, type JourneyRuntimeScope } from './journey-runtime'
+import type { ClaudeNativeSessionDispatch } from './claude-code-native-sessions'
 
 export type ClaudeCodeConnectionStatus = {
   state: 'unavailable' | 'disconnected' | 'authorizing' | 'connected' | 'failed'
@@ -99,6 +100,7 @@ async function observedSubscription(cli: ClaudeCodeCli): Promise<ClaudeCodeConne
 }
 
 export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeCli | undefined>) {
+  const sessionEpoch = randomUUID()
   let operation: 'login' | 'logout' | undefined
   let failure: ClaudeCodeConnectionStatus | undefined
   let revision = 0
@@ -379,6 +381,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     let returned: IdleJourney | undefined
     return {
       identity,
+      sessionRevision: `${sessionEpoch}:${boundRevision}`,
       async dispose() {
         if (returned) await retireJourney(returned)
         else if (!consumed && retained) await retireJourney(retained)
@@ -406,6 +409,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         signal?: AbortSignal,
         reportProgress?: ReportManagedProviderProgress,
         onChatText?: (text: string) => void,
+        nativeSession?: ClaudeNativeSessionDispatch,
       ): Promise<ClaudeCodeReply> {
         if (consumed || operation || revision !== boundRevision) throw unavailableSession()
         consumed = true
@@ -481,6 +485,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
             ...(onChatText ? { onChatText } : {}),
             ...(preferences.managedWorkerModel ? { journeyModel: preferences.managedWorkerModel } : {}),
             ...(preferences.managedWorkerEffort ? { journeyEffort: preferences.managedWorkerEffort } : {}),
+            ...(nativeSession ? { nativeSession } : {}),
           }
           const image = await prepared
           signal?.throwIfAborted()

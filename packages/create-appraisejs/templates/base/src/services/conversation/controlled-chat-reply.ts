@@ -1,5 +1,6 @@
-import { historyScope, recentChatHistory } from './chat-history'
+import { historyScope, recentChatContext } from './chat-history'
 import { chatTurnPolicy, replyPrefix } from './chat-turn-policy'
+import { createHash } from 'node:crypto'
 import prisma from '@/config/db-config'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
@@ -67,7 +68,17 @@ export async function controlledChatReply(
   const cancellation = chatReplyCancellation.getStore()
   const timeout = AbortSignal.timeout(selection.provider === 'CHATGPT' ? 45_000 : 180_000)
   const identity = ask.identity
-  const scope = historyScope(selection.provider, identity.accountFingerprint)
+  const runtime =
+    'bundleSha256' in identity
+      ? identity.bundleSha256
+      : 'executableSha256' in identity
+        ? identity.executableSha256
+        : identity.protocol
+  const journeyId = chatTurnPolicy.getStore()?.journeyId
+  const scope = historyScope(
+    selection.provider,
+    journeyId ? JSON.stringify([identity.accountFingerprint, journeyId]) : identity.accountFingerprint,
+  )
   let reusable = false
   let records: readonly ConversationRecord[] = []
   let grounded = false
@@ -84,12 +95,7 @@ export async function controlledChatReply(
       model: selection.model,
       account: identity.accountFingerprint,
       revision: owner.generation,
-      runtime:
-        'bundleSha256' in identity
-          ? identity.bundleSha256
-          : 'executableSha256' in identity
-            ? identity.executableSha256
-            : identity.protocol,
+      runtime,
       policy: 'project-catalogue-v1',
     },
     generation: owner.generation,
@@ -109,8 +115,33 @@ export async function controlledChatReply(
       ),
     open: async () => {
       const policy = chatTurnPolicy.getStore()
-      if (policy && !prompt.trimStart().startsWith('/'))
-        policy.history = await recentChatHistory(prisma, owner, selection.provider, scope)
+      if (policy && !prompt.trimStart().startsWith('/')) {
+        const context = await recentChatContext(prisma, owner, selection.provider, scope, journeyId)
+        policy.history = context.history
+        // This is an opaque identity for one project conversation and verified provider.
+        // A fresh provider session reconstructs its bounded context from saved turns.
+        if (!selection.routing?.primaryOnly) {
+          policy.session = {
+            key: createHash('sha256')
+              .update(
+                JSON.stringify([
+                  journeyId ? 'journey-discussion:' + journeyId : 'appraise.chat-session/v1',
+                  owner.project,
+                  owner.conversation,
+                  selection.provider,
+                  selection.model,
+                  selection.routing ?? null,
+                  identity.accountFingerprint,
+                  runtime,
+                  'project-catalogue-v1',
+                ]),
+              )
+              .digest('hex'),
+            ...(context.previousTurn ? { previousTurn: context.previousTurn } : {}),
+            turn: owner.messageId,
+          }
+        }
+      }
       return oneShot(ask, result => {
         if ('text' in result) {
           records = result.records ?? []

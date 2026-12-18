@@ -6,8 +6,8 @@ import { assignmentManifestSchema } from '@/lib/quality-journey'
 import { hashCanonical as hash } from '@/lib/quality-journey/analysis-contracts'
 import { ServiceError } from '@/services/shared/errors'
 import { assertFailedInspection } from './analysis-browser-grant'
-import { browserFailure } from './app-managed-analysis-correction-contract'
-import { appManagedAnalysisOutputSchema } from './app-managed-analysis-contract'
+import { browserFailure, environmentRejection } from './app-managed-analysis-correction-contract'
+import { appManagedAnalysisOutputSchema, environmentTraceTarget } from './app-managed-analysis-contract'
 import { managedJourneyProvider, managedJourneyProviderEnabled } from './app-managed-provider-sender'
 import {
   assertCoordinatorAttemptSession,
@@ -37,7 +37,13 @@ function deny(message: string): never {
 // Earlier versions surfaced a global Analysis revision key collision as UNCLASSIFIED.
 // Require evidence that the key was already occupied at dispatch. Never reinterpret an
 // arbitrary unknown delivery as permission to send a new provider request.
-async function retainedCollision(value: unknown, startedAt: Date, expired: boolean, tx: Prisma.TransactionClient) {
+async function reusableProposal(
+  value: unknown,
+  startedAt: Date,
+  expired: boolean,
+  tx: Prisma.TransactionClient,
+  journey: { id: string; activeCycleId: string; activeRevisionIdsJson: string },
+) {
   const parsed = z
     .object({
       stage: z.literal('CANONICAL_SUBMISSION'),
@@ -49,7 +55,7 @@ async function retainedCollision(value: unknown, startedAt: Date, expired: boole
       candidate: appManagedAnalysisOutputSchema,
       candidateHash: digest,
       submissionIdempotencyKey: z.string(),
-      rejection: z.object({ kind: z.literal('UNCLASSIFIED') }),
+      rejection: z.union([z.object({ kind: z.literal('UNCLASSIFIED') }), environmentRejection]),
       canonicalRecoveryUsed: z.literal(true).optional(),
       canonicalRecoveryOutcome: z.literal('REJECTED_OR_UNKNOWN').optional(),
       canonicalRecoveryRejection: z.object({ kind: z.literal('UNCLASSIFIED') }).optional(),
@@ -57,12 +63,30 @@ async function retainedCollision(value: unknown, startedAt: Date, expired: boole
     .safeParse(value)
   if (!parsed.success) return
   const state = parsed.data
-  if (state.canonicalRecoveryUsed ? !state.canonicalRecoveryOutcome || !state.canonicalRecoveryRejection : !expired)
-    return
   if (
     hash(state.candidate) !== state.candidateHash ||
     state.candidate.arguments.idempotencyKey !== state.submissionIdempotencyKey
   )
+    return
+  if (state.rejection.kind === 'CANONICAL') {
+    const charter = state.candidate.arguments.charter
+    if (
+      state.canonicalRecoveryUsed ||
+      state.canonicalRecoveryOutcome ||
+      state.canonicalRecoveryRejection ||
+      charter.cycleId !== journey.activeCycleId ||
+      charter.requirementRevisionId !== JSON.parse(journey.activeRevisionIdsJson).journey ||
+      !environmentTraceTarget(state.candidate)
+    )
+      return
+    const requirement = await tx.qualityJourneyRevision.findFirst({
+      where: { journeyId: journey.id, id: charter.requirementRevisionId },
+      select: { contentJson: true },
+    })
+    if (requirement && JSON.parse(requirement.contentJson).environmentIds?.length) return state.candidateHash
+    return
+  }
+  if (state.canonicalRecoveryUsed ? !state.canonicalRecoveryOutcome || !state.canonicalRecoveryRejection : !expired)
     return
   const taken = await tx.qualityJourneyAnalysisRevision.findUnique({
     where: { id: state.candidate.arguments.charter.analysisRevisionId },
@@ -219,11 +243,12 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
     deny('The current Analysis attempt is not a stranded local post-return assignment.')
   await assertCoordinatorAttemptSession({ ...owner, attemptId: attempt.id }, tx)
   const original = JSON.parse(attempt.failureJson)
-  const reuseProposalHash = await retainedCollision(
+  const reuseProposalHash = await reusableProposal(
     original,
     attempt.dispatchStartedAt,
     attempt.leaseExpiresAt <= new Date(),
     tx,
+    journey,
   )
   const browser = browserFailure.safeParse(original)
   if (browser.success) {
@@ -336,6 +361,10 @@ export async function getAppManagedAnalysisCorrection(scope: Scope, client: Pris
         attemptId: attempt.id,
         failureHash: hash(JSON.parse(attempt.failureJson!)),
         ...(reuseProposalHash && { reuseProposalHash }),
+        ...(reuseProposalHash &&
+          environmentRejection.safeParse(JSON.parse(attempt.failureJson!).rejection).success && {
+            environmentTrace: true as const,
+          }),
         ...(browserRetry && { browserRetry: true as const }),
         ...(browserRetry &&
           'browserIssue' in failure &&
@@ -529,7 +558,7 @@ export async function readAppManagedAnalysisCorrectionIssuanceInTransaction(
     (!prior.startedAt ||
       !Number.isFinite(dispatchedAt.getTime()) ||
       dispatchedAt < prior.startedAt ||
-      (await retainedCollision(JSON.parse(prior.failureJson!), dispatchedAt, true, tx)) !==
+      (await reusableProposal(JSON.parse(prior.failureJson!), dispatchedAt, true, tx, journey)) !==
         correction.reuseProposalHash)
   )
     deny('The original criteria no longer match this recovery.')

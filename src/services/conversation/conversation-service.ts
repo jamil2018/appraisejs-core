@@ -1,3 +1,4 @@
+import { journeyConversationWhere } from './journey-conversation-thread-storage'
 import { workspaceTitle } from '@/lib/conversation/workspace-title'
 import { chatNextStep } from '@/lib/conversation/chat-next-step'
 import { reserveChat, reconcileChat } from './chat-journal'
@@ -117,6 +118,7 @@ export type AppendConversationTurnInput = {
   replyProvider?: 'CHATGPT'
   replySelection?: ChatReplySelection
   plainProviderReply?: true
+  journeyReplyStateHash?: string
   chatGeneration?: string
   journeyOfferMessageId?: string
   previewCaseDeletion?: boolean
@@ -1100,6 +1102,22 @@ export async function appendConversationTurn(
         return { conversation: summary(conversation), messages: rows.map(message), replayed: true }
       }
       const scope = { targetProjectId, conversationId: conversation.id, key: idempotencyKey }
+      if (input.journeyReplyStateHash) {
+        if (
+          !conversationId ||
+          context?.kind !== 'QUALITY_JOURNEY' ||
+          file ||
+          !(await tx.projectConversation.findFirst({
+            where: { id: conversationId, ...journeyConversationWhere({ targetProjectId, journeyId: context.id }) },
+            select: { id: true },
+          })) ||
+          !(await tx.qualityJourney.findFirst({
+            where: { id: context.id, targetProjectId, stateHash: input.journeyReplyStateHash, status: 'ACTIVE' },
+            select: { id: true },
+          }))
+        )
+          return conflict('The Journey changed. Refresh before asking again.')
+      }
       if (input.plainProviderReply) {
         const linkedRecord = await tx.projectConversationMessage.findFirst({
           where: {
@@ -1482,7 +1500,7 @@ export async function appendConversationTurn(
           }),
         )
       }
-      if (input.plainProviderReply) {
+      if (input.plainProviderReply || input.journeyReplyStateHash) {
         if (!input.chatGeneration || !rows[1]) return conflict('Missing Chat reservation.')
         await reserveChat(tx, targetProjectId, conversation.id, rows[1].id, input.chatGeneration)
       }

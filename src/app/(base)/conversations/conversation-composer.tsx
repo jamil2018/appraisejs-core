@@ -53,7 +53,7 @@ import type { CompletedChatActivity } from '@/services/conversation/chat-reply-p
 import { streamChatSend, useChatLiveTurn } from './chat-live-turn'
 import { ChatRoutingControls } from './chat-routing-controls'
 
-import { JourneyComposerSettings } from '../quality-journeys/journey-composer-settings'
+import { JourneyComposerSettings, providerSetupHint } from '../quality-journeys/journey-composer-settings'
 import { useJourneyStatusFreshness } from '../quality-journeys/[journeyId]/journey-status-observation'
 
 type ReviewBinding = {
@@ -69,6 +69,9 @@ type JourneyComposer = {
   id: string
   open: () => Promise<{ success: true; conversationId: string } | { success: false; error: string }>
   answerChoices?: string[]
+  unanswered?: string
+  provider?: ChatReplySelection['provider']
+  model?: string
 }
 
 function answerFromSuggestion(message: string, choices: string[]) {
@@ -316,16 +319,26 @@ export function ConversationComposer({
     setError('')
     setShowProviderSetup(false)
 
-    const stream = !bareCommand && selected && setLiveTurn
+    const journeyDiscussion =
+      journey &&
+      source === 'typed' &&
+      !file &&
+      !review &&
+      !question &&
+      !scenarios &&
+      !permission &&
+      !stop &&
+      !collaboration
+    const stream = Boolean(setLiveTurn && ((!bareCommand && selected) || journeyDiscussion))
     const cancellation = stream ? new AbortController() : null
     replyAbort.current = cancellation
-    if (stream)
+    if (stream && setLiveTurn)
       setLiveTurn({
         prompt: submittedMessage,
         status: 'sending',
-        provider: chatReplyProviderNames[selected.provider],
-        providerId: selected.provider,
-        model: resolveChatSelection(selected, submittedMessage).model,
+        provider: chatReplyProviderNames[selected?.provider ?? journey?.provider ?? 'CURSOR'],
+        providerId: selected?.provider ?? journey?.provider ?? 'CURSOR',
+        model: selected ? resolveChatSelection(selected, submittedMessage).model : journey?.model,
         startedAt: Date.now(),
       })
     startTransition(async () => {
@@ -343,6 +356,7 @@ export function ConversationComposer({
           conversationId: journey ? journeyConversationId.current : conversationId,
           idempotencyKey: attempt.key,
           content: submittedMessage,
+          ...(journeyDiscussion ? { journeyDiscussion: true as const } : {}),
           ...(selected ? { replySelection: selected } : {}),
           context: attachment,
           ...(file ? { file } : {}),
@@ -360,7 +374,7 @@ export function ConversationComposer({
           setContent('')
           draft.current = null
           setLiveTurn?.(null)
-          replace(withProjectScope('/conversations/' + conversationId, projectId))
+          if (!journey) replace(withProjectScope('/conversations/' + conversationId, projectId))
           refresh()
           return
         }
@@ -387,14 +401,14 @@ export function ConversationComposer({
                   completed.push(event.stage)
                   const entries = [...completed]
                   if (reply) saveChatActivities(projectId, reply.conversationId, reply.messageId, entries)
-                  setLiveTurn(turn =>
+                  setLiveTurn?.(turn =>
                     turn
                       ? { ...turn, completed: entries, status: turn.status === event.stage ? 'working' : turn.status }
                       : null,
                   )
                   return
                 }
-                setLiveTurn(turn => {
+                setLiveTurn?.(turn => {
                   if (!turn) return turn
                   if (event.kind === 'preparing' || event.kind === 'activity') return { ...turn, status: event.stage }
                   if (event.kind === 'waiting') return { ...turn, status: 'waiting' }
@@ -415,7 +429,7 @@ export function ConversationComposer({
             )
           : await submitConversationMessage(input)
         if (!response.success) {
-          if (stream) setLiveTurn(null)
+          if (stream) setLiveTurn?.(null)
           if (
             'status' in response &&
             response.status === 409 &&
@@ -438,11 +452,11 @@ export function ConversationComposer({
         }
         if (stream && 'messageId' in response && typeof response.messageId === 'string') {
           const savedPromptId = response.messageId
-          setLiveTurn(turn =>
+          setLiveTurn?.(turn =>
             turn ? { ...turn, savedPromptId, status: turn.status === 'interrupted' ? turn.status : undefined } : null,
           )
         } else if (stream) {
-          setLiveTurn(null)
+          setLiveTurn?.(null)
         }
         retry.current = null
         if (selected && !bareCommand) setPrimaryOnly(false)
@@ -470,7 +484,7 @@ export function ConversationComposer({
         }
         refresh()
       } catch {
-        if (stream) setLiveTurn(turn => (turn ? { ...turn, text: undefined, status: 'interrupted' } : null))
+        if (stream) setLiveTurn?.(turn => (turn ? { ...turn, text: undefined, status: 'interrupted' } : null))
         setError(
           cancellation?.signal.aborted
             ? 'Reply stopped. Press Enter to recover the same message.'
@@ -548,6 +562,23 @@ export function ConversationComposer({
               </button>
             </div>
           ))}
+        </div>
+      )}
+      {journey?.unanswered && !content && !attachedFile && !pending && (
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>Your last message was saved without a reply.</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setContent(journey.unanswered!)
+              draft.current = currentReview
+              messageRef.current?.focus()
+            }}
+          >
+            Use last message
+          </Button>
         </div>
       )}
       <form
@@ -652,8 +683,8 @@ export function ConversationComposer({
                   .filter(provider => !catalog?.[provider].models.length)
                   .map(provider => [
                     provider,
-                    catalog?.[provider].state === 'sign_in'
-                      ? 'Sign in via Integrations'
+                    catalog?.[provider].state === 'sign_in' || catalog?.[provider].state === 'install'
+                      ? providerSetupHint(provider)
                       : catalog?.[provider].state === 'unsupported'
                         ? 'Unavailable on this host'
                         : loadingCatalog
@@ -743,9 +774,9 @@ export function ConversationComposer({
           </p>
         </>
       )}
-      {pending && !(setLiveTurn && canSendPlainReply) && (
+      {pending && !(live?.turn?.status && live.turn.status !== 'interrupted') && (
         <AgentWorking kind={journey ? 'layout' : 'write'}>
-          {journey ? 'Updating the Journey' : 'Saving message…'}
+          {journey ? 'Waiting for the Journey assistant…' : 'Saving message…'}
         </AgentWorking>
       )}
     </div>

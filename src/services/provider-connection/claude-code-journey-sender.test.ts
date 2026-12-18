@@ -298,6 +298,7 @@ describe('Claude Code Journey sender', () => {
         accountFingerprint: 'b'.repeat(64),
         protocol: 'claude-code-print/v1' as const,
       },
+      sessionRevision: 'fixture',
       run: async () => reply,
     }))
     await expect(sender.run('prompt', schema)).rejects.toThrow('Claude Code Journey outcome is unknown.')
@@ -312,6 +313,7 @@ describe('Claude Code Journey sender', () => {
       modelOptions: async () => undefined,
       authorizationFailed: vi.fn(),
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
+      sessionRevision: 'fixture',
       run: async () => reply,
     }))
     expect(await sender.run('prompt', schema)).toBe(expected)
@@ -331,6 +333,7 @@ describe('Claude Code Journey sender', () => {
       modelOptions: async () => undefined,
       authorizationFailed: vi.fn(),
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
+      sessionRevision: 'fixture',
       run: async () => ({
         exitCode: 1,
         output: JSON.stringify({
@@ -361,6 +364,7 @@ describe('Claude Code Journey sender', () => {
       modelOptions: async () => undefined,
       authorizationFailed: vi.fn(),
       identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
+      sessionRevision: 'fixture',
       run: async () => ({
         exitCode: 1,
         output: JSON.stringify({

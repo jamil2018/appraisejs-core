@@ -33,6 +33,17 @@ Chromium context. Replay checks the original control, action, input, destination
 same-origin links, local controls, text filters, native GET forms and keyboard searches with client-side navigation. An unexpected
 redirect or changed submission fails the check. Native execution, credentials, traces, screenshots and raw browser
 diagnostics are unavailable for these runs. Design evidence and preparation rechecks never count as execution.
+For server-discovered public examples, the design pin also binds the selection rule and any preceding search.
+Before input, the guarded page must provide a stable eligible record. Each scenario derives its own query,
+including case, prefix, body-word and generated negative variants. Case changes invert each letter independently.
+For generated negative searches, design and execution check candidate terms against all rendered public
+text on the approved page, including bodies and records outside the title sample. Only the candidate
+index leaves the browser during this check. Punctuation and long variants retain the absent base term.
+If no candidate is available, the search cannot proceed with an unchecked value. It reuses that value for the verified
+input, navigation and field checks. A positive search must show the selected title. Empty messages and
+local filter status assertions stay fixed. Missing data stops execution without reusing the design sample.
+The dispatcher consumes each binding once on its scenario page. Explicit literals and legacy plans stay fixed.
+
 A passive visibility check may confirm an exact, enabled control on a stable page with a policy-blocked resource.
 The page stays marked partial. Missing controls, empty results and interactions require complete evidence.
 Each interactive design and preparation example uses an isolated browser. A blocked example cannot invalidate

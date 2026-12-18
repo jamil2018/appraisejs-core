@@ -9,6 +9,7 @@ import {
   assertManagedJourneyRequest,
   assertManagedProviderAtReservation,
   bindManagedJourneySender,
+  journeyRoleSession,
   managedJourneyProvider,
   managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
@@ -172,8 +173,8 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
     provider,
     preferences,
     journey.managedChatGptAccountKey,
-    undefined,
-    input,
+    'TRIAGER',
+    await journeyRoleSession(client, owner, journey.activeCycleId, 'TRIAGER'),
   )
   await sender.assertReady?.()
   const task = await triageTask(owner, client, 'native', worker)

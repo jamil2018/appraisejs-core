@@ -13,16 +13,12 @@ export async function readChatReplyCatalog(
     targetProjectId: projectId,
   })
   function entry(provider: keyof ChatReplyCatalog): ChatReplyCatalog[keyof ChatReplyCatalog] {
+    const status = readiness[provider]?.state
+    if (status === 'install' || status === 'sign_in') return { models: [], state: status }
     const models = availableModels[provider] ?? []
     return {
       models,
-      state: models.length
-        ? 'available'
-        : readiness[provider]?.state === 'sign_in'
-          ? 'sign_in'
-          : readiness[provider]?.state === 'unavailable'
-            ? 'unsupported'
-            : 'unavailable',
+      state: models.length ? 'available' : status === 'unavailable' ? 'unsupported' : 'unavailable',
     }
   }
   return { CHATGPT: entry('CHATGPT'), CLAUDE_CODE: entry('CLAUDE_CODE'), CURSOR: entry('CURSOR'), refreshing }

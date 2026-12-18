@@ -78,6 +78,24 @@ it('keeps the preferred model for follow-ups while submitting a bare lookup loca
   expect(mocks.submit.mock.calls[0][0].replySelection).toMatchObject({ provider: 'CHATGPT' })
 })
 
+it('explains disabled providers without changing the chat selection', async () => {
+  mocks.catalog.mockResolvedValue({
+    refreshing: false,
+    CHATGPT: { state: 'available', models: [{ value: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' }] },
+    CLAUDE_CODE: { state: 'sign_in', models: [] },
+    CURSOR: { state: 'unsupported', models: [] },
+  })
+  const user = userEvent.setup()
+  render(<ConversationComposer projectId="project-1" allowProviderReply />)
+  await user.click(screen.getByRole('button', { name: 'Provider and model settings' }))
+  await user.click(screen.getByRole('combobox', { name: 'Provider' }))
+  const claude = await screen.findByRole('option', { name: 'Claude Code' })
+  expect(claude).toHaveAttribute('aria-disabled', 'true')
+  await user.hover(claude.parentElement!)
+  expect(await screen.findByText('Set up Claude Code in Integrations → AI providers to use it.')).toBeVisible()
+  expect(screen.getByRole('option', { name: 'ChatGPT' })).toHaveAttribute('aria-selected', 'true')
+})
+
 it('opts into one provider secondary model and clears a one-message primary override', async () => {
   mocks.catalog.mockResolvedValue({
     refreshing: false,
@@ -227,6 +245,23 @@ it.each([
   }
 })
 
+it('restores a saved unanswered Journey question without sending it', async () => {
+  const user = userEvent.setup()
+  const open = vi.fn()
+  const unanswered = 'What if the test post is removed?'
+  render(
+    <ConversationComposer
+      initialContext={{ kind: 'QUALITY_JOURNEY', id: 'journey-1', title: 'Search' }}
+      journey={{ id: 'journey-1', open, unanswered }}
+      projectId="project-1"
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: 'Use last message' }))
+  expect(screen.getByRole('textbox', { name: 'Message the assistant' })).toHaveValue(unanswered)
+  expect(open).not.toHaveBeenCalled()
+  expect(mocks.submit).not.toHaveBeenCalled()
+})
+
 it('opens a Journey conversation on the first message and keeps later messages in the Journey', async () => {
   const open = vi.fn().mockResolvedValue({ success: true, conversationId: 'journey-conversation' })
   mocks.submit.mockResolvedValue({ success: true, conversationId: 'journey-conversation' })
@@ -248,6 +283,7 @@ it('opens a Journey conversation on the first message and keeps later messages i
     expect.objectContaining({
       conversationId: 'journey-conversation',
       content: 'Check the guest checkout.',
+      journeyDiscussion: true,
       context: { kind: 'QUALITY_JOURNEY', id: 'journey-1', shownTitle: 'Guest checkout' },
     }),
   )
@@ -258,6 +294,90 @@ it('opens a Journey conversation on the first message and keeps later messages i
   await user.keyboard('{Enter}')
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(2))
   expect(open).toHaveBeenCalledOnce()
+})
+
+it('streams a Journey question through its provider and keeps the Journey page open', async () => {
+  const response = Promise.withResolvers<{ success: true; conversationId: string; messageId: string }>()
+  const stream = vi.spyOn(chatLiveTurn, 'streamChatSend').mockReturnValue(response.promise)
+  try {
+    const user = userEvent.setup()
+    render(
+      <chatLiveTurn.ChatLiveTurnProvider>
+        <chatLiveTurn.ChatLiveTurn />
+        <ConversationComposer
+          projectId="project-1"
+          conversationId="journey-conversation"
+          initialContext={{ kind: 'QUALITY_JOURNEY', id: 'journey-1', title: 'Search' }}
+          journey={{ id: 'journey-1', open: vi.fn(), provider: 'CURSOR', model: 'default[]' }}
+        />
+      </chatLiveTurn.ChatLiveTurnProvider>,
+    )
+    await user.type(
+      screen.getByRole('textbox', { name: 'Message the assistant' }),
+      'What happens if the post is removed?{Enter}',
+    )
+    await waitFor(() => expect(stream).toHaveBeenCalledOnce())
+    expect(stream.mock.calls[0][1]).toMatchObject({
+      conversationId: 'journey-conversation',
+      journeyDiscussion: true,
+      content: 'What happens if the post is removed?',
+    })
+    expect(mocks.submit).not.toHaveBeenCalled()
+    const report = stream.mock.calls[0][2]
+    act(() => report({ kind: 'waiting', conversationId: 'journey-conversation', messageId: 'reply' }))
+    expect(screen.getByText('Calling Grok Build…')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Stop reply' })).toBeVisible()
+    act(() => report({ kind: 'delta', text: 'Use a visible post at runtime.' }))
+    expect(screen.getByText('Use a visible post at runtime.')).toBeVisible()
+    await act(async () =>
+      response.resolve({ success: true, conversationId: 'journey-conversation', messageId: 'prompt' }),
+    )
+    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(mocks.refresh).toHaveBeenCalled()
+  } finally {
+    stream.mockRestore()
+  }
+})
+
+it('stops and recovers the same saved Journey reply without leaving the Journey', async () => {
+  mocks.recover.mockResolvedValue(true)
+  const stream = vi.spyOn(chatLiveTurn, 'streamChatSend').mockImplementation((_project, _input, report, signal) => {
+    return new Promise((_resolve, reject) => {
+      report({ kind: 'waiting', conversationId: 'journey-conversation', messageId: 'saved-reply' })
+      signal?.addEventListener('abort', () => reject(new Error('stopped')), { once: true })
+    })
+  })
+  try {
+    const user = userEvent.setup()
+    render(
+      <chatLiveTurn.ChatLiveTurnProvider>
+        <chatLiveTurn.ChatLiveTurn />
+        <ConversationComposer
+          projectId="project-1"
+          conversationId="journey-conversation"
+          initialContext={{ kind: 'QUALITY_JOURNEY', id: 'journey-1', title: 'Search' }}
+          journey={{ id: 'journey-1', open: vi.fn(), provider: 'CURSOR' }}
+        />
+      </chatLiveTurn.ChatLiveTurnProvider>,
+    )
+    const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+    await user.type(message, 'Explain the current review{Enter}')
+    await user.click(await screen.findByRole('button', { name: 'Stop reply' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Reply stopped')
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(mocks.recover).toHaveBeenCalledWith({
+        projectId: 'project-1',
+        conversationId: 'journey-conversation',
+        messageId: 'saved-reply',
+      }),
+    )
+    expect(stream).toHaveBeenCalledOnce()
+    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(mocks.refresh).toHaveBeenCalled()
+  } finally {
+    stream.mockRestore()
+  }
 })
 
 it('sends a clicked suggestion directly to the bound question without replacing chat text', async () => {

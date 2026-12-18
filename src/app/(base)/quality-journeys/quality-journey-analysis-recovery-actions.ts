@@ -23,7 +23,7 @@ const choice = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('saved'), attemptId: z.string().min(1).max(200), candidateHash: digest }).strict(),
   z
     .object({
-      kind: z.literal('collision'),
+      kind: z.enum(['collision', 'environment']),
       attemptId: z.string().min(1).max(200),
       failureHash: digest,
       reuseProposalHash: digest,
@@ -45,7 +45,7 @@ export async function readJourneyAnalysisRecovery(input: unknown): Promise<Analy
     return { kind: 'browser', attemptId: replacement.attemptId, failureHash: replacement.failureHash }
   if (replacement?.reuseProposalHash)
     return {
-      kind: 'collision',
+      kind: replacement.environmentTrace ? 'environment' : 'collision',
       attemptId: replacement.attemptId,
       failureHash: replacement.failureHash,
       reuseProposalHash: replacement.reuseProposalHash,
@@ -72,7 +72,7 @@ export async function resumeJourneyAnalysis(input: unknown) {
         attemptId: recovery.attemptId,
         failureHash: recovery.failureHash,
         ...(recovery.kind === 'browser' && { browserRetry: true as const }),
-        ...(recovery.kind === 'collision' && { reuseProposalHash: recovery.reuseProposalHash }),
+        ...('reuseProposalHash' in recovery && { reuseProposalHash: recovery.reuseProposalHash }),
       })
       scheduleAppManagedJourneyContinuation({ ...binding, expectedStateHash: issuance.expectedStateHash })
     }

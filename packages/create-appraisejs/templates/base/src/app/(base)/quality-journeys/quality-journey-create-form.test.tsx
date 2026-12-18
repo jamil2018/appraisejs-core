@@ -305,6 +305,7 @@ describe('QualityJourneyCreateForm', () => {
     render(
       <QualityJourneyCreateForm
         projectId="project-1"
+        preferredProvider="CLAUDE_CODE"
         initialProviderChoices={{
           refreshing: false,
           availableModels: {},
@@ -338,7 +339,13 @@ describe('QualityJourneyCreateForm', () => {
       />,
     )
     await user.type(screen.getByLabelText('What do you want to validate?'), 'Check checkout.')
-    await chooseOption(user, 'Provider', 'Claude Code')
+    await user.click(screen.getByRole('button', { name: 'Model and effort settings' }))
+    await user.click(screen.getByRole('combobox', { name: 'Provider' }))
+    const grok = await screen.findByRole('option', { name: 'Grok Build' })
+    expect(grok).toHaveAttribute('aria-disabled', 'true')
+    await user.hover(grok.parentElement!)
+    expect(await screen.findByText('Set up Grok Build in Integrations → AI providers to use it.')).toBeVisible()
+    await user.keyboard('{Escape}{Escape}')
     expect(screen.getByText('Claude Code needs your sign-in.')).toBeVisible()
     expect(screen.getByText('Opening setup will discard unsent changes.')).toBeVisible()
     expect(screen.getByRole('link', { name: 'Sign in to Claude Code' })).toHaveAttribute(

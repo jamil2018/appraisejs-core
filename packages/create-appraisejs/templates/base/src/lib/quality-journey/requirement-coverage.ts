@@ -1,5 +1,5 @@
 import { canonicalContractJson } from '../catalog-contracts/canonical-json'
-import { searchSteps, visitorStep } from './search-steps'
+import { searchSteps, visitorStep, dynamicSearchPhrases, filterRecord } from './search-steps'
 import { exampleKind, type SearchCase } from './behavior-cases'
 import { approvedBinding } from './approved-browser-assertions'
 import { coverageCheckSchema } from './scenario-contracts'
@@ -123,6 +123,10 @@ export function interactionIntent(criterion: Criterion) {
   const input = kind === 'type' ? /^("[^"]+"|“[^”]+”|[^"“”]+?) (?:in|into) (.+)$/i.exec(action[2]) : undefined
   const query = input ? literal(input[1]) : undefined
   const fieldName = literal(input ? input[2] : action[2])
+  const dynamic =
+    !!input &&
+    /^the first (?:currently )?visible (?:public )?(?:[\p{L} -]{1,30} )?(?:name|title|label)$/iu.test(input[1])
+  if (dynamic && (!fieldName || !/^filter\b/i.test(fieldName))) return
   const signal = /^(.+?) (?:appears|is (?:visible|shown|displayed))\.?$/i.exec(criterion.outcome)
   const expected = signal ? literal(signal[1]) : undefined
   if (
@@ -142,7 +146,7 @@ export function interactionIntent(criterion: Criterion) {
     )
   )
     return
-  return { kind, fieldName, query, expected, region: action[3]?.toLowerCase() }
+  return { kind, fieldName, query, expected, dynamic, region: action[3]?.toLowerCase() }
 }
 
 function coversInteraction(charter: CoverageCharter, criteria: Criterion[], probes: DesignProbe[]) {
@@ -184,7 +188,9 @@ function coversInteraction(charter: CoverageCharter, criteria: Criterion[], prob
     if (
       probe.kind !== intent.kind ||
       probe.fieldName !== intent.fieldName ||
-      probe.query !== intent.query ||
+      (intent.dynamic
+        ? !probe.dataRule?.first || probe.dataRule.variant !== 'MATCH' || probe.dataRule.articlesOnly
+        : !!probe.dataRule || probe.query !== intent.query) ||
       probe.expected !== intent.expected ||
       !probe.region ||
       (intent.region && probe.region !== intent.region) ||
@@ -321,6 +327,39 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
       )
     )
       return true
+    const fieldName = linked.find(p => p.fieldName)?.fieldName?.toLowerCase()
+    const additional = assigned.filter(
+      c =>
+        !!c.caseType &&
+        !c.searchCase &&
+        !!fieldName &&
+        c.behavior.toLowerCase().includes(fieldName) &&
+        /\bdifferent (?:currently )?visible\b|\breplace the (?:text|query)\b|\bthen correct it\b|\bpress Enter\b/i.test(
+          c.behavior,
+        ),
+    )
+    if (
+      additional.some(
+        c =>
+          !linked.some(
+            p =>
+              p.criterionIndices?.length === 1 &&
+              p.criterionIndices[0] === c.criterionIndex &&
+              p.kind === (/press Enter/i.test(c.behavior) ? 'empty' : 'search') &&
+              p.pressEnter === (/press Enter/i.test(c.behavior) || undefined) &&
+              p.live === (!/press Enter/i.test(c.behavior) || undefined) &&
+              p.dataRule?.different ===
+                (/different (?:currently )?visible|replace the (?:text|query)/i.test(c.behavior) || undefined) &&
+              p.dataRule?.setup ===
+                (/replace the (?:text|query)/i.test(c.behavior)
+                  ? 'FIRST'
+                  : /then correct it/i.test(c.behavior)
+                    ? 'TYPO'
+                    : undefined),
+          ),
+      )
+    )
+      return true
     const needs = searchNeeds(charter, id)
     if (!needs) return linked.some(p => p.kind !== 'inspect' || !passiveTarget(charter, id, p.expected ?? ''))
     if (!needs.match && !needs.empty)
@@ -336,7 +375,7 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
           (needs.header && p.region !== 'header') ||
           !p.fieldName ||
           !matchesSearchField(needs.text, p.fieldName) ||
-          (needs.enter && !p.pressEnter) ||
+          (needs.enter && !cases.length && !p.pressEnter) ||
           (needs.retain && !p.retainQuery) ||
           (p.kind !== 'search' && p.kind !== 'empty'),
       ) ||
@@ -471,7 +510,9 @@ function directCheck(criterion: Criterion, action: Step, assertion: Step, wouldF
   const intent = interactionIntent(criterion)
   if (intent) {
     const label =
-      intent.kind === 'activate' ? `Click “${intent.fieldName}”` : `Type “${intent.query}” in “${intent.fieldName}”`
+      intent.kind === 'activate'
+        ? `Click “${intent.fieldName}”`
+        : `Type ${intent.dynamic ? filterRecord : '“' + intent.query + '”'} in “${intent.fieldName}”`
     return action === assertion && action.action === label && assertion.expected === `“${intent.expected}” is visible.`
   }
   if ([action, assertion].some(step => /^(?:Click “[^”]+”|Type “[^”]+” in “[^”]+”)$/.test(step.action))) return false
@@ -563,7 +604,8 @@ export function coverageGaps(input: { analysis: { content: CoverageCharter }; sc
       field = false
     for (const { intent } of linked) {
       const steps = Array.isArray(intent.steps) ? intent.steps : []
-      let typed = false
+      let typed = false,
+        selected = false
       for (const step of steps) {
         const action = String(step?.action ?? '')
         const target = /^Find (?:the )?“([^”]+)”/.exec(action)?.[1]
@@ -571,11 +613,27 @@ export function coverageGaps(input: { analysis: { content: CoverageCharter }; sc
           unrelated = true
         if (!needs) continue
         if (/^Find the “.+” field$/.test(action) && search.test(action)) field = true
-        const fill = /^Focus the (header|page) search field and type “.+”$/.exec(action)
-        if (fill) typed = !needs.header || fill[1] === 'header'
-        if (!typed || !/^Submit the search( with Enter)?$/.test(action)) continue
-        if (needs.enter && !action.endsWith('with Enter')) continue
+        const fill = /^Focus the (header|page) search field and type (.+)$/.exec(action)
+        if (fill) {
+          selected = dynamicSearchPhrases.has(fill[2])
+          typed = (selected || /^“.+”$/.test(fill[2])) && (!needs.header || fill[1] === 'header')
+        }
+        if (!typed || !/^(?:Submit the search( with Enter)?|Observe the live search results)$/.test(action)) continue
+        if (
+          needs.enter &&
+          !action.endsWith('with Enter') &&
+          !criteria.some(c => c.requirementId === requirementId && c.searchCase)
+        )
+          continue
         const expected = String(step.expected ?? '')
+        if (
+          selected &&
+          /^The selected public record appears in the results( and the query remains visible)?\.$/.test(expected) &&
+          (!needs.retain || expected.includes('query remains visible'))
+        ) {
+          match = true
+          continue
+        }
         const signal = /^“([^”]+)” is visible/.exec(expected)?.[1]
         if (!signal || excluded(charter, signal) || (needs.retain && !expected.includes('query remains visible')))
           continue

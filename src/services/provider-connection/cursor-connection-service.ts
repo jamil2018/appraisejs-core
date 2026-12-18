@@ -357,6 +357,7 @@ export function createCursorConnection(
         dispatchSignal?: AbortSignal,
         reportProgress?: ReportManagedProviderProgress,
         onChatText?: (text: string) => void,
+        session?: { key: string; previousTurn?: string; turn: string; continuationPrompt?: string },
       ) {
         dispatchSignal?.throwIfAborted()
         if (consumed || operation || revision !== boundRevision) throw disconnected()
@@ -401,6 +402,23 @@ export function createCursorConnection(
           const deadline = AbortSignal.timeout(grokJourneyDeadlineMs(chat ? undefined : role))
           const signal = dispatchSignal ? AbortSignal.any([dispatchSignal, deadline]) : deadline
           signal.throwIfAborted()
+          // A session is narrower than its transport. Never forward local keys or turn IDs
+          // to the provider, or allow them to substitute for live identity checks.
+          const continuity = session && {
+            sessionKey: createHash('sha256')
+              .update(
+                JSON.stringify([
+                  chat ? 'chat' : 'journey',
+                  scope ?? journeyScope,
+                  role,
+                  identity.accountFingerprint,
+                  session.key,
+                ]),
+              )
+              .digest('hex'),
+            previousTurn: session.previousTurn,
+            turn: session.turn,
+          }
           if (journeyScope && runtime) {
             if (preferences.managedWorkerModel !== journey?.model || onChatText) throw disconnected()
             return await runtime.send(
@@ -408,7 +426,7 @@ export function createCursorConnection(
               journeyScope,
               identity.accountFingerprint,
               signal,
-              { prompt, outputSchema, model: journey?.model, reportProgress },
+              { prompt, outputSchema, model: journey?.model, reportProgress, ...continuity },
               () => {
                 closed = true
               },
@@ -428,7 +446,14 @@ export function createCursorConnection(
               current,
               key,
               signal,
-              { prompt, model: chat.model, secondaryModel: chat.secondaryModel, onChatText },
+              {
+                prompt,
+                model: chat.model,
+                secondaryModel: chat.secondaryModel,
+                onChatText,
+                ...continuity,
+                continuationPrompt: session?.continuationPrompt,
+              },
               discoveryKey(identity.bundleSha256, account, boundRevision),
             )
             if (chatTransport.reusable(key)) lastChat = { scope, key, account }

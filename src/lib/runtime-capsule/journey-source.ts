@@ -200,6 +200,9 @@ async function verifyPreparedSource(
     check.probe
   return {
     caseId: source.testCaseId,
+    ...(check.probe.live && { live: check.probe.live }),
+    ...(check.probe.initialQuery && { initialQuery: check.probe.initialQuery }),
+    ...(check.probe.dataRule && { dataRule: check.probe.dataRule }),
     origin: design.origin,
     ...(design.loadResources && { loadResources: true }),
     route,
@@ -214,6 +217,7 @@ async function verifyPreparedSource(
     ...(query ? { query } : {}),
     ...(setup && {
       searchSetup: {
+        ...(setup.check.probe.dataRule && { dataRule: setup.check.probe.dataRule }),
         query: setup.check.probe.query!,
         expected: setup.check.probe.expected!,
         retainQuery: setup.check.probe.retainQuery,

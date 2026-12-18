@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
       running: boolean
       role: string
       criteriaSubmissionInterrupted: boolean
+      criteriaSubmissionRejection?: 'MISSING_INTAKE_TRACE' | 'CANONICAL_REJECTED'
       browserIssue?: string
       phase?: { kind: string; path?: string; retry?: number }
     },
@@ -88,6 +89,41 @@ it('explains why criteria approval is unavailable after the agent returns from d
     )
     expect(screen.getByRole('status')).toHaveTextContent('Agent stalled while submitting acceptance criteria')
     expect(screen.getByText(/Approval is unavailable until the submission is recovered/)).toBeVisible()
+  } finally {
+    state.snapshot = original
+  }
+})
+
+it('shows the specific reason when the environment reference is missing', () => {
+  const original = state.snapshot
+  try {
+    state.snapshot = {
+      ...original,
+      lifecycle: { ...original.lifecycle, stage: 'ANALYSIS' },
+      runtimeStatus: 'RECOVERY',
+      activity: {
+        running: false,
+        role: 'REQUIREMENT_ANALYZER',
+        criteriaSubmissionInterrupted: true,
+        criteriaSubmissionRejection: 'MISSING_INTAKE_TRACE',
+      },
+    }
+    render(
+      <JourneyActivity
+        stage="ANALYSIS"
+        status="ACTIVE"
+        reviewing
+        question={false}
+        readyToRun={false}
+        revision
+        analyzingEnabled
+        legacy={false}
+        blocked={false}
+        consent={false}
+      />,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Criteria rejected')
+    expect(screen.getByText(/agent left out a required reference/)).toBeVisible()
   } finally {
     state.snapshot = original
   }

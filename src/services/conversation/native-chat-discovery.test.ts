@@ -39,6 +39,7 @@ vi.mock('./chat-command-evidence', () => ({
 }))
 
 import { bindNativeChatReply } from './native-chat-reply-provider'
+import { chatTurnPolicy } from './chat-turn-policy'
 
 function binding(identity = 'same') {
   let consumed = false
@@ -56,6 +57,55 @@ function binding(identity = 'same') {
     run,
   }
 }
+
+it.each(['CURSOR', 'CLAUDE_CODE'] as const)(
+  'passes a scoped %s continuation prompt while preserving full history for a fresh session',
+  async provider => {
+    const bind = provider === 'CURSOR' ? fixture.bind : fixture.claudeBind
+    bind.mockReset()
+    const run = vi
+      .fn<
+        (
+          ...args: [string, unknown, unknown, unknown, unknown, unknown, { continuationPrompt: string }]
+        ) => Promise<string>
+      >()
+      .mockResolvedValue('Check a known title')
+    bind.mockResolvedValueOnce({
+      identity:
+        provider === 'CLAUDE_CODE'
+          ? { accountFingerprint: 'account', executableSha256: 'a'.repeat(64), protocol: 'claude-code-print/v1' }
+          : { accountFingerprint: 'account', bundleSha256: 'b'.repeat(64), protocol: 'cursor-acp/v1' },
+      modelOptions: async () => [{ value: 'sonnet' }],
+      run,
+    })
+    const selection = { provider, model: 'sonnet' }
+    await chatTurnPolicy.run(
+      {
+        project: 'project-1',
+        conversation: 'conversation-1',
+        selection,
+        history: [
+          { role: 'user', content: 'Test Blogen search' },
+          { role: 'assistant', content: 'Check the search box' },
+        ],
+        session: { key: 'private-session-key', previousTurn: 'prior-reply', turn: 'new-reply' },
+      },
+      async () => {
+        const ask = await bindNativeChatReply(provider, 'sonnet', undefined, 'project-1')
+        expect(await ask('Continue', new AbortController().signal)).toMatchObject({ status: 'completed' })
+      },
+    )
+    const [prompt, , , , , , continuity] = run.mock.calls[0]!
+    expect(prompt).toContain('Test Blogen search')
+    expect(continuity).toMatchObject({
+      key: 'private-session-key',
+      previousTurn: 'prior-reply',
+      turn: 'new-reply',
+    })
+    expect(continuity.continuationPrompt).toContain('User message: "Continue"')
+    expect(continuity.continuationPrompt).not.toContain('Test Blogen search')
+  },
+)
 
 it('rebinds a single-use native sender for discovered tools and keeps the result local', async () => {
   fixture.bind.mockReset()

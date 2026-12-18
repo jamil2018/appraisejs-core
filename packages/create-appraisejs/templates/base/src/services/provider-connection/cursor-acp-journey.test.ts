@@ -551,3 +551,201 @@ it.each([
   expect(sent.filter(p => p.method === 'session/prompt')).toHaveLength(1)
   child.stdout.destroy()
 })
+
+it('continues a confirmed session and reconstructs after a missing turn', async () => {
+  let nextSession = 0
+  const { child, sent } = sessionChild((packet, send) => {
+    if (packet.method === 'initialize') send({ id: packet.id, result: { protocolVersion: 1 } })
+    if (packet.method === 'session/new')
+      send({
+        id: packet.id,
+        result: {
+          sessionId: `session-${++nextSession}`,
+          modes: { currentModeId: 'ask', availableModes: [{ id: 'ask' }] },
+          models,
+        },
+      })
+    if (packet.method === 'session/set_mode') send({ id: packet.id, result: {} })
+    if (packet.method === 'session/prompt') {
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: packet.params?.sessionId,
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'reply' } },
+        },
+      })
+      send({ id: packet.id, result: { stopReason: 'end_turn' } })
+    }
+  })
+  const signal = new AbortController().signal
+  const call = (previousTurn: string | undefined, turn: string) =>
+    requestCursorJourney(child, '/tmp', signal, {
+      prompt: 'Full context',
+      continuationPrompt: 'Current turn only',
+      sessionKey: 'conversation-1',
+      previousTurn,
+      turn,
+      onChatText: () => {},
+    })
+  await call(undefined, 'turn-1')
+  await call('turn-1', 'turn-2')
+  await call('missing-turn', 'turn-3')
+  expect(
+    sent
+      .filter(packet => packet.method === 'session/prompt')
+      .map(packet => [packet.params?.sessionId, (packet.params?.prompt as Array<{ text: string }>)[0]?.text]),
+  ).toEqual([
+    ['session-1', expect.stringContaining('Full context')],
+    ['session-1', expect.stringContaining('Current turn only')],
+    ['session-2', expect.stringContaining('Full context')],
+  ])
+})
+
+it('rebuilds after expiry during the mode check, before writing the prompt', async () => {
+  let nextSession = 0
+  const { child, sent } = sessionChild((packet, send) => {
+    if (packet.method === 'initialize') send({ id: packet.id, result: { protocolVersion: 1 } })
+    if (packet.method === 'session/new')
+      send({
+        id: packet.id,
+        result: {
+          sessionId: `session-${++nextSession}`,
+          modes: { currentModeId: 'ask', availableModes: [] },
+          models,
+        },
+      })
+    if (packet.method === 'session/set_mode') send({ id: packet.id, error: { code: 'SESSION_EXPIRED' } })
+    if (packet.method === 'session/prompt') {
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: packet.params?.sessionId,
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'reply' } },
+        },
+      })
+      send({ id: packet.id, result: { stopReason: 'end_turn' } })
+    }
+  })
+  const signal = new AbortController().signal
+  const call = (previousTurn: string | undefined, turn: string) =>
+    requestCursorJourney(child, '/tmp', signal, {
+      prompt: 'Full context',
+      continuationPrompt: 'Current turn only',
+      sessionKey: 'conversation-2',
+      previousTurn,
+      turn,
+      onChatText: () => {},
+    })
+  await call(undefined, 'turn-1')
+  await call('turn-1', 'turn-2')
+  expect(sent.filter(packet => packet.method === 'session/prompt').map(packet => packet.params?.sessionId)).toEqual([
+    'session-1',
+    'session-2',
+  ])
+  expect(
+    (sent.filter(packet => packet.method === 'session/prompt')[1]?.params?.prompt as Array<{ text: string }>)[0]?.text,
+  ).toContain('Full context')
+})
+
+it.each([false, true])('never replays a written prompt after expiry (partial output=%s)', async partial => {
+  let session = 0
+  const { child, sent } = sessionChild((packet, send) => {
+    if (packet.method === 'initialize') send({ id: packet.id, result: { protocolVersion: 1 } })
+    if (packet.method === 'session/new')
+      send({
+        id: packet.id,
+        result: {
+          sessionId: `session-${++session}`,
+          modes: { currentModeId: 'ask', availableModes: [] },
+          models,
+        },
+      })
+    if (packet.method === 'session/set_mode') send({ id: packet.id, result: {} })
+    if (packet.method === 'session/prompt') {
+      if (packet.params?.sessionId === 'session-1' && sent.filter(p => p.method === 'session/prompt').length > 2) {
+        if (partial)
+          send({
+            method: 'session/update',
+            params: {
+              sessionId: 'session-1',
+              update: {
+                sessionUpdate: 'agent_message_chunk',
+                content: { type: 'text', text: 'partial' },
+              },
+            },
+          })
+        send({ id: packet.id, error: { code: 'SESSION_EXPIRED' } })
+        return
+      }
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: packet.params?.sessionId,
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: 'reply' },
+          },
+        },
+      })
+      send({ id: packet.id, result: { stopReason: 'end_turn' } })
+    }
+  })
+  const send = (sessionKey: string, turn: string, previousTurn?: string) =>
+    requestCursorJourney(child, '/tmp', new AbortController().signal, {
+      prompt: 'Full',
+      continuationPrompt: 'Next',
+      sessionKey,
+      previousTurn,
+      turn,
+      onChatText: () => {},
+    })
+  await send('one', 'one-first')
+  await send('two', 'two-first')
+  await expect(send('one', 'one-second', 'one-first')).rejects.toThrow('session expired')
+  expect(sent.filter(p => p.method === 'session/new')).toHaveLength(2)
+  expect(sent.filter(p => p.method === 'session/prompt')).toHaveLength(3)
+})
+
+it('does not retain a Chat protocol marker as conversational history', async () => {
+  let session = 0
+  const { child, sent } = sessionChild((packet, send) => {
+    if (packet.method === 'initialize') send({ id: packet.id, result: { protocolVersion: 1 } })
+    if (packet.method === 'session/new')
+      send({
+        id: packet.id,
+        result: {
+          sessionId: `session-${++session}`,
+          modes: { currentModeId: 'ask', availableModes: [] },
+          models,
+        },
+      })
+    if (packet.method === 'session/set_mode') send({ id: packet.id, result: {} })
+    if (packet.method === 'session/prompt') {
+      send({
+        method: 'session/update',
+        params: {
+          sessionId: packet.params?.sessionId,
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: 'APPRAISE_DELEGATE: risks' },
+          },
+        },
+      })
+      send({ id: packet.id, result: { stopReason: 'end_turn' } })
+    }
+  })
+  const signal = new AbortController().signal
+  for (const [previousTurn, turn] of [
+    [undefined, 'first'],
+    ['first', 'second'],
+  ]) {
+    await requestCursorJourney(child, '/tmp', signal, {
+      prompt: 'Full context',
+      sessionKey: 'chat',
+      previousTurn,
+      turn,
+      onChatText: () => {},
+    })
+  }
+  expect(sent.filter(packet => packet.method === 'session/new')).toHaveLength(2)
+})

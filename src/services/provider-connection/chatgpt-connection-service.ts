@@ -1,3 +1,4 @@
+import { retireChatGptSessions } from './chatgpt-session'
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { homedir, platform } from 'node:os'
@@ -302,6 +303,7 @@ export function createChatGptConnection(
     async start(selection?: string): Promise<ChatGptSettingsStatus> {
       if (operation || pending) return status()
       generation++
+      retireChatGptSessions()
       operation = 'starting'
       outcome = undefined
       try {
@@ -339,6 +341,7 @@ export function createChatGptConnection(
     async disconnect(): Promise<ChatGptSettingsStatus> {
       if (operation || pending) return status()
       generation++
+      retireChatGptSessions()
       operation = 'disconnecting'
       outcome = undefined
       retryClient = undefined

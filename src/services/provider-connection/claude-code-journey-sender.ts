@@ -6,6 +6,7 @@ import { bindClaudeCodeJourney } from './claude-code-connection-service'
 import { createJourneyCommentaryReader } from './journey-commentary'
 import type { ManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
 import type { JourneyRuntimeScope } from './journey-runtime'
+import { prepareClaudeNativeSession, type ClaudeNativeSessionRequest } from './claude-code-native-sessions'
 
 const terminalResponse = z.object({
   type: z.literal('result'),
@@ -97,22 +98,54 @@ export async function createClaudeCodeJourneySender(bindJourney = bindClaudeCode
       signal?: AbortSignal,
       reportProgress?: ReportManagedProviderProgress,
       onChatText?: (text: string) => void,
+      session?: ClaudeNativeSessionRequest,
     ): Promise<string> {
-      const reply = await bound.run(prompt, outputSchema, preferences, signal, reportProgress, onChatText)
-      verifiedCleanup = true
-      let output: string
+      const native = session
+        ? await prepareClaudeNativeSession(
+            {
+              ...session,
+              key: JSON.stringify([
+                session.key,
+                bound.sessionRevision,
+                preferences.managedWorkerModel,
+                preferences.managedWorkerEffort,
+              ]),
+            },
+            bound.identity,
+            prompt,
+          )
+        : undefined
       try {
-        output = readRoleOutput(reply.output, reply.exitCode, outputSchema)
+        const reply = await bound.run(
+          prompt,
+          outputSchema,
+          preferences,
+          signal,
+          reportProgress,
+          onChatText,
+          native?.dispatch,
+        )
+        verifiedCleanup = true
+        const output = readRoleOutput(reply.output, reply.exitCode, outputSchema)
+        if (native) {
+          const sessionId = (JSON.parse(reply.output) as { session_id?: unknown }).session_id
+          if (sessionId !== native.dispatch.id) throw new ClaudeCodeJourneyFailure('RESPONSE_INVALID')
+          if (onChatText && (output.length > 7_900 || output.trimStart().startsWith('APPRAISE_')))
+            await native.abandon()
+          else await native.complete(sessionId)
+        }
+        if (onChatText || !reportProgress || outputSchema) return output
+        const commentary = createJourneyCommentaryReader()
+        return commentary.push(output) + commentary.finish()
       } catch (error) {
+        if (error instanceof ClaudeCodeJourneyFailure && error.reason === 'CHILD_CLEANUP_UNPROVEN') await native?.hold()
+        else await native?.abandon()
         await bound.dispose()
         if (onChatText && error instanceof ClaudeCodeJourneyFailure && error.reason === 'TERMINAL_AUTHORIZATION') {
           bound.authorizationFailed()
         }
         throw error
       }
-      if (onChatText || !reportProgress || outputSchema) return output
-      const commentary = createJourneyCommentaryReader()
-      return commentary.push(output) + commentary.finish()
     },
   }
 }

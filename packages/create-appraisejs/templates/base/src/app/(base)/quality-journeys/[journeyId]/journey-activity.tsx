@@ -293,18 +293,22 @@ export function JourneyActivity(props: Activity) {
               : activity.phase?.retry === 2
                 ? 'Browser exploration failed after 3 attempts'
                 : 'Browser exploration stopped before analysis'
-            : stalled && activity?.criteriaSubmissionInterrupted
-              ? 'Agent stalled while submitting acceptance criteria'
-              : activityLabel(
-                  currentState,
-                  snapshot?.runtimeStatus === 'RECOVERY'
-                    ? 'RECOVERY'
-                    : activity?.running
-                      ? 'RUNNING'
-                      : snapshot?.runtimeStatus,
-                  activity?.role,
-                  confirmedPhase,
-                )
+            : stalled && activity?.criteriaSubmissionRejection === 'MISSING_INTAKE_TRACE'
+              ? 'Criteria rejected · The selected test environment was missing from the requirements'
+              : stalled && activity?.criteriaSubmissionRejection === 'CANONICAL_REJECTED'
+                ? 'Criteria rejected · Appraise could not accept the submitted requirements'
+                : stalled && activity?.criteriaSubmissionInterrupted
+                  ? 'Agent stalled while submitting acceptance criteria'
+                  : activityLabel(
+                      currentState,
+                      snapshot?.runtimeStatus === 'RECOVERY'
+                        ? 'RECOVERY'
+                        : activity?.running
+                          ? 'RUNNING'
+                          : snapshot?.runtimeStatus,
+                      activity?.role,
+                      confirmedPhase,
+                    )
   const needsAttention =
     isOutdated ||
     needsProviderReconciliation ||
@@ -378,7 +382,13 @@ export function JourneyActivity(props: Activity) {
           {inspectionHelp[activity.browserIssue]} Your brief is saved and hasn’t been sent to the agent.
         </p>
       )}
-      {stalled && activity?.criteriaSubmissionInterrupted ? (
+      {stalled && activity?.criteriaSubmissionRejection === 'MISSING_INTAKE_TRACE' ? (
+        <p className="text-sm">
+          The agent left out a required reference to the selected test environment. Your brief is saved.
+        </p>
+      ) : stalled && activity?.criteriaSubmissionRejection === 'CANONICAL_REJECTED' ? (
+        <p className="text-sm">Your brief is saved. The criteria need correction before approval.</p>
+      ) : stalled && activity?.criteriaSubmissionInterrupted ? (
         <p className="text-sm">
           Appraise couldn’t confirm the revised criteria were saved. Approval is unavailable until the submission is
           recovered.

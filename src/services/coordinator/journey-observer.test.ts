@@ -179,7 +179,13 @@ it('does not use a partial page that has no controls, an embedded frame or a cha
   ).rejects.toThrow('UNSTABLE_PAGE')
 }, 16000)
 
-async function run(html: string | null, plan: ObserverProbe[], allowSearch = true, loadResources = true) {
+async function run(
+  html: string | null,
+  plan: ObserverProbe[],
+  allowSearch = true,
+  loadResources = true,
+  discoverEmpty = false,
+) {
   landing = html
   hits.length = 0
   const runtime = await startJourneyObserver()
@@ -194,6 +200,7 @@ async function run(html: string | null, plan: ObserverProbe[], allowSearch = tru
       { ...scope, allowSearch, ...(loadResources && { loadResources: true as const }) },
       plan,
       {
+        ...(discoverEmpty && { discoverEmpty: true as const }),
         before,
         after,
         observe: item => {
@@ -459,6 +466,145 @@ describe('owned design observation', () => {
     const { checks } = await run(html, [probes[2]])
     expect(checks[0].reason).toBe('TRANSITION_UNCONFIRMED')
   }, 10000)
+  it('observes a live empty response after filling a public search without submitting', async () => {
+    const html =
+      '<main>' +
+      form +
+      '<section></section></main>' +
+      `<script>
+      document.forms[0].onsubmit=e=>{e.preventDefault();throw Error('unexpected submit')}
+      document.querySelector('input').oninput=e=>{
+        const value=e.target.value
+        setTimeout(()=>document.querySelector('section').innerHTML=
+          value==='zzfixture' ? '<h2>No posts found</h2>' : '<h2>Search ready</h2>',120)
+      }
+      </script>`
+    const probe: ObserverProbe = {
+      route: '/explore',
+      id: 'live-empty',
+      kind: 'empty',
+      region: 'main',
+      fieldName: 'Find a post',
+      live: true,
+      initialQuery: 'Apricot',
+      query: 'zzfixture',
+      expected: 'No posts found',
+    }
+    const { checks, observations, before } = await run(html, [probe])
+    expect(checks[0]).toMatchObject({ status: 'VERIFIED', reason: 'LIVE_RESULT_OBSERVED', signal: 'No posts found' })
+    expect(observations.map(item => item.transition?.action)).toEqual([undefined, 'fill', 'fill', undefined])
+    expect(before.mock.calls.map(([item]) => item.action)).toEqual(['navigate', 'fill', 'fill'])
+    expect(hits).toEqual(['GET /explore'])
+  }, 12000)
+  it('keeps a completed live fill as action-only evidence when no response appears', async () => {
+    const html = '<main>' + form + '<section></section></main>'
+    const { checks, observations } = await run(html, [
+      {
+        route: '/explore',
+        id: 'live-missing',
+        kind: 'empty',
+        region: 'main',
+        fieldName: 'Find a post',
+        live: true,
+        query: 'zzfixture',
+        expected: 'No posts found',
+      },
+    ])
+    expect(checks[0]).toMatchObject({ status: 'UNRESOLVED', reason: 'SIGNAL_NOT_FOUND' })
+    expect(observations.map(item => item.transition?.action)).toEqual([undefined, 'fill', undefined])
+    expect(hits).toEqual(['GET /explore'])
+  }, 12000)
+  it('discovers the exact live empty message without treating it as a test verdict', async () => {
+    const html =
+      '<main>' +
+      form +
+      '<section></section></main>' +
+      `<script>document.querySelector('input').oninput=e=>{
+        if(e.target.value==='zzfixture')
+          setTimeout(()=>document.querySelector('section').innerHTML='<h2>No posts found</h2>',120)
+      }</script>`
+    const { checks } = await run(
+      html,
+      [
+        {
+          route: '/explore',
+          id: 'live-discover',
+          kind: 'empty',
+          region: 'main',
+          fieldName: 'Find a post',
+          live: true,
+          query: 'zzfixture',
+        },
+      ],
+      true,
+      true,
+      true,
+    )
+    expect(checks[0]).toMatchObject({
+      status: 'UNRESOLVED',
+      reason: 'EMPTY_STATE_DISCOVERED',
+      signal: 'No posts found',
+    })
+  }, 12000)
+  it('discovers an unknown header message separately from the underlying catalog', async () => {
+    const html =
+      '<header>' +
+      form +
+      '<section role="listbox"></section></header><main><article><h2>Product</h2></article></main>' +
+      `<script>document.querySelector('input').oninput=e=>{
+        if(e.target.value==='zzfixture')
+          setTimeout(()=>document.querySelector('section').innerHTML='<p>No matching products found.</p>',120)
+      }</script>`
+    const { checks } = await run(
+      html,
+      [
+        {
+          route: '/explore',
+          id: 'live-discover',
+          kind: 'empty',
+          region: 'header',
+          fieldName: 'Find a post',
+          live: true,
+          query: 'zzfixture',
+        },
+      ],
+      true,
+      true,
+      true,
+    )
+    expect(checks[0]).toMatchObject({
+      status: 'UNRESOLVED',
+      reason: 'EMPTY_STATE_DISCOVERED',
+      signal: 'No matching products found.',
+    })
+  }, 12000)
+  it('never discovers an arbitrary live heading as an empty result message', async () => {
+    const html =
+      '<main>' +
+      form +
+      '<section></section></main>' +
+      `<script>document.querySelector('input').oninput=()=>{
+        setTimeout(()=>document.querySelector('section').innerHTML='<h2>Trending now</h2>',120)
+      }</script>`
+    const { checks } = await run(
+      html,
+      [
+        {
+          route: '/explore',
+          id: 'live-unrelated',
+          kind: 'empty',
+          region: 'main',
+          fieldName: 'Find a post',
+          live: true,
+          query: 'zzfixture',
+        },
+      ],
+      true,
+      true,
+      true,
+    )
+    expect(checks[0]).toMatchObject({ status: 'UNRESOLVED', reason: 'SIGNAL_NOT_FOUND' })
+  }, 12000)
   it('does not infer absence when a blocked request triggers an empty state', async () => {
     const html =
       form +
