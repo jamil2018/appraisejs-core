@@ -2,7 +2,7 @@
 
 Status: in progress; Phases 0–3 implemented and verified.
 
-Basis: [revised UX/UI review](../docs/reviews/appraisejs-ux-ui-review-2026-09-07.md) and the product owner's clarification that AppraiseJS is a coding-agent companion evolving into a desktop quality engineering operating system.
+Basis: [revised UX/UI review](internal/reviews/appraisejs-ux-ui-review-2026-09-07.md) and the product owner's clarification that AppraiseJS is a coding-agent companion evolving into a desktop quality engineering operating system.
 
 Tracking: [phase checklist](desktop-ux-improvement-todo.md). Dedicated filenames preserve the unrelated existing `tasks/plan.md` and `tasks/todo.md`.
 

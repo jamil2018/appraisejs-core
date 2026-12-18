@@ -235,7 +235,7 @@ or broad placeholder scope.
 
 ## Phase 5 scenario review control plane
 
-The [disposable managed worker gateway](quality-journey-internal-scenario-automation.md) delivers accepted Discovery
+The [disposable managed worker gateway](../tasks/internal/journey/quality-journey-internal-scenario-automation.md) delivers accepted Discovery
 to the Designer and exact approved scenario and resource authority to the Automator. Both use specialized Appraise
 acceptance. Publishing a candidate for review, recording a human decision, and authorizing execution remain distinct.
 
@@ -543,4 +543,5 @@ absent from MCP and generic command submission, preserving the local human revie
 
 ## Phase 10 experience
 
-Journey UI navigation, Runner and worker progress, review gates, blockers, responsive graph alternatives, and metadata-only artifact search use the same durable records. Quality Journey is the sole agent-enabled quality authority. Removed Quality Plan and Assessment routes use ordinary not-found behavior; no projections, redirects, or approval transfer remain. See [experience and cutover](quality-journey-experience-cutover.md) for the exact boundary and integrity gate.
+Journey UI navigation, Runner and worker progress, review gates, blockers, responsive graph alternatives, and metadata-only artifact search use the same durable records. Quality Journey is the sole agent-enabled quality authority. Removed Quality Plan and Assessment routes use ordinary not-found behavior; no projections, redirects, or approval transfer remain. The consolidated migration excluded removed-domain rows. Check [storage compatibility](quality-journey-compatibility.md)
+before upgrades. Run `npm run release:check:journey-cutover` to verify the repository boundary.

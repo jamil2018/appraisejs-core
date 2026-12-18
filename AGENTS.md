@@ -23,7 +23,7 @@ When instructions conflict, follow this order:
 2. This `AGENTS.md` file for repo-specific safety and routing.
 3. Source code, tests, schemas, and config files.
 4. Current docs such as `docs/*`, `README.md`, and `CONTRIBUTING.md`.
-5. Historical plans under `codex/development plan/*`, which are reference-only unless the user names one.
+5. Historical records under [internal engineering notes](tasks/internal/README.md), which are reference-only unless the user names one.
 
 ## Sources of Truth
 
@@ -54,6 +54,14 @@ sync scripts instead of editing generated output directly.
 For major behavior, architecture, workflow, package, schema, scaffold, lifecycle, or toolchain changes, update the
 relevant current docs in the same change set. Treat doc drift as part of the bug: if repo inspection shows active docs
 no longer match current source, scripts, package layout, or generated-artifact rules, fix those docs before finishing.
+
+## Product docs impact
+
+Review the user-visible effect of every PR. For changes to behavior, setup, CLI, configuration or supported
+workflows, update the relevant [canonical product guide](docs/product/README.md) or its linked authoritative
+reference in the same PR. In the PR, link the update or give a specific no-impact rationale explaining why
+the existing instructions still apply. Internal refactors, tests and formatting alone need no guide edits.
+Check links with `npm run docs:check-links`. See the [site handoff](docs/product-site-handoff.md) for rendering.
 
 ## Task Routing
 

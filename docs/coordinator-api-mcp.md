@@ -89,14 +89,14 @@ transaction. It atomically commits the canonical artifact/transition with a dura
 receipt. The receipt is replayable only to its authenticated principal and exact assignment/operation/payload identity;
 conflicting reuse is rejected. `quality_journey_external_work_outcome_get_v1` is the read-only lost-ack reconciliation
 operation and accepts the same binding plus role, operation, and idempotency key. Disposable internal Discovery,
-Scenario Designer, Automator, and [Triager](quality-journey-internal-triage.md) use versioned admission. External legacy claims retain their Factory receipt semantics.
+Scenario Designer, Automator, and [Triager](../tasks/internal/journey/quality-journey-internal-triage.md) use versioned admission. External legacy claims retain their Factory receipt semantics.
 
 Scenario Designer submission and publication remain coordinator operations. Scenario approval, rejection, review
 comments and dispositions, and revision requests are local Journey UI actions. Project-credential API and MCP callers
 cannot record those human review mutations; the generic command route also rejects scenario decisions and revision
 requests. The UI records `actor=USER` but does not independently identify a natural person.
 
-For disposable internal Journeys, the [managed Designer and Automator profiles](quality-journey-internal-scenario-automation.md)
+For disposable internal Journeys, the [managed Designer and Automator profiles](../tasks/internal/journey/quality-journey-internal-scenario-automation.md)
 expose assignment-scoped reads and submissions. The trusted gateway binds the versioned admission, and Appraise
 derives the accepted terminal artifact references from its specialized service transaction.
 
@@ -107,7 +107,7 @@ target project authority fields. It writes target-owned authored records and pre
 `automation/` wrappers, TestRuns, or execution consent. Product-code repair is outside this operation. An uncertain
 reply uses `quality_journey_external_work_outcome_get_v1` before exact replay.
 
-For disposable managed Journeys, the [M08 internal Discovery gateway](quality-journey-internal-discovery.md)
+For disposable managed Journeys, the [M08 internal Discovery gateway](../tasks/internal/journey/quality-journey-internal-discovery.md)
 composes the versioned claim, admission and submission services with a signed attempt grant. Its Discovery read returns
 only the current role's frozen inputs. The public coordinator tool inventory and external admission protocol retain
 their existing scope.

@@ -6,13 +6,18 @@ Describe what changed and why.
 
 -
 
+## Docs impact
+
+Apply the product docs rule in `AGENTS.md#product-docs-impact`. Link the updated guide or explain
+which user instructions remain unchanged and why.
+
 ## Validation
 
 - [ ] `npm run lint`
 - [ ] `npm run build`
 - [ ] `npm run check:harness` when agent instructions, docs, skills, package READMEs, MCP setup, routing, or Codex configuration changed
 - [ ] Tests added/updated if needed
-- [ ] Current docs updated for major behavior, workflow, package, schema, scaffold, lifecycle, or toolchain changes
+- [ ] Reviewed docs impact against the diff and checked affected links with `npm run docs:check-links`
 
 ## Checklist
 

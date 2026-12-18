@@ -12,7 +12,7 @@ Discovery browser admission records a durable ownership row before launching. Cl
 
 Terminal execution bytes may be sealed while paused, but their lifecycle result is deferred until resume. Resume reconciles existing durable outcomes, checks browser cleanup and nonterminal/ambiguous execution, and never turns an uncertain launch into a fresh retry. Publishing deferred sealed results and reopening admissions share one transaction; publication failure rolls back resume. A forced process exit without a browser-close acknowledgement remains unresolved, even when the capsule group has exited. Lease expiry and takeover fence predecessor generations; observed task identity remains recovery metadata, not authority. The MCP contract does not expose these local human pause/resume controls as agent-owned lifecycle decisions.
 
-See [test run runtime](test-run-runtime.md), [lifecycle flow](agent-lifecycle-flow.md), and the bounded [C3.1 evidence](../codex/development%20plan/appraise-0.5/product%20direction/managed-quality-journey-coordinator/evidence/C3.1.md). Deterministic injection, live owned-resource observations and unattested host properties are separate evidence classes.
+See [test run runtime](test-run-runtime.md), [lifecycle flow](agent-lifecycle-flow.md), and the bounded [C3.1 evidence](../tasks/internal/qualification/desktop/stock-codex/evidence/C3.1.md). Deterministic injection, live owned-resource observations and unattested host properties are separate evidence classes.
 
 [M11 verification and crash matrix](../tasks/codex-app-server-journeys/M11-VERIFICATION.md) distinguishes fresh-process recovery, injected reply loss, actual owned-child observations and remaining qualification gates.
 

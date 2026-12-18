@@ -41,6 +41,9 @@ const regexForbidden = [
 const requiredFiles = [
   'AGENTS.md',
   '.codex/config.toml',
+  'docs/product/README.md',
+  'docs/product-site-handoff.md',
+  '.github/PULL_REQUEST_TEMPLATE.md',
   'docs/agent-harness.md',
   'docs/agent-task-recipes.md',
   'docs/agent-validation-matrix.md',
@@ -119,6 +122,8 @@ const rootRelativeReferencePattern = /\b(?:docs\/agent-[A-Za-z0-9-]+\.md|\.agent
 
 const interactivePolicy = '../AGENTS.md#interactive-ui-verification'
 const requiredTokens = [
+  { file: 'AGENTS.md', tokens: ['## Product docs impact', 'docs/product/README.md'] },
+  { file: '.github/PULL_REQUEST_TEMPLATE.md', tokens: ['## Docs impact', 'AGENTS.md#product-docs-impact'] },
   {
     file: 'docs/agent-harness-guardrails.md',
     tokens: ['Major behavior, architecture, workflow, package, schema, scaffold', interactivePolicy],

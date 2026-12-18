@@ -6,7 +6,7 @@ Date: 2026-10-20 (Asia/Dhaka). Current host authorization covers every M05 imple
 
 Freshly fetched base is `9011b6b43f8bd45cf1e486cb363e890ec6c66d41`, the PR #304 cleanup merge containing shipped M04 via PR #303. Branch `codex/m05-supervise-local-process`, isolated worktree `/private/tmp/appraise-m05-supervise-local-process`. Original migration checkout, unrelated worktrees, approved plans, frozen M00, consumed allocations and historical outcomes are preserved. Earlier M04 preparation/no-shipping headers are historical; this additive continuation records the shipped state without rewriting them.
 
-Plan: [bounded M05 invariants and slices](m05-supervision-plan-01.md). Implementation reference: [supervision behavior](../../docs/quality-journey-process-supervision.md). Evidence classification is owned local fixture process plus canonical disposable SQLite, not provider runtime qualification.
+Plan: [bounded M05 invariants and slices](m05-supervision-plan-01.md). Implementation reference: [supervision behavior](../internal/journey/quality-journey-process-supervision.md). Evidence classification is owned local fixture process plus canonical disposable SQLite, not provider runtime qualification.
 
 ## Working process path before regression tests
 

@@ -123,7 +123,7 @@ actions; the project-credential coordinator and MCP routes cannot submit them. T
 does not authenticate a separate natural-person reviewer or prove an independent Codex task. Treat the local action
 boundary and exact-version fence as enforced, and reviewer identity or independence as unverified.
 
-In disposable managed Journeys, the [internal Designer and Automator profiles](quality-journey-internal-scenario-automation.md)
+In disposable managed Journeys, the [internal Designer and Automator profiles](../tasks/internal/journey/quality-journey-internal-scenario-automation.md)
 read their exact assignments and submit through the same specialized Appraise services. Scenario publication, human
 review, and execution consent still use their respective Appraise controls.
 
@@ -279,7 +279,7 @@ closure. Journey-created Test Runs have `intent=QUALITY_JOURNEY` and require the
 
 ## Internal Triager composition
 
-[M10 internal Triager](quality-journey-internal-triage.md) composes the versioned specialized assignment with an
+[M10 internal Triager](../tasks/internal/journey/quality-journey-internal-triage.md) composes the versioned specialized assignment with an
 attempt-scoped worker MCP. Shared readiness and canonical report acceptance enforce the exact sealed input and
 Appraise-issued report identity across both scoped MCP and direct ingress. Human lifecycle controls remain unchanged.
 
@@ -355,17 +355,8 @@ to pause and migrate an eligible unowned legacy Journey. Local provider setup an
 
 See [Quality Journey pause and recovery](quality-journey-recovery.md) for operational admission fences, durable lost-reply recovery, deferred terminal publication, and observed owned-process cleanup. Cancellation requests alone are nonterminal; external Codex activity remains outside Appraise process ownership.
 
-## Owned local process supervision (M05)
-
-[Journey process supervision](quality-journey-process-supervision.md) implements private owned transport, canonical write fencing and fixture-only composition. Production dispatch remains blocked. Transport shutdown, process exit and provider completion cannot release uncertain ownership or accept lifecycle artifacts.
-
-## Internal Analysis fixture delivery (M06)
-
-[Internal Analysis delivery](quality-journey-analysis-delivery.md) connects disposable managed assignments to canonical Analysis acceptance and existing human forms. Follow-up dispatch remains blocked on authoritative physical reconciliation of the consumed predecessor. Observation keys and durable wakes grant no execution or human-decision authority.
-
-## Synthetic physical-outcome custody
-
-The internal [source-custody contract](quality-journey-source-custody.md) covers original synthetic NONSTART evidence, canonical first-write exclusion, conservative resource retirement and exact committed replay. Source-local inspection is insufficient for a fresh release; canonical validation and complete source verification share the same actual transaction. No source receipt replaces Analysis acceptance, review, approval or another Appraise-owned lifecycle gate. Native/provider/MCP TERMINAL authority and real-provider qualification remain unavailable through this synthetic path.
+For implementation boundaries, see [process supervision](../tasks/internal/journey/quality-journey-process-supervision.md),
+[Analysis delivery](../tasks/internal/journey/quality-journey-analysis-delivery.md) and [synthetic outcome custody](../tasks/internal/journey/quality-journey-source-custody.md).
 
 ## Internal pause and restart (M11)
 
