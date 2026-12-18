@@ -37,45 +37,41 @@ Before you begin, ensure you have the following installed:
 2. Clone your fork locally:
    ```bash
    git clone https://github.com/YOUR_USERNAME/appraisejs-core.git
-   cd appraise
+   cd appraisejs-core
    ```
 3. Add the upstream repository:
    ```bash
-   git remote add upstream https://github.com/ORIGINAL_OWNER/appraisejs-core.git
+   git remote add upstream https://github.com/jamil2018/appraisejs-core.git
    ```
 
 ## Development Setup
 
 ### Initial Setup
 
-1. **Run the setup script:**
+From a fresh repository checkout, install all three lockfiles. Use Node.js 22 to match release CI.
 
-   ```bash
-   npm run setup
-   ```
+```bash
+npm ci
+npm --prefix packages/appraisejs ci
+npm --prefix packages/create-appraisejs ci
+npm run setup-env
+npm run generate-db-client
+npm run migrate-db
+npm run sync-step-definitions
+```
 
-   This will:
-   - Install dependencies
-   - Install Graphify agent tooling when `uv` is available, or print the manual install command
-   - Create `.env` file with SQLite configuration
-   - Build the local production app
+Check the local database path in `.env` before migrating an existing checkout. For development use `npm run dev`
+to start the web app and MCP sidecar, or `npm run dev:web` for the web app alone. Open
+[http://localhost:3000](http://localhost:3000). For production-mode verification run `npm run build` before
+`npm run start`.
 
-2. **Start the local production server:**
-
-   ```bash
-   npm run start
-   ```
-
-   Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-3. **Optional: install Playwright browsers when you need test execution:**
-   ```bash
-   npm run install-playwright -- chromium
-   ```
+The repository's `npm run setup` uses `npm install --legacy-peer-deps`, configures Git and Graphify, prepares SQLite
+and installs Playwright. The package installs and production build above remain separate. Generated projects have
+their own setup command that includes a local build.
 
 ### Environment Variables
 
-The setup script creates a `.env` file automatically. If you need to manually configure it, the file should contain SQLite database configuration. See `scripts/setup-env.ts` for details.
+`npm run setup-env` creates `.env` when missing. If you need to manually configure it, the file should contain SQLite database configuration. See `scripts/setup-env.ts` for details.
 
 ### Database
 
@@ -189,7 +185,7 @@ Target `appraise-1.0` for release pull requests. The retired `appraise-0.5` bran
    ```bash
    npm run lint
    npm run build
-   npm test  # If applicable
+   npm run validate:unit
    ```
 
 4. **Commit your changes**:
@@ -222,7 +218,12 @@ docs: update README with setup instructions
 
 ### Running Tests
 
-This project uses **Cucumber** for BDD testing:
+Start with the [validation matrix](docs/agent-validation-matrix.md). Run `npm run validate:unit -- <test-file>`
+for focused root Vitest checks, `npm run validate:e2e -- <spec>` for Playwright, and
+`npm --prefix packages/appraisejs test` or `npm --prefix packages/create-appraisejs test` for the public packages.
+Playwright resets its fixture database. Use a disposable database and an owned loopback server.
+
+The root `npm test` runs Cucumber features only.
 
 ```bash
 npm test
@@ -236,7 +237,7 @@ npm test
 
 ### Playwright
 
-Playwright is used for browser automation. Browsers are installed during setup:
+Install the browser runtime before browser-backed checks if you used the locked setup above.
 
 ```bash
 npm run install-playwright

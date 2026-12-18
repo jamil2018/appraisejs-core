@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +17,7 @@ import {
   isDocumentationOnlyChange,
   matchesPattern,
   parseNameStatus,
+  readValidationRegistry,
   prerequisiteFingerprint,
   validateValidationRegistry,
   verifyCiCoverage,
@@ -160,8 +162,11 @@ test('normalizes staged, untracked, renamed, and deleted Git paths', () => {
     ['diff --cached --name-status -z', 'D\0src/deleted.ts\0'],
     ['ls-files --others --exclude-standard -z', 'src/untracked.ts\0'],
   ])
-  const changes = collectGitChanges('/fixture', (_root, args) => commandOutput.get(args.join(' ')))
+  commandOutput.set('rev-parse --verify --end-of-options main^{commit}', '1234567\n')
+  commandOutput.set('diff --name-status -z 1234567...HEAD --', 'M\0packages/appraisejs/src/cli.ts\0')
+  const changes = collectGitChanges('/fixture', (_root, args) => commandOutput.get(args.join(' ')), 'main')
   assert.deepEqual(changes, [
+    { status: 'M', path: 'packages/appraisejs/src/cli.ts' },
     { status: 'M', path: 'src/a.ts' },
     { status: 'R', oldPath: 'docs/old.md', path: 'docs/new.md' },
     { status: 'D', path: 'src/deleted.ts' },
@@ -438,4 +443,38 @@ test('matches recursive glob patterns used by the registry', () => {
   assert.equal(matchesPattern('src/lib/file.ts', 'src/**'), true)
   assert.equal(matchesPattern('package.json', 'package.json'), true)
   assert.deepEqual(parseNameStatus('R100\0a.md\0b.md\0'), [{ status: 'R', oldPath: 'a.md', path: 'b.md' }])
+})
+
+test('the selected runner owns the changed tests and an empty selection never passes', () => {
+  const registry = readValidationRegistry(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'))
+  const plan = paths =>
+    createValidationPlan({ registry, stage: 'local', changes: paths.map(path => ({ status: 'M', path })) })
+  const spec = 'e2e/authoring.spec.ts'
+  assert.deepEqual(plan([spec]).commands.find(command => command.runner === 'playwright')?.specs, [spec])
+  for (const pkg of ['appraisejs', 'create-appraisejs']) {
+    assert.ok(
+      plan(['packages/' + pkg + '/src/cli.ts']).commands.some(
+        command => command.runner === 'vitest' && command.command.includes('packages/' + pkg),
+      ),
+    )
+  }
+  assert.ok(
+    plan(['packages/create-appraisejs/src/cli.e2e.test.ts']).commands.some(command =>
+      command.command.includes('test:e2e'),
+    ),
+  )
+  assert.equal(executeValidationPlan(plan([]), {}).outcome, 'no-work')
+  assert.notEqual(executeValidationPlan(plan([]), {}).status, 0)
+
+  const fixture = mkdtempSync(path.join(os.tmpdir(), 'validation-cli-'))
+  try {
+    const env = { ...process.env, GIT_DIR: path.join(fixture, '.git'), GIT_WORK_TREE: fixture }
+    execFileSync('git', ['init', '-q'], { cwd: fixture, env })
+    const cli = fileURLToPath(new URL('../run-harness-validation.mjs', import.meta.url))
+    const result = spawnSync(process.execPath, [cli, '--execute'], { env, encoding: 'utf8' })
+    assert.equal(result.status, 2, result.stderr)
+    assert.equal(JSON.parse(result.stdout).outcome, 'no-work')
+  } finally {
+    rmSync(fixture, { recursive: true, force: true })
+  }
 })

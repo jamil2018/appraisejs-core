@@ -7,6 +7,13 @@ apply guarded migrations, seed canonical Step Definitions, build the app and pro
 `npm run start`. Use `npm run dev` for local development. Setup upgrades storage; it does not reset user data.
 Install desired browsers with `npm run install-playwright -- chromium` before browser execution.
 
+## MCP and agent setup
+
+Run `npm run setup:agent` for the expected capability inventory and `npm run setup:mcp` for connection settings.
+Both commands print guidance offline. For stdio registration or `npm run dev:mcp`, install the separate `appraisejs`
+CLI on the client PATH. Use `npm run dev:web` for the web app alone. After registering a transport, reconnect
+your client and call `project_diagnostic` against the intended workspace to verify actual capabilities.
+
 ## Provider setup and Journey operation
 
 Open **Settings → Agent setup** in the running app to connect a provider for reviewed project-chat lookups. ChatGPT

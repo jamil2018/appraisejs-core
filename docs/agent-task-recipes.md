@@ -44,9 +44,10 @@ Read `docs/agent-lifecycle-flow.md`, `docs/coordinator-api-mcp.md`, `packages/ap
 `packages/appraisejs/src/mcp.ts`, and affected coordinator services. Keep approval and sign-off transitions
 Appraise-owned.
 
-Validation: focused service/package tests, `npm run setup:mcp` when setup text changes, focused coordinator contract tests
-when lifecycle API behavior changes, and `npm --prefix packages/appraisejs run test:mcp:e2e` when MCP transport or
-tools change.
+Run affected service tests and `npm run release:check:mcp-http` for HTTP policy, registry, schema and package build
+checks. For actual stdio and loopback HTTP revocation and reconnect behavior, run
+`npm --prefix packages/appraisejs test -- src/mcp-transport-revocation.test.ts`. When changing setup text, compare
+`npm run setup:mcp` and `npm run setup:agent` with the generated inventory. Report only observed capabilities.
 
 Update `docs/agent-lifecycle-flow.md`, `docs/coordinator-api-mcp.md`, `docs/agent-mcp-setup.md`, or package guidance
 when lifecycle states, MCP tools, handoff URLs, setup commands, or ownership boundaries change.
@@ -107,14 +108,9 @@ target-repository automation as authority.
 
 ## UI, E2E, And Playwright
 
-Use the bundled `Browser` plugin and its `control-in-app-browser` skill as the default surface for interactive UI
-verification. Reuse the Browser binding and tabs across related checks, inspect semantic page state plus console and
-request failures in place, and persist screenshots or other artifacts only when the evidence contract requires them.
-
-Use standalone `playwright-cli` only when the Browser skill is unavailable or the Browser skill's documented setup
-and troubleshooting path cannot establish a session. Record the exact fallback reason and preserve only required
-fallback evidence, scoped project URLs, and human review gates. The fallback must not replace Appraise-owned approvals
-with direct API or database edits.
+Follow the [interactive UI policy](../AGENTS.md#interactive-ui-verification). Use Browser by default.
+Record why Browser could not be used before falling back to `playwright-cli`. Preserve scoped project URLs and
+human review gates. The fallback must never replace Appraise-owned approvals with direct API or database edits.
 
 Read `docs/test-run-runtime.md`, the target spec, and shared helpers before changing assertions or setup. Keep tests
 aligned with normal user flows rather than backend shortcuts.

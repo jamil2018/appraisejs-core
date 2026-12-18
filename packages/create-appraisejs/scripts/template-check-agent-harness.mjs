@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -7,6 +8,7 @@ const repoRoot = process.cwd()
 const forbiddenPaths = [
   '.agents',
   '.codex',
+  'scripts/fixtures/ci-missing-harness.yml',
   'scripts/check-swarm-harness.mjs',
   'scripts/record-swarm-run.mjs',
   'scripts/record-swarm-route.mjs',
@@ -59,4 +61,11 @@ for (const scriptName of forbiddenScripts) {
   }
 }
 
-console.log('Generated scaffold harness check passed.')
+// Setup is an offline configuration preview. Check both entry points without registering a client.
+for (const name of ['setup:mcp', 'setup:agent']) {
+  const script = packageJson.scripts[name]
+  const [runner, ...args] = script?.split(' ') ?? []
+  if (runner !== 'node') throw new Error(`Missing scaffold setup entry point: ${name}`)
+  execFileSync(process.execPath, args, { cwd: repoRoot, stdio: ['ignore', 'ignore', 'inherit'] })
+}
+console.log('Generated scaffold harness check passed (offline MCP and agent setup).')

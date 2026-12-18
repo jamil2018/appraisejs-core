@@ -1,5 +1,3 @@
-> Current shipping checkpoint: [M02 scripted qualification accepted](../tasks/codex-app-server-journeys/M02-SHIPPED-SCRIPTED-QUALIFICATION-01.md). T2 R51 passed24/24 andT3 R55 passed2/2; final exact evidence review accepted within TA02/TA03 limits. `runtimeQualified` remains false; helper lifetime/global inventory and historical cleanup remain unobserved. No M03 or production dispatch authority follows. Older status passages below remain historical.
-
 # MCP Setup For Quality Work
 
 After registering a compatible client, use `workspace_record_search` with the registered target and record kind to find
@@ -9,7 +7,11 @@ access only within that target. Appraise Settings account authorization and MCP 
 For the complete operator path from setup through handoff, recovery, and upgrade, see the
 [Quality Journey operator guide](quality-journey-operator-guide.md).
 
-Start the AppraiseJS MCP server using the package script defined in `packages/appraisejs/package.json`. Register the connected client with its actual transport and current target workspace before attempting quality work.
+In the repository, follow [development setup](../CONTRIBUTING.md#initial-setup). Use `npm run dev` to start the
+web app and HTTP MCP sidecar together, or `npm run dev:mcp` alongside an already running local web app.
+Run `npm run setup:mcp` for registration details and `npm run setup:agent` for expected capabilities.
+For stdio, build the local CLI with `npm run build:appraisejs` or install `appraisejs` on the client PATH.
+Register the selected transport and reconnect the client before attempting quality work.
 
 From an early Quality Journey, **Agent setup** opens the selected project's contextual Codex setup guidance and keeps
 a project-bound return link to the originating Journey. The page separates setup instructions from the latest
@@ -65,7 +67,7 @@ this is `PROJECT_CREDENTIAL_ONLY`, not a human, task, host, or isolation identit
 operations cover Requirement Analyzer, Scout, Resource Explorer, Test Scenario Designer, Automator, and Triager;
 each submission remains role-specialized and uses the full canonical schema. Claim returns a caller-held assignment
 secret and no Factory spawn receipt. Its admission receipt records `hostIsolation: NOT_ATTESTED`; do not present it as
-evidence of Codex confinement. Normal managed claims remain the default and retain Factory dispatch.
+evidence of Codex confinement. Managed admission alone does not establish that a worker was dispatched.
 
 Pass only the exact caller-held assignment binding—Journey, target, role, work item, attempt, assignment, generation,
 lease, secret, and idempotency key—through the generated MCP schema. Do not supply a principal, target-project ID,

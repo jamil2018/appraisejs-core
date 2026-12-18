@@ -1,21 +1,3 @@
-> Historical M13 continuation checkpoint: B1 readiness, B2 existing-login presence and the limited D3 startup categories had accepted
-> observations. Integrated offline checks and source review passed separately. Actual role and recovery qualification
-> was incomplete. Spent failures and UNKNOWN native/turn evidence remained preserved. Production dispatch was
-> disabled in that checkpoint. See the [M13 backlog](../tasks/codex-app-server-journeys/M13-INTEGRATED-IMPLEMENTATION.md)
-> and the [current operator guide](quality-journey-operator-guide.md).
-
-> Historical M08 checkpoint: M06 PR #307 and M07 PR #308 are merged. [M08 internal Discovery](quality-journey-internal-discovery.md)
-> is implemented for disposable managed Journeys. `runtimeQualified=false`. The M06 STOP and spent attempts
-> remain historical evidence. Earlier checkpoints below describe their own qualification scopes.
-
-> Historical M02 shipping checkpoint: [M02 scripted qualification accepted](../tasks/codex-app-server-journeys/M02-SHIPPED-SCRIPTED-QUALIFICATION-01.md). T2 R51 passed24/24 andT3 R55 passed2/2; final exact evidence review accepted within TA02/TA03 limits. `runtimeQualified` remains false; helper lifetime/global inventory and historical cleanup remain unobserved. No M03 or production dispatch authority follows. Older status passages below remain historical.
-
-> Latest M02 R24 checkpoint (2026-10-17): the separately approved one p10 native invocation is consumed UNKNOWN/B01 with zero T2 completions and cleanup UNKNOWN. Evidence-only review is accepted; T2/T3/M02 are incomplete. No retry, successor or T3 is authorized by that exact request. Current handoff: `tasks/codex-app-server-journeys/M02-R24-CURRENT-WORK.md`. Older rejection/approval-pending addenda below are historical.
-
-> M02 R24 qualification checkpoint (2026-10-17): offline/exact review and actual precheck passed; host auto-review rejected native launch before process creation under the original explicit runtime restriction. Separate exact native approval is required; see `tasks/codex-app-server-journeys/m02-ta-t2-r24-exact-authorization-request-01.md`. M02 remains incomplete.
-
-> **M02 qualification update (2026-10-17):** The approved [TA02 trusted-agent amendment](../tasks/codex-app-server-journeys/m00-trust-amendment-02.md), [M02 plan](../tasks/codex-app-server-journeys/m02-trusted-agent-plan-01.md) and [TA03 evidence revision](../tasks/codex-app-server-journeys/m02-ta03-approval-01.md) govern the current disposable scripted qualification. They permit reviewed scoped MCP and fixed native scratch effects while leaving hostile-agent containment, real-provider/auth support and production dispatch unqualified. M02 remains incomplete. These qualification changes do not authorize product lifecycle decisions or replace M03 mandatory-session gates; the original M00 design description below is historical to its approved slice.
-
 # Agent Lifecycle Flow
 
 For stage-by-stage operator actions and interruption recovery, see the

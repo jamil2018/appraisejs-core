@@ -11,8 +11,7 @@
     ".fallowrc.json",
     "react-doctor.config.json",
     ".github/**",
-    "prisma/**",
-    "packages/**"
+    "prisma/**"
   ],
   "documentationPatterns": ["docs/**/*.md", "tasks/**/*.md", "*.md"],
   "prerequisites": [
@@ -32,6 +31,30 @@
     }
   ],
   "commands": [
+    {
+      "id": "create-appraisejs",
+      "command": ["npm", "--prefix", "packages/create-appraisejs", "test"],
+      "stages": ["local"],
+      "timeoutMs": 300000,
+      "retryLimit": 0,
+      "runner": "vitest"
+    },
+    {
+      "id": "scaffold-composition",
+      "command": ["npm", "--prefix", "packages/create-appraisejs", "run", "test:e2e"],
+      "stages": ["local"],
+      "timeoutMs": 300000,
+      "retryLimit": 0,
+      "runner": "vitest"
+    },
+    {
+      "id": "appraisejs",
+      "command": ["npm", "--prefix", "packages/appraisejs", "test"],
+      "stages": ["local"],
+      "timeoutMs": 300000,
+      "retryLimit": 0,
+      "runner": "vitest"
+    },
     {
       "id": "harness-contracts",
       "command": ["npm", "run", "check:harness"],
@@ -56,9 +79,10 @@
       "stages": ["local", "ci"],
       "prerequisites": ["cucumber-runtime"],
       "timeoutMs": 300000,
-      "retryLimit": 1,
+      "retryLimit": 0,
       "ciCommand": "npm run validate:unit",
-      "ciJob": "root-app"
+      "ciJob": "root-app",
+      "runner": "root-vitest"
     },
     {
       "id": "build",
@@ -100,6 +124,14 @@
       "retryLimit": 0,
       "ciCommand": "npm run quality:react-doctor:ci",
       "ciJob": "security-and-quality"
+    },
+    {
+      "id": "playwright",
+      "command": ["npm", "run", "validate:e2e"],
+      "stages": ["local"],
+      "timeoutMs": 600000,
+      "retryLimit": 0,
+      "runner": "playwright"
     }
   ],
   "surfaces": [
@@ -120,7 +152,7 @@
     },
     {
       "id": "application",
-      "patterns": ["src/**", "e2e/**", "automation/**"],
+      "patterns": ["src/**", "automation/**"],
       "commands": ["lint", "unit", "fallow-commit", "react-doctor-commit"]
     },
     {
@@ -135,10 +167,39 @@
         ".fallowrc.json",
         "react-doctor.config.json",
         ".github/**",
-        "prisma/**",
-        "packages/**"
+        "prisma/**"
       ],
       "commands": ["harness-contracts", "lint", "unit", "build", "fallow-commit", "react-doctor-commit"]
+    },
+    {
+      "id": "runtime-packages",
+      "patterns": ["packages/cucumber-runtime/**", "packages/locator-picker-companion/**"],
+      "commands": ["harness-contracts", "lint", "unit", "build", "fallow-commit", "react-doctor-commit"]
+    },
+    {
+      "id": "appraisejs",
+      "patterns": ["packages/appraisejs/**"],
+      "commands": ["appraisejs", "harness-contracts", "fallow-commit", "react-doctor-commit"]
+    },
+    {
+      "id": "create-appraisejs",
+      "patterns": ["packages/create-appraisejs/**"],
+      "commands": ["create-appraisejs", "harness-contracts", "fallow-commit", "react-doctor-commit"]
+    },
+    {
+      "id": "scaffold-composition",
+      "patterns": [
+        "packages/create-appraisejs/src/**/*.e2e.test.ts",
+        "packages/create-appraisejs/vitest.e2e.config.ts"
+      ],
+      "commands": ["scaffold-composition"],
+      "explicitOnly": true
+    },
+    {
+      "id": "browser",
+      "patterns": ["e2e/**", "playwright.config.ts"],
+      "commands": ["build", "playwright", "fallow-commit", "react-doctor-commit"],
+      "explicitOnly": true
     }
   ]
 }

@@ -49,6 +49,8 @@ relevant evidence can resurface a proposal for consideration. It does not automa
 consolidated by stable identity, preserving contradictory findings and ambiguous topic matches. A fresh checkout must
 understand a lesson or proposal from its portable evidence summaries without access to the originating local journal.
 
+Lookup computes stale status in memory and saves reminder hashes and timestamps in ignored
+`.appraisejs/harness-reminders.json`. Tracked lessons and proposals stay unchanged.
 At intake, retrieve a bounded set of relevant lessons by task class, paths, and harness version. At completion, capture
 useful observations and backlog improvements. At handoff, preserve task status and proposal IDs. Unrelated feature work
 may finish with proposed or deferred improvements; there is no mandatory approval pause for backlog maintenance.
@@ -60,6 +62,19 @@ The versioned validation registry maps changed surfaces to prerequisites, stages
 Inspect its plan before executing it. Unknown or shared configuration broadens validation. Git inventory includes staged
 and unstaged changes, untracked source, both sides of renames, and deleted files. Documentation-only hook skipping applies
 only to strictly recognized documentation paths; dependencies, source, and configuration retain their checks.
+
+Use `npm run harness:validate -- --base origin/appraise-1.0` to preview local changes plus committed changes
+since the merge base. Execute the same selection with `npm run validate:harness -- --base origin/appraise-1.0`.
+A preview never runs the selected checks. Without a base only working tree and index changes are considered.
+A plan reports `planned` or `no-work`. Execution reports command outcomes, test counts where available and
+prerequisite reuse. Empty execution and skipped-only runs return a nonzero status. CI verification checks
+workflow declarations only. The installed commit hook calls `quality:pre-commit` independently of the preview.
+
+The browser route builds the app first and uses a disposable database on loopback port 3200. An isolated
+`.browser.ts` or dedicated Playwright configuration still requires its own explicit run. Package changes run
+the package's Vitest suite. Scaffold E2E edits also select composition checks. Prepare the bundled database with
+`npm --prefix packages/create-appraisejs run build` first, as in CI. Inspect
+`npm run harness:diagnostic` for direct dependency drift against all three lockfiles.
 
 Routine mechanical validation proceeds under existing task authorization without separate model review. Use a bounded
 campaign scope review only when consequences or an explicit task contract require it. Follow the

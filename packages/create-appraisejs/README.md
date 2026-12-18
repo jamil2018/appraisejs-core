@@ -43,6 +43,13 @@ During scaffolding it:
 
 If you skip setup, the CLI still prints the exact next commands to run.
 
+## MCP and agent setup
+
+Run `npm run setup:agent` for the expected capability inventory and `npm run setup:mcp` for connection settings.
+Both commands print guidance offline. For stdio registration or `npm run dev:mcp`, install the separate `appraisejs`
+CLI on the client PATH. Use `npm run dev:web` for the web app alone. After registering a transport, reconnect
+your client and call `project_diagnostic` against the intended workspace to verify actual capabilities.
+
 ## Default Local Workflow
 
 From the generated project directory:

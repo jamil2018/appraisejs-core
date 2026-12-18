@@ -432,7 +432,10 @@ function recordBody(record) {
 function writeRecord(directory, record) {
   fs.mkdirSync(directory, { recursive: true, mode: 0o755 })
   const destination = path.join(directory, `${record.id}.md`)
-  const content = `---\n${YAML.stringify(record, { lineWidth: 0 }).trimEnd()}\n---\n${recordBody(record)}`
+  // Refresh generated evidence, but preserve an author's Markdown during explicit maintenance.
+  const previous = fs.existsSync(destination) ? parseRecord(destination, record.recordType) : null
+  const body = previous && previous.body !== recordBody(previous.metadata) ? previous.body : recordBody(record)
+  const content = `---\n${YAML.stringify(record, { lineWidth: 0 }).trimEnd()}\n---\n${body}`
   fs.writeFileSync(destination, content, { encoding: 'utf8', mode: 0o644 })
   return destination
 }
@@ -792,16 +795,35 @@ function daysSince(date, now) {
   return (Date.parse(now) - Date.parse(date)) / 86_400_000
 }
 
-export function markStaleLessons(root, now = new Date().toISOString()) {
-  const stale = []
-  for (const { metadata } of readLessons(root)) {
-    if (metadata.status === 'active' && daysSince(metadata.lastValidatedAt, now) > STALE_AFTER_DAYS) {
-      metadata.status = 'stale'
-      writeLesson(root, metadata)
-      stale.push(metadata.id)
-    }
+// Reminder history belongs to the current checkout. Never publish query paths or
+// suppress reminders for another contributor using timestamps in tracked metadata.
+function localReminders(root, query, now) {
+  const directory = path.join(root, '.appraisejs')
+  const file = path.join(directory, 'harness-reminders.json')
+  const history = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+  const reminders = new Map(
+    Object.entries(history).filter(([, date]) => {
+      const age = daysSince(date, now)
+      return age >= 0 && age < REMINDER_SUPPRESSION_DAYS
+    }),
+  )
+  const context = [query.taskClass, [...query.paths].sort(), query.harnessVersion]
+  return {
+    suppressed(record, references) {
+      const key = stableId('reminder', JSON.stringify([record.id, context, [...references].sort()]))
+      if (reminders.has(key)) return true
+      reminders.set(key, now)
+      record.lastResurfacedAt = now
+      record.reminderFingerprint = key
+      return false
+    },
+    save() {
+      fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+      const temporary = `${file}.${crypto.randomUUID()}.tmp`
+      fs.writeFileSync(temporary, JSON.stringify(Object.fromEntries(reminders)), { flag: 'wx', mode: 0o600 })
+      fs.renameSync(temporary, file)
+    },
   }
-  return stale
 }
 
 function relevance(lesson, query) {
@@ -828,8 +850,15 @@ export function retrieveLessons(root, input, now = new Date().toISOString()) {
     harnessVersion: input.harnessVersion ?? null,
   }
   safePaths(query.paths, 'lesson retrieval paths')
-  const fingerprintFor = references =>
-    `${query.taskClass ?? ''}|${[...query.paths].sort().join(',')}|${query.harnessVersion ?? ''}|${[...references].sort().join(',')}`
+  const reminders = localReminders(root, query, now)
+  const lessons = readLessons(root)
+  const stale = []
+  for (const { metadata } of lessons) {
+    if (metadata.status === 'active' && daysSince(metadata.lastValidatedAt, now) > STALE_AFTER_DAYS) {
+      metadata.status = 'stale'
+      stale.push(metadata.id)
+    }
+  }
   const allProposals = readProposals(root)
   const hasReconsideration = allProposals.some(({ metadata }) => {
     const rejected = rejectedAt(metadata)
@@ -843,27 +872,16 @@ export function retrieveLessons(root, input, now = new Date().toISOString()) {
   const lessonLimit = Math.max(0, limit - Number(hasReconsideration))
   const selected = []
   const suppressed = []
-  for (const { metadata } of readLessons(root).sort(
+  for (const { metadata } of lessons.sort(
     (left, right) => relevance(right.metadata, query) - relevance(left.metadata, query),
   )) {
     if (selected.length >= lessonLimit) break
     if (relevance(metadata, query) === 0) continue
-    const fingerprint = fingerprintFor([
-      ...metadata.evidenceRefs,
-      ...metadata.counterexampleRefs,
-      ...metadata.ambiguousObservationRefs,
-    ])
-    const unchanged =
-      metadata.reminderFingerprint === fingerprint &&
-      metadata.lastResurfacedAt &&
-      daysSince(metadata.lastResurfacedAt, now) < REMINDER_SUPPRESSION_DAYS
-    if (unchanged) {
+    const references = [...metadata.evidenceRefs, ...metadata.counterexampleRefs, ...metadata.ambiguousObservationRefs]
+    if (reminders.suppressed(metadata, references)) {
       suppressed.push(metadata.id)
       continue
     }
-    metadata.lastResurfacedAt = now
-    metadata.reminderFingerprint = fingerprint
-    writeLesson(root, metadata)
     selected.push(metadata)
     if (selected.length === lessonLimit) break
   }
@@ -879,21 +897,14 @@ export function retrieveLessons(root, input, now = new Date().toISOString()) {
       suppressedProposals.push(metadata.id)
       continue
     }
-    const fingerprint = fingerprintFor(metadata.supportingRecords)
-    const unchanged =
-      metadata.reminderFingerprint === fingerprint &&
-      metadata.lastResurfacedAt &&
-      daysSince(metadata.lastResurfacedAt, now) < REMINDER_SUPPRESSION_DAYS
-    if (unchanged) {
+    if (reminders.suppressed(metadata, metadata.supportingRecords)) {
       suppressedProposals.push(metadata.id)
       continue
     }
-    metadata.lastResurfacedAt = now
-    metadata.reminderFingerprint = fingerprint
-    writeProposal(root, metadata)
     proposals.push({ ...metadata, reconsideration: metadata.status === 'rejected' })
   }
-  return { lessons: selected, suppressed, proposals, suppressedProposals, limit }
+  if (selected.length || proposals.length) reminders.save()
+  return { stale, lessons: selected, suppressed, proposals, suppressedProposals, limit }
 }
 
 export function revalidateLesson(root, id, observation) {

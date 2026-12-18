@@ -78,12 +78,14 @@ function validatePackageCommands(workflow) {
   const commands = commandsFor(workflow, 'create-appraisejs-package')
   if (commands[0] !== 'npm ci')
     throw new Error('create-appraisejs CI must install root dependencies before preparing the canonical root template.')
-  for (const command of [
-    'npm --prefix packages/create-appraisejs ci',
-    'npm --prefix packages/create-appraisejs test',
-    'npm --prefix packages/create-appraisejs run build',
-  ])
+  for (const command of ['npm --prefix packages/create-appraisejs ci', 'npm --prefix packages/create-appraisejs test'])
     requireCommand(commands, command)
+  requireBefore(
+    commands,
+    'npm --prefix packages/create-appraisejs run build',
+    'npm --prefix packages/create-appraisejs run test:e2e',
+    'Scaffold CI must prepare the template before testing generated projects.',
+  )
 }
 
 function validateSecurityCommands(workflow) {

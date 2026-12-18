@@ -13,7 +13,6 @@ import {
   evidenceSnapshot,
   learningPaths,
   lessonFromObservation,
-  markStaleLessons,
   readLessons,
   recordSnapshot,
   revalidateLesson,
@@ -329,7 +328,9 @@ test('YAML records are portable and bounded retrieval stales, suppresses, then r
   const recordPath = path.join(learningPaths(cwd).lessons, `${readLessons(cwd)[0].metadata.id}.md`)
   assert.ok(fs.existsSync(recordPath))
   assert.equal(YAML.parse(fs.readFileSync(recordPath, 'utf8').split('---\n')[1]).recordType, 'lesson')
-  assert.deepEqual(markStaleLessons(cwd, '2026-04-02T00:00:00.000Z').length, 1)
+  const guidance = 'Handwritten recovery instructions.\n'
+  fs.appendFileSync(recordPath, guidance)
+  const beforeLookup = fs.readFileSync(recordPath, 'utf8')
   const first = retrieveLessons(
     cwd,
     { taskClass: 'localized-fix', paths: ['scripts'], harnessVersion: '1.0', limit: 1 },
@@ -340,6 +341,9 @@ test('YAML records are portable and bounded retrieval stales, suppresses, then r
     { taskClass: 'localized-fix', paths: ['scripts'], harnessVersion: '1.0', limit: 1 },
     '2026-04-03T00:00:00.000Z',
   )
+  assert.deepEqual(first.stale, [first.lessons[0].id])
+  assert.equal(first.lessons[0].status, 'stale')
+  assert.equal(fs.readFileSync(recordPath, 'utf8'), beforeLookup)
   const newEvidence = createLearningObservation(
     {
       ...observation,
@@ -360,6 +364,7 @@ test('YAML records are portable and bounded retrieval stales, suppresses, then r
     { taskClass: 'localized-fix', paths: ['scripts'], harnessVersion: '1.0', limit: 1 },
     '2026-05-05T00:00:00.000Z',
   )
+  assert.ok(fs.readFileSync(recordPath, 'utf8').endsWith(guidance))
   assert.equal(first.lessons.length, 1)
   assert.equal(sameContext.lessons.length, 0)
   assert.equal(sameContext.suppressed.length, 1)
@@ -512,6 +517,8 @@ test('rejected proposals stay suppressed until linked new evidence makes reconsi
     '2026-01-05T00:00:00.000Z',
   )
   consolidateObservations(cwd, [newEvidence], '1.0')
+  const proposalPath = path.join(learningPaths(cwd).proposals, `${proposal.id}.md`)
+  const beforeLookup = fs.readFileSync(proposalPath, 'utf8')
   const resurfaced = retrieveLessons(
     cwd,
     { taskClass: 'localized-fix', paths: ['scripts'], limit: 1 },
@@ -527,6 +534,7 @@ test('rejected proposals stay suppressed until linked new evidence makes reconsi
   )
   assert.deepEqual(unchanged.proposals, [])
   assert.deepEqual(unchanged.suppressedProposals, [proposal.id])
+  assert.equal(fs.readFileSync(proposalPath, 'utf8'), beforeLookup)
 })
 
 test('historical proposal snapshots remain valid after a referenced lesson gains evidence', () => {

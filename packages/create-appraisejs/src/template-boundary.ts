@@ -1,4 +1,8 @@
 const REPO_ONLY_TEMPLATE_PATHS = new Set([
+  'scripts/fixtures/ci-missing-harness.yml',
+  'scripts/check-documentation-links.mjs',
+  'scripts/generate-coordinator-reference.ts',
+  'scripts/lib/generate-coordinator-reference.test.ts',
   'scripts/m05-owned-process-smoke.ts',
   'scripts/lib/swarm-ledger-lock.mjs',
   'scripts/lib/toml-validator.mjs',
@@ -16,6 +20,9 @@ const REPO_ONLY_TEMPLATE_PREFIXES = [
 ] as const
 
 export const REPO_ONLY_TEMPLATE_SCRIPT_NAMES = new Set([
+  'docs:check-links',
+  'generate:coordinator-reference',
+  'quality-journey:qualify-provider',
   'validate:harness:plan',
   'validate:harness',
   'validate:harness:ci',

@@ -42,7 +42,7 @@ run(process.execPath, ['e2e/apply-migrations.mjs'])
 const fixtureCodexHome = mkdtempSync(join(tmpdir(), 'appraise-e2e-codex-'))
 process.once('exit', () => rmSync(fixtureCodexHome, { recursive: true, force: true }))
 
-const server = spawn('npx', ['next', 'start', '-p', port], {
+const server = spawn('npx', ['next', 'start', '-H', '127.0.0.1', '-p', port], {
   cwd: process.cwd(),
   stdio: 'inherit',
   shell: process.platform === 'win32',
