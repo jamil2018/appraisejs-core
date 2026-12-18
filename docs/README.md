@@ -19,6 +19,8 @@ Review [docs impact](../AGENTS.md#product-docs-impact) before submitting a chang
 - [Development harness](development-harness.md) · [Generated files](agent-generated-artifacts.md) · [Scaffold sync](scaffold-template-sync.md)
 - [Release checks](release-readiness.md) · [Docs site handoff](product-site-handoff.md)
 
+For implementation history and qualification evidence, see the [internal index](../tasks/internal/README.md).
+
 ## Operate and troubleshoot
 
 | Question                                | Reference                                                                                                                                         |
@@ -28,17 +30,3 @@ Review [docs impact](../AGENTS.md#product-docs-impact) before submitting a chang
 | Is a Journey blocked or being upgraded? | [Operator guide](quality-journey-operator-guide.md) · [Recovery](quality-journey-recovery.md) · [Compatibility](quality-journey-compatibility.md) |
 | How was a result produced?              | [Test run runtime](test-run-runtime.md) · [Repository export](repository-export-runtime.md)                                                       |
 | How do external agents connect?         | [MCP setup](agent-mcp-setup.md) · [CLI recovery](cli-skills-and-recovery.md) · [Lifecycle flow](agent-lifecycle-flow.md)                          |
-
-## Understand a design decision
-
-- [Step Definition identity](decisions/0002-unified-step-definition-authority.md) explains the
-  [operation contract](operation-catalog-contract.md) shared by manual and agent authoring.
-- [Appraise-owned sessions](decisions/0003-appraise-owned-lifecycle-sessions.md) and
-  [Journey contracts](quality-journey-contracts.md) explain who can advance work.
-  [Hosting decisions](decisions/0005-codex-app-server-journeys.md) and
-  [qualification boundaries](decisions/0006-trusted-local-codex-journey-agent.md) record narrower milestones.
-- [Chat and Journey design review](design/chat-first/README.md) includes a simulated checkout and open checks.
-
-For work in progress, consult the [provider runtime checklist](../tasks/agent-runtime/todo.md)
-and [Journey knowledge proposal](../tasks/journey-design-and-product-knowledge.md).
-Treat proposed extensions and unqualified providers as future work. Use the operator guide for current behavior.

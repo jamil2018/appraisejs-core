@@ -10,11 +10,11 @@
 > Runtime/provider qualification and public managed opt-in remain open; M06 STOP and spent-attempt evidence are preserved.
 > Earlier checkpoints below retain their historical scope.
 
-> M10 adds [internal Triager and lifecycle](../../docs/quality-journey-internal-triage.md) on M09 merge `38c2ca82`.
+> M10 adds [internal Triager and lifecycle](../internal/journey/quality-journey-internal-triage.md) on M09 merge `38c2ca82`.
 > Disposable verification is scoped separately from runtime/provider qualification, which remains open.
 > Earlier roadmap checkpoints below are historical evidence.
 
-> M08 implements [internal Discovery](../../docs/quality-journey-internal-discovery.md) from M07 merge
+> M08 implements [internal Discovery](../internal/journey/quality-journey-internal-discovery.md) from M07 merge
 > `84fce1cd` with M06 merge `e8adf05b` in its ancestry. M06 STOP and spent-attempt evidence remain historical.
 > The M08 fixture scope covers anonymous discovery and protected-access denial. A live protected-access run needs
 > separate authorization. Runtime and provider qualification remain open.

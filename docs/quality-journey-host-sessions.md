@@ -48,7 +48,7 @@ This evidence is distinct from M02's trusted-agent scripted native conformance. 
 
 ## M04 provider intent integration
 
-[Provider dispatch and wake intent](quality-journey-provider-intents.md) adds internal durable run correlation, a conservative send boundary and transactional wake hints. Transfer now checks provider uncertainty independently of terminal attempt status. This is persistence/service verification only: production dispatch and M05 transport supervision remain unavailable. Earlier M03 scope statements describe its delivered boundary.
+[Provider dispatch and wake intent](../tasks/internal/journey/quality-journey-provider-intents.md) adds internal durable run correlation, a conservative send boundary and transactional wake hints. Transfer now checks provider uncertainty independently of terminal attempt status. This is persistence/service verification only: production dispatch and M05 transport supervision remain unavailable. Earlier M03 scope statements describe its delivered boundary.
 
 ## M12 internal hosting-mode transfer and rollback
 

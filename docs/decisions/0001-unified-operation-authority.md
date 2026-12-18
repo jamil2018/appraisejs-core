@@ -110,5 +110,5 @@ human projection and compatibility action alias. `npm run release:check:operatio
 wrapper purity and exact descriptor/handler closure. `npm run operation:certify -- --require-complete` requires one
 handler, both projections, alias uniqueness, and sealed capsule eligibility for every active operation.
 
-The implementation plan and edge-case inventory remain in
-`codex/development plan/appraise-0.5/architectural-migrations/04-unified-operation-catalog-human-agent-authoring-and-capsule-compilation.md`.
+For current enforcement and publication rules, use the [operation contract](../operation-catalog-contract.md)
+and [Step Definition guidance](../reusable-playwright-step-definitions.md).

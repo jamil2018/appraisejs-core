@@ -9,15 +9,15 @@
 > M11 repository verification: [pause, interruption and restart](M11-VERIFICATION.md), on the freshly fetched M10 base.
 > This is disposable internal implementation evidence; runtime/provider qualification, M12+, shipping and public managed opt-in remain outside scope. Earlier checkpoints below are historical.
 
-> M10 adds [internal Triager and lifecycle](../../docs/quality-journey-internal-triage.md) on M09 merge `38c2ca82`.
+> M10 adds [internal Triager and lifecycle](../internal/journey/quality-journey-internal-triage.md) on M09 merge `38c2ca82`.
 > Disposable verification is scoped separately from runtime/provider qualification, which remains open.
 > Earlier roadmap checkpoints below are historical evidence.
 
-> M09 implements [internal Scenario Designer and Automator](../../docs/quality-journey-internal-scenario-automation.md)
+> M09 implements [internal Scenario Designer and Automator](../internal/journey/quality-journey-internal-scenario-automation.md)
 > from M08 merge `308660c7`. Verification covers disposable scoped MCP and exact Browser review through preparation.
 > Runtime and provider qualification remain open. The earlier implementation checkpoints below are historical.
 
-> M08 implements [internal Discovery](../../docs/quality-journey-internal-discovery.md) from M07 merge
+> M08 implements [internal Discovery](../internal/journey/quality-journey-internal-discovery.md) from M07 merge
 > `84fce1cd` with M06 merge `e8adf05b` in its ancestry. M06 STOP and spent-attempt evidence remain historical.
 > The M08 fixture scope covers anonymous discovery and protected-access denial. A live protected-access run needs
 > separate authorization. Runtime and provider qualification remain open.
@@ -72,7 +72,7 @@ model. That investigation checkpoint is historical; the separately authorized fi
 
 Keep users in AppraiseJS for briefs, questions, reviews, consent, progress, recovery and results. Run Codex as a supervised local backend using MCP. There is no chat composer, transcript product, manual prompt handoff, or requirement to open Codex desktop in the normal flow. Native provider sign-in and target-site login may still require a browser; no-chat does not mean unattended authentication.
 
-This document and [task list](todo.md) supersede the stock Codex desktop/plugin roadmap and ADR-0004 for future Journey work by user decision on 2026-10-13. Codex CLI's `codex app-server` supplies the supervised backend; AppraiseJS owns the UI and MCP-mediated lifecycle. Existing `tasks/plan.md` and `tasks/todo.md` cover unrelated work and are preserved. The retired coordinator [register](../../codex/development%20plan/appraise-0.5/product%20direction/managed-quality-journey-coordinator/TASK_REGISTER.md) is historical evidence only, not an active continuation queue. Its GC2 pass and unfinished C3.3 / GC3 REVISE result retain their original meaning; section 3 remained incomplete, section 4 unstarted and authentication closed at retirement. No old gate becomes an app-server pass. Selecting this direction does not authorize live Journeys or start implementation; M00-r3 now settles the approved design contract; runtime qualification and later implementation require separate instruction.
+This document and [task list](todo.md) supersede the stock Codex desktop/plugin roadmap and ADR-0004 for future Journey work by user decision on 2026-10-13. Codex CLI's `codex app-server` supplies the supervised backend; AppraiseJS owns the UI and MCP-mediated lifecycle. Existing `tasks/plan.md` and `tasks/todo.md` cover unrelated work and are preserved. The retired coordinator [register](../internal/qualification/desktop/stock-codex/TASK_REGISTER.md) is historical evidence only, not an active continuation queue. Its GC2 pass and unfinished C3.3 / GC3 REVISE result retain their original meaning; section 3 remained incomplete, section 4 unstarted and authentication closed at retirement. No old gate becomes an app-server pass. Selecting this direction does not authorize live Journeys or start implementation; M00-r3 now settles the approved design contract; runtime qualification and later implementation require separate instruction.
 
 Review includes current dirty handoff/UI and qualification work, which this planning task does not modify. No production process, authentication, MCP mutation, database migration, commit or publication is part of this review.
 

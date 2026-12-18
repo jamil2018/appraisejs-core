@@ -22,6 +22,6 @@ paid managed service were outside this decision.
 
 ## Delivery and verification
 
-The [retired register](<../../codex/development plan/appraise-0.5/product direction/managed-quality-journey-coordinator/TASK_REGISTER.md>)
+The [retired register](../../tasks/internal/qualification/desktop/stock-codex/TASK_REGISTER.md)
 preserves the bounded evidence and unresolved GC3 gate. It cannot qualify the replacement.
 For an existing desktop handoff, follow the [migration procedure](../quality-journey-operator-guide.md#migrate-a-legacy-journey).

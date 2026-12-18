@@ -23,7 +23,7 @@ When instructions conflict, follow this order:
 2. This `AGENTS.md` file for repo-specific safety and routing.
 3. Source code, tests, schemas, and config files.
 4. Current docs such as `docs/*`, `README.md`, and `CONTRIBUTING.md`.
-5. Historical plans under `codex/development plan/*`, which are reference-only unless the user names one.
+5. Historical records under [internal engineering notes](tasks/internal/README.md), which are reference-only unless the user names one.
 
 ## Sources of Truth
 
