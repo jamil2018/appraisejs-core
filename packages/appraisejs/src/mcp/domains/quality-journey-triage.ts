@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { utcTimestamp } from '../../utc-timestamp.js'
 
 import type { McpRegistryContext } from '../registry.js'
 import { text } from '../shared.js'
@@ -164,7 +165,7 @@ const workerResult = z
       z.object({ code: id, summary: boundedText, evidence: z.array(hash), requiredResolution: boundedText }).strict(),
     ),
     unresolvedQuestions: z.array(z.object({ questionId: id, prompt: boundedText, required: z.boolean() }).strict()),
-    submittedAt: z.string().datetime(),
+    submittedAt: utcTimestamp,
   })
   .strict()
 

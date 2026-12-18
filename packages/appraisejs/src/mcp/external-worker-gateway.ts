@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { utcTimestamp } from '../utc-timestamp.js'
 
 import { registerAppraiseOperations, type McpRegistryContext } from './registry.js'
 
@@ -59,7 +60,7 @@ const bindingSchema = z
     expectedInputHash: digest,
     expectedScopeHash: digest,
     assignmentSecret: z.string().min(32).max(2000),
-    expiresAt: z.string().datetime(),
+    expiresAt: utcTimestamp,
   })
   .strict()
   .refine(binding => Boolean(binding.coordinatorSessionId || binding.coordinatorHandoffId), {

@@ -1,12 +1,12 @@
+import { ZipArchive } from 'archiver'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServiceError } from '@/services/shared/errors'
 import { NextRequest } from 'next/server'
 
-const { mockFindFirst, mockReadBytes, mockReadNative, archiveState } = vi.hoisted(() => ({
+const { mockFindFirst, mockReadBytes, mockReadNative } = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
   mockReadBytes: vi.fn(),
   mockReadNative: vi.fn(),
-  archiveState: { names: [] as string[] },
 }))
 
 vi.mock('@/config/db-config', () => ({ default: { testRun: { findFirst: mockFindFirst } } }))
@@ -16,30 +16,12 @@ vi.mock('@/services/test-run/test-run-artifact-access-service', () => ({
     readNativeSource = mockReadNative
   },
 }))
-vi.mock('archiver', () => ({
-  default: vi.fn(() => {
-    const listeners = new Map<string, Array<(value?: Buffer) => void>>()
-    return {
-      on(event: string, callback: (value?: Buffer) => void) {
-        listeners.set(event, [...(listeners.get(event) ?? []), callback])
-      },
-      append(_bytes: Buffer, options: { name: string }) {
-        archiveState.names.push(options.name)
-      },
-      finalize() {
-        for (const callback of listeners.get('data') ?? []) callback(Buffer.from('zip'))
-        for (const callback of listeners.get('end') ?? []) callback()
-      },
-    }
-  }),
-}))
-
 import { GET } from './route'
 
 describe('test run download route', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    archiveState.names = []
+    vi.spyOn(ZipArchive.prototype, 'append')
   })
 
   it('returns 404 when the test run does not exist', async () => {
@@ -73,7 +55,12 @@ describe('test run download route', () => {
       params: Promise.resolve({ runId: 'run-1' }),
     })
     expect(response.status).toBe(200)
-    expect(archiveState.names).toEqual(['cucumber.json', 'logs/cucumber.log', 'traces/case-1.zip'])
+    expect(Buffer.from(await response.arrayBuffer()).subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04'))
+    expect(vi.mocked(ZipArchive.prototype.append).mock.calls.map(([, entry]) => entry?.name)).toEqual([
+      'cucumber.json',
+      'logs/cucumber.log',
+      'traces/case-1.zip',
+    ])
     expect(mockReadBytes).toHaveBeenLastCalledWith({
       runId: 'run-1',
       kind: 'trace',
@@ -98,7 +85,11 @@ describe('test run download route', () => {
       params: Promise.resolve({ runId: 'run-1' }),
     })
     expect(response.status).toBe(200)
-    expect(archiveState.names).toEqual(['cucumber.json', 'logs/cucumber.log'])
+    expect(Buffer.from(await response.arrayBuffer()).subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04'))
+    expect(vi.mocked(ZipArchive.prototype.append).mock.calls.map(([, entry]) => entry?.name)).toEqual([
+      'cucumber.json',
+      'logs/cucumber.log',
+    ])
   })
 
   it('returns an opaque conflict for oversized capsule archives', async () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { utcTimestamp } from '../../utc-timestamp.js'
 import type { McpRegistryContext } from '../registry.js'
 import { text } from '../shared.js'
 
@@ -10,7 +11,6 @@ const id = z
   .min(1)
   .max(200)
   .regex(/^[A-Za-z0-9._:-]+$/)
-const timestamp = z.string().datetime()
 const boundedText = z.string().trim().min(1).max(8_000)
 const coordinatorSession = {
   coordinatorSessionId: z.string().min(1).max(200).optional(),
@@ -462,7 +462,7 @@ const workerResult = z
       z.object({ code: id, summary: boundedText, evidence: z.array(hash), requiredResolution: boundedText }).strict(),
     ),
     unresolvedQuestions: z.array(z.object({ questionId: id, prompt: boundedText, required: z.boolean() }).strict()),
-    submittedAt: timestamp,
+    submittedAt: utcTimestamp,
   })
   .strict()
   .refine(
@@ -617,8 +617,8 @@ const revalidationPolicy = z
   .strict()
 const observationBundle = discoveryBundleBase
   .extend({
-    observedAt: timestamp,
-    targetSnapshot: z.object({ snapshotId: id, capturedAt: timestamp, contentHash: hash }).strict(),
+    observedAt: utcTimestamp,
+    targetSnapshot: z.object({ snapshotId: id, capturedAt: utcTimestamp, contentHash: hash }).strict(),
     observations: z
       .array(
         z
@@ -678,7 +678,7 @@ const resourceEntry = z
   .strict()
 const resourceResolutionBundle = discoveryBundleBase
   .extend({
-    resolvedAt: timestamp,
+    resolvedAt: utcTimestamp,
     destinationModuleId: id,
     approvedRequirementIds: z.array(id).min(1).max(512),
     reusable: z.array(resourceEntry.extend({ reasonCode: z.literal('COMPATIBLE') }).strict()).max(512),
