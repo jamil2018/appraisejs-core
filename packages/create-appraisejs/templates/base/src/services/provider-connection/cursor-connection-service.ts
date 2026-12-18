@@ -1,3 +1,4 @@
+import { createNativeSignIn, nativeSessionBusy } from './native-sign-in'
 import { journeyRuntimeKey, type JourneyRuntimeScope } from './journey-runtime'
 import { markChat } from '@/services/conversation/chat-reply-progress'
 import { grokJourneyDeadlineMs, type ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
@@ -13,8 +14,20 @@ import { createCursorChatTransport, createCursorJourneyTransport } from './curso
 import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
 
+function sessionFailure(command: 'login' | 'logout'): CursorConnectionStatus {
+  return {
+    state: 'failed',
+    message:
+      command === 'login'
+        ? 'Grok Build could not complete sign-in. Make sure this Mac can open its default browser, then try again.'
+        : 'Grok Build could not sign out.',
+  }
+}
+
 export type CursorConnectionStatus = {
   state: 'unavailable' | 'disconnected' | 'authorizing' | 'connected' | 'failed'
+  preparing?: true
+  attemptId?: string
   message?: string
 }
 
@@ -68,6 +81,21 @@ export function createCursorConnection(
   canConnectWithoutProfile: () => Promise<boolean> = async () => false,
 ) {
   let operation: 'login' | 'logout' | undefined
+  let login: ReturnType<typeof createNativeSignIn> | undefined
+  function progress(): CursorConnectionStatus {
+    return login?.progress() ?? { state: 'authorizing' }
+  }
+
+  async function cancel(attemptId: string): Promise<CursorConnectionStatus> {
+    if (!login || login.id !== attemptId) return status()
+    login.cancel()
+    login = undefined
+    operation = undefined
+    revision++
+    failure = undefined
+    return { state: 'disconnected', message: 'Sign-in cancelled. You can close the provider tab or try again.' }
+  }
+
   let failure: CursorConnectionStatus | undefined
   let revision = 0
   let activeReads = 0
@@ -85,7 +113,7 @@ export function createCursorConnection(
   }
 
   async function status(): Promise<CursorConnectionStatus> {
-    if (operation) return { state: 'authorizing' }
+    if (operation) return progress()
     const startedAt = revision
     if (await canConnectWithoutProfile()) {
       return startedAt === revision ? (failure ?? { state: 'disconnected' }) : status()
@@ -108,31 +136,33 @@ export function createCursorConnection(
   }
 
   async function changeSession(command: 'login' | 'logout'): Promise<CursorConnectionStatus> {
-    if (operation) return { state: 'authorizing' }
-    if (activeReads > 0) return { state: 'connected', message: 'Wait for the current lookup to finish.' }
+    const busy = nativeSessionBusy(operation, activeReads, progress)
+    if (busy) return busy
     operation = command
-    revision += 1
     failure = undefined
+    const attempt = command === 'login' ? createNativeSignIn() : undefined
+    login = attempt
+    revision += 1
     catalog.clear()
     await journeyTransport?.clear()
     await retireChat()
 
     async function finish(cli: CursorCli) {
       try {
-        const result = await cli.auth(command)
+        const result = await cli.auth(command, attempt?.signal, attempt?.launch)
+        if (attempt?.signal.aborted) return
+        login = undefined
         if (result.exitCode !== 0 || Boolean(await readAccount(cli)) !== (command === 'login')) {
           throw new Error('Grok Build did not confirm the requested session change.')
         }
       } catch {
-        failure = {
-          state: 'failed',
-          message:
-            command === 'login'
-              ? 'Grok Build could not complete sign-in. Make sure this Mac can open its default browser, then try again.'
-              : 'Grok Build could not sign out.',
-        }
+        if (attempt?.signal.aborted) return
+        failure = sessionFailure(command)
       } finally {
-        operation = undefined
+        if (!attempt?.signal.aborted) {
+          login = undefined
+          operation = undefined
+        }
       }
     }
 
@@ -140,20 +170,24 @@ export function createCursorConnection(
       void resolveCli()
         .catch(() => undefined)
         .then(cli => {
+          if (attempt?.signal.aborted) return
           if (cli) return finish(cli)
+          login = undefined
           failure = { state: 'failed', message: 'Grok Build’s verified CLI could not be prepared. Try again.' }
           operation = undefined
         })
-      return { state: 'authorizing' }
+      return progress()
     }
     const cli = await resolveCli()
+    if (attempt?.signal.aborted) return status()
     if (!cli) {
+      login = undefined
       operation = undefined
       return unavailable
     }
     if (command === 'login') {
       void finish(cli)
-      return { state: 'authorizing' }
+      return progress()
     }
     await finish(cli)
     return failure ?? { state: 'disconnected' }
@@ -484,6 +518,7 @@ export function createCursorConnection(
 
   return {
     status,
+    cancel,
     signIn: () => changeSession('login'),
     signOut: () => changeSession('logout'),
     bindLookup: () => bindRead<boolean, false>(false),
@@ -504,6 +539,7 @@ const connection = (processState.appraiseCursorConnection ??= createCursorConnec
 
 export const updateCursorChatPresence = connection.presence
 export const getCursorConnection = connection.status
+export const cancelCursorSignIn = connection.cancel
 export const startCursorSignIn = connection.signIn
 export const disconnectCursor = connection.signOut
 export const bindCursorLookup = connection.bindLookup

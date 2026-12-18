@@ -16,6 +16,8 @@ const stateLabel = {
 
 export type NativeProviderStatus = {
   state: 'unavailable' | 'disconnected' | 'authorizing' | 'connected' | 'failed'
+  preparing?: true
+  attemptId?: string
   message?: string
   requiresDisconnect?: true
 }
@@ -28,6 +30,7 @@ type SettingsProps<T extends NativeProviderStatus> = {
   setup: { href: string; label: string }
   read: () => Promise<T>
   connect: () => Promise<T>
+  cancel: (attemptId: string) => Promise<T>
   disconnect: () => Promise<T>
 }
 
@@ -46,14 +49,14 @@ function useNativeProviderStatus<T extends NativeProviderStatus>(props: Settings
       if (!active) return
       if (!updated) return setActionError(true)
       setStatus(updated)
-      if (updated.state === 'authorizing') timer = setTimeout(poll, 1800)
+      if (updated.state === 'authorizing') timer = setTimeout(poll, updated.preparing ? 350 : 1800)
     }
-    timer = setTimeout(poll, 1800)
+    timer = setTimeout(poll, status.preparing ? 350 : 1800)
     return () => {
       active = false
       clearTimeout(timer)
     }
-  }, [status.state, busy, read])
+  }, [status.state, status.preparing, busy, read])
 
   function act(action: () => Promise<T>) {
     setActionError(false)
@@ -89,20 +92,29 @@ function ConnectionControl<T extends NativeProviderStatus>({
   busy,
   act,
   connect,
+  cancel,
   disconnect,
   name,
-}: Pick<SettingsProps<T>, 'connect' | 'disconnect' | 'name'> & {
+}: Pick<SettingsProps<T>, 'connect' | 'cancel' | 'disconnect' | 'name'> & {
   status: T
   busy: boolean
   act: (action: () => Promise<T>) => void
 }) {
+  const attemptId = status.attemptId
+  if (status.state === 'authorizing' && attemptId) {
+    return (
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => cancel(attemptId))}>
+        {busy ? 'Cancelling…' : 'Cancel sign-in'}
+      </Button>
+    )
+  }
   if (status.state === 'connected' || status.requiresDisconnect) {
     return <ClearProviderConnection name={name} disabled={busy} onClear={() => act(disconnect)} />
   }
   if (!connectableStates.has(status.state)) return null
   return (
     <Button size="sm" disabled={busy} onClick={() => act(connect)}>
-      Connect {name}
+      {busy ? `Preparing ${name}…` : `Connect ${name}`}
     </Button>
   )
 }
@@ -118,7 +130,11 @@ export function NativeProviderSettings<T extends NativeProviderStatus>(props: Se
       description={
         actionError
           ? `Couldn’t check ${props.name}. Refresh AI providers and try again.`
-          : status.message || props.description[status.state]
+          : status.preparing || (busy && connectableStates.has(status.state) && !status.requiresDisconnect)
+            ? `Preparing ${props.name}… Sign-in will open automatically.`
+            : status.state === 'authorizing' && !status.attemptId
+              ? 'Checking your connection…'
+              : status.message || props.description[status.state]
       }
       actions={
         <ConnectionControl
@@ -126,6 +142,7 @@ export function NativeProviderSettings<T extends NativeProviderStatus>(props: Se
           busy={busy}
           act={act}
           connect={props.connect}
+          cancel={props.cancel}
           disconnect={props.disconnect}
           name={props.name}
         />

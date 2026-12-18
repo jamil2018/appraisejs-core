@@ -7,6 +7,8 @@ import {
 import { CollaborationOperationState, TestRunEvidenceHealth, TestRunStatus, TestRunResult } from '@prisma/client'
 import { z } from 'zod'
 
+import { coverageIntro, historyIntro, normalized } from '@/services/reconciliation/feature-knowledge'
+import { answerFeatureResults } from './feature-results'
 import prisma from '@/config/db-config'
 import { workspaceRecordKinds, type ConversationRecord } from '@/lib/conversation/workspace-records'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
@@ -44,6 +46,8 @@ import { suitePrefillSchema } from './suite-prefill'
 
 const toolActivity = new Map<string, CompletedChatActivity>([
   ['saved_scenario_inventory', 'counting'],
+  ['review_feature_history', 'searching'],
+  ['investigate_feature_results', 'searching'],
   ['latest_saved_report', 'reports'],
   ['recent_run_outcomes', 'outcomes'],
   ['read_studio_inventory', 'studio'],
@@ -299,6 +303,61 @@ export function bindProjectChatTools(
           text: `This project has ${count} saved test scenario${count === 1 ? '' : 's'}.`,
           records: [{ kind: 'TEST_CASE', id: targetProjectId, destination: 'list', title: 'Open Test scenarios' }],
         }
+      },
+    }),
+    defineTool({
+      name: 'review_superseded_tests',
+      kind: 'human handoff',
+      description:
+        'Open a local comparison of older tests and potential replacements across Journeys and repository changes. Each archive requires separate human review.',
+      schema: z.object({}).strict(),
+      parameters: strictObject(),
+      async run() {
+        return {
+          text: coverageIntro + ' Review candidates below. No tests have been changed.',
+          records: [{ kind: 'TEST_CASE', id: targetProjectId, destination: 'list', title: 'Open active tests' }],
+        }
+      },
+    }),
+    defineTool({
+      name: 'review_feature_history',
+      kind: 'read',
+      description:
+        'Trace local code diffs and reverse dependencies since each test ran. Open the local impact panel for affected features and suggested retests. Use * for all features.',
+      schema: z.object({ feature: z.string().trim().min(1).max(120), project: z.string().trim().max(160) }).strict(),
+      parameters: strictObject({
+        feature: { type: 'string', description: 'Feature or functionality name only.' },
+        project: {
+          type: 'string',
+          description: 'Exact project name if explicitly named by the user, otherwise empty string.',
+        },
+      }),
+      async run({ feature, project }) {
+        const target = await prisma.targetProject.findUniqueOrThrow({
+          where: { id: targetProjectId },
+          select: { displayName: true },
+        })
+        if (project && normalized(project) !== normalized(target.displayName))
+          return { text: 'Select the requested project before reviewing its history.', records: [] }
+        return { text: feature === '*' ? historyIntro : historyIntro + ' Feature — ' + feature, records: [] }
+      },
+    }),
+    defineTool({
+      name: 'investigate_feature_results',
+      kind: 'read',
+      description:
+        'Find the newest test results for a named feature across modules, suites, scenarios, Journey runs and reports. Checks the matching tests and evidence locally. Use a concise feature name without project or request wording.',
+      schema: z.object({ feature: z.string().trim().min(1).max(120), project: z.string().trim().max(160) }).strict(),
+      parameters: strictObject({
+        feature: { type: 'string', description: 'Feature or functionality name only.' },
+        project: {
+          type: 'string',
+          description: 'Exact project name if explicitly named by the user, otherwise empty string.',
+        },
+      }),
+      async run({ feature, project }) {
+        const { content, records } = await answerFeatureResults(targetProjectId, feature, project)
+        return { text: content, records }
       },
     }),
     defineTool({

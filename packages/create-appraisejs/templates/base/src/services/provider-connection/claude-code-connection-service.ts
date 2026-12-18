@@ -1,3 +1,4 @@
+import { completeNativeSession, createNativeSignIn, nativeSessionBusy } from './native-sign-in'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -22,8 +23,18 @@ import { bindVerifiedNativeLookup } from './native-lookup-binding'
 import { journeyRuntimeIdleMs, journeyRuntimeKey, type JourneyRuntimeScope } from './journey-runtime'
 import type { ClaudeNativeSessionDispatch } from './claude-code-native-sessions'
 
+function sessionFailure(command: 'login' | 'logout', error: unknown): ClaudeCodeConnectionStatus {
+  if (error instanceof ClaudeCodeLegacyCredentialError) return legacyCredential
+  return {
+    state: 'failed',
+    message: command === 'login' ? 'Claude Code could not complete sign-in.' : 'Claude Code could not sign out.',
+  }
+}
+
 export type ClaudeCodeConnectionStatus = {
   state: 'unavailable' | 'disconnected' | 'authorizing' | 'connected' | 'failed'
+  preparing?: true
+  attemptId?: string
   message?: string
   requiresDisconnect?: true
 }
@@ -76,6 +87,10 @@ function identifySubscription(auth: z.infer<typeof authStatus>) {
   return JSON.stringify([subscription.data.email, auth.orgId, subscription.data.subscriptionType])
 }
 
+function sessionFailureIfMissingSubscription(session: z.infer<typeof authStatus>) {
+  return session.loggedIn && !identifySubscription(session) ? subscriptionRequired : undefined
+}
+
 async function readSession(
   cli: ClaudeCodeCli,
   signal?: AbortSignal,
@@ -102,13 +117,30 @@ async function observedSubscription(cli: ClaudeCodeCli): Promise<ClaudeCodeConne
 export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeCli | undefined>) {
   const sessionEpoch = randomUUID()
   let operation: 'login' | 'logout' | undefined
+  let login: ReturnType<typeof createNativeSignIn> | undefined
+  function progress(): ClaudeCodeConnectionStatus {
+    return login?.progress() ?? { state: 'authorizing' }
+  }
+
+  async function cancel(attemptId: string): Promise<ClaudeCodeConnectionStatus> {
+    if (!login || login.id !== attemptId) return status()
+    login.cancel()
+    login = undefined
+    operation = undefined
+    revision++
+    failure = undefined
+    return { state: 'disconnected', message: 'Sign-in cancelled. You can close the provider tab or try again.' }
+  }
+
+  // Keep only executable metadata from the disconnected check, never an account or a session.
+  let loginCandidate: { cli: ClaudeCodeCli; until: number } | undefined
   let failure: ClaudeCodeConnectionStatus | undefined
   let revision = 0
   let activeReads = 0
   const catalog = createNativeModelCatalog()
 
   async function status(): Promise<ClaudeCodeConnectionStatus> {
-    if (operation) return { state: 'authorizing' }
+    if (operation) return progress()
     const startedAt = revision
     const cli = await resolveCli()
     if (startedAt !== revision) return status()
@@ -116,54 +148,58 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     if (failure) return failure
     const observed = await observedSubscription(cli)
     if (startedAt !== revision) return status()
+    loginCandidate = observed.state === 'disconnected' ? { cli, until: Date.now() + 60_000 } : undefined
     return observed
   }
 
   async function changeSession(command: 'login' | 'logout'): Promise<ClaudeCodeConnectionStatus> {
-    if (operation) return { state: 'authorizing' }
-    if (activeReads > 0) return { state: 'connected', message: 'Wait for the current lookup to finish.' }
+    const busy = nativeSessionBusy(operation, activeReads, progress)
+    if (busy) return busy
     operation = command
+    const attempt = command === 'login' ? createNativeSignIn() : undefined
+    login = attempt
     revision += 1
     failure = undefined
     catalog.clear()
     releaseChat()
+    const candidate = loginCandidate
+    loginCandidate = undefined
     await retireJourney()
 
-    const cli = await resolveCli()
+    const cli = command === 'login' && candidate && candidate.until > Date.now() ? candidate.cli : await resolveCli()
+    if (attempt?.signal.aborted) return status()
     if (!cli) {
+      login = undefined
       operation = undefined
       return unavailable
     }
 
     const finish = async () => {
       try {
-        const result = await cli.run(command)
+        const result = await cli.run(
+          command,
+          attempt ? { signal: attempt.signal, onLoginLaunch: attempt.launch } : undefined,
+        )
+        if (attempt?.signal.aborted) return
+        login = undefined
         if (result.exitCode !== 0) throw new Error('Claude Code did not confirm the requested session change.')
         const session = await readSession(cli)
         if (session.loggedIn !== (command === 'login')) {
           throw new Error('Claude Code did not confirm the requested session change.')
         }
-        if (session.loggedIn && !identifySubscription(session)) failure = subscriptionRequired
+        failure = sessionFailureIfMissingSubscription(session) ?? failure
       } catch (error) {
-        failure =
-          error instanceof ClaudeCodeLegacyCredentialError
-            ? legacyCredential
-            : {
-                state: 'failed',
-                message:
-                  command === 'login' ? 'Claude Code could not complete sign-in.' : 'Claude Code could not sign out.',
-              }
+        if (attempt?.signal.aborted) return
+        failure = sessionFailure(command, error)
       } finally {
-        operation = undefined
+        if (!attempt?.signal.aborted) {
+          login = undefined
+          operation = undefined
+        }
       }
     }
 
-    if (command === 'login') {
-      void finish()
-      return { state: 'authorizing' }
-    }
-    await finish()
-    return failure ?? { state: 'disconnected' }
+    return completeNativeSession(command, finish, progress, () => failure ?? { state: 'disconnected' })
   }
 
   async function bindLookup() {
@@ -556,6 +592,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
 
   return {
     status,
+    cancel,
     signIn: () => changeSession('login'),
     signOut: () => changeSession('logout'),
     bindLookup,
@@ -572,6 +609,7 @@ const processState = globalThis as typeof globalThis & {
 const connection = (processState.appraiseClaudeCodeConnection ??= createClaudeCodeConnection(resolveClaudeCodeCli))
 
 export const getClaudeCodeConnection = connection.status
+export const cancelClaudeCodeSignIn = connection.cancel
 export const startClaudeCodeSignIn = connection.signIn
 export const disconnectClaudeCode = connection.signOut
 export const bindClaudeCodeLookup = connection.bindLookup

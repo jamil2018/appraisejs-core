@@ -1,5 +1,6 @@
 'use server'
 
+import { coverageRequest, coverageReply } from '@/services/reconciliation/feature-knowledge'
 import prisma from '@/config/db-config'
 import { recoverChat } from '@/services/conversation/chat-journal'
 import { revalidatePath } from 'next/cache'
@@ -58,6 +59,7 @@ import { answerRunFailure } from '@/services/conversation/run-failure-explanatio
 import { answerRecentFailures, resolveFailureReference } from '@/services/conversation/failure-chat-references'
 import { answerChatRerun, answerRerunOutcome } from '@/services/conversation/chat-historical-rerun'
 import { answerRunStatus } from '@/services/conversation/run-status-request'
+import { answerFeatureResults, featureResultsRequest } from '@/services/conversation/feature-results'
 import { answerProjectRunStats } from '@/services/conversation/project-run-stats'
 import { countSavedScenarios } from '@/services/test-case/test-case-service'
 import { answerSuiteRunRequest } from '@/services/conversation/suite-run-request'
@@ -309,6 +311,13 @@ async function answerLocalWorkspaceRequest(
     }
   if (/^(?:show|check) (?:the )?(?:run|execution) (?:activity|status)[.!?]?$/i.test(content))
     return answerActivityRequest(targetProjectId, conversationId, context)
+  const coverage = await coverageReply(prisma, targetProjectId, content)
+  if (coverage) return coverage
+  const feature = !context && featureResultsRequest(content)
+  if (feature) {
+    reportChatActivity('searching')
+    return answerFeatureResults(targetProjectId, feature)
+  }
   const report = parseConversationReportRequest(content)
   if (report) return answerReportRequest(targetProjectId, report)
   switch (action?.id) {
@@ -527,7 +536,7 @@ export async function submitConversationMessage(input: unknown) {
       return savedTurnResponse(saved, false)
     }
     const previewCaseDeletion = Boolean(parseCaseDeletionRequest(content))
-    if (isCaseDeletionRequest(content) && !previewCaseDeletion)
+    if (isCaseDeletionRequest(content) && !previewCaseDeletion && !coverageRequest(content))
       throw new ServiceError(
         'Name the test cases in quotes, separated by commas, to review the exact set.',
         'VALIDATION',

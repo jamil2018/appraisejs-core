@@ -1,3 +1,4 @@
+import { planDecisionCleanup } from '@/services/reconciliation/decision-retention'
 import prisma from '@/config/db-config'
 import { scenarioDraftContentSchema } from '@/lib/authoring-scenario-draft'
 import { encodeCleanPublicationBindingV2 } from '@/lib/quality-journey/first-publication-binding-v2'
@@ -1001,6 +1002,7 @@ async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetP
     .sort(compare)
   if (!activeIds.length) return
   await deletionReferences(tx, activeIds, targetProjectId, budget)
+  const cleanDecisions = await planDecisionCleanup(tx, targetProjectId, activeIds)
   const old = await oldRelationships(tx, activeIds, targetProjectId, budget)
   const owned = await children(tx, activeIds, targetProjectId, budget)
   const orphanIds = await orphanIdentifiers(tx, old.tags, activeIds, targetProjectId, budget)
@@ -1013,6 +1015,7 @@ async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetP
     newRoots: [],
     deleted,
   })
+  await cleanDecisions()
   await removeChildren(tx, activeIds, owned)
   const result = await tx.testCase.deleteMany({
     where: { id: { in: activeIds }, targetProjectId, archivedAt: null, collaborationManaged: false },

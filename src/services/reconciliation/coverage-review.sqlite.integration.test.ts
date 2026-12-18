@@ -21,7 +21,8 @@ async function fixture(work: (db: PrismaClient, path: string) => Promise<void>) 
   const path = await mkdtemp(join(tmpdir(), 'coverage-test-'))
   const file = join(path, 'db.sqlite')
   await copyMigratedTestDatabase(file)
-  const db = new PrismaClient({ datasources: { db: { url: 'file:' + file } } })
+  // The prepared Journey fixture temporarily changes connection-local SQLite PRAGMAs.
+  const db = new PrismaClient({ datasources: { db: { url: `file:${file}?connection_limit=1` } } })
   try {
     await work(db, path)
   } finally {
@@ -44,6 +45,8 @@ it(
         reuseFixtureProject: true,
         consentFixture: true,
       })
+      const [enforcement] = await db.$queryRaw<Array<{ foreign_keys: bigint }>>`PRAGMA foreign_keys`
+      expect(Number(enforcement.foreign_keys)).toBe(1)
       const { targetProjectId, journeyId } = target
       const old = { id: prior.testCaseId }
       expect(prior.journeyId).not.toBe(journeyId)

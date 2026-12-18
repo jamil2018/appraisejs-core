@@ -1,3 +1,4 @@
+import { currentRegressionScope } from '@/services/reconciliation/journey-regressions'
 import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 import { bindJourneyTemplate } from './journey-template-service'
 import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
@@ -500,6 +501,20 @@ export async function confirmQualityJourneyDraft(
     confirmationKey,
     ...(requestedHostingMode === 'APP_SERVER_LOCAL_V1' ? { hostingMode: requestedHostingMode } : {}),
   })
+  // Git reads stay outside the SQLite lock. The transaction verifies the same
+  // scoped draft version and hash before binding its immutable requirement.
+  const preview = await scopedDraft(input, client)
+  if (
+    preview.status === 'ACTIVE' &&
+    preview.version === input.expectedVersion &&
+    preview.draftHash === input.expectedDraftHash &&
+    !(await currentRegressionScope(
+      input.targetProjectId,
+      parseQualityJourneyDraftRequirement(JSON.parse(preview.requirementJson)),
+      client,
+    ))
+  )
+    throw new ServiceError('Regression coverage changed. Review again and refresh before starting.', 'CONFLICT')
   return client.$transaction(async tx => {
     const draft = await scopedDraft(input, tx)
     if (draft.status === 'CONFIRMED') {

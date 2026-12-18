@@ -1,14 +1,20 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { Suspense } from 'react'
+import { LoaderCircle } from 'lucide-react'
 
 import { readChatGptConnection, readChatGptProfiles } from '@/actions/provider-connection/chatgpt-actions'
 import { readClaudeCodeConnection } from '@/actions/provider-connection/claude-actions'
 import { readCursorConnection } from '@/actions/provider-connection/cursor-actions'
+import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import PageHeader from '@/components/typography/page-header'
 import { readActiveProjectCookie } from '@/lib/active-project'
 import { AI_PROVIDERS_PATH } from '@/lib/project-scope'
+import { recentDisconnectedProvider } from '@/services/coordinator/app-managed-journey-provider-cache'
+import { prepareCursorSignIn } from '@/services/provider-connection/cursor-cli'
 import { resolveActiveProject } from '@/services/target-project/target-project-service'
 
+import { ProviderConnectionCard } from '../../settings/provider-connection-card'
 import { providerIcons } from '../../settings/provider-icons'
 import { ChatGptSettings } from '../../settings/chatgpt-settings'
 import { ClaudeCodeSettings } from '../../settings/claude-code-settings'
@@ -23,13 +29,32 @@ const providers = [
   { id: 'cursor', name: 'Grok Build' },
 ] as const
 
-async function providerControls(provider: string) {
+type Provider = (typeof providers)[number]
+
+function CheckingConnection({ provider }: { provider: Provider }) {
+  return (
+    <ProviderConnectionCard
+      provider={provider.id}
+      name={provider.name}
+      label="Checking"
+      description={`Checking your ${provider.name} connection…`}
+      actions={<LoaderCircle aria-hidden="true" className="size-5 text-muted-foreground motion-safe:animate-spin" />}
+    />
+  )
+}
+
+async function providerControls(provider: Provider['id']) {
   if (provider === 'chatgpt') {
     const [status, profiles] = await Promise.all([readChatGptConnection(), readChatGptProfiles()])
     return <ChatGptSettings initialStatus={status} profiles={profiles} />
   }
-  if (provider === 'claude-code') return <ClaudeCodeSettings initialStatus={await readClaudeCodeConnection()} />
-  return <CursorSettings initialStatus={await readCursorConnection()} />
+  if (provider === 'claude-code')
+    return (
+      <ClaudeCodeSettings
+        initialStatus={recentDisconnectedProvider('CLAUDE_CODE') ?? (await readClaudeCodeConnection())}
+      />
+    )
+  return <CursorSettings initialStatus={recentDisconnectedProvider('CURSOR') ?? (await readCursorConnection())} />
 }
 
 type SavedWork = Awaited<ReturnType<typeof resolveSavedWorkReturn>>
@@ -55,6 +80,7 @@ function ReturnToWork({ savedWork }: { savedWork: SavedWork }) {
 }
 
 export default async function AiProvidersPage({ searchParams }: { searchParams: Promise<Search> }) {
+  if (process.env.APPRAISE_CHATGPT_REVIEW_MODE !== '1') prepareCursorSignIn()
   const query = await searchParams
   const requested = providers.find(provider => provider.id === query.provider)
   const selected = requested ?? providers[0]
@@ -65,7 +91,20 @@ export default async function AiProvidersPage({ searchParams }: { searchParams: 
   })
   const savedWork = await resolveSavedWorkReturn(query.returnTo, explicitProject)
   const projectId = project?.id
-  const controls = await providerControls(selected.id)
+  const controls = providerControls(selected.id).catch(() => (
+    <ProviderConnectionCard
+      provider={selected.id}
+      name={selected.name}
+      attention
+      label="Check failed"
+      description={`Couldn’t check your ${selected.name} connection.`}
+      actions={
+        <a className={link} href={providerHref(AI_PROVIDERS_PATH, projectId, savedWork, selected.id)}>
+          Try again
+        </a>
+      }
+    />
+  ))
   return (
     <div className="min-w-0 max-w-5xl space-y-4">
       <ReturnToWork savedWork={savedWork} />
@@ -80,7 +119,6 @@ export default async function AiProvidersPage({ searchParams }: { searchParams: 
         className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl border border-border/60 bg-muted/30 p-1"
       >
         {providers.map(provider => {
-          const Icon = providerIcons[provider.id]
           return (
             <Link
               key={provider.id}
@@ -89,7 +127,7 @@ export default async function AiProvidersPage({ searchParams }: { searchParams: 
               prefetch={false}
               href={providerHref(AI_PROVIDERS_PATH, projectId, savedWork, provider.id)}
             >
-              <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <ProviderIcon provider={providerIcons[provider.id]} className="size-4" />
               {provider.name}
             </Link>
           )
@@ -101,7 +139,9 @@ export default async function AiProvidersPage({ searchParams }: { searchParams: 
         </p>
       )}
       <section className="min-w-0 rounded-xl border border-border/60 bg-card/35" aria-label={selected.name}>
-        <div key={selected.id}>{controls}</div>
+        <Suspense key={selected.id} fallback={<CheckingConnection provider={selected} />}>
+          {controls}
+        </Suspense>
       </section>
     </div>
   )

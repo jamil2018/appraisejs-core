@@ -123,3 +123,23 @@ it('shares startup work with active Chat and keeps the chat refresh independent 
   expect(probe.mock.calls.slice(4).map(([provider]) => provider)).toEqual(['CHATGPT', 'CURSOR'])
   expect(fetchModels).toHaveBeenCalledTimes(4)
 })
+
+it('only reuses a recent signed-out observation for the initial Connect control', async () => {
+  let now = 0
+  const cache = createManagedJourneyProviderCache({
+    probe: async () => ({ ...signedOut, connectionStatus: { state: 'disconnected' } }),
+    fetchModels: async () => [],
+    now: () => now,
+  })
+  cache.warm()
+  await flush()
+  expect(cache.recentDisconnected('CLAUDE_CODE')).toEqual({ state: 'disconnected' })
+  cache.invalidate('CLAUDE_CODE')
+  expect(cache.recentDisconnected('CLAUDE_CODE')).toBeUndefined()
+  now = 30000
+  expect(cache.recentDisconnected('CURSOR')).toBeUndefined()
+  cache.observe('CURSOR', { ...signedOut, connectionStatus: { state: 'authorizing' } })
+  expect(cache.recentDisconnected('CURSOR')).toBeUndefined()
+  cache.observe('CURSOR', { ...ready, connectionStatus: { state: 'connected' } })
+  expect(cache.recentDisconnected('CURSOR')).toBeUndefined()
+})

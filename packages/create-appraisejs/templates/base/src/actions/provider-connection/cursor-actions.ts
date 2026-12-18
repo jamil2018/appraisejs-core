@@ -6,6 +6,7 @@ import {
 } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { observeNativeJourneyConnection } from '@/services/coordinator/app-managed-journey-readiness'
 import {
+  cancelCursorSignIn,
   disconnectCursor,
   getCursorConnection,
   startCursorSignIn,
@@ -28,4 +29,9 @@ export async function beginCursorConnection() {
 export async function disconnectCursorConnection() {
   invalidateManagedJourneyProviderChoices('CURSOR')
   return observeConnection(await disconnectCursor())
+}
+
+export async function cancelCursorConnection(attemptId: string) {
+  invalidateManagedJourneyProviderChoices('CURSOR')
+  return observeConnection(await cancelCursorSignIn(attemptId))
 }

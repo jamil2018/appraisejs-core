@@ -76,7 +76,7 @@ export type CursorAuthCommand = 'status' | 'login' | 'logout'
 export type CursorAuthReply = { exitCode: number; output: string }
 export type CursorCli = {
   bundleSha256?: string
-  auth: (command: CursorAuthCommand, signal?: AbortSignal) => Promise<CursorAuthReply>
+  auth: (command: CursorAuthCommand, signal?: AbortSignal, onLaunch?: () => void) => Promise<CursorAuthReply>
   lookup: <T>(
     interact: (child: ChildProcessWithoutNullStreams, cwd: string) => Promise<T>,
     signal: AbortSignal,
@@ -427,6 +427,11 @@ function collectAccountReply(child: ChildProcessWithoutNullStreams, stop: () => 
   })
 }
 
+// Only prepare the public executable. Profile access and login require Connect.
+export function prepareCursorSignIn() {
+  if (cursorSource()?.kind === 'release') void resolveBundle().catch(() => undefined)
+}
+
 export async function resolveCursorCli(): Promise<CursorCli | undefined> {
   const stage = await resolveBundle()
   if (!stage) return undefined
@@ -435,7 +440,7 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
   const entry = path.join(bundle, 'index.js')
   return {
     bundleSha256: stage.digest,
-    auth(command, signal) {
+    auth(command, signal, onLaunch) {
       return withBundle(stage, () =>
         withCursorWorkspace(({ cwd, env, profile }) => {
           markChat('launch')
@@ -462,6 +467,7 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
             { cwd, env },
             signal,
           )
+          if (onLaunch) child.once('spawn', onLaunch)
           return collectAccountReply(child, stop, command === 'login' ? 300_000 : 8_000)
         }),
       )

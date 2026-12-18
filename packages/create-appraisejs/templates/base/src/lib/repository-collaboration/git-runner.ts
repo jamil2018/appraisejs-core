@@ -1,7 +1,22 @@
 import { execFile as execFileCallback } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 
 import { sanitizeGitDiagnostic } from './git-diagnostics'
+
+function reviewEnvironment(): NodeJS.ProcessEnv {
+  return {
+    NODE_ENV: 'production',
+    PATH: process.env.PATH,
+    SystemRoot: process.env.SystemRoot,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_NO_LAZY_FETCH: '1',
+    GIT_NO_REPLACE_OBJECTS: '1',
+    GIT_ALLOW_PROTOCOL: '',
+    GIT_TERMINAL_PROMPT: '0',
+  }
+}
 
 const execFile = promisify(execFileCallback)
 const commandTimeoutMs = 30_000
@@ -21,7 +36,10 @@ export type GitInvocation =
   | { kind: 'ci-review-blob'; object: string }
   | { kind: 'ci-review-merge-bases'; head: string; base: string }
   | { kind: 'ci-review-worktree-status' }
+  | { kind: 'ci-review-shallow' }
   | { kind: 'ci-review-ancestor'; older: string; newer: string }
+  | { kind: 'ci-review-history'; base: string; head: string; limit: number }
+  | { kind: 'ci-review-before'; head: string; iso: string }
   | { kind: 'diff-names'; range?: string; cached?: boolean }
   | { kind: 'unmerged-paths' }
   | { kind: 'remote-url'; remote: string }
@@ -56,7 +74,24 @@ const argumentBuilders: ArgumentBuilders = {
   'ci-review-blob': input => ['cat-file', 'blob', input.object],
   'ci-review-merge-bases': input => ['merge-base', '--all', input.head, input.base],
   'ci-review-worktree-status': () => ['status', '--porcelain=v1', '-z', '--untracked-files=normal'],
+  'ci-review-shallow': () => ['rev-parse', '--is-shallow-repository'],
   'ci-review-ancestor': input => ['merge-base', '--is-ancestor', input.older, input.newer],
+  'ci-review-history': input => [
+    'log',
+    '-z',
+    '--format=%x00%H%x00%P%x00%s',
+    '--topo-order',
+    '--diff-merges=first-parent',
+    '--root',
+    '--raw',
+    '--no-abbrev',
+    '--no-renames',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--max-count=' + input.limit,
+    `${input.base}..${input.head}`,
+  ],
+  'ci-review-before': input => ['rev-list', '--first-parent', '-1', '--before=' + input.iso, input.head],
   status: () => ['status', '--porcelain=v2', '-z', '--branch', '--ignored=matching'],
   'diff-names': input => [
     'diff',
@@ -123,22 +158,12 @@ export async function runGit(repositoryRoot: string, invocation: GitInvocation):
       {
         ...(readOnlyReview
           ? {
-              env: {
-                NODE_ENV: 'production',
-                PATH: process.env.PATH,
-                SystemRoot: process.env.SystemRoot,
-                GIT_CONFIG_GLOBAL: '/dev/null',
-                GIT_CONFIG_NOSYSTEM: '1',
-                GIT_NO_LAZY_FETCH: '1',
-                GIT_NO_REPLACE_OBJECTS: '1',
-                GIT_ALLOW_PROTOCOL: '',
-                GIT_TERMINAL_PROMPT: '0',
-              },
+              env: reviewEnvironment(),
             }
           : {}),
         cwd: repositoryRoot,
         windowsHide: true,
-        timeout: commandTimeoutMs,
+        timeout: invocation.kind === 'ci-review-root' || invocation.kind === 'ci-review-head' ? 2000 : commandTimeoutMs,
         maxBuffer: invocation.kind === 'ci-review-index-flags' ? 3 * commandBufferBytes : commandBufferBytes,
         encoding: 'utf8',
       },
@@ -160,4 +185,74 @@ export async function runGitAllowFailure(repositoryRoot: string, invocation: Git
     if (!(error instanceof GitCommandError)) throw error
     return { stdout: '', stderr: error.diagnostic, exitCode: error.exitCode ?? 1 }
   }
+}
+
+// Read only full, validated object IDs through stdin. Never include blob data
+// or Git diagnostics in exceptions handed to the application.
+function batch(root: string, ids: string[], flag: '--batch-check' | '--batch', maxBuffer: number) {
+  return new Promise<Buffer>((resolve, reject) => {
+    const fail = () => reject(Error('Local source unavailable'))
+    const child = execFileCallback(
+      'git',
+      ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'cat-file', flag],
+      {
+        cwd: root,
+        encoding: 'buffer',
+        env: reviewEnvironment(),
+        windowsHide: true,
+        timeout: 10000,
+        maxBuffer,
+      },
+      (err, stdout) => (err ? fail() : resolve(stdout)),
+    )
+    child.stdin?.on('error', fail)
+    child.stdin?.end(ids.join('\n') + '\n')
+  })
+}
+
+export async function readSourceBlobs(root: string, ids: string[]) {
+  const result = new Map<string, string>()
+  if (!ids.length) return result
+  if (ids.length > 5000 || ids.some(id => !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id)))
+    throw Error('Invalid object selection')
+  const headers = (await batch(root, ids, '--batch-check', commandBufferBytes)).toString().trimEnd().split('\n')
+  let total = 0
+  const selected = ids.filter((id, i) => {
+    const header = headers[i]?.split(' ')
+    const size = Number(header?.[2])
+    if (
+      header?.[0] !== id ||
+      header[1] !== 'blob' ||
+      !Number.isSafeInteger(size) ||
+      size < 0 ||
+      size > 196608 ||
+      total + size > 16 * 1024 * 1024
+    )
+      return false
+    total += size
+    return true
+  })
+  if (!selected.length) return result
+  const bytes = await batch(root, selected, '--batch', total + commandBufferBytes)
+  let offset = 0
+  for (const id of selected) {
+    const end = bytes.indexOf(10, offset)
+    if (end < offset) throw Error('Missing Git object')
+    const [hash, type, length] = bytes.toString('ascii', offset, end).split(' ')
+    const size = Number(length)
+    if (hash !== id || type !== 'blob' || !Number.isSafeInteger(size) || size < 0 || size > 196608)
+      throw Error('Invalid Git object')
+    const data = bytes.subarray(end + 1, end + 1 + size)
+    offset = end + size + 2
+    if (
+      bytes[offset - 1] !== 10 ||
+      createHash(id.length === 40 ? 'sha1' : 'sha256')
+        .update('blob ' + size + '\0')
+        .update(data)
+        .digest('hex') !== id
+    )
+      throw Error('Unverified Git object')
+    result.set(id, data.toString('utf8'))
+  }
+  return result
 }
