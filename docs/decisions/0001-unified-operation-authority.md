@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted on 2026-07-20.
+Accepted on 2026-07-20 for shared handlers. [ADR-0002](0002-unified-step-definition-authority.md)
+supersedes the separate authoring identities below. Use the [current contract](../operation-catalog-contract.md)
+for Step Definitions and invocations.
 
 ## Context
 

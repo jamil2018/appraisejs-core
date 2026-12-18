@@ -84,7 +84,7 @@ The [CF-06 checkpoint](STATUS.md#cf-06-working-branch) records the gate for broa
 - [x] Identify the shared components to reuse and the smallest changes needed by CF-08–CF-15. Capture the baseline for CF-17.
 
 Use the [design walkthrough](../../../../../docs/design/chat-first/README.md) and
-[navigation concept](../../../../../docs/design/chat-first/navigation.md) alongside the current app.
+[navigation reference](../../../../../docs/desktop-navigation-and-help.md) alongside the current app.
 See the [CF-07 audit checkpoint](STATUS.md#cf-07-audit-checkpoint) for the rendered surfaces and the project-scoping
 failure on the list-to-editor path.
 

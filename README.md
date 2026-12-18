@@ -32,7 +32,8 @@ and supported device-local account storage.
 
 ## Documentation
 
-Use the [product guides](docs/product/README.md) for this revision. The
+Start with the [product guides](docs/product/README.md) for this revision. See the
+[documentation index](docs/README.md) for operator, contributor and design references. The
 [public docs site](https://appraisejs.dev/) may cover a different release.
 See the [operator guide](docs/quality-journey-operator-guide.md) for managed Journey limits and recovery.
 

@@ -11,14 +11,9 @@ operation references, and capsules seal the reviewed operation closure. The dete
 `config/operation-architecture-certification.json` has status `certified`; compatibility readers remain only for
 historical `action`, `templateStepName`, and runtime-input-v1 evidence.
 
-This plan follows:
-
-- `02-v1-removal-and-v2-only-validation-architecture-refactor.md`, which established reviewed Validation ASTs and
-  Appraise-owned immutable runtime capsules as the managed execution authority;
-- `03-managed-validation-integrity-project-segregation-and-coordination.md`, which strengthened project ownership,
-  review binding, coverage arguments, and capsule integrity; and
-- `../agent tooling/rich-reusable-playwright-template-step-library.md`, which expanded the human-oriented reusable
-  template-step catalog.
+This migration built on reviewed Validation ASTs, project-scoped immutable capsules and the human
+step library. The [current contract](../../../../docs/operation-catalog-contract.md) describes the later
+Step Definition identity and the retained handler boundary.
 
 It does not undo capsule isolation or return managed execution authority to target-workspace automation files.
 

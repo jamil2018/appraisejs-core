@@ -36,8 +36,12 @@ with the prompt, and the compact blue action uses white text. Keyboard checks co
 and Escape focus return. The selected model and effort survived reload and appeared in the submitted brief.
 
 These checks cover the fixture prototype. The user approved the design on November 29, 2026. The
-[implementation checkpoint](../../../../../docs/design/chat-first/implementation-handoff.md) records the
-production changes and remaining browser, build, and provider verification.
+`codex/journey-ux-redesign` checkpoint introduced the shared transcript, project-scoped first follow-up,
+inline review controls and frozen capsule display. Focused suites passed at that checkpoint (47 tests,
+then 27 for page and focus checks). Browser acceptance, production build and provider verification were
+still open. See [CF-20](TASK_REGISTER.md#journey-conversation-follow-up) for the remaining work.
+Check first-use and resume on disposable SQLite, duplicate prevention, project isolation, rerun bindings,
+keyboard focus and small screens. Keep run permission separate from scenario review.
 
 ## macOS qualification resumed
 
@@ -672,8 +676,7 @@ CF-07 can proceed independently.
 | [PR #322](https://github.com/jamil2018/appraisejs-core/pull/322) · `afd00dcf` | Cursor supervisor shutdown fix, regression coverage, and a successful patched macOS lookup. The revoked test profile was refused before Appraise started another provider attempt.                                                                                                                                                   |
 | [PR #323](https://github.com/jamil2018/appraisejs-core/pull/323) · `d0024552` | Cursor encrypted-profile recovery. The final code passed five first-restart recovery cycles with disposable images. A competing Appraise process and an already-mounted image were refused, and a separate attached image stayed in place. An earlier uninstrumented restart failure remains unexplained. All nine PR checks passed. |
 
-The [workspace walkthrough](../../../../../docs/design/chat-first/README.md) records current chat and manual
-entry points. [Provider proof](../../../../../docs/design/chat-first/provider-proof.md) records the live
+See the [product guides](../../../../../docs/product/README.md) for current entry points. [Provider proof](../../../../../docs/design/chat-first/provider-proof.md) records the live
 macOS checkout evidence for ChatGPT Responses, native Codex, Claude Code, and Cursor. These lookup tests found
 an existing checkout case and verified project scope. Cursor also has local disconnect, restart, and targeted
 revocation evidence through the Appraise lookup path.
