@@ -105,10 +105,7 @@ export async function signInForJourney(value: unknown) {
 export async function disconnectJourneySession(value: unknown) {
   try {
     const project = await requireActiveProjectForMutation()
-    const { journeyId, id } = z
-      .object({ journeyId: signInRequest.shape.journeyId, id: z.string().uuid() })
-      .strict()
-      .parse(value)
+    const { journeyId, id } = z.object({ journeyId: signInRequest.shape.journeyId, id: z.guid() }).strict().parse(value)
     await disconnectJourneyAccess(
       trustedHumanCoordinatorSession,
       { journeyId, targetProjectId: project.id },

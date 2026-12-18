@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
+import { offsetTimestamp } from '@/lib/wire-timestamp'
 import { canonicalRuntimeCapsuleJson, runtimeCapsuleHashSchema, runtimeCapsuleSegmentSchema } from './contracts'
 import { prepareManagedProjectDirectory, resolveManagedProjectPaths } from './storage'
 
@@ -15,8 +16,8 @@ const managedProjectManifestSchema = z
     canonicalPath: z.string().min(1).max(4096).nullable(),
     normalizedRemoteOrigin: z.string().url().nullable(),
     fingerprint: runtimeCapsuleHashSchema,
-    registeredAt: z.string().datetime({ offset: true }),
-    lastVerifiedAt: z.string().datetime({ offset: true }),
+    registeredAt: offsetTimestamp,
+    lastVerifiedAt: offsetTimestamp,
   })
   .strict()
 

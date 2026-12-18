@@ -64,7 +64,7 @@ export async function generateMetadata({
 }
 
 const location = z.object({
-  conversationId: z.string().uuid(),
+  conversationId: z.guid(),
   before: z
     .string()
     .regex(/^[1-9][0-9]*$/)

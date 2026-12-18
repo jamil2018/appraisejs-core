@@ -15,7 +15,7 @@ const request = z
     scenarioRevisionId: qualityJourneyIdentifierSchema.optional(),
     projectId: qualityJourneyIdentifierSchema,
     reviewHash: hash,
-    chat: z.object({ conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict().optional(),
+    chat: z.object({ conversationId: z.guid(), messageId: z.guid() }).strict().optional(),
     permission: z.object({ executionConsentId: qualityJourneyIdentifierSchema, scopeHash: hash }).strict().optional(),
   })
   .strict()

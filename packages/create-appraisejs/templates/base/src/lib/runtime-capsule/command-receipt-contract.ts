@@ -2,6 +2,7 @@ import { nativeReceiptSchema } from './native-execution-receipt'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 import {
   canonicalRuntimeCapsuleJson,
   hashRuntimeCapsuleValue,
@@ -603,7 +604,7 @@ export const capsulePreflightResultSchema = z
         selectedScenarioCount: z.number().int().nonnegative().max(256).optional(),
       })
       .strict(),
-    checkedAt: z.string().datetime(),
+    checkedAt: utcTimestamp,
   })
   .strict()
   .superRefine((value, context) => {

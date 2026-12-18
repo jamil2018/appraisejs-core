@@ -133,8 +133,8 @@ const externalAutomationMaterializationRequestSchema = z
     leaseId: z.string().min(1).max(200),
     expectedInputHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
     expectedScopeHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-    scenarios: z.unknown(),
-    result: z.unknown(),
+    scenarios: z.unknown().optional(),
+    result: z.unknown().optional(),
     ...externalQualityJourneyAssignmentFields,
   })
   .strict()

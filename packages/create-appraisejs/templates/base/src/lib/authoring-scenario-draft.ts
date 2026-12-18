@@ -34,7 +34,7 @@ export const saveScenarioDraftSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('create'),
       projectId: id,
-      requestId: z.string().uuid(),
+      requestId: z.guid(),
       moduleId: id.optional(),
       suite: z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('existing'), id }).strict(),
@@ -47,7 +47,7 @@ export const saveScenarioDraftSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('update'),
       projectId: id,
-      draftId: z.string().uuid(),
+      draftId: z.guid(),
       version: z.number().int().positive(),
       content: scenarioDraftContentSchema,
     })

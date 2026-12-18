@@ -72,7 +72,7 @@ export const qualityJourneyExecutionConsentScopeSchema = z
     environmentSnapshotHash: digest,
     executionInputsHash: digest,
     journeyStateHash: digest.optional(),
-    chatConversationId: z.string().uuid().optional(),
+    chatConversationId: z.guid().optional(),
     preparedRuntimeCapsuleIds: sortedIds,
     actions: z.array(z.string().min(1).max(200)).min(1).max(512),
     resourceHashes: z.record(z.string(), digest),
