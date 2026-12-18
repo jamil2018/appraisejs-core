@@ -8,16 +8,24 @@ String entries identify dependent packages and do not add advisory IDs.
 
 | Workspace         | npm findings before → after | Unique advisory IDs before → after |
 | ----------------- | --------------------------: | ---------------------------------: |
-| Root              |                      34 → 9 |                             45 → 1 |
+| Root              |                      34 → 0 |                             45 → 0 |
 | appraisejs        |                      10 → 0 |                             55 → 0 |
 | create-appraisejs |                       1 → 0 |                              3 → 0 |
-| Across all three  |                      45 → 9 |                             79 → 1 |
+| Across all three  |                      45 → 0 |                             79 → 0 |
 
-The root audit still fails. [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+[GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
 affects Zod below 4.6.6. Upgrading only the root dependency to 4.6.7 in a disposable
 resolution left Zod 3.25.76 under `@a2ui/web_core` and CopilotKit's `a2ui-renderer`,
-`core` and `shared`. A complete migration needs compatible upstream dependencies
-and verification of validation errors, coordinator JSON schemas and Journey review cards.
+`core` and `shared`. The root now uses Zod 4.6.7. Its only CopilotKit use was dispatch
+of one validated AG-UI event. The existing review card now receives the parsed
+content directly, removing CopilotKit React 1.90.2 and its A2UI subtree. All three
+locks resolve only Zod 4.6.7. No Zod override is needed.
+
+Both the root and generated app preserve UUID-shaped historical identifiers,
+minute-precision UTC timestamps, sparse permission changes and the original
+optional behavior of opaque payload fields. Approval remains explicit. The
+worker schema tests compare the serialized draft-07 definitions, role prompts
+and triage output with the pre-migration contracts.
 
 ## Resolution changes
 
@@ -35,7 +43,7 @@ publication dates were checked for all 30 new or changed package/version pairs.
 | ip-address                | 10.7.4 → 10.7.7            | 10.2.0 → 10.7.7   | —                 |
 | proxy-addr                | 2.0.8 unchanged            | 2.0.7 → 2.0.8     | —                 |
 | qs                        | 6.16.1 → 6.17.2            | 6.15.2 → 6.17.2   | —                 |
-| zod                       | 3.25.76 unchanged          | 4.4.3 → 4.6.7     | —                 |
+| zod                       | 3.25.76 → 4.6.7            | 4.4.3 → 4.6.7     | —                 |
 | baseline-browser-mapping  | 2.10.43 → 2.11.43          | —                 | —                 |
 | brace-expansion           | 5.0.7 → 5.1.4              | —                 | —                 |
 | archiver                  | 7.0.1 → 8.0.0              | —                 | —                 |
@@ -44,7 +52,7 @@ publication dates were checked for all 30 new or changed package/version pairs.
 | deepmerge-ts              | 7.1.5 → 8.0.2              | —                 | —                 |
 | effect                    | 3.21.0 → 3.22.6            | —                 | —                 |
 | dompurify                 | 3.4.8 → 3.5.1              | —                 | —                 |
-| katex                     | 0.16.47 → 0.18.4           | —                 | —                 |
+| katex                     | 0.16.47 → removed          | —                 | —                 |
 
 ## Compatibility checks for future refreshes
 
@@ -55,9 +63,9 @@ publication dates were checked for all 30 new or changed package/version pairs.
 - Recheck the scoped overrides when their parent packages change. Prisma 6 pins
   older merge and effect libraries. Run client generation, migration validation
   and scaffold database preparation after any change.
-- CopilotKit's math dependency uses KaTeX 0.18.4 because subsequent 0.18 releases
-  pull Commander 15, which requires Node 22.12 or later. Preserve Node 20.19 support.
 - The Monaco override updates the installed DOMPurify dependency. Monaco 0.56.0
-  also embeds a separate 3.4.8 copy in its ESM sources. The React loader defaults
-  to externally hosted Monaco 0.55.1. Review the actual shipped editor asset
-  separately before claiming runtime coverage from the npm audit.
+  embeds a separate 3.4.8 copy in its ESM sources. The React loader defaults to
+  Monaco 0.55.1. A local Chromium test using that integrity-checked distribution
+  rendered a Markdown hover and recorded execution inside the bundled DOMPurify
+  3.2.7 module. The npm audit covers the dependency tree only. Updating the editor
+  distribution and its embedded code requires separate work.

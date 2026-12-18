@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 
 export const caseDeletionReviewHashSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 export const caseDeletionReviewSchema = z
@@ -11,7 +12,7 @@ export const caseDeletionReviewSchema = z
           .object({
             id: z.string().min(1).max(128),
             title: z.string().min(1).max(512),
-            updatedAt: z.string().datetime(),
+            updatedAt: utcTimestamp,
             guardEpoch: z.number().int().min(0).max(2_147_483_646),
           })
           .strict(),

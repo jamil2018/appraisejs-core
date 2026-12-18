@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 import { randomUUID } from 'node:crypto'
 
 import prisma from '@/config/db-config'
@@ -183,7 +184,7 @@ async function readDraft(
   { extensions, registry }: StepDefinitionServices,
   operation: string[],
 ): Promise<StepDefinitionReadResult> {
-  const draftId = z.string().uuid().parse(operation[2])
+  const draftId = z.guid().parse(operation[2])
   const draft = await registry.readDraft(draftId)
   return { body: { ...draft, artifact: await extensions.readDraftArtifact(draftId) } }
 }
@@ -210,16 +211,16 @@ async function createDraft(
 ): Promise<StepDefinitionWriteResult> {
   const input = z
     .object({
-      definition: z.unknown(),
+      definition: z.unknown().optional(),
       reuseJustification: z.string().trim().min(1).max(2_000).optional(),
       reuseEvidence: z
         .object({
           indexHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-          searchedAt: z.string().datetime(),
+          searchedAt: utcTimestamp,
           journeyId: z.string().min(1).max(200).optional(),
           candidateReferences: z.array(telemetryStepSchema).max(25),
           correlationId: correlationIdSchema,
-          receiptId: z.string().uuid(),
+          receiptId: z.guid(),
           reuseJustification: z.string().trim().min(1).max(2_000),
         })
         .optional(),
@@ -275,7 +276,7 @@ async function writeDraft(
 ): Promise<StepDefinitionWriteResult> {
   if (operation.length === 2) return createDraft(services, operation, body)
 
-  const draftId = z.string().uuid().parse(operation[2])
+  const draftId = z.guid().parse(operation[2])
   const input = draftActionInput.parse(body)
   const handler = draftActionHandlers[operation[3]]
   if (!handler) return operationNotFound()

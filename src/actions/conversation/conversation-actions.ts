@@ -108,8 +108,8 @@ import { replyToPlainConversationMessage } from './conversation-reply-actions'
 const order = z
   .object({
     projectId: qualityJourneyIdentifierSchema,
-    conversationId: z.string().uuid().optional(),
-    idempotencyKey: z.string().uuid(),
+    conversationId: z.guid().optional(),
+    idempotencyKey: z.guid(),
     content: z.string().trim().min(1).max(8000),
     replySelection: chatReplySelectionSchema.optional(),
     file: journeyMessageFileSchema.optional(),
@@ -437,8 +437,8 @@ export async function prepareChatJourney(input: unknown) {
   const parsed = z
     .object({
       projectId: qualityJourneyIdentifierSchema,
-      conversationId: z.string().uuid(),
-      messageId: z.string().uuid(),
+      conversationId: z.guid(),
+      messageId: z.guid(),
     })
     .strict()
     .safeParse(input)
@@ -800,8 +800,8 @@ export async function recoverSavedChat(input: unknown) {
   const parsed = z
     .object({
       projectId: qualityJourneyIdentifierSchema,
-      conversationId: z.string().uuid(),
-      messageId: z.string().uuid(),
+      conversationId: z.guid(),
+      messageId: z.guid(),
     })
     .strict()
     .safeParse(input)

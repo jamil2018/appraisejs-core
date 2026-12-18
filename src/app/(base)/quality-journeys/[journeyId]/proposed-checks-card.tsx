@@ -1,8 +1,5 @@
 'use client'
 
-import type { ToolCall } from '@ag-ui/core'
-import { CopilotKitContext, CopilotKitCoreReact, EMPTY_SET } from '@copilotkit/react-core/v2/context'
-import { defineToolCallRenderer, useRenderToolCall } from '@copilotkit/react-core/v2/headless'
 import { useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -13,12 +10,7 @@ import { AnalysisAnswerOptions } from './analysis-answer-options'
 import { JourneyFocusCard } from './journey-focus-card'
 import { selectJourneyFocus } from './journey-focus-projection'
 import { useJourneyStatusFreshness } from './journey-status-observation'
-import {
-  analysisReviewContentSchema,
-  analysisReviewToolName,
-  readAnalysisReviewCall,
-  type AnalysisReviewContent,
-} from './proposed-checks-event'
+import { readAnalysisReviewCall, type AnalysisReviewContent } from './proposed-checks-event'
 
 function ChatAnswer({ question }: { question: Extract<AnalysisReviewContent, { kind: 'question' }> }) {
   const [answer, setAnswer] = useState('')
@@ -106,20 +98,6 @@ function AnalysisReviewCard({ content }: { content: AnalysisReviewContent }) {
   )
 }
 
-const renderer = defineToolCallRenderer({
-  name: analysisReviewToolName,
-  args: analysisReviewContentSchema,
-  render: ({ args }) => {
-    const review = analysisReviewContentSchema.safeParse(args)
-    return review.success ? <AnalysisReviewCard content={review.data} /> : null
-  },
-})
-
-function RenderChecks({ toolCall }: { toolCall: ToolCall }) {
-  const renderToolCall = useRenderToolCall()
-  return renderToolCall({ toolCall })
-}
-
 export function ChatAnalysisReviewCard({
   events,
   expected,
@@ -127,15 +105,7 @@ export function ChatAnalysisReviewCard({
   events: readonly unknown[]
   expected: Parameters<typeof readAnalysisReviewCall>[1]
 }) {
-  const [context] = useState(() => ({
-    copilotkit: new CopilotKitCoreReact({ renderToolCalls: [renderer] }),
-    executingToolCallIds: EMPTY_SET,
-  }))
-  const toolCall = readAnalysisReviewCall(events, expected)
-  if (!toolCall) return null
-  return (
-    <CopilotKitContext value={context}>
-      <RenderChecks toolCall={toolCall} />
-    </CopilotKitContext>
-  )
+  const call = readAnalysisReviewCall(events, expected)
+  if (!call) return null
+  return <AnalysisReviewCard key={call.id} content={call.content} />
 }

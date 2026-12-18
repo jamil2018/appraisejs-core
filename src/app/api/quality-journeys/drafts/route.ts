@@ -9,12 +9,13 @@ import { evaluateLocalRequestBoundary } from '@/lib/local-request-boundary'
 import { ServiceError } from '@/services/shared/errors'
 
 const maxDraftBytes = 1024 * 1024
+// The action validates the opaque input. Preserve Zod 3 omission semantics at the envelope boundary.
+const writeSchema = z.strictObject({ kind: z.enum(['create', 'save']), input: z.unknown().optional() })
 const projectIdSchema = z
   .string()
   .min(1)
   .max(200)
   .regex(/^[A-Za-z0-9._:-]+$/)
-const writeSchema = z.object({ kind: z.enum(['create', 'save']), input: z.unknown() }).strict()
 
 /** A brief can finish saving after its composer and original project route have unmounted. */
 export async function POST(request: Request) {
