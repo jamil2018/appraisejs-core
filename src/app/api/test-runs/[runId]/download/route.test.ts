@@ -1,4 +1,4 @@
-import { ZipArchive } from 'archiver'
+import ZipStream from 'zip-stream'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServiceError } from '@/services/shared/errors'
 import { NextRequest } from 'next/server'
@@ -21,7 +21,7 @@ import { GET } from './route'
 describe('test run download route', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.spyOn(ZipArchive.prototype, 'append')
+    vi.spyOn(ZipStream.prototype, 'entry')
   })
 
   it('returns 404 when the test run does not exist', async () => {
@@ -56,7 +56,7 @@ describe('test run download route', () => {
     })
     expect(response.status).toBe(200)
     expect(Buffer.from(await response.arrayBuffer()).subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04'))
-    expect(vi.mocked(ZipArchive.prototype.append).mock.calls.map(([, entry]) => entry?.name)).toEqual([
+    expect(vi.mocked(ZipStream.prototype.entry).mock.calls.map(([, entry]) => entry?.name)).toEqual([
       'cucumber.json',
       'logs/cucumber.log',
       'traces/case-1.zip',
@@ -86,7 +86,7 @@ describe('test run download route', () => {
     })
     expect(response.status).toBe(200)
     expect(Buffer.from(await response.arrayBuffer()).subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04'))
-    expect(vi.mocked(ZipArchive.prototype.append).mock.calls.map(([, entry]) => entry?.name)).toEqual([
+    expect(vi.mocked(ZipStream.prototype.entry).mock.calls.map(([, entry]) => entry?.name)).toEqual([
       'cucumber.json',
       'logs/cucumber.log',
     ])

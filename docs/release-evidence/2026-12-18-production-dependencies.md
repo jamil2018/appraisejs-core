@@ -18,8 +18,8 @@ affects Zod below 4.6.6. Upgrading only the root dependency to 4.6.7 in a dispos
 resolution left Zod 3.25.76 under `@a2ui/web_core` and CopilotKit's `a2ui-renderer`,
 `core` and `shared`. The root now uses Zod 4.6.7. Its only CopilotKit use was dispatch
 of one validated AG-UI event. The existing review card now receives the parsed
-content directly, removing CopilotKit React 1.90.2 and its A2UI subtree. All three
-locks resolve only Zod 4.6.7. No Zod override is needed.
+content directly, removing CopilotKit React 1.90.2 and its A2UI subtree. The root, CLI and
+starter locks resolve only Zod 4.6.7. The generator has no Zod dependency. No Zod override is needed.
 
 Both the root and generated app preserve UUID-shaped historical identifiers,
 minute-precision UTC timestamps, sparse permission changes and the original
@@ -30,7 +30,7 @@ and triage output with the pre-migration contracts.
 ## Resolution changes
 
 The new resolutions use a 2026-12-11 UTC publication cutoff. Registry integrity and
-publication dates were checked for all 30 new or changed package/version pairs.
+publication dates were checked for the new or changed package/version pairs.
 
 | Package                   | Root                       | appraisejs        | create-appraisejs |
 | ------------------------- | -------------------------- | ----------------- | ----------------- |
@@ -46,19 +46,26 @@ publication dates were checked for all 30 new or changed package/version pairs.
 | zod                       | 3.25.76 → 4.6.7            | 4.4.3 → 4.6.7     | —                 |
 | baseline-browser-mapping  | 2.10.43 → 2.11.43          | —                 | —                 |
 | brace-expansion           | 5.0.7 → 5.1.4              | —                 | —                 |
-| archiver                  | 7.0.1 → 8.0.0              | —                 | —                 |
+| archiver                  | 7.0.1 → removed            | —                 | —                 |
 | archiver-utils → glob     | 10.5.0 removed with parent | —                 | —                 |
-| minimatch                 | 10.2.4 → 11.0.12           | —                 | —                 |
+| minimatch                 | 10.2.4 → dev only          | —                 | —                 |
 | deepmerge-ts              | 7.1.5 → 8.0.2              | —                 | —                 |
 | effect                    | 3.21.0 → 3.22.6            | —                 | —                 |
 | dompurify                 | 3.4.8 → 3.5.1              | —                 | —                 |
 | katex                     | 0.16.47 → removed          | —                 | —                 |
 
+The previous unbounded minimatch override forced minimatch 11 under glob 11,
+which expects 10. The operation projection check then discovered zero steps.
+The two ZIP downloads now use zip-stream directly (6.0.1 transitive → 7.0.5
+direct). This removes the production directory walker and the need for that
+override. Development tools resolve their declared minimatch ranges. They are
+outside the production audit and still require separate security review.
+
 ## Compatibility checks for future refreshes
 
 - Keep the MCP schema fixture unchanged when updating the SDK and Zod. The wire
   contract includes minute-precision UTC timestamps and slash-prefixed routes.
-- Exercise both ZIP downloads against Archiver's real streams. Playwright exports
+- Exercise both ZIP downloads against real ZIP streams. Playwright exports
   must keep deterministic entry order, contents and timestamps.
 - Recheck the scoped overrides when their parent packages change. Prisma 6 pins
   older merge and effect libraries. Run client generation, migration validation
