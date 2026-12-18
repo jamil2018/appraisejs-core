@@ -119,7 +119,7 @@ resolved with certificate-validating system curl. Remote Git inspection was read
 Route receipt: `0d7c75c7-130a-460a-8311-10539d9087e8`, coordinator-only, zero subagents for bounded
 fixture preparation. One unsupported task-class invocation was rejected before a receipt; corrected to
 localized-fix. No effective-host role/model/context/sandbox enforcement is claimed. There is no independent
-full-runtime qualification verdict. [Harness observation](../../docs/development-harness/m01-protocol-observation.md)
+full-runtime qualification verdict. [Harness observation](../internal/harness/m01-protocol-observation.md)
 records recoveries without changing policy.
 
 ## Remaining boundary

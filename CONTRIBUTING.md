@@ -48,26 +48,9 @@ Before you begin, ensure you have the following installed:
 
 ### Initial Setup
 
-From a fresh repository checkout, install all three lockfiles. Use Node.js 22 to match release CI.
-
-```bash
-npm ci
-npm --prefix packages/appraisejs ci
-npm --prefix packages/create-appraisejs ci
-npm run setup-env
-npm run generate-db-client
-npm run migrate-db
-npm run sync-step-definitions
-```
-
-Check the local database path in `.env` before migrating an existing checkout. For development use `npm run dev`
-to start the web app and MCP sidecar, or `npm run dev:web` for the web app alone. Open
-[http://localhost:3000](http://localhost:3000). For production-mode verification run `npm run build` before
-`npm run start`.
-
-The repository's `npm run setup` uses `npm install --legacy-peer-deps`, configures Git and Graphify, prepares SQLite
-and installs Playwright. The package installs and production build above remain separate. Generated projects have
-their own setup command that includes a local build.
+Follow the [core installation guide](docs/product/installation.md) for setup, build and startup.
+For the development server, use `npm run dev:web` after setup.
+Use `npm run dev` to start the web app with the MCP sidecar.
 
 ### Environment Variables
 
@@ -296,10 +279,8 @@ explicit repository exports are derived outputs, never managed inputs or executi
    - Build succeeds
    - No TypeScript errors
 
-3. **Update documentation** if your changes affect:
-   - Setup instructions
-   - API usage
-   - Configuration options
+3. **Review [docs impact](AGENTS.md#product-docs-impact)** against the [product guides](docs/product/README.md).
+   Include the decision in the PR and update affected API references.
 
 ### Submitting a Pull Request
 

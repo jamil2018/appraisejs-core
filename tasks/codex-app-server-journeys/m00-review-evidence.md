@@ -71,7 +71,7 @@ Requested named roles/empty inherited transcript remain unverified effective-hos
 scorecard is fabricated to satisfy the journal's independent-context proof requirement. Accuracy/coverage are
 limited to proposed documentation; independent review found two material ambiguities and r2 addressed them.
 Routing needed one correction; bounded lanes had no overlapping writes.
-[Sanitized observation and advisory improvement](../../docs/development-harness/m00-routing-observation.md) records
+[Sanitized observation and advisory improvement](../internal/harness/m00-routing-observation.md) records
 CLI unknown-key diagnostics and request-versus-enforcement evidence. No harness policy changed.
 
 ## Final independent verdict

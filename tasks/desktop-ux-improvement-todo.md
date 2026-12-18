@@ -2,7 +2,7 @@
 
 Status: engineering delivery complete through Phase 6.1; intended-user research remains blocked pending participants.
 
-[Implementation plan](desktop-ux-improvement-plan.md) · [Review](../docs/reviews/appraisejs-ux-ui-review-2026-09-07.md)
+[Implementation plan](desktop-ux-improvement-plan.md) · [Review](internal/reviews/appraisejs-ux-ui-review-2026-09-07.md)
 
 Complete a task only after its acceptance criteria and verification in the plan pass. Keep blocked tasks unchecked and record evidence below. Phone support and desktop-shell migration are excluded.
 

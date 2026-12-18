@@ -23,7 +23,7 @@ Existing worktrees, unrelated root edits and M06 custody/STOP/spent-attempt evid
 - Existing human report revision, rerun approval, separate fresh consent and exact closure controls retain authority.
   Agent exit, turn completion and generic work completion cannot establish test success or publish a report.
 
-See [the current contract](../../docs/quality-journey-internal-triage.md).
+See [the current contract](../internal/journey/quality-journey-internal-triage.md).
 
 ## Actual disposable local browser flow
 

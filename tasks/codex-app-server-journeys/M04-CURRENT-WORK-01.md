@@ -21,7 +21,7 @@ Local evidence: `.appraisejs/m04-first-working-receipt-01.json`, direct script `
 
 The offline sender-disable proof deliberately refuses an already consumed permit. Once an identity has left the permit registry, an offline flag cannot prove transport termination or prevent delayed I/O. Consumed/unknown effects stay fenced for separately qualified M05 recovery. This is a conservative implementation limit, not a transport qualification claim.
 
-See [provider intent behavior and limits](../../docs/quality-journey-provider-intents.md). M04 does not add automatic resend, correction turns, provider authentication, model calls, real cleanup, or M05 supervision. `runtimeQualified=false`, GC3 REVISE/not passed, real inference consumed 3/3. Historical UNKNOWN outcomes, reservations, budgets, unresolved cleanup and M00 bytes are preserved.
+See [provider intent behavior and limits](../internal/journey/quality-journey-provider-intents.md). M04 does not add automatic resend, correction turns, provider authentication, model calls, real cleanup, or M05 supervision. `runtimeQualified=false`, GC3 REVISE/not passed, real inference consumed 3/3. Historical UNKNOWN outcomes, reservations, budgets, unresolved cleanup and M00 bytes are preserved.
 
 ## Independent review corrections
 

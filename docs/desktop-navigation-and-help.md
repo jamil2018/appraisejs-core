@@ -60,4 +60,3 @@ in-app setup flow.
 Use [the rendered navigation helper](../src/components/navigation/project-navigation-helpers.ts),
 [the Workspace navigation](../src/components/navigation/workspace-navigation.tsx) and
 [the navigation spec](../e2e/navigation.spec.ts) when locating an entry point or reviewing a navigation change.
-The earlier [chat-first navigation mock](design/chat-first/navigation.md) documents design history.
