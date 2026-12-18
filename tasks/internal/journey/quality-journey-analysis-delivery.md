@@ -32,6 +32,12 @@ Reissuing logical work alone cannot release a consumed provider slot or authoriz
 
 ## Verification scope
 
+The [standalone smoke](../../../scripts/m06-analysis-smoke.ts) attempts an immediate correction after
+answering the required question. The [answer guard](../../../src/services/coordinator/quality-journey-analysis-service.ts)
+freezes edits while a successor Analyzer submission is pending. At `4aa6f93b` the default smoke stops
+at that correction with `CONFLICT` (409), before publication. Keep this result separate from the
+earlier composed fixture evidence.
+
 Use the [M06 plan](../../codex-app-server-journeys/m06-analysis-plan-01.md) and continuation evidence for exact commands and results. The composed path uses migrated disposable SQLite and an actual owned local Node child, then canonical submission and the existing Q&A/publication/revision services. Headless form observations are a separate evidence class. Missing/invalid output, lost replies, stale identities, duplicate observations and unresolved follow-up must retain the same safety boundaries.
 
 The delivery adapter, explicit fixture scheduler, fixture child, retained controller/scenarios and smoke are repository-only and excluded from scaffold output through canonical template preparation. Canonical observation, compiler and budget services are synchronized normally. No fixture, SQLite, browser, build or static success qualifies real provider termination, authentication, containment, model/spend behavior or native operation. `runtimeQualified=false`; historical GC3, consumed allocations, UNKNOWN outcomes and unresolved cleanup remain unchanged. M07+, shipping, deployment and package publication remain outside this scope.
