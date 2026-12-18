@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const validationResourceTypeSchema = z.enum([
+const resourceTypes = [
   'modules',
   'testSuites',
   'testCases',
@@ -8,7 +8,10 @@ const validationResourceTypeSchema = z.enum([
   'locatorGroups',
   'locators',
   'environments',
-])
+] as const
+const validationResourceTypeSchema = z.enum(resourceTypes, {
+  error: () => `Invalid enum value. Expected ${resourceTypes.map(value => `'${value}'`).join(' | ')}`,
+})
 
 export function parseValidationResourceTypes(searchParams: URLSearchParams) {
   return z
