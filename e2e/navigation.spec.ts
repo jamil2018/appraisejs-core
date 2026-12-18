@@ -186,14 +186,18 @@ test.describe('Navigation @navigation', () => {
     const expand = page.getByRole('button', { name: 'Expand sidebar', exact: true })
     await expect(expand).toBeFocused()
     const newChat = rail.getByRole('link', { name: 'New chat', exact: true })
-    const chats = rail.getByRole('link', { name: 'Chats', exact: true })
+    const chatPath = `/conversations/new?project=${seededIds.targetProject}`
     await expect(newChat).not.toHaveAttribute('aria-current', /.+/)
-    await expect(chats).toHaveAttribute('aria-current', 'true')
-    await expect(chats).toHaveAttribute('href', /^\/conversations\?project=/)
+    await expect(newChat).toHaveAttribute('href', chatPath)
+    await expect(rail.getByRole('link', { name: 'New journey', exact: true })).toHaveAttribute(
+      'href',
+      `/quality-journeys/new?project=${seededIds.targetProject}`,
+    )
+    await expect(rail.getByRole('button', { name: 'Search chats and Journeys' })).toBeEnabled()
     await newChat.click()
+    await expect(page).toHaveURL(chatPath)
     await expectPageHeading(page, 'What are we testing?')
-    await expect(newChat).toHaveAttribute('aria-current', 'page')
-    await expect(chats).toHaveAttribute('aria-current', 'true')
+    await expect(newChat).not.toHaveAttribute('aria-current', /.+/)
     const command = rail.getByRole('button', { name: 'Open Command Palette' })
     const palette = page.getByRole('dialog', { name: 'Command Palette' })
     await command.click()
@@ -204,6 +208,9 @@ test.describe('Navigation @navigation', () => {
     await expand.press('Enter')
     await expect(pane).not.toHaveAttribute('inert')
     await expect(context).toBeVisible()
+    const chats = rail.getByRole('link', { name: 'Chats', exact: true })
+    await expect(chats).toHaveAttribute('aria-current', 'true')
+    await expect(chats).toHaveAttribute('href', chatPath)
   })
 
   test('appearance follows the saved theme across routes and reloads', async ({ page }) => {
