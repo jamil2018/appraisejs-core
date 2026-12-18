@@ -157,3 +157,9 @@ Artifact bytes, terminalization, business publication, physical effects and rele
 custody and admission boundaries; a frozen match grants none of those authorities.
 
 The [M11 recovery matrix](../tasks/codex-app-server-journeys/M11-VERIFICATION.md) verifies that M10 internal terminal publication stays deferred while paused and publishes once on fresh-client resume. Owned agent interruption and runtime cancellation are independent observations; neither is a passing test result.
+
+## Local repository revision at launch
+
+Independent and Journey capsule launches resolve HEAD at the registered local Git root before the final spawn transaction. The transaction records a single TestRunRepositoryRevision with the root hash and observed commit after validating the run, project, owner token and STARTING attempt. A null revision records an unavailable observation. Remote targets do not trigger Git access. This advisory observation leaves capsule identity and report authority unchanged and does not certify the deployed code or working tree.
+
+Coverage review ranks completed PASSED or FAILED results per project and case by execution start. It requires valid evidence health and a matching report link for the latest result. A suite move preserves historical evidence. A newer result with missing evidence shows a gap. Only historical runs without a capture row can use a labeled first-parent timestamp estimate for display.

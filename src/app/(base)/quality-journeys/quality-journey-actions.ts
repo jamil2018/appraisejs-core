@@ -1,5 +1,6 @@
 'use server'
 
+import { currentRegressionScope } from '@/services/reconciliation/journey-regressions'
 import { revalidatePath } from 'next/cache'
 import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-journey-coordinator-session'
 import { z } from 'zod'
@@ -252,6 +253,8 @@ export async function createQualityJourneyAction(input: unknown): Promise<Action
   try {
     const value = createJourneySchema.parse(input)
     const project = await requireActiveProjectForMutation()
+    if (!(await currentRegressionScope(project.id, value.requirement)))
+      throw new ServiceError('Regression coverage changed. Refresh the review before starting.', 'CONFLICT')
     const connection = await checkJourneyProvider(
       project.id,
       value.managedWorkerProvider ?? 'CODEX',

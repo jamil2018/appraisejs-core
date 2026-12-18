@@ -1,3 +1,4 @@
+import { ProjectCoverage } from '@/components/quality-journey/project-coverage'
 import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import { journeyConversationWhere } from '@/services/conversation/journey-conversation-thread-storage'
 import { journeyDisplayTitle } from './journey-display-title'
@@ -1381,6 +1382,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
               </li>
             )}
           </ol>
+          {!beforeOrdinal && <ProjectCoverage projectId={project.id} journeyId={journeyId} stage={stage} />}
           <JourneyHistory detail={detail} projectId={project.id} closed={presentation.hasClosureReceipt} />
           {!legacy && (
             <JourneyStageTimeline

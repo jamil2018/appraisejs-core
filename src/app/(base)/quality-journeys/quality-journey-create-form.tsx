@@ -1,6 +1,7 @@
 'use client'
 import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 
+import { useRegressionPlanning, JourneyRegressionReview } from './journey-regression-review'
 import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
 import { AgentWorking } from '@/components/agent-activity/agent-activity'
 import { History, Paperclip } from 'lucide-react'
@@ -157,7 +158,14 @@ export function QualityJourneyCreateForm({
   ]
   const selectedEnvironment = eligible.find(env => env.id === state.environmentId)
   const browserScope = selectedEnvironment?.browserScope
+  const regression = useRegressionPlanning(
+    projectId,
+    requirement,
+    hydrated && !dismissed && draft?.status !== 'ARCHIVED' && !state.routedHref,
+    () => update({ error: null }),
+  )
   const canStart =
+    !regression.undecided &&
     Boolean(browserScope) &&
     hydrated &&
     !isPending &&
@@ -227,11 +235,13 @@ export function QualityJourneyCreateForm({
           Codex is available for Journeys. Conversational replies use ChatGPT, Claude Code, or Grok Build.
         </p>
       )}
+      <JourneyRegressionReview review={regression} disabled={isPending} />
       <form
         className="journey-chat-surface journey-composer grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2"
         onSubmit={event => {
           event.preventDefault()
-          if (canStart && browserScope) actions.submit({ ...browserScope, recheck: true }, templateVersionId)
+          if (canStart && browserScope)
+            actions.submit({ ...browserScope, recheck: true }, templateVersionId, regression.prepare)
         }}
       >
         {isPending ? (

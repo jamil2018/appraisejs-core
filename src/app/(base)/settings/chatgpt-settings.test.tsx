@@ -14,11 +14,18 @@ const actions = vi.hoisted(() => ({
 vi.mock('@/actions/provider-connection/chatgpt-actions', () => actions)
 
 it('offers no browser link or destructive reset when key preparation fails', async () => {
-  render(<ChatGptSettings initialStatus={{ state: 'disconnected' }} profiles={[]} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Connect ChatGPT' }))
-  expect(await screen.findByText(/couldn’t save or verify/)).toBeVisible()
-  expect(screen.queryByRole('link')).toBeNull()
-  expect(screen.queryByText('Clear local connection')).toBeNull()
+  const tab = { document: document.implementation.createHTMLDocument(), close: vi.fn() }
+  const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+  try {
+    render(<ChatGptSettings initialStatus={{ state: 'disconnected' }} profiles={[]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect ChatGPT' }))
+    expect(await screen.findByText(/couldn’t save or verify/)).toBeVisible()
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.queryByText('Clear local connection')).toBeNull()
+    expect(tab.close).toHaveBeenCalledOnce()
+  } finally {
+    open.mockRestore()
+  }
 })
 
 it.each([
@@ -36,4 +43,61 @@ it.each([
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('reserves a detached tab on click and navigates only when consent is ready', async () => {
+  const tab = {
+    opener: window,
+    document: document.implementation.createHTMLDocument(),
+    location: { replace: vi.fn() },
+    close: vi.fn(),
+  }
+  const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+  const consent = Promise.withResolvers<{ state: string; authorizationUrl: string }>()
+  actions.beginChatGptConnection.mockReturnValueOnce(consent.promise)
+  try {
+    render(<ChatGptSettings initialStatus={{ state: 'disconnected' }} profiles={[]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect ChatGPT' }))
+    expect(tab.opener).toBeNull()
+    expect(tab.location.replace).not.toHaveBeenCalled()
+    const authorizationUrl = 'https://auth.openai.com/api/accounts/authorize'
+    await act(async () => consent.resolve({ state: 'awaiting-consent', authorizationUrl }))
+    expect(tab.location.replace).toHaveBeenCalledWith(authorizationUrl)
+    expect(screen.getByRole('link')).toHaveAttribute('href', authorizationUrl)
+  } finally {
+    open.mockRestore()
+  }
+})
+
+it('retains the direct link when a browser blocks the tab', async () => {
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  try {
+    actions.beginChatGptConnection.mockResolvedValueOnce({
+      state: 'awaiting-consent',
+      authorizationUrl: 'https://auth.openai.com/api/accounts/authorize',
+    })
+    render(<ChatGptSettings initialStatus={{ state: 'disconnected' }} profiles={[]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Connect ChatGPT' }))
+    expect(await screen.findByRole('link')).toBeVisible()
+  } finally {
+    open.mockRestore()
+  }
+})
+
+it('cancels the pending ChatGPT attempt without clearing the account', async () => {
+  actions.cancelChatGptConnection.mockResolvedValueOnce({ state: 'disconnected' })
+  render(
+    <ChatGptSettings
+      initialStatus={{
+        state: 'awaiting-consent',
+        attemptId: 'attempt',
+        authorizationUrl: 'https://auth.openai.com/api/accounts/authorize',
+      }}
+      profiles={[]}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel sign-in' }))
+  expect(await screen.findByRole('button', { name: 'Connect ChatGPT' })).toBeEnabled()
+  expect(actions.cancelChatGptConnection).toHaveBeenCalledWith('attempt')
+  expect(actions.disconnectChatGptConnection).not.toHaveBeenCalled()
 })

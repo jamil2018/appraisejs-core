@@ -38,6 +38,7 @@ export function nativeProjectRead(
     'Appraise testing assistant. Reply in plain text. For project facts return only APPRAISE_READ:name (comma-separate independent names, no spaces).',
     ...allowed.map(tool => tool.name + '=' + tool.label),
     'For any other Appraise capability return only APPRAISE_DISCOVER:category (comma-separate at most two categories, no spaces).',
+    'For how a feature tested, discover reports then call investigate_feature_results. Preserve any explicit project name separately. Never substitute project-wide results. For changes since testing, shared dependency impact or retest scope, discover reports and call review_feature_history.',
     catalogue.summary,
     ...(catalogue.remembered
       ? [

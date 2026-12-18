@@ -2,6 +2,7 @@
 
 import {
   beginClaudeCodeConnection,
+  cancelClaudeCodeConnection,
   disconnectClaudeCodeConnection,
   readClaudeCodeConnection,
 } from '@/actions/provider-connection/claude-actions'
@@ -12,7 +13,7 @@ import { NativeProviderSettings } from './native-provider-settings'
 const description: Record<ClaudeCodeConnectionStatus['state'], string> = {
   unavailable: 'Install Claude Code to connect this local app.',
   disconnected: 'Sign in to Claude Code for project chat and supported Journeys.',
-  authorizing: 'Continue in the Anthropic sign-in page. Appraise will check the connection when you return.',
+  authorizing: 'Finish sign-in in your browser. If you closed the tab, cancel sign-in here to try again.',
   connected: 'Connected for project chat. Appraise checks Journey availability when you start a brief.',
   failed: 'Claude Code could not finish sign-in. Try again.',
 }
@@ -27,6 +28,7 @@ export function ClaudeCodeSettings({ initialStatus }: { initialStatus: ClaudeCod
       setup={{ href: 'https://code.claude.com/docs/en/setup', label: 'Install Claude Code' }}
       read={readClaudeCodeConnection}
       connect={beginClaudeCodeConnection}
+      cancel={cancelClaudeCodeConnection}
       disconnect={disconnectClaudeCodeConnection}
     />
   )

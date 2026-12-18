@@ -484,7 +484,16 @@ model TestRunTestCase {
   reportTestCases ReportTestCase[]
 }
 
+model TestRunRepositoryRevision {
+  testRunId  String   @id
+  rootHash   String
+  revision   String?
+  capturedAt DateTime @default(now())
+  testRun    TestRun  @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+}
+
 model TestRun {
+  repositoryRevision             TestRunRepositoryRevision?
   id                              String                                  @id @default(uuid())
   name                            String
   preparationKey                  String?
@@ -3805,4 +3814,21 @@ model JourneyDesignCheckpoint {
   design              JourneyDesign @relation(fields: [journeyId, targetProjectId], references: [journeyId, targetProjectId], onDelete: Restrict)
 
   @@index([journeyId, discoveryRevisionId, createdAt])
+}
+
+/// Local decisions preserve the evidence for a specific pair, even after the cases change.
+model CoverageDecision {
+  hash          String   @id
+  targetProjectId String
+  olderId       String
+  replacementId String
+  snapshotHash  String
+  scope         String   @default("TEST_CASE")
+  decision      String
+  evidenceJson  String
+  createdAt     DateTime @default(now())
+
+  @@index([targetProjectId, olderId, replacementId, snapshotHash])
+  @@index([replacementId])
+  @@index([olderId])
 }

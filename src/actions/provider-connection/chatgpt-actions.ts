@@ -26,9 +26,10 @@ export async function beginChatGptConnection(selection?: string) {
   return chatGptConnection.start(selection)
 }
 
-export async function cancelChatGptConnection() {
+export async function cancelChatGptConnection(attemptId: string) {
   if (isChatGptReviewMode()) return { state: 'review-mode' as const }
-  return chatGptConnection.cancel()
+  if (typeof attemptId !== 'string') return { state: 'failed' as const }
+  return chatGptConnection.cancel(attemptId)
 }
 
 export async function disconnectChatGptConnection() {

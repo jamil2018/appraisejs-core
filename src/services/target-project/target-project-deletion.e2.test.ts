@@ -58,6 +58,7 @@ const modelNames = [
   'reportTestCase',
   'testRun',
   'qualityJourneyAutomationMaterialization',
+  'coverageDecision',
   'qualityJourneyAutomationTargetBinding',
   'qualityJourneyLocatorEnsureReceipt',
   'qualityJourneyExecutionCycle',

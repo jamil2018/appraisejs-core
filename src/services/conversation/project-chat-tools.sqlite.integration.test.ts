@@ -1,3 +1,4 @@
+import { settleProjectChat } from './chatgpt-project-continuation'
 import { createChatCatalogue } from './chat-catalogue'
 import { prepareCommandEvidence, withCommandEvidence } from './chat-command-evidence'
 import { buildCaseDeletionReview, decideConversationCaseDeletion } from './conversation-case-deletion-service'
@@ -369,6 +370,58 @@ it('returns exact, isolated read evidence and offers a real suite editor before 
           createdAt: new Date(Date.UTC(2026, 1, day)),
         },
       })
+    const featureTool = 'investigate_feature_results'
+    const args = { feature: 'Checkout', project: 'tool-alpha' }
+    expect(await alpha.execute('review_feature_history', JSON.stringify(args))).toMatchObject({
+      projection: { status: 'local_only' },
+      result: { text: expect.stringContaining('Feature — Checkout') },
+    })
+    expect(await beta.execute('review_feature_history', JSON.stringify(args))).toMatchObject({
+      result: { text: expect.stringContaining('Select') },
+    })
+    const result = await alpha.execute(featureTool, JSON.stringify(args))
+    expect(result).toMatchObject({
+      status: 'ok',
+      projection: { status: 'local_only' },
+      result: { text: expect.stringContaining('FAILED'), records: [{ id: run.id }, { id: 'report-2' }] },
+    })
+    expect(await beta.execute(featureTool, JSON.stringify(args))).toMatchObject({
+      result: { records: [], text: expect.stringContaining('Select') },
+    })
+    const question = 'Did checkout work this time?'
+    const native = await nativeProjectRead(alpha, question).resolveWithDiscovery(
+      'APPRAISE_DISCOVER:reports',
+      signal,
+      async prompt => {
+        expect(prompt).toContain(featureTool)
+        return 'APPRAISE_TOOL:' + JSON.stringify({ name: featureTool, arguments: args })
+      },
+    )
+    expect(native.text).toContain('FAILED')
+    const call = (name: string, params: object) => ({
+      type: 'function_call',
+      name,
+      arguments: JSON.stringify(params),
+      call_id: name,
+      namespace: 'appraise',
+      status: 'completed',
+    })
+    const next = vi
+      .fn()
+      .mockResolvedValueOnce([call(featureTool, args)])
+      .mockResolvedValueOnce([{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done' }] }])
+    const chat = await settleProjectChat(
+      [call('discover_tools', { categories: ['execution'] })],
+      [],
+      alpha,
+      async () => true,
+      signal,
+      next,
+      undefined,
+      createChatCatalogue(alpha),
+    )
+    expect(chat).toMatchObject({ status: 'grounded', text: expect.stringContaining('FAILED') })
+    expect(JSON.stringify(next.mock.calls)).not.toContain('report-2')
     expect(await alpha.execute('latest_saved_report', '{}')).toMatchObject({
       status: 'ok',
       result: { text: expect.stringContaining('FAILED'), records: [{ id: 'report-2' }] },

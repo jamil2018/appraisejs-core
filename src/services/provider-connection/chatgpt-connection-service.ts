@@ -1,5 +1,5 @@
 import { retireChatGptSessions } from './chatgpt-session'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { homedir, platform } from 'node:os'
 import path from 'node:path'
@@ -22,7 +22,7 @@ const ISSUED_CLIENT_ID = /^oaiapp_[A-Za-z0-9_-]{1,240}$/
 type AccountStatus = ReturnType<typeof chatGptConnectionStatus>
 export type ChatGptSettingsStatus =
   | AccountStatus
-  | { state: 'awaiting-consent'; authorizationUrl: string }
+  | { state: 'awaiting-consent'; authorizationUrl: string; attemptId: string }
   | {
       state:
         | 'starting'
@@ -46,6 +46,7 @@ function registrationKey({ clientId, subject }: Registration) {
 }
 
 type Pending = {
+  id: string
   attempt: ChatGptSignInAttempt
   subject?: string
   close: () => void
@@ -131,7 +132,8 @@ export function createChatGptConnection(
 
   async function status(): Promise<ChatGptSettingsStatus> {
     if (operation) return { state: operation === 'disconnecting' ? 'verifying' : operation }
-    if (pending) return { state: 'awaiting-consent', authorizationUrl: pending.attempt.authorizationUrl }
+    if (pending)
+      return { state: 'awaiting-consent', authorizationUrl: pending.attempt.authorizationUrl, attemptId: pending.id }
     if (outcome) return { state: outcome }
     try {
       return chatGptConnectionStatus(await store.readSelected())
@@ -244,6 +246,7 @@ export function createChatGptConnection(
         outcome = 'timed-out'
       }, CALLBACK_LIFETIME).unref()
       listener = {
+        id: randomUUID(),
         attempt,
         subject,
         close() {
@@ -331,8 +334,9 @@ export function createChatGptConnection(
       }
       return status()
     },
-    async cancel() {
-      pending?.close()
+    async cancel(attemptId = pending?.id) {
+      if (!pending || attemptId !== pending.id) return status()
+      pending.close()
       pending = undefined
       retryClient = undefined
       outcome = undefined

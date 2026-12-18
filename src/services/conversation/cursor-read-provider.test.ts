@@ -162,14 +162,22 @@ describe('Grok Build subscription lookup', () => {
     await expect(createCursorReadProvider(fixture.connection.bindLookup)).rejects.toThrow(
       'Connect Grok Build in AI providers',
     )
-    expect(await fixture.connection.signIn()).toEqual({ state: 'authorizing' })
+    expect(await fixture.connection.signIn()).toEqual({
+      state: 'authorizing',
+      preparing: true,
+      attemptId: expect.any(String),
+    })
     await vi.waitFor(async () => expect(await fixture.connection.status()).toEqual({ state: 'connected' }))
   })
 
   it('recovers an authenticated account after the login command reports failure', async () => {
     const fixture = createFixture({ loginExitCode: 1 })
     expect(await fixture.connection.signOut()).toEqual({ state: 'disconnected' })
-    expect(await fixture.connection.signIn()).toEqual({ state: 'authorizing' })
+    expect(await fixture.connection.signIn()).toEqual({
+      state: 'authorizing',
+      preparing: true,
+      attemptId: expect.any(String),
+    })
     await vi.waitFor(async () => expect(await fixture.connection.status()).toEqual({ state: 'connected' }))
   })
 })

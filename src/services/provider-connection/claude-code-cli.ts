@@ -109,6 +109,7 @@ ${keychainOnly}`
 
 export type ClaudeCodeCommand = 'status' | 'login' | 'logout' | 'lookup' | 'journey' | 'models'
 export type ClaudeCodeRunOptions = {
+  onLoginLaunch?: () => void
   reportJourneyProgress?: ReportManagedProviderProgress
   onChatText?: (text: string) => void
   input?: string
@@ -489,6 +490,7 @@ function runCommand(
   options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number; signal?: AbortSignal },
   input: string | undefined,
   timeStatus = false,
+  onLaunch?: () => void,
 ): Promise<ClaudeCodeReply> {
   return new Promise((resolve, reject) => {
     const child = execFile(
@@ -501,6 +503,7 @@ function runCommand(
         else reject(new Error('The Claude Code process did not return a complete reply.'))
       },
     )
+    if (onLaunch) child.once('spawn', onLaunch)
     if (timeStatus) {
       child.once('spawn', () => markChat('accountSpawned'))
       child.stdout?.once('data', () => markChat('accountOutput'))
@@ -542,14 +545,14 @@ export async function resolveClaudeCodeCli(): Promise<ClaudeCodeCli | undefined>
         : await stageExecutable(verifiedImage.executable, scratch)
       if (digest !== executableSha256) throw new Error('Claude Code executable verification failed.')
       options.signal?.throwIfAborted()
-      if (command === 'journey') {
+      if (command === 'journey' || command === 'login') {
         const currentImage = await resolveImageSource()
         if (
           !currentImage ||
           currentImage.executable !== verifiedImage.executable ||
           currentImage.pin !== verifiedImage.pin
         ) {
-          throw new Error('Claude Code Journey executable changed before dispatch.')
+          throw new Error('Claude Code executable changed before dispatch.')
         }
       }
       const profile = await profileDirectory()
@@ -577,6 +580,7 @@ export async function resolveClaudeCodeCli(): Promise<ClaudeCodeCli | undefined>
             { ...common, timeout: command === 'login' ? 5 * 60_000 : 5_000 },
             undefined,
             command === 'status',
+            command === 'login' ? options.onLoginLaunch : undefined,
           )
           if (command === 'status' && JSON.parse(reply.output).configDirectory !== profile) {
             throw new Error('Claude Code did not use the private Appraise profile.')

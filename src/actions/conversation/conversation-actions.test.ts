@@ -5,6 +5,7 @@ import { ServiceError } from '@/services/shared/errors'
 import { prepareChatJourney, submitConversationMessage } from './conversation-actions'
 
 const mocks = vi.hoisted(() => ({
+  feature: vi.fn(),
   activeProject: vi.fn(),
   sendPlain: vi.fn(),
   replay: vi.fn(),
@@ -74,11 +75,93 @@ const order = {
   context: { kind: 'TEST_CASE', id: 'case-a', shownTitle: 'Old checkout' },
 }
 
+vi.mock('@/services/conversation/feature-results', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/services/conversation/feature-results')>()),
+  answerFeatureResults: mocks.feature,
+}))
+
 describe('conversation action boundaries', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.activeProject.mockResolvedValue({ id: order.projectId })
   })
+
+  it.each(['CHATGPT', 'CURSOR', 'CLAUDE_CODE'] as const)(
+    'opens a local pruning review with %s and never dispatches deletion',
+    async provider => {
+      mocks.append.mockResolvedValue({ conversation: { id: 'saved' }, messages: [] })
+      const replySelection = {
+        provider,
+        model: provider === 'CHATGPT' ? 'gpt-6.1-sol' : provider === 'CLAUDE_CODE' ? 'sonnet' : 'auto',
+      }
+      const content = 'Prune obsolete tests based on repo intelligence.'
+      expect(await submitConversationMessage({ ...order, context: undefined, content, replySelection })).toMatchObject({
+        success: true,
+      })
+      expect(mocks.append).toHaveBeenCalledWith(
+        expect.objectContaining({ reply: { content: expect.stringContaining('possible replacements') } }),
+      )
+      expect(mocks.append.mock.calls[0][0].previewCaseDeletion).toBeUndefined()
+      expect(mocks.sendPlain).not.toHaveBeenCalled()
+    },
+  )
+  it.each(['CHATGPT', 'CURSOR', 'CLAUDE_CODE'] as const)(
+    'opens local repository history with %s and never dispatches deletion',
+    async provider => {
+      mocks.append.mockResolvedValue({ conversation: { id: 'saved' }, messages: [] })
+      const replySelection = {
+        provider,
+        model: provider === 'CHATGPT' ? 'gpt-6.1-sol' : provider === 'CLAUDE_CODE' ? 'sonnet' : 'auto',
+      }
+      const content = 'What changed since we last tested Search?'
+      expect(await submitConversationMessage({ ...order, context: undefined, content, replySelection })).toMatchObject({
+        success: true,
+      })
+      expect(mocks.append).toHaveBeenCalledWith(
+        expect.objectContaining({ reply: { content: expect.stringContaining('repository changes') } }),
+      )
+      expect(mocks.append.mock.calls[0][0].previewCaseDeletion).toBeUndefined()
+      expect(mocks.sendPlain).not.toHaveBeenCalled()
+    },
+  )
+  it.each(['CHATGPT', 'CURSOR', 'CLAUDE_CODE'] as const)(
+    'opens the local impact analysis with %s and never dispatches deletion',
+    async provider => {
+      mocks.append.mockResolvedValue({ conversation: { id: 'saved' }, messages: [] })
+      const replySelection = {
+        provider,
+        model: provider === 'CHATGPT' ? 'gpt-6.1-sol' : provider === 'CLAUDE_CODE' ? 'sonnet' : 'auto',
+      }
+      const content = 'Which tests are affected by these changes?'
+      expect(await submitConversationMessage({ ...order, context: undefined, content, replySelection })).toMatchObject({
+        success: true,
+      })
+      expect(mocks.append).toHaveBeenCalledWith(
+        expect.objectContaining({ reply: { content: expect.stringContaining('repository changes') } }),
+      )
+      expect(mocks.append.mock.calls[0][0].previewCaseDeletion).toBeUndefined()
+      expect(mocks.sendPlain).not.toHaveBeenCalled()
+    },
+  )
+  it.each(['CHATGPT', 'CURSOR', 'CLAUDE_CODE'] as const)(
+    'resolves feature results locally on Send with %s',
+    async provider => {
+      const reply = { content: 'Fixture result', records: [] }
+      mocks.feature.mockResolvedValue(reply)
+      mocks.append.mockResolvedValue({ conversation: { id: 'saved' }, messages: [] })
+      const content = 'Check the latest test results on the Blogen search feature and let me know how it went.'
+      const replySelection = {
+        provider,
+        model: provider === 'CHATGPT' ? 'gpt-6.1-sol' : provider === 'CLAUDE_CODE' ? 'sonnet' : 'auto',
+      }
+      expect(await submitConversationMessage({ ...order, context: undefined, content, replySelection })).toMatchObject({
+        success: true,
+      })
+      expect(mocks.feature).toHaveBeenCalledWith(order.projectId, 'Blogen search')
+      expect(mocks.append).toHaveBeenCalledWith(expect.objectContaining({ reply }))
+      expect(mocks.sendPlain).not.toHaveBeenCalled()
+    },
+  )
 
   it('accepts only a scoped saved reply to review a brief without dispatch', async () => {
     const source = { projectId: order.projectId, conversationId: crypto.randomUUID(), messageId: crypto.randomUUID() }
