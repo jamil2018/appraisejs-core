@@ -8,7 +8,7 @@ Describe what changed and why.
 
 ## Docs impact
 
-Apply the [product docs rule](../AGENTS.md#product-docs-impact). Link the updated guide or explain
+Apply the product docs rule in `AGENTS.md#product-docs-impact`. Link the updated guide or explain
 which user instructions remain unchanged and why.
 
 ## Validation
