@@ -103,6 +103,7 @@ import { chatReplySelectionSchema } from '@/lib/conversation/reply-selection'
 
 import { chatReplyProgress, reportChatActivity } from '@/services/conversation/chat-reply-progress'
 import { isChatGptReviewMode } from '@/services/provider-connection/chatgpt-connection-service'
+import { replyToJourneyDiscussion } from '@/services/conversation/journey-discussion'
 import { replyToPlainConversationMessage } from './conversation-reply-actions'
 
 const order = z
@@ -111,6 +112,7 @@ const order = z
     conversationId: z.string().uuid().optional(),
     idempotencyKey: z.string().uuid(),
     content: z.string().trim().min(1).max(8000),
+    journeyDiscussion: z.literal(true).optional(),
     replySelection: chatReplySelectionSchema.optional(),
     file: journeyMessageFileSchema.optional(),
     analysisReview: chatAnalysisReviewSchema.optional(),
@@ -715,6 +717,26 @@ export async function submitConversationMessage(input: unknown) {
       !collaborationRequest
     ) {
       const saved = await replyToPlainConversationMessage(turn, replySelection)
+      return savedTurnResponse(saved, false)
+    }
+    if (
+      result.data.journeyDiscussion &&
+      conversationId &&
+      context?.kind === 'QUALITY_JOURNEY' &&
+      !reply &&
+      !hasLocalDecision &&
+      !file &&
+      !replySelection &&
+      !collaborationRequest
+    ) {
+      const saved = await replyToJourneyDiscussion({
+        targetProjectId: project.id,
+        conversationId,
+        context,
+        idempotencyKey,
+        content,
+      })
+      revalidatePath(`/quality-journeys/${context.id}`)
       return savedTurnResponse(saved, false)
     }
     const resultTurn = await appendConversationTurn({

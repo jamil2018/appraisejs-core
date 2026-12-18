@@ -2,6 +2,17 @@ import { cleanup } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
 
+// HTTP fixtures must never open a real provider socket. The Responses session
+// suite supplies its own deterministic WebSocket implementation.
+vi.mock('undici', async importOriginal => ({
+  ...(await importOriginal<typeof import('undici')>()),
+  WebSocket: class {
+    constructor() {
+      throw new Error('Use a local WebSocket fixture in tests.')
+    }
+  },
+}))
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()

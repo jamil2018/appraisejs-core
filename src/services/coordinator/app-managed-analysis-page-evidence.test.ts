@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { inspectPageLabels, readAnalysisPageEvidence } from './app-managed-analysis-page-evidence'
+import { analysisDataSources, inspectPageLabels, readAnalysisPageEvidence } from './app-managed-analysis-page-evidence'
 
 function client(baseUrls: string[]) {
   return {
@@ -90,4 +90,24 @@ it('uses matching project routes before asking for a page without visiting the d
   )
   expect(evidence).toMatchObject({ environmentCount: 1, basePath: '/shop', candidatePaths: ['/checkout'], pages: [] })
   expect(fetch).not.toHaveBeenCalled()
+})
+
+it('shares the record source without pinning transient labels or changing discovery evidence', () => {
+  const page = {
+    path: '/catalog',
+    controls: [
+      { role: 'link', name: 'Red chair' },
+      { role: 'searchbox', name: 'Search products' },
+    ],
+    examples: [
+      { role: 'heading', title: 'Red chair' },
+      { role: 'heading', title: 'Blue chair' },
+    ],
+  }
+  expect(analysisDataSources(page)).toEqual({
+    path: '/catalog',
+    controls: [page.controls[1]],
+    availableRecordRoles: ['heading'],
+  })
+  expect(page.examples[0].title).toBe('Red chair')
 })

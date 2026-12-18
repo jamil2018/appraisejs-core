@@ -100,6 +100,8 @@ it('provides previous exchanges for a continuation without turning them into a t
     async () => {
       const { read, execute } = setup()
       expect(read.prompt).toContain(JSON.stringify(history))
+      expect(read.continuationPrompt).not.toContain(JSON.stringify(history))
+      expect(read.continuationPrompt).toContain('User message:')
       expect(read.prompt).toContain('concrete checks and expected outcomes')
       await read.resolveWithDiscovery('APPRAISE_DISCOVER:reports', signal, async prompt => {
         expect(prompt).toContain(JSON.stringify(history))

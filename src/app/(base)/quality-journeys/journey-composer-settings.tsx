@@ -5,6 +5,7 @@ export { ProviderIcon }
 import type { ReactNode } from 'react'
 import { ChevronDown, RotateCcw } from 'lucide-react'
 
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -20,6 +21,10 @@ import {
 } from '@/lib/quality-journey/managed-worker-preferences'
 
 const providers = managedWorkerProviders.map(value => ({ value, label: managedWorkerProviderLabels[value] }))
+export function providerSetupHint(provider: ManagedWorkerProvider) {
+  return `Set up ${managedWorkerProviderLabels[provider]} in Integrations → AI providers to use it.`
+}
+
 const effortLabels = { low: 'Low', medium: 'Medium', high: 'High' }
 const efforts = [null, ...managedWorkerEfforts] as const
 
@@ -108,17 +113,9 @@ export function JourneyComposerSettings({
         : option,
     )
   }
-  const providerOptions =
-    mode === 'chat'
-      ? providers
-          .filter(option => option.value !== 'CODEX')
-          .map(option => ({
-            ...option,
-            label: unavailableProviders?.[option.value]
-              ? `${option.label} · ${unavailableProviders[option.value]}`
-              : option.label,
-          }))
-      : providers.filter(option => option.value !== 'CODEX' || provider === 'CODEX')
+  const providerOptions = providers.filter(
+    option => option.value !== 'CODEX' || (mode !== 'chat' && provider === 'CODEX'),
+  )
   const label = displayModel(provider, model, models)
   return (
     <Popover onOpenChange={onOpenChange}>
@@ -227,14 +224,28 @@ export function JourneyComposerSettings({
             </SelectTrigger>
             <SelectContent align="end">
               <SelectGroup>
-                {providerOptions.map(option => (
-                  <SelectItem key={option.value} value={option.value} disabled={!!unavailableProviders?.[option.value]}>
-                    <span className="flex min-w-0 items-center gap-2">
-                      <ProviderIcon provider={option.value} />
-                      <span className="truncate">{option.label}</span>
-                    </span>
-                  </SelectItem>
-                ))}
+                {providerOptions.map(option => {
+                  const hint = unavailableProviders?.[option.value]
+                  const item = (
+                    <SelectItem key={option.value} value={option.value} disabled={!!hint} aria-description={hint}>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <ProviderIcon provider={option.value} />
+                        <span className="truncate">{option.label}</span>
+                      </span>
+                    </SelectItem>
+                  )
+                  if (!hint) return item
+                  return (
+                    <Tooltip key={option.value}>
+                      <TooltipTrigger render={<div className="cursor-not-allowed" />} delay={0} tabIndex={-1}>
+                        {item}
+                      </TooltipTrigger>
+                      <TooltipContent side="left" className="max-w-60">
+                        {hint}
+                      </TooltipContent>
+                    </Tooltip>
+                  )
+                })}
               </SelectGroup>
             </SelectContent>
           </Select>

@@ -70,3 +70,9 @@ export const browserFailure = z
       .optional(),
   })
   .strict()
+
+export const environmentRejection = z.object({
+  kind: z.literal('CANONICAL'),
+  code: z.literal('CONFLICT'),
+  message: z.literal('Analysis charter does not trace supplied intake fields: environmentIds.'),
+})

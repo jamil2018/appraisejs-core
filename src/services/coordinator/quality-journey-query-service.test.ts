@@ -560,6 +560,37 @@ describe('getQualityJourneyStatusSnapshot', () => {
     expect(snapshot.runtimeStatus).toBe('WAITING')
     expect(snapshot.attention.activeWork).toEqual([])
     expect(JSON.stringify(snapshot)).not.toContain('failureJson')
+    mocks.findFirst.mockResolvedValue({
+      ...record,
+      stage: 'ANALYSIS',
+      workItems: [
+        {
+          ...item,
+          attempts: [
+            {
+              ...attempt,
+              status: 'IN_PROGRESS',
+              completedAt: null,
+              leaseExpiresAt: expired,
+              failureJson: JSON.stringify({
+                stage: 'CANONICAL_SUBMISSION',
+                rejection: {
+                  kind: 'CANONICAL',
+                  code: 'CONFLICT',
+                  message: 'Analysis charter does not trace supplied intake fields: environmentIds.',
+                },
+              }),
+            },
+          ],
+        },
+      ],
+    })
+    const rejected = await getQualityJourneyStatusSnapshot(scope)
+    expect(rejected.activity).toMatchObject({
+      criteriaSubmissionInterrupted: true,
+      criteriaSubmissionRejection: 'MISSING_INTAKE_TRACE',
+    })
+    expect(JSON.stringify(rejected)).not.toContain('Analysis charter does not trace')
     const observed = { kind: 'INSPECTING', at: new Date().toISOString(), path: '/checkout' }
     mocks.findFirst.mockResolvedValue({
       ...record,

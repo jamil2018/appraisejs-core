@@ -1,5 +1,7 @@
 import {
   catalogueScope,
+  currentChatSession,
+  priorChatContext,
   delegateMarker,
   delegationFor,
   nativeDelegationArgs,
@@ -40,6 +42,7 @@ export async function bindNativeChatReply(
   onAccount?: () => void,
   targetProjectId?: string,
   partner?: string,
+  discussion = false,
 ) {
   const name = chatReplyProviderNames[provider]
   const unavailable = () =>
@@ -79,11 +82,12 @@ export async function bindNativeChatReply(
     const preferences = parseManagedWorkerPreferences(provider, { managedWorkerModel: model })
     const ask = async (content: string, signal: AbortSignal, onDelta?: (text: string) => void) => {
       signal.throwIfAborted()
-      const evidence = targetProjectId ? await prepareCommandEvidence(content, targetProjectId, signal) : undefined
-      const message = evidence?.prompt ?? content
-      const delegate = evidence ? undefined : delegationFor(content)
+      const evidence =
+        targetProjectId && !discussion ? await prepareCommandEvidence(content, targetProjectId, signal) : undefined
+      const message = discussion ? [...priorChatContext(), content].join('\n') : (evidence?.prompt ?? content)
+      const delegate = evidence || discussion ? undefined : delegationFor(content)
       const read =
-        targetProjectId && !evidence
+        targetProjectId && !discussion && !evidence
           ? nativeProjectRead(
               bindProjectChatTools(targetProjectId),
               message,
@@ -92,6 +96,13 @@ export async function bindNativeChatReply(
               !!delegate && models.some(item => item.value === delegate.model),
             )
           : undefined
+      const session = currentChatSession()
+      const chatSession =
+        discussion && session
+          ? { ...session, continuationPrompt: content }
+          : !evidence && !delegate && read && session
+            ? { ...session, continuationPrompt: read.continuationPrompt }
+            : undefined
       let raw: string
       let providerStarted = false
       const providerDelta = (text: string) => {
@@ -124,6 +135,7 @@ export async function bindNativeChatReply(
               if (text) markChat('firstProviderText')
               delta?.(text)
             },
+            ...(sendCount === 1 && selected === model && chatSession ? ([chatSession] as const) : ([] as const)),
           )
         } finally {
           await release(current)

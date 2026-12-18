@@ -32,6 +32,7 @@ export function ConversationViewport({
   composer,
   label,
   followLatest = true,
+  followRevision,
   journeyArtifacts,
   savedPromptIds,
   emptyContent,
@@ -41,6 +42,7 @@ export function ConversationViewport({
   composer: ReactNode
   label: string
   followLatest?: boolean
+  followRevision?: string
   savedPromptIds?: string[]
   emptyContent?: ReactNode
   journeyArtifacts?: { journeyId: string; projectId: string }
@@ -50,6 +52,7 @@ export function ConversationViewport({
   const viewport = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const following = useRef(followLatest)
+  const lastRevision = useRef(followRevision)
   const [showLatest, setShowLatest] = useState(false)
 
   useEffect(() => {
@@ -70,6 +73,15 @@ export function ConversationViewport({
     return () => observer.disconnect()
   }, [empty, followLatest, journeyArtifacts?.journeyId, journeyArtifacts?.projectId])
 
+  useEffect(() => {
+    if (lastRevision.current === followRevision) return
+    lastRevision.current = followRevision
+    if (!followLatest || window.location.hash || !following.current) return
+    const scroller = viewport.current
+    if (!scroller) return
+    scroller.scrollTop = scroller.scrollHeight
+  }, [followRevision, followLatest])
+
   const conversation = (
     <div
       className="@container group/chat flex min-w-0 flex-1 flex-col"
@@ -89,6 +101,9 @@ export function ConversationViewport({
           aria-label={label}
           className="app-focus h-full overflow-y-auto overscroll-contain px-4 [scrollbar-color:rgb(var(--input-rgb)/0.38)_transparent] [scrollbar-width:thin] focus-visible:outline-offset-[-2px] sm:px-6"
           onClickCapture={event => {
+            if (event.target instanceof Element && event.target.closest('#current-work button')) {
+              following.current = true
+            }
             const summary = event.target instanceof Element ? event.target.closest('summary') : null
             const details = summary?.parentElement
             if (!(details instanceof HTMLDetailsElement) || details.open) return

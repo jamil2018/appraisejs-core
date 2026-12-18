@@ -26,6 +26,7 @@ import { journeyArguments, resolveClaudeCodeCli } from './claude-code-cli'
 
 const help = journeyArguments({}, { journeyModel: 'sonnet', journeyEffort: 'low', reportJourneyProgress: () => {} })
   .filter(arg => arg.startsWith('--'))
+  .concat(['--session-id', '--resume'])
   .map(flag => `  ${flag}  description\n`)
   .join('')
 

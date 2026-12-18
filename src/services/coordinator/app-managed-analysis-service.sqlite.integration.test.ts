@@ -1,3 +1,4 @@
+import * as analysisContract from './app-managed-analysis-contract'
 import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { seedPreDesignerHistory } from '@/test/migrated-test-database'
 import { getAppManagedAnalysisCorrection, issueAppManagedAnalysisCorrection } from './app-managed-analysis-correction'
@@ -92,6 +93,7 @@ vi.mock('@/services/provider-connection/cursor-connection-service', async origin
   ...(await original<typeof import('@/services/provider-connection/cursor-connection-service')>()),
   bindCursorJourney: async () => ({
     identity: { bundleSha256: 'a'.repeat(64), accountFingerprint: 'b'.repeat(64), protocol: 'cursor-acp/v1' },
+    modelOptions: async () => [{ value: 'default[]', label: 'Auto' }],
     run: sender.grok,
     cleanupVerified: () => true,
   }),
@@ -194,6 +196,7 @@ async function ready(
   existing?: Awaited<ReturnType<typeof createProviderFixture>>,
   key = 'real-ui-analysis',
   objective = 'A shopper can pay for an order.',
+  environmentIds?: string[],
 ) {
   const f = existing ?? (await createProviderFixture())
   if (!existing) fixtures.push(f)
@@ -203,7 +206,7 @@ async function ready(
       hostingMode: 'APP_SERVER_LOCAL_V1',
       targetProjectId: f.scope.targetProjectId,
       idempotencyKey: key,
-      requirement: { objective, context: 'Cards only.' },
+      requirement: { objective, context: 'Cards only.', ...(environmentIds && { environmentIds }) },
     },
     f.client,
   )
@@ -400,6 +403,115 @@ describe('local managed Analysis dispatch', () => {
     },
   )
 
+  it.each(['CURSOR', 'CLAUDE_CODE'] as const)(
+    'continues a confirmed %s analysis across a database reconnect with a complete cold-start prompt',
+    async provider => {
+      vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
+      const run = provider === 'CURSOR' ? sender.grok : sender.claudeRun
+      const f = await ready()
+      await f.client.qualityJourney.update({
+        where: { id: f.scope.journeyId },
+        data: { managedWorkerProvider: provider },
+      })
+      run.mockImplementationOnce((prompt: string) => output(prompt, true))
+      const initial = await startAppManagedAnalysis(f.input, f.client)
+      const first = run.mock.calls[0]![6]
+      expect(first).toMatchObject({ key: expect.stringMatching(/^[a-f0-9]{64}$/), turn: expect.any(String) })
+      expect(first.previousTurn).toBeUndefined()
+      const reopened = f.connect()
+      await answerQualityJourneyAnalysisQuestion(
+        {
+          idempotencyKey: 'answer-provider-currency',
+          answer: {
+            schemaVersion: 'appraise.quality-journey/v1',
+            ...f.scope,
+            analysisRevisionId: initial.analysisRevisionId,
+            questionId: 'QUESTION-CURRENCY',
+            answerId: 'currency-answer',
+            answer: 'GBP',
+            actor: 'USER',
+          },
+        },
+        reopened,
+        trustedHumanCoordinatorSession,
+      )
+      const current = await getQualityJourney(f.scope, reopened)
+      run.mockImplementationOnce((prompt: string) => output(prompt))
+      await startAppManagedAnalysis({ ...f.scope, expectedStateHash: current.journey.stateHash }, reopened)
+      const second = run.mock.calls[1]!
+      expect(second[6]).toMatchObject({ key: first.key, previousTurn: first.turn })
+      expect(second[6].turn).not.toBe(first.turn)
+      expect(second[0]).toContain('GBP')
+      expect(second[0]).toContain('Cards only.')
+      expect(second[0]).toContain(initial.analysisRevisionId)
+      expect(run).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  it('answers an ordinary Journey discussion once, with the reviewed criteria and no state change', async () => {
+    const f = await ready()
+    entry.client = f.client
+    entry.projectId = f.scope.targetProjectId
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: { managedWorkerProvider: 'CURSOR', managedWorkerModel: 'default[]' },
+    })
+    sender.grok.mockImplementationOnce((prompt: string) => output(prompt))
+    await startAppManagedAnalysis(f.input, f.client)
+    const { openJourneyConversation } = await import('../conversation/journey-conversation-service')
+    const conversationId = await openJourneyConversation(f.scope, f.client)
+    const before = await getQualityJourney(f.scope, f.client)
+    const request = {
+      projectId: entry.projectId,
+      conversationId,
+      journeyDiscussion: true as const,
+      idempotencyKey: randomUUID(),
+      content: 'what happens if we get rid of the test post that you are building the analysis on?',
+      context: { kind: 'QUALITY_JOURNEY', id: f.scope.journeyId },
+    }
+    const { chatReplyProgress } = await import('../conversation/chat-reply-progress')
+    const progress = vi.fn()
+    sender.grok.mockClear().mockImplementationOnce(async (...args: unknown[]) => {
+      const delta = args[5] as (text: string) => void
+      delta('Use a stable')
+      return 'Use a stable fixture.'
+    })
+    expect(await chatReplyProgress.run(progress, () => submitConversationMessage(request))).toMatchObject({
+      success: true,
+    })
+    expect(progress.mock.calls.map(([event]) => event)).toEqual(
+      expect.arrayContaining([
+        { kind: 'preparing', stage: 'account' },
+        { kind: 'preparing', stage: 'models' },
+        expect.objectContaining({ kind: 'waiting' }),
+        expect.objectContaining({ kind: 'delta', text: expect.stringContaining('Use a stable') }),
+        expect.objectContaining({ kind: 'settled' }),
+      ]),
+    )
+    expect(await submitConversationMessage(request)).toMatchObject({ success: true })
+    expect(sender.grok).toHaveBeenCalledOnce()
+    const first = sender.grok.mock.calls[0]!
+    expect(first[0]).toContain(request.content)
+    expect(first[0]).toContain('A shopper can pay')
+    expect(first[0]).toContain('obligations')
+    const saved = await f.client.projectConversationMessage.findMany({
+      where: { conversationId },
+      orderBy: { ordinal: 'desc' },
+    })
+    expect(saved[0].content).toContain('Use a stable fixture.')
+    sender.grok.mockResolvedValueOnce('Seed a post before running.')
+    expect(
+      await submitConversationMessage({ ...request, idempotencyKey: randomUUID(), content: 'How would that work?' }),
+    ).toMatchObject({ success: true })
+    expect(sender.grok.mock.calls[1]![6]).toMatchObject({ previousTurn: first[6].turn })
+    expect(sender.grok.mock.calls[1]![0]).toContain('Use a stable fixture.')
+    expect((await getQualityJourney(f.scope, f.client)).journey.stateHash).toBe(before.journey.stateHash)
+    expect(
+      await submitConversationMessage({ ...request, idempotencyKey: randomUUID(), conversationId: randomUUID() }),
+    ).toMatchObject({ success: false })
+    expect(sender.grok).toHaveBeenCalledTimes(2)
+  })
+
   it('retries a closed Grok analyzer in place only after explicit correction', async () => {
     const f = await ready()
     await f.client.qualityJourney.update({
@@ -417,6 +529,7 @@ describe('local managed Analysis dispatch', () => {
     await continueAppManagedJourney({ ...f.scope, expectedStateHash: issuance.expectedStateHash }, f.client)
     expect((await getQualityJourney(f.scope, f.client)).journey.stage).toBe('ANALYSIS_REVIEW')
     expect(sender.grok).toHaveBeenCalledTimes(2)
+    expect(sender.grok.mock.calls[1]![6].previousTurn).toBeUndefined()
   })
 
   it('binds Claude before claim and records its immutable sender identity with the role marker', async () => {
@@ -624,6 +737,46 @@ describe('local managed Analysis dispatch', () => {
     ).toMatchObject({ accepted: true, nativeSend: false })
     expect(sender.run).toHaveBeenCalledOnce()
   }, 30_000)
+
+  it.each([false, true])(
+    'links the selected environment without rewriting criteria or sending again (legacy rejection %s)',
+    async legacy => {
+      const fixture = await createProviderFixture()
+      fixtures.push(fixture)
+      const env = await fixture.client.environment.create({
+        data: { targetProjectId: fixture.scope.targetProjectId, name: 'Demo', baseUrl: 'https://example.test' },
+      })
+      const f = await ready(fixture, 'environment-trace', undefined, [env.id])
+      sender.run.mockImplementation((prompt: string) => {
+        const call = JSON.parse(output(prompt, true))
+        call.arguments.charter.requirements[0].sourceRefs = ['intake.objective', 'intake.context']
+        return JSON.stringify(call)
+      })
+      if (legacy) {
+        // Reproduce a pre-fix worker returning the unlinked proposal to the real validator.
+        vi.spyOn(analysisContract, 'environmentTraceTarget').mockReturnValueOnce(undefined)
+        await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
+        const recovery = await getAppManagedAnalysisCorrection(f.scope, f.client)
+        expect(recovery).toMatchObject({ environmentTrace: true, reuseProposalHash: expect.any(String) })
+        const current = await getQualityJourney(f.scope, f.client)
+        const issuance = await issueAppManagedAnalysisCorrection(
+          { ...f.scope, expectedStateHash: current.journey.stateHash, ...recovery! },
+          f.client,
+        )
+        await continueAppManagedJourney({ ...f.scope, expectedStateHash: issuance.expectedStateHash }, f.client)
+      } else await startAppManagedAnalysis(f.input, f.client)
+      const revision = await f.client.qualityJourneyAnalysisRevision.findFirstOrThrow({
+        where: f.scope,
+        include: { artifact: true },
+      })
+      const saved = JSON.parse(revision.artifact.artifactJson)
+      expect(saved.requirements[0].sourceRefs).toEqual(['intake.objective', 'intake.context', 'intake.environmentIds'])
+      expect(saved.questions).toHaveLength(1)
+      expect(sender.run).toHaveBeenCalledOnce()
+      expect(await f.client.qualityJourneyAnalysisDecision.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
+    },
+    30000,
+  )
 
   it('preserves a deterministically rejected charter without offering resubmission of the known invalid proposal', async () => {
     const f = await ready()

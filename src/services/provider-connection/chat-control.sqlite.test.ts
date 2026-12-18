@@ -317,7 +317,7 @@ it('keeps a new prompt unsent while the previous stopped provider is still drain
 })
 
 it('continues completed plain exchanges across reloads within the same project, thread and provider account', async () => {
-  const { historyScope, recentChatHistory } = await import('../conversation/chat-history')
+  const { historyScope, recentChatHistory, recentChatContext } = await import('../conversation/chat-history')
   const { owner } = await setup()
   const scope = historyScope('CURSOR', 'account')
   const complete = async (turn: typeof owner, key: string | undefined, text: string) => {
@@ -341,10 +341,13 @@ it('continues completed plain exchanges across reloads within the same project, 
   }
   await complete(owner, scope, 'First answer')
   await complete(await next('local lookup'), undefined, 'private tool output')
-  await complete(await next('Check Blogen search'), scope, 'Try a known title')
+  const third = await next('Check Blogen search')
+  await complete(third, scope, 'Try a known title')
   const pending = await next('continue')
   await db.$disconnect()
   db = connect()
+  expect((await recentChatContext(db, pending, 'CURSOR', scope)).previousTurn).toBe(third.messageId)
+  expect((await recentChatContext(db, pending, 'CURSOR', historyScope('CURSOR', 'other'))).previousTurn).toBeUndefined()
   expect(await recentChatHistory(db, pending, 'CURSOR', scope)).toEqual([
     { role: 'user', content: input.content },
     { role: 'assistant', content: 'First answer' },

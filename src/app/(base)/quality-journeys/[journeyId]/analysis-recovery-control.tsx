@@ -81,6 +81,11 @@ function RecoveryButton({
     <>
       {choice && (!stalledAttempt || choice.attemptId === stalledAttempt) && (
         <div className="space-y-2">
+          {choice.kind === 'environment' && (
+            <p className="text-sm text-muted-foreground">
+              Appraise can link the selected environment to the saved criteria without asking the agent again.
+            </p>
+          )}
           {choice.kind === 'collision' && (
             <p className="text-sm text-muted-foreground">
               These criteria used a revision ID that was already taken. Appraise can save them with a new ID and keep

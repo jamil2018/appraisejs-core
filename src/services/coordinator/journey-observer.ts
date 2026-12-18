@@ -28,6 +28,8 @@ import {
   observerDocument,
   policyLimitedVisibility,
   emptyResultSelector,
+  liveSearchSignals,
+  publicEmptyPattern,
   type Sample,
 } from './journey-observer-document'
 import { guardObserverPage, requiredForVisibility } from './journey-observer-runtime'
@@ -196,6 +198,7 @@ function captureState(
 }
 
 type Session = {
+  discoverEmpty?: boolean
   effectGrant?: ObserverHooks['effectGrant']
   scope: ObserverScope
   page: Page
@@ -224,7 +227,7 @@ export function unresolvedCheck({ id, kind, region = 'main' }: ObserverProbe, re
 async function verify(
   probe: ObserverProbe,
   initial: Capture | null,
-  { scope, page, doc, guard, state, act, effectGrant }: Session,
+  { scope, page, doc, guard, state, act, effectGrant, discoverEmpty }: Session,
 ): Promise<ObserverCheck> {
   const { kind, query = '', region = 'main', id } = probe
   const result = unresolvedCheck(probe, 'NO_OBSERVATION')
@@ -265,9 +268,11 @@ async function verify(
   if (scope.allowSearch && (!publicReadPath(probe.route) || (probe.detailRoute && !publicReadPath(probe.detailRoute))))
     return end('PROTECTED_DESTINATION', 'PERMISSION')
   if (query && !publicTerm(query)) return end('PUBLIC_EXAMPLE_REQUIRED')
+  if (probe.initialQuery && (!probe.live || !publicTerm(probe.initialQuery) || probe.initialQuery === query))
+    return end('PUBLIC_EXAMPLE_REQUIRED')
   if (kind !== 'inspect' && !scope.allowSearch) return end('SEARCH_NOT_APPROVED', 'PERMISSION')
   if (
-    (kind !== 'fill' && !publicLiteral(probe.expected ?? '')) ||
+    (kind !== 'fill' && !discoverEmpty && !publicLiteral(probe.expected ?? '')) ||
     (!['inspect', 'blank', 'activate'].includes(kind) && !publicLiteral(query)) ||
     (kind === 'blank' && query)
   )
@@ -350,6 +355,75 @@ async function verify(
   result.bindings.field = field.locator
   const form = initial.sample.fields.find(item => item.ref === field.ref)
   if (kind !== 'fill' && !form) return end('UNSUPPORTED_FORM', 'PERMISSION')
+  if (probe.live) {
+    if (
+      !['search', 'empty'].includes(kind) ||
+      probe.pressEnter ||
+      !probe.fieldName ||
+      !form ||
+      !initial.sample.complete ||
+      initial.sample.access
+    )
+      return end('UNSUPPORTED_FORM', 'PERMISSION')
+    result.bindings.mode = 'live'
+    const liveSignals = (sample: Sample) => {
+      const names = probe.expected
+        ? [probe.expected]
+        : discoverEmpty
+          ? [
+              ...new Set(
+                sample.tree.map(node => node.name).filter(name => publicLiteral(name) && publicEmptyPattern.test(name)),
+              ),
+            ]
+          : []
+      return names.flatMap(name => liveSearchSignals(initial.sample, sample, name, region, kind === 'empty'))
+    }
+    let previous = initial
+    for (const value of probe.initialQuery ? [probe.initialQuery, query] : [query]) {
+      if (previous !== initial) {
+        if (page.url() !== scope.origin + probe.route) return end('INTERMEDIATE_NAVIGATION')
+        guard.beginFollowUp(probe.route)
+      }
+      const before = previous
+      const accepted = await act(id, 'fill', () => {
+        guard.watchInput(value, probe.fieldName)
+        return doc.perform(before.sample, { kind: 'fill', ref: field.ref, query: value })
+      })
+      if (!accepted) return end(guard.blocked ?? 'STALE_FIELD')
+      const changed = await state.inspect(sample => eligible(sample, region, 'searchbox').length === 1, {
+        action: 'fill',
+        before,
+        targetRef: field.ref,
+        query: value,
+      })
+      const issue = record(changed)
+      if (!changed || issue) return end(issue ?? 'CAPTURE_UNAVAILABLE')
+      if (!changed.observation.transition?.inputAccepted) return end('FIELD_VALUE_UNCONFIRMED')
+      if (page.url() !== scope.origin + probe.route) return end('INTERMEDIATE_NAVIGATION')
+      if (changed.sample.documentId !== initial.sample.documentId) return end('DOCUMENT_CHANGED')
+      previous = changed
+    }
+    await delay(350)
+    await guard.settle()
+    state.invalidate()
+    const response = await state.inspect(sample => liveSignals(sample).length === 1)
+    guard.disarm()
+    const issue = record(response)
+    if (!response || issue) return end(issue ?? 'CAPTURE_UNAVAILABLE')
+    if (guard.suppressed || guard.blocked || response.sample.documentId !== initial.sample.documentId)
+      return end('LIVE_RESPONSE_UNCONFIRMED')
+    const signals = liveSignals(response.sample)
+    if (signals.length !== 1) return end(signals.length ? 'AMBIGUOUS_SIGNAL' : 'SIGNAL_NOT_FOUND')
+    const signal = signals[0]
+    if (!signal.enabled || !signal.locator) return end('SIGNAL_NOT_ACTIONABLE')
+    if (kind === 'empty') {
+      result.bindings.emptyResults = emptyResultSelector(result.bindings)
+    }
+    result.signalRef = signal.ref
+    result.bindings.result = signal.locator
+    if (discoverEmpty) return end('EMPTY_STATE_DISCOVERED', 'UNRESOLVED', signal.name)
+    return end('LIVE_RESULT_OBSERVED', 'VERIFIED', signal.name)
+  }
   if (form?.keyboard && kind !== 'fill') {
     if (!probe.fieldName || !query || !['search', 'empty'].includes(kind) || !publicReadPath(probe.route))
       return end('UNSUPPORTED_FORM', 'PERMISSION')
@@ -404,7 +478,10 @@ async function verify(
   const filtered = (sample: Sample) =>
     kind === 'search' && !!probe.fieldName && !!probe.expected && narrowedResults(filled.sample, sample, probe.expected)
   const response = await state.inspect(
-    sample => signalNodes(sample, probe).length > 0 && (!wasVisible || kind !== 'search' || filtered(sample)),
+    sample =>
+      discoverEmpty
+        ? !!sample.emptyVariant
+        : signalNodes(sample, probe).length > 0 && (!wasVisible || kind !== 'search' || filtered(sample)),
     {
       action: 'submit',
       before: filled,
@@ -414,6 +491,17 @@ async function verify(
   guard.disarm()
   const responseIssue = record(response)
   if (!response || responseIssue) return end(responseIssue ?? 'CAPTURE_UNAVAILABLE')
+  if (discoverEmpty) {
+    const candidate = response.sample.emptyVariant
+    if (
+      !candidate ||
+      !publicLiteral(candidate) ||
+      initial.sample.tree.some(n => n.name === candidate) ||
+      filled.sample.tree.some(n => n.name === candidate)
+    )
+      return end('EMPTY_STATE_UNCONFIRMED')
+    probe = { ...probe, expected: candidate }
+  }
   if (guard.suppressed && ((kind === 'empty' && !guard.confirmedEmpty) || !result.bindings.destination)) {
     const observed = kind === 'empty' && result.bindings.destination && response.sample.emptyVariant
     return end(
@@ -515,6 +603,8 @@ async function verify(
   if (!signal.locator) return end('LOCATOR_UNAVAILABLE')
   result.signalRef = signal.ref
   result.bindings.result = signal.locator
+  // A discovery observation is a candidate for design, never a test verdict.
+  if (discoverEmpty) return end('EMPTY_STATE_DISCOVERED', 'UNRESOLVED', signal.name)
   return end('TRANSITION_OBSERVED', 'VERIFIED', signal.name)
 }
 
@@ -543,7 +633,13 @@ export async function observeJourney(
   )
   const cdp = await page.context().newCDPSession(page)
   const approved = probes.flatMap(p => [p.expected, p.fieldName].filter((s): s is string => !!s && publicLiteral(s)))
-  const doc = await observerDocument(cdp, approved, scope.routes)
+  const discoverEmpty =
+    hooks.discoverEmpty === true &&
+    probes.length === 1 &&
+    probes[0].kind === 'empty' &&
+    probes[0].expected === undefined &&
+    !!probes[0].fieldName
+  const doc = await observerDocument(cdp, approved, scope.routes, false, discoverEmpty)
   const state = captureState(doc, guard, page, scope, hooks, passive)
   let step = 0
   let reset = false
@@ -610,6 +706,7 @@ export async function observeJourney(
             ? unresolvedCheck(item, 'DOCUMENT_UNAVAILABLE')
             : await verify(item, resourceFailure ? null : (initial[offset] ?? null), {
                 scope,
+                discoverEmpty,
                 effectGrant: hooks.effectGrant,
                 page,
                 doc,

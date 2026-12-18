@@ -153,6 +153,7 @@ function ApprovalPageInput({
 }
 
 export function AnalysisReviewControls({
+  compact,
   journeyId,
   stage,
   stateHash,
@@ -177,6 +178,7 @@ export function AnalysisReviewControls({
   needsTargetUrl?: boolean
   suggestedTargetUrl?: string
   targetProjectId?: string
+  compact?: boolean
   previousAnalyses?: AnalysisRevisionView[]
 }) {
   const { refresh } = useRouter()
@@ -410,6 +412,7 @@ export function AnalysisReviewControls({
     <section ref={reviewRef} className="space-y-5" aria-label="Analysis questions and review controls">
       <FreshnessNotice newerVersionAvailable={freshness.newerVersionAvailable} />
       <AnalysisCriteriaReview
+        compact={compact}
         analysis={analysis}
         previous={previous}
         previousFeedback={previous?.criteriaFeedback ?? feedbackDrafts[previous?.analysisRevisionId ?? '']?.criteria}

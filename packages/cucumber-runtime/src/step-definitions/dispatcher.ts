@@ -1,3 +1,4 @@
+import { resolveVerifiedStep } from '../verified-data.ts'
 import {
   executeBrowserOperation,
   type BrowserOperationContext,
@@ -125,10 +126,13 @@ async function invoke(
       }
       try {
         await assertNoHumanVerificationRequired({ ...checkpoint, checkpoint: 'before_operation' })
-        const result = await executeBrowserOperation(operation, {
-          ...context,
-          inputs,
-        })
+        const result = await executeBrowserOperation(
+          operation,
+          resolveVerifiedStep(operation, {
+            ...context,
+            inputs,
+          }),
+        )
         await assertNoHumanVerificationRequired({ ...checkpoint, checkpoint: 'after_operation' })
         return outputValues(definition, result)
       } catch (error) {

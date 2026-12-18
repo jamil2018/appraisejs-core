@@ -23,6 +23,14 @@ export const appManagedAnalysisOutputSchema = z
   })
   .strict()
 
+// The selected environment scopes the objective. Never invent links for substantive
+// brief fields (such as risks or constraints), or overwrite the agent's own mapping.
+export function environmentTraceTarget(call: z.infer<typeof appManagedAnalysisOutputSchema>) {
+  const { requirements } = call.arguments.charter
+  if (requirements.some(item => item.sourceRefs.includes('intake.environmentIds'))) return
+  return requirements.find(item => item.sourceRefs.includes('intake.objective') && item.sourceRefs.length < 64)
+}
+
 /** Canonical Analyzer shape from the same root contracts enforced by the submission gateway. */
 export const appManagedAnalysisDefinitions: readonly CanonicalMcpDefinition[] = [
   { kind: 'tool', name: 'quality_journey_analysis_get', inputSchema: zodToJsonSchema(z.object({}).strict()) },
