@@ -98,7 +98,7 @@ const mcpSchema = z
             resourceTemplates: z.array(z.unknown()).length(0),
             serverInfo: z.object({ name: z.string(), version: z.literal('0.0.0-p0-proof') }).passthrough(),
             serverCapabilities: z.object({ tools: z.object({}).strict() }).strict(),
-            tools: z.record(z.unknown()),
+            tools: z.record(z.string(), z.unknown()),
           })
           .passthrough(),
       )

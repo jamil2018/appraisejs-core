@@ -21,8 +21,8 @@ import { useJourneyStatusFreshness } from './journey-status-observation'
 import type { AnalysisRevisionView } from './quality-journey-view-model'
 
 const storedDraftSchema = z.object({
-  answers: z.record(z.string()),
-  feedback: z.record(z.object({ general: z.string(), criteria: z.record(z.string()) })),
+  answers: z.record(z.string(), z.string()),
+  feedback: z.record(z.string(), z.object({ general: z.string(), criteria: z.record(z.string(), z.string()) })),
 })
 
 function actionId(prefix: string) {

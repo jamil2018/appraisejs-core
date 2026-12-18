@@ -1,4 +1,4 @@
-import archiver from 'archiver'
+import { ZipArchive } from 'archiver'
 import { createHash } from 'node:crypto'
 
 import { portableTargetVariable } from '@/lib/native-compiler/compiler'
@@ -165,7 +165,7 @@ export function playwrightProjectFingerprint(files: ReadonlyMap<string, string>)
 }
 
 export async function deterministicPlaywrightZip(files: ReadonlyMap<string, string>) {
-  const archive = archiver('zip', { store: true, forceLocalTime: false })
+  const archive = new ZipArchive({ store: true, forceLocalTime: false })
   const chunks: Buffer[] = []
   const output = new Promise<Buffer>((resolve, reject) => {
     archive.on('data', (chunk: Buffer) => chunks.push(chunk))

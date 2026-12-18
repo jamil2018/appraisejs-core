@@ -23,7 +23,7 @@ const operationsSchema = z
     migratedDatabase: fileRecordSchema,
     caseName: z.string(),
     argv: z.array(z.string()),
-    environment: z.record(z.string()),
+    environment: z.record(z.string(), z.string()),
     cwd: z.string(),
     freshDatabaseReceipt: fileRecordSchema,
   })

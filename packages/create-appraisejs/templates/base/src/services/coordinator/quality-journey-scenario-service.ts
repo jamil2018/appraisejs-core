@@ -81,7 +81,7 @@ const scenarioSubmissionSchema = z
     idempotencyKey: z.string().min(1),
     expectedInputHash: digest,
     expectedScopeHash: digest,
-    portfolio: z.unknown(),
+    portfolio: z.unknown().optional(),
     result: workerResultEnvelopeSchema,
   })
   .strict()
@@ -1011,7 +1011,7 @@ export async function publishQualityJourneyScenarioPortfolio(
 
 const scenarioRevisionRequestSchema = z
   .object({
-    command: z.unknown(),
+    command: z.unknown().optional(),
     expectedReviewHash: digest,
   })
   .strict()

@@ -5,7 +5,7 @@ import { eligibleExpectedValue } from './scenario-proposal-expected'
 import { scenarioNoteSchema, type ScenarioNote } from './scenario-thread'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
-export const savedScenarioProposalId = z.string().uuid()
+export const savedScenarioProposalId = z.guid()
 const notes = z
   .array(scenarioNoteSchema)
   .min(1)

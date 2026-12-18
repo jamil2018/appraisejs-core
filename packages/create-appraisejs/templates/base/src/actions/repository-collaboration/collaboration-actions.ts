@@ -25,7 +25,7 @@ import {
 import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionResponse } from '@/services/shared/errors'
 import type { ActionResponse } from '@/types/form/actionHandler'
 
-const projectSchema = z.object({ targetProjectId: z.string().uuid() }).strict()
+const projectSchema = z.object({ targetProjectId: z.guid() }).strict()
 const collaborationDigestSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 const connectSchema = projectSchema
   .extend({
@@ -79,7 +79,10 @@ const divergentDecisionSchema = projectSchema
   .strict()
 const policySchema = projectSchema
   .extend({
-    changes: z.record(z.enum(['OBSERVE', 'PREPARE', 'INTEGRATE', 'COMMIT', 'PUSH', 'RESOLVE', 'ARCHIVE']), z.boolean()),
+    changes: z.partialRecord(
+      z.enum(['OBSERVE', 'PREPARE', 'INTEGRATE', 'COMMIT', 'PUSH', 'RESOLVE', 'ARCHIVE']),
+      z.boolean(),
+    ),
   })
   .strict()
 const remoteRetrySchema = projectSchema.strict()

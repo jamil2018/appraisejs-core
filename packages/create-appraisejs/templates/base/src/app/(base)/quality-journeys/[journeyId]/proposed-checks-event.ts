@@ -1,4 +1,4 @@
-import { EventType, type ToolCall, type ToolCallChunkEvent } from '@ag-ui/core'
+import { EventType, type ToolCallChunkEvent } from '@ag-ui/core'
 import { ToolCallChunkEventSchema } from '@ag-ui/core/schemas'
 import { z } from 'zod'
 
@@ -10,7 +10,7 @@ const id = z
   .max(200)
   .regex(/^[A-Za-z0-9._:-]+$/)
 const reviewIdentitySchema = z.object({
-  conversationId: z.string().uuid(),
+  conversationId: z.guid(),
   projectId: id,
   journeyId: id,
   revisionId: id,
@@ -66,7 +66,10 @@ export function analysisReviewEvent(content: AnalysisReviewContent): ToolCallChu
 }
 
 /** Select one complete presentation call for the already verified review. */
-export function readAnalysisReviewCall(events: readonly unknown[], expected: ReviewIdentity): ToolCall | undefined {
+export function readAnalysisReviewCall(
+  events: readonly unknown[],
+  expected: ReviewIdentity,
+): { id: string; content: AnalysisReviewContent } | undefined {
   const id = callId(expected)
   for (const event of events) {
     const chunk = ToolCallChunkEventSchema.safeParse(event)
@@ -76,12 +79,7 @@ export function readAnalysisReviewCall(events: readonly unknown[], expected: Rev
 
     try {
       const content = analysisReviewContentSchema.safeParse(JSON.parse(delta))
-      if (content.success && callId(content.data) === id)
-        return {
-          id,
-          type: 'function',
-          function: { name: analysisReviewToolName, arguments: JSON.stringify(content.data) },
-        }
+      if (content.success && callId(content.data) === id) return { id, content: content.data }
     } catch {
       // A partial or malformed JSON chunk cannot render a review.
     }

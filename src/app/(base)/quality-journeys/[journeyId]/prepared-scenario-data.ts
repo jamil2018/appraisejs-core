@@ -8,7 +8,7 @@ import { defaultOperationDefinitions } from '@/lib/operation-catalog'
 import type { PreparedScenario } from './prepared-scenario-flow'
 import type { ScenarioFlowStep, ScenarioOperation } from './scenario-flow'
 
-const namedValue = z.object({ type: z.string(), value: z.unknown() })
+const namedValue = z.object({ type: z.string(), value: z.unknown().optional() })
 const preparedManifest = z.object({
   kind: z.literal('PREPARED_RUNTIME_CAPSULE'),
   sourceScenarioRevisionId: z.string(),

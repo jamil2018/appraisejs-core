@@ -270,7 +270,7 @@ async function getTestRunEvidence(request: Request, operation: string[]) {
   if (!targetFingerprint) throw new ServiceError('Test run not found.', 'NOT_FOUND')
   const target = await resolveTargetProject(targetFingerprint).catch(() => null)
   if (!target) throw new ServiceError('Test run not found.', 'NOT_FOUND')
-  const runId = z.string().uuid().parse(operation[1])
+  const runId = z.guid().parse(operation[1])
   if (operation.length === 2) return Response.json(await readTestRunEvidenceSummary(runId, target.id))
   if (operation[2] === 'diagnose' && operation.length === 3)
     return Response.json(await diagnoseTestRunEvidence(runId, target.id))
@@ -651,7 +651,7 @@ async function postQualityOperation(request: Request, operation: string[], body:
     )
   }
   if (key === `quality/journeys/${operation[2]}/commands`) {
-    const value = z.object({ target: z.string().min(1), command: z.unknown() }).parse(body)
+    const value = z.object({ target: z.string().min(1), command: z.unknown().optional() }).parse(body)
     const target = await resolveTargetProject(value.target)
     const command = journeyCommandSchema.parse(value.command)
     if (command.journeyId !== operation[2] || command.targetProjectId !== target.id)
@@ -890,7 +890,7 @@ async function postQualityOperation(request: Request, operation: string[], body:
     )
   }
   if (isQualityJourneyWorkOperation(operation, 'complete')) {
-    const value = qualityJourneyWorkLeaseSchema.extend({ result: z.unknown() }).parse(body)
+    const value = qualityJourneyWorkLeaseSchema.extend({ result: z.unknown().optional() }).parse(body)
     if (!('result' in value)) throw new ServiceError('Quality Journey worker result is required.', 'VALIDATION')
     assertGenericQualityJourneyWorkCompletion(value.result)
     const target = await resolveTargetProject(value.target)

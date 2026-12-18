@@ -1155,7 +1155,7 @@ const submissionEnvelopeSchema = z
     idempotencyKey: z.string().min(1),
     expectedInputHash: digestSchema,
     expectedScopeHash: digestSchema,
-    bundle: z.unknown(),
+    bundle: z.unknown().optional(),
   })
   .strict()
 

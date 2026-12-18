@@ -2,6 +2,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 import { z } from 'zod'
+import { utcTimestamp } from './utc-timestamp.js'
 
 import { isLoopbackHostname } from './mcp-http-security.js'
 import { ensureLocalProjectIdentity, isLocalProjectIdentityCurrent } from './project-identity.js'
@@ -19,7 +20,7 @@ const coordinatorErrorEnvelopeSchema = z
   .object({
     schema: z.literal('appraise.error/v1'),
     errorId: z.string().trim().min(1),
-    occurredAt: z.string().datetime(),
+    occurredAt: utcTimestamp,
     classification: z.enum([
       'request_invalid',
       'authorization_failure',

@@ -25,7 +25,7 @@ export function safeFeedback(value: string) {
 
 export const scenarioNoteSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.guid(),
     text: z.string().trim().min(1).refine(safeFeedback),
     source: scenarioReferenceSchema.optional(),
   })

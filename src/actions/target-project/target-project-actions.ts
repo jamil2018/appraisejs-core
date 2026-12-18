@@ -24,7 +24,7 @@ const localEnvironmentSchema = z
 const registrationSchema = z.union([
   z
     .object({
-      managedWorkspaceId: z.string().uuid(),
+      managedWorkspaceId: z.guid(),
       displayName: z.string().trim().min(1),
       description: z.string().trim().max(1000).optional(),
       automationFramework: z.literal('PLAYWRIGHT').optional(),
@@ -41,12 +41,12 @@ const registrationSchema = z.union([
     .strict(),
 ])
 const renameSchema = z.object({
-  targetProjectId: z.string().uuid(),
+  targetProjectId: z.guid(),
   displayName: z.string().trim().min(1),
   description: z.string().trim().max(1000).optional(),
 })
-const selectionSchema = z.object({ targetProjectId: z.string().uuid() })
-const deletionSchema = z.object({ targetProjectId: z.string().uuid() })
+const selectionSchema = z.object({ targetProjectId: z.guid() })
+const deletionSchema = z.object({ targetProjectId: z.guid() })
 
 function errorResponse(error: unknown, prefix: string): Pick<ActionResponse, 'status' | 'success' | 'message'> {
   const message = error instanceof Error ? error.message : String(error)

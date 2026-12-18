@@ -28,8 +28,8 @@ export function answerSuiteCreation(targetProjectId: string, title?: string) {
 const suiteOfferScopeSchema = z
   .object({
     targetProjectId: z.string().min(1).max(200),
-    conversationId: z.string().uuid(),
-    messageId: z.string().uuid(),
+    conversationId: z.guid(),
+    messageId: z.guid(),
   })
   .strict()
 export type SuiteOfferScope = z.infer<typeof suiteOfferScopeSchema>

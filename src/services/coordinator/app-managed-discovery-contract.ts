@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { zodToJsonSchema } from 'zod-to-json-schema'
+import { zodToJsonSchema } from './worker-json-schema'
 import {
   resourceResolutionBundleSchema,
   targetObservationBundleSchema,
@@ -13,8 +13,8 @@ const id = z
   .min(1)
   .max(200)
   .regex(/^[A-Za-z0-9._:-]+$/)
-const scoutBundle = targetObservationBundleSchema.innerType()
-const resourceBundle = resourceResolutionBundleSchema.innerType()
+const scoutBundle = z.strictObject(targetObservationBundleSchema.shape)
+const resourceBundle = z.strictObject(resourceResolutionBundleSchema.shape)
 const envelope = { discoveryRevisionId: id, idempotencyKey: id }
 /** The gateway derives the public schema and injects principal fields from these canonical contracts. */
 export const appManagedDiscoveryDefinitions: readonly CanonicalMcpDefinition[] = [

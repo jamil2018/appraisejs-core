@@ -1,5 +1,6 @@
 import type { Prisma, QualityJourneyWorkAttempt, QualityJourneyWorkItem } from '@prisma/client'
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { operatorLocatorRequirementId } from '@/lib/quality-journey/automation-contracts'
 import {
@@ -24,8 +25,8 @@ export const exploreRecoveryRecord = z.object({
   successorAttempt: z.number().int().positive(),
   inputHash: z.string(),
   failureHash: z.string(),
-  dispatchReservedAt: z.string().datetime(),
-  dispatchStartedAt: z.string().datetime(),
+  dispatchReservedAt: utcTimestamp,
+  dispatchStartedAt: utcTimestamp,
   outcome,
 })
 export const exploreRecoveryEventId = (attemptId: string) => `qje_explore_preparation_${attemptId}`

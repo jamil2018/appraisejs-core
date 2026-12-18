@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 
 export const explorePath = '/explore'
 const inventoryPath = '/rest/v1/posts'
@@ -20,7 +21,7 @@ const resultTitle = (id: string) => `${result(id)} article h3`
 export const explorePreparationEvidenceSchema = z
   .object({
     origin: z.string().url(),
-    observedAt: z.string().datetime(),
+    observedAt: utcTimestamp,
     inventorySource: z.string().url(),
     inventory: z.array(article).min(1).max(40),
     example: article,

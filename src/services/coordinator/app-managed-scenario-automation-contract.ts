@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { zodToJsonSchema } from 'zod-to-json-schema'
+import { zodToJsonSchema } from './worker-json-schema'
 import { automationScenarioMaterializationSchema, scenarioPortfolioSchema } from '@/lib/quality-journey'
 import type { CanonicalMcpDefinition } from '@/lib/quality-journey/managed-worker-gateway'
 
@@ -13,7 +13,7 @@ const idempotencyKey = z
 const scenarioArguments = z
   .object({
     idempotencyKey,
-    portfolio: scenarioPortfolioSchema.innerType().omit({ journeyId: true, targetProjectId: true }),
+    portfolio: z.strictObject(scenarioPortfolioSchema.shape).omit({ journeyId: true, targetProjectId: true }),
   })
   .strict()
 const automationArguments = z
@@ -22,12 +22,12 @@ const automationArguments = z
     scenarios: z.array(automationScenarioMaterializationSchema).min(1).max(512),
   })
   .strict()
-const canonicalScenario = scenarioPortfolioSchema.innerType().shape.scenarios.element
-const intent = canonicalScenario.shape.behavioralIntent.innerType()
-const graph = scenarioPortfolioSchema.innerType().shape.graph
+const canonicalScenario = scenarioPortfolioSchema.shape.scenarios.element
+const intent = z.strictObject(canonicalScenario.shape.behavioralIntent.shape)
+const graph = scenarioPortfolioSchema.shape.graph
 const managedScenarioContentSchema = z
   .object({
-    coverageRationale: scenarioPortfolioSchema.innerType().shape.coverageRationale,
+    coverageRationale: scenarioPortfolioSchema.shape.coverageRationale,
     scenarios: z
       .array(
         z

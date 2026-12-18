@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { utcTimestamp } from '../wire-timestamp'
 
 const agentPreflightLayerStatusSchema = z.enum(['ready', 'blocked', 'unverified', 'not_applicable'])
 
@@ -27,7 +28,7 @@ export const agentPreflightSchema = z.object({
     activeMcpTransport: z.object({
       status: agentPreflightLayerStatusSchema,
       message: z.string().default('The MCP request reached this server.'),
-      serverStartedAt: z.string().datetime(),
+      serverStartedAt: utcTimestamp,
       mcpSurfaceVersion: z.string().min(1),
       mcpContractHash: z
         .string()
@@ -84,7 +85,7 @@ export const agentPreflightReceiptInputSchema = z.object({
       .string()
       .regex(/^sha256:[a-f0-9]{64}$/)
       .optional(),
-    serverStartedAt: z.string().datetime(),
+    serverStartedAt: utcTimestamp,
   }),
 })
 

@@ -1,5 +1,6 @@
 import type { ActionResponse } from '@/types/form/actionHandler'
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 
 const coordinatorErrorClassificationSchema = z.enum([
   'request_invalid',
@@ -26,7 +27,7 @@ export const coordinatorErrorEnvelopeSchema = z
   .object({
     schema: z.literal('appraise.error/v1'),
     errorId: z.string().trim().min(1),
-    occurredAt: z.string().datetime(),
+    occurredAt: utcTimestamp,
     classification: coordinatorErrorClassificationSchema,
     code: z.string().trim().min(1).max(300),
     message: boundedTextSchema,
@@ -57,7 +58,6 @@ export const coordinatorErrorEnvelopeSchema = z
     details: z.record(z.string(), z.unknown()).optional(),
   })
   .strict()
-
 
 export const coordinatorAcknowledgementSchema = z
   .object({

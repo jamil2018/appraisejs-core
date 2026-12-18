@@ -15,7 +15,7 @@ import {
   type ExternalQualityJourneySubmissionBinding,
 } from './quality-journey-service'
 import { appManagedTriageDefinitions, appManagedTriageOutputSchema } from './app-managed-triage-contract'
-import { zodToJsonSchema } from 'zod-to-json-schema'
+import { zodToJsonSchema } from './worker-json-schema'
 import { appManagedTriageAssignmentSchema, readAppManagedTriageEvidence } from './app-managed-triage-evidence'
 
 import { hasOperatorPreparation, reviewSealedRuns } from './app-managed-operator-triage'

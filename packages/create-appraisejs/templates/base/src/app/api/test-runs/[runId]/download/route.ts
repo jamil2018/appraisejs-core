@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import archiver from 'archiver'
+import { ZipArchive } from 'archiver'
 import prisma from '@/config/db-config'
 import { journeyReportSealInclude, verifyReportBytes } from '@/services/test-run/journey-report-seal'
 import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
@@ -9,7 +9,6 @@ import { ACTIVE_PROJECT_COOKIE } from '@/lib/active-project'
 
 export const runtime = 'nodejs'
 
-type Archive = ReturnType<typeof archiver>
 const MAX_CAPSULE_ARCHIVE_ENTRIES = 64
 const MAX_CAPSULE_ARCHIVE_BYTES = 256 * 1024 * 1024
 
@@ -24,11 +23,11 @@ async function getDownloadTestRun(runId: string, targetProjectId: string) {
 }
 
 function createZipArchive() {
-  return archiver('zip', { zlib: { level: 9 } })
+  return new ZipArchive({ zlib: { level: 9 } })
 }
 
 async function addCapsuleDownloadArtifacts(
-  archive: Archive,
+  archive: ZipArchive,
   testRun: NonNullable<Awaited<ReturnType<typeof getDownloadTestRun>>>,
 ) {
   const access = new TestRunArtifactAccessService(prisma)
@@ -83,15 +82,15 @@ async function addCapsuleDownloadArtifacts(
   return count > 0
 }
 
-function finalizeArchive(archive: Archive) {
+async function finalizeArchive(archive: ZipArchive) {
   const chunks: Buffer[] = []
   const archivePromise = new Promise<Buffer>((resolve, reject) => {
     archive.on('data', (chunk: Buffer) => chunks.push(chunk))
     archive.on('end', () => resolve(Buffer.concat(chunks)))
     archive.on('error', reject)
   })
-  archive.finalize()
-  return archivePromise
+  const [, bytes] = await Promise.all([archive.finalize(), archivePromise])
+  return bytes
 }
 
 function createZipDownloadResponse(zipBuffer: Buffer, runId: string) {

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 export const appManagedAnalysisCorrectionIssuanceSchema = z
   .object({
@@ -39,7 +40,7 @@ export const browserFailure = z
     activity: z
       .object({
         kind: z.literal('INSPECTING'),
-        at: z.string().datetime(),
+        at: utcTimestamp,
         path: z.string(),
         retry: z.union([z.literal(1), z.literal(2)]).optional(),
       })

@@ -89,7 +89,9 @@ const forbidden = new Set([
 const analysisArguments = z
   .object({
     idempotencyKey: z.string().min(1).max(200),
-    charter: analysisCharterSchema.innerType().omit({ schemaVersion: true, journeyId: true, targetProjectId: true }),
+    charter: z
+      .strictObject(analysisCharterSchema.shape)
+      .omit({ schemaVersion: true, journeyId: true, targetProjectId: true }),
     predecessorAnalysisRevisionId: z.string().min(1).max(200).optional(),
   })
   .strict()

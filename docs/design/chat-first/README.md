@@ -117,12 +117,10 @@ evidence Appraise could not verify. Select **Show me where** or type it in the s
 the recorded step. The report opens with its test case, step status, and screenshot when available. The typed
 reply retains the original step link in the transcript.
 
-The chat renders this card through the pinned CopilotKit React headless renderer and a validated AG-UI tool-call
-event. The renderer runs in the local Appraise page and needs neither a CopilotKit runtime server nor an account.
-Appraise generates the event from its own scoped records. The event selects a renderer and carries the review
-identity and check text. CopilotKit and AG-UI use the MIT license at the pinned versions, and the app manifest
-disables Scarf installation analytics. [CopilotKit headless API](https://docs.copilotkit.ai/reference/v2/index) ·
-[AG-UI events](https://docs.ag-ui.com/concepts/events) · [Scarf configuration](https://github.com/scarf-sh/scarf-js)
+The chat renders the local review card from a validated [AG-UI tool-call event](https://docs.ag-ui.com/concepts/events).
+Appraise checks the tool name, conversation, project, Journey, revision and review hash before rendering.
+Partial, malformed and mismatched events cannot display an approval action. The existing chat composer
+submits approvals and the server verifies the review identity again.
 
 Appraise can verify a saved lookup after the user reviews the exact search terms. A conversation can use Local,
 ChatGPT Responses, native Codex with a configured macOS app-server, Claude Code with a configured official macOS

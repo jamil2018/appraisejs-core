@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 
 export const landDigest = z.string().regex(/^[a-f0-9]{64}$/)
-export const landAttempt = z.string().uuid()
+export const landAttempt = z.guid()
 export const landSelection = z.enum(['base', 'feature'])
 const explicitFeedback = z.string().trim().min(1).max(160)
 const envelope = z.object({

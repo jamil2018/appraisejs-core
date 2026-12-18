@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     forwardedFor: request.headers.get('x-forwarded-for'),
   })
   if (!origin || !boundary.allowed) return new Response(null, { status: 403 })
-  const tab = z.string().uuid().safeParse(request.headers.get('x-appraise-tab'))
+  const tab = z.guid().safeParse(request.headers.get('x-appraise-tab'))
   const event = z.enum(['open', 'close', 'resume']).safeParse(request.headers.get('x-appraise-presence'))
   if (!tab.success || !event.success) return new Response(null, { status: 400 })
   await chatReadiness.presence(tab.data, event.data)
