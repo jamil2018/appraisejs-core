@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient, QualityJourney } from '@prisma/client'
 import { z } from 'zod'
 
+import { readCoverageNotes } from '@/services/reconciliation/feature-knowledge'
 import prisma from '@/config/db-config'
 import { currentBrowserPreview } from './analysis-browser-grant'
 import { analysisRouteHints, pageFromBrief } from './analysis-page-routes'
@@ -164,7 +165,7 @@ export async function prepareManagedAnalysisDiscoveryTarget(
     throw new ServiceError('Which page should this Journey check? Enter its URL before approving.', 'CONFLICT')
   const url = new URL(pageUrl)
   const environment = await prepareTargetEnvironment(journey, registry, selected, url, tx)
-  const group = await prepareTargetLocatorGroup(journey, registry, url.pathname, tx)
+  const group = await prepareTargetLocatorGroup(journey, registry, url.pathname, brief.objective, tx)
   return { environmentId: environment.id, locatorGroupId: group.id }
 }
 
@@ -197,24 +198,141 @@ async function prepareTargetEnvironment(
   )
 }
 
+type DestinationModule = Pick<Registries['modules'][number], 'id' | 'name'>
+
+function containsPhrase(text: string, phrase: string) {
+  const words = phrase
+    .trim()
+    .toLocaleLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+  if (!words.length) return false
+  const terms = text
+    .toLocaleLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+  return terms.some((_, index) => words.every((word, offset) => terms[index + offset] === word))
+}
+
+/** Select only a module supported by the current brief or page route. Ambiguity must be resolved in Analysis. */
+export function selectJourneyModule<T extends DestinationModule>(
+  modules: readonly T[],
+  objective: string,
+  route: string,
+): T | undefined {
+  const eligible = modules.filter(module => module.name !== 'Journey checks')
+  const matchedObjective = eligible.filter(module => containsPhrase(objective, module.name))
+  const longestName = Math.max(0, ...matchedObjective.map(module => module.name.split(/[^\p{L}\p{N}]+/u).length))
+  const fullObjective = matchedObjective.filter(module => module.name.split(/[^\p{L}\p{N}]+/u).length === longestName)
+  const routeMatch = eligible.filter(module => containsPhrase(route, module.name))
+  const suffixMatch = eligible.filter(module => {
+    const words = module.name
+      .toLocaleLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+    return words.length > 1 && words.at(-1)!.length >= 4 && containsPhrase(objective, words.at(-1)!)
+  })
+  const strongest = fullObjective.length ? fullObjective : routeMatch.length ? routeMatch : suffixMatch
+  if (strongest.length > 1)
+    throw new ServiceError(
+      'More than one module matches this Journey. Choose a more specific feature or page.',
+      'CONFLICT',
+    )
+  if (fullObjective.length === 1 && routeMatch.length === 1 && fullObjective[0]!.id !== routeMatch[0]!.id)
+    throw new ServiceError(
+      'The Journey feature and page match different modules. Choose the intended page.',
+      'CONFLICT',
+    )
+  if (strongest.length) return strongest[0]
+  if (modules.length === 1) return modules[0]
+  return modules.find(module => module.name === 'Journey checks')
+}
+
+function namedDestination<T extends DestinationModule>(modules: readonly T[], objective: string) {
+  const explicit =
+    /^(?:(?:please )?(?:test|verify|check|validate|retest) (?:the )?)?([\p{L}\p{N}][\p{L}\p{N} -]{0,58}?) (?:feature|module)(?:[.!?]|$)/iu
+      .exec(objective.trim())?.[1]
+      ?.trim()
+  const named = explicit ? modules.filter(m => m.name.toLowerCase() === explicit.toLowerCase()) : []
+  if (named.length > 1)
+    throw new ServiceError('Multiple modules match this feature. Choose the intended module.', 'CONFLICT')
+  return { explicit, named: named[0] }
+}
+
+function checkMappedDestination(
+  mapped: DestinationModule | undefined,
+  inferred: DestinationModule | undefined,
+  objective: string,
+  route: string,
+) {
+  if (
+    mapped &&
+    inferred &&
+    mapped.id !== inferred.id &&
+    inferred.name !== 'Journey checks' &&
+    (containsPhrase(objective, inferred.name) || containsPhrase(route, inferred.name))
+  )
+    throw new ServiceError(
+      'The saved mapping conflicts with this Journey. Clarify the feature or update its module mapping in Chat.',
+      'CONFLICT',
+    )
+}
+
+function specificDestination(
+  matching: DestinationModule,
+  chosen: boolean,
+  objective: string,
+  route: string,
+  count: number,
+) {
+  return (
+    matching.name !== 'Journey checks' &&
+    (chosen || containsPhrase(objective, matching.name) || containsPhrase(route, matching.name) || count > 1)
+  )
+}
+
+// One page may host several independent features. A saved route never overrides a specific destination.
+export function chooseGroupDestination<T extends DestinationModule, G extends { moduleId: string }>(
+  modules: readonly T[],
+  groups: readonly G[],
+  objective: string,
+  route: string,
+  mapped?: T,
+) {
+  const { explicit, named } = namedDestination(modules, objective)
+  const inferred = selectJourneyModule(modules, objective, route)
+  checkMappedDestination(mapped, inferred, objective, route)
+  const chosen = mapped ?? named
+  const matching = chosen ?? inferred
+  if (matching && specificDestination(matching, Boolean(chosen), objective, route, modules.length))
+    return { group: groups.find(g => g.moduleId === matching.id), module: matching, name: matching.name }
+  if (explicit && !/\b(?:and|or|then|with)\b/i.test(explicit))
+    return { name: explicit[0].toUpperCase() + explicit.slice(1), group: undefined, module: undefined }
+  if (new Set(groups.map(group => group.moduleId)).size > 1)
+    throw new ServiceError('Multiple modules own this page. Specify the feature in the brief.', 'CONFLICT')
+  return { group: groups[0], module: matching, name: 'Journey checks' }
+}
+
 async function prepareTargetLocatorGroup(
   { id, targetProjectId }: Journey,
   registry: Registries,
   route: string,
+  objective: string,
   tx: Prisma.TransactionClient,
 ) {
-  const existingGroup = registry.locatorGroups
+  const existingGroups = registry.locatorGroups
     .filter(group => group.route === route)
-    .sort((left, right) => left.id.localeCompare(right.id))[0]
-  if (existingGroup) return existingGroup
-
-  const existingModule =
-    registry.modules.length === 1
-      ? registry.modules[0]
-      : registry.modules.find(module => module.name === 'Journey checks')
+    .sort((left, right) => left.id.localeCompare(right.id))
+  const { modules } = await readCoverageNotes(tx, targetProjectId)
+  const mapped = new Set([...modules].filter(([phrase]) => containsPhrase(objective, phrase)).map(([, id]) => id))
+  const candidates = registry.modules.filter(m => mapped.has(m.id))
+  if (candidates.length > 1)
+    throw new ServiceError('Multiple saved feature mappings match this Journey. Narrow the brief.', 'CONFLICT')
+  const selection = chooseGroupDestination(registry.modules, existingGroups, objective, route, candidates[0])
+  if (selection.group) return selection.group
   const destination =
-    existingModule ??
-    (await createModuleInTransaction(tx, { name: 'Journey checks', parentId: ROOT_MODULE_UUID }, targetProjectId))
+    selection.module ??
+    (await createModuleInTransaction(tx, { name: selection.name, parentId: ROOT_MODULE_UUID }, targetProjectId))
   const name = `Journey · ${route}`
   const collision = await tx.locatorGroup.findUnique({ where: { targetProjectId_name: { targetProjectId, name } } })
   return createLocatorGroupInTransaction(

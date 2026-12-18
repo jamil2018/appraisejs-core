@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  regressions: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
   toast: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   readChoices: vi.fn(),
 }))
 
+vi.mock('./regression-actions', () => ({ reviewJourneyRegressions: mocks.regressions }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push, replace: mocks.replace }) }))
 vi.mock('@/hooks/use-toast', () => ({ toast: mocks.toast }))
 vi.mock('./use-journey-provider-choices', () => ({ useJourneyProviderChoices: mocks.readChoices }))
@@ -42,6 +44,7 @@ async function chooseOption(user: ReturnType<typeof userEvent.setup>, label: str
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto)
   vi.clearAllMocks()
+  mocks.regressions.mockResolvedValue({ options: [] })
   mocks.confirmDraft.mockResolvedValue({ success: true, data: { journeyId: 'journey-1' } })
   mocks.readChoices.mockImplementation(initial => initial)
   mocks.createDraft.mockResolvedValue({
@@ -583,4 +586,62 @@ it('requires an explicit environment when multiple choices exist', async () => {
       'project-1',
     ),
   )
+})
+
+const extra = {
+  caseId: 'coupon',
+  module: 'Checkout',
+  title: 'Apply coupon',
+  commit: 'a'.repeat(40),
+  path: 'base.ts',
+  from: ['search.ts', 'base.ts'],
+  to: ['checkout.ts', 'base.ts'],
+  scope: 'Regression [regression.' + 'a'.repeat(24) + '] ["Checkout","Apply coupon"]',
+}
+it.each(['CHATGPT', 'CLAUDE_CODE', 'CURSOR'] as const)(
+  'requires a regression decision and saves only selected checks for %s',
+  async provider => {
+    mocks.regressions.mockResolvedValue({
+      options: [extra, { ...extra, title: 'Pay by card', caseId: 'pay', scope: 'not selected' }],
+    })
+    const user = userEvent.setup()
+    render(<QualityJourneyCreateForm projectId="project-1" preferredProvider={provider} />)
+    await user.type(screen.getByLabelText('What do you want to validate?'), 'Test Search{Enter}')
+    const box = await screen.findByRole('checkbox', { name: /Apply coupon/ })
+    expect(box).not.toBeChecked()
+    expect(mocks.createDraft).not.toHaveBeenCalled()
+    await user.click(box)
+    expect(screen.getByRole('button', { name: 'Start journey' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Include selected (1)' }))
+    expect(mocks.confirmDraft).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Start journey' }))
+    await waitFor(() => expect(mocks.confirmDraft).toHaveBeenCalledTimes(1))
+    expect(mocks.createDraft.mock.calls[0][0]).toMatchObject({
+      managedWorkerProvider: provider,
+      requirement: { objective: 'Test Search', includedScope: [extra.scope] },
+    })
+  },
+)
+it('checks automatically while drafting and keeps extra tests out when declined', async () => {
+  mocks.regressions.mockResolvedValue({ options: [extra] })
+  const user = userEvent.setup()
+  render(<QualityJourneyCreateForm projectId="project-1" />)
+  await user.type(screen.getByLabelText('What do you want to validate?'), 'Search')
+  await user.click(await screen.findByRole('button', { name: 'Keep original scope' }))
+  await user.click(screen.getByRole('button', { name: 'Start journey' }))
+  await waitFor(() => expect(mocks.confirmDraft).toHaveBeenCalledTimes(1))
+  expect(mocks.createDraft.mock.calls[0][0].requirement.includedScope).toBeUndefined()
+})
+
+it('requires a fresh decision after editing and restoring the objective', async () => {
+  mocks.regressions.mockResolvedValue({ options: [extra] })
+  const user = userEvent.setup()
+  render(<QualityJourneyCreateForm projectId="project-1" />)
+  const objective = screen.getByLabelText('What do you want to validate?')
+  await user.type(objective, 'Search{Enter}')
+  await user.click(await screen.findByRole('checkbox', { name: /Apply coupon/ }))
+  await user.click(screen.getByRole('button', { name: 'Include selected (1)' }))
+  await user.type(objective, 'x{Backspace}{Enter}')
+  expect(await screen.findByRole('checkbox', { name: /Apply coupon/ })).not.toBeChecked()
+  expect(mocks.createDraft).not.toHaveBeenCalled()
 })

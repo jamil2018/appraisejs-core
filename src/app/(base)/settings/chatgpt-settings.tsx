@@ -33,7 +33,7 @@ const stateLabel: Record<ChatGptSettingsStatus['state'], string> = {
 
 const description: Record<ChatGptSettingsStatus['state'], string> = {
   disconnected: 'Connect an eligible ChatGPT account for this local installation.',
-  'awaiting-consent': 'Continue in your browser to review access in ChatGPT.',
+  'awaiting-consent': 'Finish sign-in in your browser. If you closed the tab, reopen it below or cancel sign-in.',
   starting: 'Checking secure storage before sign-in.',
   verifying: 'Finishing sign-in and checking secure storage.',
   connected: 'Account authorized. Return to Chat to ask for a reply or review a separate lookup.',
@@ -50,6 +50,33 @@ const description: Record<ChatGptSettingsStatus['state'], string> = {
 
 function awaitingProvider(state: ChatGptSettingsStatus['state']) {
   return state === 'awaiting-consent' || state === 'verifying' || state === 'starting'
+}
+
+// Reserve a tab during the click. Never expose a consent URL until storage and the callback are ready.
+function reserveConsentTab() {
+  try {
+    const tab = window.open('about:blank', '_blank')
+    if (!tab) return
+    tab.opener = null
+    const page = tab.document
+    page.title = 'Connecting ChatGPT'
+    page.body.textContent = 'Preparing ChatGPT sign-in…'
+    const referrer = page.createElement('meta')
+    referrer.name = 'referrer'
+    referrer.content = 'no-referrer'
+    page.head.append(referrer)
+    return (status?: ChatGptSettingsStatus) => {
+      try {
+        if (tab.closed || tab.document !== page) return
+        if (status?.state === 'awaiting-consent') tab.location.replace(status.authorizationUrl)
+        else tab.close()
+      } catch {
+        // A closed or repurposed tab leaves the manual consent link available.
+      }
+    }
+  } catch {
+    // Browser policy may block the new tab. The consent link still works.
+  }
 }
 
 export function ChatGptSettings({
@@ -89,6 +116,19 @@ export function ChatGptSettings({
     }
   }, [waiting, busy])
 
+  function connect(selection?: string) {
+    const finish = reserveConsentTab()
+    act(async () => {
+      let result: ChatGptSettingsStatus | undefined
+      try {
+        result = await beginChatGptConnection(selection)
+        return result
+      } finally {
+        finish?.(result)
+      }
+    })
+  }
+
   function act(action: () => Promise<ChatGptSettingsStatus>) {
     setActionError(false)
     startTransition(async () => {
@@ -116,7 +156,7 @@ export function ChatGptSettings({
         actionError ? 'Couldn’t check the connection. Refresh AI providers and try again.' : description[status.state]
       }
       account={'account' in status ? status.account : undefined}
-      actions={<ChatGptControls status={status} busy={busy} act={act} />}
+      actions={<ChatGptControls status={status} busy={busy} act={act} connect={connect} />}
     >
       {!waiting && status.state !== 'review-mode' && profiles.length > 0 && (
         <details className="text-xs">
@@ -128,13 +168,13 @@ export function ChatGptSettings({
                 size="sm"
                 variant="outline"
                 disabled={busy || profile.selected}
-                onClick={() => act(() => beginChatGptConnection(profile.key))}
+                onClick={() => connect(profile.key)}
               >
                 {profile.label}
                 {profile.selected && ' · Selected'}
               </Button>
             ))}
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(() => beginChatGptConnection('new'))}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => connect('new')}>
               Add account
             </Button>
           </div>
@@ -148,7 +188,9 @@ function ChatGptControls({
   status,
   busy,
   act,
+  connect,
 }: {
+  connect: () => void
   status: ChatGptSettingsStatus
   busy: boolean
   act: (action: () => Promise<ChatGptSettingsStatus>) => void
@@ -166,8 +208,13 @@ function ChatGptControls({
           >
             Continue with ChatGPT <ArrowUpRight aria-hidden="true" />
           </a>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(cancelChatGptConnection)}>
-            Cancel
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => act(() => cancelChatGptConnection(status.attemptId))}
+          >
+            Cancel sign-in
           </Button>
         </div>
       )
@@ -181,12 +228,14 @@ function ChatGptControls({
     default:
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={busy} onClick={() => act(beginChatGptConnection)}>
-            {status.state === 'plan-permission-required'
-              ? 'Review ChatGPT permissions'
-              : status.state === 'expired'
-                ? 'Reconnect ChatGPT'
-                : 'Connect ChatGPT'}
+          <Button size="sm" disabled={busy} onClick={() => connect()}>
+            {busy
+              ? 'Working…'
+              : status.state === 'plan-permission-required'
+                ? 'Review ChatGPT permissions'
+                : status.state === 'expired'
+                  ? 'Reconnect ChatGPT'
+                  : 'Connect ChatGPT'}
           </Button>
           {status.state !== 'disconnected' && status.state !== 'storage-unavailable' && (
             <ClearProviderConnection name="ChatGPT" disabled={busy} onClear={() => act(disconnectChatGptConnection)} />

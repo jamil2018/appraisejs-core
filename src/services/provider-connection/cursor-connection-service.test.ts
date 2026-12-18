@@ -111,3 +111,54 @@ it('deduplicates simultaneous catalog reads through bound and public entry point
   expect(await first).toEqual([{ value: 'auto', label: 'Auto' }])
   expect(await second).toEqual([{ value: 'auto', label: 'Auto' }])
 })
+
+it('returns immediately during cold preparation and starts just one login after verification', async () => {
+  const ready = Promise.withResolvers<CursorCli>()
+  const login = Promise.withResolvers<{ exitCode: number; output: string }>()
+  const auth = vi.fn<CursorCli['auth']>().mockReturnValue(login.promise)
+  const resolve = vi.fn(() => ready.promise)
+  const connection = createCursorConnection(resolve, async () => true)
+  const preparing = { state: 'authorizing', preparing: true, attemptId: expect.any(String) }
+  expect(await connection.signIn()).toEqual(preparing)
+  expect(await connection.signIn()).toEqual(preparing)
+  expect(resolve).toHaveBeenCalledOnce()
+  expect(auth).not.toHaveBeenCalled()
+  ready.resolve({ ...cli('a'.repeat(64)), auth })
+  await vi.waitFor(() => expect(auth).toHaveBeenCalledOnce())
+  expect(await connection.status()).toEqual(preparing)
+  auth.mock.calls[0][2]?.()
+  expect(await connection.status()).toEqual({ state: 'authorizing', attemptId: expect.any(String) })
+  login.resolve({ exitCode: 1, output: '' })
+  await vi.waitFor(async () => expect((await connection.status()).state).toBe('failed'))
+})
+
+it('does not launch Grok when preparation completes after cancellation', async () => {
+  const ready = Promise.withResolvers<CursorCli>()
+  const selected = cli('a'.repeat(64))
+  const connection = createCursorConnection(
+    () => ready.promise,
+    async () => true,
+  )
+  const first = await connection.signIn()
+  expect(first.attemptId).toBeTruthy()
+  expect((await connection.cancel(first.attemptId!)).state).toBe('disconnected')
+  ready.resolve(selected)
+  await new Promise(resolve => setImmediate(resolve))
+  expect(selected.auth).not.toHaveBeenCalled()
+  expect(await connection.status()).toEqual({ state: 'disconnected' })
+})
+
+it('aborts Grok without logging out and protects a later attempt', async () => {
+  const login = Promise.withResolvers<{ exitCode: number; output: string }>()
+  const auth = vi.fn<CursorCli['auth']>().mockReturnValue(login.promise)
+  const connection = createCursorConnection(async () => ({ ...cli('a'.repeat(64)), auth }))
+  const first = await connection.signIn()
+  expect((await connection.cancel(first.attemptId!)).state).toBe('disconnected')
+  expect(auth.mock.calls[0][1]?.aborted).toBe(true)
+  const retry = await connection.signIn()
+  expect(await connection.cancel(first.attemptId!)).toEqual(retry)
+  expect(auth.mock.calls[1][1]?.aborted).toBe(false)
+  await connection.cancel(retry.attemptId!)
+  login.reject(new Error('cancelled'))
+  expect(auth.mock.calls.map(([cmd]) => cmd)).toEqual(['login', 'login'])
+})

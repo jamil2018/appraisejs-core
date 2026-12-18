@@ -3,6 +3,7 @@ import path from 'node:path'
 import { TestRunResult, TestRunStatus, type Environment, type Prisma, type PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
+import { repositoryHead } from '@/services/reconciliation/repository-signals'
 import { restoreJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
 import {
   frozenEnvironmentSnapshot,
@@ -55,6 +56,7 @@ type CapsuleStartTestRun = {
   } | null
 }
 type ScheduledCapsule = {
+  repositoryRoot?: string | null
   testRun: CapsuleStartTestRun
   materialized: CapsuleMaterialization
   paths: ReturnType<typeof resolveRuntimeCapsulePaths>
@@ -96,6 +98,18 @@ function frozenEnvironment<
   return (
     packet ? runtimeEnvironmentFromFrozenPacket(testRun.environment as never, packet) : testRun.environment
   ) as Environment
+}
+
+function assertCapsuleIntent(persisted: { qualityJourneyExecutionBinding: unknown; intent: string }, journey: boolean) {
+  if (Boolean(persisted.qualityJourneyExecutionBinding) !== journey)
+    throw new Error('Journey-owned TestRuns require the specialized frozen execution boundary.')
+  const expectedIntent = journey ? 'QUALITY_JOURNEY' : 'INDEPENDENT'
+  if (persisted.intent !== expectedIntent)
+    throw new Error(
+      journey
+        ? 'Journey TestRun has an invalid execution intent.'
+        : 'Independent TestRun has an invalid execution intent.',
+    )
 }
 
 export class RuntimeCapsuleTestRunService {
@@ -285,6 +299,8 @@ export class RuntimeCapsuleTestRunService {
     })
     if (current.state !== 'STARTING' || current.ownerToken !== input.attempt.ownerToken)
       throw new Error(input.beforeSpawnError)
+    const root = input.repositoryRoot
+    const revision = root ? await repositoryHead(root) : null
     let beforeSpawn: { status: TestRunStatus }
     try {
       beforeSpawn = await this.client.$transaction(async tx => {
@@ -294,6 +310,18 @@ export class RuntimeCapsuleTestRunService {
         })
         if (run.status === TestRunStatus.RUNNING && input.testRun.intent === 'QUALITY_JOURNEY')
           await this.assertJourneyLaunchAdmitted(tx, input.testRun.id, input.expectedExecutionIdentity)
+        if (root && run.status === TestRunStatus.RUNNING) {
+          const rootHash = crypto.createHash('sha256').update(root).digest('hex')
+          const written =
+            await tx.$executeRaw`INSERT INTO "TestRunRepositoryRevision" ("testRunId","rootHash","revision","capturedAt")
+            SELECT r.id, ${rootHash}, ${revision}, ${new Date()} FROM "TestRun" r
+            JOIN "RuntimeCapsuleExecutionAttempt" a ON a.testRunId=r.id
+            JOIN "TargetProject" p ON p.id=r.targetProjectId
+            WHERE r.id=${input.testRun.id} AND p.id=${input.testRun.targetProjectId}
+              AND p.kind='LOCAL_WORKSPACE' AND p.canonicalPath=${root}
+              AND a.id=${current.id} AND a.ownerToken=${current.ownerToken} AND a.state='STARTING'`
+          if (written !== 1) throw new Error(input.beforeSpawnError)
+        }
         return run
       })
     } catch (error) {
@@ -454,20 +482,12 @@ export class RuntimeCapsuleTestRunService {
       include: {
         qualityJourneyExecutionBinding: true,
         environment: true,
-        targetProject: { select: { kind: true } },
+        targetProject: { select: { kind: true, canonicalPath: true } },
         testCases: true,
         runtimeCapsuleExecutionAttempt: { include: { capsule: true } },
       },
     })
-    if (Boolean(persisted.qualityJourneyExecutionBinding) !== journey)
-      throw new Error('Journey-owned TestRuns require the specialized frozen execution boundary.')
-    const expectedIntent = journey ? 'QUALITY_JOURNEY' : 'INDEPENDENT'
-    if (persisted.intent !== expectedIntent)
-      throw new Error(
-        journey
-          ? 'Journey TestRun has an invalid execution intent.'
-          : 'Independent TestRun has an invalid execution intent.',
-      )
+    assertCapsuleIntent(persisted, journey)
     const testRun = journey ? { ...persisted, environment: restoreJourneyExecutionEnvironment(persisted) } : persisted
     if (testRun.status !== TestRunStatus.QUEUED)
       throw new Error('Independent TestRun is no longer queued for capsule execution.')
@@ -480,7 +500,13 @@ export class RuntimeCapsuleTestRunService {
       await this.client.$transaction(tx =>
         this.assertExecutionIdentity(tx, testRun.id, input.expectedExecutionIdentity),
       )
-    return { testRun, remoteScopeRequired }
+    const repositoryRoot =
+      persisted.targetProject.kind === 'LOCAL_WORKSPACE' ? persisted.targetProject.canonicalPath : null
+    return {
+      testRun: { ...testRun, targetProject: { kind: persisted.targetProject.kind } },
+      remoteScopeRequired,
+      repositoryRoot,
+    }
   }
 
   private async startSelectedCapsule(
@@ -493,7 +519,7 @@ export class RuntimeCapsuleTestRunService {
   ) {
     let ownedAttempt: OwnedAttempt | undefined
     let failedComponent = 'materialization'
-    const { testRun, remoteScopeRequired } = await this.selectedCapsuleContext(input, journey)
+    const { testRun, remoteScopeRequired, repositoryRoot } = await this.selectedCapsuleContext(input, journey)
     const existing = testRun.runtimeCapsuleExecutionAttempt
     if (existing) return { testRunId: testRun.id, runId: testRun.runId, attemptId: existing.id, state: existing.state }
     try {
@@ -530,6 +556,7 @@ export class RuntimeCapsuleTestRunService {
         'Independent capsule execution ownership changed before spawn.',
       )
       await this.scheduleReservedCapsule({
+        repositoryRoot,
         testRun,
         materialized,
         paths,

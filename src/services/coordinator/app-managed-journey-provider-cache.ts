@@ -20,6 +20,7 @@ const retryAfterMs = 30_000
 
 type Entry = {
   observation?: ManagedJourneyProviderObservation
+  observedAt?: number
   models?: ManagedWorkerModelOption[]
   checkAfter: number
   modelsAfter: number
@@ -49,6 +50,7 @@ export function createManagedJourneyProviderCache({
           const observation = await probe(provider)
           if (entries.get(provider) !== entry) return
           entry.observation = observation
+          entry.observedAt = now()
           entry.checkAfter =
             observation.state === 'check_connection' ? now() + retryAfterMs : started + connectionLifetimeMs
           if (!observation.ready) {
@@ -109,13 +111,21 @@ export function createManagedJourneyProviderCache({
       refresh(provider, current)
       return
     }
-    const entry: Entry = { observation, checkAfter, modelsAfter: 0 }
+    const entry: Entry = { observation, observedAt: now(), checkAfter, modelsAfter: 0 }
     entries.set(provider, entry)
     refresh(provider, entry)
   }
 
   return {
     read,
+    // Only the initial Connect button may reuse a recent signed-out check.
+    // Never infer access, completion or an account from this snapshot.
+    recentDisconnected(provider: 'CLAUDE_CODE' | 'CURSOR') {
+      const entry = entries.get(provider)
+      if (entry?.observedAt === undefined || now() - entry.observedAt >= retryAfterMs) return
+      const status = entry.observation?.connectionStatus
+      return status?.state === 'disconnected' ? status : undefined
+    },
     warm() {
       for (const provider of managedWorkerProviders) ensure(provider)
     },
@@ -146,6 +156,7 @@ const cache = (processCache.appraiseManagedJourneyProviderCache ??= createManage
 }))
 
 export const readManagedJourneyProviderChoices = cache.read
+export const recentDisconnectedProvider = cache.recentDisconnected
 
 /** Report the bound account on a saved Journey without exposing its key to the client. */
 export async function readCurrentManagedJourneyProviderChoices(scope: JourneyProviderChoiceScope) {

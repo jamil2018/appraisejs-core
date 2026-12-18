@@ -231,9 +231,11 @@ describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => 
     const { connection, fetchProvider, dispose } = await setup()
     try {
       const first = await connection.start()
-      expect(await connection.cancel()).toEqual({ state: 'disconnected' })
+      if (first.state !== 'awaiting-consent') throw new Error('Expected consent')
+      expect(await connection.cancel(first.attemptId)).toEqual({ state: 'disconnected' })
       const second = await connection.start()
       expect(second).not.toEqual(first)
+      expect(await connection.cancel(first.attemptId)).toEqual(second)
       const { callback } = callbackFrom(second)
       callback.searchParams.set('error', 'access_denied')
       expect((await fetch(callback)).status).toBe(200)

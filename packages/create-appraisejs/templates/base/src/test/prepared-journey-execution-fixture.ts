@@ -249,25 +249,27 @@ async function seedFixtureTarget(
   fixtureId: (value: string) => string,
   approvedOperationId?: string,
 ) {
-  await createTargetProjectFixture(client, {
-    id: fixtureId('target-execution'),
-    kind: 'LOCAL_WORKSPACE',
-    canonicalIdentity: `path:${workspace}`,
-    canonicalPath: workspace,
-    displayName: label,
-    fingerprint: digest(fixtureSuffix ? 'b' : 'a'),
-  })
-  await client.environment.create({
-    data: {
-      id: fixtureId('environment-execution'),
-      targetProjectId: fixtureId('target-execution'),
-      name: 'local',
-      baseUrl,
-    },
-  })
-  await client.module.create({
-    data: { id: fixtureId('module-execution'), targetProjectId: fixtureId('target-execution'), name: 'module' },
-  })
+  if (fixtureId('target-execution') !== 'target-execution' || !fixtureSuffix) {
+    await createTargetProjectFixture(client, {
+      id: fixtureId('target-execution'),
+      kind: 'LOCAL_WORKSPACE',
+      canonicalIdentity: `path:${workspace}`,
+      canonicalPath: workspace,
+      displayName: label,
+      fingerprint: digest(fixtureSuffix ? 'b' : 'a'),
+    })
+    await client.environment.create({
+      data: {
+        id: fixtureId('environment-execution'),
+        targetProjectId: fixtureId('target-execution'),
+        name: 'local',
+        baseUrl,
+      },
+    })
+    await client.module.create({
+      data: { id: fixtureId('module-execution'), targetProjectId: fixtureId('target-execution'), name: 'module' },
+    })
+  }
   await client.testSuite.create({
     data: {
       id: fixtureId('suite-execution'),
@@ -627,7 +629,10 @@ async function seedFixtureBinding(
       id: fixtureId('binding-execution'),
       journeyId: journeyId,
       targetProjectId: fixtureId('target-execution'),
-      semanticHash: digest('d'),
+      semanticHash:
+        fixtureId('binding-execution') !== 'binding-execution' && fixtureId('target-execution') === 'target-execution'
+          ? hashQualityJourneyExecutionValue(binding)
+          : digest('d'),
       suiteId: fixtureId('suite-execution'),
       testCaseId: fixtureId('case-execution'),
       suiteHash: digest('e'),
@@ -666,6 +671,7 @@ export async function seedPreparedJourneyExecution(
     consentFixture = false,
     approvedOperationId,
     consentArtifactFault,
+    reuseFixtureProject = false,
     fixtureSuffix = '',
   }: {
     actualOperationId?: string
@@ -684,11 +690,18 @@ export async function seedPreparedJourneyExecution(
     consentFixture?: boolean
     approvedOperationId?: string
     consentArtifactFault?: 'missing' | 'malformed'
+    reuseFixtureProject?: boolean
     fixtureSuffix?: string
   } = {},
 ) {
   if (fixtureSuffix && capsuleCount !== 1) throw new Error('Scoped fixture supports one prepared capsule.')
-  const fixtureId = (value: string) => (fixtureSuffix ? `${value}-${fixtureSuffix}` : value)
+  if (reuseFixtureProject && !fixtureSuffix) throw Error('Fixture suffix required for a second Journey')
+  const fixtureId = (value: string) =>
+    reuseFixtureProject && ['target-execution', 'module-execution', 'environment-execution'].includes(value)
+      ? value
+      : fixtureSuffix
+        ? `${value}-${fixtureSuffix}`
+        : value
   const lineage = checkoutLineageFields(
     checkoutFailure || verifiedApproval,
     label,

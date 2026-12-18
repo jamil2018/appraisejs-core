@@ -2,6 +2,7 @@
 
 import {
   beginCursorConnection,
+  cancelCursorConnection,
   disconnectCursorConnection,
   readCursorConnection,
 } from '@/actions/provider-connection/cursor-actions'
@@ -12,7 +13,7 @@ import { NativeProviderSettings } from './native-provider-settings'
 const description: Record<CursorConnectionStatus['state'], string> = {
   unavailable: 'Set up a verified Grok Build CLI bundle on this Mac to connect.',
   disconnected: 'Connect Grok Build for project lookups in chat.',
-  authorizing: 'Continue in the Grok Build sign-in page. Appraise will check the connection when you return.',
+  authorizing: 'Finish sign-in in your browser. If you closed the tab, cancel sign-in here to try again.',
   connected: 'Connected. Open a project chat to review and send a Grok Build lookup.',
   failed: 'Grok Build could not finish sign-in. Try again.',
 }
@@ -27,6 +28,7 @@ export function CursorSettings({ initialStatus }: { initialStatus: CursorConnect
       setup={{ href: 'https://cursor.com/docs/cli/installation', label: 'CLI installation guide on cursor.com' }}
       read={readCursorConnection}
       connect={beginCursorConnection}
+      cancel={cancelCursorConnection}
       disconnect={disconnectCursorConnection}
     />
   )

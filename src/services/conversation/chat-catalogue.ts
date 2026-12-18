@@ -5,6 +5,7 @@ import type { ProjectChatTools } from './project-chat-tools'
 // Deliberately closed. Adding a registry handler cannot silently grant it to a provider.
 const categories = {
   scenarios: [
+    'review_superseded_tests',
     'saved_scenario_inventory',
     'draft_guided_scenario',
     'review_saved_scenario_drafts',
@@ -24,8 +25,17 @@ const categories = {
     'find_editable_workspace_records',
     'review_saved_workspace_record',
   ],
-  execution: ['recent_run_outcomes', 'read_saved_run_status', 'read_saved_run_evidence', 'review_approved_rerun'],
+  execution: [
+    'review_feature_history',
+    'investigate_feature_results',
+    'recent_run_outcomes',
+    'read_saved_run_status',
+    'read_saved_run_evidence',
+    'review_approved_rerun',
+  ],
   reports: [
+    'review_feature_history',
+    'investigate_feature_results',
     'latest_saved_report',
     'read_saved_report_summary',
     'find_saved_report_steps',
@@ -48,11 +58,11 @@ const categories = {
   ],
 }
 const descriptions = {
-  scenarios: 'saved cases, outlines and drafts',
+  scenarios: 'saved cases, obsolete test review, outlines and drafts',
   authoring: 'suites, modules, locators and reusable steps',
   workspace: 'find records, navigate, open editors, environments, settings',
   execution: 'test runs, results, evidence and rerun review',
-  reports: 'saved reports, steps and assertions',
+  reports: 'feature results, saved reports, steps and assertions',
   journeys: 'Journey progress, Studio, stages and templates',
   changes: 'collaboration, export and CI review',
 }

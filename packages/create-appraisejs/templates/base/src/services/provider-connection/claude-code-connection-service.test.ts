@@ -26,14 +26,16 @@ describe('Claude Code connection', () => {
       email = undefined
       return { exitCode: 0, output: '' }
     })
-    const resolveCli = async () => ({ run })
+    const resolveCli = vi.fn(async () => ({ run }))
     const connection = createClaudeCodeConnection(resolveCli)
 
     expect(await connection.status()).toEqual({ state: 'disconnected' })
-    expect(await connection.signIn()).toEqual({ state: 'authorizing' })
-    expect(await connection.signIn()).toEqual({ state: 'authorizing' })
+    expect(await connection.signIn()).toEqual({ state: 'authorizing', preparing: true, attemptId: expect.any(String) })
+    expect(await connection.signIn()).toEqual({ state: 'authorizing', preparing: true, attemptId: expect.any(String) })
     expect(run.mock.calls.filter(([command]) => command === 'login')).toHaveLength(1)
-    expect(await connection.status()).toEqual({ state: 'authorizing' })
+    expect(resolveCli).toHaveBeenCalledOnce()
+    run.mock.calls.find(([command]) => command === 'login')?.[1]?.onLoginLaunch?.()
+    expect(await connection.status()).toEqual({ state: 'authorizing', attemptId: expect.any(String) })
 
     email = 'fixture@example.test'
     login.resolve({ exitCode: 0, output: 'private CLI output' })
@@ -109,7 +111,7 @@ describe('Claude Code connection', () => {
     const connection = createClaudeCodeConnection(async () => ({
       run: async () => ({ exitCode: 1, output: 'private failure details' }),
     }))
-    expect(await connection.signIn()).toEqual({ state: 'authorizing' })
+    expect(await connection.signIn()).toEqual({ state: 'authorizing', preparing: true, attemptId: expect.any(String) })
     await vi.waitFor(async () =>
       expect(await connection.status()).toEqual({
         state: 'failed',
@@ -405,4 +407,29 @@ it('starts new standby preparation when Chat reopens before the previous refresh
   expect(dispose).toHaveBeenCalledOnce()
   await (await connection.bindJourney(true)).run('active')
   connection.releaseChat()
+})
+
+it('aborts only the displayed Claude login and ignores a late result after retry', async () => {
+  const first = Promise.withResolvers<ClaudeCodeReply>()
+  const second = Promise.withResolvers<ClaudeCodeReply>()
+  const run = vi
+    .fn<ClaudeCodeCli['run']>()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockResolvedValue(statusReply('test@example.test'))
+  const connection = createClaudeCodeConnection(async () => ({ run }))
+  const original = await connection.signIn()
+  expect(original.attemptId).toBeTruthy()
+  expect((await connection.cancel(original.attemptId!)).state).toBe('disconnected')
+  expect(run.mock.calls[0][1]?.signal?.aborted).toBe(true)
+  const retry = await connection.signIn()
+  expect(retry.attemptId).not.toEqual(original.attemptId)
+  first.reject(new Error('cancelled'))
+  expect(await connection.cancel(original.attemptId!)).toEqual(retry)
+  expect(await connection.status()).toEqual(retry)
+  expect(run.mock.calls[1][1]?.signal?.aborted).toBe(false)
+  second.resolve({ exitCode: 0, output: '' })
+  await vi.waitFor(async () => expect((await connection.status()).state).toBe('connected'))
+  expect((await connection.cancel(retry.attemptId!)).state).toBe('connected')
+  expect(run.mock.calls.some(([cmd]) => cmd === 'logout')).toBe(false)
 })

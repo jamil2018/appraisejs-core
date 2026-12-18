@@ -1,3 +1,4 @@
+import { planDecisionCleanup } from '@/services/reconciliation/decision-retention'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
@@ -468,12 +469,14 @@ export async function deleteTargetProject(
     const existing = await tx.targetProject.findUnique({ where: { id } })
     if (!existing) throw new ServiceError('Target project not found.', 'NOT_FOUND', 404)
     if (existing.id !== id) throw new ServiceError('Target project scope changed.', 'CONFLICT', 409)
+    const cleanDecisions = await planDecisionCleanup(tx, id)
     const plan = await collectTargetProjectDeletionEffects(tx, id)
     await prepareSharedResourceMutationInTransaction(tx, id, {
       existing: plan.roots,
       newRoots: [],
       deleted: plan.roots,
     })
+    await cleanDecisions()
     // Every deletion below is a precomputed finite effect in this exact owner.
     // Retained runtime/history/lineage, coverage, guards, Uses and Claims have no
     // deletion or reset path here. Preparation tombstones each actual root once.

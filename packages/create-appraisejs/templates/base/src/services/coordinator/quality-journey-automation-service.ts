@@ -1105,6 +1105,25 @@ async function loadTargetCase(id: string, targetProjectId: string, db: Prisma.Tr
   })
 }
 
+function assertReusableTarget(
+  existingCase: Awaited<ReturnType<typeof loadTargetCase>>,
+  request: AutomationMaterializationRequest,
+  intent: ScenarioIntent,
+  moduleId: string,
+  steps: ReturnType<typeof expectedTargetSteps>,
+): asserts existingCase is NonNullable<Awaited<ReturnType<typeof loadTargetCase>>> {
+  if (existingCase?.archivedAt)
+    throw new ServiceError(
+      'This approved behavior is bound to an archived test. Review the retired test before reusing it.',
+      'CONFLICT',
+    )
+  if (!existingCase || !bindingMatchesCandidate(existingCase, request, intent, moduleId, steps))
+    throw new ServiceError(
+      'Durable target materialization binding no longer matches its canonical content.',
+      'CONFLICT',
+    )
+}
+
 async function resolveDurableTargetBinding(
   durable: NonNullable<
     Awaited<ReturnType<Prisma.TransactionClient['qualityJourneyAutomationTargetBinding']['findFirst']>>
@@ -1127,11 +1146,7 @@ async function resolveDurableTargetBinding(
     )
   await validateAutomationMaterializationOwnersInTransaction(db, { scope: ownScope, targetBindingId: durable.id })
   const existingCase = await loadTargetCase(durable.testCaseId, request.targetProjectId, db)
-  if (!existingCase || !bindingMatchesCandidate(existingCase, request, intent, moduleId, steps))
-    throw new ServiceError(
-      'Durable target materialization binding no longer matches its canonical content.',
-      'CONFLICT',
-    )
+  assertReusableTarget(existingCase, request, intent, moduleId, steps)
   const suite = existingCase.TestSuite[0]!
   const binding = targetBindingPacket(
     request.targetProjectId,

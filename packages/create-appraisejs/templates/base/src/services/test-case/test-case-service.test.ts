@@ -11,7 +11,7 @@ const { root, tx } = vi.hoisted(() => {
     stepDefinition: delegates(), testCaseStep: delegates(), testCaseStepParameter: delegates(), locator: delegates(),
     testCaseFlowBlock: delegates(), testCaseFlowBlockNode: delegates(), testCaseMetrics: delegates(),
     testRunTestCase: delegates(), review: delegates(), linkedJiraTicket: delegates(), reportTestCase: delegates(),
-    qualityJourneyAutomationMaterialization: delegates(), qualityJourneyAutomationTargetBinding: delegates() })
+    coverageDecision: delegates(), qualityJourneyAutomationMaterialization: delegates(), qualityJourneyAutomationTargetBinding: delegates() })
   return { root: { ...client(), $transaction: vi.fn() }, tx: client() }
 })
 vi.mock('@/config/db-config', () => ({ default: root }))
@@ -120,6 +120,7 @@ beforeEach(() => {
   tx.testCaseMetrics.findMany.mockImplementation(async query => selected(metrics, query))
   for (const delegate of [tx.testRunTestCase, tx.review, tx.linkedJiraTicket, tx.reportTestCase,
     tx.qualityJourneyAutomationMaterialization, tx.qualityJourneyAutomationTargetBinding]) delegate.findFirst.mockResolvedValue(null)
+  tx.coverageDecision.findMany.mockResolvedValue([])
   prepare.mockImplementation(async () => { events.push('prepare') })
   tx.tag.create.mockImplementation(async query => { events.push('identifier'); return { id: 'identifier-new', ...structuredClone(query.data) } })
   tx.testCase.create.mockImplementation(async query => { events.push('case-create'); return { ...structuredClone(query.data) } })

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from 'react'
 
+import { ProviderIcon } from '@/components/quality-journey/provider-icon'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
@@ -23,15 +24,14 @@ export function ProviderConnectionCard({
   attention?: boolean
   description: string
   account?: string
-  actions: ReactNode
+  actions?: ReactNode
   children?: ReactNode
 }) {
-  const Icon = providerIcons[provider]
   return (
     <div className="grid min-w-0 items-start gap-5 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:p-5">
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <ProviderIcon provider={providerIcons[provider]} className="size-5" />
           <h2 className="font-medium">{name}</h2>
           <span
             className={cn(

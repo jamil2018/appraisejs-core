@@ -6,6 +6,7 @@ import {
 } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { observeNativeJourneyConnection } from '@/services/coordinator/app-managed-journey-readiness'
 import {
+  cancelClaudeCodeSignIn,
   disconnectClaudeCode,
   getClaudeCodeConnection,
   startClaudeCodeSignIn,
@@ -28,4 +29,9 @@ export async function beginClaudeCodeConnection() {
 export async function disconnectClaudeCodeConnection() {
   invalidateManagedJourneyProviderChoices('CLAUDE_CODE')
   return observeConnection(await disconnectClaudeCode())
+}
+
+export async function cancelClaudeCodeConnection(attemptId: string) {
+  invalidateManagedJourneyProviderChoices('CLAUDE_CODE')
+  return observeConnection(await cancelClaudeCodeSignIn(attemptId))
 }

@@ -3,6 +3,7 @@ import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browse
 
 import { useReducer, useRef, useTransition } from 'react'
 
+import { withRegressions } from '@/lib/quality-journey/regression-scope'
 import { toast } from '@/hooks/use-toast'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { type JourneyRecordContext } from '@/lib/quality-journey/record-context'
@@ -235,9 +236,16 @@ export function useQualityJourneyCreateIntake({
     return true
   }
 
-  async function verifyCurrentRequirement() {
+  async function verifyCurrentRequirement(prepare?: () => Promise<string[] | undefined>) {
     const revision = editRevision.current
-    const snapshot = latest.current
+    const original = latest.current
+    const selected = prepare ? await prepare() : []
+    if (!selected || editRevision.current !== revision) return
+    const snapshot = { ...original, requirement: withRegressions(original.requirement, selected) }
+    if ((snapshot.requirement.includedScope?.length ?? 0) > 128) {
+      updateView({ error: 'Too many scope items. Review the selection and include fewer tests.' })
+      return
+    }
     let hash: string
     try {
       hash = await hashQualityJourneyRequirementForBrowser(snapshot.requirement)
@@ -256,7 +264,11 @@ export function useQualityJourneyCreateIntake({
     }
   }
 
-  function submit(browserGrant: AnalysisBrowserGrant, templateVersionId?: string) {
+  function submit(
+    browserGrant: AnalysisBrowserGrant,
+    templateVersionId?: string,
+    prepare?: () => Promise<string[] | undefined>,
+  ) {
     if (!requirement.objective) {
       updateView({ error: 'Describe what you want to validate before starting.' })
       focusIntakeField('quality-journey-objective')
@@ -271,7 +283,7 @@ export function useQualityJourneyCreateIntake({
           confirmation.input.templateVersionId !== templateVersionId ||
           JSON.stringify(confirmation.input.browserGrant) !== JSON.stringify(browserGrant)
         ) {
-          const verified = await verifyCurrentRequirement()
+          const verified = await verifyCurrentRequirement(prepare)
           if (!verified) return
           const savedLatest = await prepareStart(verified.snapshot)
           const activeDraft = draftRef.current

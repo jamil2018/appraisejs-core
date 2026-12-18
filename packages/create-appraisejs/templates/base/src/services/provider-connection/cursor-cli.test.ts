@@ -48,11 +48,12 @@ vi.mock('./cursor-process', () => ({
   }),
 }))
 
-import { resolveCursorCli, stageCursorRelease } from './cursor-cli'
+import { prepareCursorSignIn, resolveCursorCli, stageCursorRelease } from './cursor-cli'
 import { startCursorCommand } from './cursor-process'
 
 it('verifies once for concurrent callers, rejects a bad update, and adopts a compatible release after retry', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'appraise-cursor-upgrade-test-'))
+  vi.stubEnv('HOME', root)
   vi.stubEnv('APPRAISE_CURSOR_CLI_ARCHIVE', undefined)
   vi.stubEnv('APPRAISE_CURSOR_CLI_SHA256', undefined)
   let now = Date.now()
@@ -84,9 +85,13 @@ it('verifies once for concurrent callers, rejects a bad update, and adopts a com
     })
     vi.stubGlobal('fetch', fetchRelease)
 
+    prepareCursorSignIn()
+    expect(fetchRelease).toHaveBeenCalledOnce()
     const [first, concurrent] = await Promise.all([resolveCursorCli(), resolveCursorCli()])
     expect(first).toBeDefined()
     expect(concurrent).toBeDefined()
+    prepareCursorSignIn()
+    expect(await resolveCursorCli()).toBeDefined()
     expect(fetchRelease).toHaveBeenCalledTimes(3)
     expect(startCursorCommand).toHaveBeenCalledTimes(1)
 

@@ -1,3 +1,4 @@
+import { ProjectCoverage } from '@/components/quality-journey/project-coverage'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
@@ -253,6 +254,15 @@ export default async function ConversationPage({
           <PinnedStage
             scope={{ targetProjectId: scope.id, journeyId: journeyFocus.observation.journeyId }}
             point="BEFORE_EXECUTION"
+          />
+        )}
+        {!before && (
+          <ProjectCoverage
+            projectId={scope.id}
+            journeyId={journeyFocus?.observation.journeyId}
+            stage={journeyFocus?.observation.stage}
+            reply={messages.at(-1)?.role === 'APPRAISE' ? messages.at(-1)?.content : undefined}
+            question={messages.at(-2)?.content}
           />
         )}
         {journeyFocus?.card}
