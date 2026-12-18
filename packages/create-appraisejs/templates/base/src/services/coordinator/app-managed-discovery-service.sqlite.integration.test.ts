@@ -1761,7 +1761,7 @@ it.each([false, true, 'mismatch'] as const)(
       expect(checked?.probes.map(p => p.query)).toEqual([
         'Apricot',
         'zzfixture',
-        'APRICOT',
+        'aPRICOT',
         'Apri',
         'A',
         'zzfixture?!',
