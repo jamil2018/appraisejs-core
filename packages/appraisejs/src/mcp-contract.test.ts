@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import { createAppraiseMcpServer } from './mcp/server-factory.js'
 import {
@@ -8,12 +8,7 @@ import {
   mcpContractForServer,
   type McpContractDefinition,
 } from './mcp/registry.js'
-import {
-  canonicalMcpResourceAnnotations,
-  canonicalMcpResourceNames,
-  canonicalMcpToolAnnotations,
-  canonicalMcpToolNames,
-} from './mcp/contract.js'
+import { canonicalMcpResourceAnnotations, canonicalMcpToolAnnotations, canonicalMcpToolNames } from './mcp/contract.js'
 
 type ContractFixture = { schemaVersion: 2; default: McpContractDefinition[] }
 
@@ -21,30 +16,27 @@ async function fixture(): Promise<ContractFixture> {
   return JSON.parse(await readFile(new URL('./mcp-contract.fixture.json', import.meta.url), 'utf8'))
 }
 
-async function definitions() {
-  const server = await createAppraiseMcpServer({ cwd: process.cwd(), baseUrl: 'http://127.0.0.1:3000' })
-  const contract = [...mcpContractForServer(server)].sort(
-    (left, right) => left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name),
-  )
-  await server.close()
-  return contract
-}
-
 describe('canonical MCP contract registry', () => {
-  it('matches the complete Journey-only names and schemas without depending on registration order', async () => {
-    const expected = await fixture()
-    await expect(definitions()).resolves.toEqual(expected.default)
-    expect(expected.default.filter(definition => definition.kind === 'tool')).toHaveLength(canonicalMcpToolNames.length)
-    expect(expected.default.filter(definition => definition.kind === 'resource')).toHaveLength(
-      canonicalMcpResourceNames.length,
-    )
+  let contract: readonly McpContractDefinition[]
+  beforeAll(async () => {
+    const server = await createAppraiseMcpServer({ cwd: process.cwd(), baseUrl: 'http://127.0.0.1:3000' })
+    try {
+      contract = [...mcpContractForServer(server)].sort(
+        (left, right) => left.kind.localeCompare(right.kind) || left.name.localeCompare(right.name),
+      )
+    } finally {
+      await server.close()
+    }
   })
 
-  it('has the exact Journey allowlist, real handlers, and annotations', async () => {
-    const contract = await definitions()
+  it('matches the complete Journey-only names and schemas without depending on registration order', async () => {
+    const expected = await fixture()
+    expect(contract).toEqual(expected.default)
+  })
+
+  it('has the exact Journey allowlist, real handlers, and annotations', () => {
     expect(() => assertCanonicalMcpDefinitions(contract)).not.toThrow()
     for (const definition of contract) {
-      expect(definition.annotations).toBeDefined()
       if (definition.kind === 'tool')
         expect(definition.annotations).toEqual(canonicalMcpToolAnnotations[definition.name])
       else expect(definition.annotations).toEqual(canonicalMcpResourceAnnotations[definition.name])
@@ -58,8 +50,8 @@ describe('canonical MCP contract registry', () => {
     })
   })
 
-  it('excludes every retired Quality Plan and Assessment MCP operation and resource', async () => {
-    const names = new Set((await definitions()).map(definition => definition.name))
+  it('excludes every retired Quality Plan and Assessment MCP operation and resource', () => {
+    const names = new Set(contract.map(definition => definition.name))
     for (const retired of [
       'requirements_submit_source',
       'requirement_analysis_propose',
@@ -79,8 +71,7 @@ describe('canonical MCP contract registry', () => {
       expect(names).not.toContain(retired)
   })
 
-  it('retires Journey redemption while preserving historical reads and collaboration redemption', async () => {
-    const contract = await definitions()
+  it('retires Journey redemption while preserving historical reads and collaboration redemption', () => {
     const names = contract.map(definition => definition.name)
     expect(names).not.toContain('quality_journey_handoff_redeem')
     expect(canonicalMcpToolNames).not.toContain('quality_journey_handoff_redeem')
@@ -90,8 +81,7 @@ describe('canonical MCP contract registry', () => {
     ).toMatchObject({ readOnlyHint: true })
   })
 
-  it('exposes Journey-scoped locator inputs and no legacy qualityPlanId input', async () => {
-    const contract = await definitions()
+  it('exposes Journey-scoped locator inputs and no legacy qualityPlanId input', () => {
     for (const name of ['locator_search', 'locator_graph_query', 'locator_ensure']) {
       const schema = contract.find(definition => definition.name === name)?.inputSchema as {
         properties?: Record<string, unknown>

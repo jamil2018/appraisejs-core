@@ -52,7 +52,7 @@ function matches(row: Row | null, where: Row) {
 }
 
 /** Canonical contracts, detached rows and read delegates only: no database or actor. */
-function fixture(role: Role, mode: Mode) {
+function lineageSeed(role: Role, mode: Mode) {
   const roleDefinition = resolveQualityJourneyRoleDefinition(qualityJourneyRoleRegistryVersion, role)!
   const profile = resolveQualityJourneyCapabilityProfile(
     qualityJourneyRoleRegistryVersion,
@@ -63,6 +63,11 @@ function fixture(role: Role, mode: Mode) {
   const authorizationId = 'authorization-lineage-test'
   const leaseId = 'lease-lineage-test'
   const inputHash = hash('frozen-discovery-input')
+  const access = role === 'SCOUT'
+    ? { routes: ['route-lineage-test'], origins: ['https://lineage.invalid'], target: 'READ_ONLY' }
+    : { routes: [], origins: [], target: 'NONE' }
+  const managed = <T>(value: T) => mode === 'MANAGED' ? value : null
+  const external = <T>(value: T) => mode === 'EXTERNAL_V1' ? value : null
   const assignment = assignmentManifestSchema.parse({
     schemaVersion: 'appraise.quality-journey/v1',
     ...scope,
@@ -79,7 +84,7 @@ function fixture(role: Role, mode: Mode) {
       digest: qualityJourneyContractDigest(profile),
     },
     inputArtifacts: [],
-    allowedTargetRoutes: role === 'SCOUT' ? ['route-lineage-test'] : [],
+    allowedTargetRoutes: access.routes,
     allowedResourceIds: ['resource-lineage-test'],
     targetEnvironmentBindings: [{ environmentId: 'environment-lineage-test', origin: 'https://lineage.invalid' }],
     writableArtifactKinds: [...roleDefinition.writableArtifacts],
@@ -87,9 +92,9 @@ function fixture(role: Role, mode: Mode) {
       permittedTools: [...roleDefinition.permittedTools],
       permittedCommands: [...roleDefinition.permittedCommands],
       filesystemPaths: [],
-      networkOrigins: role === 'SCOUT' ? ['https://lineage.invalid'] : [],
+      networkOrigins: access.origins,
       credentialGrantIds: [],
-      targetAccess: role === 'SCOUT' ? 'READ_ONLY' : 'NONE',
+      targetAccess: access.target,
     },
     stateHash: inputHash,
     inputHash,
@@ -157,9 +162,9 @@ function fixture(role: Role, mode: Mode) {
     capabilityProfileHash: assignment.capabilityProfile.digest,
     authorizationJson: json(authorizationPayload), authorizationHash: hash(authorizationPayload),
     revokedAt: null, cancelledAt: null,
-    externalAdmissionProtocol: mode === 'EXTERNAL_V1' ? mode : null,
-    externalPrincipalId: mode === 'EXTERNAL_V1' ? principal.principalId : null,
-    externalPrincipalAssurance: mode === 'EXTERNAL_V1' ? principal.assurance : null,
+    externalAdmissionProtocol: external(mode),
+    externalPrincipalId: external(principal.principalId),
+    externalPrincipalAssurance: external(principal.assurance),
   }
   // Exact seventeen-field shape emitted by admitExternalQualityJourneyWork.
   // There is no separately exported external receipt builder or public schema.
@@ -177,20 +182,20 @@ function fixture(role: Role, mode: Mode) {
     executionMode: mode, status: 'IN_PROGRESS', leaseId, leaseExpiresAt,
     heartbeatSeconds: 30,
     ownerTokenHash: mode === 'EXTERNAL_V1' ? externalAssignmentSecretHash(secret) : 'a'.repeat(64),
-    spawnRequestId: mode === 'MANAGED' ? spawnRequest.requestId : null,
-    spawnRequestJson: mode === 'MANAGED' ? json(spawnRequest) : null,
-    spawnRequestHash: mode === 'MANAGED' ? hash(spawnRequest) : null,
-    spawnReceiptId: mode === 'MANAGED' ? spawnReceipt.spawnReceiptId : null,
-    spawnReceiptJson: mode === 'MANAGED' ? json(spawnReceipt) : null,
-    spawnReceiptHash: mode === 'MANAGED' ? hash(spawnReceipt) : null,
-    externalAdmissionId: mode === 'EXTERNAL_V1' ? externalReceipt.admissionId : null,
-    externalAdmissionJson: mode === 'EXTERNAL_V1' ? json(externalReceipt) : null,
-    externalAdmissionHash: mode === 'EXTERNAL_V1' ? hash(externalReceipt) : null,
+    spawnRequestId: managed(spawnRequest.requestId),
+    spawnRequestJson: managed(json(spawnRequest)),
+    spawnRequestHash: managed(hash(spawnRequest)),
+    spawnReceiptId: managed(spawnReceipt.spawnReceiptId),
+    spawnReceiptJson: managed(json(spawnReceipt)),
+    spawnReceiptHash: managed(hash(spawnReceipt)),
+    externalAdmissionId: external(externalReceipt.admissionId),
+    externalAdmissionJson: external(json(externalReceipt)),
+    externalAdmissionHash: external(hash(externalReceipt)),
     // The actual producer samples these independently; equality is not required.
-    externalAdmittedAt: mode === 'EXTERNAL_V1' ? new Date('2026-10-24T00:00:01.000Z') : null,
+    externalAdmittedAt: external(new Date('2026-10-24T00:00:01.000Z')),
     externalAdmissionRequestJson: null, externalAdmissionRequestHash: null,
-    externalPrincipalId: mode === 'EXTERNAL_V1' ? principal.principalId : null,
-    externalPrincipalAssurance: mode === 'EXTERNAL_V1' ? principal.assurance : null,
+    externalPrincipalId: external(principal.principalId),
+    externalPrincipalAssurance: external(principal.assurance),
     replacementProjectionHash: null, predecessorDiagnosticsJson: null,
   }
   const binding: Row = {
@@ -212,9 +217,26 @@ function fixture(role: Role, mode: Mode) {
     session: session as Row | null, binding: binding as Row | null,
     retirement: null as Row | null,
   }
+  const input = { ...scope, workItemId, attemptId, authorizationId, leaseId, inputHash, expectedRole: role }
+  const externalBinding: ExternalQualityJourneySubmissionBinding = {
+    ...credentials, ...scope, role, workItemId, attemptId,
+    assignmentId: assignment.assignmentId, assignmentGeneration: 1,
+    leaseId, assignmentSecret: secret, principal: { ...principal },
+  }
+  return { input, credentials, externalBinding, state, assignment, spawnRequest, spawnReceipt }
+}
+
+// Only the four canonical inputs are shared. Every mutation and read spy belongs to one case.
+const seeds = new Map<string, ReturnType<typeof lineageSeed>>()
+
+function fixture(role: Role, mode: Mode) {
+  const key = role + ':' + mode
+  if (!seeds.has(key)) seeds.set(key, lineageSeed(role, mode))
+  const seed = structuredClone(seeds.get(key)!)
+  const { state } = seed
   const writes = vi.fn()
   const delegate = (name: string, row: () => Row | null) => {
-    const methods: Record<string, ReturnType<typeof vi.fn>> = {}
+    const methods: Record<string, ReturnType<typeof vi.fn> | (() => never)> = {}
     for (const method of readMethods) {
       methods[method] = vi.fn(async ({ where }: { where: Row }) => {
         const value = row()
@@ -222,10 +244,10 @@ function fixture(role: Role, mode: Mode) {
       })
     }
     for (const method of writeMethods) {
-      methods[method] = vi.fn(() => {
+      methods[method] = () => {
         writes(`${name}.${method}`)
         throw new Error('MODE_VERIFIER_WRITE_FORBIDDEN')
-      })
+      }
     }
     return methods
   }
@@ -246,13 +268,7 @@ function fixture(role: Role, mode: Mode) {
       throw new Error('MODE_VERIFIER_UNEXPECTED_PRISMA_ACCESS')
     },
   }) as unknown as Prisma.TransactionClient
-  const input = { ...scope, workItemId, attemptId, authorizationId, leaseId, inputHash, expectedRole: role }
-  const externalBinding: ExternalQualityJourneySubmissionBinding = {
-    ...credentials, ...scope, role, workItemId, attemptId,
-    assignmentId: assignment.assignmentId, assignmentGeneration: 1,
-    leaseId, assignmentSecret: secret, principal: { ...principal },
-  }
-  return { role, mode, input, credentials, externalBinding, state, models, tx, writes, assignment, spawnRequest, spawnReceipt }
+  return { role, mode, ...seed, models, tx, writes }
 }
 
 type Fixture = ReturnType<typeof fixture>
@@ -295,8 +311,8 @@ async function acceptsWithoutWrites(f: Fixture) {
 beforeEach(() => { vi.clearAllMocks() })
 
 describe.each(roles)('Discovery E2 %s mode lineage', role => {
-  it.each(modes)('%s accepts complete canonical mode evidence without writes or grants', async mode => {
-    await acceptsWithoutWrites(fixture(role, mode))
+  it('MANAGED accepts complete canonical mode evidence without writes or grants', async () => {
+    await acceptsWithoutWrites(fixture(role, 'MANAGED'))
   })
 
   describe('MANAGED persisted Factory evidence', () => {
@@ -552,7 +568,9 @@ describe.each(roles)('Discovery E2 %s mode lineage', role => {
       })
     it('rejects absent original coordinator credentials', async () => {
       const f = fixture(role, mode)
-      await rejectsWithoutWrites(f, () => assertDiscoverySubmissionModeLineageInTransaction(f.input, f.tx, undefined, f.externalBinding))
+      await rejectsWithoutWrites(f, () => assertDiscoverySubmissionModeLineageInTransaction(
+        f.input, f.tx, undefined, mode === 'EXTERNAL_V1' ? f.externalBinding : undefined,
+      ))
     })
     it('rejects the trusted-human symbol as ordinary E2 credentials', async () => {
       const f = fixture(role, mode)

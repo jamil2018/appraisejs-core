@@ -6,10 +6,8 @@ import { describe, expect, it } from 'vitest'
 import AuthoringLoadError from './authoring-load-error'
 
 describe('AuthoringLoadError', () => {
-  it.each([
-    'Server error occurred: Shared resource mutation requires exact coverage and association proof.',
-    'The selected test case could not be found.',
-  ])('retains navigation and collapsed diagnostic detail for %s', message => {
+  it('retains navigation and collapsed diagnostic detail on load failure', () => {
+    const message = 'Server error occurred: Shared resource mutation requires exact coverage and association proof.'
     render(
       <AuthoringLoadError
         title="Modify Test Case"

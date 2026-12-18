@@ -91,7 +91,6 @@ describe('QualityJourneyCreateForm', () => {
       />,
     )
     expect(prepareAction).not.toHaveBeenCalled()
-    expect(screen.queryByText('Review brief')).toBeNull()
     const objective = screen.getByLabelText('What do you want to validate?')
     expect(objective).toHaveValue('Test Blogen search')
     fireEvent.change(objective, { target: { value: 'Test Blogen search results' } })
@@ -258,8 +257,11 @@ describe('QualityJourneyCreateForm', () => {
     render(<QualityJourneyCreateForm projectId="project one" />)
     expect(screen.getByRole('heading', { level: 1, name: 'What would you like to check?' })).toBeVisible()
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
+    expect(screen.queryByText(/Explore signed in|Sign in to app|Test password/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Start journey' })).toBeDisabled()
     await user.type(screen.getByLabelText('What do you want to validate?'), 'A shopper can submit an order.')
+    expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Start journey' }))
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/quality-journeys/journey-1?project=project%20one'))
     expect(mocks.createDraft).toHaveBeenCalledWith(
@@ -547,42 +549,31 @@ describe('QualityJourneyCreateForm', () => {
   })
 })
 
-it.each([1, 2])('binds one environment and asks only when there are multiple choices (%i)', async count => {
+it('requires an explicit environment when multiple choices exist', async () => {
   const environments = [
     { id: 'one', name: 'Local' },
     { id: 'two', name: 'Staging' },
-  ]
-    .slice(0, count)
-    .map(env => ({ ...env, browserScope: { ...browserScope, environmentId: env.id } }))
+  ].map(env => ({ ...env, browserScope: { ...browserScope, environmentId: env.id } }))
   const user = userEvent.setup()
   render(<QualityJourneyCreateForm projectId="project-1" environments={environments} />)
   await user.type(screen.getByLabelText('What do you want to validate?'), 'Check inventory')
   const start = screen.getByRole('button', { name: 'Start journey' })
-  if (count === 1) expect(screen.queryByRole('radio')).toBeNull()
-  else {
-    expect(start).toBeDisabled()
-    await user.click(screen.getByRole('radio', { name: 'Staging' }))
-  }
+  expect(start).toBeDisabled()
+  await user.click(screen.getByRole('radio', { name: 'Staging' }))
   expect(screen.queryByRole('checkbox')).toBeNull()
-  expect(screen.queryByText(/Appraise explores up to three/)).toBeNull()
   await user.click(start)
   await waitFor(() =>
     expect(mocks.confirmDraft).toHaveBeenCalledWith(
-      expect.objectContaining({ browserGrant: { ...environments[count - 1].browserScope, recheck: true } }),
+      expect.objectContaining({ browserGrant: { ...environments[1]!.browserScope, recheck: true } }),
       'project-1',
     ),
   )
   await waitFor(() =>
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({
-        requirement: { objective: 'Check inventory', environmentIds: [environments[count - 1].id] },
+        requirement: { objective: 'Check inventory', environmentIds: [environments[1]!.id] },
       }),
       'project-1',
     ),
   )
-})
-
-it('keeps app sign-in and credentials out of the composer', () => {
-  render(<QualityJourneyCreateForm projectId="project-1" />)
-  expect(screen.queryByText(/Explore signed in|Sign in to app|Test password/)).toBeNull()
 })

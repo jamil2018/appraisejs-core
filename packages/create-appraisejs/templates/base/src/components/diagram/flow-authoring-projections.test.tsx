@@ -113,6 +113,7 @@ function closeGraphDetails() {
 
 function chooseStepDefinition(name = 'Set viewport') {
   fireEvent.click(screen.getByRole('combobox', { name: 'Step Definition results' }))
+  expect(screen.queryByRole('option', { name: /Deprecated viewport/i })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('option', { name: new RegExp(name, 'i') }))
 }
 
@@ -445,7 +446,6 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
-    expect(screen.queryByRole('option', { name: 'Deprecated viewport' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
@@ -456,7 +456,6 @@ describe('flow authoring projections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
-    expect(screen.queryByRole('option', { name: 'Deprecated viewport' })).not.toBeInTheDocument()
     chooseStepDefinition()
     fireEvent.click(screen.getByRole('button', { name: 'Add step' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
@@ -504,7 +503,6 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
-    expect(screen.queryByRole('option', { name: 'Deprecated viewport' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
@@ -515,7 +513,6 @@ describe('flow authoring projections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
-    expect(screen.queryByRole('option', { name: 'Deprecated viewport' })).not.toBeInTheDocument()
     chooseStepDefinition()
     fireEvent.click(screen.getByRole('button', { name: 'Add step' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
@@ -581,7 +578,6 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
-    expect(screen.queryByRole('option', { name: 'Deprecated viewport' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
     expect(screen.getByLabelText('Create from template reference')).toHaveTextContent('browser.viewport.legacy')
@@ -590,7 +586,6 @@ describe('flow authoring projections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Linear' }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
-    expect(screen.queryByRole('option', { name: 'Deprecated viewport' })).not.toBeInTheDocument()
     chooseStepDefinition()
     fireEvent.click(screen.getByRole('button', { name: 'Add step' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))

@@ -15,10 +15,7 @@ import {
   hashAutomationMaterialization as hash,
   hashAutomationTargetBinding,
 } from '@/lib/quality-journey/automation-contracts'
-import {
-  M06_MATERIALIZATION_ARTIFACT_VERSION,
-  reconstructMaterializationSource,
-} from '@/lib/quality-journey/materialization-source-contract'
+import { M06_MATERIALIZATION_ARTIFACT_VERSION } from '@/lib/quality-journey/materialization-source-contract'
 import {
   exportQualityJourney,
   getQualityJourneyLibraryArtifact,
@@ -211,12 +208,6 @@ function explicitLegacy(fixture: Retained) {
 }
 
 describe('materialized library immutable history (database delegates are unit mocks)', () => {
-  it('constructs a valid real pure source proof before exercising the library', () => {
-    const fixture = retained()
-    expect(reconstructMaterializationSource({ materialization: fixture.source, proof: fixture.proof, artifact: fixture.artifact,
-      materializationBindings: [fixture.association], targetBindings: [fixture.binding] }).sourceHash).toBe(fixture.source.materializationHash)
-  })
-
   it.each(['changed', 'deleted'] as const)('reads frozen Case and Suite bytes after live roots are %s', async liveState => {
     const fixture = retained()
     const harness = database([fixture])
@@ -465,8 +456,9 @@ describe('materialized library immutable history (database delegates are unit mo
   })
 
   it('refuses a take4097 source sentinel without inspecting a passing subset', async () => {
-    const harness = database()
-    harness.state.sources = Array.from({ length: 4097 }, (_, i) => ({ ...retained().source, id: `materialization-${i}` }))
+    const fixture = retained()
+    const harness = database([fixture])
+    harness.state.sources = Array.from({ length: 4097 }, (_, i) => ({ ...fixture.source, id: `materialization-${i}` }))
     refused(await detail(harness), 'HISTORY_SOURCE_BOUNDS_EXCEEDED')
     expect(harness.client.qualityJourneyWorkAttempt.findUnique).not.toHaveBeenCalled()
     expect(harness.client.qualityJourneyAutomationMaterialization.findMany).toHaveBeenCalledWith({

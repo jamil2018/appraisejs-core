@@ -1,13 +1,14 @@
-import { cleanup } from '@testing-library/react'
-import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
 
 afterEach(() => {
-  cleanup()
   vi.clearAllMocks()
 })
 
 if (typeof window !== 'undefined') {
+  const { cleanup } = await import('@testing-library/react')
+  await import('@testing-library/jest-dom/vitest')
+  afterEach(cleanup)
+
   class ResizeObserverMock implements ResizeObserver {
     observe(): void {}
     unobserve(): void {}
