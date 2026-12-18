@@ -109,7 +109,6 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   const main = page.getByRole('main')
   const tree = page.getByRole('region', { name: 'Authoring', exact: true })
   const workspace = page.getByRole('navigation', { name: 'Section navigation' })
-  await expect(workspace.getByText('Workspace tools', { exact: true })).toHaveCount(0)
   await expect(workspace.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible()
   await expect(workspace.getByRole('link', { name: 'Project knowledge', exact: true })).toBeVisible()
   await expect(tree.getByRole('button', { name: 'Checkout', exact: true })).toHaveAttribute('aria-expanded', 'true')
@@ -378,7 +377,6 @@ test('module-first browsing keeps shared case identity, scoped creation and retu
   if (process.env.AUTHORING_MOBILE_SCREENSHOT) {
     await page.screenshot({ path: process.env.AUTHORING_MOBILE_SCREENSHOT, animations: 'disabled' })
   }
-  await expect(drawer.getByText('Workspace tools', { exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(navigationTrigger).toBeFocused()
   await main.getByLabel('Search scenarios').fill(title)

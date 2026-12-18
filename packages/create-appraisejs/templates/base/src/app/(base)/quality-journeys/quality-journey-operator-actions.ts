@@ -69,7 +69,7 @@ export async function submitManualAutomationAction(input: unknown): Promise<Acti
       .parse(input)
     if (Buffer.byteLength(value.draftJson, 'utf8') > 1_000_000)
       throw new ServiceError('The JSON file exceeds 1 MB.', 'VALIDATION')
-    const draft = z.object({ scenarios: z.unknown() }).strict().parse(JSON.parse(value.draftJson))
+    const draft = z.object({ scenarios: z.unknown().optional() }).strict().parse(JSON.parse(value.draftJson))
     // Reject malformed drafts before acquiring the distinct manual assignment.
     const reviewed = appManagedScenarioAutomationOutputSchema.parse({
       toolName: 'quality_journey_automation_materialize',

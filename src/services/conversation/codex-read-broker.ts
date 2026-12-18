@@ -40,8 +40,8 @@ const nativeRequest = z.object({
         role: z.string().optional(),
         type: z.string().optional(),
         call_id: z.string().optional(),
-        output: z.unknown(),
-        content: z.unknown(),
+        output: z.unknown().optional(),
+        content: z.unknown().optional(),
       }),
     )
     .max(32),

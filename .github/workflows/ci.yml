@@ -79,6 +79,7 @@ jobs:
       - run: npm --prefix packages/create-appraisejs ci
       - run: npm --prefix packages/create-appraisejs test
       - run: npm --prefix packages/create-appraisejs run build
+      - run: npm --prefix packages/create-appraisejs run test:e2e
 
   security-and-quality:
     name: Security and quality ratchets
@@ -128,10 +129,13 @@ jobs:
       - run: npm --prefix packages/appraisejs ci
       - run: npm --prefix packages/create-appraisejs ci
       - name: Audit production dependencies against the live registry
+        shell: bash
         run: |
-          npm audit --omit=dev | tee audit-root.txt
-          npm --prefix packages/appraisejs audit --omit=dev | tee audit-appraisejs.txt
-          npm --prefix packages/create-appraisejs audit --omit=dev | tee audit-create-appraisejs.txt
+          status=0
+          npm audit --omit=dev | tee audit-root.txt || status=1
+          npm --prefix packages/appraisejs audit --omit=dev | tee audit-appraisejs.txt || status=1
+          npm --prefix packages/create-appraisejs audit --omit=dev | tee audit-create-appraisejs.txt || status=1
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { Prisma, type PrismaClient, type StepDefinitionStatus, type StepExecutionKind } from '@prisma/client'
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 import {
   canonicalStepDefinitionJson,
   computeStepExecutableReadiness,
@@ -29,13 +30,13 @@ const LOCAL_HUMAN_REVIEW_AUTHORITY = 'local-human-ui'
 const SOURCE_REVIEW_AUTHORITY = 'appraise:source-review'
 const reuseEvidenceSchema = z.object({
   indexHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-  searchedAt: z.string().datetime(),
+  searchedAt: utcTimestamp,
   journeyId: z.string().min(1).max(200).optional(),
   correlationId: z.string().regex(/^[a-zA-Z0-9._:-]{1,100}$/),
   candidateReferences: z
     .array(z.object({ id: z.string().min(1).max(200), version: z.string().min(1).max(40) }))
     .max(25),
-  receiptId: z.string().uuid(),
+  receiptId: z.guid(),
   reuseJustification: z.string().trim().min(1).max(2_000),
 })
 const draftListProjectionSchema = z.object({

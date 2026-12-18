@@ -139,7 +139,7 @@ async function readTerminal(body: ReadableStream<Uint8Array>, limit: number, onD
         const terminal = terminalEvent.safeParse(event)
         if (terminal.success) {
           terminalSeen = true
-          const receipt = z.object({ response: z.object({ usage: z.unknown() }) }).safeParse(event)
+          const receipt = z.object({ response: z.object({ usage: z.unknown().optional() }) }).safeParse(event)
           if (receipt.success) recordChatUsage('chatgpt', receipt.data.response.usage)
           return terminal.data
         }

@@ -15,7 +15,7 @@ import {
 import { saveLocalReviewConversation } from '@/services/conversation/conversation-service'
 import { readLocalCodeReview } from '@/services/github-setup/local-code-review'
 
-const note = z.object({ content: z.string().trim().min(1).max(8000), idempotencyKey: z.string().uuid() })
+const note = z.object({ content: z.string().trim().min(1).max(8000), idempotencyKey: z.guid() })
 
 async function save(
   projectId: string,

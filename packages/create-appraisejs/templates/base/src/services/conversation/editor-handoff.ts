@@ -45,7 +45,7 @@ export const editorRecordKinds = {
 } as const
 export type EditorPrefill = z.infer<typeof editorPrefill>
 
-const receipt = z.object({ conversationId: z.string().uuid(), messageId: z.string().uuid() }).strict()
+const receipt = z.object({ conversationId: z.guid(), messageId: z.guid() }).strict()
 export const stepDraftOfferSchema = receipt.extend({ projectId: z.string().min(1).max(200) })
 export type StepDraftOffer = z.infer<typeof stepDraftOfferSchema>
 

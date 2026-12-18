@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 function envValue(env, key, fallback) {
@@ -20,16 +21,17 @@ export function resolveMcpConfig(cwd = process.cwd(), env = process.env) {
   const resolvedProjectPath = path.resolve(cwd)
   const cliPath = path.join(resolvedProjectPath, 'packages', 'appraisejs', 'dist', 'cli.js')
   const stdioArgs = ['mcp', '--cwd', resolvedProjectPath, '--base-url', baseUrl]
-  const codexStdioCommand = [process.execPath, cliPath, ...stdioArgs].map(shellQuote).join(' ')
+  const localCli = existsSync(cliPath)
+  const command = localCli ? process.execPath : 'appraisejs'
+  const args = localCli ? [cliPath, ...stdioArgs] : stdioArgs
+  const codexStdioCommand = [command, ...args].map(shellQuote).join(' ')
 
   return {
     endpoint: `http://${host}:${port}${endpointPath}`,
     baseUrl,
     resolvedProjectPath,
-    directStdioConfig: {
-      command: process.execPath,
-      args: [cliPath, ...stdioArgs],
-    },
+    directStdioConfig: { command, args },
+    stdioPrerequisite: localCli ? null : 'Stdio requires the separate appraisejs CLI on the client PATH.',
     codex: {
       inspectCommand: 'codex mcp get appraisejs',
       removeCommand: 'codex mcp remove appraisejs',

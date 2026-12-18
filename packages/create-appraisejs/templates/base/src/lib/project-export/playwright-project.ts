@@ -1,4 +1,4 @@
-import archiver from 'archiver'
+import { zipBuffer } from '../zip-buffer'
 import { createHash } from 'node:crypto'
 
 import { portableTargetVariable } from '@/lib/native-compiler/compiler'
@@ -165,17 +165,10 @@ export function playwrightProjectFingerprint(files: ReadonlyMap<string, string>)
 }
 
 export async function deterministicPlaywrightZip(files: ReadonlyMap<string, string>) {
-  const archive = archiver('zip', { store: true, forceLocalTime: false })
-  const chunks: Buffer[] = []
-  const output = new Promise<Buffer>((resolve, reject) => {
-    archive.on('data', (chunk: Buffer) => chunks.push(chunk))
-    archive.once('end', () => resolve(Buffer.concat(chunks)))
-    archive.once('warning', reject)
-    archive.once('error', reject)
-  })
-  for (const name of [...files.keys()].sort()) {
-    archive.append(Buffer.from(files.get(name)!), { name, date: new Date('2000-01-01T00:00:00Z'), mode: 0o644 })
-  }
-  await Promise.all([archive.finalize(), output])
-  return output
+  const entries = [...files.keys()].sort().map(name => ({
+    name,
+    bytes: Buffer.from(files.get(name)!),
+    date: new Date('2000-01-01T00:00:00Z'),
+  }))
+  return zipBuffer(entries, { store: true, forceLocalTime: false })
 }

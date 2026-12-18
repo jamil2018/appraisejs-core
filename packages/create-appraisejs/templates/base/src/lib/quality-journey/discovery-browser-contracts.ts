@@ -1,9 +1,10 @@
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 import { qualityJourneyIdentifierSchema } from './contracts'
 
 const id = qualityJourneyIdentifierSchema
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
-const timestamp = z.string().datetime()
+const timestamp = utcTimestamp
 const route = z.string().trim().min(1).max(2_000).regex(/^\//)
 const safeFact = z.string().trim().min(1).max(1_000)
 const humanReturnSchema = z

@@ -28,7 +28,7 @@ const CreateLocatorPage = async ({
   const params = await searchParams
   const project = await requireActiveProject(params?.project)
   const selectedModule = await requireExecutionModule(project.id, params?.module)
-  const conversationId = z.string().uuid().safeParse(params?.fromChat).data
+  const conversationId = z.guid().safeParse(params?.fromChat).data
   const [
     { data: environments, error: environmentsError },
     { data: locatorGroups, error: locatorGroupsError },

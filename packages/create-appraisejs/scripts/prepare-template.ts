@@ -48,6 +48,7 @@ const composedVerifyDir = path.join(repoRoot, '.tmp', 'create-appraisejs-templat
 const templateMetaPath = path.join(baseTemplateDir, '.appraise-template-meta.json')
 const RELEASE_ONLY_SCRIPTS = new Set([
   'check-generic-planning-boundary.mjs',
+  'check-release-ci.mjs',
   'check-release-readiness.mjs',
   'lib/release-readiness.mjs',
   'lib/release-readiness.test.ts',
@@ -116,6 +117,8 @@ async function runProcess(command: string, args: string[], cwd: string, env?: No
       env: {
         ...process.env,
         ...env,
+        // A caller's DATABASE_URL must never redirect migrations or seed writes outside the temporary app.
+        DATABASE_URL: 'file:' + path.join(cwd, 'prisma', 'dev.db'),
       },
       stdio: 'inherit',
     })
@@ -328,6 +331,9 @@ function writeTemplatePackageJson(): void {
   }
   rootPkg.scripts = {
     ...rootPkg.scripts,
+    'setup:agent': 'node scripts/print-agent-config.mjs --scaffold',
+    'quality:fallow:release':
+      'fallow -r . --format json --quiet --fail-on-regression --regression-baseline config/fallow-baseline-root.json',
     build: 'npm run build:local',
     'build:local':
       'npm run generate-db-client && npm run build:cucumber-runtime && npm run build:locator-picker-companion && next build',
@@ -441,6 +447,11 @@ function createBaseTemplate(): void {
   copyDirWithFilter(path.join(repoRoot, 'config'), path.join(baseTemplateDir, 'config'), {
     shouldExcludePath: shouldExcludePreparedConfigPath,
   })
+
+  copyFile(
+    path.join(repoRoot, 'packages', 'appraisejs', 'src', 'agent-setup-capabilities.json'),
+    path.join(baseTemplateDir, 'config', 'agent-setup-capabilities.json'),
+  )
 
   const legacyTestsRoot = path.join(baseTemplateDir, 'src', 'tests')
   rmSync(legacyTestsRoot, { recursive: true, force: true })

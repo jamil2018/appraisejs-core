@@ -20,7 +20,7 @@ or release-like.
 | Runtime capsules and diagnostics          | receipt/materializer/preflight/attempt tests; canonical realization rejects assertion-only or locator-first fresh-page scenarios and accepts environment-base-url-first order; real-SQLite containment and cancellation tests; diagnostic/artifact route tests; package CLI/MCP tests; validate fresh capsule, attempt, and preparation-key migrations                                                                                                                                                                                                                                                                                                                                            | `npm run build`; no scaffold preparation for hub-only diagnostics                                                                          |
 | React route/component                     | affected tests; file-level ESLint and Prettier                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Playwright smoke for user-facing flows; `npm run build` for route-wide changes                                                             |
 | Scaffold/package `create-appraisejs`      | `npm --prefix packages/create-appraisejs run prepare-template`; package tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | package build for release-like changes                                                                                                     |
-| CLI/MCP package `appraisejs`              | `npm --prefix packages/appraisejs run test`; `npm run setup:mcp` for setup docs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `npm run build:appraisejs`; MCP E2E for tool/transport changes                                                                             |
+| CLI/MCP package `appraisejs`              | `npm --prefix packages/appraisejs run test`; `npm run setup:mcp` for setup docs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `npm run build:appraisejs`; `npm --prefix packages/appraisejs test -- src/mcp-transport-revocation.test.ts` for transport changes          |
 | CI, package config, build config          | `npm run release:check:ci`; `npm run quality:fallow:release`; `npm run quality:react-doctor:ci`; `npm run quality:ratchet`; `npm run release:check:packages`; `npm run release:check:artifacts`; package tests and builds                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `npm run build`; live `npm audit --omit=dev` in release CI                                                                                 |
 
 Run Fallow and React Doctor through `npm run quality:fallow:commit` and `npm run quality:react-doctor:commit` before
@@ -50,21 +50,33 @@ Routing fixtures validate allowed and prohibited routes from declared signals; t
 named selector, requested model or reasoning effort, context boundary, or sandbox. Exercise those properties through
 the real-host probe protocol and preserve or explicitly disclaim each receipt.
 
+## Reading validation outcomes
+
+`npm run validate:unit -- src/lib/pagination.test.ts` and exact log-tail utility filters skip Cucumber setup.
+Other filters and full runs keep runtime preparation. Native parity requires `APPRAISE_NATIVE_PARITY=1`.
+The four custody suites use a separate `APPRAISE_PINNED_SOURCE_CUSTODY=1` selection. Keep the seven M06
+owned-case exclusions in `vitest.config.ts` isolated. Report skipped tests separately. Do not infer that
+browser specs ran from a unit result or that declared CI commands ran from the registry check.
+
 ## Development validation registry
 
 Generated by `node scripts/check-harness-matrix.mjs --write`; edit the registry instead of this table.
 
 <!-- development-harness-registry:start -->
 
-| Validation          | Stages                | Prerequisites    |   Timeout | Retries | CI coverage                                           |
-| ------------------- | --------------------- | ---------------- | --------: | ------: | ----------------------------------------------------- |
-| harness-contracts   | local, pre-commit, ci | none             | 120000 ms |       0 | root-app: npm run check:harness                       |
-| lint                | local, ci             | none             | 180000 ms |       0 | root-app: npm run lint                                |
-| unit                | local, ci             | cucumber-runtime | 300000 ms |       1 | root-app: npm run validate:unit                       |
-| build               | local, ci             | none             | 600000 ms |       0 | root-app: npm run build                               |
-| fallow-commit       | pre-commit            | none             | 180000 ms |       0 | not applicable                                        |
-| react-doctor-commit | pre-commit            | none             | 180000 ms |       0 | not applicable                                        |
-| fallow-release      | ci                    | none             | 600000 ms |       0 | security-and-quality: npm run quality:fallow:release  |
-| react-doctor-ci     | ci                    | none             | 300000 ms |       0 | security-and-quality: npm run quality:react-doctor:ci |
+| Validation           | Stages                | Prerequisites    |   Timeout | Retries | CI coverage                                           |
+| -------------------- | --------------------- | ---------------- | --------: | ------: | ----------------------------------------------------- |
+| create-appraisejs    | local                 | none             | 300000 ms |       0 | not applicable                                        |
+| scaffold-composition | local                 | none             | 300000 ms |       0 | not applicable                                        |
+| appraisejs           | local                 | none             | 300000 ms |       0 | not applicable                                        |
+| harness-contracts    | local, pre-commit, ci | none             | 120000 ms |       0 | root-app: npm run check:harness                       |
+| lint                 | local, ci             | none             | 180000 ms |       0 | root-app: npm run lint                                |
+| unit                 | local, ci             | cucumber-runtime | 300000 ms |       0 | root-app: npm run validate:unit                       |
+| build                | local, ci             | none             | 600000 ms |       0 | root-app: npm run build                               |
+| fallow-commit        | pre-commit            | none             | 180000 ms |       0 | not applicable                                        |
+| react-doctor-commit  | pre-commit            | none             | 180000 ms |       0 | not applicable                                        |
+| fallow-release       | ci                    | none             | 600000 ms |       0 | security-and-quality: npm run quality:fallow:release  |
+| react-doctor-ci      | ci                    | none             | 300000 ms |       0 | security-and-quality: npm run quality:react-doctor:ci |
+| playwright           | local                 | none             | 600000 ms |       0 | not applicable                                        |
 
 <!-- development-harness-registry:end -->

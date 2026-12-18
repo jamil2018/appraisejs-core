@@ -35,8 +35,8 @@ const manualRecoveryFailure = z
       : failure.senderCleanupVerified && failure.reason === 'OUTPUT_VALIDATION_DID_NOT_COMPLETE',
   )
 
-const rejectedSemanticMapping = manualRecoveryFailure
-  .innerType()
+const rejectedSemanticMapping = z
+  .looseObject(manualRecoveryFailure.shape)
   .extend({
     stage: z.literal('SEMANTIC_VALIDATION'),
     reason: z.literal('SEMANTIC_VALIDATION_DID_NOT_COMPLETE'),

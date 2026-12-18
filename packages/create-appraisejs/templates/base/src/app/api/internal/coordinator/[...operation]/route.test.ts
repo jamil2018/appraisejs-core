@@ -211,14 +211,12 @@ describe('Journey-only coordinator boundary', () => {
       expect(coordinatorErrorContext(request, operation, body)).not.toHaveProperty('externalSubmissionOutcome')
     })
 
-    it.each(stringFields.flatMap(field => invalidStrings.map(invalid => ({ field, ...invalid }))))(
-      'rejects $label for $field',
-      ({ field, value }) => {
-        expect(coordinatorErrorContext(request, operation, { ...validBody, [field]: value })).not.toHaveProperty(
-          'externalSubmissionOutcome',
-        )
-      },
-    )
+    // All seven required strings share the same validator. Keep per-field absence checks above.
+    it.each(invalidStrings)('rejects $label for a required recovery string', ({ value }) => {
+      expect(coordinatorErrorContext(request, operation, { ...validBody, target: value })).not.toHaveProperty(
+        'externalSubmissionOutcome',
+      )
+    })
 
     it.each([undefined, null, '1', 1.5, 0, -1, NaN, Infinity, -Infinity, {}, []])(
       'rejects invalid assignment generation %j',

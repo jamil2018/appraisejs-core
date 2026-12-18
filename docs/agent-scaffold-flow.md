@@ -36,4 +36,6 @@ Prepared apps inherit the canonical provider schema and services without any run
 
 - Run `npm --prefix packages/create-appraisejs run prepare-template` for root-to-template or scaffold package changes.
 - Run `npm --prefix packages/create-appraisejs run test` for CLI/package behavior changes.
-- Run the package build for release-like changes or when template preparation and TypeScript behavior both changed.
+- Run `npm --prefix packages/create-appraisejs run build` for release-like changes. This includes template preparation.
+- After preparation, run `npm --prefix packages/create-appraisejs run test:e2e` to exercise the bundled projects.
+  In a generated app, `npm run check:harness` checks scaffold boundaries. The repository runs its own broader check.

@@ -7,9 +7,8 @@ This package provides the public AppraiseJS CLI, coordinator client, and MCP ser
 
 - CLI entry point: `src/cli.ts`.
 - MCP server: `src/mcp.ts`.
-- Coordinator client and project binding: `src/coordinator-client.ts`, `src/project.ts`, `src/project-identity.ts`,
-  and `src/diagnostics.ts`.
-- Plan file safety: `src/plan-file.ts` and `src/plan-source.ts`.
+- Coordinator client and project binding: `src/coordinator-client.ts`, `src/project-identity.ts` and `src/diagnostics.ts`.
+- MCP operations and generated inventory: `src/mcp/contract.ts` and `src/agent-setup-capabilities.json`.
 - Package contract: `docs/coordinator-api-mcp.md` and `docs/agent-mcp-setup.md`.
 
 ## Rules
@@ -25,6 +24,7 @@ This package provides the public AppraiseJS CLI, coordinator client, and MCP ser
 ## Validation
 
 - Run `npm --prefix packages/appraisejs run test` for package behavior changes.
-- Run `npm --prefix packages/appraisejs run test:mcp:e2e` for MCP transport or tool changes when a live check is
-  needed.
+- Run `npm run release:check:mcp-http` from the repository root for HTTP policy, registry, contract and build checks.
+- Run `npm --prefix packages/appraisejs test -- src/mcp-transport-revocation.test.ts` for stdio and loopback HTTP
+  revocation and reconnect behavior.
 - Run `npm run build:appraisejs` for release-like CLI/MCP changes.

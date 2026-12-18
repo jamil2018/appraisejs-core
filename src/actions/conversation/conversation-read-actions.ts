@@ -24,7 +24,7 @@ import { getClaudeCodeConnection } from '@/services/provider-connection/claude-c
 import { getCursorConnection } from '@/services/provider-connection/cursor-connection-service'
 import { ServiceError } from '@/services/shared/errors'
 
-const scope = z.object({ projectId: qualityJourneyIdentifierSchema, conversationId: z.string().uuid() })
+const scope = z.object({ projectId: qualityJourneyIdentifierSchema, conversationId: z.guid() })
 const engine = z.enum(['RESPONSES', 'CODEX']).optional().default('RESPONSES')
 const mode = z.discriminatedUnion('provider', [
   scope.extend({ provider: z.literal('LOCAL'), engine }).strict(),
@@ -32,12 +32,10 @@ const mode = z.discriminatedUnion('provider', [
   scope.extend({ provider: z.literal('CLAUDE'), engine: z.literal('CLAUDE_CODE') }).strict(),
   scope.extend({ provider: z.literal('CURSOR'), engine: z.literal('CURSOR_CLI') }).strict(),
 ])
-const verify = scope
-  .extend({ messageId: z.string().uuid(), profileKey: z.string().regex(/^[0-9a-f]{64}$/), engine })
-  .strict()
-const verifyClaude = scope.extend({ messageId: z.string().uuid(), engine: z.literal('CLAUDE_CODE') }).strict()
-const verifyCursor = scope.extend({ messageId: z.string().uuid(), engine: z.literal('CURSOR_CLI') }).strict()
-const release = scope.extend({ attemptId: z.string().uuid() }).strict()
+const verify = scope.extend({ messageId: z.guid(), profileKey: z.string().regex(/^[0-9a-f]{64}$/), engine }).strict()
+const verifyClaude = scope.extend({ messageId: z.guid(), engine: z.literal('CLAUDE_CODE') }).strict()
+const verifyCursor = scope.extend({ messageId: z.guid(), engine: z.literal('CURSOR_CLI') }).strict()
+const release = scope.extend({ attemptId: z.guid() }).strict()
 
 function requireNativeCodexConfiguration() {
   if (platform() !== 'darwin' || !configuredMacCodexReadExecutable()) {

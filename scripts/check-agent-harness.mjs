@@ -37,9 +37,10 @@ const regexForbidden = [
   },
 ]
 
-const hasRootAgentHarness = fs.existsSync(path.join(repoRoot, 'docs', 'agent-harness.md'))
-
-const rootHarnessRequiredFiles = [
+// Template preparation installs a separate checker. Missing repository guidance is always an error here.
+const requiredFiles = [
+  'AGENTS.md',
+  '.codex/config.toml',
   'docs/agent-harness.md',
   'docs/agent-task-recipes.md',
   'docs/agent-validation-matrix.md',
@@ -82,8 +83,6 @@ const rootHarnessRequiredFiles = [
   'packages/appraisejs/AGENTS.md',
 ]
 
-const requiredFiles = hasRootAgentHarness ? [...rootHarnessRequiredFiles] : []
-
 const staticFiles = [
   'AGENTS.md',
   '.cursor/rules/project-context.mdc',
@@ -118,22 +117,13 @@ const staticFiles = [
 
 const rootRelativeReferencePattern = /\b(?:docs\/agent-[A-Za-z0-9-]+\.md|\.agents\/skills\/[A-Za-z0-9-]+\/SKILL\.md)\b/g
 
+const interactivePolicy = '../AGENTS.md#interactive-ui-verification'
 const requiredTokens = [
   {
     file: 'docs/agent-harness-guardrails.md',
-    tokens: [
-      'Major behavior, architecture, workflow, package, schema, scaffold',
-      'Interactive UI testing defaults to the bundled `Browser` plugin',
-    ],
+    tokens: ['Major behavior, architecture, workflow, package, schema, scaffold', interactivePolicy],
   },
-  {
-    file: 'AGENTS.md',
-    tokens: ['use the bundled `Browser` plugin', 'Use standalone `playwright-cli` only as a fallback'],
-  },
-  {
-    file: 'docs/agent-task-recipes.md',
-    tokens: ['Use the bundled `Browser` plugin', 'Use standalone `playwright-cli` only when'],
-  },
+  { file: 'docs/agent-task-recipes.md', tokens: [interactivePolicy] },
   {
     file: '.agents/skills/swarm-orchestrator/SKILL.md',
     tokens: ['investigator', 'solver', 'executor', 'judge', 'evolution criteria'],
@@ -186,9 +176,19 @@ function collectEntryFiles(fullPath, entry, predicate) {
   return []
 }
 
-function listDirectories(dir) {
-  if (!fs.existsSync(dir)) return []
-  return fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory())
+function checkInteractivePolicy(contents) {
+  // Match the role and tool together. Markdown emphasis, wrapping and surrounding explanations can change.
+  const policy = contents.split(/^## Interactive UI verification\s*$/im)[1]?.split(/^## /m)[0] ?? ''
+  const roles = policy
+    .replace(/[*`]/g, '')
+    .split(/^[-+] /m)
+    .map(line => line.replace(/\s+/g, ' ').trim())
+  if (!roles.some(line => /^default\s*[—:-]\s*Browser\b.*\bcontrol-in-app-browser\b/i.test(line))) {
+    failures.push('AGENTS.md: Browser with control-in-app-browser must be the interactive default')
+  }
+  if (!roles.some(line => /^fallback only\s*[—:-]\s*playwright-cli\b/i.test(line))) {
+    failures.push('AGENTS.md: playwright-cli must be fallback only')
+  }
 }
 
 function lineFor(contents, index) {
@@ -214,7 +214,7 @@ function checkRootRelativeReferences(file, contents) {
   }
 }
 
-const activeFiles = new Set(staticFiles)
+const activeFiles = new Set(staticFiles.filter(file => fs.existsSync(path.join(repoRoot, file))))
 
 for (const file of walkFiles(path.join(repoRoot, 'docs'), file => {
   const relative = path.relative(repoRoot, file).replace(/\\/g, '/')
@@ -244,17 +244,10 @@ for (const { file, tokens } of requiredTokens) {
   }
 }
 
-for (const dir of listDirectories(path.join(repoRoot, '.agents', 'skills'))) {
-  if (!dir.name.startsWith('appraise-')) continue
-  const entrypoint = `.agents/skills/${dir.name}/SKILL.md`
-  if (fs.existsSync(path.join(repoRoot, entrypoint))) requireFile(entrypoint, 'missing appraise skill entrypoint')
-}
-
 for (const file of Array.from(activeFiles).sort()) {
   const fullPath = path.join(repoRoot, file)
-  if (!fs.existsSync(fullPath)) continue
-
   const contents = fs.readFileSync(fullPath, 'utf8')
+  if (file === 'AGENTS.md') checkInteractivePolicy(contents)
   checkRootRelativeReferences(file, contents)
 
   for (const token of literalForbidden) {

@@ -25,6 +25,7 @@ jobs:
       - run: npm --prefix packages/create-appraisejs ci
       - run: npm --prefix packages/create-appraisejs test
       - run: npm --prefix packages/create-appraisejs run build
+      - run: npm --prefix packages/create-appraisejs run test:e2e
   security-and-quality:
     steps:
       - run: npm --prefix packages/appraisejs ci

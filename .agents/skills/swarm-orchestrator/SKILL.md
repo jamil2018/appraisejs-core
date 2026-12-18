@@ -39,5 +39,5 @@ Optimize for verified accuracy per unit of agent work, not agent count.
     Explicit user guidance is required before changing harness policy, models, permissions, or quality gates.
     Verify approved changes deterministically and obtain independent re-evaluation bound to their exact artifact.
 
-AppraiseJS product planning, validation, baseline, implementation, and completion transitions remain Appraise-owned.
+AppraiseJS owns Quality Journey review, execution consent, evidence, triage and closure.
 This skill routes repository engineering work and never replaces those lifecycle gates.

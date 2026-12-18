@@ -13,7 +13,7 @@ const maxReportBytes = 2 * 1024 * 1024
 const nativeReport = z
   .array(
     z.object({
-      appraiseNative: z.unknown(),
+      appraiseNative: z.unknown().optional(),
       elements: z
         .array(
           z.object({

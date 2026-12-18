@@ -11,8 +11,8 @@ import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionRespons
 const decisionSchema = z
   .object({
     projectId: qualityJourneyIdentifierSchema,
-    conversationId: z.string().uuid(),
-    messageId: z.string().uuid(),
+    conversationId: z.guid(),
+    messageId: z.guid(),
     reviewHash: caseDeletionReviewHashSchema,
     decision: z.enum(['DELETE', 'KEEP']),
   })

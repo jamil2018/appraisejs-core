@@ -19,7 +19,7 @@ import {
 } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 import type { StepDefinitionDraftSummary, StepDefinitionOption } from '@/types/step-definition-option'
 
-const draftIdSchema = z.string().uuid()
+const draftIdSchema = z.guid()
 const revisionSchema = z.number().int().positive()
 const stepIdentitySchema = z.object({ stepId: z.string().min(1), version: z.string().min(1) })
 const readyDefinitionSearchSchema = z.string().trim().min(1).max(200)

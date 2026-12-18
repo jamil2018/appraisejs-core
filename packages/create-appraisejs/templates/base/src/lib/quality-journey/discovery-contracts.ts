@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import {
   artifactReferenceContractSchema,
@@ -10,7 +11,7 @@ import {
 const id = qualityJourneyIdentifierSchema
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 const text = z.string().trim().min(1).max(8_000)
-const timestamp = z.string().datetime()
+const timestamp = utcTimestamp
 
 const evidenceReceiptSchema = z.object({ artifactId: id, contentHash: digest }).strict()
 const evidenceReceiptIdsSchema = z

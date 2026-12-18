@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 
-import expectedCapabilities from '../packages/appraisejs/src/agent-setup-capabilities.json' with { type: 'json' }
+import { readFileSync } from 'node:fs'
 import { resolveMcpConfig } from './mcp-config.mjs'
 
+const inventory = process.argv.includes('--scaffold')
+  ? '../config/agent-setup-capabilities.json'
+  : '../packages/appraisejs/src/agent-setup-capabilities.json'
+const expectedCapabilities = JSON.parse(readFileSync(new URL(inventory, import.meta.url), 'utf8'))
 const config = resolveMcpConfig()
 const staleCapabilityRecovery = [
   'Restart or reconnect the MCP/agent client.',
@@ -21,6 +25,7 @@ console.log(`AppraiseJS agent setup\n`)
 console.log('Codex plugin: run `appraisejs agent plugin install --json`, then start a fresh task.')
 console.log('Host compatibility: run `appraisejs agent compatibility --json`.\n')
 console.log(`HTTP MCP endpoint:\n${config.endpoint}\n`)
+if (config.stdioPrerequisite) console.log(config.stdioPrerequisite)
 console.log('Stdio fallback command config:')
 console.log(JSON.stringify({ appraisejs: config.directStdioConfig }, null, 2))
 console.log(`\nCurrent bound hub project:\n${config.resolvedProjectPath}`)

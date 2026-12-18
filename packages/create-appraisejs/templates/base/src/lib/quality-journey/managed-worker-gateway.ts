@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 
 import { z } from 'zod'
+import { utcTimestamp } from '@/lib/wire-timestamp'
 
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { qualityJourneyRoleDefinitions, qualityJourneyRoleRegistryVersion } from './role-definitions'
@@ -36,8 +37,8 @@ const runtimeGrantPayloadSchema = z
     inputHash: digest,
     scopeHash: digest,
     profileDigest: digest,
-    issuedAt: z.string().datetime(),
-    expiresAt: z.string().datetime(),
+    issuedAt: utcTimestamp,
+    expiresAt: utcTimestamp,
   })
   .strict()
 

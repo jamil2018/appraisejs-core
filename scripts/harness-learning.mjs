@@ -8,7 +8,6 @@ import {
   createLearningObservation,
   createProposal,
   evidenceSnapshot,
-  markStaleLessons,
   readLessons,
   readProposals,
   recordSnapshot,
@@ -41,7 +40,7 @@ Commands:
   record-observation  Capture sanitized local advisory evidence.
   migrate             Import pending legacy evolution observations once.
   consolidate         Synthesize journal evidence into Markdown lessons.
-  lessons             Retrieve a bounded, contextual lesson set.
+  lessons             Retrieve lessons, recording reminders only in ignored .appraisejs/.
   revalidate-lesson   Mark a stale lesson active with evidence.
   propose             Create an advisory improvement proposal.
   list-proposals      List proposal metadata.
@@ -205,10 +204,11 @@ if (command === 'record-observation') {
   })
 } else if (command === 'lessons') {
   const limit = values.limit === undefined ? 3 : Number(values.limit)
-  result = {
-    stale: markStaleLessons(root),
-    integrity: withLockedSwarmJournal(journal =>
-      validateLearningReferenceIntegrity(root, [...journal.observations.values()], sourceObservedAtByRef(journal)),
+  result = withLockedSwarmJournal(journal => ({
+    integrity: validateLearningReferenceIntegrity(
+      root,
+      [...journal.observations.values()],
+      sourceObservedAtByRef(journal),
     ),
     ...retrieveLessons(root, {
       taskClass: values['task-class'],
@@ -216,7 +216,7 @@ if (command === 'record-observation') {
       harnessVersion: values['harness-version'],
       limit,
     }),
-  }
+  }))
 } else if (command === 'revalidate-lesson') {
   const lesson = readLessons(root).find(item => item.metadata.id === values.id)
   if (!lesson) throw new Error(`Unknown lesson: ${values.id}`)

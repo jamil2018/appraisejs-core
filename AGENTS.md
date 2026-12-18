@@ -109,8 +109,9 @@ For scaffolded-app changes, follow `docs/scaffold-template-sync.md`. Edit root/b
 `npm --prefix packages/create-appraisejs run prepare-template`.
 
 For Appraise lifecycle or MCP work, follow `docs/agent-lifecycle-flow.md`, `docs/coordinator-api-mcp.md`, and
-`docs/agent-mcp-setup.md`. Keep lifecycle transitions Appraise-owned; do not replace plan, validation, baseline, or
-completion gates with chat approval.
+`docs/agent-mcp-setup.md`. Use the `appraise-lifecycle-flow` skill for development and the packaged
+`appraise-quality-journey` plugin for operator guidance. Appraise owns human review, execution consent, evidence
+and closure. Read the current Journey and pending events before resuming.
 
 For shared abstractions, require evidence from multiple real consumers, an independently testable responsibility, or
 repeated state/error behavior. Do not introduce catch-all CRUD frameworks or pass-through layers. Test service
@@ -127,12 +128,14 @@ the canonical `src/graphify-out/graph.json`. Do not run bare root-level `graphif
 For E2E or Playwright changes, follow `docs/test-run-runtime.md` for runtime behavior and
 `docs/agent-task-recipes.md` for focused validation routing.
 
-For interactive UI verification, use the bundled `Browser` plugin and its `control-in-app-browser` skill as the
-default harness surface. Keep the Browser binding and tab alive across related checks, inspect semantic page state,
-console errors, and failed requests in place, and create screenshots or other persisted artifacts only when they are
-required as evidence. Use standalone `playwright-cli` only as a fallback when the Browser skill is unavailable or its
-documented setup and troubleshooting path cannot establish a browser session. Record the fallback reason; do not
-silently substitute Playwright CLI for Browser.
+## Interactive UI verification
+
+- **Default** — `Browser` plugin with the `control-in-app-browser` skill.
+- **Fallback only** — `playwright-cli` when the Browser skill is unavailable or documented setup and troubleshooting
+  cannot establish a session. Record the reason for using the fallback.
+
+Keep the Browser binding and tab alive across related checks. Inspect semantic page state, console errors and failed
+requests in place. Persist screenshots or other artifacts only when required as evidence.
 
 ## Unified Operation Authority
 
