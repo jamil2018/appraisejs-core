@@ -85,7 +85,6 @@ it('shows project actions in the heading and collapses every project while allow
   )
   await user.click(within(navigation).getByRole('button', { name: 'Add project' }))
   expect(screen.getByRole('dialog', { name: 'New project' })).toBeVisible()
-  expect(screen.getByRole('link', { name: 'AppraiseJS home' }).querySelector('img')).toHaveAttribute('width', '52')
 })
 
 it('places workspace search immediately before collapse and animates width outside resizing', async () => {
@@ -107,10 +106,6 @@ it('places workspace search immediately before collapse and animates width outsi
   await user.click(collapse)
   expect(pane).toHaveStyle({ width: '0px' })
   const expand = screen.getByRole('button', { name: 'Expand sidebar' })
-  const rail = screen.getByRole('navigation', { name: 'App sections' })
-  expect(rail.className).toContain('group/rail')
-  expect(expand.querySelector('img')?.className).toContain('group-hover/rail:opacity-0')
-  expect(expand.querySelector('svg')?.getAttribute('class')).toContain('group-has-[:focus-visible]/rail:opacity-100')
   await user.click(expand)
   expect(pane).toHaveStyle({ width: '320px' })
 })

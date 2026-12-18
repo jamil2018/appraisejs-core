@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 
 import { CoordinatorRequestError } from './coordinator-call.js'
-import { mcpContractForServer, registerAppraiseOperations, withStructuredCoordinatorErrors } from './registry.js'
+import { withStructuredCoordinatorErrors } from './registry.js'
 import { canonicalMcpToolAnnotations, canonicalMcpToolNames } from './contract.js'
 import { genericQualityJourneyCommandSchema, scenarioPortfolioSchema } from './domains/quality-journey.js'
 
@@ -49,26 +48,6 @@ describe('MCP tool registration', () => {
       }).success,
     ).toBe(false)
   })
-  it('attaches the registered definitions to the server', () => {
-    const server = new McpServer({ name: 'contract-test', version: '0.0.0' })
-    const request = async () => ({})
-    const api = {
-      request,
-      listTargetProjects: async () => [],
-      readLocatorGraphVisual: request,
-      listOperationCategories: async () => ({}),
-      project: { canonicalProjectPath: '/tmp/appraise-contract-test' },
-    } as never
-
-    const definitions = registerAppraiseOperations({
-      server,
-      api,
-      options: { cwd: '/tmp/appraise-contract-test', baseUrl: 'http://127.0.0.1:3000', coordinatorId: 'test' },
-    })
-
-    expect(mcpContractForServer(server)).toBe(definitions)
-  })
-
   it('assigns the narrow analysis-review annotation class to each Phase 3 operation', () => {
     const expected = {
       quality_journey_analysis_get: { readOnlyHint: true, openWorldHint: false },

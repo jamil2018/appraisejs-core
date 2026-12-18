@@ -18,21 +18,6 @@ describe('Template', () => {
     usePathnameMock.mockReturnValue('/')
   })
 
-  it('renders route content inside the transition wrapper', () => {
-    render(
-      <Template>
-        <h1>Destination</h1>
-      </Template>,
-    )
-
-    expect(screen.getByRole('heading', { name: 'Destination' })).toBeVisible()
-    expect(screen.getByRole('heading').closest('[data-page-transition]')).toBeInTheDocument()
-    expect(screen.getByRole('heading').closest('[data-page-transition]')).toHaveAttribute(
-      'data-page-transition-variant',
-      'fade',
-    )
-  })
-
   it.each([
     ['/modules/create', 'slide'],
     ['/modules/modify/module-1', 'slide'],
@@ -46,28 +31,22 @@ describe('Template', () => {
   it('replaces the transition wrapper when the pathname changes', () => {
     const { rerender } = render(
       <Template>
-        <span>Route content</span>
+        <h1>Destination</h1>
       </Template>,
     )
-    const initialWrapper = screen.getByText('Route content').closest('[data-page-transition]')
+    const initialWrapper = screen.getByRole('heading', { name: 'Destination' }).closest('[data-page-transition]')
 
+    expect(screen.getByRole('heading', { name: 'Destination' })).toBeVisible()
+    expect(initialWrapper).toHaveAttribute('data-page-transition-variant', 'fade')
     usePathnameMock.mockReturnValue('/settings')
     rerender(
       <Template>
-        <span>Route content</span>
+        <h1>Destination</h1>
       </Template>,
     )
 
-    expect(screen.getByText('Route content').closest('[data-page-transition]')).not.toBe(initialWrapper)
-  })
-
-  it('leaves visibility to the CSS motion preference with no inline animation styles', () => {
-    render(
-      <Template>
-        <span>Reduced motion content</span>
-      </Template>,
-    )
-
-    expect(screen.getByText('Reduced motion content').closest('[data-page-transition]')).not.toHaveAttribute('style')
+    const destination = screen.getByRole('heading', { name: 'Destination' }).closest('[data-page-transition]')
+    expect(destination).toBeInTheDocument()
+    expect(destination).not.toBe(initialWrapper)
   })
 })

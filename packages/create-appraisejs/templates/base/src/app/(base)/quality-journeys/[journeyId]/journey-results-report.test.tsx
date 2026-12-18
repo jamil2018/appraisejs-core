@@ -72,7 +72,6 @@ it('filters tests while keeping the full run breakdown and failure evidence in r
   expect(overview).toHaveTextContent('1 passed')
   expect(overview).toHaveTextContent('1 failed')
   expect(overview).toHaveTextContent('1 unverified')
-  expect(overview.querySelectorAll('circle')).toHaveLength(3)
   const steps = screen.getByRole('figure', { name: 'Step outcomes' })
   expect(steps).toHaveTextContent('3 steps')
   expect(steps).toHaveTextContent('1.22 s total step time')

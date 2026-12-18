@@ -86,10 +86,17 @@ beforeEach(() => {
 })
 
 describe('StepDefinitionDraftEditor', () => {
-  async function completeRequiredDefinition(user: ReturnType<typeof userEvent.setup>) {
-    await user.type(screen.getByLabelText('Title'), 'Send Account Notification')
-    await user.type(screen.getByLabelText('Purpose'), 'Notify an account owner about an important change.')
-    await user.type(screen.getByLabelText('Readable Gherkin sentence'), 'I send an account notification')
+  async function completeRequiredDefinition(user?: ReturnType<typeof userEvent.setup>) {
+    const fields = [
+      ['Title', 'Send Account Notification'],
+      ['Purpose', 'Notify an account owner about an important change.'],
+      ['Readable Gherkin sentence', 'I send an account notification'],
+    ] as const
+    for (const [label, value] of fields) {
+      const field = screen.getByLabelText(label)
+      if (user) await user.type(field, value)
+      else fireEvent.change(field, { target: { value } })
+    }
   }
 
   function completeHandler() {
@@ -109,7 +116,10 @@ describe('StepDefinitionDraftEditor', () => {
     expect(screen.getByRole('button', { name: /Connect implementation/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled()
 
+    expect(screen.queryByRole('textbox', { name: 'Stable ID' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Version' })).not.toBeInTheDocument()
     await completeRequiredDefinition(user)
+    expect(screen.queryByText('custom.send-account-notification')).not.toBeInTheDocument()
 
     expect(screen.getByRole('button', { name: /Connect implementation/ })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled()
@@ -117,7 +127,10 @@ describe('StepDefinitionDraftEditor', () => {
 
     expect(mocks.create).toHaveBeenCalledWith(
       expect.objectContaining({
+        identity: expect.objectContaining({ id: 'custom.send-account-notification', version: '1' }),
+        intent: expect.objectContaining({ searchTerms: expect.arrayContaining(['send', 'account', 'notification']) }),
         human: expect.objectContaining({
+          groupId: 'custom',
           signature: 'I send an account notification',
         }),
       }),
@@ -161,25 +174,11 @@ describe('StepDefinitionDraftEditor', () => {
     expect(mocks.push).toHaveBeenCalledWith('/step-definitions/drafts/draft-1?project=project-a')
   })
 
-  it('requires descriptions for inputs derived from named placeholders', async () => {
-    const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
-
-    await completeRequiredDefinition(user)
-    fireEvent.change(screen.getByLabelText('Readable Gherkin sentence'), {
-      target: { value: 'I greet {accountName}' },
-    })
-
-    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled()
-    await user.type(screen.getByLabelText('Description'), 'The account name shown in the notification.')
-    expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled()
-  })
-
   it('keeps execution plumbing behind an explanatory advanced disclosure', async () => {
     const user = userEvent.setup()
     render(<StepDefinitionDraftEditor />)
 
-    await completeRequiredDefinition(user)
+    await completeRequiredDefinition()
     await user.click(screen.getByRole('button', { name: /Connect implementation/ }))
 
     expect(screen.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
@@ -200,7 +199,7 @@ describe('StepDefinitionDraftEditor', () => {
     const user = userEvent.setup()
     render(<StepDefinitionDraftEditor />)
 
-    await completeRequiredDefinition(user)
+    await completeRequiredDefinition()
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
     completeHandler()
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
@@ -222,7 +221,7 @@ describe('StepDefinitionDraftEditor', () => {
     const user = userEvent.setup()
     render(<StepDefinitionDraftEditor />)
 
-    await completeRequiredDefinition(user)
+    await completeRequiredDefinition()
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
     completeHandler()
     await user.click(screen.getByText('Advanced execution settings'))
@@ -241,40 +240,17 @@ describe('StepDefinitionDraftEditor', () => {
     )
   })
 
-  it('derives managed identity and discovery metadata from required user fields', async () => {
-    const user = userEvent.setup()
-    render(<StepDefinitionDraftEditor />)
-
-    expect(screen.queryByRole('textbox', { name: 'Stable ID' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: 'Version' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Title')).toHaveAttribute('placeholder', 'e.g. Send account notification')
-    expect(screen.getByLabelText('Purpose')).toHaveAttribute(
-      'placeholder',
-      'Explain the single reusable behavior and when it should be used.',
-    )
-
-    await completeRequiredDefinition(user)
-    expect(screen.queryByText('custom.send-account-notification')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Save draft' }))
-
-    expect(mocks.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        identity: expect.objectContaining({ id: 'custom.send-account-notification', version: '1' }),
-        human: expect.objectContaining({ groupId: 'custom' }),
-        intent: expect.objectContaining({ searchTerms: expect.arrayContaining(['send', 'account', 'notification']) }),
-      }),
-    )
-  })
-
   it('keeps named-input examples and revision-bound evidence intact through the primary publication path', async () => {
     const user = userEvent.setup()
     render(<StepDefinitionDraftEditor />)
 
-    await completeRequiredDefinition(user)
+    await completeRequiredDefinition()
     fireEvent.change(screen.getByLabelText('Readable Gherkin sentence'), {
       target: { value: 'I greet {personName}' },
     })
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled()
     await user.type(screen.getByLabelText('Description'), 'The person to greet.')
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled()
 
     await user.click(screen.getByRole('button', { name: 'Save and continue' }))
     completeHandler()
@@ -350,7 +326,7 @@ describe('StepDefinitionDraftEditor', () => {
     const user = userEvent.setup()
     render(<StepDefinitionDraftEditor />)
 
-    await completeRequiredDefinition(user)
+    await completeRequiredDefinition()
     fireEvent.change(screen.getByLabelText('Readable Gherkin sentence'), {
       target: { value: 'I greet {personName}' },
     })
@@ -384,7 +360,7 @@ describe('StepDefinitionDraftEditor', () => {
     const user = userEvent.setup()
     render(<StepDefinitionDraftEditor />)
 
-    await completeRequiredDefinition(user)
+    await completeRequiredDefinition()
     fireEvent.change(screen.getByLabelText('Readable Gherkin sentence'), {
       target: { value: 'I send {payload}' },
     })

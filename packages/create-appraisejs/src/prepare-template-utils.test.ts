@@ -50,19 +50,13 @@ describe('shared template database inputs', () => {
   })
 })
 
-describe('TEMPLATE_PREP_SYNC_SCRIPTS', () => {
-  it('registers canonical Step Definitions during template preparation', () => {
-    expect(TEMPLATE_PREP_SYNC_SCRIPTS).toEqual(['sync-step-definitions'])
-  })
-})
-
 describe('getTemplatePrepSyncScripts', () => {
-  it('returns the starter sync order for starter', () => {
-    expect(getTemplatePrepSyncScripts('starter')).toEqual(TEMPLATE_PREP_SYNC_SCRIPTS)
-  })
-
-  it('registers the same shared definitions for blank projects', () => {
-    expect(getTemplatePrepSyncScripts('blank')).toEqual(BLANK_TEMPLATE_PREP_SYNC_SCRIPTS)
+  it.each([
+    ['starter', TEMPLATE_PREP_SYNC_SCRIPTS],
+    ['blank', BLANK_TEMPLATE_PREP_SYNC_SCRIPTS],
+  ] as const)('registers shared definitions using the configured %s sync order', (template, scripts) => {
+    expect(scripts).toEqual(['sync-step-definitions'])
+    expect(getTemplatePrepSyncScripts(template)).toEqual(scripts)
   })
 })
 
