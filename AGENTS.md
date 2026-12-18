@@ -55,6 +55,14 @@ For major behavior, architecture, workflow, package, schema, scaffold, lifecycle
 relevant current docs in the same change set. Treat doc drift as part of the bug: if repo inspection shows active docs
 no longer match current source, scripts, package layout, or generated-artifact rules, fix those docs before finishing.
 
+## Product docs impact
+
+Review the user-visible effect of every PR. For changes to behavior, setup, CLI, configuration or supported
+workflows, update the relevant [canonical product guide](docs/product/README.md) or its linked authoritative
+reference in the same PR. In the PR, link the update or give a specific no-impact rationale explaining why
+the existing instructions still apply. Internal refactors, tests and formatting alone need no guide edits.
+Check links with `npm run docs:check-links`. See the [site handoff](docs/product-site-handoff.md) for rendering.
+
 ## Task Routing
 
 Classify every project-engineering task through `swarm-orchestrator` before deciding whether to delegate. Keep the

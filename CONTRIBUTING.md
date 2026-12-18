@@ -48,30 +48,8 @@ Before you begin, ensure you have the following installed:
 
 ### Initial Setup
 
-1. **Run the setup script:**
-
-   ```bash
-   npm run setup
-   ```
-
-   This will:
-   - Install dependencies
-   - Install Graphify agent tooling when `uv` is available, or print the manual install command
-   - Create `.env` file with SQLite configuration
-   - Build the local production app
-
-2. **Start the local production server:**
-
-   ```bash
-   npm run start
-   ```
-
-   Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-3. **Optional: install Playwright browsers when you need test execution:**
-   ```bash
-   npm run install-playwright -- chromium
-   ```
+Follow the [core installation guide](docs/product/installation.md) for setup, build and startup.
+For the development server, use `npm run dev:web` after setup.
 
 ### Environment Variables
 
@@ -295,10 +273,8 @@ explicit repository exports are derived outputs, never managed inputs or executi
    - Build succeeds
    - No TypeScript errors
 
-3. **Update documentation** if your changes affect:
-   - Setup instructions
-   - API usage
-   - Configuration options
+3. **Review [docs impact](AGENTS.md#product-docs-impact)** against the [product guides](docs/product/README.md).
+   Include the decision in the PR and update affected API references.
 
 ### Submitting a Pull Request
 

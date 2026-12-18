@@ -40,6 +40,9 @@ const regexForbidden = [
 const hasRootAgentHarness = fs.existsSync(path.join(repoRoot, 'docs', 'agent-harness.md'))
 
 const rootHarnessRequiredFiles = [
+  'docs/product/README.md',
+  'docs/product-site-handoff.md',
+  '.github/PULL_REQUEST_TEMPLATE.md',
   'docs/agent-harness.md',
   'docs/agent-task-recipes.md',
   'docs/agent-validation-matrix.md',
@@ -119,6 +122,8 @@ const staticFiles = [
 const rootRelativeReferencePattern = /\b(?:docs\/agent-[A-Za-z0-9-]+\.md|\.agents\/skills\/[A-Za-z0-9-]+\/SKILL\.md)\b/g
 
 const requiredTokens = [
+  { file: 'AGENTS.md', tokens: ['## Product docs impact', 'docs/product/README.md'] },
+  { file: '.github/PULL_REQUEST_TEMPLATE.md', tokens: ['## Docs impact', 'AGENTS.md#product-docs-impact'] },
   {
     file: 'docs/agent-harness-guardrails.md',
     tokens: [

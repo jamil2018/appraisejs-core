@@ -19,10 +19,10 @@ Visual test management, orchestration, and execution for modern QA teams.
 
 AppraiseJS is a local-first platform for creating, managing, and running automated tests with a visual workflow.
 
-AppraiseJS 0.5 is a single-user local tool. Supported development, production, and HTTP MCP processes bind only to
+AppraiseJS is a single-user local tool. Supported development, production, and HTTP MCP processes bind only to
 `127.0.0.1`; remote or multi-user exposure is unsupported until a separate authentication and authorization design is
-approved. Environment credentials are configured by process-environment variable name and are resolved only inside
-the execution process—secret values are never stored by AppraiseJS.
+approved. See the [operator guide](docs/quality-journey-operator-guide.md) for environment credential references
+and supported device-local account storage.
 
 - **Visual-first authoring:** build test scenarios with a graph-first editor, or switch explicitly to a complete linear editor without changing the authored flow.
 - **No-code and production-ready:** compose robust test flows through reusable building blocks.
@@ -32,33 +32,21 @@ the execution process—secret values are never stored by AppraiseJS.
 
 ## Documentation
 
-Project documentation has moved to [appraisejs.dev](https://appraisejs.dev/).
-
-For current managed Quality Journey operations, see the [operator guide](docs/quality-journey-operator-guide.md)
-and [storage/client compatibility](docs/quality-journey-compatibility.md). Release qualification remains evidence-gated.
-
-- Start here: [https://appraisejs.dev/](https://appraisejs.dev/)
-- All setup, guides, architecture details, and references now live on the docs site.
+Use the [product guides](docs/product/README.md) for this revision. The
+[public docs site](https://appraisejs.dev/) may cover a different release.
+See the [operator guide](docs/quality-journey-operator-guide.md) for managed Journey limits and recovery.
 
 ## How to Use AppraiseJS
 
 ### Requirements
 
-- Node.js 20.19+
-- npm
+- Node.js 20.19+ and npm
 
 ### Getting Started
 
-Create a new AppraiseJS project with the official CLI:
-
-```bash
-npx create-appraisejs
-```
-
-Then follow the setup instructions in the docs:
-
-- [AppraiseJS Documentation](https://appraisejs.dev/)
-- [create-appraisejs on npm](https://www.npmjs.com/package/create-appraisejs)
+Follow [installation](docs/product/installation.md) and the [quick start](docs/product/quick-start.md).
+For a generated project, check the [CLI version and setup](packages/create-appraisejs/README.md).
+The [npm default](https://www.npmjs.com/package/create-appraisejs) may differ from this branch.
 
 Reusable browser behavior is discovered, drafted, reviewed, and published as versioned Step Definitions in the
 Appraise hub. Authored test records store exact Step Invocations; no local legacy-step installer or registry is
