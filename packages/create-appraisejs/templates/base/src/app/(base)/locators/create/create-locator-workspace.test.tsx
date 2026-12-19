@@ -173,8 +173,11 @@ describe('CreateLocatorWorkspace', () => {
 
     await user.click(screen.getByRole('button', { name: 'Launch Chromium' }))
     expect(await screen.findByText('Picked from page', {}, { timeout: 4000 })).toBeVisible()
-    expect(screen.getByLabelText('Selector')).toHaveValue('[data-testid="place-order"]')
-    expect(screen.getByLabelText('Locator Name')).toHaveValue('Place order')
+    // The session badge renders before the picker applies both fields on the next timer tick.
+    await waitFor(() => {
+      expect(screen.getByLabelText('Selector')).toHaveValue('[data-testid="place-order"]')
+      expect(screen.getByLabelText('Locator Name')).toHaveValue('Place order')
+    })
     await user.click(screen.getByRole('button', { name: 'Save Locator' }))
     await waitFor(() =>
       expect(savePickedLocatorAction).toHaveBeenCalledWith(
