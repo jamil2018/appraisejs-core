@@ -31,6 +31,14 @@ close and reopen **Technical logs** to reconnect.
 Check the recorded selection and wait for the final result. The run captures its inputs.
 After editing the scenario, start a new run to exercise the change.
 
+## Updating an exported Playwright workflow
+
+New exports use v7 of GitHub’s checkout, setup-node and upload-artifact actions.
+The tests still run on Node.js 22. If your repository has an earlier export, compare
+`.github/workflows/appraise-playwright.yml` with a fresh export and review the changes
+before applying them. AppraiseJS checks the exact workflow on the selected branch and
+the default branch when reading GitHub Actions status.
+
 ## Next step
 
 [Review the report](viewing-reports.md).

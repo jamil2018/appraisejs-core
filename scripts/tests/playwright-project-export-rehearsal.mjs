@@ -37,9 +37,9 @@ assert.equal(job['runs-on'], 'ubuntu-latest')
 assert.equal(job.defaults.run['working-directory'], 'appraise-playwright')
 const [checkout, setupNode, install, browsers, test, upload] = job.steps
 assert.equal(job.steps.length, 6)
-assert.deepEqual(checkout, { uses: 'actions/checkout@v4', with: { 'persist-credentials': false } })
+assert.deepEqual(checkout, { uses: 'actions/checkout@v7', with: { 'persist-credentials': false } })
 assert.deepEqual(setupNode, {
-  uses: 'actions/setup-node@v4',
+  uses: 'actions/setup-node@v7',
   with: {
     'node-version': '22',
     cache: 'npm',
@@ -50,7 +50,7 @@ assert.deepEqual(install, { run: 'npm ci' })
 assert.deepEqual(browsers, { run: 'npx --no-install playwright install --with-deps chromium' })
 assert.deepEqual(test, { run: 'npm test', env: { APPRAISE_BASE_URL: '${{ vars.APPRAISE_BASE_URL }}' } })
 assert.deepEqual(upload, {
-  uses: 'actions/upload-artifact@v4',
+  uses: 'actions/upload-artifact@v7',
   if: 'always()',
   with: {
     name: 'appraise-playwright-results',

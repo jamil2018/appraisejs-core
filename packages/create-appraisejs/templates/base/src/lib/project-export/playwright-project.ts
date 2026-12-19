@@ -87,10 +87,10 @@ jobs:
       run:
         working-directory: ${d}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -100,7 +100,7 @@ jobs:
       - run: npm test
         env:
           ${portableTargetVariable}: \${{ vars.${portableTargetVariable} }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: appraise-playwright-results
