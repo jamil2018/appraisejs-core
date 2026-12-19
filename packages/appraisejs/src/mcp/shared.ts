@@ -43,10 +43,6 @@ export function withGuidance(
   return { ...payload, ...guidance }
 }
 
-function contentHash(value: unknown): string {
-  return `sha256:${createHash('sha256').update(JSON.stringify(value)).digest('hex')}`
-}
-
 function canonicalContractJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalContractJson).join(',')}]`
   if (value && typeof value === 'object') {

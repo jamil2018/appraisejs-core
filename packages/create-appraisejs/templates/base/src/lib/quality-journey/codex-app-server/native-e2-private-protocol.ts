@@ -10,7 +10,6 @@ import {
   parseE2FiniteEnvelope,
   type E2FiniteEnvelope,
   type E2GrantKind,
-  type E2SetupStage,
 } from '../provider-grant-contract'
 
 export const E2_PRIVATE_VERSION = 'M06_E2_PRIVATE_V1' as const

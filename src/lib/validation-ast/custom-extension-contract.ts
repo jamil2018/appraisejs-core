@@ -30,5 +30,3 @@ export const customActionExtensionProposalSchema = z
     }),
   })
   .strict()
-
-export type CustomActionExtensionProposal = z.infer<typeof customActionExtensionProposalSchema>

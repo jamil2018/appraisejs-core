@@ -87,7 +87,7 @@ const D = (label: string) => H(label).slice(7)
 const json = canonicalContractJson
 const at = new Date('2026-10-27T00:00:00.000Z')
 const clients: PrismaClient[] = []
-const starts = vi.fn(async (_input: { executionCycleId: string }) => undefined)
+const starts = vi.fn<(input: { executionCycleId: string }) => Promise<void>>().mockResolvedValue(undefined)
 let actualFence: typeof assertJourneyBusinessGroupSupportsNoInvalidationInTransaction
 beforeEach(async () => {
   actualFence ??= (

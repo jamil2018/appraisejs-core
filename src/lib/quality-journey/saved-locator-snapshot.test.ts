@@ -33,7 +33,7 @@ it('rejects duplicate, alias-colliding, missing and foreign bindings without res
 })
 
 it('rejects missing and stale current revisions even if the selector was restored', async () => {
-  const findMany = vi.fn(async (_query: unknown) => [{ ...saved, updatedAt: new Date(saved.updatedAt) }])
+  const findMany = vi.fn(async () => [{ ...saved, updatedAt: new Date(saved.updatedAt) }])
   const db = { locator: { findMany } } as unknown as Prisma.TransactionClient
   await expect(verifyCurrentPreparedSavedLocators(db, saved.targetProjectId, manifest(), resources)).resolves.toEqual([
     saved,

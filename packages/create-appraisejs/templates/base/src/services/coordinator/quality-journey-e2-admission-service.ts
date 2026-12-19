@@ -11,16 +11,15 @@ import type { E2GrantRequest, E2InertGrantCandidate, E2InertReceipt } from
  * The exported synthetic evaluator below returns inert data only: it has no Prisma writes, capability,
  * actor handle, or product registry path. Its input cannot qualify a source or authorize dispatch.
  */
-export async function readE2IdentityAndLineage(_tx: unknown, _request: unknown): Promise<{
-  status: 'REFUSED_UNQUALIFIED_SOURCE'
-}> {
-  return { status: 'REFUSED_UNQUALIFIED_SOURCE' }
-}
+export const readE2IdentityAndLineage: (
+  tx: unknown,
+  request: unknown,
+) => Promise<{ status: 'REFUSED_UNQUALIFIED_SOURCE' }> = async () => ({ status: 'REFUSED_UNQUALIFIED_SOURCE' })
 
-export async function issueE2GrantInTx<Tx>(_tx: Tx, _request: E2GrantRequest<Tx>):
-  Promise<E2InertGrantCandidate> {
-  return { status: 'REFUSED', reason: 'REFUSED_UNQUALIFIED_SOURCE' }
-}
+export const issueE2GrantInTx: <Tx>(
+  tx: Tx,
+  request: E2GrantRequest<Tx>,
+) => Promise<E2InertGrantCandidate> = async () => ({ status: 'REFUSED', reason: 'REFUSED_UNQUALIFIED_SOURCE' })
 
 export const E2_DUE_AT_SOURCE_DOMAIN = 'M06_E2_DUE_AT_SOURCES_V1' as const
 type DeadlineField = 'attempt.leaseExpiresAt' | 'run.unresolvedRetentionAt' |

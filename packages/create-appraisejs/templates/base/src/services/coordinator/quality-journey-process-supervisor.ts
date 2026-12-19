@@ -128,11 +128,9 @@ export function createQualityJourneyProcessSupervisor(
   let observationSequence = 0
   let cleanup: Awaited<ReturnType<Child['stop']>> | undefined
 
-  function snapshot() {
-    return Object.freeze({
+  function observationFields() {
+    return {
       state,
-      originalStartState,
-      childLaunchEntered,
       turnStartEntered,
       fenced,
       deliveryFenceFailed,
@@ -162,15 +160,18 @@ export function createQualityJourneyProcessSupervisor(
       transport: child?.transport.snapshot(),
       providerTerminationProven: false as const,
       slotReleased: false as const,
-    })
+    }
+  }
+
+  function snapshot() {
+    return Object.freeze({ ...observationFields(), originalStartState, childLaunchEntered })
   }
 
   async function observe(kind: string) {
     if (!armed?.intent.sendBoundaryId) return
     const observationKey = `transport:${transportId}:${++observationSequence}:${kind}`
     // Local launch/start diagnostics do not change the durable observation contract.
-    const { childLaunchEntered: _childLaunchEntered, originalStartState: _originalStartState, ...observed } = snapshot()
-    const identity = { ...observed, cleanup: undefined, transport: undefined }
+    const identity = { ...observationFields(), cleanup: undefined, transport: undefined }
     await client.qualityJourneyProviderObservation.create({
       data: {
         id: `qjpo_${randomUUID()}`,

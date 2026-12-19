@@ -221,11 +221,9 @@ export async function reviewBranchChanges(
   }
 }
 
-export async function confirmBranchChange(
-  _project: ActiveProjectContext,
-  _expected: string,
-  _decision: unknown,
-  _activeProject: () => Promise<ActiveProjectContext>,
-): Promise<BranchActionResult> {
-  return { status: 'stale' }
-}
+export const confirmBranchChange: (
+  project: ActiveProjectContext,
+  expected: string,
+  decision: unknown,
+  activeProject: () => Promise<ActiveProjectContext>,
+) => Promise<BranchActionResult> = async () => ({ status: 'stale' })

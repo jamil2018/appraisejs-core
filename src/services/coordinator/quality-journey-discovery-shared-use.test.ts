@@ -1,3 +1,4 @@
+import { omitFields } from './omit-fields'
 import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -530,7 +531,7 @@ function fixture(mode: 'MANAGED' | 'EXTERNAL_V1' = 'MANAGED') {
   }
   const managed = () => submitQualityJourneyResourceResolution(request, root as never, credentials)
   const external = () => {
-    const { ownerToken: _ownerToken, ...rest } = request
+    const rest = omitFields(request, 'ownerToken')
     return submitExternalQualityJourneyResourceResolution(
       { ...rest, assignmentId: assignment.assignmentId, assignmentGeneration: 1, assignmentSecret: secret },
       principal,

@@ -7,16 +7,6 @@ const responseModeEnum = z
   )
 export const responseModeSchema = responseModeEnum.default('summary')
 
-const MCP_RESPONSE_TOKEN_BUDGETS = {
-  diagnostic: 1000,
-  journeyMutation: 1500,
-} as const
-
-function measureMcpResponse(value: unknown) {
-  const json = JSON.stringify(value)
-  return { bytes: Buffer.byteLength(json, 'utf8'), estimatedTokens: Math.ceil(Buffer.byteLength(json, 'utf8') / 4) }
-}
-
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined
 }

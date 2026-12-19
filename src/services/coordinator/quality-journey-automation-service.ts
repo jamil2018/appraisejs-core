@@ -1,3 +1,4 @@
+import { omitFields } from './omit-fields'
 import { assertDesignMappings, currentDesignPlans } from './journey-design-gates-service'
 import { exactReviewedScenarioRevision } from './prepared-scenario-approval'
 import { assertDesignRecheck, checkpoint } from './journey-design-knowledge'
@@ -2437,7 +2438,7 @@ async function acceptExternalAutomation(
 }
 
 function preparationView(row: Parameters<typeof hasVerifiedPreparedIntent>[0]) {
-  const { scenarioRevision, decision, portfolioRevision, artifact, targetBindingAssociations, ...record } = row
+  const record = omitFields(row, 'scenarioRevision', 'decision', 'portfolioRevision', 'artifact', 'targetBindingAssociations')
   return { ...record, preparationVerified: hasVerifiedPreparedIntent(row) }
 }
 

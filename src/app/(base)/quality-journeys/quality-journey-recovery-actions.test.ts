@@ -19,13 +19,13 @@ vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidate }))
 
 import { qualityJourneyRecoveryAction } from './quality-journey-recovery-actions'
 
-const request = {
+const resume = {
   journeyId: 'journey-1',
   expectedStateHash: `sha256:${'a'.repeat(64)}`,
   expectedVersion: 2,
   idempotencyKey: 'pause-key-1',
-  reason: 'Need to reconcile owned processes.',
 }
+const request = { ...resume, reason: 'Need to reconcile owned processes.' }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -35,7 +35,6 @@ beforeEach(() => {
 
 it('wakes eligible work after a canonical resume without requiring an open tab', async () => {
   mocks.resume.mockResolvedValue({ operationalStatus: 'ACTIVE', stateHash: request.expectedStateHash })
-  const { reason: _reason, ...resume } = request
   expect(await qualityJourneyRecoveryAction('resume', resume)).toMatchObject({ success: true })
   expect(mocks.schedule).toHaveBeenCalledWith({
     journeyId: request.journeyId,

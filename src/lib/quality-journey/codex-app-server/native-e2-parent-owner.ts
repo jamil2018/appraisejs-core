@@ -32,20 +32,16 @@ const sourceRefusal = (): E2UnqualifiedSourceRefusal =>
  * integration must capture the real client/issuer/constructor privately; a row,
  * fixture-core token or inert SQL receipt can never populate that owner domain.
  */
-export async function requestOriginalE2Grant(
-  _owner: OriginalE2Owner,
-  _request: E2ParentGrantRequest,
-): Promise<E2UnqualifiedSourceRefusal> {
-  return sourceRefusal()
-}
+export const requestOriginalE2Grant: (
+  owner: OriginalE2Owner,
+  request: E2ParentGrantRequest,
+) => Promise<E2UnqualifiedSourceRefusal> = async () => sourceRefusal()
 
 /** No constructor callback is accepted while original source qualification is absent. */
-export async function spawnOriginalAfterGrant(
-  _owner: OriginalE2Owner,
-  _command: CommittedE2Command,
-): Promise<E2UnqualifiedSourceRefusal> {
-  return sourceRefusal()
-}
+export const spawnOriginalAfterGrant: (
+  owner: OriginalE2Owner,
+  command: CommittedE2Command,
+) => Promise<E2UnqualifiedSourceRefusal> = async () => sourceRefusal()
 
 /** Recovery has no qualified route or deadline; this refusal touches neither SQL nor IPC. */
 export const refuseUnqualifiedE2RecoveryControl = (): Readonly<{

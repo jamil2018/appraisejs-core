@@ -760,7 +760,7 @@ const externalAssignment = {
   assignmentGeneration: z.number().int().positive(),
   assignmentSecret: z.string().min(32).max(2_000),
 }
-const { ownerToken: _externalOwnerToken, ...externalDiscoverySubmission } = discoverySubmission
+const externalDiscoverySubmission = z.object(discoverySubmission).omit({ ownerToken: true }).shape
 
 export function registerQualityJourneyOperations({ server, api }: McpRegistryContext): void {
   server.registerTool(

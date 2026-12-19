@@ -1,3 +1,4 @@
+import { omitFields } from './omit-fields'
 import { createHash } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -113,7 +114,7 @@ function fixture(terminal = true) {
   return { request, receipt, client, models, consume, write,
     run: () => materializeQualityJourneyApprovedScenarios(request, client, credentials),
     external: () => {
-      const { ownerToken: _ownerToken, idempotencyKey: _internalKey, ...rest } = request
+      const rest = omitFields(request, 'ownerToken', 'idempotencyKey')
       return materializeExternalQualityJourneyApprovedScenarios({ ...rest, assignmentId: 'external-assignment-one', assignmentGeneration: 1,
         assignmentSecret: 'synthetic-external-assignment-secret-only', idempotencyKey: 'external-key-one' },
         { principalId: 'principal-one', assurance: 'PROJECT_AUTHENTICATED' } as never, client, credentials)
