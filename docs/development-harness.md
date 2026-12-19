@@ -29,6 +29,30 @@ as checked on 2026-09-29; host availability still requires a runtime capability 
 Read-only diagnostics: `npm run harness:diagnostic`. Browser session availability and host enforcement remain unknown
 unless the host supplies evidence. Do not infer them from an installed package.
 
+## Journal compatibility and measurements
+
+The journal reader recognizes GPT-6.1 Sol selections from the October 2026 pilot contract at commit
+`98b531d6`. The current catalog and routing defaults remain unchanged. New overrides cannot select that
+model, and historical selections cannot replay against a different contract digest.
+
+`npm run swarm:record` writes version 6 runs. Each measurement includes its source. Missing values and
+their sources stay null. Earlier journal entries keep their original hashes. Use `--host-telemetry-file`
+to import aggregate counts for the same routing decision. For example, replace the placeholder with
+the ID from `npm run swarm:route` and provide a JSON file of at most 64 KiB.
+
+```json
+{
+  "schemaVersion": 1,
+  "routingDecisionId": "prior-route-id",
+  "sourceId": "host-usage:task-1",
+  "capturedAt": "2026-10-17T00:00:00Z",
+  "metrics": { "inputTokens": 123, "cacheReadTokens": 64 }
+}
+```
+
+The recorder rejects raw transcripts, unknown fields and metrics supplied both by file and by CLI.
+A source label describes who reported a value. It cannot attest to host execution.
+
 ## Advisory learning
 
 Useful successes, failures, recoveries, repeated work, and costs belong in the existing ignored local journal.
@@ -69,6 +93,10 @@ A preview never runs the selected checks. Without a base only working tree and i
 A plan reports `planned` or `no-work`. Execution reports command outcomes, test counts where available and
 prerequisite reuse. Empty execution and skipped-only runs return a nonzero status. CI verification checks
 workflow declarations only. The installed commit hook calls `quality:pre-commit` independently of the preview.
+
+Prerequisite fingerprints scan the literal parent paths of configured input patterns. Overlapping patterns
+count each file once. Changes outside those paths leave the fingerprint unchanged. The scanner skips
+symlinked directories and rejects matching file links that point outside the repository.
 
 The browser route builds the app first and uses a disposable database on loopback port 3200. An isolated
 `.browser.ts` or dedicated Playwright configuration still requires its own explicit run. Package changes run

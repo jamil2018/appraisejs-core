@@ -256,9 +256,9 @@ export function prerequisiteFingerprint(session, prerequisite) {
   return `${session.toolchain}:${hashFiles(session.root, prerequisite.inputPatterns ?? [])}`
 }
 
-function hashFiles(root, patterns) {
+export function hashFiles(root, patterns) {
   const hash = createHash('sha256')
-  for (const file of walkFiles(root)) {
+  for (const file of walkFingerprintInputs(root, patterns)) {
     const relative = path.relative(root, file).replace(/\\/g, '/')
     if (patterns.some(pattern => matchesPattern(relative, pattern))) {
       hash.update(relative)
@@ -272,20 +272,58 @@ function hashFiles(root, patterns) {
   return hash.digest('hex')
 }
 
-function walkFiles(root) {
+function walkFingerprintInputs(root, patterns) {
   const excluded = new Set(['.git', '.next', 'node_modules', 'coverage'])
-  const files = []
-  const walk = directory => {
-    if (!existsSync(directory)) return
+  const files = new Set()
+  function walk(directory, recursive) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (entry.isDirectory() && excluded.has(entry.name)) continue
-      const fullPath = path.join(directory, entry.name)
-      if (entry.isDirectory()) walk(fullPath)
-      else if (entry.isFile() || entry.isSymbolicLink()) files.push(fullPath)
+      const file = path.join(directory, entry.name)
+      if (entry.isDirectory()) {
+        if (recursive && !excluded.has(entry.name)) walk(file, true)
+      } else if (entry.isFile() || entry.isSymbolicLink()) files.add(file)
     }
   }
-  walk(root)
-  return files.sort()
+  for (const pattern of patterns) {
+    const { parent, filename, recursive } = fingerprintScope(pattern)
+    const directory = fingerprintDirectory(root, parent, excluded)
+    if (!directory) continue
+    if (filename === undefined) walk(directory, recursive)
+    else addFingerprintFile(files, path.join(directory, filename))
+  }
+  return [...files].sort()
+}
+
+function fingerprintSegments(pattern) {
+  const segments = pattern.split('/')
+  if (path.isAbsolute(pattern) || segments.includes('..') || pattern.includes('\\'))
+    throw new Error(`Fingerprint input pattern escapes the repository: ${pattern}`)
+  return segments
+}
+
+function fingerprintScope(pattern) {
+  const segments = fingerprintSegments(pattern)
+  const wildcard = segments.findIndex(segment => segment.includes('*'))
+  if (wildcard === -1) return { parent: segments.slice(0, -1), filename: segments.at(-1) }
+  return {
+    parent: segments.slice(0, wildcard),
+    recursive: wildcard < segments.length - 1 || segments[wildcard].includes('**'),
+  }
+}
+
+function addFingerprintFile(files, file) {
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  if (stat?.isFile() || stat?.isSymbolicLink()) files.add(file)
+}
+
+// Check every literal parent before descending, including those preceding a glob.
+function fingerprintDirectory(root, segments, excluded) {
+  let directory = root
+  for (const segment of segments) {
+    if (excluded.has(segment)) return null
+    directory = path.join(directory, segment)
+    if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return null
+  }
+  return directory
 }
 
 function completedPlan({ isolated = [] }, session, events) {

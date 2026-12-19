@@ -353,6 +353,20 @@ export function validateConfiguredAgentMappings(
   return failures
 }
 
+// The October 2026 pilot used a separate catalog. Keep its receipts readable
+// without changing the active catalog, policy digest, or override eligibility.
+const pilotContractDigest = '5990279e3f571344266b51ac822f2d36fbc4c104cb16e9d530cdbf4a4584564f'
+
+function validateRecordedCandidate(selection, field, profile, contracts) {
+  const candidate = selection[field]
+  if (selection.contractDigest === pilotContractDigest && candidate?.model === 'gpt-6.1-sol') {
+    // All profiles in this contract supported Sol 6.1 at these efforts.
+    assert(efforts.has(candidate.effort), `recorded selection ${field}: unsupported historical effort`)
+    return
+  }
+  assertCandidateCompatible(candidate, profile, contracts, `recorded selection ${field}`)
+}
+
 export function validateRecordedSelection(selection, expectedProfile, contracts = loadHarnessSelectionContracts()) {
   assertObject(selection, 'recorded selection')
   const profile = findProfile(selection.profile, contracts)
@@ -372,7 +386,7 @@ export function validateRecordedSelection(selection, expectedProfile, contracts 
       'coordinator selection must be null',
     )
   } else {
-    assertCandidateCompatible(selection.requested, profile, contracts, 'recorded selection requested')
+    validateRecordedCandidate(selection, 'requested', profile, contracts)
   }
   if (selection.status === 'selected') {
     if (profile.id === 'coordinator-only') {
@@ -381,7 +395,7 @@ export function validateRecordedSelection(selection, expectedProfile, contracts 
         'coordinator effective selection must be null',
       )
     } else {
-      assertCandidateCompatible(selection.effective, profile, contracts, 'recorded selection effective')
+      validateRecordedCandidate(selection, 'effective', profile, contracts)
     }
   } else {
     assert(selection.effective === null, 'recorded limited selection: effective must be null')

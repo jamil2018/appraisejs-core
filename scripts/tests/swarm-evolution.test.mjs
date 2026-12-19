@@ -215,6 +215,7 @@ test('legacy migration imports only complete valid records', () => {
     schemaVersion: 4,
     routingDecisionId: null,
   }
+  valid.metrics.modelUse = []
   const cwd = temporaryDirectory()
   const source = path.join(cwd, 'legacy.jsonl')
   fs.writeFileSync(source, `${JSON.stringify(valid)}\n{"score":10}\n`)

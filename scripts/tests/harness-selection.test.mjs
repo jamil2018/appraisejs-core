@@ -329,6 +329,25 @@ test('historical selections remain inspectable but cannot replay under the GPT-6
   assert.throws(() => replayRecordedSelection(historical), /contract content has changed/)
 })
 
+test('Sol 6.1 is readable only under the pilot digest and unavailable for new work', () => {
+  const current = resolveModelSelection({ profile: 'executor' })
+  assert.equal(current.effective.model, 'gpt-6-sol')
+  const override = { model: 'gpt-6.1-sol', effort: 'medium' }
+  const recorded = {
+    ...current,
+    contractDigest: '5990279e3f571344266b51ac822f2d36fbc4c104cb16e9d530cdbf4a4584564f',
+    requested: { ...override, source: 'default' },
+    effective: override,
+  }
+  assert.equal(validateRecordedSelection(recorded, 'executor'), recorded)
+  assert.throws(() => replayRecordedSelection(recorded), /contract content has changed/)
+  assert.throws(
+    () => validateRecordedSelection({ ...recorded, contractDigest: current.contractDigest }, 'executor'),
+    /not approved/,
+  )
+  assert.throws(() => resolveModelSelection({ profile: 'executor', override }), /not approved/)
+})
+
 test('routing records canonical selection inputs and validates a policy-selected effective model receipt', () => {
   const decision = createRoutingDecision({
     taskClass: 'release-gate',
