@@ -5,8 +5,18 @@ import { useId, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 
-import { ScenarioFlowCanvas, type ScenarioFlowNode } from './scenario-flow-canvas'
+import dynamic from 'next/dynamic'
+import type { ScenarioFlowNode } from './scenario-flow-canvas'
 import { scenarioOperationIcon, scenarioStepIcon } from './scenario-flow-icons'
+
+const ScenarioFlowCanvas = dynamic(() => import('./scenario-flow-canvas').then(module => module.ScenarioFlowCanvas), {
+  ssr: false,
+  loading: () => (
+    <div className="min-h-48" role="status">
+      Loading scenario diagram…
+    </div>
+  ),
+})
 
 export type ScenarioFlowStep = { id: string; action: string; expected?: string; missingIntent?: boolean }
 export type ScenarioOperation = {

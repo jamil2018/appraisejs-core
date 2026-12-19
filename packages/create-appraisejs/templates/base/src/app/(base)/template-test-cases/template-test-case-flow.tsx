@@ -1,4 +1,8 @@
-import FlowDiagram from '@/components/diagram/flow-diagram'
+'use client'
+
+import dynamic from 'next/dynamic'
+
+const FlowDiagram = dynamic(() => import('@/components/diagram/flow-diagram'), { ssr: false })
 import { LinearStepEditor } from '@/components/diagram/linear-step-editor'
 import type { FlowBlock, TemplateTestCaseNodeOrderMap } from '@/types/diagram/diagram'
 import type { StepDefinitionOption } from '@/types/step-definition-option'

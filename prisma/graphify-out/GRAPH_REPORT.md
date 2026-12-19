@@ -1,17 +1,17 @@
 # Graph Report - prisma
 
 ## Corpus Check
-- 126 files from prisma/schema.prisma and migrations
+- 127 files from prisma/schema.prisma and migrations
 - Verdict: schema-aware graph generated because Graphify AST extraction does not currently produce Prisma/SQL nodes.
 
 ## Summary
-- 3067 nodes · 7224 edges · 410 communities
+- 3068 nodes · 7234 edges · 411 communities
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS
 - Token cost: 0 input · 0 output
 
 ## God Nodes (most connected - your core abstractions)
 1. `String` - 1336 edges
-2. `schema.prisma` - 333 edges
+2. `schema.prisma` - 334 edges
 3. `QualityJourney` - 317 edges
 4. `DateTime` - 293 edges
 5. `Int` - 181 edges
@@ -42,7 +42,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (410 total)
+## Communities (411 total)
 ### Community 0 - "schema.prisma"
 Nodes (3): schema.prisma, datasource db (sqlite), Prisma client generator
 
@@ -1272,6 +1272,9 @@ Nodes (1): 20261219020000_coverage_scope
 
 ### Community 409 - "20261219030000_run_repository_revision"
 Nodes (1): 20261219030000_run_repository_revision
+
+### Community 410 - "20261219040000_index_run_report_relations"
+Nodes (1): 20261219040000_index_run_report_relations
 
 ## Suggested Questions
 - Which models connect a Quality Journey to its execution and evidence records?

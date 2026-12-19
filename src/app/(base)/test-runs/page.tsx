@@ -8,7 +8,7 @@ import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { requireExecutionModule } from '@/services/module/module-execution-scope'
 import { withProjectScope } from '@/lib/project-scope'
 import { Button } from '@/components/ui/button'
-import type { Environment, Tag, TestRun, TestRunTestCase } from '@prisma/client'
+import type { TestRunRow } from './test-run-table-columns'
 import { Plus } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
@@ -19,8 +19,6 @@ export const metadata: Metadata = {
   title: 'Test Runs',
   description: 'Manage test runs and their execution results',
 }
-
-type TestRunRow = TestRun & { testCases: TestRunTestCase[]; tags: Tag[]; environment: Environment }
 
 export default async function TestRuns({
   searchParams,

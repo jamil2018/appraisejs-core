@@ -11,75 +11,41 @@ import {
   listTestCases,
   updateTestCaseFromInput,
 } from '@/services/test-case/test-case-service'
-import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionResponse } from '@/services/shared/errors'
+import { runProjectAction } from '@/actions/project-action-response'
+import { unknownErrorToActionResponse } from '@/services/shared/errors'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 
 export async function getAllTestCasesAction(): Promise<ActionResponse> {
-  try {
+  return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
-    const testCases = await listTestCases(project.id)
-    return {
-      status: 200,
-      success: true,
-      data: testCases,
-    }
-  } catch (error) {
-    return unknownErrorToActionResponse(error)
-  }
+    return { data: await listTestCases(project.id) }
+  }, unknownErrorToActionResponse)
 }
 
 export async function deleteTestCaseAction(ids: string[]): Promise<ActionResponse> {
-  try {
+  return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
     await deleteTestCasesByIds(ids, project.id)
-
     revalidatePath('/test-cases')
-    return {
-      status: 200,
-      success: true,
-      message: 'Test case(s) deleted successfully',
-    }
-  } catch (error) {
-    return unknownErrorToActionResponse(error)
-  }
+    return { message: 'Test case(s) deleted successfully' }
+  }, unknownErrorToActionResponse)
 }
 
 export async function createTestCaseAction(value: z.infer<typeof testCaseSchema>): Promise<ActionResponse> {
-  try {
+  return runProjectAction(async () => {
     testCaseSchema.parse(value)
     const project = await requireActiveProjectForMutation()
     const newTestCase = await createTestCaseFromInput(value, project.id)
-
     revalidatePath('/test-cases')
-    return {
-      status: 200,
-      success: true,
-      message: 'Test case created successfully',
-      data: newTestCase,
-    }
-  } catch (error) {
-    if (error instanceof ServiceError) {
-      return serviceErrorToActionResponse(error)
-    }
-    return unknownErrorToActionResponse(error)
-  }
+    return { message: 'Test case created successfully', data: newTestCase }
+  })
 }
 
 export async function getTestCaseByIdAction(id: string): Promise<ActionResponse> {
-  try {
+  return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
-    const testCase = await getTestCaseByIdOrThrow(id, project.id)
-    return {
-      status: 200,
-      success: true,
-      data: testCase,
-    }
-  } catch (error) {
-    if (error instanceof ServiceError) {
-      return serviceErrorToActionResponse(error)
-    }
-    return unknownErrorToActionResponse(error)
-  }
+    return { data: await getTestCaseByIdOrThrow(id, project.id) }
+  })
 }
 
 export async function updateTestCaseAction(
@@ -94,22 +60,11 @@ export async function updateTestCaseAction(
       error: "updateTestCaseAction: 'id' parameter is required for updating a test case.",
     }
   }
-  try {
+  return runProjectAction(async () => {
     testCaseSchema.parse(value)
     const project = await requireActiveProjectForMutation()
     const testCase = await updateTestCaseFromInput(value, id, project.id, expectedUpdatedAt)
-
     revalidatePath('/test-cases')
-    return {
-      status: 200,
-      success: true,
-      message: 'Test case updated successfully',
-      data: testCase,
-    }
-  } catch (error) {
-    if (error instanceof ServiceError) {
-      return serviceErrorToActionResponse(error)
-    }
-    return unknownErrorToActionResponse(error)
-  }
+    return { message: 'Test case updated successfully', data: testCase }
+  })
 }

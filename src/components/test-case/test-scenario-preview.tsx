@@ -1,15 +1,17 @@
 'use client'
 
 import { useState } from 'react'
-import CodeMirror, { EditorView } from '@uiw/react-codemirror'
-import { langs } from '@uiw/codemirror-extensions-langs'
-import { githubDark } from '@uiw/codemirror-theme-github'
+import dynamic from 'next/dynamic'
 import { Eye, EyeOff } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+
+const ScenarioCode = dynamic(() => import('./scenario-code'), {
+  loading: () => <div className="h-[200px] animate-pulse rounded bg-muted" aria-label="Loading scenario preview" />,
+})
 
 type TestScenarioPreviewProps = {
   title: string
@@ -56,16 +58,7 @@ export function TestScenarioPreview({ title, description, scenario }: TestScenar
             <CardTitle className="text-base text-primary">{title}</CardTitle>
             {description ? <CardDescription>{description}</CardDescription> : null}
           </CardHeader>
-          <CardContent className="min-w-0 p-4 pt-0">
-            <CodeMirror
-              editable={false}
-              value={scenario}
-              onChange={() => {}}
-              height="200px"
-              extensions={[langs.feature(), EditorView.lineWrapping]}
-              theme={githubDark}
-            />
-          </CardContent>
+          <CardContent className="min-w-0 p-4 pt-0">{open && <ScenarioCode scenario={scenario} />}</CardContent>
         </Card>
       </PopoverContent>
     </Popover>

@@ -116,7 +116,7 @@ test('opens scoped environments and changes to the Dashboard for the selected pr
   expect(legacy.status()).toBe(307)
   const destination = new URL(legacy.headers().location, page.url())
   expect(destination.pathname).toBe('/settings/agent-setup')
-  expect(destination.searchParams.get('provider')).toBe('CODEX')
+  expect(destination.searchParams.get('provider')).toBe('CHATGPT')
   expect(destination.searchParams.get('project')).toBe(projectB)
   expect(destination.searchParams.get('returnTo')).toBe(returnTo)
 })

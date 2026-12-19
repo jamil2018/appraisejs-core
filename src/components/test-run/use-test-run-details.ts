@@ -1,20 +1,18 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useLiveTestRun } from './test-run-live-provider'
 
 import {
   cancelTestRunAction,
   checkTraceViewerStatusAction,
-  getTestRunByIdAction,
   spawnTraceViewerAction,
 } from '@/actions/test-run/test-run-actions'
 import { toast } from '@/hooks/use-toast'
 
 import {
-  getTestRunDetailsData,
   getTraceViewerStatusData,
   getTraceViewerEligibleTestCases,
-  isTerminalTestRunStatus,
   type TestRunDetailsData,
 } from './test-run-details-helpers'
 
@@ -23,7 +21,7 @@ type UseTestRunDetailsParams = {
 }
 
 export function useTestRunDetails({ initialTestRun }: UseTestRunDetailsParams) {
-  const [testRun, setTestRun] = useState(initialTestRun)
+  const testRun = useLiveTestRun(initialTestRun)
   const [loadingTraceViewer, setLoadingTraceViewer] = useState<string | null>(null)
   const [runningTraceViewers, setRunningTraceViewers] = useState<Set<string>>(new Set())
   const [isCancelling, setIsCancelling] = useState(false)
@@ -33,32 +31,6 @@ export function useTestRunDetails({ initialTestRun }: UseTestRunDetailsParams) {
   useEffect(() => {
     runningTraceViewersRef.current = runningTraceViewers
   }, [runningTraceViewers])
-
-  useEffect(() => {
-    if (isTerminalTestRunStatus(testRun.status)) {
-      return
-    }
-
-    const interval = window.setInterval(async () => {
-      try {
-        const response = await getTestRunByIdAction(testRun.id, testRun.targetProjectId)
-        const nextTestRun = getTestRunDetailsData(response.data)
-        if (!nextTestRun) {
-          return
-        }
-
-        setTestRun(nextTestRun)
-
-        if (isTerminalTestRunStatus(nextTestRun.status)) {
-          window.clearInterval(interval)
-        }
-      } catch (error) {
-        console.error('Error polling test run status:', error)
-      }
-    }, 2000)
-
-    return () => window.clearInterval(interval)
-  }, [testRun.id, testRun.targetProjectId, testRun.status])
 
   useEffect(() => {
     const eligibleTestCases = getTraceViewerEligibleTestCases(testRun.testCases)

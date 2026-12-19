@@ -93,7 +93,7 @@ describe('PreparedScenarioFlow', () => {
     expect(compatibility).toHaveTextContent('The operation needs a runtime binding.')
     expect(compatibility).toHaveTextContent('Step fill.')
     expect(compatibility).toHaveTextContent('Operation browser.input.fill.')
-    const semanticGraph = screen.getByRole('region', { name: 'Semantic step graph' })
+    const semanticGraph = await screen.findByRole('region', { name: 'Semantic step graph' })
     await user.click(within(semanticGraph).getByRole('button', { name: '2. Fill authentication fields' }))
     expect(screen.getByText('Expected outcome · Credentials are entered')).toBeVisible()
     const operations = screen.getByRole('list', { name: 'Operations for Fill authentication fields' })

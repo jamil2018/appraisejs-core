@@ -6,28 +6,47 @@ const { root, tx } = vi.hoisted(() => {
   const delegates = () => ({ findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() })
   return {
     root: { $transaction: vi.fn(), testSuite: delegates(), tag: delegates() },
-    tx: { testSuite: delegates(), tag: delegates(), module: delegates(), testCase: delegates() },
+    tx: { $queryRaw: vi.fn(), testSuite: delegates(), tag: delegates(), module: delegates(), testCase: delegates() },
   }
 })
 vi.mock('@/config/db-config', () => ({ default: root }))
-vi.mock('@prisma/client', () => ({ TagType: { IDENTIFIER: 'IDENTIFIER', FILTER: 'FILTER' } }))
+vi.mock('@prisma/client', async importOriginal => ({
+  ...(await importOriginal<typeof import('@prisma/client')>()),
+  TagType: { IDENTIFIER: 'IDENTIFIER', FILTER: 'FILTER' },
+}))
 vi.mock('@/lib/test-suite-utils', () => ({ generateUniqueTestSuiteIdentifier: () => 'ts_new' }))
 vi.mock('@/services/coordinator/quality-journey-shared-resource-guard-service', () => ({
   prepareSharedResourceMutationInTransaction: vi.fn(),
 }))
 const project = 'project-1'
 const prepare = vi.mocked(prepareSharedResourceMutationInTransaction)
-const suite = (id: string, extra = {}) => ({ id, targetProjectId: project, moduleId: 'module-1', archivedAt: null, ...extra })
-const identifier = { id: 'identifier-old', targetProjectId: project, name: 'ts_old', tagExpression: '@ts_old', type: 'IDENTIFIER' }
+const suite = (id: string, extra = {}) => ({
+  id,
+  targetProjectId: project,
+  moduleId: 'module-1',
+  archivedAt: null,
+  ...extra,
+})
+const identifier = {
+  id: 'identifier-old',
+  targetProjectId: project,
+  name: 'ts_old',
+  tagExpression: '@ts_old',
+  type: 'IDENTIFIER',
+}
 let rows: ReturnType<typeof suite>[]
 let tags: Record<string, unknown>[]
 let events: string[]
 function projectRow(row: Record<string, unknown>, select: Record<string, unknown>) {
-  return Object.fromEntries(Object.keys(select).filter(key => select[key]).map(key => {
-    if (!Object.hasOwn(row, key)) throw new Error(`Fixture omitted selected field: ${key}`)
-    const field = row[key]
-    return [key, field instanceof Date ? new Date(field.getTime()) : field]
-  }))
+  return Object.fromEntries(
+    Object.keys(select)
+      .filter(key => select[key])
+      .map(key => {
+        if (!Object.hasOwn(row, key)) throw new Error(`Fixture omitted selected field: ${key}`)
+        const field = row[key]
+        return [key, field instanceof Date ? new Date(field.getTime()) : field]
+      }),
+  )
 }
 function noWrite() {
   expect(prepare).not.toHaveBeenCalled()
@@ -35,25 +54,45 @@ function noWrite() {
   expect(tx.testSuite.update).not.toHaveBeenCalled()
 }
 beforeEach(() => {
-  vi.resetAllMocks(); rows = [suite('suite-1')]; tags = []; events = []
+  vi.resetAllMocks()
+  rows = [suite('suite-1')]
+  tags = []
+  events = []
   root.$transaction.mockImplementation(async work => {
     events.push('begin')
-    try { const result = await work(tx); events.push('commit'); return result }
-    catch (error) { events.push('rollback-signal'); throw error }
+    try {
+      const result = await work(tx)
+      events.push('commit')
+      return result
+    } catch (error) {
+      events.push('rollback-signal')
+      throw error
+    }
   })
   for (const model of [root.testSuite, root.tag])
-    for (const method of Object.values(model)) method.mockImplementation(() => { throw new Error('Unexpected root-client operation') })
+    for (const method of Object.values(model))
+      method.mockImplementation(() => {
+        throw new Error('Unexpected root-client operation')
+      })
   tx.testSuite.findMany.mockImplementation(async ({ select }) => rows.map(row => projectRow(row, select)))
-  tx.tag.findMany.mockImplementation(async ({ select }) => tags.map(row => projectRow(row, select)))
+  tx.$queryRaw.mockImplementation(async () =>
+    rows.flatMap(row => (row.archivedAt === null ? tags.map(tag => ({ suiteId: row.id, ...tag })) : [])),
+  )
   tx.module.findFirst.mockImplementation(async ({ where, select }) =>
-    projectRow({ id: where.id, targetProjectId: project }, select))
+    projectRow({ id: where.id, targetProjectId: project }, select),
+  )
   tx.testCase.findMany.mockResolvedValue([])
-  prepare.mockImplementation(async () => { events.push('prepare') })
+  prepare.mockImplementation(async () => {
+    events.push('prepare')
+  })
   tx.tag.create.mockImplementation(async () => {
     events.push('tag-create')
     return { id: `new-identifier-${tx.tag.create.mock.calls.length}` }
   })
-  tx.testSuite.update.mockImplementation(async () => { events.push('suite-update'); return { id: 'suite-1' } })
+  tx.testSuite.update.mockImplementation(async () => {
+    events.push('suite-update')
+    return { id: 'suite-1' }
+  })
 })
 
 describe('ensureTestSuiteIdentifierTags', () => {
@@ -61,8 +100,12 @@ describe('ensureTestSuiteIdentifierTags', () => {
     rows = [suite('suite-2'), suite('suite-1')]
     await ensureTestSuiteIdentifierTags(['suite-2', 'suite-1'], project)
     expect(prepare).toHaveBeenCalledWith(tx, project, {
-      existing: [{ kind: 'TEST_SUITE', resourceId: 'suite-1' }, { kind: 'TEST_SUITE', resourceId: 'suite-2' }],
-      newRoots: [], deleted: [],
+      existing: [
+        { kind: 'TEST_SUITE', resourceId: 'suite-1' },
+        { kind: 'TEST_SUITE', resourceId: 'suite-2' },
+      ],
+      newRoots: [],
+      deleted: [],
     })
     expect(prepare).toHaveBeenCalledTimes(1)
     expect(root.$transaction).toHaveBeenCalledTimes(1)
@@ -77,10 +120,28 @@ describe('ensureTestSuiteIdentifierTags', () => {
     await ensureTestSuiteIdentifierTags(['suite-1'], project)
     noWrite()
     expect(tx.module.findFirst).not.toHaveBeenCalled()
+    const query = tx.$queryRaw.mock.calls[0][0]
+    expect(query.sql).toContain('LIMIT ?')
+    expect(query.values).toContain(65_537)
+    expect(query.values).toContain('suite-1')
+  })
+  it('bounds association rows globally when many suites share tags', async () => {
+    rows = [suite('suite-1'), suite('suite-2')]
+    tx.$queryRaw.mockResolvedValue(
+      Array.from({ length: 65_537 }, (_, index) => ({
+        suiteId: index % 2 ? 'suite-1' : 'suite-2',
+        ...identifier,
+      })),
+    )
+    await expect(ensureTestSuiteIdentifierTags(undefined, project)).rejects.toMatchObject({
+      details: { reason: 'TAG_BOUND' },
+    })
+    noWrite()
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1)
   })
   it('repairs only missing identifiers while existing identifiers remain outside the mutation batch', async () => {
     rows = [suite('suite-1'), suite('suite-2')]
-    tx.tag.findMany.mockImplementation(async ({ where }) => where.testSuites.some.id === 'suite-1' ? [{ ...identifier }] : [])
+    tx.$queryRaw.mockResolvedValue([{ suiteId: 'suite-1', ...identifier }])
     await ensureTestSuiteIdentifierTags(undefined, project)
     expect(prepare.mock.calls[0][2].existing).toEqual([{ kind: 'TEST_SUITE', resourceId: 'suite-2' }])
     expect(tx.tag.create).toHaveBeenCalledTimes(1)
@@ -110,7 +171,9 @@ describe('ensureTestSuiteIdentifierTags', () => {
     expect(tx.testSuite.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['suite-1'] } })
   })
   it('refuses an absent requested Suite without committing a partial earlier repair', async () => {
-    await expect(ensureTestSuiteIdentifierTags(['suite-1', 'missing'], project)).rejects.toMatchObject({ statusCode: 404 })
+    await expect(ensureTestSuiteIdentifierTags(['suite-1', 'missing'], project)).rejects.toMatchObject({
+      statusCode: 404,
+    })
     noWrite()
     expect(events.at(-1)).toBe('rollback-signal')
   })
@@ -118,7 +181,7 @@ describe('ensureTestSuiteIdentifierTags', () => {
     tags = [{ ...identifier, targetProjectId: 'foreign' }]
     await expect(ensureTestSuiteIdentifierTags(['suite-1'], project)).rejects.toMatchObject({ statusCode: 409 })
     noWrite()
-    expect(tx.tag.findMany.mock.calls[0][0].where).toEqual({ testSuites: { some: { id: 'suite-1' } } })
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1)
   })
   it('refuses a foreign structural Module without guarding that read-only endpoint', async () => {
     tx.module.findFirst.mockResolvedValue({ id: 'module-1', targetProjectId: 'foreign' })
@@ -148,7 +211,8 @@ describe('ensureTestSuiteIdentifierTags', () => {
   it('propagates guard refusal before creating or linking identifier Tags', async () => {
     prepare.mockRejectedValue(new Error('guard-fault'))
     await expect(ensureTestSuiteIdentifierTags(['suite-1'], project)).rejects.toThrow('guard-fault')
-    expect(tx.tag.create).not.toHaveBeenCalled(); expect(tx.testSuite.update).not.toHaveBeenCalled()
+    expect(tx.tag.create).not.toHaveBeenCalled()
+    expect(tx.testSuite.update).not.toHaveBeenCalled()
     expect(root.$transaction).toHaveBeenCalledTimes(1)
   })
   it('signals rollback when a later identifier link fails without retry or detached writes', async () => {

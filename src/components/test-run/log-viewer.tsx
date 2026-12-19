@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { TestRunStatus } from '@prisma/client'
 import { CheckCircle, LoaderCircle, Logs, Wifi, WifiOff, XCircle } from 'lucide-react'
 
@@ -43,8 +43,19 @@ function EmptyLogs({ status }: { status: ConnectionStatus }) {
   )
 }
 
-export function LogViewer({ testRunId, targetProjectId, status, className }: LogViewerProps) {
+const pageSize = 500
+
+export function LogViewer(props: LogViewerProps) {
+  return <RunLogs key={JSON.stringify([props.targetProjectId, props.testRunId])} {...props} />
+}
+
+function RunLogs({ testRunId, targetProjectId, status, className }: LogViewerProps) {
   const { logs, connectionStatus, error } = useLogViewer({ testRunId, targetProjectId, status })
+  const [pageStart, setPageStart] = useState<number | null>(null)
+  const [search, setSearch] = useState('')
+  const matching = search ? logs.filter(log => log.message.toLowerCase().includes(search.toLowerCase())) : logs
+  const lastStart = Math.max(0, matching.length - pageSize)
+  const start = Math.min(pageStart ?? lastStart, lastStart)
   const scrollAreaRef = useRef<HTMLDivElement>(null)
   const autoScrollRef = useRef(true)
 
@@ -57,7 +68,7 @@ export function LogViewer({ testRunId, targetProjectId, status, className }: Log
     if (scrollContainer) {
       scrollContainer.scrollTop = scrollContainer.scrollHeight
     }
-  }, [logs])
+  }, [logs, start])
 
   const handleScroll = () => {
     if (!scrollAreaRef.current) {
@@ -105,15 +116,60 @@ export function LogViewer({ testRunId, targetProjectId, status, className }: Log
             </Alert>
           ) : null}
 
+          {(logs.length > pageSize || search) && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <input
+                type="search"
+                aria-label="Search run logs"
+                placeholder="Search run logs"
+                className="min-w-0 rounded border bg-background px-2 py-1"
+                value={search}
+                onChange={event => {
+                  setSearch(event.target.value)
+                  setPageStart(null)
+                }}
+              />
+              <span>
+                {matching.length ? start + 1 : 0}–{Math.min(start + pageSize, matching.length)} of {matching.length}
+              </span>
+              <button
+                type="button"
+                className="underline disabled:opacity-50"
+                disabled={!start}
+                onClick={() => setPageStart(Math.max(0, start - pageSize))}
+              >
+                Earlier
+              </button>
+              <button
+                type="button"
+                className="underline disabled:opacity-50"
+                disabled={start === lastStart}
+                onClick={() => setPageStart(start + pageSize >= lastStart ? null : start + pageSize)}
+              >
+                Later
+              </button>
+              <button
+                type="button"
+                className="underline disabled:opacity-50"
+                disabled={pageStart === null}
+                onClick={() => {
+                  autoScrollRef.current = true
+                  setPageStart(null)
+                }}
+              >
+                Latest
+              </button>
+            </div>
+          )}
           <ScrollArea
             ref={scrollAreaRef}
             className="h-[clamp(16rem,60vh,37.5rem)] w-full min-w-0 rounded-md border bg-muted/50 p-4 font-mono text-sm"
-            onScroll={handleScroll}
+            onScrollCapture={handleScroll}
           >
             {logs.length === 0 && <EmptyLogs status={connectionStatus} />}
-            {logs.map((log, index) => (
+            {matching.slice(start, start + pageSize).map((log, index) => (
               <div
-                key={`${log.timestamp.toISOString()}-${log.type}-${log.message}-${index}`}
+                key={start + index}
                 className={cn(
                   'mb-1 grid min-w-0 grid-cols-[auto_1fr] items-start gap-x-2 gap-y-1 whitespace-pre-wrap break-words sm:flex sm:gap-2',
                   log.type === 'stderr' && 'text-danger',

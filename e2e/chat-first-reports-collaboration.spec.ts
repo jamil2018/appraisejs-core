@@ -43,6 +43,7 @@ test.describe('Chat-first report evidence and comparison', () => {
       select: { id: true },
     })
     await page.goto(`/reports?project=${project}`)
+    await page.getByText('Compare reports', { exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Compare two reports' })).toBeVisible()
     for (const [label, name] of [
       ['Baseline report', 'E2E Completed Run'],

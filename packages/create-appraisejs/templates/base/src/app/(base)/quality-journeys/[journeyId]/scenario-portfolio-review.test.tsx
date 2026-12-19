@@ -244,7 +244,7 @@ describe('ScenarioPortfolioReview', () => {
     expect(screen.getByText('Step 1 · browser.forms.fill')).toBeVisible()
   })
 
-  it('round-trips canonical scenario details and explicit graph semantics into a read-only React Flow', () => {
+  it('round-trips canonical scenario details and explicit graph semantics into a read-only React Flow', async () => {
     render(
       <ScenarioPortfolioReview
         journeyId="journey-1"
@@ -305,7 +305,7 @@ describe('ScenarioPortfolioReview', () => {
     dependencyDetails.open = true
     fireEvent(dependencyDetails, new Event('toggle'))
     expect(screen.getByTestId('scenario-readonly-flow')).toBeInTheDocument()
-    expect(screen.getByTestId('flow')).toBeInTheDocument()
+    expect(await screen.findByTestId('flow')).toBeInTheDocument()
     expect(screen.getAllByText('Checkout').length).toBeGreaterThanOrEqual(2)
     fireEvent.click(screen.getByRole('button', { name: 'Technical details' }))
     expect(screen.getByText('Requirements: REQ-1')).toBeInTheDocument()
@@ -321,7 +321,7 @@ describe('ScenarioPortfolioReview', () => {
     expect(screen.getByLabelText('Linear scenario dependency view')).toHaveTextContent('precedes')
     expect(screen.getByRole('region', { name: 'Checkout steps' })).toHaveTextContent('Checkout form appears')
     fireEvent.click(screen.getByRole('button', { name: 'Flow' }))
-    fireEvent.click(screen.getByRole('button', { name: '2. Place order' }))
+    fireEvent.click(await screen.findByRole('button', { name: '2. Place order' }))
     const stepInspector = screen.getByRole('region', { name: 'Step inspector' })
     expect(within(stepInspector).getByText('Step 2')).toBeInTheDocument()
     expect(within(stepInspector).getByRole('heading', { name: 'Place order' })).toBeInTheDocument()

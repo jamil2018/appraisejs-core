@@ -50,7 +50,7 @@ export default defineConfig({
   webServer: {
     command: `node e2e/start-server.mjs ${port}`,
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && !process.env.APPRAISE_E2E_ISOLATED,
     timeout: 120_000,
     env: {
       ...process.env,

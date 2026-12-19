@@ -10,7 +10,7 @@ import { journeyRecordBriefHref } from '@/lib/quality-journey/record-context'
 import { TestRunResult, TestRunTestCaseResult } from '@prisma/client'
 import Link from 'next/link'
 import { getEvidenceHealthMeta, isTerminalTestRunStatus, type TestRunDetailsData } from './test-run-details-helpers'
-import { useTestRunHeader } from './use-test-run-header'
+import { useLiveTestRun } from './test-run-live-provider'
 
 type TestRunHeaderProps = {
   initialTestRun: TestRunDetailsData
@@ -38,7 +38,7 @@ export function TestRunHeader({
   context,
   back,
 }: TestRunHeaderProps) {
-  const { testRun } = useTestRunHeader({ initialTestRun })
+  const testRun = useLiveTestRun(initialTestRun)
   const failedCases = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.FAILED)
   const passedCount = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.PASSED).length
   const untestedCount = testRun.testCases.filter(testCase => testCase.result === TestRunTestCaseResult.UNTESTED).length

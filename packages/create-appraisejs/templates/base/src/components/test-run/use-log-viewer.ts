@@ -29,13 +29,8 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
   const [archivedRun, setArchivedRun] = useState<string>()
   const useStoredLogs = isTerminalRunStatus(status) || archivedRun === testRunId
 
-  const logCountRef = useRef(0)
   const wasConnectedRef = useRef(false)
   const shouldStopReconnectingRef = useRef(false)
-
-  useEffect(() => {
-    logCountRef.current = logs.length
-  }, [logs.length])
 
   useEffect(() => {
     if (!useStoredLogs) {
@@ -44,8 +39,10 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
 
     queueMicrotask(() => setConnectionStatus('loading'))
 
+    let active = true
     getTestRunLogsAction(testRunId, targetProjectId)
       .then(response => {
+        if (!active) return
         if (response.error) {
           setError(response.error)
           setConnectionStatus('error')
@@ -57,15 +54,34 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
         setConnectionStatus('completed')
       })
       .catch(error => {
+        if (!active) return
         console.error('[LogViewer] Error loading logs from database:', error)
         setError('Failed to load logs from database')
         setConnectionStatus('error')
       })
+    return () => {
+      active = false
+    }
   }, [useStoredLogs, targetProjectId, testRunId])
 
   useEffect(() => {
     if (useStoredLogs) {
       return
+    }
+
+    let pending: LogMessage[] = []
+    let frame: number | undefined
+    const flush = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      frame = undefined
+      if (!pending.length) return
+      const batch = pending
+      pending = []
+      setLogs(previous => previous.concat(batch))
+    }
+    const append = (log: LogMessage) => {
+      pending.push(log)
+      frame ??= requestAnimationFrame(flush)
     }
 
     const query = targetProjectId ? `?targetProjectId=${encodeURIComponent(targetProjectId)}` : ''
@@ -127,7 +143,7 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
         }
 
         const data = JSON.parse(event.data)
-        setLogs(currentLogs => [...currentLogs, createLogMessage('status', data.message || 'Connected to log stream')])
+        append(createLogMessage('status', data.message || 'Connected to log stream'))
       } catch (error) {
         console.error('[LogViewer] Error parsing connected event:', error, 'event.data:', event.data)
       }
@@ -140,11 +156,8 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
         }
 
         const data = JSON.parse(event.data)
-        if (logCountRef.current < 5) {
-          console.log('[LogViewer] Received log event:', data)
-        }
 
-        setLogs(currentLogs => [...currentLogs, createLogMessage(data.type || 'stdout', data.message || '')])
+        append(createLogMessage(data.type || 'stdout', data.message || ''))
       } catch (error) {
         console.error('[LogViewer] Error parsing log event:', error, 'event.data:', event.data)
       }
@@ -153,17 +166,15 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
     eventSource.addEventListener('exit', (event: MessageEvent) => {
       try {
         if (!event.data) {
-          setConnectionStatus('completed')
-          eventSource.close()
-          dispatchTestRunExit(testRunId)
           return
         }
 
         const data = JSON.parse(event.data)
-        setLogs(currentLogs => [...currentLogs, createLogMessage('status', `Process exited with code ${data.code}`)])
+        append(createLogMessage('status', `Process exited with code ${data.code}`))
       } catch (error) {
         console.error('[LogViewer] Error parsing exit event:', error, 'event.data:', event.data)
       } finally {
+        flush()
         setConnectionStatus('completed')
         eventSource.close()
         dispatchTestRunExit(testRunId)
@@ -179,7 +190,7 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
         const data = JSON.parse(event.data)
         const errorMessage = data.error || data.message || 'Unknown error'
 
-        setLogs(currentLogs => [...currentLogs, createLogMessage('stderr', `Error: ${errorMessage}`)])
+        append(createLogMessage('stderr', `Error: ${errorMessage}`))
         setConnectionStatus('error')
 
         if (isFatalLogStreamError(errorMessage)) {
@@ -199,16 +210,14 @@ export function useLogViewer({ testRunId, targetProjectId, status }: UseLogViewe
 
         const data = JSON.parse(event.data)
         const suffix = data.tracePath ? ' (trace available)' : ''
-        setLogs(currentLogs => [
-          ...currentLogs,
-          createLogMessage('status', `Scenario completed: ${data.scenarioName} - ${data.status}${suffix}`),
-        ])
+        append(createLogMessage('status', `Scenario completed: ${data.scenarioName} - ${data.status}${suffix}`))
       } catch (error) {
         console.error('[LogViewer] Error handling scenario::end event:', error, 'event.data:', event.data)
       }
     })
 
     return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
       wasConnectedRef.current = false
       shouldStopReconnectingRef.current = false
       eventSource.close()

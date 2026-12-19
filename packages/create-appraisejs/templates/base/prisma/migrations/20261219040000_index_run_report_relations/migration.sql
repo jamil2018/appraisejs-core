@@ -1,0 +1,13 @@
+CREATE INDEX "TestRunTestCase_testRunId_idx" ON "TestRunTestCase"("testRunId");
+CREATE INDEX "TestRunTestCase_testCaseId_idx" ON "TestRunTestCase"("testCaseId");
+CREATE INDEX "TestRunTestCase_testSuiteId_idx" ON "TestRunTestCase"("testSuiteId");
+CREATE INDEX "Report_testRunId_idx" ON "Report"("testRunId");
+CREATE INDEX "ReportFeature_reportId_idx" ON "ReportFeature"("reportId");
+CREATE INDEX "ReportFeatureTag_reportFeatureId_idx" ON "ReportFeatureTag"("reportFeatureId");
+CREATE INDEX "ReportScenario_reportFeatureId_idx" ON "ReportScenario"("reportFeatureId");
+CREATE INDEX "ReportScenarioTag_reportScenarioId_idx" ON "ReportScenarioTag"("reportScenarioId");
+CREATE INDEX "ReportStep_reportScenarioId_idx" ON "ReportStep"("reportScenarioId");
+CREATE INDEX "ReportHook_reportScenarioId_idx" ON "ReportHook"("reportScenarioId");
+CREATE INDEX "ReportTestCase_reportId_idx" ON "ReportTestCase"("reportId");
+CREATE INDEX "ReportTestCase_testRunTestCaseId_idx" ON "ReportTestCase"("testRunTestCaseId");
+CREATE INDEX "ReportTestCase_reportScenarioId_idx" ON "ReportTestCase"("reportScenarioId");

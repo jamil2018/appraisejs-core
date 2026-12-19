@@ -36,7 +36,10 @@ test.describe('Project conversations', () => {
       select: { displayName: true },
     })
     await page.goto(`/quality-journeys/new?project=${seededIds.targetProject}`)
-    await page.getByRole('link', { name: `New chat in ${displayName}`, exact: true }).press('Enter')
+    await page
+      .getByRole('link', { name: `New chat in ${displayName}`, exact: true })
+      .and(page.locator(`a[href="/conversations/new?project=${seededIds.targetProject}"]`))
+      .press('Enter')
     await expect(page.getByRole('heading', { name: 'What are we testing?' })).toBeVisible()
 
     const request = 'Find test cases for seeded login'
@@ -50,7 +53,10 @@ test.describe('Project conversations', () => {
 
     await page.reload()
     await expect(result).toBeVisible()
-    await page.getByRole('link', { name: `New journey in ${displayName}`, exact: true }).press('Enter')
+    await page
+      .getByRole('link', { name: `New journey in ${displayName}`, exact: true })
+      .and(page.locator(`a[href="/quality-journeys/new?project=${seededIds.targetProject}"]`))
+      .press('Enter')
     await expect(page.getByRole('heading', { name: 'What would you like to check?' })).toBeVisible()
     const recent = page.getByRole('navigation', { name: 'Recent chats and Journeys by project' })
     await recent.getByRole('link', { name: new RegExp(request) }).click()

@@ -5,11 +5,14 @@ import { TestRunResult, TestRunStatus, TestRunTestCaseResult } from '@prisma/cli
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TestRunHeader } from './test-run-header'
+import { TestRunLiveProvider } from './test-run-live-provider'
 import type { TestRunDetailsData } from './test-run-details-helpers'
 
-const { getTestRunByIdAction } = vi.hoisted(() => ({
+const { getTestRunByIdAction, getTestRunStatusAction } = vi.hoisted(() => ({
   getTestRunByIdAction: vi.fn(),
+  getTestRunStatusAction: vi.fn(),
 }))
+vi.mock('@/actions/test-run/test-run-status-actions', () => ({ getTestRunStatusAction }))
 
 vi.mock('@/actions/test-run/test-run-actions', () => ({
   getTestRunByIdAction,
@@ -58,6 +61,7 @@ describe('TestRunHeader', () => {
   beforeEach(() => {
     vi.useRealTimers()
     getTestRunByIdAction.mockReset()
+    getTestRunStatusAction.mockReset()
   })
 
   it('shows unresolved termination while the saved run is still running and pending', () => {
@@ -113,7 +117,22 @@ describe('TestRunHeader', () => {
       completedAt: completedRunAt,
     })
 
-    render(<TestRunHeader initialTestRun={initialTestRun} />)
+    getTestRunStatusAction.mockResolvedValue({
+      status: 200,
+      success: true,
+      data: {
+        id: initialTestRun.id,
+        status: initialTestRun.status,
+        result: initialTestRun.result,
+        reportAvailable: true,
+        testCases: [],
+      },
+    })
+    render(
+      <TestRunLiveProvider initialTestRun={initialTestRun}>
+        <TestRunHeader initialTestRun={initialTestRun} />
+      </TestRunLiveProvider>,
+    )
 
     expect(screen.getByRole('button', { name: /generating report/i })).toBeInTheDocument()
 

@@ -49,3 +49,15 @@ describe('live test run progress', () => {
     expect([...current!.steps.values()]).toEqual([{ index: 0, label: 'Open checkout', state: 'RUNNING' }])
   })
 })
+
+it('drops old observations after replacement, truncation and window eviction', () => {
+  const lines = [step({})]
+  const key = runProgressCaseKey('case-1', 'suite-1')
+  expect(readLiveRunProgress(lines).get(key)?.attemptId).toBe('attempt-1')
+  lines[0] = step({ attemptId: 'retry' })
+  expect(readLiveRunProgress(lines).get(key)?.attemptId).toBe('retry')
+  lines.push(...Array<string>(16384).fill('ordinary'))
+  expect(readLiveRunProgress(lines).size).toBe(0)
+  lines.length = 0
+  expect(readLiveRunProgress(lines).size).toBe(0)
+})

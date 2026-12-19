@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TestRunStatus } from '@prisma/client'
 
@@ -152,7 +152,7 @@ describe('LogViewer', () => {
     source.readyState = MockEventSource.CONNECTING
     source.onerror?.(new Event('error'))
     expect(await screen.findByText('Reconnecting...')).toBeVisible()
-    expect(screen.getByText('Earlier output')).toBeVisible()
+    expect(await screen.findByText('Earlier output')).toBeVisible()
     expect(source.closed).toBe(false)
     source.readyState = MockEventSource.OPEN
     source.onopen?.(new Event('open'))
@@ -163,6 +163,24 @@ describe('LogViewer', () => {
     expect(screen.getByText(/Reopen Technical logs/)).toBeVisible()
     expect(screen.queryByText('Log stream ended')).toBeNull()
     expect(getTestRunLogsAction).not.toHaveBeenCalled()
+  })
+
+  it('limits mounted rows and lets keyboard users find older messages', async () => {
+    getTestRunLogsAction.mockResolvedValue({
+      data: Array.from({ length: 1001 }, (_, i) => ({
+        type: 'stdout',
+        message: 'line ' + i,
+        timestamp: '2024-01-01T00:00:00.000Z',
+      })),
+    })
+    render(<LogViewer testRunId="long" status={TestRunStatus.COMPLETED} />)
+    expect(await screen.findByText('line 1000')).toBeInTheDocument()
+    expect(screen.getAllByText(/^line /)).toHaveLength(500)
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier' }))
+    expect(screen.getByText('line 1')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'LINE 0' } })
+    expect(screen.getByText('line 0')).toBeInTheDocument()
+    expect(screen.getAllByText(/^line /)).toHaveLength(1)
   })
 
   it('streams live logs and dispatches the exit event when the run completes', async () => {

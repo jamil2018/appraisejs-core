@@ -6,16 +6,24 @@ import { TestRunResult, TestRunStatus, TestRunTestCaseResult, TestRunTestCaseSta
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TestRunDetails } from './test-run-details'
+import { TestRunLiveProvider } from './test-run-live-provider'
 import type { TestRunDetailsData } from './test-run-details-helpers'
 
-const { getTestRunByIdAction, spawnTraceViewerAction, checkTraceViewerStatusAction, cancelTestRunAction, toast } =
-  vi.hoisted(() => ({
-    getTestRunByIdAction: vi.fn(),
-    spawnTraceViewerAction: vi.fn(),
-    checkTraceViewerStatusAction: vi.fn(),
-    cancelTestRunAction: vi.fn(),
-    toast: vi.fn(),
-  }))
+const {
+  getTestRunByIdAction,
+  getTestRunStatusAction,
+  spawnTraceViewerAction,
+  checkTraceViewerStatusAction,
+  cancelTestRunAction,
+  toast,
+} = vi.hoisted(() => ({
+  getTestRunByIdAction: vi.fn(),
+  getTestRunStatusAction: vi.fn(),
+  spawnTraceViewerAction: vi.fn(),
+  checkTraceViewerStatusAction: vi.fn(),
+  cancelTestRunAction: vi.fn(),
+  toast: vi.fn(),
+}))
 
 vi.mock('@/actions/test-run/test-run-actions', () => ({
   getTestRunByIdAction,
@@ -23,6 +31,8 @@ vi.mock('@/actions/test-run/test-run-actions', () => ({
   checkTraceViewerStatusAction,
   cancelTestRunAction,
 }))
+
+vi.mock('@/actions/test-run/test-run-status-actions', () => ({ getTestRunStatusAction }))
 
 vi.mock('./use-run-progress', () => ({
   useRunProgress: () => ({ progress: null, unavailable: false, refresh: vi.fn() }),
@@ -88,6 +98,7 @@ describe('TestRunDetails', () => {
   beforeEach(() => {
     vi.useRealTimers()
     getTestRunByIdAction.mockReset()
+    getTestRunStatusAction.mockReset()
     spawnTraceViewerAction.mockReset()
     checkTraceViewerStatusAction.mockReset()
     cancelTestRunAction.mockReset()
@@ -113,7 +124,23 @@ describe('TestRunDetails', () => {
       }),
     })
 
-    render(<TestRunDetails testRun={createTestRunDetails()} />)
+    const initialTestRun = createTestRunDetails()
+    getTestRunStatusAction.mockResolvedValue({
+      status: 200,
+      success: true,
+      data: {
+        id: initialTestRun.id,
+        status: TestRunStatus.COMPLETED,
+        result: TestRunResult.PASSED,
+        reportAvailable: false,
+        testCases: [{ id: 'tc-1', status: TestRunTestCaseStatus.COMPLETED, result: TestRunTestCaseResult.PASSED }],
+      },
+    })
+    render(
+      <TestRunLiveProvider initialTestRun={initialTestRun}>
+        <TestRunDetails testRun={initialTestRun} />
+      </TestRunLiveProvider>,
+    )
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000)

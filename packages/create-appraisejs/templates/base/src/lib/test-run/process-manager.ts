@@ -84,6 +84,11 @@ class ProcessManager extends EventEmitter {
       this.eventListeners.delete(testRunId)
     }
 
+    const registered = this.processes.get(testRunId)
+    // Release the spawner's strong reference only after terminal evidence collection.
+    // A retry can already own the same process name.
+    if (registered && !registered.isRunning && taskSpawner.getProcess(registered.name) === registered)
+      taskSpawner.removeProcess(registered.name)
     return this.processes.delete(testRunId)
   }
 

@@ -87,7 +87,9 @@ it.each(['grouped', 'duplicate case', 'native'] as const)(
         { suiteId: 'suite-execution-2', caseId: 'case-execution-2' },
       ]
       expect(source.selection.map(row => ({ suiteId: row.suite.id, caseId: row.testCase.id }))).toEqual(expected)
+      const materializeStart = performance.now()
       const { manifest } = await new RuntimeCapsuleMaterializer(client, root).materializeJourneyPrepared({ testRunId })
+      const materializeMs = performance.now() - materializeStart
       expect(manifest.expectedCases).toMatchObject(expected)
       expect(manifest.source).toMatchObject({
         snapshot: {
@@ -99,12 +101,17 @@ it.each(['grouped', 'duplicate case', 'native'] as const)(
           },
         },
       })
+      const preflightStart = performance.now()
       const preflight = await new RuntimeCapsulePreflight(client, root).check({
         projectId: seed.targetProjectId,
         validationHash: manifest.validationHash,
         testRunId,
         runId,
       })
+      if (process.env.APPRAISE_PERF === '1')
+        console.log(
+          JSON.stringify({ label: 'grouped', materializeMs, preflightMs: performance.now() - preflightStart }),
+        )
       expect(preflight).toMatchObject({ status: 'ready', resolved: { selectedScenarioCount: 2 } })
       const choices = await historicalRunChoices({ targetProjectId: seed.targetProjectId, testRunId }, client)
       expect(choices.map(c => c.testCaseId)).toEqual(expected.map(e => e.caseId))

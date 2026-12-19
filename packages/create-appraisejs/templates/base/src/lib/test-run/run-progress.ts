@@ -49,25 +49,42 @@ export function runProgressCaseKey(caseId: string, suiteId: string | null) {
   return JSON.stringify([caseId, suiteId])
 }
 
+type StepObservation = z.infer<typeof runtimeStepEvent>['data']
+
+function parseObservation(line: string) {
+  const text = line.trim()
+  if (text.length > 4096 || !text.startsWith('{"event":"appraise.runtime.step/v1",')) return
+  try {
+    return runtimeStepEvent.safeParse(JSON.parse(text)).data?.data
+  } catch {
+    // Truncated lines and older formats carry no step observation.
+    return
+  }
+}
+
+// The spawner owns one stdout array per process. Reuse validated events only
+// while their exact source lines remain in the current observation window.
+const observations = new WeakMap<readonly string[], Map<number, { line: string; event: StepObservation }>>()
+
 /** Observations only. Only the run record and its report can settle the final result. */
 export function readLiveRunProgress(lines: readonly string[]) {
   const cases = new Map<string, LiveRunProgressCase>()
-  for (const line of lines.slice(-16_384)) {
-    const text = line.trim()
-    if (!text.startsWith('{"event":"appraise.runtime.step/v1",') || text.length > 4096) continue
-    try {
-      const event = runtimeStepEvent.safeParse(JSON.parse(text)).data
-      if (!event) continue
-      const { caseId, suiteId, attemptId, index, total, title, label, status } = event.data
-      const key = runProgressCaseKey(caseId, suiteId)
-      const previous = cases.get(key)
-      const current =
-        previous?.attemptId === attemptId ? previous : { attemptId, title, totalSteps: total, steps: new Map() }
-      current.steps.set(index, { index, label, state: status })
-      cases.set(key, current)
-    } catch {
-      // Other output, truncated lines, and older formats carry no step observation.
-    }
+  const previousEvents = observations.get(lines)
+  const events = new Map<number, { line: string; event: StepObservation }>()
+  for (let i = Math.max(0, lines.length - 16_384); i < lines.length; i++) {
+    const line = lines[i]
+    const cached = previousEvents?.get(i)
+    const event = cached?.line === line ? cached.event : parseObservation(line)
+    if (!event) continue
+    events.set(i, { line, event })
+    const { caseId, suiteId, attemptId, index, total, title, label, status } = event
+    const key = runProgressCaseKey(caseId, suiteId)
+    const previous = cases.get(key)
+    const current =
+      previous?.attemptId === attemptId ? previous : { attemptId, title, totalSteps: total, steps: new Map() }
+    current.steps.set(index, { index, label, state: status })
+    cases.set(key, current)
   }
+  observations.set(lines, events)
   return cases
 }

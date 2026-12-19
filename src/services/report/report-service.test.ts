@@ -44,18 +44,21 @@ const {
 
 vi.mock('@/config/db-config', () => ({
   default: {
+    $transaction(callback: (tx: unknown) => Promise<void>) {
+      return callback(this)
+    },
     report: {
       findUnique: mockReportFindUnique,
       findFirst: mockReportFindFirst,
       create: mockReportCreate,
     },
-    reportFeature: { create: mockReportFeatureCreate },
-    reportFeatureTag: { create: mockReportFeatureTagCreate },
-    reportScenario: { create: mockReportScenarioCreate },
-    reportScenarioTag: { create: mockReportScenarioTagCreate },
-    reportStep: { create: mockReportStepCreate },
-    reportHook: { create: mockReportHookCreate },
-    reportTestCase: { create: mockReportTestCaseCreate },
+    reportFeature: { createMany: mockReportFeatureCreate },
+    reportFeatureTag: { createMany: mockReportFeatureTagCreate },
+    reportScenario: { createMany: mockReportScenarioCreate },
+    reportScenarioTag: { createMany: mockReportScenarioTagCreate },
+    reportStep: { createMany: mockReportStepCreate },
+    reportHook: { createMany: mockReportHookCreate },
+    reportTestCase: { createMany: mockReportTestCaseCreate },
     testRun: { findUnique: mockTestRunFindUnique },
     testCase: { findMany: mockTestCaseFindMany },
     testSuite: { findMany: mockTestSuiteFindMany },
@@ -139,9 +142,10 @@ describe('storeReportFromFileService', () => {
 
     const outcome = await storeReportFromFileService('run-1', fixturePath)
 
-    expect(outcome).toEqual({ success: true, reportId: 'report-1' })
+    expect(outcome).toEqual({ success: true, reportId: expect.any(String) })
     expect(mockReportCreate).toHaveBeenCalledWith({
       data: {
+        id: outcome.success && outcome.reportId,
         name: 'Test Run Report - Nightly',
         description: 'Report for test run: Nightly',
         reportPath: 'reports/cucumber.json',
@@ -151,16 +155,18 @@ describe('storeReportFromFileService', () => {
     })
     expect(mockReportFeatureCreate).toHaveBeenCalledTimes(1)
     expect(mockReportScenarioCreate).toHaveBeenCalledTimes(1)
-    expect(mockReportStepCreate).toHaveBeenCalledTimes(6)
-    expect(mockReportHookCreate).toHaveBeenCalledTimes(2)
+    expect(mockReportStepCreate.mock.calls[0][0].data).toHaveLength(6)
+    expect(mockReportHookCreate.mock.calls[0][0].data).toHaveLength(2)
     expect(mockReportTestCaseCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        reportId: 'report-1',
-        testCaseId: 'tc-1',
-        testRunTestCaseId: 'trtc-1',
-        reportScenarioId: 'scenario-1',
-        duration: expect.any(String),
-      }),
+      data: [
+        expect.objectContaining({
+          reportId: outcome.success && outcome.reportId,
+          testCaseId: 'tc-1',
+          testRunTestCaseId: 'trtc-1',
+          reportScenarioId: mockReportScenarioCreate.mock.calls[0][0].data[0].id,
+          duration: expect.any(String),
+        }),
+      ],
     })
     expect(mockUpdateTestSuiteMetrics).toHaveBeenCalledWith('suite-1', new Date('2025-02-01T00:00:00.000Z'))
   })
