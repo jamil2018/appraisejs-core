@@ -8,6 +8,9 @@ The root app is the canonical source for scaffolded app behavior. `create-apprai
 base template plus small flavor overlays for starter and blank projects. Do not manually patch generated template
 contents when a root/base source change should flow through template preparation.
 
+Template preparation copies both `tsconfig.json` and `tsconfig.build.json` alongside `next.config.ts`.
+The production config extends the editor config and excludes test and mock files from Next.js type checking.
+
 ## Key Locations
 
 - Root app source: `src/`, `automation/`, `prisma/`, `public/`, `scripts/`, root config files
@@ -63,10 +66,9 @@ Repository-only parity harnesses that reach across package boundaries are also e
 For example, the Scenario Portfolio MCP parity corpus compares root canonical source with the independently published
 MCP package; generated applications retain their self-contained tests and must not import the producer repository.
 That boundary also keeps the MCP agent capability test and the managed Analysis, Triager, and Discovery tests
-that import excluded M06 or M10 fixtures in the repository. Production builds type-check the bundled sources and
-self-contained tests.
+that import excluded M06 or M10 fixtures in the repository. Production builds type-check the bundled application code.
 The disabled native search research tests stay in the producer repository with their companion files under `review/`.
-Bundled apps still type-check the self-contained native tests.
+Run `npx tsc --noEmit` in a generated app to check all bundled sources, including self-contained native tests.
 The Quality OS certifier resolves repository-only suites only when their files exist, so generated apps never attempt
 to run excluded parity tests or record them in their certification receipt.
 

@@ -466,6 +466,7 @@ function createBaseTemplate(): void {
     'eslint.config.mjs',
     'tailwind.config.ts',
     'tsconfig.json',
+    'tsconfig.build.json',
     'postcss.config.mjs',
     'next.config.ts',
     'next-env.d.ts',

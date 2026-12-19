@@ -34,7 +34,7 @@ const HARD_CAPS: Record<TestRunArtifactKind, number> = {
 export class TestRunArtifactAccessService {
   constructor(
     private readonly client: Pick<PrismaClient, 'testRun' | 'runtimeCapsule'> = prisma,
-    private readonly appraiseRoot = path.join(process.cwd(), '.appraise'),
+    private readonly appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
     private readonly openVerifiedDescriptor: (filePath: string, flags: number) => Promise<FileHandle> = fs.open,
   ) {}
 

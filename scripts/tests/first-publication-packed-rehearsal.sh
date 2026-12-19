@@ -21,7 +21,7 @@ tar "${tar_options[@]}" --exclude=node_modules --exclude=.next --exclude=.git --
   --exclude='packages/create-appraisejs/templates' --exclude='*.db' --exclude='*.db-*' --exclude='*.tsbuildinfo' \
   --exclude=dist --exclude='scripts/tests/first-publication-browser-*' --exclude='scripts/tests/fixtures/first-publication-browser-*' \
   -czf "$fixture/appraise-first-publication-candidate.tgz" src scripts config prisma e2e packages automation public review tasks \
-  package.json package-lock.json next.config.ts tsconfig.json cucumber.mjs postcss.config.mjs tailwind.config.ts \
+  package.json package-lock.json next.config.ts tsconfig.json tsconfig.build.json cucumber.mjs postcss.config.mjs tailwind.config.ts \
   next-env.d.ts playwright.config.ts vitest.config.ts vitest.setup.ts
 tar "${tar_options[@]}" -czf "$fixture/appraise-first-publication-browser-overlay.tgz" \
   scripts/tests/first-publication-browser-{install.mjs,rehearsal.ts} \

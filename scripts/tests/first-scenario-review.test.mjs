@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict'
 import { spawnSync, execFileSync } from 'node:child_process'
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
+import { verifiedDatabaseMigrations } from '../lib/migration-inventory.mjs'
 import { inspect, sha256, sourceTree } from '../first-scenario-review/inspect.mjs'
 import { canonicalOperationJson } from '../../packages/cucumber-runtime/dist/canonical-json.js'
 import { builtInStepDefinitions } from '../../packages/cucumber-runtime/dist/step-definitions/builtins.js'
@@ -15,10 +26,10 @@ import {
   stepDefinitionContentHash,
 } from '../../packages/cucumber-runtime/dist/step-definitions/contracts.js'
 
-const root = process.cwd()
+const checkout = process.cwd()
 const reviewed = JSON.parse(readFileSync('scripts/first-scenario-review/reviewed-inventory.json', 'utf8'))
 const storageV2 = JSON.parse(readFileSync('scripts/first-scenario-review/storage-v2-pins.json', 'utf8'))
-const scratch = mkdtempSync(join(tmpdir(), 'first-scenario-review-'))
+const scratch = mkdtempSync(join(realpathSync(tmpdir()), 'first-scenario-review-'))
 after(() => rmSync(scratch, { force: true, recursive: true }))
 const build = join(scratch, '.next')
 mkdirSync(join(build, 'server'), { recursive: true })
@@ -37,8 +48,73 @@ for (const path of ['app/authoring/page.js', 'app/authoring/drafts/page.js']) {
   writeFileSync(join(build, 'server', path), '/* synthetic build bytes */')
 }
 
+function createInstallation(installation) {
+  for (const dir of [
+    'src',
+    'scripts',
+    'config',
+    'public',
+    'packages/cucumber-runtime/dist',
+    'packages/appraisejs/dist',
+    'packages/locator-picker-companion/dist',
+    'packages/cucumber-runtime/src',
+    'packages/appraisejs/src',
+    'packages/locator-picker-companion/src',
+  ]) {
+    mkdirSync(join(installation, dir), { recursive: true })
+  }
+  for (const path of [
+    'package.json',
+    'package-lock.json',
+    'next.config.ts',
+    'tsconfig.json',
+    'tsconfig.build.json',
+    'cucumber.mjs',
+    'packages/cucumber-runtime/package.json',
+    'packages/appraisejs/package.json',
+    'packages/locator-picker-companion/package.json',
+  ]) {
+    copyFileSync(path, join(installation, path))
+  }
+  mkdirSync(join(installation, 'prisma'))
+}
+
+// The forensic reader requires the exact V2 ledger. Stage the CLI beside that
+// inventory so both the database and the reader see the same verified migration set.
+const root = join(scratch, 'review-v2')
+createInstallation(root)
+const migrations = verifiedDatabaseMigrations(checkout)
+const cutoff = migrations.findIndex(row => row.name === storageV2.migrationName)
+assert.ok(cutoff >= 0, 'Missing first-publication V2 migration')
+const v2 = migrations.slice(0, cutoff + 1)
+assert.equal(sha256(JSON.stringify(v2)), storageV2.migrationsSha256)
+writeFileSync(join(root, 'prisma/migration-inventory.json'), JSON.stringify({ schemaVersion: 1, migrations: v2 }))
+for (const { name } of v2) {
+  const dir = join('prisma/migrations', name)
+  cpSync(dir, join(root, dir), { recursive: true })
+}
+for (const path of [
+  'prisma/schema.prisma',
+  'scripts/lib/migration-inventory.mjs',
+  ...Object.values(reviewed.entries).flatMap(Object.keys),
+]) {
+  mkdirSync(dirname(join(root, path)), { recursive: true })
+  copyFileSync(path, join(root, path))
+}
+for (const dir of ['scripts/first-scenario-review', 'packages/cucumber-runtime/dist']) {
+  cpSync(dir, join(root, dir), { recursive: true })
+}
+symlinkSync(join(checkout, 'node_modules'), join(root, 'node_modules'), 'junction')
+
+function migrate(cwd, database) {
+  execFileSync(process.execPath, [join(checkout, 'e2e/apply-migrations.mjs')], {
+    cwd,
+    env: { ...process.env, DATABASE_URL: 'file:' + database },
+  })
+}
+
 const fresh = join(scratch, 'fresh.db')
-execFileSync(process.execPath, ['e2e/apply-migrations.mjs'], { env: { ...process.env, DATABASE_URL: 'file:' + fresh } })
+migrate(root, fresh)
 const db = new DatabaseSync(fresh)
 db.exec(`
   INSERT INTO TargetProject (id, kind, canonicalIdentity, displayName, fingerprint, updatedAt)
@@ -59,10 +135,23 @@ db.exec(`
 db.close()
 
 function run(database, project = 'first', ...args) {
+  return runCli(root, database, project, ...args)
+}
+
+function runCli(cliRoot, database, project, ...args) {
   const before = sha256(readFileSync(database))
   const run = spawnSync(
     process.execPath,
-    ['scripts/first-scenario-review/check.mjs', '--db', database, '--build', build, '--project', project, ...args],
+    [
+      join(cliRoot, 'scripts/first-scenario-review/check.mjs'),
+      '--db',
+      database,
+      '--build',
+      build,
+      '--project',
+      project,
+      ...args,
+    ],
     { encoding: 'utf8' },
   )
   assert.equal(run.status, 2, run.stderr)
@@ -108,7 +197,10 @@ test('CLI reads the fresh migrated project and reports independently verified fa
   finding(result, 'SQLITE_SCHEMA_MATCH', 'verified')
   finding(result, 'MIGRATION_LEDGER_MATCH', 'verified')
   assert.deepEqual(finding(result, 'CLEAN_PROFILE_V2_SCHEMA_CENSUS', 'verified').profile.counts, {
-    tables: 148, journeyId: 50, targetProjectId: 63, referenceFields: 63,
+    tables: 148,
+    journeyId: 50,
+    targetProjectId: 63,
+    referenceFields: 63,
   })
   finding(result, 'NEXT_SERVER_ARTIFACTS_FINGERPRINTED', 'verified')
   finding(result, 'LIVE_GUARD_IDENTITY_CHECK', 'verified')
@@ -121,6 +213,16 @@ test('CLI reads the fresh migrated project and reports independently verified fa
   finding(result, 'BUILD_TO_REVIEWED_SOURCE_PROVENANCE_UNAVAILABLE', 'unsupported')
   assert.ok(finding(result, 'SCHEMA_CLASSIFICATION_REMAINS_OPEN', 'not_yet_inventoried').models.JourneyStagePin)
   finding(run(fresh, 'unknown'), 'PROJECT_ID_NOT_FOUND', 'unsupported')
+})
+
+test('the checkout CLI refuses project inspection for a newer unreviewed migration set', () => {
+  const latest = join(scratch, 'latest.db')
+  migrate(checkout, latest)
+  const result = runCli(checkout, latest, 'first')
+  assert.deepEqual(result.artifacts.source, sourceTree(checkout))
+  finding(result, 'SQLITE_SCHEMA_DRIFT', 'unsupported')
+  finding(result, 'MIGRATION_LEDGER_INCOMPLETE_OR_DRIFTED', 'unsupported')
+  assert.ok(!result.checks.some(row => ['PROJECT_ID_NOT_FOUND', 'EXACT_PROJECT_ID_FOUND'].includes(row.code)))
 })
 
 test('different build bytes, SQLite schema and applied migration drift are distinguished', () => {
@@ -144,38 +246,10 @@ test('a separate pin binds verified source, inventory, installed files and the S
   const installation = join(scratch, 'binding-install')
   const installedBuild = join(installation, '.next')
   cpSync(build, installedBuild, { recursive: true })
-  for (const dir of [
-    'src',
-    'scripts',
-    'config',
-    'public',
-    'packages/cucumber-runtime/dist',
-    'packages/appraisejs/dist',
-    'packages/locator-picker-companion/dist',
-    'packages/cucumber-runtime/src',
-    'packages/appraisejs/src',
-    'packages/locator-picker-companion/src',
-  ]) {
-    mkdirSync(join(installation, dir), { recursive: true })
-  }
-  for (const path of [
-    'package.json',
-    'package-lock.json',
-    'next.config.ts',
-    'tsconfig.json',
-    'cucumber.mjs',
-    'packages/cucumber-runtime/package.json',
-    'packages/appraisejs/package.json',
-    'packages/locator-picker-companion/package.json',
-  ]) {
-    copyFileSync(path, join(installation, path))
-  }
-  mkdirSync(join(installation, 'prisma'))
-  cpSync('prisma/migrations', join(installation, 'prisma/migrations'), { recursive: true })
-  for (const path of ['prisma/schema.prisma', 'prisma/migration-inventory.json']) {
-    copyFileSync(path, join(installation, path))
-  }
-  // A synthetic reviewed inventory for this experiment. The installed CLI's review stays pinned to its earlier source.
+  createInstallation(installation)
+  cpSync(join(root, 'prisma'), join(installation, 'prisma'), { recursive: true })
+  // Bind the synthetic installation's actual source and Prisma file. The SQLite
+  // schema and ledger still have to match the independent V2 pins.
   const entries = Object.fromEntries(
     Object.entries(reviewed.entries).map(([area, files]) => [
       area,
@@ -184,7 +258,7 @@ test('a separate pin binds verified source, inventory, installed files and the S
   )
   const current = {
     ...reviewed,
-    prismaSchemaSha256: storageV2.prismaSchemaSha256,
+    prismaSchemaSha256: sha256(readFileSync(join(root, 'prisma/schema.prisma'))),
     sqliteSchemaSha256: storageV2.sqliteSchemaSha256,
     migrationsSha256: storageV2.migrationsSha256,
     source: sourceTree(root),
@@ -219,6 +293,16 @@ test('a separate pin binds verified source, inventory, installed files and the S
     'PINNED_ARTIFACT_INPUTS_DRIFT',
     'unsupported',
   )
+  const buildConfig = join(installation, 'tsconfig.build.json')
+  const configBytes = readFileSync(buildConfig)
+  writeFileSync(buildConfig, '{}')
+  finding(inspect({ ...input, manifest }), 'PINNED_ARTIFACT_INPUTS_DRIFT', 'unsupported')
+  writeFileSync(buildConfig, configBytes)
+  const installedSchema = join(installation, 'prisma/schema.prisma')
+  const schemaBytes = readFileSync(installedSchema)
+  writeFileSync(installedSchema, Buffer.concat([schemaBytes, Buffer.from('\n// drift')]))
+  finding(inspect({ ...input, manifest }), 'PINNED_ARTIFACT_INPUTS_DRIFT', 'unsupported')
+  writeFileSync(installedSchema, schemaBytes)
   const asset = join(installedBuild, 'static', 'app.js')
   writeFileSync(asset, 'changed installed asset')
   finding(inspect({ ...input, manifest }), 'PINNED_ARTIFACT_INPUTS_DRIFT', 'unsupported')
@@ -401,6 +485,7 @@ test('omitted reviewed source and changed Prisma schema cannot inherit the canon
     'package-lock.json',
     'next.config.ts',
     'tsconfig.json',
+    'tsconfig.build.json',
     'cucumber.mjs',
     'packages/cucumber-runtime/package.json',
     'packages/appraisejs/package.json',
@@ -412,7 +497,7 @@ test('omitted reviewed source and changed Prisma schema cannot inherit the canon
   for (const { name } of JSON.parse(readFileSync('prisma/migration-inventory.json', 'utf8')).migrations) {
     mkdirSync(join(altered, 'prisma/migrations', name))
     copyFileSync(
-      join(root, 'prisma/migrations', name, 'migration.sql'),
+      join(checkout, 'prisma/migrations', name, 'migration.sql'),
       join(altered, 'prisma/migrations', name, 'migration.sql'),
     )
   }
@@ -543,15 +628,17 @@ test('read-attempt, stage pin and worker wait identity checks distinguish incomp
   assert.equal(finding(run(broken), 'STAGE_VERSION_SEAL_AND_INSERTION_POINT', 'unsupported').counts.invalid, 1)
   assert.equal(finding(run(broken), 'WORKER_SLOT_AND_WAIT_LINEAGE', 'unsupported').counts.unresolved, 1)
   const stage = {
-    title: 'Readiness review', insertionPoint: 'BEFORE_EXECUTION',
+    title: 'Readiness review',
+    insertionPoint: 'BEFORE_EXECUTION',
     behavior: { kind: 'EVIDENCE_REVIEW', input: 'READINESS', output: 'FINDING' },
     presentation: { layout: 'SUMMARY' },
   }
   const correctlySealed = variant('exact-stage-seal', db => {
-    db.prepare(`INSERT INTO JourneyStageVersion
+    db.prepare(
+      `INSERT INTO JourneyStageVersion
       (id,targetProjectId,stageKey,version,insertionPoint,definitionJson,definitionHash)
-      VALUES ('version','first','fixture',1,'BEFORE_EXECUTION',?,?)`)
-      .run(JSON.stringify(stage), 'sha256:' + sha256(canonicalOperationJson(stage)))
+      VALUES ('version','first','fixture',1,'BEFORE_EXECUTION',?,?)`,
+    ).run(JSON.stringify(stage), 'sha256:' + sha256(canonicalOperationJson(stage)))
   })
   assert.equal(finding(run(correctlySealed), 'STAGE_VERSION_SEAL_AND_INSERTION_POINT', 'verified').counts.snapshots, 1)
 })

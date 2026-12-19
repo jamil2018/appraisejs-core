@@ -73,7 +73,7 @@ export function measureInstalledDependencies(root) {
     }
   }
   for (const part of parts) {
-    const absolute = join(root, part)
+    const absolute = join(/* turbopackIgnore: true */ root, part)
     try {
       if (realpathSync(dirname(absolute)) !== dirname(absolute) || !lstatSync(absolute).isDirectory())
         throw new Error('Dependency root must be a real directory')

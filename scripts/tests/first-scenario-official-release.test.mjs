@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -12,7 +12,7 @@ import {
 } from '../first-scenario-review/official-release.mjs'
 
 test('a fixture signature matches exact measured inputs and cannot satisfy official installer trust', () => {
-  const root = mkdtempSync(join(tmpdir(), 'appraise-release-signature-'))
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'appraise-release-signature-'))
   try {
     const modules = join(root, 'node_modules')
     mkdirSync(modules)

@@ -171,6 +171,10 @@ Target `appraise-1.0` for release pull requests. The retired `appraise-0.5` bran
    npm run validate:unit
    ```
 
+   Production builds use Turbopack and `tsconfig.build.json` to avoid loading tests and mocks that Next.js filters
+   from its diagnostics. The editor and full-project checks use `tsconfig.json`. For a full type check in a POSIX shell,
+   run `NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit`.
+
 4. **Commit your changes**:
    ```bash
    git add .

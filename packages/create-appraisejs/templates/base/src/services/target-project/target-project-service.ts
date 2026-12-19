@@ -174,7 +174,7 @@ async function resolveManagedWorkspace(workspaceId: string) {
   }
   let workspace = await fs.realpath(process.cwd())
   for (const segment of ['.appraisejs', 'managed-workspaces', workspaceId]) {
-    workspace = path.join(workspace, segment)
+    workspace = path.join(/* turbopackIgnore: true */ workspace, segment)
     try {
       await fs.mkdir(workspace, { mode: 0o700 })
     } catch (error) {
@@ -346,7 +346,7 @@ export async function writeTargetProjectMarker(
   hubFingerprint: string,
 ): Promise<TargetProjectMarkerStatus> {
   if (!isLocalTargetProject(targetProject)) return { status: 'skipped' }
-  const markerDirectory = path.join(targetProject.canonicalPath, '.appraisejs')
+  const markerDirectory = path.join(/* turbopackIgnore: true */ targetProject.canonicalPath, '.appraisejs')
   const markerPath = path.join(markerDirectory, 'project.json')
   try {
     const existed = existsSync(markerPath)

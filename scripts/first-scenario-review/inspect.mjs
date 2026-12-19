@@ -67,6 +67,7 @@ export function sourceTree(root) {
       'package-lock.json',
       'next.config.ts',
       'tsconfig.json',
+      'tsconfig.build.json',
       'cucumber.mjs',
     ],
     path =>

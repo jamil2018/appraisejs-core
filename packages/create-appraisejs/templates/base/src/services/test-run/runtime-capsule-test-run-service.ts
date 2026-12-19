@@ -115,7 +115,7 @@ function assertCapsuleIntent(persisted: { qualityJourneyExecutionBinding: unknow
 export class RuntimeCapsuleTestRunService {
   constructor(
     private readonly client: PrismaClient = prisma,
-    private readonly appraiseRoot = path.join(process.cwd(), '.appraise'),
+    private readonly appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
   ) {}
 
   private async assertExecutionIdentity(

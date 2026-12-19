@@ -39,7 +39,7 @@ type CapsuleRowIdentity = {
 export class RuntimeCapsuleRepository {
   constructor(
     private readonly prisma: PrismaClient,
-    private readonly appraiseRoot = path.join(process.cwd(), '.appraise'),
+    private readonly appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
   ) {}
 
   private assertManifestIdentity(
@@ -351,7 +351,7 @@ export class RuntimeCapsuleRepository {
 export class RuntimeCapsuleBlobRepository {
   constructor(
     private readonly prisma: PrismaClient,
-    private readonly appraiseRoot = path.join(process.cwd(), '.appraise'),
+    private readonly appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
   ) {}
 
   async put(input: { projectId: string; contentHash: string; bytes: Uint8Array }) {

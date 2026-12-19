@@ -96,7 +96,7 @@ async function cleanupTranscript(profile: string, id: string) {
   if (!/^[a-f0-9-]{36}$/.test(id)) return
   const relative = await findTranscript(profile, id)
   if (!relative) return
-  const transcript = path.join(profile, relative)
+  const transcript = path.join(/* turbopackIgnore: true */ profile, relative)
   await rm(transcript, { force: true })
   await rm(path.join(path.dirname(transcript), id), { recursive: true, force: true })
 }
