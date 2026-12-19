@@ -43,6 +43,9 @@ During scaffolding it:
 
 If you skip setup, the CLI still prints the exact next commands to run.
 
+When the project uses the bundled Git hook, `npm run quality:lint:commit` checks the staged
+files for ESLint warnings and errors. Stage any fixes before retrying a commit.
+
 ## MCP and agent setup
 
 Run `npm run setup:agent` for the expected capability inventory and `npm run setup:mcp` for connection settings.

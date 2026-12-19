@@ -94,6 +94,13 @@
       "ciJob": "root-app"
     },
     {
+      "id": "lint-commit",
+      "command": ["npm", "run", "quality:lint:commit"],
+      "stages": ["pre-commit"],
+      "timeoutMs": 180000,
+      "retryLimit": 0
+    },
+    {
       "id": "fallow-commit",
       "command": ["npm", "run", "quality:fallow:commit"],
       "stages": ["pre-commit"],
@@ -143,17 +150,17 @@
     {
       "id": "harness",
       "patterns": [".agents/**", ".codex/agents/**", "config/development-harness/**", "scripts/**"],
-      "commands": ["harness-contracts", "unit", "fallow-commit", "react-doctor-commit"]
+      "commands": ["harness-contracts", "unit", "lint-commit", "fallow-commit", "react-doctor-commit"]
     },
     {
       "id": "ui",
       "patterns": ["src/app/**", "src/components/**", "src/hooks/**", "src/assets/**"],
-      "commands": ["lint", "unit", "build", "fallow-commit", "react-doctor-commit"]
+      "commands": ["lint", "unit", "build", "lint-commit", "fallow-commit", "react-doctor-commit"]
     },
     {
       "id": "application",
       "patterns": ["src/**", "automation/**"],
-      "commands": ["lint", "unit", "fallow-commit", "react-doctor-commit"]
+      "commands": ["lint", "unit", "lint-commit", "fallow-commit", "react-doctor-commit"]
     },
     {
       "id": "shared-configuration",
@@ -169,22 +176,22 @@
         ".github/**",
         "prisma/**"
       ],
-      "commands": ["harness-contracts", "lint", "unit", "build", "fallow-commit", "react-doctor-commit"]
+      "commands": ["harness-contracts", "lint", "unit", "build", "lint-commit", "fallow-commit", "react-doctor-commit"]
     },
     {
       "id": "runtime-packages",
       "patterns": ["packages/cucumber-runtime/**", "packages/locator-picker-companion/**"],
-      "commands": ["harness-contracts", "lint", "unit", "build", "fallow-commit", "react-doctor-commit"]
+      "commands": ["harness-contracts", "lint", "unit", "build", "lint-commit", "fallow-commit", "react-doctor-commit"]
     },
     {
       "id": "appraisejs",
       "patterns": ["packages/appraisejs/**"],
-      "commands": ["appraisejs", "harness-contracts", "fallow-commit", "react-doctor-commit"]
+      "commands": ["appraisejs", "harness-contracts", "lint-commit", "fallow-commit", "react-doctor-commit"]
     },
     {
       "id": "create-appraisejs",
       "patterns": ["packages/create-appraisejs/**"],
-      "commands": ["create-appraisejs", "harness-contracts", "fallow-commit", "react-doctor-commit"]
+      "commands": ["create-appraisejs", "harness-contracts", "lint-commit", "fallow-commit", "react-doctor-commit"]
     },
     {
       "id": "scaffold-composition",
@@ -198,7 +205,7 @@
     {
       "id": "browser",
       "patterns": ["e2e/**", "playwright.config.ts"],
-      "commands": ["build", "playwright", "fallow-commit", "react-doctor-commit"],
+      "commands": ["build", "playwright", "lint-commit", "fallow-commit", "react-doctor-commit"],
       "explicitOnly": true
     }
   ]

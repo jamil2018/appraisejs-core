@@ -27,6 +27,10 @@ The three installs use the lockfiles for the app, CLI and scaffolder. Check the 
 `.env` before migrating. For development, run `npm run dev:web` after browser installation
 instead of building and starting the production app.
 
+In a Git checkout, installation adds a pre-commit hook when no existing hook or custom
+hooks path is configured. It checks staged files for ESLint warnings and errors before
+Fallow and React Doctor. Fix any findings and stage the corrections before retrying.
+
 The repository also offers `npm run setup`. It uses `npm install --legacy-peer-deps`, configures Git
 and Graphify, prepares SQLite and installs browsers. The package installs and production build are separate.
 

@@ -17,7 +17,7 @@ import YAML from 'yaml'
 import suites from './validation-suites.json' with { type: 'json' }
 import { cucumberRuntimeArtifactFingerprint, cucumberRuntimeInputFingerprint } from './cucumber-runtime-fingerprint.mjs'
 
-const CODE_ANALYSIS_COMMANDS = new Set(['fallow-commit', 'react-doctor-commit'])
+const CODE_ANALYSIS_COMMANDS = new Set(['lint-commit', 'fallow-commit', 'react-doctor-commit'])
 const VALID_STAGES = new Set(['local', 'pre-commit', 'ci'])
 
 export function readValidationRegistry(root) {

@@ -56,7 +56,9 @@ database candidates absent when fresh migration and sync are required.
 `prepare-template` intentionally resets scaffold artifacts, including report output, the environment file, and the
 locator map starter shape. Preserve those reset rules unless the task explicitly changes scaffold seeding behavior.
 It also copies `.fallowrc.json` and `config/` so scaffolded release and quality scripts always ship with the ratchet
-baselines and release-readiness contract they reference.
+baselines and release-readiness contract they reference. The bundled pre-commit command runs
+`scripts/run-eslint-commit.mjs` against the Git index before the Fallow and React Doctor checks.
+Keep the script, ESLint configuration and package command in sync through template preparation.
 
 Every `graphify-out/` directory is excluded from the prepared template. Repository graphs support AppraiseJS
 development and should not increase the installed scaffold or published `create-appraisejs` package size.

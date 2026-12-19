@@ -122,7 +122,11 @@ npx prettier --write .
 
 ### Linting
 
-Release CI fails on any ESLint warning or error. Run the same check locally with
+The pre-commit hook rejects ESLint warnings and errors in staged files. Run
+`npm run quality:lint:commit` to check the staged versions. After fixing a finding,
+stage the fix too. The hook leaves unstaged edits untouched.
+
+Release CI checks the full project. Run the same check locally with
 
 ```bash
 npm run lint -- --max-warnings=0

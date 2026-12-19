@@ -93,6 +93,7 @@ A preview never runs the selected checks. Without a base only working tree and i
 A plan reports `planned` or `no-work`. Execution reports command outcomes, test counts where available and
 prerequisite reuse. Empty execution and skipped-only runs return a nonzero status. CI verification checks
 workflow declarations only. The installed commit hook calls `quality:pre-commit` independently of the preview.
+Its first step, `quality:lint:commit`, lints the staged Git blobs and fails on any ESLint warning or error.
 
 Prerequisite fingerprints scan the literal parent paths of configured input patterns. Overlapping patterns
 count each file once. Changes outside those paths leave the fingerprint unchanged. The scanner skips
