@@ -68,6 +68,7 @@ function createInstallation(installation) {
     'package-lock.json',
     'next.config.ts',
     'tsconfig.json',
+    'tsconfig.build.json',
     'cucumber.mjs',
     'packages/cucumber-runtime/package.json',
     'packages/appraisejs/package.json',
@@ -292,6 +293,11 @@ test('a separate pin binds verified source, inventory, installed files and the S
     'PINNED_ARTIFACT_INPUTS_DRIFT',
     'unsupported',
   )
+  const buildConfig = join(installation, 'tsconfig.build.json')
+  const configBytes = readFileSync(buildConfig)
+  writeFileSync(buildConfig, '{}')
+  finding(inspect({ ...input, manifest }), 'PINNED_ARTIFACT_INPUTS_DRIFT', 'unsupported')
+  writeFileSync(buildConfig, configBytes)
   const installedSchema = join(installation, 'prisma/schema.prisma')
   const schemaBytes = readFileSync(installedSchema)
   writeFileSync(installedSchema, Buffer.concat([schemaBytes, Buffer.from('\n// drift')]))
@@ -479,6 +485,7 @@ test('omitted reviewed source and changed Prisma schema cannot inherit the canon
     'package-lock.json',
     'next.config.ts',
     'tsconfig.json',
+    'tsconfig.build.json',
     'cucumber.mjs',
     'packages/cucumber-runtime/package.json',
     'packages/appraisejs/package.json',

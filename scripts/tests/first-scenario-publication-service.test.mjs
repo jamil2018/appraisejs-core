@@ -52,6 +52,7 @@ test('isolated signed fixture runs the exact V2 app writer, with production refu
       'package-lock.json',
       'next.config.ts',
       'tsconfig.json',
+      'tsconfig.build.json',
       'cucumber.mjs',
     ]) {
       cpSync(join(source, path), join(install, path), {
