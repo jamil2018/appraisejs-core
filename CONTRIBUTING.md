@@ -122,10 +122,10 @@ npx prettier --write .
 
 ### Linting
 
-This project uses **ESLint** with Next.js and TypeScript configurations:
+Release CI fails on any ESLint warning or error. Run the same check locally with
 
 ```bash
-npm run lint
+npm run lint -- --max-warnings=0
 ```
 
 **Fix linting issues automatically:**
@@ -166,7 +166,7 @@ Target `appraise-1.0` for release pull requests. The retired `appraise-0.5` bran
 3. **Test your changes**:
 
    ```bash
-   npm run lint
+   npm run lint -- --max-warnings=0
    npm run build
    npm run validate:unit
    ```
@@ -287,7 +287,7 @@ explicit repository exports are derived outputs, never managed inputs or executi
    ```
 
 2. **Ensure all checks pass:**
-   - Code lints without errors
+   - ESLint reports zero warnings and zero errors
    - Build succeeds
    - No TypeScript errors
 

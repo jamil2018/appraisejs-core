@@ -70,7 +70,7 @@
       "stages": ["local", "ci"],
       "timeoutMs": 180000,
       "retryLimit": 0,
-      "ciCommand": "npm run lint",
+      "ciCommand": "npm run lint -- --max-warnings=0",
       "ciJob": "root-app"
     },
     {

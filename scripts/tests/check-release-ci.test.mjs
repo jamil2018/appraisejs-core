@@ -24,6 +24,20 @@ test('release CI rejects a workflow without the ordered harness gate', () => {
   )
 })
 
+for (const [name, change] of [
+  ['missing', { run: 'echo skipped' }],
+  ['warning-tolerant', { run: 'npm run lint' }],
+  ['conditional', { if: false }],
+  ['non-blocking', { 'continue-on-error': true }],
+]) {
+  test(`release CI rejects a ${name} lint step`, () => {
+    const workflow = fixture('ci-missing-harness.yml')
+    const lint = workflow.jobs['root-app'].steps.find(step => step.run === 'npm run lint -- --max-warnings=0')
+    Object.assign(lint, change)
+    assert.throws(() => validateReleaseCiWorkflow(workflow, dependabot), /Root CI must fail on any ESLint warning/)
+  })
+}
+
 test('release CI rejects a workflow without the capsule-only cutover gate', () => {
   const workflow = fixture('ci-missing-harness.yml')
   workflow.jobs['root-app'].steps.splice(2, 0, { run: 'npm run check:harness' })

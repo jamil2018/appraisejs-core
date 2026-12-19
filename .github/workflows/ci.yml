@@ -37,7 +37,7 @@ jobs:
         run: npm run check:harness
       - run: npx prisma generate
       - run: node e2e/apply-migrations.mjs
-      - run: npm run lint
+      - run: npm run lint -- --max-warnings=0
       - run: npx playwright install --with-deps chromium
       - name: Start display for headed browser integration tests
         run: Xvfb :99 -screen 0 1280x720x24 &

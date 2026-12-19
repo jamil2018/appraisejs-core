@@ -15,6 +15,7 @@ jobs:
       - run: npm ci
       - run: npm --prefix packages/appraisejs ci
       - run: npx prisma generate
+      - run: npm run lint -- --max-warnings=0
       - run: npx playwright install --with-deps chromium
       - run: npm run validate:unit
       - run: npm run build

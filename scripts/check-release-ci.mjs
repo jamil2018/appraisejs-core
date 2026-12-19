@@ -54,6 +54,10 @@ function requireBefore(commands, first, second, error) {
 }
 
 function validateRootCommands(workflow) {
+  const lint = workflow.jobs['root-app'].steps?.find(step => step.run === 'npm run lint -- --max-warnings=0')
+  if (!lint || lint.if !== undefined || lint['continue-on-error']) {
+    throw new Error('Root CI must fail on any ESLint warning.')
+  }
   const commands = commandsFor(workflow, 'root-app')
   requireBefore(
     commands,
