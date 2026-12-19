@@ -72,3 +72,28 @@ describe('processManager cleanup', () => {
     )
   })
 })
+
+it('releases retained output only after the matching process is terminal', async () => {
+  const initial = taskSpawner.listenerCount('stdout')
+  for (let i = 0; i < 5; i++) {
+    const run = 'cleanup-' + i
+    const task = await taskSpawner.spawn(process.execPath, ['-e', 'console.log("private-output".repeat(1024))'], {
+      streamLogs: false,
+      captureOutput: true,
+      redactOutput: value => value.replaceAll('private', 'public'),
+    })
+    processManager.register(run, task)
+    try {
+      await taskSpawner.waitForProcess(task.name)
+      expect(taskSpawner.getProcess(task.name)).toBe(task)
+      expect(task.output.stdout.join('')).toContain('public-output')
+      processManager.unregister(run)
+      expect(taskSpawner.getProcess(task.name)).toBeUndefined()
+      expect(task.output.stdout.join('')).toContain('public-output')
+      expect(taskSpawner.listenerCount('stdout')).toBe(initial)
+    } finally {
+      processManager.unregister(run)
+      taskSpawner.removeProcess(task.name)
+    }
+  }
+})

@@ -19,6 +19,13 @@ for matching cases across suites. Check the scope before starting. For a managed
 3. Review the target and selection, then choose **Start**. Open the run details and watch progress.
    If a prerequisite is missing, check the active project, saved case, suite membership and environment.
 
+## Following a run
+
+Open **Technical logs** on the run details page. For more than 500 lines, use **Earlier** and
+**Later** to move through the output. **Search run logs** filters all loaded messages regardless
+of capitalization. Choose **Latest** to follow new lines again. If the stream is interrupted,
+close and reopen **Technical logs** to reconnect.
+
 ## Checkpoint
 
 Check the recorded selection and wait for the final result. The run captures its inputs.

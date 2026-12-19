@@ -163,3 +163,16 @@ The [M11 recovery matrix](../tasks/codex-app-server-journeys/M11-VERIFICATION.md
 Independent and Journey capsule launches resolve HEAD at the registered local Git root before the final spawn transaction. The transaction records a single TestRunRepositoryRevision with the root hash and observed commit after validating the run, project, owner token and STARTING attempt. A null revision records an unavailable observation. Remote targets do not trigger Git access. This advisory observation leaves capsule identity and report authority unchanged and does not certify the deployed code or working tree.
 
 Coverage review ranks completed PASSED or FAILED results per project and case by execution start. It requires valid evidence health and a matching report link for the latest result. A suite move preserves historical evidence. A newer result with missing evidence shows a gap. Only historical runs without a capture row can use a labeled first-parent timestamp estimate for display.
+
+## Live updates and report storage
+
+The run header and details share one two-second status poll. The table batches up to 100 run
+IDs per request. Both resolve project scope on the server. Full detail reads still verify
+evidence on transitions. Completed runs wait up to 30 seconds for a delayed report.
+The live log viewer batches messages by frame and flushes on exit. The 500-row display window
+does not truncate evidence. Unregistering a finished process releases its matching registry entry.
+
+Report storage validates the artifact and matches frozen cases before inserting the report graph
+in one transaction. Batches preserve parent IDs and ordering. Suite metrics run after commit.
+Later evidence reads verify stored bytes again. See [performance validation](performance-validation.md)
+for the disposable fixtures, results and recovery steps.

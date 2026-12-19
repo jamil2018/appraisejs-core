@@ -230,6 +230,14 @@ Install the browser runtime before browser-backed checks if you used the locked 
 npm run install-playwright
 ```
 
+After a production build, run `npm run validate:e2e` for the full suite. It starts
+separate local servers with disposable databases for the ordinary specs, Journey
+evidence, and the checkout pilot with its test provider. This keeps fixture resets
+from deleting records referenced by completed Journeys. The scaffold omits the pilot.
+Use `npm run validate:e2e -- --list` to inspect the groups. Other arguments pass
+directly to Playwright. For a focused checkout pilot run, use
+`npm run validate:e2e -- --config=e2e/chat-journey.playwright.config.ts chat-first-checkout-pilot.spec.ts`.
+
 ## Database Migrations
 
 ### Creating Migrations

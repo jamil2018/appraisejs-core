@@ -47,10 +47,14 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
   const preferredProvider = requestedProvider.data
   const defaultSelection =
     !preferredProvider && !isChatGptReviewMode() ? sharedTaskProviderDefault(initialProviderChoices) : undefined
+  const [environments, templates] = await Promise.all([
+    listJourneyEnvironments(project.id),
+    listJourneyTemplates(project.id),
+  ])
   return (
     <QualityJourneyCreateForm
-      environments={await listJourneyEnvironments(project.id)}
-      templateOptions={(await listJourneyTemplates(project.id)).map(({ id, name, description }) => ({
+      environments={environments}
+      templateOptions={templates.map(({ id, name, description }) => ({
         id,
         name,
         description,

@@ -81,7 +81,7 @@
     "setup": "npm run install-dependencies && npm run setup:git && npm run setup:graphify && npm run setup-env && npm run generate-db-client && npm run migrate-db && npm run sync-step-definitions && npm run install-playwright",
     "test": "cucumber-js",
     "validate:unit": "node --import tsx scripts/run-vitest.ts",
-    "validate:e2e": "playwright test",
+    "validate:e2e": "node e2e/run-suite.mjs",
     "validate:e2e:smoke": "playwright test --grep @smoke",
     "validate": "npm run validate:unit && npm run validate:e2e",
     "quality:fallow": "fallow --format json --quiet --explain",

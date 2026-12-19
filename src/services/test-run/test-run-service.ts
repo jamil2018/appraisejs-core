@@ -138,8 +138,8 @@ async function getTestRunPageItems(input: {
   const runs = await prisma.testRun.findMany({
     where: { AND: [input.whereClause, { targetProjectId: input.targetProjectId }, cursorWhere] },
     include: {
-      testCases: true,
-      tags: true,
+      _count: { select: { testCases: true } },
+      tags: { select: { id: true, name: true, type: true } },
       environment: true,
       runtimeCapsuleExecutionAttempt: runAttemptSelection,
       qualityJourneyExecutionBinding: journeyRunBindingSelection,
@@ -147,7 +147,14 @@ async function getTestRunPageItems(input: {
     orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
     take: input.limit + 1,
   })
-  return runs.map(withRunSummary)
+  return runs.map(run => {
+    const { _count, ...summaryInput } = run
+    return {
+      ...withRunSummary(summaryInput),
+      testCaseCount: _count.testCases,
+      environment: { name: run.environment.name },
+    }
+  })
 }
 
 export async function getTestRunByIdOrThrow(id: string, targetProjectId: string) {

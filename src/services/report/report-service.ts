@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { moduleReportWhere } from '@/services/module/module-execution-scope'
 import prisma from '@/config/db-config'
 import {
@@ -111,111 +112,9 @@ async function getReportStorageTestRun(testRunId: string, client: PrismaClient =
   })
 }
 
-async function createReportShell(testRun: ReportStorageTestRun, reportPath: string, client: PrismaClient = prisma) {
-  return client.report.create({
-    data: {
-      name: `Test Run Report - ${testRun.name}`,
-      description: `Report for test run: ${testRun.name}`,
-      // This is display metadata. Artifact retrieval always goes through the capsule.
-      reportPath,
-      testRunId: testRun.id,
-      targetProjectId: testRun.targetProjectId,
-    },
-  })
-}
-
-async function createReportFeature(reportId: string, feature: ParsedReportFeature, client: PrismaClient = prisma) {
-  const reportFeature = await client.reportFeature.create({
-    data: {
-      reportId,
-      name: feature.name,
-      description: feature.description,
-      uri: feature.uri,
-      line: feature.line,
-      keyword: feature.keyword,
-    },
-  })
-
-  for (const tag of feature.tags) {
-    await client.reportFeatureTag.create({
-      data: {
-        reportFeatureId: reportFeature.id,
-        tagName: tag.name,
-        line: tag.line,
-      },
-    })
-  }
-
-  return reportFeature
-}
-
-async function createReportScenario(
-  reportFeatureId: string,
-  scenario: ParsedReportScenario,
-  client: PrismaClient = prisma,
-) {
-  const reportScenario = await client.reportScenario.create({
-    data: {
-      reportFeatureId,
-      name: scenario.name,
-      description: scenario.description,
-      line: scenario.line,
-      keyword: scenario.keyword,
-      type: scenario.type,
-      cucumberId: scenario.cucumberId,
-    },
-  })
-
-  for (const tag of scenario.tags) {
-    await client.reportScenarioTag.create({
-      data: {
-        reportScenarioId: reportScenario.id,
-        tagName: tag.name,
-        line: tag.line,
-      },
-    })
-  }
-
-  return reportScenario
-}
-
-async function createReportScenarioExecutionRows(
-  reportScenarioId: string,
-  scenario: ParsedReportScenario,
-  client: PrismaClient = prisma,
-) {
-  for (const step of scenario.steps) {
-    await client.reportStep.create({
-      data: {
-        reportScenarioId,
-        keyword: getStepKeywordEnum(step.keyword),
-        line: step.line,
-        name: step.name,
-        matchLocation: step.matchLocation,
-        status: getStepStatusEnum(step.status),
-        duration: String(step.duration),
-        errorMessage: step.errorMessage,
-        errorTrace: step.errorTrace,
-        screenshotPath: step.screenshotPath,
-        hidden: step.hidden,
-        order: step.order,
-      },
-    })
-  }
-
-  for (const hook of scenario.hooks) {
-    await client.reportHook.create({
-      data: {
-        reportScenarioId,
-        keyword: getStepKeywordEnum(hook.keyword),
-        status: getStepStatusEnum(hook.status),
-        duration: String(hook.duration),
-        errorMessage: hook.errorMessage,
-        errorTrace: hook.errorTrace,
-        hidden: hook.hidden,
-      },
-    })
-  }
+// Keep even the widest row (ReportStep) below SQLite's 999 parameter limit.
+async function insertBatches<T>(rows: T[], insert: (data: T[]) => Promise<unknown>) {
+  for (let offset = 0; offset < rows.length; offset += 50) await insert(rows.slice(offset, offset + 50))
 }
 
 function getScenarioDuration(scenario: ParsedReportScenario) {
@@ -225,49 +124,7 @@ function getScenarioDuration(scenario: ParsedReportScenario) {
   )
 }
 
-async function linkReportScenarioToTestCase(
-  reportId: string,
-  reportScenarioId: string,
-  scenario: ParsedReportScenario,
-  testRun: ReportStorageTestRun,
-  executedTestCases: ExecutedTestCaseSets,
-  client: PrismaClient = prisma,
-  frozenLink?: { id: string; testRunId: string; testCaseId: string; testSuiteId: string | null },
-) {
-  const matchedTestCase = requiresFrozenJourneyMatching(testRun)
-    ? frozenLink
-    : findMatchingTestRunTestCase(testRun.testCases, {
-        scenarioName: scenario.name,
-        scenarioTags: scenario.tags.map(tag => tag.name),
-      })
-
-  if (!matchedTestCase) {
-    return
-  }
-
-  if (matchedTestCase.testSuiteId) {
-    executedTestCases.suiteIds.add(matchedTestCase.testSuiteId)
-  } else {
-    executedTestCases.legacyTestCaseIds.add(matchedTestCase.testCaseId)
-  }
-
-  await client.reportTestCase.create({
-    data: {
-      reportId,
-      testCaseId: matchedTestCase.testCaseId,
-      testRunTestCaseId: matchedTestCase.id,
-      reportScenarioId,
-      duration: String(getScenarioDuration(scenario)),
-    },
-  })
-}
-
-async function createParsedReportGraph(
-  reportId: string,
-  parsedReport: ParsedReport,
-  testRun: ReportStorageTestRun,
-  client: PrismaClient = prisma,
-) {
+function prepareReportGraph(parsedReport: ParsedReport, testRun: ReportStorageTestRun) {
   let frozenLinks:
     | ReadonlyArray<{ link: { id: string; testRunId: string; testCaseId: string; testSuiteId: string | null } }>
     | undefined
@@ -289,26 +146,83 @@ async function createParsedReportGraph(
     legacyTestCaseIds: new Set<string>(),
   }
 
-  for (const feature of parsedReport.features) {
-    const reportFeature = await createReportFeature(reportId, feature, client)
-
-    for (const scenario of feature.scenarios) {
-      const reportScenario = await createReportScenario(reportFeature.id, scenario, client)
-      await createReportScenarioExecutionRows(reportScenario.id, scenario, client)
-      await linkReportScenarioToTestCase(
+  const features: Prisma.ReportFeatureCreateManyInput[] = []
+  const featureTags: Prisma.ReportFeatureTagCreateManyInput[] = []
+  const scenarios: Prisma.ReportScenarioCreateManyInput[] = []
+  const scenarioTags: Prisma.ReportScenarioTagCreateManyInput[] = []
+  const steps: Prisma.ReportStepCreateManyInput[] = []
+  const hooks: Prisma.ReportHookCreateManyInput[] = []
+  const links: Prisma.ReportTestCaseCreateManyInput[] = []
+  const reportId = randomUUID()
+  for (const { tags, scenarios: children, ...feature } of parsedReport.features) {
+    const reportFeatureId = randomUUID()
+    features.push({ ...feature, id: reportFeatureId, reportId })
+    for (const tag of tags) featureTags.push({ reportFeatureId, tagName: tag.name, line: tag.line })
+    for (const child of children) {
+      const { tags, steps: actions, hooks: events, ...scenario } = child
+      const reportScenarioId = randomUUID()
+      scenarios.push({ ...scenario, id: reportScenarioId, reportFeatureId })
+      for (const tag of tags) scenarioTags.push({ reportScenarioId, tagName: tag.name, line: tag.line })
+      for (const step of actions)
+        steps.push({
+          ...step,
+          reportScenarioId,
+          keyword: getStepKeywordEnum(step.keyword),
+          status: getStepStatusEnum(step.status),
+          duration: String(step.duration),
+        })
+      for (const hook of events)
+        hooks.push({
+          ...hook,
+          reportScenarioId,
+          keyword: getStepKeywordEnum(hook.keyword),
+          status: getStepStatusEnum(hook.status),
+          duration: String(hook.duration),
+        })
+      const matched = frozenLinks
+        ? frozenLinks[scenarioIndex]?.link
+        : findMatchingTestRunTestCase(testRun.testCases, {
+            scenarioName: scenario.name,
+            scenarioTags: tags.map(tag => tag.name),
+          })
+      scenarioIndex++
+      if (!matched) continue
+      if (matched.testSuiteId) executedTestCases.suiteIds.add(matched.testSuiteId)
+      else executedTestCases.legacyTestCaseIds.add(matched.testCaseId)
+      links.push({
         reportId,
-        reportScenario.id,
-        scenario,
-        testRun,
-        executedTestCases,
-        client,
-        frozenLinks?.[scenarioIndex]?.link,
-      )
-      scenarioIndex += 1
+        testCaseId: matched.testCaseId,
+        testRunTestCaseId: matched.id,
+        reportScenarioId,
+        duration: String(getScenarioDuration(child)),
+      })
     }
   }
+  return { reportId, executedTestCases, features, featureTags, scenarios, scenarioTags, steps, hooks, links }
+}
 
-  return executedTestCases
+async function persistReport(
+  tx: Prisma.TransactionClient,
+  testRun: ReportStorageTestRun,
+  graph: ReturnType<typeof prepareReportGraph>,
+) {
+  await tx.report.create({
+    data: {
+      id: graph.reportId,
+      name: `Test Run Report - ${testRun.name}`,
+      description: `Report for test run: ${testRun.name}`,
+      reportPath: 'reports/cucumber.json',
+      testRunId: testRun.id,
+      targetProjectId: testRun.targetProjectId,
+    },
+  })
+  await insertBatches(graph.features, data => tx.reportFeature.createMany({ data }))
+  await insertBatches(graph.featureTags, data => tx.reportFeatureTag.createMany({ data }))
+  await insertBatches(graph.scenarios, data => tx.reportScenario.createMany({ data }))
+  await insertBatches(graph.scenarioTags, data => tx.reportScenarioTag.createMany({ data }))
+  await insertBatches(graph.steps, data => tx.reportStep.createMany({ data }))
+  await insertBatches(graph.hooks, data => tx.reportHook.createMany({ data }))
+  await insertBatches(graph.links, data => tx.reportTestCase.createMany({ data }))
 }
 
 async function getLegacySuiteIds(testCaseIds: Set<string>, client: PrismaClient = prisma) {
@@ -398,11 +312,10 @@ export async function storeReportFromFileService(
       { runId: testRunId, kind: 'report' },
     )
     const parsedReport = parseCucumberReportText(managedReportText)
-    const report = await createReportShell(testRun, 'reports/cucumber.json', client)
-    const executedTestCases = await createParsedReportGraph(report.id, parsedReport, testRun, client)
-    await updateExecutedSuiteMetrics(testRun, executedTestCases, client)
-
-    return { success: true, reportId: report.id }
+    const graph = prepareReportGraph(parsedReport, testRun)
+    await client.$transaction(tx => persistReport(tx, testRun, graph))
+    await updateExecutedSuiteMetrics(testRun, graph.executedTestCases, client)
+    return { success: true, reportId: graph.reportId }
   } catch (error) {
     console.error(`[ReportService] Error storing report from file ${reportPath}:`, error)
     return {

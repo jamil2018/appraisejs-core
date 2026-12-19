@@ -229,13 +229,13 @@ function evidenceHarness() {
     testRunLog: {},
     testRunTestCase: { updateMany: vi.fn(async () => ({ count: 1 })) },
     report: { create: create() },
-    reportFeature: { create: create() },
-    reportFeatureTag: { create: create() },
-    reportScenario: { create: create() },
-    reportScenarioTag: { create: create() },
-    reportStep: { create: create() },
-    reportHook: { create: create() },
-    reportTestCase: { create: create() },
+    reportFeature: { createMany: create() },
+    reportFeatureTag: { createMany: create() },
+    reportScenario: { createMany: create() },
+    reportScenarioTag: { createMany: create() },
+    reportStep: { createMany: create() },
+    reportHook: { createMany: create() },
+    reportTestCase: { createMany: create() },
     $transaction: vi.fn(),
   }
   client.$transaction.mockImplementation(async callback => callback(client))
@@ -256,8 +256,8 @@ describe('Journey status/report/summary share frozen selection', () => {
       counts: { expectedTestCases: 1, matchedScenarios: 1, unmatchedScenarios: 0 },
     })
     expect(await storeReportFromFileService('run', 'reports/cucumber.json', db)).toMatchObject({ success: true })
-    expect(client.reportTestCase.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ testCaseId: 'case', testRunTestCaseId: 'link' }),
+    expect(client.reportTestCase.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ testCaseId: 'case', testRunTestCaseId: 'link' })],
     })
   })
 
@@ -276,7 +276,7 @@ describe('Journey status/report/summary share frozen selection', () => {
         success: false,
         reason: 'storage_failed',
       })
-      expect(client.reportTestCase.create).not.toHaveBeenCalled()
+      expect(client.reportTestCase.createMany).not.toHaveBeenCalled()
     },
   )
 
@@ -292,7 +292,7 @@ describe('Journey status/report/summary share frozen selection', () => {
       if (mutation === 'run') row.runId = 'foreign'
       expect(await summarizeRunEvidence('run', db)).toMatchObject({ evidenceHealth: 'invalid_stale_runtime' })
       expect(await storeReportFromFileService('run', 'reports/cucumber.json', db)).toMatchObject({ success: false })
-      expect(client.reportTestCase.create).not.toHaveBeenCalled()
+      expect(client.reportTestCase.createMany).not.toHaveBeenCalled()
     },
   )
 

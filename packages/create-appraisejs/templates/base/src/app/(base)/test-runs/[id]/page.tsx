@@ -12,6 +12,7 @@ import { historicalRunChoices, readHistoricalRerun } from '@/services/test-run/h
 import { getTestRunByIdAction } from '@/actions/test-run/test-run-actions'
 import { TestRunDetails } from '@/components/test-run/test-run-details'
 import { TestRunHeader } from '@/components/test-run/test-run-header'
+import { TestRunLiveProvider } from '@/components/test-run/test-run-live-provider'
 import { getTestRunDetailsData } from '@/components/test-run/test-run-details-helpers'
 import { TestRunLogPanel } from '@/components/test-run/test-run-log-panel'
 import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
@@ -82,7 +83,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
       ? await readHistoricalRerun({ ...scope, ...(selected && { scenarioRevisionId: selected.scenarioRevisionId }) })
       : null
   return (
-    <>
+    <TestRunLiveProvider key={testRun.id} initialTestRun={testRun}>
       <TestRunHeader
         context={selectedModule?.name ?? activeProject.displayName}
         back={
@@ -161,6 +162,6 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
 
         <TestRunLogPanel runId={testRun.runId} projectId={testRun.targetProjectId} status={testRun.status} />
       </div>
-    </>
+    </TestRunLiveProvider>
   )
 }

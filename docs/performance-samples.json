@@ -1,0 +1,312 @@
+{
+  "baseline1": [
+    {
+      "label": "suite",
+      "queries": 108,
+      "median": 19.538,
+      "p95": 24.184,
+      "samples": [18.613, 18.662, 18.903, 19.27, 19.465, 19.611, 19.812, 20.032, 20.74, 24.184]
+    },
+    {
+      "label": "form",
+      "queries": 108,
+      "median": 18.582,
+      "p95": 22.334,
+      "samples": [17.889, 18.075, 18.272, 18.31, 18.526, 18.638, 18.89, 18.931, 20.097, 22.334]
+    },
+    {
+      "label": "report",
+      "queries": 602,
+      "median": 294.977,
+      "p95": 348.508,
+      "samples": [260.856, 271.032, 276.753, 282.179, 293.294, 296.66, 320.254, 342.565, 347.181, 348.508]
+    },
+    {
+      "label": "progress1000",
+      "queries": 0,
+      "median": 0.279,
+      "p95": 0.326,
+      "samples": [0.193, 0.207, 0.225, 0.266, 0.275, 0.283, 0.301, 0.303, 0.313, 0.326]
+    },
+    {
+      "label": "progress20000",
+      "queries": 0,
+      "median": 2.9675,
+      "p95": 3.736,
+      "samples": [2.884, 2.907, 2.926, 2.936, 2.957, 2.978, 2.982, 3.007, 3.299, 3.736]
+    }
+  ],
+  "baseline2": [
+    {
+      "label": "suite",
+      "queries": 108,
+      "median": 19.089,
+      "p95": 21.155,
+      "samples": [18.365, 18.437, 18.734, 18.821, 18.949, 19.229, 19.429, 19.579, 20.54, 21.155]
+    },
+    {
+      "label": "form",
+      "queries": 108,
+      "median": 18.2965,
+      "p95": 19.273,
+      "samples": [17.764, 18.064, 18.068, 18.244, 18.25, 18.343, 18.508, 18.825, 18.91, 19.273]
+    },
+    {
+      "label": "report",
+      "queries": 602,
+      "median": 279.183,
+      "p95": 450.345,
+      "samples": [247.573, 253.57, 265.328, 273.454, 276.041, 282.325, 285.493, 289.075, 306.857, 450.345]
+    },
+    {
+      "label": "progress1000",
+      "queries": 0,
+      "median": 0.2805,
+      "p95": 0.331,
+      "samples": [0.206, 0.223, 0.224, 0.277, 0.278, 0.283, 0.301, 0.303, 0.315, 0.331]
+    },
+    {
+      "label": "progress20000",
+      "queries": 0,
+      "median": 2.974,
+      "p95": 3.953,
+      "samples": [2.843, 2.932, 2.933, 2.938, 2.945, 3.003, 3.028, 3.114, 3.4, 3.953]
+    }
+  ],
+  "trial1": [
+    {
+      "label": "suite",
+      "queries": 9,
+      "median": 4.2365,
+      "p95": 4.805,
+      "samples": [3.891, 3.986, 4.073, 4.093, 4.221, 4.252, 4.428, 4.625, 4.661, 4.805]
+    },
+    {
+      "label": "form",
+      "queries": 9,
+      "median": 3.939,
+      "p95": 4.622,
+      "samples": [3.817, 3.871, 3.889, 3.908, 3.916, 3.962, 4.037, 4.05, 4.076, 4.622]
+    },
+    {
+      "label": "report",
+      "queries": 16,
+      "median": 19.9525,
+      "p95": 22.219,
+      "samples": [18.404, 18.684, 19.332, 19.493, 19.695, 20.21, 20.581, 20.643, 20.855, 22.219]
+    },
+    {
+      "label": "progress1000",
+      "queries": 0,
+      "median": 0.1095,
+      "p95": 0.259,
+      "samples": [0.075, 0.081, 0.094, 0.102, 0.105, 0.114, 0.181, 0.2, 0.23, 0.259]
+    },
+    {
+      "label": "progress20000",
+      "queries": 0,
+      "median": 0.69,
+      "p95": 0.949,
+      "samples": [0.615, 0.677, 0.678, 0.684, 0.689, 0.691, 0.694, 0.713, 0.74, 0.949]
+    }
+  ],
+  "trial2": [
+    {
+      "label": "grouped",
+      "materializeMs": 110.49274999999989,
+      "preflightMs": 683.0264580000003
+    },
+    {
+      "label": "suite",
+      "queries": 9,
+      "median": 3.9455,
+      "p95": 5.323,
+      "samples": [3.664, 3.734, 3.895, 3.914, 3.941, 3.95, 3.95, 4.036, 4.113, 5.323]
+    },
+    {
+      "label": "form",
+      "queries": 9,
+      "median": 3.5815,
+      "p95": 3.8,
+      "samples": [3.447, 3.504, 3.526, 3.536, 3.578, 3.585, 3.664, 3.696, 3.704, 3.8]
+    },
+    {
+      "label": "report",
+      "queries": 16,
+      "median": 18.0625,
+      "p95": 19.93,
+      "samples": [16.254, 17.367, 17.549, 17.89, 18.036, 18.089, 18.774, 19.182, 19.495, 19.93]
+    },
+    {
+      "label": "progress1000",
+      "queries": 0,
+      "median": 0.0775,
+      "p95": 0.113,
+      "samples": [0.073, 0.074, 0.075, 0.077, 0.077, 0.078, 0.087, 0.087, 0.089, 0.113]
+    },
+    {
+      "label": "progress20000",
+      "queries": 0,
+      "median": 0.713,
+      "p95": 0.747,
+      "samples": [0.622, 0.638, 0.705, 0.71, 0.713, 0.713, 0.715, 0.717, 0.74, 0.747]
+    },
+    {
+      "label": "capsule",
+      "createMs": 3.448791,
+      "reuseMs": 1.6799589999999966,
+      "verifyMs": 0.709290999999979
+    },
+    {
+      "label": "chat-cold",
+      "bindMs": 2.3164579999999546,
+      "firstDeltaMs": 3.348291999999958
+    },
+    {
+      "label": "chat-warm",
+      "bindMs": 0.054417000000000826,
+      "firstDeltaMs": 0.1655420000000163
+    },
+    {
+      "label": "list",
+      "before": 20561,
+      "after": 658
+    }
+  ],
+  "io": [
+    "{",
+    "  width: 1,",
+    "  before: { plan: 'SCAN links', ms: 26.86, insertMs: 4.249 },",
+    "  after: {",
+    "    plan: 'SEARCH links USING INDEX parent_idx (parent=?)',",
+    "    ms: 0.083,",
+    "    insertMs: 7.846",
+    "  }",
+    "}",
+    "{",
+    "  width: 10,",
+    "  before: { plan: 'SCAN links', ms: 26.997, insertMs: 4.264 },",
+    "  after: {",
+    "    plan: 'SEARCH links USING INDEX parent_idx (parent=?)',",
+    "    ms: 0.433,",
+    "    insertMs: 7.771",
+    "  }",
+    "}",
+    "{",
+    "  width: 50,",
+    "  before: { plan: 'SCAN links', ms: 28.416, insertMs: 4.25 },",
+    "  after: {",
+    "    plan: 'SEARCH links USING INDEX parent_idx (parent=?)',",
+    "    ms: 1.854,",
+    "    insertMs: 7.732",
+    "  }",
+    "}",
+    "{ size: 4096, normal: 0.194, clone: 0.15, verify: 0.029 }",
+    "{ size: 1048576, normal: 1.158, clone: 1.161, verify: 0.542 }",
+    "{ size: 8388608, normal: 8.301, clone: 8.427, verify: 4.445 }"
+  ],
+  "entryBytes": {
+    "before": [
+      "{ route: 'test-cases', bytes: 769354, gzip: 246698 }",
+      "{ route: 'test-cases/create', bytes: 2882971, gzip: 951483 }",
+      "{ route: 'test-runs/[id]', bytes: 952789, gzip: 303113 }",
+      "{ route: 'quality-journeys/[journeyId]', bytes: 1926794, gzip: 593718 }"
+    ],
+    "after": [
+      "{ route: 'test-cases', bytes: 769354, gzip: 247525 }",
+      "{ route: 'test-cases/create', bytes: 1064207, gzip: 336614 }",
+      "{ route: 'test-runs/[id]', bytes: 954959, gzip: 304606 }",
+      "{ route: 'quality-journeys/[journeyId]', bytes: 1746127, gzip: 533830 }"
+    ]
+  },
+  "linkedStorageAndOpen": [
+    {
+      "label": "before",
+      "queries": 724,
+      "median": 477.23699999999997,
+      "p95": 540.331,
+      "samples": [399.823, 441.233, 446.559, 469.143, 475.925, 478.549, 482.374, 491.381, 530.551, 540.331]
+    },
+    {
+      "label": "after",
+      "queries": 40,
+      "median": 42.786500000000004,
+      "p95": 97.759,
+      "samples": [37.711, 40.374, 41.564, 42.148, 42.633, 42.94, 42.944, 43.37, 45.509, 97.759]
+    }
+  ],
+  "relationPlans": [
+    [
+      "TestRunTestCase_testRunId_idx",
+      "SCAN TestRunTestCase",
+      "SEARCH TestRunTestCase USING INDEX TestRunTestCase_testRunId_idx (testRunId=?)"
+    ],
+    [
+      "TestRunTestCase_testCaseId_idx",
+      "SCAN TestRunTestCase",
+      "SEARCH TestRunTestCase USING INDEX TestRunTestCase_testCaseId_idx (testCaseId=?)"
+    ],
+    [
+      "TestRunTestCase_testSuiteId_idx",
+      "SCAN TestRunTestCase",
+      "SEARCH TestRunTestCase USING INDEX TestRunTestCase_testSuiteId_idx (testSuiteId=?)"
+    ],
+    ["Report_testRunId_idx", "SCAN Report", "SEARCH Report USING INDEX Report_testRunId_idx (testRunId=?)"],
+    [
+      "ReportFeature_reportId_idx",
+      "SCAN ReportFeature",
+      "SEARCH ReportFeature USING INDEX ReportFeature_reportId_idx (reportId=?)"
+    ],
+    [
+      "ReportFeatureTag_reportFeatureId_idx",
+      "SCAN ReportFeatureTag",
+      "SEARCH ReportFeatureTag USING INDEX ReportFeatureTag_reportFeatureId_idx (reportFeatureId=?)"
+    ],
+    [
+      "ReportScenario_reportFeatureId_idx",
+      "SCAN ReportScenario",
+      "SEARCH ReportScenario USING INDEX ReportScenario_reportFeatureId_idx (reportFeatureId=?)"
+    ],
+    [
+      "ReportScenarioTag_reportScenarioId_idx",
+      "SCAN ReportScenarioTag",
+      "SEARCH ReportScenarioTag USING INDEX ReportScenarioTag_reportScenarioId_idx (reportScenarioId=?)"
+    ],
+    [
+      "ReportStep_reportScenarioId_idx",
+      "SCAN ReportStep",
+      "SEARCH ReportStep USING INDEX ReportStep_reportScenarioId_idx (reportScenarioId=?)"
+    ],
+    [
+      "ReportHook_reportScenarioId_idx",
+      "SCAN ReportHook",
+      "SEARCH ReportHook USING INDEX ReportHook_reportScenarioId_idx (reportScenarioId=?)"
+    ],
+    [
+      "ReportTestCase_reportId_idx",
+      "SCAN ReportTestCase",
+      "SEARCH ReportTestCase USING INDEX ReportTestCase_reportId_idx (reportId=?)"
+    ],
+    [
+      "ReportTestCase_testRunTestCaseId_idx",
+      "SCAN ReportTestCase",
+      "SEARCH ReportTestCase USING INDEX ReportTestCase_testRunTestCaseId_idx (testRunTestCaseId=?)"
+    ],
+    [
+      "ReportTestCase_reportScenarioId_idx",
+      "SCAN ReportTestCase",
+      "SEARCH ReportTestCase USING INDEX ReportTestCase_reportScenarioId_idx (reportScenarioId=?)"
+    ]
+  ],
+  "browser": {
+    "tableStatusActions": 30,
+    "otherPosts": 3,
+    "durationSeconds": 60.5,
+    "rows": 5,
+    "heapBytesAtOpenAndEnd": [8886476, 12871936],
+    "warmHeapBytesEveryFiveSeconds": [12906348, 12904432, 12918224, 12922844],
+    "runningRowsEmptyPopulatedEmptyBack": [0, 5, 0, 5],
+    "detailActionsPerMinute": [60, 30],
+    "tableActionsIn10Point5Seconds": [25, 5]
+  }
+}

@@ -19,6 +19,7 @@ import {
 import { reportByteVerificationMessage } from '@/services/test-run/journey-report-seal'
 import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 import { RuntimeCapsuleTestRunService } from '@/services/test-run/runtime-capsule-test-run-service'
+import { runProjectAction } from '@/actions/project-action-response'
 import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionResponse } from '@/services/shared/errors'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 
@@ -27,21 +28,17 @@ export async function getAllTestRunsAction(
   page?: { cursor?: string; limit?: number; moduleId?: string; q?: string },
   targetProjectId?: string,
 ): Promise<ActionResponse> {
-  try {
+  return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation(targetProjectId)
     const testRuns = page ? await listTestRuns(project.id, filter, page) : await listTestRuns(project.id, filter)
     return {
-      status: 200,
-      success: true,
       data: testRuns,
     }
-  } catch (error) {
-    return unknownErrorToActionResponse(error)
-  }
+  }, unknownErrorToActionResponse)
 }
 
 export async function getTestRunByIdAction(id: string, targetProjectId?: string): Promise<ActionResponse> {
-  try {
+  return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation(targetProjectId)
     const testRun = await getTestRunByIdOrThrow(id, project.id)
     if (testRun.evidenceHealth === 'valid' && (testRun.status === 'COMPLETED' || testRun.status === 'CANCELLED')) {
@@ -55,53 +52,36 @@ export async function getTestRunByIdAction(id: string, targetProjectId?: string)
           ? reportByteVerificationMessage[verification]
           : undefined
       return {
-        status: 200,
-        success: true,
         data: { ...testRun, evidenceHealth: evidence.evidenceHealth, reportVerificationNote },
       }
     }
     return {
-      status: 200,
-      success: true,
       data: testRun,
     }
-  } catch (error) {
-    if (error instanceof ServiceError) {
-      return serviceErrorToActionResponse(error)
-    }
-    return unknownErrorToActionResponse(error)
-  }
+  })
 }
 
 export async function deleteTestRunAction(id: string[]): Promise<ActionResponse> {
-  try {
+  return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
     await deleteTestRunsByIds(id, project.id)
 
     revalidatePath('/test-runs')
     revalidatePath('/')
     return {
-      status: 200,
-      success: true,
       message: 'Test run(s) deleted successfully',
     }
-  } catch (error) {
-    return unknownErrorToActionResponse(error)
-  }
+  }, unknownErrorToActionResponse)
 }
 
 export async function getAllTestSuiteTestCasesAction(targetProjectId?: string): Promise<ActionResponse> {
-  try {
+  return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation(targetProjectId)
     const testSuiteTestCases = await listTestSuiteTestCases(project.id)
     return {
-      status: 200,
-      success: true,
       data: testSuiteTestCases,
     }
-  } catch (error) {
-    return unknownErrorToActionResponse(error)
-  }
+  }, unknownErrorToActionResponse)
 }
 
 export async function getTestRunLogsAction(testRunId: string, targetProjectId?: string): Promise<ActionResponse> {
@@ -296,15 +276,11 @@ export async function cancelTestRunAction(testRunId: string): Promise<ActionResp
 }
 
 export async function checkTestRunNameUniqueAction(name: string, excludeId?: string): Promise<ActionResponse> {
-  try {
+  return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
     const nameExists = await isTestRunNameTaken(name, project.id, excludeId)
     return {
-      status: 200,
-      success: true,
       data: { isUnique: !nameExists },
     }
-  } catch (error) {
-    return unknownErrorToActionResponse(error)
-  }
+  }, unknownErrorToActionResponse)
 }

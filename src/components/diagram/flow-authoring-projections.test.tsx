@@ -147,6 +147,7 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByLabelText('width')).toHaveFocus()
     fireEvent.change(screen.getByLabelText('width'), { target: { value: '' } })
@@ -168,7 +169,7 @@ describe('flow authoring projections', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus())
   })
 
-  it('preserves raw invalid JSON drafts across Graph and Linear remounts and persists valid JSON as an object', () => {
+  it('preserves raw invalid JSON drafts across Graph and Linear remounts and persists valid JSON as an object', async () => {
     const seededNode = updateFlowInvocation(
       [{ nodeId: 'options', node: createAuthoredFlowNode(jsonDefinition, 'options') }],
       'options',
@@ -203,6 +204,7 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('options'), { target: { value: '{"draft":' } })
     expect(screen.getByLabelText('options')).toHaveValue('{"draft":')
@@ -223,7 +225,7 @@ describe('flow authoring projections', () => {
     expect(screen.getByLabelText('Persisted JSON')).toHaveTextContent('{"saved":true}')
   })
 
-  it('commits an edited invocation before an immediate parent save and reload', () => {
+  it('commits an edited invocation before an immediate parent save and reload', async () => {
     const node = createAuthoredFlowNode(definition, 'viewport')
     const Harness = () => {
       const [nodesOrder, setNodesOrder] = useState({ viewport: node } as NodeOrderMap)
@@ -255,6 +257,7 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('width'), { target: { value: '1440' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
@@ -265,7 +268,7 @@ describe('flow authoring projections', () => {
     expect(screen.getByText('When I set the viewport to 1440')).toBeVisible()
   })
 
-  it('renders an inserted invocation immediately when a form-level controller owns the canonical flow', () => {
+  it('renders an inserted invocation immediately when a form-level controller owns the canonical flow', async () => {
     const Harness = () => {
       const [nodesOrder, setNodesOrder] = useState({} as NodeOrderMap)
       const [view, setView] = useState<'graph' | 'linear'>('graph')
@@ -296,6 +299,7 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Add first step' }))
     chooseStepDefinition()
     fireEvent.change(screen.getByLabelText('width'), { target: { value: '1280' } })
@@ -311,7 +315,7 @@ describe('flow authoring projections', () => {
     expect(screen.getByText('When I set the viewport to 1280')).toBeVisible()
   })
 
-  it('applies the same add, edit, reorder, and remove sequence through graph and linear projections', () => {
+  it('applies the same add, edit, reorder, and remove sequence through graph and linear projections', async () => {
     const ProjectionHarness = ({ view }: { view: 'graph' | 'linear' }) => {
       const [nodesOrder, setNodesOrder] = useState({} as NodeOrderMap)
       const flow = useMemo(() => flowFromNodeOrder(nodesOrder), [nodesOrder])
@@ -336,6 +340,7 @@ describe('flow authoring projections', () => {
     }
 
     const graph = render(<ProjectionHarness view="graph" />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Add first step' }))
     chooseStepDefinition()
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
@@ -390,6 +395,7 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Open locator picker' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save Inline Locator' }))
@@ -409,7 +415,7 @@ describe('flow authoring projections', () => {
     expect(screen.getByRole('combobox', { name: 'Locator group' })).toHaveTextContent('Created login')
   })
 
-  it('edits a persisted deprecated Test Case reference in Graph and Linear without offering it for Add', () => {
+  it('edits a persisted deprecated Test Case reference in Graph and Linear without offering it for Add', async () => {
     const node = createAuthoredFlowNode(deprecatedDefinition, 'legacy')
     const Harness = () => {
       const [view, setView] = useState<'graph' | 'linear'>('graph')
@@ -446,6 +452,7 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
@@ -462,7 +469,7 @@ describe('flow authoring projections', () => {
     expect(screen.getByLabelText('Persisted Test Case reference')).toHaveTextContent('browser.viewport.set')
   })
 
-  it('edits a persisted deprecated Template Test Case reference in Graph and Linear without offering it for Add', () => {
+  it('edits a persisted deprecated Template Test Case reference in Graph and Linear without offering it for Add', async () => {
     const node = createTemplateAuthoredFlowNode(deprecatedDefinition, 'legacy')
     const Harness = () => {
       const [view, setView] = useState<'graph' | 'linear'>('graph')
@@ -503,6 +510,7 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByRole('dialog', { name: 'Configure step parameters' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
@@ -519,7 +527,7 @@ describe('flow authoring projections', () => {
     expect(screen.getByLabelText('Persisted Template reference')).toHaveTextContent('browser.viewport.set')
   })
 
-  it('keeps a deprecated create-from-template reference editable across Graph and Linear without offering it for Add', () => {
+  it('keeps a deprecated create-from-template reference editable across Graph and Linear without offering it for Add', async () => {
     const { convertedData } = getConvertedTemplateTestCaseData({
       id: 'template-legacy',
       name: 'Legacy viewport template',
@@ -578,6 +586,7 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save step' }))
     expect(screen.getByLabelText('Create from template reference')).toHaveTextContent('browser.viewport.legacy')
@@ -592,7 +601,7 @@ describe('flow authoring projections', () => {
     expect(screen.getByLabelText('Create from template reference')).toHaveTextContent('browser.viewport.set')
   })
 
-  it('keeps template invocation parameters in defaultValue shape and blocks blank required insertion', () => {
+  it('keeps template invocation parameters in defaultValue shape and blocks blank required insertion', async () => {
     const Harness = () => {
       const [nodesOrder, setNodesOrder] = useState({} as TemplateTestCaseNodeOrderMap)
       const flow = useMemo(() => flowFromNodeOrder(nodesOrder), [nodesOrder])
@@ -623,6 +632,7 @@ describe('flow authoring projections', () => {
     }
 
     render(<Harness />)
+    await screen.findByRole('region', { name: 'Graph step editor' })
     fireEvent.click(screen.getByRole('button', { name: 'Add first step' }))
     chooseStepDefinition()
     fireEvent.change(screen.getByLabelText('width'), { target: { value: '' } })

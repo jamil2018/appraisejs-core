@@ -453,7 +453,7 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
         await stale.getByRole('textbox', { name: 'Message' }).fill('Approve pending scenarios')
         await composer.fill('Approve pending scenarios')
         await composer.press('Enter')
-        await expect(page.getByRole('list', { name: 'Conversation messages' })).toContainText('1 scenario approved.')
+        await expect(page.getByRole('list', { name: 'Journey discussion' })).toContainText('1 scenario approved.')
         await stale.getByRole('textbox', { name: 'Message' }).press('Enter')
         await expect(stale.getByRole('alert').filter({ hasText: /changed|stale/i })).toBeVisible()
         await stale.close()

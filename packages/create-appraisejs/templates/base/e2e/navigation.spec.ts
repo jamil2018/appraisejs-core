@@ -452,9 +452,13 @@ test.describe('Navigation @navigation', () => {
     await expectPageHeading(page, 'Create Tag')
     await expect(page.locator('[data-page-transition]')).toHaveAttribute('data-page-transition-variant', 'slide')
 
-    await page.goto(buildModifyPath('/modules', seededIds.module))
-    await expectPageHeading(page, 'Name')
+    await page.goto(buildModifyPath('/tags', seededIds.tag))
+    await expectPageHeading(page, 'Modify Tag')
     await expect(page.locator('[data-page-transition]')).toHaveAttribute('data-page-transition-variant', 'slide')
+
+    await page.goto(buildModifyPath('/modules', seededIds.module))
+    await expect(page.getByRole('dialog', { name: 'Edit module' })).toBeVisible()
+    await expect(page.locator('[data-page-transition]')).toHaveAttribute('data-page-transition-variant', 'fade')
   })
 
   test('reduced motion navigation completes without an active entrance animation', async ({ page }) => {
@@ -487,7 +491,7 @@ test('empty libraries keep their heading and next action together on a narrow sc
 
   for (const [path, title, action] of [
     ['/test-runs', 'Test Runs', 'Create run'],
-    ['/reports', 'Reports', 'Start a Quality Journey'],
+    ['/reports', 'Reports', 'Prepare an independent run'],
   ]) {
     await page.goto(path)
     await expect(page.getByRole('heading', { name: title, level: 1, exact: true })).toBeInViewport()

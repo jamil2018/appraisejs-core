@@ -144,7 +144,7 @@ export async function editEnvironment(page: Page, id: string, nextName: string):
   await expectPageHeading(page, 'Modify Environment')
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(nextName)
   await saveForm(page)
-  await expect.poll(() => new URL(page.url()).pathname).toBe('/environments')
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/settings/environments')
 }
 
 export async function editTag(page: Page, id: string, nextName: string, expression: string): Promise<void> {

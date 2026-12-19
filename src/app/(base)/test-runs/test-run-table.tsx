@@ -1,19 +1,14 @@
 'use client'
 
-import { deleteTestRunAction, getTestRunByIdAction } from '@/actions/test-run/test-run-actions'
+import { deleteTestRunAction } from '@/actions/test-run/test-run-actions'
+import { getTestRunStatusesAction } from '@/actions/test-run/test-run-status-actions'
 import { DataTable } from '@/components/ui/data-table'
-import { Environment, Tag, TestRun, TestRunTestCase, TestRunStatus } from '@prisma/client'
+import { TestRunStatus } from '@prisma/client'
 import React, { useEffect, useState, useRef, useMemo } from 'react'
-import { testRunTableCols } from './test-run-table-columns'
-
-type TestRunData = TestRun & {
-  testCases: TestRunTestCase[]
-  tags: Tag[]
-  environment: Environment
-}
+import { testRunTableCols, type TestRunRow } from './test-run-table-columns'
 
 interface TestRunTableProps {
-  initialData: TestRunData[]
+  initialData: TestRunRow[]
   filter: 'recentFailed' | 'all'
   moduleId?: string
   q?: string
@@ -22,10 +17,12 @@ interface TestRunTableProps {
 }
 
 const TestRunTable = ({ initialData, filter = 'all', moduleId, q, cursor, searchToolbar }: TestRunTableProps) => {
-  const [testRuns, setTestRuns] = useState<TestRunData[]>(initialData)
+  const [testRuns, setTestRuns] = useState<TestRunRow[]>(initialData)
+  const targetProjectId = initialData[0].targetProjectId
   const columns = useMemo(() => testRunTableCols(moduleId, filter, q, cursor), [moduleId, filter, q, cursor])
   const viewKey = `test-runs:${initialData[0].targetProjectId}:${moduleId ?? 'project'}:${filter}`
   const pollingRef = useRef<NodeJS.Timeout | null>(null)
+  const requestPending = useRef(false)
 
   // Memoize running test run IDs to avoid unnecessary effect re-runs
   // Include RUNNING, QUEUED, and CANCELLING statuses for polling
@@ -59,67 +56,45 @@ const TestRunTable = ({ initialData, filter = 'all', moduleId, q, cursor, search
       return
     }
 
+    let active = true
     pollingRef.current = setInterval(() => {
+      if (requestPending.current) return
+      requestPending.current = true
       void (async () => {
         try {
-          const responses = await Promise.all(runningTestRunIds.map(id => getTestRunByIdAction(id)))
-
-          const updates = responses.flatMap(({ data, error }) => {
-            if (error || !data) {
-              return []
-            }
-
-            const testRun = data as TestRun & {
-              testCases: (TestRunTestCase & { testCase: { title: string } })[]
-              tags: Tag[]
-              environment: Environment
-            }
-
-            return [
-              {
-                ...testRun,
-                testCases: testRun.testCases.map(tc => ({
-                  id: tc.id,
-                  testRunId: tc.testRunId,
-                  testCaseId: tc.testCaseId,
-                  status: tc.status,
-                  result: tc.result,
-                })) as TestRunTestCase[],
-              } as TestRunData,
-            ]
-          })
-
+          const response = await getTestRunStatusesAction(runningTestRunIds, targetProjectId)
+          if (!active || !response.success) return
+          const updates = new Map(response.data.map(item => [item.id, item]))
           setTestRuns(prev =>
-            prev.map(tr => {
-              const update = updates.find(u => u.id === tr.id)
-              return update || tr
+            prev.map(run => {
+              const update = updates.get(run.id)
+              if (!update) return run
+              return {
+                ...run,
+                status: update.status,
+                result: update.result,
+                completedAt: update.completedAt,
+                evidenceHealth: update.evidenceHealth,
+                runSummary: update.runSummary,
+              }
             }),
           )
-
-          const stillRunning = updates.filter(
-            u =>
-              u.status === TestRunStatus.RUNNING ||
-              u.status === TestRunStatus.QUEUED ||
-              u.status === TestRunStatus.CANCELLING,
-          )
-
-          if (stillRunning.length === 0 && pollingRef.current) {
-            clearInterval(pollingRef.current)
-            pollingRef.current = null
-          }
         } catch (error) {
           console.error('Error polling test runs status:', error)
+        } finally {
+          requestPending.current = false
         }
       })()
     }, 2000) // Poll every 2 seconds
 
     return () => {
+      active = false
       if (pollingRef.current) {
         clearInterval(pollingRef.current)
         pollingRef.current = null
       }
     }
-  }, [runningTestRunIdsKey, runningTestRunIds])
+  }, [runningTestRunIdsKey, runningTestRunIds, targetProjectId])
 
   return (
     <>

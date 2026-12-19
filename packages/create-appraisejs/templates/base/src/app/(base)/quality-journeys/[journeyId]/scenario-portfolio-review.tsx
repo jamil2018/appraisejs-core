@@ -1,8 +1,10 @@
 'use client'
 
 import { Check, ChevronLeft, ChevronRight, Network } from 'lucide-react'
-import { Background, Controls, ReactFlow, type Edge, type Node } from '@xyflow/react'
-import '@xyflow/react/dist/style.css'
+import type { Edge, Node } from '@xyflow/react'
+import dynamic from 'next/dynamic'
+
+const ReadonlyFlow = dynamic(() => import('./scenario-dependency-flow'), { ssr: false })
 import { useRouter } from 'next/navigation'
 import { useRef, useState, useTransition } from 'react'
 
@@ -823,19 +825,7 @@ function ScenarioPortfolioReviewContent({
               role="region"
               tabIndex={0}
             >
-              <ReactFlow
-                edges={edges}
-                elementsSelectable={false}
-                fitView
-                fitViewOptions={{ padding: 0.16, maxZoom: 1 }}
-                minZoom={0.15}
-                nodes={nodes}
-                nodesConnectable={false}
-                nodesDraggable={false}
-              >
-                <Background />
-                <Controls showInteractive={false} />
-              </ReactFlow>
+              <ReadonlyFlow edges={edges} nodes={nodes} />
             </div>
           )}
           <div id="scenario-linear-dependency-view">

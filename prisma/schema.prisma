@@ -482,6 +482,10 @@ model TestRunTestCase {
   testCase        TestCase              @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
   testSuite       TestSuite?            @relation(fields: [testSuiteId], references: [id], onDelete: SetNull)
   reportTestCases ReportTestCase[]
+
+  @@index([testRunId])
+  @@index([testCaseId])
+  @@index([testSuiteId])
 }
 
 model TestRunRepositoryRevision {
@@ -2672,6 +2676,10 @@ model ReportTestCase {
   report            Report          @relation(fields: [reportId], references: [id], onDelete: Cascade)
   reportScenario    ReportScenario? @relation(fields: [reportScenarioId], references: [id], onDelete: SetNull)
   duration          String
+
+  @@index([reportId])
+  @@index([testRunTestCaseId])
+  @@index([reportScenarioId])
 }
 
 model Report {
@@ -2689,6 +2697,7 @@ model Report {
   targetProject   TargetProject    @relation(fields: [targetProjectId], references: [id], onDelete: Restrict)
 
   @@index([targetProjectId])
+  @@index([testRunId])
 }
 
 model ReportFeature {
@@ -2704,6 +2713,8 @@ model ReportFeature {
   report      Report             @relation(fields: [reportId], references: [id], onDelete: Cascade)
   tags        ReportFeatureTag[]
   scenarios   ReportScenario[]
+
+  @@index([reportId])
 }
 
 model ReportFeatureTag {
@@ -2713,6 +2724,8 @@ model ReportFeatureTag {
   line            Int
   createdAt       DateTime      @default(now())
   reportFeature   ReportFeature @relation(fields: [reportFeatureId], references: [id], onDelete: Cascade)
+
+  @@index([reportFeatureId])
 }
 
 model ReportScenario {
@@ -2731,6 +2744,8 @@ model ReportScenario {
   steps           ReportStep[]
   hooks           ReportHook[]
   reportTestCases ReportTestCase[]
+
+  @@index([reportFeatureId])
 }
 
 model ReportScenarioTag {
@@ -2740,6 +2755,8 @@ model ReportScenarioTag {
   line             Int
   createdAt        DateTime       @default(now())
   reportScenario   ReportScenario @relation(fields: [reportScenarioId], references: [id], onDelete: Cascade)
+
+  @@index([reportScenarioId])
 }
 
 model ReportStep {
@@ -2760,6 +2777,8 @@ model ReportStep {
   updatedAt        DateTime       @updatedAt
   reportScenario   ReportScenario @relation(fields: [reportScenarioId], references: [id], onDelete: Cascade)
   failureExplanations ReportFailureExplanation[]
+
+  @@index([reportScenarioId])
 }
 
 /// Evidence-bound annotations. A retained report or step is never rewritten to explain a failure.
@@ -2786,6 +2805,8 @@ model ReportHook {
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
   reportScenario   ReportScenario @relation(fields: [reportScenarioId], references: [id], onDelete: Cascade)
+
+  @@index([reportScenarioId])
 }
 
 model TestCaseMetrics {

@@ -4,7 +4,7 @@ import { DataTableColumnHeader } from '@/components/ui/data-table-column-header'
 import { ColumnDef } from '@tanstack/react-table'
 import { createDataTableSelectionColumn } from '@/components/ui/data-table-selection-column'
 import TableActions from '@/components/table/table-actions'
-import { BrowserEngine, Environment, Tag, TagType, TestRun, TestRunStatus, TestRunTestCase } from '@prisma/client'
+import { BrowserEngine, Tag, TagType, TestRun, TestRunStatus } from '@prisma/client'
 import { cancelTestRunAction, deleteTestRunAction } from '@/actions/test-run/test-run-actions'
 import { formatDateTime } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -39,17 +39,20 @@ const BrowserEngineIcon = {
   [BrowserEngine.WEBKIT]: <Compass className="size-4" />,
 }
 
+export type TestRunRow = TestRun & {
+  runSummary?: RunSummary
+  testCaseCount: number
+  tags: Pick<Tag, 'id' | 'name' | 'type'>[]
+  environment: { name: string }
+}
+
 export const testRunTableCols = (
   moduleId?: string,
   filter?: string,
   q?: string,
   cursor?: string,
-): ColumnDef<
-  TestRun & { runSummary?: RunSummary; testCases: TestRunTestCase[]; tags: Tag[]; environment: Environment }
->[] => [
-  createDataTableSelectionColumn<
-    TestRun & { runSummary?: RunSummary; testCases: TestRunTestCase[]; tags: Tag[]; environment: Environment }
-  >(row => row.name),
+): ColumnDef<TestRunRow>[] => [
+  createDataTableSelectionColumn<TestRunRow>(row => row.name),
   {
     accessorKey: 'name',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
@@ -101,11 +104,10 @@ export const testRunTableCols = (
     },
   },
   {
-    accessorKey: 'testCases',
+    accessorKey: 'testCaseCount',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Test Cases" />,
     cell: ({ row }) => {
-      const testCases = row.original.testCases
-      return <div>{testCases.length}</div>
+      return <div>{row.original.testCaseCount}</div>
     },
   },
   {

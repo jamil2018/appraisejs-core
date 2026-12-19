@@ -99,7 +99,7 @@ test.describe('Scoped authoring collections', () => {
         await expect(page.getByRole('main').getByRole('button', { name: collection.create })).toBeVisible()
       } else if (collection.path === 'test-cases') {
         await page.getByRole('button', { name: collection.create }).click()
-        await expect(page.getByRole('menuitem', { name: 'From scratch' })).toHaveAttribute(
+        await expect(page.getByRole('menuitem', { name: 'Manual test case', exact: true })).toHaveAttribute(
           'href',
           `/test-cases/create?project=${secondProjectId}`,
         )

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -95,7 +95,7 @@ describe('EnvironmentRegistry', () => {
     const dialog = screen.getByRole('dialog')
     expect(dialog).toHaveTextContent('1 selected outside the current search')
     expect(dialog).toHaveTextContent('Local')
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus())
   })
 
   it('keeps the displayed project on environment edit links', () => {
