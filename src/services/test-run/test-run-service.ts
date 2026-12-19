@@ -1163,7 +1163,7 @@ export async function readTestRunEvidenceSummary(
   runId: string,
   expectedTargetProjectId?: string,
   client: PrismaClient = prisma,
-  appraiseRoot = path.join(process.cwd(), '.appraise'),
+  appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
 ) {
   await assertExpectedTargetProject(runId, expectedTargetProjectId, client)
   return summarizeRunEvidence(runId, client, appraiseRoot)
@@ -1173,7 +1173,7 @@ export async function diagnoseTestRunEvidence(
   runId: string,
   expectedTargetProjectId?: string,
   client: PrismaClient = prisma,
-  appraiseRoot = path.join(process.cwd(), '.appraise'),
+  appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
 ) {
   const run = await client.testRun.findUnique({
     where: { runId },
@@ -1243,7 +1243,7 @@ export async function deleteTestRunsByIds(ids: string[], targetProjectId: string
 export async function getTestRunLogsService(
   testRunId: string,
   expectedTargetProjectId?: string,
-  appraiseRoot = path.join(process.cwd(), '.appraise'),
+  appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
   client: PrismaClient = prisma,
 ): Promise<LogEntry[]> {
   const capsule = await client.testRun.findUnique({
@@ -1262,7 +1262,7 @@ export async function getTestRunLogTailService(
   testRunId: string,
   expectedTargetProjectId: string,
   maxBytes: number,
-  appraiseRoot = path.join(process.cwd(), '.appraise'),
+  appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
   client: PrismaClient = prisma,
 ) {
   const capsule = await client.testRun.findUnique({

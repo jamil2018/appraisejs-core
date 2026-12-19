@@ -323,7 +323,9 @@ async function ordinaryCheckout(path: string, checkout: Checkout) {
   const git = join(path, '.git')
   if (checkout.gitDir !== git || !(await lstat(git)).isDirectory()) return false
   const metadata = ['HEAD', 'index', 'config', 'objects'].map(name => join(git, name))
-  const resolved = await Promise.all(metadata.map(entry => realpath(entry).catch(() => null)))
+  const resolved = await Promise.all(
+    metadata.map(entry => realpath(/* turbopackIgnore: true */ entry).catch(() => null)),
+  )
   if (resolved.some((entry, index) => entry !== metadata[index])) return false
   return !(await lstatIfPresent(join(git, 'objects', 'info', 'alternates')))
 }

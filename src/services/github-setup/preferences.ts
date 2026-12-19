@@ -11,8 +11,8 @@ export async function privateGithubDirectory(
   name: 'github-setup' | 'github-branch-receipts' | 'land-proposal-reviews' | 'land-proposal-jobs',
   create: boolean,
 ) {
-  const root = join(await realpath(process.cwd()), '.appraise')
-  const directory = join(root, name)
+  const root = join(/* turbopackIgnore: true */ await realpath(process.cwd()), '.appraise')
+  const directory = join(/* turbopackIgnore: true */ root, name)
   if (create) {
     await mkdir(root, { recursive: true, mode: 0o700 })
     if ((await realpath(root)) !== root) throw new Error('Unsafe preference root')
@@ -34,7 +34,7 @@ async function preferencePath(project: ActiveProjectContext, create: boolean) {
   const name = createHash('sha256')
     .update(JSON.stringify([project.id, project.canonicalIdentity]))
     .digest('hex')
-  return join(directory, name + '.json')
+  return join(/* turbopackIgnore: true */ directory, name + '.json')
 }
 
 export async function readGithubSetupPreference(project: ActiveProjectContext) {

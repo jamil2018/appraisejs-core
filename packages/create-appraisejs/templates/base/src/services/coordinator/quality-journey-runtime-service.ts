@@ -24,7 +24,7 @@ import {
 import { validateRetainedExecutionUseForTestRunInTransaction } from './quality-journey-shared-resource-use-service'
 
 type RuntimeInput = { executionCycleId: string }
-const defaultAppraiseRoot = () => path.join(process.cwd(), '.appraise')
+const defaultAppraiseRoot = () => path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise')
 const terminal = (status: string) => ['COMPLETED', 'CANCELLED'].includes(status)
 const terminalBindingStatus = (run: { status: string; result: string }) =>
   run.status === 'CANCELLED' ? 'CANCELLED' : run.result === 'PASSED' ? 'COMPLETED' : 'FAILED'

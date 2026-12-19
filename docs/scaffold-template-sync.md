@@ -8,6 +8,9 @@ The root app is the canonical source for scaffolded app behavior. `create-apprai
 base template plus small flavor overlays for starter and blank projects. Do not manually patch generated template
 contents when a root/base source change should flow through template preparation.
 
+Template preparation copies both `tsconfig.json` and `tsconfig.build.json` alongside `next.config.ts`.
+The production config extends the editor config and excludes test and mock files from Next.js type checking.
+
 ## Key Locations
 
 - Root app source: `src/`, `automation/`, `prisma/`, `public/`, `scripts/`, root config files

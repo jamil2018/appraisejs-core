@@ -198,7 +198,7 @@ export async function writeContentAddressedBlob(input: {
     return { path: paths.blobPath, status: 'created' }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-    const existing = await fs.readFile(paths.blobPath)
+    const existing = await fs.readFile(/* turbopackIgnore: true */ paths.blobPath)
     if (hashRuntimeCapsuleBytes(existing) !== input.contentHash)
       throw new Error('Existing runtime capsule blob is corrupt.')
     return { path: paths.blobPath, status: 'unchanged' }
@@ -219,7 +219,7 @@ export async function verifyContentAddressedBlob(input: {
     if (!stat.isFile() || stat.isSymbolicLink()) return 'corrupt'
     await assertRealContainment(paths.projectRoot, paths.blobPath)
     if (stat.size !== input.expectedSize) return 'corrupt'
-    const bytes = await fs.readFile(paths.blobPath)
+    const bytes = await fs.readFile(/* turbopackIgnore: true */ paths.blobPath)
     return hashRuntimeCapsuleBytes(bytes) === input.contentHash ? 'ready' : 'corrupt'
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'corrupt'

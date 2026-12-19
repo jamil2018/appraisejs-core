@@ -311,7 +311,7 @@ function summaryFromClassification(
 export async function summarizeRunEvidence(
   runId: string,
   client: EvidenceClient = prisma,
-  appraiseRoot = path.join(process.cwd(), '.appraise'),
+  appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
   scope?: RunScope,
 ): Promise<RunEvidenceSummary> {
   const testRun = await loadTestRunForEvidence(runId, client, scope)

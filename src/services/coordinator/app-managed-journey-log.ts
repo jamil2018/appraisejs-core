@@ -163,7 +163,7 @@ async function appendLine(directory: string, line: string) {
 
 function persist(line: string) {
   if (queued >= 128 || process.env.NODE_ENV === 'test') return
-  const directory = join(process.cwd(), '.appraisejs')
+  const directory = join(/* turbopackIgnore: true */ process.cwd(), '.appraisejs')
   queued++
   pending = pending
     .then(() => appendLine(directory, line + '\n'))

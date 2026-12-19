@@ -8,9 +8,9 @@ export { readTestRunArtifactText } from './test-run-artifact-access-service'
 export type TestRunArtifactContext = { appraiseRoot: string }
 
 export function createTestRunArtifactContext(
-  appraiseRoot = path.join(process.cwd(), '.appraise'),
+  appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
 ): TestRunArtifactContext {
-  return { appraiseRoot: path.resolve(appraiseRoot) }
+  return { appraiseRoot: path.resolve(/* turbopackIgnore: true */ appraiseRoot) }
 }
 
 export function createTestRunArtifactAccess(context: TestRunArtifactContext, client: PrismaClient = prisma) {

@@ -33,7 +33,7 @@ export function getAutomationReportRunDir(runId: string): string {
 }
 
 export function resolveProjectPath(targetPath: string): string {
-  return path.isAbsolute(targetPath) ? targetPath : path.join(process.cwd(), targetPath)
+  return path.isAbsolute(targetPath) ? targetPath : path.join(/* turbopackIgnore: true */ process.cwd(), targetPath)
 }
 
 export function toProjectRelativePath(targetPath: string): string {

@@ -62,7 +62,7 @@ function readInstallerPublicKey() {
   if (process.platform !== 'linux') throw new Error('Installer trust storage is not qualified on this platform')
   let current = '/'
   for (const component of dirname(anchorPath).split('/').filter(Boolean)) {
-    current = join(current, component)
+    current = join(/* turbopackIgnore: true */ current, component)
     const info = lstatSync(current)
     if (!info.isDirectory() || info.uid !== 0 || info.mode & 0o022)
       throw new Error('Installer trust directory is unqualified')

@@ -119,8 +119,8 @@ async function copyLegacyMutableWorkspace(): Promise<void> {
   }
 
   for (const directory of mutableLegacyDirectories) {
-    const sourceDirectory = path.join(legacyTestsRoot, directory)
-    const destinationDirectory = path.join(automationRoot, directory)
+    const sourceDirectory = path.join(/* turbopackIgnore: true */ legacyTestsRoot, directory)
+    const destinationDirectory = path.join(/* turbopackIgnore: true */ automationRoot, directory)
 
     if (await pathExists(sourceDirectory)) {
       await fs.cp(sourceDirectory, destinationDirectory, { recursive: true })

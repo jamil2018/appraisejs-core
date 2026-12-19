@@ -66,7 +66,7 @@ function attemptBlocker(state: string, processRegistered: boolean) {
 export async function readRuntimeCapsuleDiagnostic(
   input: { runId: string; expectedTargetProjectId?: string },
   client: PrismaClient = prisma,
-  appraiseRoot = path.join(process.cwd(), '.appraise'),
+  appraiseRoot = path.join(/* turbopackIgnore: true */ process.cwd(), '.appraise'),
 ) {
   const run = await client.testRun.findUniqueOrThrow({
     where: { runId: input.runId },
