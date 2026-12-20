@@ -1,4 +1,5 @@
 import prisma from '@/config/db-config'
+import { canOpenManualCaseEditor } from '@/services/test-case/manual-authoring-proof'
 import { hasTestCaseEditCoverage } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { DiscussRecordLink } from '@/components/navigation/discuss-record-link'
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
@@ -95,7 +96,10 @@ const ModifyTestCase = async ({
   }
 
   const back = authoringReturnTo(query?.back, testCase.targetProjectId)
-  if (!(await hasTestCaseEditCoverage(prisma, testCase.targetProjectId, testCase.id))) {
+  if (!(
+    (await hasTestCaseEditCoverage(prisma, testCase.targetProjectId, testCase.id)) ||
+    (await canOpenManualCaseEditor(prisma, testCase.targetProjectId, testCase.id))
+  )) {
     return (
       <div className="space-y-4">
         <PageHeader>Modify Test Case</PageHeader>

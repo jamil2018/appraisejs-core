@@ -47,7 +47,6 @@ const exactCoordinatorOperations: Readonly<Record<string, CoordinatorOperationId
 const coordinatorOperationPrefixes: ReadonlyArray<readonly [string, CoordinatorOperationId]> = [
   ['operation_', 'operations'],
   ['quality_journey_', 'quality-write'],
-  ['step_definition_', 'step-definitions-write'],
 ]
 
 export function referenceForMcpTool(name: string): PublicOperationReference {

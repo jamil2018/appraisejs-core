@@ -2,6 +2,7 @@ import { resolveLocator } from '../../locator.util.ts'
 import type { SelectorName } from '../../types.ts'
 import type { CustomWorld } from '../../world.ts'
 import type { BuiltinBrowserOperation } from '../builtin-contracts.ts'
+import { assertSealedPageOrigin } from '../sealed-origin.ts'
 
 export const tabsFramesDialogsBuiltins = [
   {
@@ -38,6 +39,14 @@ export const tabsFramesDialogsBuiltins = [
       if (!selector) throw new Error(`Selector ${elementName} not found`)
       const [popup] = await Promise.all([this.page.waitForEvent('popup'), this.page.locator(selector).click()])
       await popup.waitForLoadState('domcontentloaded')
+      // A popup event can arrive before its initial URL is reported, or while
+      // its initial document is still about:blank.
+      // Wait for the committed destination before switching the managed page.
+      const initialUrl = popup.url()
+      if (this.sealedBaseUrl && (!initialUrl || initialUrl === 'about:blank')) {
+        await popup.waitForURL(url => Boolean(url.toString()) && url.toString() !== 'about:blank', { timeout: 10_000 })
+      }
+      assertSealedPageOrigin(popup.url(), this.sealedBaseUrl)
       this.page = popup
     },
   },

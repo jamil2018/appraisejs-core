@@ -196,6 +196,22 @@ describe('target project service', () => {
     )
   })
 
+  it.each(['localhost', '127.0.0.1', '[::1]'])(
+    'refuses a URL project on a port owned by another project via %s',
+    async host => {
+      mockEnvironmentFindMany.mockResolvedValue([
+        { id: 'e', targetProjectId: 'other', name: 'Local', baseUrl: 'http://127.0.0.1:65535/' },
+      ])
+      await expect(registerTargetProject({ url: `http://${host}:65535` })).rejects.toMatchObject({
+        code: 'CONFLICT',
+        details: { code: 'ENVIRONMENT_ORIGIN_RESERVED' },
+      })
+      expect(mockEnvironmentUpsert).not.toHaveBeenCalled()
+      expect(mockTargetProjectCreate).not.toHaveBeenCalled()
+      expect(mockTargetProjectUpdate).not.toHaveBeenCalled()
+    },
+  )
+
   it('normalizes a remote target origin and creates its initial environment', async () => {
     mockTargetProjectCreate.mockResolvedValue({ id: 'remote-target', kind: 'REMOTE_BLACK_BOX' })
 

@@ -81,8 +81,11 @@ export async function runAppraiseHttpMcp(options: AppraiseHttpMcpOptions): Promi
         remoteAddress: req.socket.remoteAddress,
       })
     } catch (error) {
-      const requestError = error as HttpMcpRequestError
-      jsonRpcError(res, requestError.status ?? 403, requestError.code ?? -32001, requestError.message)
+      if (error instanceof HttpMcpRequestError) {
+        jsonRpcError(res, error.status, error.code, error.message)
+      } else {
+        jsonRpcError(res, 403, -32001, 'Local coordinator access unavailable. Reconnect the MCP client.')
+      }
       return
     }
 

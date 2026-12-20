@@ -14,13 +14,21 @@ import {
   managedJourneyProviderEnabled,
 } from './app-managed-provider-sender'
 import { appManagedAnalysisCredential } from './app-managed-analysis-credential'
-import { compileAppManagedTriageOutput } from './app-managed-triage-contract'
+import { appManagedTriageOutputSchema, compileAppManagedTriageOutput } from './app-managed-triage-contract'
+import { zodToJsonSchema } from './worker-json-schema'
 import { prepareAppManagedTriageTask } from './app-managed-triage-task'
 import { assertCurrentCoordinatorSession, readScopedQualityJourney } from './quality-journey-coordinator-session'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
 import { withAppManagedWorker, type AppManagedWorkerReservation } from './app-managed-worker-pool'
 import { prepareQualityJourneyTriage } from './quality-journey-triage-service'
 import { previewAppManagedOperatorTriage } from './app-managed-operator-triage-preview'
+import {
+  authorizeClaudeTriageOperatorRecovery,
+  getClaudeTriageOperatorRecovery,
+} from './app-managed-triage-operator-recovery'
+import { operatorFindingSchema } from './app-managed-operator-triage'
+import { validateQualityJourneyTriageReport } from './quality-journey-triage-validation'
+import { readInternalTriagerAssignment } from './quality-journey-triage-service'
 
 import {
   composeOperatorReport,
@@ -92,8 +100,9 @@ async function getTriageOwner(input: Input, client: PrismaClient = prisma) {
 async function triageTask(
   owner: Awaited<ReturnType<typeof getTriageOwner>>['owner'],
   client: PrismaClient,
-  mode: 'operator' | 'native',
+  mode: 'operator' | 'native' | 'operator-recovery',
   worker?: AppManagedWorkerReservation,
+  recovery?: { eventId: string; attemptId: string; failureHash: string; findingsHash: string; inputHash: string },
 ) {
   const principalId = owner.coordinatorPrincipalId
   return prepareAppManagedTriageTask(
@@ -105,6 +114,7 @@ async function triageTask(
     client,
     mode,
     worker,
+    recovery,
   )
 }
 
@@ -114,21 +124,89 @@ export async function getOperatorTriageAvailable(
 ) {
   const journey = await readScopedQualityJourney(input, client)
   return (
-    journey.stage === 'TRIAGE' &&
-    journey.status === 'ACTIVE' &&
-    journey.hostingMode === 'APP_SERVER_LOCAL_V1' &&
-    hasOperatorPreparation({ ...input, cycleId: journey.activeCycleId }, client)
+    (journey.stage === 'TRIAGE' &&
+      journey.status === 'ACTIVE' &&
+      journey.hostingMode === 'APP_SERVER_LOCAL_V1' &&
+      (await hasOperatorPreparation({ ...input, cycleId: journey.activeCycleId }, client))) ||
+    Boolean(await getClaudeTriageOperatorRecovery(input, client))
   )
 }
 
 export async function operatorTriage(
   input: Input,
-  decision: { inputHash: string; findings: OperatorFinding[] } | null,
+  decision: {
+    inputHash: string
+    findings: OperatorFinding[]
+    recovery?: { attemptId: string; failureHash: string; authorizeRecovery: true }
+  } | null,
   client: PrismaClient = prisma,
 ) {
+  if (decision?.recovery) {
+    const observed = await getClaudeTriageOperatorRecovery(input, client)
+    if (
+      !observed ||
+      observed.attemptId !== decision.recovery.attemptId ||
+      observed.failureHash !== decision.recovery.failureHash
+    )
+      conflict('The original Claude Triage recovery is unavailable. Reload before saving.')
+  }
   const { owner } = await getTriageOwner(input, client)
   if (!decision) return previewAppManagedOperatorTriage(owner, client)
-  const task = await triageTask(owner, client, 'operator')
+  let recovery:
+    { eventId: string; attemptId: string; failureHash: string; findingsHash: string; inputHash: string } | undefined
+  if (decision.recovery) {
+    if (decision.recovery.authorizeRecovery !== true) conflict('Operator recovery needs explicit human authorization.')
+    const preview = await previewAppManagedOperatorTriage(owner, client)
+    if (
+      preview.inputHash !== decision.inputHash ||
+      preview.expectedStateHash !== input.expectedStateHash ||
+      preview.recovery?.attemptId !== decision.recovery.attemptId ||
+      preview.recovery.failureHash !== decision.recovery.failureHash ||
+      preview.recovery.availableAt
+    )
+      conflict('The original report evidence, recovery, or lease changed. Reload before saving.')
+    const frozen = await client.$transaction(async tx => {
+      const current = await readScopedQualityJourney(input, tx)
+      const item = await tx.qualityJourneyWorkItem.findFirst({
+        where: {
+          id: { in: JSON.parse(current.activeWorkItemIdsJson) as string[] },
+          journeyId: input.journeyId,
+          targetProjectId: input.targetProjectId,
+          cycleId: current.activeCycleId,
+          role: 'TRIAGER',
+        },
+      })
+      if (!item) conflict('The original Triager assignment is unavailable.')
+      return readInternalTriagerAssignment(current, item, tx)
+    })
+    if (frozen.inputHash !== preview.inputHash) conflict('Sealed Triage input changed during recovery review.')
+    const findings = decision.findings.map(finding => operatorFindingSchema.parse(finding))
+    const report = composeOperatorReport(frozen, preview.runs, findings)
+    validateQualityJourneyTriageReport(
+      {
+        ...report,
+        executionCycleId: frozen.executionCycleId,
+        cycleId: frozen.cycleId,
+        predecessorReportRevisionId: frozen.predecessorReport?.reportRevisionId,
+      },
+      frozen,
+    )
+    const eventId = await authorizeClaudeTriageOperatorRecovery(
+      { ...input, recovery: decision.recovery, findingsHash: hashCanonical(findings), inputHash: frozen.inputHash },
+      owner,
+      client,
+    )
+    recovery = {
+      eventId,
+      attemptId: decision.recovery.attemptId,
+      failureHash: decision.recovery.failureHash,
+      findingsHash: hashCanonical(findings),
+      inputHash: frozen.inputHash,
+    }
+  } else if (await getClaudeTriageOperatorRecovery(input, client)) {
+    conflict('This Claude Triage failure requires an explicit operator recovery decision.')
+  }
+  const task = await triageTask(owner, client, recovery ? 'operator-recovery' : 'operator', undefined, recovery)
   try {
     const runs = reviewSealedRuns(task.sealedInput, task.evidence)
     if (decision) {
@@ -143,7 +221,7 @@ export async function operatorTriage(
       if (!accepted.receipt.accepted) conflict('The report was not accepted.')
     }
     const current = await readScopedQualityJourney(input, client)
-    return { inputHash: task.sealedInput.inputHash, expectedStateHash: current.stateHash, runs }
+    return { inputHash: task.sealedInput.inputHash, expectedStateHash: current.stateHash, runs, recovery: undefined }
   } finally {
     task.delivery.fence()
   }
@@ -178,9 +256,10 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
   )
   await sender.assertReady?.()
   const task = await triageTask(owner, client, 'native', worker)
+  const nativeSchema = provider === 'CLAUDE_CODE' ? zodToJsonSchema(appManagedTriageOutputSchema) : undefined
   const marker = 'APP_SERVER_LOCAL_V1_TRIAGE'
   try {
-    assertManagedJourneyRequest(provider, task.prompt)
+    assertManagedJourneyRequest(provider, task.prompt, nativeSchema)
     await client.$transaction(async tx => {
       await worker.arm(tx, task.binding.attemptId)
       await readInternalWorkerAuthority(task.binding, tx)
@@ -215,7 +294,7 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
   try {
     const raw = await worker.run(
       (signal, reportProgress) =>
-        sender.run(task.prompt, undefined, { attemptId: task.binding.attemptId, signal, reportProgress }),
+        sender.run(task.prompt, nativeSchema, { attemptId: task.binding.attemptId, signal, reportProgress }),
       () => sender.cleanupVerified(task.binding.attemptId),
     )
     stage = 'OUTPUT_VALIDATION'

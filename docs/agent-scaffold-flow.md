@@ -39,3 +39,5 @@ Prepared apps inherit the canonical provider schema and services without any run
 - Run `npm --prefix packages/create-appraisejs run build` for release-like changes. This includes template preparation.
 - After preparation, run `npm --prefix packages/create-appraisejs run test:e2e` to exercise the bundled projects.
   In a generated app, `npm run check:harness` checks scaffold boundaries. The repository runs its own broader check.
+
+The printed `cd` command quotes project paths containing spaces for POSIX shells and Windows PowerShell. Keep the quotes when copying the command.

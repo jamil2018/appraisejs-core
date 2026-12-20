@@ -41,6 +41,26 @@ vi.mock('./journey-status-observation', () => ({
   }),
 }))
 
+it('shows inactive design status when no checks or authorization are available', () => {
+  render(
+    <JourneyActivity
+      stage="SCENARIO_DESIGN"
+      status="ACTIVE"
+      designStatus="NO_CHECKS"
+      reviewing={false}
+      question={false}
+      readyToRun={false}
+      revision={false}
+      analyzingEnabled
+      legacy={false}
+      blocked={false}
+      consent={false}
+    />,
+  )
+  expect(screen.getByRole('status')).toHaveTextContent('No automatic browser checks are available')
+  expect(screen.queryByText('Checking the approved page')).toBeNull()
+})
+
 it('shows current work while another tab advances a previously open criteria review', () => {
   render(
     <>

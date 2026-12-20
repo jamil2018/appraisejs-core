@@ -86,6 +86,7 @@ vi.mock('@xyflow/react', () => ({
 }))
 
 import FlowDiagram, { isValidFlowConnection, parseStepInvocationInput } from './flow-diagram'
+import { flowStepDisplay } from './use-flow-diagram'
 import { createAuthoredFlowNode, flowFromNodeOrder, nodeOrderFromFlow, type AuthoredFlow } from './authored-flow-model'
 import { useFlowInvocationController } from './flow-invocation-controller'
 import type { FlowDiagramProps } from './flow-diagram-types'
@@ -107,6 +108,49 @@ const definition: StepDefinitionOption = {
     { name: 'target', type: 'locator', required: false },
   ],
 }
+
+it('shows a scoped locator name in graph text while keeping the invocation ID', () => {
+  const node = createAuthoredFlowNode(definition, 'first')
+  const locatorId = 'locator-uuid'
+  const item = {
+    nodeId: 'first',
+    node: {
+      ...node,
+      gherkinStep: `Then inspect ${locatorId}`,
+      invocation: { ...node.invocation, inputs: { target: locatorId } },
+    },
+  }
+  const locators = [{ id: locatorId, name: 'Home heading', locatorGroupId: null }]
+
+  expect(flowStepDisplay(item, [definition], new Map(locators.map(locator => [locator.id, locator.name])))).toEqual({
+    gherkinStep: 'Then inspect Home heading',
+    parameters: [{ name: 'target', value: 'Home heading' }],
+  })
+  expect(item.node.invocation.inputs.target).toBe(locatorId)
+  expect(flowStepDisplay(item, [definition], new Map())).toEqual({
+    gherkinStep: `Then inspect ${locatorId}`,
+    parameters: [{ name: 'target', value: locatorId }],
+  })
+
+  const literalName = flowStepDisplay(item, [definition], new Map([[locatorId, 'Home $& heading']]))
+  expect(literalName.gherkinStep).toBe('Then inspect Home $& heading')
+
+  const ambiguous = {
+    ...item,
+    node: {
+      ...item.node,
+      gherkinStep: `Then inspect ${locatorId} and expect ${locatorId}`,
+      invocation: { ...item.node.invocation, inputs: { target: locatorId, expectedText: locatorId } },
+    },
+  }
+  expect(flowStepDisplay(ambiguous, [definition], new Map([[locatorId, 'Home heading']]))).toEqual({
+    gherkinStep: `Then inspect ${locatorId} and expect ${locatorId}`,
+    parameters: [
+      { name: 'target', value: 'Home heading' },
+      { name: 'expectedText', value: locatorId },
+    ],
+  })
+})
 
 function FlowDiagramTestHarness(props: FlowDiagramProps) {
   const { nodeOrder, onNodeOrderChange, stepDefinitions } = props

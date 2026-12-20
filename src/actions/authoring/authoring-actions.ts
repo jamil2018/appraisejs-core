@@ -9,7 +9,9 @@ import { persistScenarioDraft } from '@/services/authoring/scenario-draft-servic
 import { ServiceError } from '@/services/shared/errors'
 
 export async function getAuthoringNavigation(projectId: string) {
-  const project = await requireActiveProjectForMutation(z.string().min(1).max(256).parse(projectId))
+  const parsed = z.string().trim().min(1).max(256).safeParse(projectId)
+  if (!parsed.success || parsed.data !== projectId) throw new ServiceError('Select a valid project.', 'VALIDATION', 400)
+  const project = await requireActiveProjectForMutation(parsed.data)
   return listAuthoringModules(project.id)
 }
 

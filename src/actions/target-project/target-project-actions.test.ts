@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   cookies: vi.fn(),
   deriveCoordinatorProjectIdentity: vi.fn(),
+  deleteTargetProject: vi.fn(),
   registerTargetProject: vi.fn(),
   revalidatePath: vi.fn(),
   writeTargetProjectMarker: vi.fn(),
@@ -14,11 +15,13 @@ vi.mock('@/lib/coordinator-api/project-identity', () => ({
   deriveCoordinatorProjectIdentity: mocks.deriveCoordinatorProjectIdentity,
 }))
 vi.mock('@/services/target-project/target-project-service', () => ({
+  deleteTargetProject: mocks.deleteTargetProject,
   registerTargetProject: mocks.registerTargetProject,
   writeTargetProjectMarker: mocks.writeTargetProjectMarker,
 }))
 
-import { registerTargetProjectAction } from './target-project-actions'
+import { ServiceError } from '@/services/shared/errors'
+import { deleteTargetProjectAction, registerTargetProjectAction } from './target-project-actions'
 
 const cookieStore = { set: vi.fn() }
 
@@ -41,6 +44,39 @@ beforeEach(() => {
 })
 
 describe('target-project actions', () => {
+  it.each(['TAG_RUNTIME_HISTORY', 'RUN_CASE_HISTORY', 'TARGET_RUNTIME_HISTORY'])(
+    'explains %s without suggesting that finishing permits deletion',
+    async reason => {
+      mocks.deleteTargetProject.mockRejectedValueOnce(
+        new ServiceError('Target deletion requires exact bounded effects and preserved history.', 'CONFLICT', 409, {
+          protocol: 'M06_TARGET_DELETION_EFFECTS_V1',
+          reason,
+        }),
+      )
+      const response = await deleteTargetProjectAction({ targetProjectId: '00000000-0000-4000-8000-000000000001' })
+      expect(response).toMatchObject({ status: 409, success: false })
+      expect(response.message).toContain('Open Runs to check any active run')
+      expect(response.message).toContain('Finishing or cancelling a run does not clear its history')
+      expect(response.message).toContain('register a new one')
+      expect(mocks.deleteTargetProject).toHaveBeenCalledExactlyOnceWith('00000000-0000-4000-8000-000000000001')
+      expect(mocks.cookies).not.toHaveBeenCalled()
+      expect(mocks.revalidatePath).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps unrelated deletion conflicts unchanged', async () => {
+    const original = 'Target deletion requires exact bounded effects and preserved history.'
+    mocks.deleteTargetProject.mockRejectedValueOnce(
+      new ServiceError(original, 'CONFLICT', 409, {
+        protocol: 'M06_TARGET_DELETION_EFFECTS_V1',
+        reason: 'RETAINED_REPORT',
+      }),
+    )
+    await expect(
+      deleteTargetProjectAction({ targetProjectId: '00000000-0000-4000-8000-000000000001' }),
+    ).resolves.toMatchObject({ status: 409, success: false, message: `Project removal failed: ${original}` })
+  })
+
   it('delegates managed workspace setup and selects the resulting project without requiring a path', async () => {
     const input = {
       managedWorkspaceId: 'cda41edd-044d-4aca-a7eb-0af0132e1420',

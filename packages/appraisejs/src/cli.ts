@@ -300,16 +300,14 @@ program
   .option('--endpoint <url>', 'local AppraiseJS MCP endpoint')
   .action(async (tool: string, options: { inputJson: string; cwd: string; endpoint?: string }) =>
     runCommand(async () => {
-      printJson(
-        unwrapMcpToolResult(
-          await callLocalMcpTool({
-            cwd: path.resolve(options.cwd),
-            endpoint: options.endpoint ?? resolveMcpEndpoint(),
-            tool,
-            arguments: parseMcpToolArguments(options.inputJson),
-          }),
-        ),
-      )
+      const result = await callLocalMcpTool({
+        cwd: path.resolve(options.cwd),
+        endpoint: options.endpoint ?? resolveMcpEndpoint(),
+        tool,
+        arguments: parseMcpToolArguments(options.inputJson),
+      })
+      printJson(unwrapMcpToolResult(result))
+      if (result.isError === true) process.exitCode = 1
     }, true),
   )
 

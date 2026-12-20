@@ -145,7 +145,16 @@ describe('operator preparation and evidence review', () => {
       data: {
         inputHash: hash,
         expectedStateHash: currentHash,
-        runs: [{ testRunId: 'run-passed', title: 'Checkout', evidenceReceiptId: 'receipt-1', passed: true, steps: [] }],
+        runs: [
+          {
+            testRunId: 'run-passed',
+            scenarioRevisionId: 'scenario-1',
+            title: 'Checkout',
+            evidenceReceiptId: 'receipt-1',
+            passed: true,
+            steps: [],
+          },
+        ],
       },
     })
     mocks.save.mockResolvedValue({ success: true, status: 200 })
@@ -153,5 +162,62 @@ describe('operator preparation and evidence review', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Review sealed run evidence' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Save reviewed report' }))
     expect(mocks.save.mock.calls[0][0].findings).toEqual([])
+  })
+  it('opens the sealed steps and requires explicit review for a separate human report', async () => {
+    const recovery = { attemptId: 'attempt-1', failureHash: hash }
+    mocks.preview.mockResolvedValue({
+      success: true,
+      data: {
+        recovery,
+        inputHash: hash,
+        expectedStateHash: currentHash,
+        runs: [
+          {
+            testRunId: 'run-1',
+            scenarioRevisionId: 'scenario-1',
+            title: 'Heading',
+            evidenceReceiptId: 'receipt-1',
+            passed: true,
+            steps: [{ name: 'Check heading', status: 'passed' }],
+          },
+        ],
+      },
+    })
+    mocks.save.mockResolvedValue({ success: true, status: 200 })
+    render(<OperatorTriageControl {...props} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Review sealed run evidence' }))
+    expect(await screen.findByText(/Claude Code’s assessment failed/)).toBeVisible()
+    expect(screen.getByText(/Check heading/).closest('details')).toHaveAttribute('open')
+    const save = screen.getByRole('button', { name: 'Save reviewed report' })
+    expect(save).toBeDisabled()
+    fireEvent.submit(save.closest('form')!)
+    expect(mocks.save).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('checkbox', { name: /I reviewed the sealed results/ }))
+    await userEvent.click(save)
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith({
+      journeyId: props.journeyId,
+      expectedStateHash: currentHash,
+      inputHash: hash,
+      findings: [],
+      recovery: { ...recovery, authorizeRecovery: true },
+    })
+    expect(save).toBeDisabled()
+  })
+  it('shows the wait time and blocks recovery while the original assessment is reserved', async () => {
+    mocks.preview.mockResolvedValue({
+      success: true,
+      data: {
+        inputHash: hash,
+        expectedStateHash: currentHash,
+        recovery: { attemptId: 'attempt-1', failureHash: hash, availableAt: '2099-01-01T00:00:00.000Z' },
+        runs: [{ scenarioRevisionId: 'scenario-1', testRunId: 'run-1', title: 'Heading', passed: true, steps: [] }],
+      },
+    })
+    render(<OperatorTriageControl {...props} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Review sealed run evidence' }))
+    expect(await screen.findByRole('note')).toHaveTextContent(/Reload after/)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save reviewed report' })).toBeDisabled()
+    expect(mocks.save).not.toHaveBeenCalled()
   })
 })

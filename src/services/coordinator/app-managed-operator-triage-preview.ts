@@ -7,6 +7,7 @@ import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artif
 import { hasOperatorPreparation, reviewSealedRuns } from './app-managed-operator-triage'
 import { assertCurrentCoordinatorSession, type CoordinatorSessionBinding } from './quality-journey-coordinator-session'
 import { readInternalTriagerAssignment } from './quality-journey-triage-service'
+import { getClaudeTriageOperatorRecovery } from './app-managed-triage-operator-recovery'
 
 const artifacts = z
   .array(
@@ -36,7 +37,9 @@ export async function previewAppManagedOperatorTriage(owner: CoordinatorSessionB
         JSON.parse(journey.unresolvedQuestionIdsJson).length
       )
         conflict('Report review requires the current active, unblocked Triage stage.')
+      const recovery = await getClaudeTriageOperatorRecovery(owner, tx)
       if (
+        !recovery &&
         !(await hasOperatorPreparation(
           { journeyId: journey.id, targetProjectId: journey.targetProjectId, cycleId: journey.activeCycleId },
           tx,
@@ -55,7 +58,7 @@ export async function previewAppManagedOperatorTriage(owner: CoordinatorSessionB
       if (items.length !== 1) conflict('Report review requires one exact active Triager assignment.')
       const item = items[0]!
       const frozen = await readInternalTriagerAssignment(journey, item, tx)
-      return { frozen, workItemId: item.id, stateHash: journey.stateHash }
+      return { frozen, workItemId: item.id, stateHash: journey.stateHash, recovery }
     })
   const original = await read()
   const access = new TestRunArtifactAccessService(client)
@@ -103,12 +106,23 @@ export async function previewAppManagedOperatorTriage(owner: CoordinatorSessionB
   if (
     current.workItemId !== original.workItemId ||
     current.stateHash !== original.stateHash ||
-    current.frozen.inputHash !== original.frozen.inputHash
+    current.frozen.inputHash !== original.frozen.inputHash ||
+    current.recovery?.attemptId !== original.recovery?.attemptId ||
+    current.recovery?.failureHash !== original.recovery?.failureHash
   )
     conflict('The Journey or sealed evidence changed during review. Reload its current results.')
+  const runs = reviewSealedRuns(original.frozen, evidence)
+  if (
+    current.recovery &&
+    runs.some(
+      run => run.passed && (!run.steps.length || run.steps.some(step => step.status.toLowerCase() !== 'passed')),
+    )
+  )
+    conflict('Sealed passing report steps are incomplete. Recovery needs a complete evidence review.')
   return {
     inputHash: original.frozen.inputHash,
     expectedStateHash: current.stateHash,
-    runs: reviewSealedRuns(original.frozen, evidence),
+    runs,
+    recovery: current.recovery ?? undefined,
   }
 }

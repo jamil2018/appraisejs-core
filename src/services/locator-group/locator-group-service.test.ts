@@ -34,7 +34,7 @@ const prepare = vi.mocked(prepareSharedResourceMutationInTransaction)
 const archivedAt = new Date('2026-10-24T00:00:00.000Z')
 const group = (id: string, extra = {}) => ({
   id, name: id === 'group-1' ? 'Old Name' : 'Other', moduleId: 'module-1', targetProjectId,
-  archivedAt: null as Date | null, collaborationManaged: false, ...extra,
+  archivedAt: null as Date | null, collaborationManaged: false, updatedAt: new Date(0), ...extra,
 })
 const locator = (id: string, locatorGroupId: string | null, extra = {}) => ({
   id, locatorGroupId, targetProjectId, archivedAt: null as Date | null, ...extra,

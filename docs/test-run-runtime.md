@@ -10,6 +10,20 @@ A failure outside the scenarios leaves their verdicts unknown if all steps and h
 conflicting shared resources and tag expression limits split the selection. Native plans keep one entry point
 per run. Earlier single-case runs retain their original evidence and links.
 
+For app-managed root-page inspection, a verified Chromium run can attach
+`application/vnd.appraisejs.verified-heading+json` to the final passing text assertion. The browser guard
+checks the visible heading against the reviewed text under an explicit main landmark. The attachment
+contains the case, revision, step index, version and bounded match facts. The local Triager checks the
+sealed report against the frozen selection and approved five-operation plan before using the observation.
+Missing, ambiguous or mismatched observations confer no additional coverage. Historical receipts and
+assignment hashes are unchanged.
+
+The corresponding plain link check uses `application/vnd.appraisejs.verified-link+json`. The reviewed
+root inspection must identify a link in the main area. The final assertion checks the same target and
+approved text without activating the link. Triage keeps this observation separate from heading evidence.
+Neither marker includes raw page text or a selector. A missing marker cannot be reconstructed from a
+historical passing status.
+
 There are two execution intents:
 
 - `QUALITY_JOURNEY`: created by a Journey execution cycle and required to have the exact
@@ -176,3 +190,20 @@ Report storage validates the artifact and matches frozen cases before inserting 
 in one transaction. Batches preserve parent IDs and ordering. Suite metrics run after commit.
 Later evidence reads verify stored bytes again. See [performance validation](performance-validation.md)
 for the disposable fixtures, results and recovery steps.
+
+## Browser collection checks
+
+For operations declared to accept a collection, visible means at least one matching element is visible.
+Hidden or absent means no matching element is visible. Attached and detached use the number of matches.
+These checks never select a member for an action. Operations requiring one element keep their strict matching rules.
+
+For a managed popup, the operation waits for a committed URL when Chromium initially reports
+an empty address or `about:blank`. The sealed origin is checked before switching the active page.
+
+## Cancellation during browser launch
+
+On POSIX, Playwright can start a separate browser process group before its launch promise settles.
+When SIGTERM arrives during launch, the runtime allows the close path one second before exiting
+through Node so Playwright can clean up its detached browser. This fits the supervisor's default
+1.5-second grace period. A shorter custom grace period can preempt that cleanup. Exit alone never
+earns a close receipt. An unacknowledged launch remains unverified.

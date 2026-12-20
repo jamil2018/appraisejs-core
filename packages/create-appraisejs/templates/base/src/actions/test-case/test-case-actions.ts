@@ -28,7 +28,7 @@ export async function deleteTestCaseAction(ids: string[]): Promise<ActionRespons
     await deleteTestCasesByIds(ids, project.id)
     revalidatePath('/test-cases')
     return { message: 'Test case(s) deleted successfully' }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function createTestCaseAction(value: z.infer<typeof testCaseSchema>): Promise<ActionResponse> {
@@ -52,6 +52,7 @@ export async function updateTestCaseAction(
   value: z.infer<typeof testCaseSchema>,
   id?: string,
   expectedUpdatedAt?: string,
+  expectedSuiteIds?: string[],
 ): Promise<ActionResponse> {
   if (!id) {
     return {
@@ -63,7 +64,11 @@ export async function updateTestCaseAction(
   return runProjectAction(async () => {
     testCaseSchema.parse(value)
     const project = await requireActiveProjectForMutation()
-    const testCase = await updateTestCaseFromInput(value, id, project.id, expectedUpdatedAt)
+    const testCase =
+      expectedSuiteIds === undefined
+        ? await updateTestCaseFromInput(value, id, project.id, expectedUpdatedAt)
+        : await updateTestCaseFromInput(value, id, project.id, expectedUpdatedAt, expectedSuiteIds)
+    if (expectedSuiteIds !== undefined) revalidatePath('/test-suites')
     revalidatePath('/test-cases')
     return { message: 'Test case updated successfully', data: testCase }
   })

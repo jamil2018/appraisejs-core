@@ -6,6 +6,9 @@ fragment is an authoring or runtime authority.
 
 ## Step Definition draft authoring boundary
 
+The internal coordinator supports Step Definition search and draft reads only. The MCP tools
+`step_search` and `step_definition_draft_read` cannot publish or modify a definition.
+
 Human authoring clients use the same shared, versioned Step Definition registry as built-in registration and agent
 authoring. The supported draft transition adapters are:
 

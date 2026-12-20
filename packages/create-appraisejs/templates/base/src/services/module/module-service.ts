@@ -1,3 +1,4 @@
+import { prepareManualResourceEdit } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import prisma from '@/config/db-config'
 import { randomUUID } from 'node:crypto'
 import { prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
@@ -116,6 +117,31 @@ export async function listModules(targetProjectId: string): Promise<ModuleWithPa
   })
 }
 
+/** Informational only. The writer independently resolves current effects and history in its transaction. */
+export async function previewModuleDeletion(ids: string[], targetProjectId: string) {
+  if (
+    !Array.isArray(ids) ||
+    !ids.length ||
+    ids.length > sharedResourceBounds.keys ||
+    !ids.every(isSharedResourceId) ||
+    !isSharedResourceId(targetProjectId)
+  )
+    refuseModuleScope()
+  const requested = [...new Set(ids)].sort(compareIds)
+  return prisma.$transaction(async tx => {
+    const seeds = await readExactModulesInTransaction(tx, requested, targetProjectId)
+    if (seeds.some(row => row.archivedAt !== null)) refuseModuleScope()
+    const effects = await collectSharedModuleMutationEffectsInTransaction(tx, targetProjectId, requested)
+    return {
+      modules: effects.moduleIds.length,
+      suites: effects.testSuiteIds.length,
+      groups: effects.locatorGroupIds.length,
+      locators: effects.locatorIds.length,
+      retainedCases: effects.testCaseIds.length,
+    }
+  })
+}
+
 export async function deleteModules(ids: string[], targetProjectId: string): Promise<void> {
   if (!Array.isArray(ids) || ids.length > sharedResourceBounds.keys || !ids.every(isSharedResourceId))
     refuseModuleScope()
@@ -217,7 +243,9 @@ export async function updateModule(
 ): Promise<Module> {
   if (!id) throw new ServiceError('Module id is required', 'VALIDATION', 400)
   const requested = Object.freeze({ ...value })
-  return prisma.$transaction(tx => updateModuleInTransaction(tx, id, requested, targetProjectId, expectedUpdatedAt))
+  return prisma.$transaction(tx =>
+    updateModuleInTransaction(tx, id, requested, targetProjectId, expectedUpdatedAt, true),
+  )
 }
 
 async function updateModuleInTransaction(
@@ -226,6 +254,7 @@ async function updateModuleInTransaction(
   requested: Readonly<z.infer<typeof moduleSchema>>,
   targetProjectId: string,
   expectedUpdatedAt?: string,
+  manual = false,
 ): Promise<Module> {
   const existing = await tx.module.findFirst({
     where: { id, targetProjectId, archivedAt: null },
@@ -238,11 +267,13 @@ async function updateModuleInTransaction(
   const parentId = requested.parentId === ROOT_MODULE_UUID ? null : (requested.parentId ?? existing.parentId)
   if (requested.parentId !== undefined && parentId !== null)
     await assertUpdatedParentInTransaction(tx, parentId, targetProjectId, effects.moduleIds)
-  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+  const batch = {
     existing: effects.existing,
     newRoots: [],
     deleted: [],
-  })
+  }
+  if (manual && editVersion) await prepareManualResourceEdit(tx, targetProjectId, batch, 'MODULE', id)
+  else await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
   try {
     return await tx.module.update({
       where: { id, ...(editVersion ? { targetProjectId, archivedAt: null, updatedAt: editVersion.expected } : {}) },

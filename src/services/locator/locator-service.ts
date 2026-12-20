@@ -1,3 +1,4 @@
+import { authoringEditVersion } from '@/services/shared/authoring-edit-version'
 import prisma from '@/config/db-config'
 import { randomUUID } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
@@ -11,6 +12,7 @@ import type { SavePickedLocatorRequest } from '@/types/locator-picker'
 import { createLocatorGroup } from '@/services/locator-group/locator-group-service'
 import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import {
+  prepareManualResourceEdit,
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
@@ -325,6 +327,7 @@ export async function detectAndCreateConflicts(
 
 const savePickedLocatorSchema = z.object({
   locatorId: z.string().min(1).optional(),
+  expectedUpdatedAt: z.string().optional(),
   sessionId: z.string().min(1).optional(),
   locatorName: z.string().min(1, { message: 'Locator name is required.' }),
   selector: z.string().min(1, { message: 'Selector is required.' }),
@@ -422,7 +425,7 @@ export async function savePickedLocatorFromRequest(
       const current = value.locatorId
         ? await tx.locator.findFirst({
             where: { id: value.locatorId, targetProjectId, archivedAt: null },
-            select: locatorSelect,
+            select: { ...locatorSelect, updatedAt: true },
           })
         : null
       if (
@@ -464,14 +467,22 @@ export async function savePickedLocatorFromRequest(
       })
       if (duplicate) return fail(400, `A locator named "${locatorName}" already exists in ${group.name}.`)
       const existing = await collectLocatorEffects(tx, targetProjectId, current ? [current] : [], selectedGroupId)
-      await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-        existing,
-        newRoots: current ? [] : [{ kind: 'LOCATOR', resourceId: id }],
-        deleted: [],
-      })
+      const editVersion = current ? authoringEditVersion(current.updatedAt, value.expectedUpdatedAt) : undefined
+      if (editVersion) {
+        await prepareManualResourceEdit(tx, targetProjectId, { existing, newRoots: [], deleted: [] }, 'LOCATOR', id)
+      } else {
+        await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+          existing,
+          newRoots: current ? [] : [{ kind: 'LOCATOR', resourceId: id }],
+          deleted: [],
+        })
+      }
       const data = { name: locatorName, value: selector, locatorGroupId: selectedGroupId, targetProjectId }
       const locator = current
-        ? await tx.locator.update({ where: { id }, data })
+        ? await tx.locator.update({
+            where: editVersion ? { id, targetProjectId, archivedAt: null, updatedAt: editVersion.expected } : { id },
+            data: editVersion ? { ...data, updatedAt: editVersion.next } : data,
+          })
         : await tx.locator.create({ data: { id, ...data } })
       return {
         kind: 'success',

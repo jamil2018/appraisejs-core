@@ -34,6 +34,35 @@ vi.mock('undici', () => ({
     send(data: string) {
       fixture.sent.push(JSON.parse(data))
       if (fixture.mode === 'interrupted') return this.close()
+      if (
+        fixture.mode === 'known-error' ||
+        fixture.mode === 'unknown-error' ||
+        fixture.mode === 'foreign-error' ||
+        fixture.mode === 'malformed-stream' ||
+        fixture.mode === 'server-error' ||
+        fixture.mode === 'late-error'
+      ) {
+        if (fixture.mode === 'late-error')
+          this.dispatchEvent(
+            new MessageEvent('message', { data: JSON.stringify({ type: 'response.created', stream_id: 'main' }) }),
+          )
+        const error =
+          fixture.mode !== 'unknown-error'
+            ? { code: 'unsupported_parameter', param: 'tools', message: 'private-token' }
+            : { code: 'new_unrecognized_error', message: 'private-token' }
+        this.dispatchEvent(
+          new MessageEvent('message', {
+            data: JSON.stringify({
+              type: 'error',
+              ...(fixture.mode === 'foreign-error' ? { stream_id: 'other' } : {}),
+              ...(fixture.mode === 'malformed-stream' ? { stream_id: '' } : {}),
+              ...(fixture.mode === 'server-error' ? { status: 503 } : {}),
+              error,
+            }),
+          }),
+        )
+        return
+      }
       const event = {
         type: 'response.completed',
         response: {
@@ -74,6 +103,7 @@ afterEach(() => {
   fixture.token = 'test-token'
   fixture.mode = 'ok'
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   vi.useRealTimers()
 })
 it('continues only the exact completed Chat turn and restores full local history after connection loss', async () => {
@@ -86,6 +116,8 @@ it('continues only the exact completed Chat turn and restores full local history
     input: [{ role: 'user', content: 'continue' }],
   })
   expect(fixture.sent[1]).not.toHaveProperty('stream')
+  expect(fixture.sent[0]).not.toHaveProperty('stream_id')
+  expect(fixture.sent[1]).not.toHaveProperty('stream_id')
   fixture.sockets[0].close()
   await chat('c', 'b')
   expect(fixture.sent[2].input).toEqual([...history, { role: 'user', content: 'continue' }])
@@ -117,6 +149,58 @@ it('never repeats a written prompt over HTTP after a disconnect', async () => {
   expect(fixture.sent).toHaveLength(2)
   expect(transport.mock.calls.some(([url]) => String(url).endsWith('/responses'))).toBe(false)
 })
+it('maps only an explicit allowlisted provider rejection and keeps unknown errors uncertain', async () => {
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  vi.stubEnv('APPRAISE_CHAT_TIMINGS', '1')
+  try {
+    fixture.mode = 'known-error'
+    expect((await chat('a')).status).toBe('rejected')
+    fixture.mode = 'unknown-error'
+    await expect(chat('b')).rejects.toThrow('did not confirm')
+    expect(JSON.stringify(info.mock.calls)).toContain('unsupported_parameter')
+    expect(JSON.stringify(info.mock.calls)).not.toContain('private-token')
+  } finally {
+    info.mockRestore()
+  }
+})
+it.each(['late-error', 'foreign-error', 'malformed-stream', 'server-error'])(
+  'keeps %s uncertain and never retries the written prompt',
+  async mode => {
+    fixture.mode = mode
+    await expect(chat('a')).rejects.toThrow('did not confirm')
+    expect(fixture.sent).toHaveLength(1)
+    expect(transport.mock.calls.some(([url]) => String(url).endsWith('/responses'))).toBe(false)
+  },
+)
+it('keeps the same recognized error uncertain for Journey requests', async () => {
+  fixture.mode = 'known-error'
+  vi.stubGlobal('fetch', transport)
+  const bound = await bindChatGptJourneySender('fixture', model, { targetProjectId: 'p', journeyId: 'j', model })
+  await expect(bound.run('assignment', undefined, signal, undefined, { key: 'journey', turn: 'a' })).rejects.toThrow(
+    'did not confirm',
+  )
+  expect(fixture.sent).toHaveLength(1)
+  expect(fixture.sent[0]).not.toHaveProperty('stream_id')
+  expect(transport.mock.calls.some(([url]) => String(url).endsWith('/responses'))).toBe(false)
+})
+it('records a post-write close only when opted in and omits private turn data', async () => {
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    fixture.mode = 'interrupted'
+    vi.stubEnv('APPRAISE_CHAT_TIMINGS', '0')
+    await expect(chat('secret-id')).rejects.toThrow('did not confirm')
+    expect(info).not.toHaveBeenCalled()
+    vi.stubEnv('APPRAISE_CHAT_TIMINGS', '1')
+    await expect(chat('other-secret-id')).rejects.toThrow('did not confirm')
+    expect(info).toHaveBeenCalledWith('[chatgpt socket]', { kind: 'chat', stage: 'socket_closed' })
+    expect(JSON.stringify(info.mock.calls)).not.toMatch(/test-token|saved context|continue|secret-id/)
+    expect(fixture.sent).toHaveLength(2)
+  } finally {
+    vi.unstubAllEnvs()
+    info.mockRestore()
+  }
+})
+
 it('continues a Journey role with its complete current assignment and isolates other roles and Chat', async () => {
   vi.stubGlobal('fetch', transport)
   async function run(key: string, turn: string, previousTurn?: string) {
@@ -132,6 +216,8 @@ it('continues a Journey role with its complete current assignment and isolates o
     previous_response_id: 'resp_2',
     input: [{ role: 'user', content: 'assignment two' }],
   })
+  expect(fixture.sent[1]).not.toHaveProperty('stream_id')
+  expect(fixture.sent[2]).not.toHaveProperty('stream_id')
   expect(fixture.sent[3]).not.toHaveProperty('previous_response_id')
 })
 

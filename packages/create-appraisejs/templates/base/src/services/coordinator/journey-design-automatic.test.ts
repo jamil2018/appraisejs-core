@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { designPlan } from './journey-design-gates'
+import { designChoices, designPlan } from './journey-design-gates'
 import { coverageGaps, missingDesignCoverage } from '@/lib/quality-journey/requirement-coverage'
 import { ambiguousTargets, automaticChecks, searchDesign } from './journey-design-automatic'
 import { sensitiveBrief, sensitivePage } from './analysis-browser-grant'
@@ -13,6 +13,338 @@ const requirements = [
 const search = { role: 'searchbox', region: 'header', enabled: true, name: 'Search posts' }
 const page = { path: '/', observed: true, controls: [{ ...search, role: 'link', name: 'Explore' }, search] }
 const preview = { environmentId: 'env', origin, pages: [page], recheck: true as const }
+it('selects only the paired root load and matching main heading', () => {
+  const charter = {
+    requirements: [
+      { requirementId: 'home', statement: 'See the heading “Welcome” after the Local QA home page loads.' },
+    ],
+    obligations: [
+      {
+        requirementId: 'home',
+        caseType: 'CORE',
+        statement: 'Open the Local QA home page.',
+        acceptanceSignals: ['The root page loads.', 'The heading “Welcome” appears in the main area.'],
+      },
+    ],
+    acceptanceSignals: ['The root page loads.', 'The heading “Welcome” appears in the main area.'],
+  }
+  const observed = {
+    ...preview,
+    pages: [
+      {
+        path: '/',
+        observed: true,
+        controls: [
+          { role: 'heading', region: 'main', enabled: true, name: 'Welcome' },
+          { role: 'link', region: 'main', enabled: true, name: 'About' },
+        ],
+      },
+    ],
+  }
+  const req = [{ id: 'home', label: charter.requirements[0].statement }]
+  expect(automaticChecks(observed, ['/'], env, req, charter)?.probes).toMatchObject([
+    { kind: 'inspect', route: '/', targetRole: 'heading', expected: 'Welcome', criterionIndices: [0, 1] },
+  ])
+  expect(automaticChecks(observed, ['/other'], env, req, charter)).toBeUndefined()
+  expect(
+    automaticChecks({ ...observed, pages: [{ ...observed.pages[0], path: '/other' }] }, ['/other'], env, req, charter),
+  ).toBeUndefined()
+  expect(
+    automaticChecks(
+      {
+        ...observed,
+        pages: [{ ...observed.pages[0], controls: [{ role: 'link', region: 'main', enabled: true, name: 'Welcome' }] }],
+      },
+      ['/'],
+      env,
+      req,
+      charter,
+    ),
+  ).toBeUndefined()
+  expect(
+    automaticChecks(observed, ['/'], env, req, { ...charter, scope: { included: [], excluded: ['Welcome'] } }),
+  ).toBeUndefined()
+  expect(
+    automaticChecks(
+      {
+        ...observed,
+        pages: [{ ...observed.pages[0], controls: [observed.pages[0].controls[0], observed.pages[0].controls[0]] }],
+      },
+      ['/'],
+      env,
+      req,
+      charter,
+    ),
+  ).toBeUndefined()
+  expect(
+    automaticChecks(observed, ['/'], env, req, {
+      ...charter,
+      obligations: [{ ...charter.obligations[0], statement: 'Click About.' }],
+    }),
+  ).toBeUndefined()
+})
+
+it('inspects the exact approved root link while activation remains excluded', () => {
+  const charter = {
+    requirements: [
+      {
+        requirementId: 'about',
+        statement: 'Visitors can find a visible link named “About” in the main area of the root page.',
+      },
+    ],
+    obligations: [
+      {
+        requirementId: 'about',
+        caseType: 'CORE',
+        statement: 'Inspect the main area of the Local QA root page for the “About” link without activating it.',
+        acceptanceSignals: ['A visible link named exactly “About” appears in the main area.'],
+      },
+    ],
+    scope: {
+      included: [],
+      excluded: [
+        'Clicking or activating the “About” link.',
+        'Navigating to any other page.',
+        'Submitting forms.',
+        'Changing data or files.',
+      ],
+    },
+  }
+  const link = { role: 'link', region: 'main', enabled: true, name: 'About' }
+  const observed = { ...preview, pages: [{ path: '/', observed: true, controls: [link] }] }
+  const req = [{ id: 'about', label: charter.requirements[0].statement }]
+  const plan = automaticChecks(observed, ['/'], env, req, charter)
+  expect(plan?.probes).toMatchObject([
+    { kind: 'inspect', route: '/', targetRole: 'link', region: 'main', expected: 'About', criterionIndices: [0] },
+  ])
+  const scenario = designPlan(origin, {
+    probe: plan!.probes[0],
+    id: 'check',
+    claimRevisionId: 'claim',
+    observationId: 'observation',
+    evidenceHash: 'hash',
+    bindings: { result: 'main a' },
+  })
+  expect(scenario.intent.steps[1].action).toBe('Find the “About” link in the main area')
+  expect(scenario.operations.flat()).not.toContain('browser.mouse.click')
+  const assertions = designPlan(origin, {
+    probe: plan!.probes[0],
+    id: 'check',
+    claimRevisionId: 'claim',
+    observationId: 'observation',
+    evidenceHash: 'hash',
+    bindings: { result: 'main a[href="/about"]' },
+  }).steps[1].actions
+  expect(assertions).toHaveLength(3)
+  for (const action of assertions) {
+    expect(action.css).toContain(':is(main:not([role]), [role="main"]) a[href]')
+    expect(action.css).toContain(':not([aria-label]):not([aria-labelledby])')
+    expect(action.css).toContain(':not(:has(*))')
+    expect(action.css).toContain('header, [role="banner"]')
+    expect(action.css).toContain('[aria-hidden="true"]')
+  }
+  const [choice] = designChoices([{ ...scenario, discoveryObservationId: 'observation' }], charter)
+  expect(choice.behavioralIntent.coverageChecks).toMatchObject([
+    { criterionIndex: 0, actionStepIndex: 0, assertionStepIndex: 1 },
+  ])
+  expect(coverageGaps({ analysis: { content: charter }, scenarios: [{ intent: choice.behavioralIntent }] })).toEqual([])
+  const currentWording = {
+    ...charter,
+    requirements: [
+      {
+        ...charter.requirements[0],
+        statement: 'Visitors can find a visible link named exactly “About” in the main area of the root page.',
+      },
+    ],
+    scope: {
+      ...charter.scope,
+      excluded: charter.scope.excluded.map(line =>
+        line === 'Clicking or activating the “About” link.'
+          ? 'Clicking or otherwise activating the “About” link.'
+          : line,
+      ),
+    },
+  }
+  expect(automaticChecks(observed, ['/'], env, req, currentWording)?.probes).toMatchObject([
+    { kind: 'inspect', targetRole: 'link', expected: 'About' },
+  ])
+  expect(
+    coverageGaps({ analysis: { content: currentWording }, scenarios: [{ intent: choice.behavioralIntent }] }),
+  ).toEqual([])
+  for (const statement of [
+    'Visitors can find a link named exactly “About” in the main area of the root page.',
+    'Visitors can find a visible link named exactly “About” anywhere on the root page.',
+  ])
+    expect(
+      automaticChecks(observed, ['/'], env, req, {
+        ...currentWording,
+        requirements: [{ ...currentWording.requirements[0], statement }],
+      }),
+    ).toBeUndefined()
+  expect(
+    automaticChecks(observed, ['/'], env, req, {
+      ...currentWording,
+      scope: { ...currentWording.scope, excluded: ['Inspecting or otherwise activating the “About” link.'] },
+    }),
+  ).toBeUndefined()
+  expect(
+    coverageGaps({
+      analysis: { content: charter },
+      scenarios: [
+        {
+          intent: {
+            ...choice.behavioralIntent,
+            steps: [
+              choice.behavioralIntent.steps[0],
+              { action: 'Observe something else', expected: 'Something appears.' },
+            ],
+          },
+        },
+      ],
+    }),
+  ).toHaveLength(1)
+  for (const controls of [[link, link], [{ ...link, region: 'header' }], [{ ...link, name: 'Other' }]])
+    expect(
+      automaticChecks({ ...observed, pages: [{ ...observed.pages[0], controls }] }, ['/'], env, req, charter),
+    ).toBeUndefined()
+  expect(automaticChecks(observed, ['/other'], env, req, charter)).toBeUndefined()
+  for (const exclusion of ['Any use of About.', 'Inspecting any links.', 'Do not inspect “About”.'])
+    expect(
+      automaticChecks(observed, ['/'], env, req, {
+        ...charter,
+        scope: { ...charter.scope, excluded: [...charter.scope.excluded, exclusion] },
+      }),
+    ).toBeUndefined()
+  expect(
+    automaticChecks(observed, ['/'], env, req, {
+      ...charter,
+      obligations: [{ ...charter.obligations[0], statement: 'Click the “About” link.' }],
+    }),
+  ).toBeUndefined()
+})
+it('inspects the approved visible heading after opening only the observed root page', () => {
+  const heading = { role: 'heading', region: 'main', enabled: true, name: 'Welcome to QA Demo' }
+  const observed = { ...preview, pages: [{ path: '/', observed: true, controls: [heading] }] }
+  const requirement = [
+    { id: 'req.home.heading', label: 'Open the home page and confirm its heading reads “Welcome to QA Demo”.' },
+  ]
+  const charter = {
+    requirements: [{ requirementId: 'req.home.heading', statement: requirement[0].label }],
+    obligations: [
+      {
+        obligationId: 'obl.home.heading.visible',
+        caseType: 'CORE',
+        requirementId: 'req.home.heading',
+        statement: 'Open the home page at the root path and confirm the heading is shown.',
+        acceptanceSignals: ['“Welcome to QA Demo” appears as a heading in the main area.'],
+      },
+    ],
+  }
+  expect(automaticChecks(observed, ['/'], env, requirement, charter)?.probes).toMatchObject([
+    { kind: 'inspect', route: '/', targetRole: 'heading', expected: heading.name },
+  ])
+  expect(
+    automaticChecks(
+      { ...observed, pages: [{ ...observed.pages[0], path: '/other' }] },
+      ['/other'],
+      env,
+      requirement,
+      charter,
+    ),
+  ).toBeUndefined()
+  expect(automaticChecks(observed, ['/other'], env, requirement, charter)).toBeUndefined()
+  for (const action of [
+    'Click the home page and confirm',
+    'Open the menu and confirm',
+    'Open the home page and submit the form to confirm',
+  ]) {
+    const changed = {
+      ...charter,
+      obligations: [{ ...charter.obligations[0], statement: action + ' the heading is shown.' }],
+    }
+    expect(automaticChecks(observed, ['/'], env, requirement, changed)).toBeUndefined()
+  }
+})
+it('plans only the exact approved Local QA root heading from its signal', () => {
+  const heading = { role: 'heading', region: 'main', enabled: true, name: 'Welcome' }
+  const observed = {
+    ...preview,
+    pages: [
+      {
+        path: '/',
+        observed: true,
+        controls: [heading, { role: 'link', region: 'main', enabled: true, name: 'About' }],
+      },
+    ],
+  }
+  const requirement = [
+    { id: 'req.local.heading', label: 'See the heading “Welcome” after opening the Local QA home page.' },
+  ]
+  const charter = {
+    requirements: [{ requirementId: requirement[0].id, statement: requirement[0].label }],
+    obligations: [
+      {
+        requirementId: requirement[0].id,
+        statement: 'Open the Local QA home page and look at the main area.',
+        acceptanceSignals: ['The heading “Welcome” appears in the main area.'],
+      },
+    ],
+  }
+  expect(automaticChecks(observed, ['/'], env, requirement, charter)?.probes).toMatchObject([
+    { kind: 'inspect', route: '/', targetRole: 'heading', expected: 'Welcome' },
+  ])
+  const changed = (statement: string, signal = charter.obligations[0].acceptanceSignals[0]) => ({
+    ...charter,
+    obligations: [{ ...charter.obligations[0], statement, acceptanceSignals: [signal] }],
+  })
+  for (const statement of [
+    'Open the Local QA home page and click About.',
+    'Open the Local QA home page and look at the footer.',
+    'Open the Local QA home page and look at the main area and click About.',
+  ])
+    expect(automaticChecks(observed, ['/'], env, requirement, changed(statement))).toBeUndefined()
+  for (const signal of [
+    'The heading “About” appears in the main area.',
+    'The heading “Welcome” does not appear in the main area.',
+    'The heading “Welcome” appears in the main area and the About link works.',
+  ])
+    expect(
+      automaticChecks(observed, ['/'], env, requirement, changed(charter.obligations[0].statement, signal)),
+    ).toBeUndefined()
+  expect(automaticChecks(observed, ['/other'], env, requirement, charter)).toBeUndefined()
+  expect(
+    automaticChecks(
+      { ...observed, pages: [{ ...observed.pages[0], path: '/other' }] },
+      ['/other'],
+      env,
+      requirement,
+      charter,
+    ),
+  ).toBeUndefined()
+  expect(
+    automaticChecks(
+      { ...observed, pages: [{ ...observed.pages[0], controls: [{ ...heading, role: 'link' }] }] },
+      ['/'],
+      env,
+      requirement,
+      charter,
+    ),
+  ).toBeUndefined()
+  expect(
+    automaticChecks(
+      observed,
+      ['/'],
+      env,
+      [{ ...requirement[0], label: 'See the heading “Goodbye” after opening the Local QA home page.' }],
+      {
+        ...charter,
+        requirements: [
+          { ...charter.requirements[0], statement: 'See the heading “Goodbye” after opening the Local QA home page.' },
+        ],
+      },
+    ),
+  ).toBeUndefined()
+})
 it('plans one passive check for a shared field on an approved observed route', () => {
   const plan = automaticChecks(preview, ['/'], env, requirements)
   expect(plan).toMatchObject({

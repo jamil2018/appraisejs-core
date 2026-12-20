@@ -186,6 +186,73 @@ describe.skipIf(process.platform === 'win32')('owned capsule process-group super
   })
 
   it.skipIf(process.env.APPRAISE_REAL_BROWSER_PROBE !== '1')(
+    'cleans up a detached browser stalled before launch without claiming a close receipt',
+    async () => {
+      const cwd = process.cwd()
+      const directory = await fs.mkdtemp(path.join(cwd, '.appraisejs/pending-launch-'))
+      directories.push(directory)
+      const executable = path.join(directory, 'stalled-browser.cjs')
+      const marker = path.join(directory, 'browser.pid')
+      const fixture = path.join(directory, 'fixture.mjs')
+      const feature = path.join(directory, 'stalled.feature')
+      const config = path.join(directory, 'cucumber.mjs')
+      // Use the real Playwright launch lifecycle with an inert, self-expiring
+      // executable that never connects to the browser transport.
+      await fs.writeFile(
+        executable,
+        `#!/usr/bin/env node
+require('node:fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid))
+setTimeout(() => process.exit(1), 15000)
+`,
+        { mode: 0o700 },
+      )
+      await fs.writeFile(
+        fixture,
+        `import { firefox } from 'playwright'
+const launch = firefox.launch.bind(firefox)
+firefox.launch = options => launch({ ...options, executablePath: ${JSON.stringify(executable)} })
+`,
+      )
+      await fs.writeFile(feature, 'Feature: stalled launch\n  Scenario: pending\n    Given a browser starts\n')
+      await fs.writeFile(config, 'export default {}\n')
+      const spawned = await spawnOwnedProcessGroup(
+        process.execPath,
+        [
+          path.join(cwd, 'node_modules/@cucumber/cucumber/bin/cucumber-js'),
+          '--config',
+          path.relative(cwd, config),
+          '--import',
+          fixture,
+          '--import',
+          path.join(cwd, 'packages/cucumber-runtime/dist/world.js'),
+          '--import',
+          path.join(cwd, 'packages/cucumber-runtime/dist/hooks.js'),
+          '--format',
+          'progress',
+          feature,
+        ],
+        {
+          supervisorPath,
+          cwd,
+          env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', BROWSER: 'firefox', HEADLESS: 'true' },
+          requireRuntimeBrowserClose: true,
+          streamLogs: false,
+          captureOutput: true,
+        },
+      )
+      processes.push(spawned)
+      for (let i = 0; i < 100 && spawned.isRunning && !(await fs.stat(marker).catch(() => null)); i++) await delay(50)
+      if (!spawned.isRunning)
+        throw new Error('Fixture exited before launch: ' + spawned.output.stderr.join('').slice(-1200))
+      const pid = await waitForFile(marker)
+      expect((await processRows()).find(row => row.pid === pid)?.pgid).toBe(pid)
+      await expect(stopOwnedProcessGroup(spawned)).rejects.toMatchObject({ kind: 'exit_unverified' })
+      expect((await processRows()).filter(row => row.pgid === pid && !row.state.startsWith('Z'))).toEqual([])
+    },
+    15000,
+  )
+
+  it.skipIf(process.env.APPRAISE_REAL_BROWSER_PROBE !== '1')(
     'closes a real anonymous Chromium through the canonical Cucumber hooks on managed SIGTERM',
     async () => {
       const directory = await fs.mkdtemp(path.join(process.cwd(), '.appraisejs/c31-real-browser-'))

@@ -74,3 +74,10 @@ export async function runSetup(targetDir: string, pm: PackageManager, browsers: 
     await runCommand(targetDir, playwrightCommand.command, playwrightCommand.args)
   }
 }
+
+/** Quote the printed cd argument for POSIX shells or Windows PowerShell. */
+export function formatDirectoryArgument(directory: string, platform = process.platform) {
+  if (/^[a-zA-Z0-9_./-]+$/.test(directory)) return directory
+  const escaped = directory.replaceAll("'", platform === 'win32' ? "''" : `'"'"'`)
+  return `'${escaped}'`
+}

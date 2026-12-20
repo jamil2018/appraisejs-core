@@ -5,6 +5,9 @@
 Complete [installation](installation.md). Choose a disposable site you control with a public home page
 and a stable heading, for example “Welcome”. Keep credentials out of this first test.
 
+Use a distinct local port for each project. URL registration also checks active environments in other projects.
+The same protocol and port on localhost, 127.0.0.1 or [::1] identify the same local origin.
+
 ## Step-by-step procedure
 
 1. In the selected project's **Environments**, add an active environment called `Local` with the target's base URL.

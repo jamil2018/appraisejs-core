@@ -1,3 +1,10 @@
+import { plainMainLinkSelector } from '../../../packages/cucumber-runtime/src/verified-document'
+import {
+  missingDesignCoverage,
+  pairedRootHeading,
+  passiveRootLink,
+  type CoverageCharter,
+} from '@/lib/quality-journey/requirement-coverage'
 import { searchSteps, visitorStep, queryDescription } from '@/lib/quality-journey/search-steps'
 import { designPinSchema as pinSchema } from '@/lib/quality-journey/designer-pin'
 import { z } from 'zod'
@@ -95,10 +102,19 @@ function behavior(origin: string, { probe, bindings }: Check) {
       })
       return steps
     }
+    // This special case proves literal visible link text. A label, descendant,
+    // role override or hidden ancestor could change the accessible name.
+    const result = required(bindings.result, 'bindings.result')
+    const css =
+      probe.id === 'inspect_root_link' && probe.targetRole === 'link' && probe.region === 'main' && probe.route === '/'
+        ? result + plainMainLinkSelector
+        : result
     add(
-      `Find “${expected}” on the page`,
+      probe.id === 'inspect_root_link' && probe.targetRole === 'link' && probe.region === 'main' && probe.route === '/'
+        ? `Find the “${expected}” link in the main area`
+        : `Find “${expected}” on the page`,
       `“${expected}” is visible.`,
-      ...exact(required(bindings.result, 'bindings.result'), expected),
+      ...exact(css, expected),
     )
     return steps
   }
@@ -386,12 +402,61 @@ export function matchesDesignMapping(scenario: Scenario, mapping: Materializatio
 function assignedCriteria(plan: DesignPlan) {
   return plan.followUpCriterion === undefined ? plan.check.probe.criterionIndices : [plan.followUpCriterion]
 }
-export function designChoices(plans: DesignPlan[]) {
+function rootChecks(plan: DesignPlan, charter: CoverageCharter) {
+  const pair = pairedRootHeading(charter)
+  if (!pair || plan.steps.length !== 2 || missingDesignCoverage(charter, [plan.check.probe])) return
+  return {
+    coverageChecks: [
+      {
+        criterionIndex: pair.loadIndex,
+        actionStepIndex: 0,
+        assertionStepIndex: 0,
+        wouldFailIf: 'The browser lands on a different path instead of the root page.',
+      },
+      {
+        criterionIndex: pair.headingIndex,
+        actionStepIndex: 0,
+        assertionStepIndex: 1,
+        wouldFailIf: 'The expected heading is missing or its visible text differs.',
+      },
+    ],
+  }
+}
+
+function rootLinkChecks(plan: DesignPlan, charter: CoverageCharter) {
+  const probe = plan.check.probe
+  const link = passiveRootLink(charter, probe.expected ?? '')
+  if (
+    !link ||
+    probe.id !== 'inspect_root_link' ||
+    probe.kind !== 'inspect' ||
+    probe.route !== '/' ||
+    probe.region !== 'main' ||
+    probe.targetRole !== 'link' ||
+    plan.steps.length !== 2 ||
+    missingDesignCoverage(charter, [probe])
+  )
+    return
+  return {
+    coverageChecks: [
+      {
+        criterionIndex: link.criterionIndex,
+        actionStepIndex: 0,
+        assertionStepIndex: 1,
+        wouldFailIf: 'The selected main-area link is absent or its visible text differs.',
+      },
+    ],
+  }
+}
+
+export function designChoices(plans: DesignPlan[], charter: CoverageCharter) {
   return plans.map(plan => ({
     ...(assignedCriteria(plan) && { criterionIndices: assignedCriteria(plan) }),
     scenarioKey: designScenarioKey(plan),
     behavioralIntent: {
       ...plan.intent,
+      ...rootChecks(plan, charter),
+      ...rootLinkChecks(plan, charter),
       ...((plan.check.probe.kind === 'search' || plan.check.probe.kind === 'empty') &&
         plan.check.probe.dataRule &&
         !plan.searchSetup &&

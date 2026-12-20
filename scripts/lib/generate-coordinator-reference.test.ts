@@ -16,7 +16,8 @@ describe('public coordinator operation reference', () => {
     }
   })
 
-  it('classifies Step Definition reads before the generic write prefix', () => {
+  it('classifies Step Definition reads and refuses an unregistered write', () => {
+    expect(() => referenceForMcpTool('step_definition_draft_publish')).toThrow('no public operation reference')
     const expectedReferences = {
       step_definition_draft_read: 'step-definitions-read',
       quality_journey_factory_evidence_inspect: 'quality-read',

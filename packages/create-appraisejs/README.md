@@ -120,3 +120,9 @@ extension and is never installed as a second reusable-step identity.
 ## Agent control bus
 
 Generated apps use the shared agent control bus for Chat, managed Journeys and provider-assisted lookups. Provider sign-in and optional model routing remain separate choices.
+
+The printed `cd` command quotes project paths containing spaces for POSIX shells and Windows PowerShell. Keep the quotes when copying the command.
+
+If npm setup stops partway through a generated project, keep the project folder. When a lockfile is available and
+the install is incomplete, run `npm ci --legacy-peer-deps` in that folder to replace the incomplete dependencies,
+then run `npm run setup`. Check that the selected browsers are installed before starting a run.

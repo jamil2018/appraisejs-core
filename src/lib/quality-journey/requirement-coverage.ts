@@ -34,32 +34,168 @@ export function excluded(charter: CoverageCharter, name: string) {
   )
 }
 
+// A prohibition on activating a link does not prohibit the separately approved
+// observation of that link. Keep the general exclusion check fail closed.
+export function passiveRootLink(charter: CoverageCharter, name: string) {
+  const req = charter.requirements[0]
+  const obligation = charter.obligations?.[0]
+  if (!name || charter.requirements.length !== 1 || charter.obligations?.length !== 1 || !req || !obligation) return
+  const quoted = `“${name}”`
+  if (
+    obligation.requirementId !== req.requirementId ||
+    obligation.acceptanceSignals.length !== 1 ||
+    ![
+      `Visitors can find a visible link named ${quoted} in the main area of the root page.`,
+      `Visitors can find a visible link named exactly ${quoted} in the main area of the root page.`,
+    ].includes(req.statement) ||
+    obligation.statement !==
+      `Inspect the main area of the Local QA root page for the ${quoted} link without activating it.` ||
+    obligation.acceptanceSignals[0] !== `A visible link named exactly ${quoted} appears in the main area.` ||
+    (charter.acceptanceSignals?.length &&
+      JSON.stringify(charter.acceptanceSignals) !== JSON.stringify(obligation.acceptanceSignals))
+  )
+    return
+  const exclusions = charter.scope?.excluded ?? []
+  const activationExclusions = [
+    `Clicking or activating the ${quoted} link.`,
+    `Clicking or otherwise activating the ${quoted} link.`,
+  ]
+  const permittedExclusions = [
+    ...activationExclusions,
+    'Navigating to any other page.',
+    'Submitting forms.',
+    'Changing data or files.',
+  ]
+  if (
+    !exclusions.some(line => activationExclusions.includes(line)) ||
+    exclusions.some(line => !permittedExclusions.includes(line))
+  )
+    return
+  const criteria = coverageCriteria(charter)
+  if (criteria.length !== 1 || criteria[0].requirementId !== req.requirementId) return
+  return { name, requirementId: req.requirementId, criterionIndex: criteria[0].criterionIndex }
+}
+
 // A visibility check needs a named subject in the approved criteria. It
 // cannot stand in for changing data, navigation, submission or other actions.
-function passiveTarget(charter: CoverageCharter, id: string, name: string) {
+type PassiveContext = { route?: string; role?: string; region?: string }
+const quotedNames = (line: string) => [...line.matchAll(/[“"]([^”"]+)[”"]/g)].map(match => match[1])
+export function pairedRootHeading(charter: CoverageCharter) {
+  const id = charter.requirements[0]?.requirementId
+  const name = /^See the heading [“"]([^”"]+)[”"] after the Local QA home page loads\.$/.exec(
+    charter.requirements[0]?.statement ?? '',
+  )?.[1]
+  if (!id || !name) return
+  const req = charter.requirements.find(r => r.requirementId === id)
+  const obligations = charter.obligations?.filter(o => o.requirementId === id) ?? []
+  const obligation = obligations[0]
+  const quoted = [`“${name}”`, `"${name}"`]
+  if (
+    charter.requirements.length !== 1 ||
+    obligations.length !== 1 ||
+    charter.obligations?.length !== 1 ||
+    (charter.acceptanceSignals?.length &&
+      JSON.stringify(charter.acceptanceSignals) !== JSON.stringify(obligation?.acceptanceSignals)) ||
+    !obligation ||
+    obligation.statement !== 'Open the Local QA home page.' ||
+    obligation.acceptanceSignals.length !== 2 ||
+    obligation.acceptanceSignals[0] !== 'The root page loads.' ||
+    !quoted.some(q => req?.statement === `See the heading ${q} after the Local QA home page loads.`) ||
+    !quoted.some(q => obligation.acceptanceSignals[1] === `The heading ${q} appears in the main area.`)
+  )
+    return
+  const criteria = coverageCriteria(charter).filter(c => c.requirementId === id)
+  if (criteria.length !== 2 || excluded(charter, name)) return
+  return { name, loadIndex: criteria[0].criterionIndex, headingIndex: criteria[1].criterionIndex }
+}
+// Treat opening a local home page as setup only when every line describes
+// the same page and the observed main heading. Never infer a site from a label.
+const mainAreaOpening = /^Open the ((?:local )?(?:QA )?home page) and look at the main area\.$/i
+const rootOpening = (line: string) =>
+  /^open the home page(?: at the root path)? and (?:confirm|verify)\b/i.test(line) || mainAreaOpening.test(line)
+function approvedRootHeadingLine(line: string, name: string, page: string | undefined) {
+  if (line === 'Open the home page at the root path and confirm the heading is shown.') return true
+  if (mainAreaOpening.test(line)) return mainAreaOpening.exec(line)?.[1] === page
+  return [`“${name}”`, `"${name}"`].some(
+    quoted =>
+      line === `Open the home page and confirm its heading reads ${quoted}.` ||
+      line === `${quoted} appears as a heading in the main area.` ||
+      (!!page && line === `See the heading ${quoted} after opening the ${page}.`) ||
+      line === `The heading ${quoted} appears in the main area.`,
+  )
+}
+
+function passiveTarget(charter: CoverageCharter, id: string, name: string, context?: PassiveContext) {
+  if (
+    context?.route === '/' &&
+    context.role === 'heading' &&
+    context.region === 'main' &&
+    charter.requirements[0]?.requirementId === id &&
+    pairedRootHeading(charter)?.name === name
+  )
+    return true
   const outcomes = coverageCriteria(charter).filter(c => c.requirementId === id)
-  if (outcomes.some(interactionIntent)) return outcomes.some(c => passiveCriterion(c, name))
+  if (outcomes.some(interactionIntent)) return outcomes.some(c => passiveCriterion(c, name, context))
   const text = [
     charter.requirements.find(r => r.requirementId === id)?.statement,
     ...(charter.obligations ?? [])
       .filter(o => o.requirementId === id)
       .flatMap(o => [o.statement, ...o.acceptanceSignals]),
-  ].join(' ')
-  return outcomes.length > 0 && outcomes.every(c => display.test(c.outcome)) && passiveSubject(text, name)
+  ].filter((line): line is string => !!line)
+  return (
+    outcomes.length > 0 &&
+    outcomes.every(
+      c =>
+        display.test(c.outcome) &&
+        (!(context?.route === '/' && context.role === 'heading' && text.some(rootOpening)) ||
+          quotedNames(c.outcome).includes(name)),
+    ) &&
+    passiveSubject(text, name, context)
+  )
 }
 
-export function passiveCriterion(criterion: Criterion, name: string) {
-  return display.test(criterion.outcome) && passiveSubject(criterion.behavior + ' ' + criterion.outcome, name)
+export function passiveCriterion(criterion: Criterion, name: string, context?: PassiveContext) {
+  return (
+    display.test(criterion.outcome) &&
+    (!(context?.route === '/' && context.role === 'heading' && rootOpening(criterion.behavior)) ||
+      quotedNames(criterion.outcome).includes(name)) &&
+    passiveSubject([criterion.behavior, criterion.outcome], name, context)
+  )
 }
 
-function passiveSubject(text: string, name: string) {
+function passiveSubject(text: string | string[], name: string, context?: PassiveContext) {
+  // Opening the approved root page is setup for one passive inspection. It
+  // grants no click, input, other route, or independent navigation claim.
+  const lines = Array.isArray(text) ? text : [text]
+  const page = lines.map(line => mainAreaOpening.exec(line)?.[1]).find(Boolean)
+  const rootHeading =
+    context?.route === '/' &&
+    context.role === 'heading' &&
+    context.region === 'main' &&
+    lines.some(rootOpening) &&
+    lines.some(
+      line =>
+        line === `“${name}” appears as a heading in the main area.` ||
+        line === `"${name}" appears as a heading in the main area.` ||
+        line === `The heading “${name}” appears in the main area.` ||
+        line === `The heading "${name}" appears in the main area.`,
+    ) &&
+    lines.every(line => approvedRootHeadingLine(line, name, page))
+  const checked = lines
+    .map(line => {
+      if (!rootHeading) return line
+      if (mainAreaOpening.test(line)) return ''
+      if (page && line.startsWith('See the heading ')) return name
+      return line.replace(/^open the home page(?: at the root path)? and /i, '')
+    })
+    .join(' ')
   if (
     /\b(clicks?|submits?|press(?:es)?|enters?|types?|navigate[sd]?|open[sd]?|creates?|adds?|updates?|saves?|deletes?|removes?|pays?|purchases?|uploads?|downloads?|(?:filters?|sorts?)(?!\s+(?:controls?|buttons?|is|are|appears?|visible)\b)|redirects?|signs? in|logs? in)\b/i.test(
-      text,
+      checked,
     )
   )
     return false
-  return !!name && (' ' + words(text).join(' ') + ' ').includes(' ' + words(name).join(' ') + ' ')
+  return !!name && (' ' + words(checked).join(' ') + ' ').includes(' ' + words(name).join(' ') + ' ')
 }
 
 export function matchesSearchField(text: string, name: string) {
@@ -171,7 +307,15 @@ function coversInteraction(charter: CoverageCharter, criteria: Criterion[], prob
     claimed.add(index)
     const intent = interactionIntent(criterion)
     if (!intent) {
-      if (probe.kind !== 'inspect' || !passiveCriterion(criterion, probe.expected)) return false
+      if (
+        probe.kind !== 'inspect' ||
+        !passiveCriterion(criterion, probe.expected, {
+          route: probe.route,
+          role: probe.targetRole,
+          region: probe.region,
+        })
+      )
+        return false
       const needs = searchNeeds(charter, probe.requirementIds[0])
       if (
         needs &&
@@ -312,7 +456,51 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
   return charter.requirements.some(({ requirementId: id }) => {
     if (localIds.has(id)) return false
     const linked = probes.filter(p => p.requirementIds.includes(id))
-    if (!linked.length || linked.some(p => p.expected && excluded(charter, p.expected))) return true
+    if (
+      !linked.length ||
+      linked.some(
+        p =>
+          p.expected &&
+          excluded(charter, p.expected) &&
+          !(
+            p.kind === 'inspect' &&
+            p.route === '/' &&
+            p.region === 'main' &&
+            p.targetRole === 'link' &&
+            passiveRootLink(charter, p.expected)?.requirementId === id
+          ),
+      )
+    )
+      return true
+    const link = passiveRootLink(charter, linked[0].expected ?? '')
+    if (link && id === link.requirementId)
+      return (
+        probes.length !== 1 ||
+        linked.length !== 1 ||
+        linked[0].id !== 'inspect_root_link' ||
+        linked[0].kind !== 'inspect' ||
+        linked[0].route !== '/' ||
+        linked[0].region !== 'main' ||
+        linked[0].targetRole !== 'link' ||
+        linked[0].expected !== link.name ||
+        linked[0].requirementIds.length !== 1 ||
+        linked[0].requirementIds[0] !== id ||
+        JSON.stringify(linked[0].criterionIndices) !== JSON.stringify([link.criterionIndex])
+      )
+    const paired = pairedRootHeading(charter)
+    if (paired && id === charter.requirements[0].requirementId)
+      return (
+        probes.length !== 1 ||
+        linked.length !== 1 ||
+        linked[0].requirementIds.length !== 1 ||
+        linked[0].requirementIds[0] !== id ||
+        linked[0].kind !== 'inspect' ||
+        linked[0].route !== '/' ||
+        linked[0].targetRole !== 'heading' ||
+        linked[0].region !== 'main' ||
+        linked[0].expected !== paired.name ||
+        JSON.stringify(linked[0].criterionIndices) !== JSON.stringify([paired.loadIndex, paired.headingIndex])
+      )
     const assigned = criteria.filter(c => c.requirementId === id)
     if (explicit.has(id)) return !matchesSearchProbe(explicitSearch(charter, assigned), linked)
     const cases = assigned.filter(c => c.searchCase)
@@ -361,7 +549,16 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
     )
       return true
     const needs = searchNeeds(charter, id)
-    if (!needs) return linked.some(p => p.kind !== 'inspect' || !passiveTarget(charter, id, p.expected ?? ''))
+    if (!needs)
+      return linked.some(
+        p =>
+          p.kind !== 'inspect' ||
+          !passiveTarget(charter, id, p.expected ?? '', {
+            route: p.route,
+            role: p.targetRole,
+            region: p.region,
+          }),
+      )
     if (!needs.match && !needs.empty)
       return linked.some(
         p =>
@@ -449,6 +646,7 @@ function concrete(step: unknown): step is Step {
 
 function verifyChecks(charter: CoverageCharter, scenarios: Scenario[]) {
   const criteria = coverageCriteria(charter)
+  const paired = pairedRootHeading(charter)
   const verified = new Set<number>()
   const invalid = new Set<string>()
   const ownerBySteps = new Map<string, string>()
@@ -468,6 +666,22 @@ function verifyChecks(charter: CoverageCharter, scenarios: Scenario[]) {
       const criterion = criteria[criterionIndex]
       const action = steps[actionStepIndex]
       const assertion = steps[assertionStepIndex]
+      const pairedCheck =
+        paired &&
+        ![action?.action, assertion?.expected, criterion?.outcome].includes(wouldFailIf) &&
+        linked.length === 1 &&
+        linked[0] === charter.requirements[0].requirementId &&
+        steps.length === 2 &&
+        Array.isArray(intent.coverageChecks) &&
+        intent.coverageChecks.length === 2 &&
+        steps[0]?.action === visitorStep('/')[0] &&
+        steps[0]?.expected === visitorStep('/')[1] &&
+        steps[1]?.action === `Find “${paired.name}” on the page` &&
+        steps[1]?.expected === `“${paired.name}” is visible.` &&
+        actionStepIndex === 0 &&
+        (criterionIndex === paired.loadIndex
+          ? assertionStepIndex === 0
+          : criterionIndex === paired.headingIndex && assertionStepIndex === 1)
       if (
         !criterion ||
         seen.has(criterionIndex) ||
@@ -476,7 +690,7 @@ function verifyChecks(charter: CoverageCharter, scenarios: Scenario[]) {
         actionStepIndex > assertionStepIndex ||
         !concrete(action) ||
         !concrete(assertion) ||
-        !directCheck(criterion, action, assertion, wouldFailIf)
+        !(pairedCheck || (!paired && directCheck(criterion, action, assertion, wouldFailIf)))
       ) {
         linked.forEach(id => invalid.add(id))
         continue
@@ -516,6 +730,16 @@ function directCheck(criterion: Criterion, action: Step, assertion: Step, wouldF
     return action === assertion && action.action === label && assertion.expected === `“${intent.expected}” is visible.`
   }
   if ([action, assertion].some(step => /^(?:Click “[^”]+”|Type “[^”]+” in “[^”]+”)$/.test(step.action))) return false
+  const rootLink = /^Find the “([^”]+)” link in the main area$/.exec(assertion.action)?.[1]
+  if (rootLink)
+    return (
+      action.action === visitorStep('/')[0] &&
+      action.expected === visitorStep('/')[1] &&
+      assertion.expected === `“${rootLink}” is visible.` &&
+      criterion.behavior ===
+        `Inspect the main area of the Local QA root page for the “${rootLink}” link without activating it.` &&
+      criterion.outcome === `A visible link named exactly “${rootLink}” appears in the main area.`
+    )
   const binding = approvedBinding({ ...assertion, stepId: '' })
   if (binding && binding.kind !== 'ASSERTION') return false
   if (
@@ -588,6 +812,49 @@ export function coverageGaps(input: { analysis: { content: CoverageCharter }; sc
     const needs = searchNeeds(charter, requirementId)
     const linked = input.scenarios.filter(s => s.intent.requirementIds?.includes(requirementId))
     const reason = reviewIssue(review, requirementId)
+    const paired = pairedRootHeading(charter)
+    if (paired) {
+      if (
+        reason ||
+        linked.length !== 1 ||
+        !Array.isArray(linked[0].intent.steps) ||
+        linked[0].intent.steps.length !== 2 ||
+        !Array.isArray(linked[0].intent.coverageChecks) ||
+        linked[0].intent.coverageChecks.length !== 2
+      )
+        gaps.push({
+          requirementId,
+          statement,
+          reason: reason ?? 'The root load and main heading need separate approved assertions.',
+        })
+      continue
+    }
+    const rootLink = passiveRootLink(
+      charter,
+      /^Visitors can find a visible link named (?:exactly )?“([^”]+)” in the main area of the root page\.$/.exec(
+        statement,
+      )?.[1] ?? '',
+    )
+    if (rootLink) {
+      const steps = linked[0]?.intent.steps as Step[] | undefined
+      if (
+        reason ||
+        linked.length !== 1 ||
+        steps?.length !== 2 ||
+        steps[0]?.action !== visitorStep('/')[0] ||
+        steps[0]?.expected !== visitorStep('/')[1] ||
+        steps[1]?.action !== `Find the “${rootLink.name}” link in the main area` ||
+        steps[1]?.expected !== `“${rootLink.name}” is visible.` ||
+        !Array.isArray(linked[0].intent.coverageChecks) ||
+        linked[0].intent.coverageChecks.length !== 1
+      )
+        gaps.push({
+          requirementId,
+          statement,
+          reason: reason ?? 'The approved main-area link needs an exact visibility assertion.',
+        })
+      continue
+    }
     if (explicit.has(requirementId)) {
       const assigned = criteria.filter(c => c.requirementId === requirementId)
       if (reason || !matchesSearchSteps(explicitSearch(charter, assigned), linked))
@@ -606,10 +873,31 @@ export function coverageGaps(input: { analysis: { content: CoverageCharter }; sc
       const steps = Array.isArray(intent.steps) ? intent.steps : []
       let typed = false,
         selected = false
-      for (const step of steps) {
+      for (const [stepIndex, step] of steps.entries()) {
         const action = String(step?.action ?? '')
         const target = /^Find (?:the )?“([^”]+)”/.exec(action)?.[1]
-        if (target && (excluded(charter, target) || (!needs && !passiveTarget(charter, requirementId, target))))
+        const rootHeading =
+          stepIndex === 1 &&
+          steps.length === 2 &&
+          steps[0]?.action === visitorStep('/')[0] &&
+          steps[0]?.expected === visitorStep('/')[1] &&
+          action === `Find “${target}” on the page` &&
+          step?.expected === `“${target}” is visible.` &&
+          criteria.some(
+            c =>
+              c.requirementId === requirementId && /\bheading\b/i.test(c.outcome) && /\bmain area\b/i.test(c.outcome),
+          )
+        if (
+          target &&
+          (excluded(charter, target) ||
+            (!needs &&
+              !passiveTarget(
+                charter,
+                requirementId,
+                target,
+                rootHeading ? { route: '/', role: 'heading', region: 'main' } : undefined,
+              )))
+        )
           unrelated = true
         if (!needs) continue
         if (/^Find the “.+” field$/.test(action) && search.test(action)) field = true

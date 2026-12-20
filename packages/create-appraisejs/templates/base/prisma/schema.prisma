@@ -568,7 +568,25 @@ enum ProjectAutomationFramework {
   PLAYWRIGHT
 }
 
+/// Created with a new local project. Never backfilled or used as domain coverage.
+model ManualAuthoringBatchOffset {
+  projectId String
+  kind      String
+  extra     Int
+  origin    ManualAuthoringOrigin @relation(fields: [projectId], references: [projectId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([projectId, kind])
+}
+
+model ManualAuthoringOrigin {
+  offsets           ManualAuthoringBatchOffset[]
+  projectId         String        @id
+  canonicalIdentity String
+  project           TargetProject @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+}
+
 model TargetProject {
+  manualAuthoringOrigin ManualAuthoringOrigin?
   scenarioHelperReviewDecisions ScenarioHelperReviewDecision[]
 
   savedScenarioProposals                SavedScenarioProposal[]

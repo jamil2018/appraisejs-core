@@ -4,9 +4,13 @@ import { failedExecution, reserveSyntheticExecution } from '@/test/m10-runtime-f
 import { reconcileQualityJourneyExecutionRuntime } from './quality-journey-runtime-service'
 import { resetQualityJourneyExecutionRuntimeAdapter } from './quality-journey-execution-service'
 import { getQualityJourney } from './quality-journey-service'
-import { startAppManagedTriage } from './app-managed-triage-service'
+import { getOperatorTriageAvailable, operatorTriage, startAppManagedTriage } from './app-managed-triage-service'
 import { z } from 'zod'
 import { getAppManagedTriageRecovery, recoverAppManagedTriage } from './app-managed-triage-recovery'
+import { appManagedTriageOutputSchema } from './app-managed-triage-contract'
+import { zodToJsonSchema } from './worker-json-schema'
+import { authorizeClaudeTriageOperatorRecovery } from './app-managed-triage-operator-recovery'
+import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 
 const plan = vi.hoisted(() => ({ account: 'a'.repeat(64), token: 'fixture-only' }))
 vi.mock('@/services/provider-connection/chatgpt-connection-service', () => ({
@@ -221,7 +225,215 @@ describe('local managed Triager on migrated SQLite', () => {
     expect(attempt.dispatchAdapterId).toBe('APP_SERVER_LOCAL_V1_TRIAGE')
     expect(JSON.parse(attempt.managedDispatchIdentityJson!)).toMatchObject({ provider: 'CLAUDE_CODE' })
     expect(sender.claudeRun).toHaveBeenCalledOnce()
+    expect(sender.claudeRun.mock.calls[0]?.[1]).toEqual(zodToJsonSchema(appManagedTriageOutputSchema))
     expect(sender.run).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it('requires expired Claude validation failure and human review for a distinct canonical-only report', async () => {
+    const f = await ready()
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: { managedWorkerProvider: 'CLAUDE_CODE' },
+    })
+    vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
+    sender.claudeRun.mockResolvedValue('{invalid')
+    await expect(startAppManagedTriage(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    const original = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
+      where: { workItem: { journeyId: f.scope.journeyId, role: 'TRIAGER' } },
+    })
+    const failure = original.failureJson
+    expect(JSON.parse(failure!)).toMatchObject({
+      stage: 'OUTPUT_VALIDATION',
+      reason: 'OUTPUT_VALIDATION_DID_NOT_COMPLETE',
+      senderCleanupVerified: true,
+      recoveryEligible: false,
+    })
+    expect(await getOperatorTriageAvailable(f.scope, f.client)).toBe(true)
+    const initial = await operatorTriage(f.input, null, f.client)
+    expect(initial.recovery).toMatchObject({ attemptId: original.id, availableAt: expect.any(String) })
+    const findings = initial.runs
+      .filter(run => !run.passed)
+      .map(run => ({
+        testRunId: run.testRunId,
+        scenarioRevisionId: run.scenarioRevisionId,
+        kind: 'INCONCLUSIVE' as const,
+        observation: 'Sealed run report is unavailable.',
+        expectation: 'The approved check has complete evidence.',
+        nextAction: 'Inspect the runner evidence.',
+      }))
+    await expect(operatorTriage(f.input, { inputHash: initial.inputHash, findings }, f.client)).rejects.toThrow(
+      'explicit operator recovery',
+    )
+    await expect(
+      operatorTriage(
+        f.input,
+        {
+          inputHash: initial.inputHash,
+          findings,
+          recovery: { attemptId: original.id, failureHash: initial.recovery!.failureHash, authorizeRecovery: true },
+        },
+        f.client,
+      ),
+    ).rejects.toThrow('lease changed')
+    await f.client.qualityJourneyWorkAttempt.update({
+      where: { id: original.id },
+      data: { leaseExpiresAt: new Date(Date.now() - 1_000) },
+    })
+    const preview = await operatorTriage(f.input, null, f.client)
+    expect(preview.recovery?.availableAt).toBeUndefined()
+    const saved = await operatorTriage(
+      f.input,
+      {
+        inputHash: preview.inputHash,
+        findings,
+        recovery: { attemptId: original.id, failureHash: preview.recovery!.failureHash, authorizeRecovery: true },
+      },
+      f.client,
+    )
+    expect(saved.recovery).toBeUndefined()
+    expect(await f.client.qualityJourneyTriageReport.count()).toBe(1)
+    await expect(
+      operatorTriage(
+        f.input,
+        {
+          inputHash: preview.inputHash,
+          findings,
+          recovery: { attemptId: original.id, failureHash: preview.recovery!.failureHash, authorizeRecovery: true },
+        },
+        f.client,
+      ),
+    ).rejects.toThrow('unavailable')
+    expect(await f.client.qualityJourneyTriageReport.count()).toBe(1)
+    const prior = await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: original.id } })
+    expect(prior.status).toBe('CANCELLED')
+    expect(prior.failureJson).toBe(failure)
+    expect(prior.dispatchStartedAt).not.toBeNull()
+    const successor = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
+      where: { replacesAttemptId: original.id },
+    })
+    expect(successor.id).not.toBe(original.id)
+    expect(successor.dispatchStartedAt).toBeNull()
+    expect(sender.claudeRun).toHaveBeenCalledOnce()
+    expect(
+      await f.client.qualityJourneyEvent.count({
+        where: { journeyId: f.scope.journeyId, eventType: 'TRIAGER_OPERATOR_RECOVERY_REQUESTED' },
+      }),
+    ).toBe(1)
+  }, 30_000)
+
+  it('resumes the same audited operator successor after interrupted canonical submission', async () => {
+    const f = await ready()
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: { managedWorkerProvider: 'CLAUDE_CODE' },
+    })
+    vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
+    sender.claudeRun.mockResolvedValue('{invalid')
+    await expect(startAppManagedTriage(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    const original = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
+      where: { workItem: { journeyId: f.scope.journeyId, role: 'TRIAGER' } },
+    })
+    await f.client.qualityJourneyWorkAttempt.update({
+      where: { id: original.id },
+      data: { leaseExpiresAt: new Date(Date.now() - 1_000) },
+    })
+    const preview = await operatorTriage(f.input, null, f.client)
+    const findings = preview.runs
+      .filter(run => !run.passed)
+      .map(run => ({
+        testRunId: run.testRunId,
+        scenarioRevisionId: run.scenarioRevisionId,
+        kind: 'INCONCLUSIVE' as const,
+        observation: 'Run evidence is inconclusive.',
+        expectation: 'Complete evidence is available.',
+        nextAction: 'Inspect the runner.',
+      }))
+    const decision = {
+      inputHash: preview.inputHash,
+      findings,
+      recovery: {
+        attemptId: original.id,
+        failureHash: preview.recovery!.failureHash,
+        authorizeRecovery: true as const,
+      },
+    }
+    sender.rejectSubmission = true
+    await expect(operatorTriage(f.input, decision, f.client)).rejects.toThrow('Simulated ambiguous')
+    expect(await f.client.qualityJourneyTriageReport.count()).toBe(0)
+    expect(
+      await f.client.qualityJourneyEvent.count({
+        where: { journeyId: f.scope.journeyId, eventType: 'TRIAGER_OPERATOR_RECOVERY_REQUESTED' },
+      }),
+    ).toBe(1)
+    const successor = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
+      where: { replacesAttemptId: original.id },
+    })
+    await expect(
+      operatorTriage(f.input, { ...decision, findings: [{ ...findings[0], observation: 'Changed' }] }, f.client),
+    ).rejects.toThrow('original Claude Triage failure or lease changed')
+    await expect(operatorTriage(f.input, decision, f.client)).resolves.toMatchObject({ recovery: undefined })
+    expect(await f.client.qualityJourneyTriageReport.count()).toBe(1)
+    expect(await f.client.qualityJourneyWorkAttempt.count({ where: { replacesAttemptId: original.id } })).toBe(1)
+    expect((await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: successor.id } })).id).toBe(
+      successor.id,
+    )
+    expect(sender.claudeRun).toHaveBeenCalledOnce()
+  }, 30_000)
+
+  it('resumes a human recovery receipt if claim or admission was interrupted', async () => {
+    const f = await ready()
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: { managedWorkerProvider: 'CLAUDE_CODE' },
+    })
+    vi.stubEnv('APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED', 'true')
+    sender.claudeRun.mockResolvedValue('{invalid')
+    await expect(startAppManagedTriage(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    const original = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
+      where: { workItem: { journeyId: f.scope.journeyId, role: 'TRIAGER' } },
+    })
+    await f.client.qualityJourneyWorkAttempt.update({
+      where: { id: original.id },
+      data: { leaseExpiresAt: new Date(Date.now() - 1_000) },
+    })
+    const preview = await operatorTriage(f.input, null, f.client)
+    const findings = preview.runs
+      .filter(run => !run.passed)
+      .map(run => ({
+        testRunId: run.testRunId,
+        scenarioRevisionId: run.scenarioRevisionId,
+        kind: 'INCONCLUSIVE' as const,
+        observation: 'Sealed report is missing.',
+        expectation: 'The approved run has evidence.',
+        nextAction: 'Investigate runner artifacts.',
+      }))
+    const journey = await getQualityJourney(f.scope, f.client)
+    const session = await f.client.qualityJourneyCoordinatorSession.findUniqueOrThrow({
+      where: { id: journey.journey.currentCoordinatorSessionId! },
+    })
+    const recovery = { attemptId: original.id, failureHash: preview.recovery!.failureHash }
+    await authorizeClaudeTriageOperatorRecovery(
+      { ...f.input, recovery, inputHash: preview.inputHash, findingsHash: hashCanonical(findings) },
+      {
+        ...f.scope,
+        coordinatorPrincipalId: `appraise-local:${f.scope.targetProjectId}`,
+        coordinatorSessionId: session.id,
+        coordinatorGeneration: session.generation!,
+      },
+      f.client,
+    )
+    expect(await f.client.qualityJourneyWorkAttempt.count({ where: { replacesAttemptId: original.id } })).toBe(0)
+    const resumed = await operatorTriage(f.input, null, f.client)
+    expect(resumed.recovery).toMatchObject(recovery)
+    await expect(
+      operatorTriage(
+        f.input,
+        { inputHash: resumed.inputHash, findings, recovery: { ...recovery, authorizeRecovery: true } },
+        f.client,
+      ),
+    ).resolves.toMatchObject({ recovery: undefined })
+    expect(await f.client.qualityJourneyWorkAttempt.count({ where: { replacesAttemptId: original.id } })).toBe(1)
+    expect(sender.claudeRun).toHaveBeenCalledOnce()
   }, 30_000)
 
   it('reconciles a lost acceptance response from the original receipt without resubmission or native work', async () => {

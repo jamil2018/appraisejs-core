@@ -20,28 +20,63 @@ const terminalResponse = z.object({
 })
 
 function terminalFailureReason(terminal: z.infer<typeof terminalResponse>): ClaudeCodeJourneyFailureReason {
-  if (terminal.result?.startsWith('Failed to refresh OAuth token:')) return 'TERMINAL_AUTHORIZATION'
   const detail = terminal.error
-  const structuredCode =
-    detail && typeof detail === 'object' && !Array.isArray(detail)
-      ? ((detail as { code?: unknown; type?: unknown }).code ?? (detail as { type?: unknown }).type)
-      : undefined
-  const code = typeof terminal.error_code === 'string' ? terminal.error_code : structuredCode
-  if (code === 'authentication_error' || code === 'authorization_error' || code === 'permission_error')
-    return 'TERMINAL_AUTHORIZATION'
-  if (code === 'rate_limit_error' || code === 'overloaded_error') return 'TERMINAL_RATE_LIMIT'
-  if (code === 'invalid_request_error') return 'TERMINAL_INVALID_REQUEST'
-  if (code === 'api_error') return 'TERMINAL_PROVIDER_ERROR'
-  if (code === 'network_error' || code === 'transport_error') return 'TERMINAL_TRANSPORT'
-  // Some CLI releases put the HTTP status in the error strings. Keep only a recognized status prefix.
+  const nested =
+    detail && typeof detail === 'object' && !Array.isArray(detail) ? (detail as Record<string, unknown>) : undefined
+  const codes = [terminal.error_code, nested?.code, nested?.type]
+  const categorized = codes
+    .map((code): ClaudeCodeJourneyFailureReason | undefined => {
+      if (
+        code === 'authentication_error' ||
+        code === 'authorization_error' ||
+        code === 'permission_error' ||
+        code === 'invalid_api_key'
+      )
+        return 'TERMINAL_AUTHORIZATION'
+      if (code === 'rate_limit_error' || code === 'overloaded_error') return 'TERMINAL_RATE_LIMIT'
+      if (code === 'invalid_request_error') return 'TERMINAL_INVALID_REQUEST'
+      if (code === 'api_error') return 'TERMINAL_PROVIDER_ERROR'
+      if (code === 'network_error' || code === 'transport_error') return 'TERMINAL_TRANSPORT'
+      return undefined
+    })
+    .find(Boolean)
+  if (categorized) return categorized
   const errors = Array.isArray(terminal.errors) ? terminal.errors.slice(0, 8) : []
-  for (const entry of [terminal.result, ...errors]) {
+  const descriptions = [
+    terminal.result,
+    typeof detail === 'string' ? detail : undefined,
+    nested?.message,
+    ...errors.flatMap(entry =>
+      entry && typeof entry === 'object' && !Array.isArray(entry)
+        ? [(entry as Record<string, unknown>).message]
+        : [entry],
+    ),
+  ]
+  for (const entry of descriptions) {
     if (typeof entry !== 'string') continue
+    if (entry.startsWith('Failed to refresh OAuth token:')) return 'TERMINAL_AUTHORIZATION'
+    // Claude can report a sign-in requirement inside an is_error result with
+    // subtype success and no structured error code. The CLI's login instruction
+    // is an exact marker, independent of the surrounding private message.
+    if (
+      /\b(?:please\s+run|run)\s+\/login\b/i.test(entry) ||
+      /^\s*(?:not logged in|you are not logged in)\b/i.test(entry)
+    )
+      return 'TERMINAL_AUTHORIZATION'
+    // Only a fixed CLI status prefix conveys a useful category. Never emit the error body.
     const status = /^(?:Failed to authenticate\.\s+)?API Error: (400|401|403|429|529)\b/i.exec(entry)?.[1]
     if (status === '401' || status === '403') return 'TERMINAL_AUTHORIZATION'
     if (status === '429' || status === '529') return 'TERMINAL_RATE_LIMIT'
     if (status === '400') return 'TERMINAL_INVALID_REQUEST'
   }
+  if (process.env.APPRAISE_CLAUDE_TERMINAL_DIAGNOSTICS === '1')
+    console.info('[claude terminal shape]', {
+      subtype: ['error', 'error_during_execution', 'success'].includes(terminal.subtype) ? terminal.subtype : 'OTHER',
+      codePresent: codes.some(code => typeof code === 'string'),
+      messagePresent: descriptions.some(entry => typeof entry === 'string' && entry.length > 0),
+      errorObject: Boolean(nested),
+      errorCount: errors.length,
+    })
   return 'TERMINAL_UNCLASSIFIED'
 }
 
@@ -100,50 +135,72 @@ export async function createClaudeCodeJourneySender(bindJourney = bindClaudeCode
       onChatText?: (text: string) => void,
       session?: ClaudeNativeSessionRequest,
     ): Promise<string> {
-      const native = session
-        ? await prepareClaudeNativeSession(
-            {
-              ...session,
-              key: JSON.stringify([
-                session.key,
-                bound.sessionRevision,
-                preferences.managedWorkerModel,
-                preferences.managedWorkerEffort,
-              ]),
-            },
-            bound.identity,
-            prompt,
-          )
-        : undefined
+      const startedAt = performance.now()
+      let stage: 'session' | 'dispatch' | 'terminal' | 'session-complete' = 'session'
       try {
-        const reply = await bound.run(
-          prompt,
-          outputSchema,
-          preferences,
-          signal,
-          reportProgress,
-          onChatText,
-          native?.dispatch,
-        )
-        verifiedCleanup = true
-        const output = readRoleOutput(reply.output, reply.exitCode, outputSchema)
-        if (native) {
-          const sessionId = (JSON.parse(reply.output) as { session_id?: unknown }).session_id
-          if (sessionId !== native.dispatch.id) throw new ClaudeCodeJourneyFailure('RESPONSE_INVALID')
-          if (onChatText && (output.length > 7_900 || output.trimStart().startsWith('APPRAISE_')))
-            await native.abandon()
-          else await native.complete(sessionId)
+        const native = session
+          ? await prepareClaudeNativeSession(
+              {
+                ...session,
+                key: JSON.stringify([
+                  session.key,
+                  bound.sessionRevision,
+                  preferences.managedWorkerModel,
+                  preferences.managedWorkerEffort,
+                ]),
+              },
+              bound.identity,
+              prompt,
+            )
+          : undefined
+        try {
+          stage = 'dispatch'
+          const reply = await bound.run(
+            prompt,
+            outputSchema,
+            preferences,
+            signal,
+            reportProgress,
+            onChatText,
+            native?.dispatch,
+          )
+          verifiedCleanup = true
+          stage = 'terminal'
+          const output = readRoleOutput(reply.output, reply.exitCode, outputSchema)
+          if (native) {
+            stage = 'session-complete'
+            const sessionId = (JSON.parse(reply.output) as { session_id?: unknown }).session_id
+            if (sessionId !== native.dispatch.id) throw new ClaudeCodeJourneyFailure('RESPONSE_INVALID')
+            if (onChatText && (output.length > 7_900 || output.trimStart().startsWith('APPRAISE_')))
+              await native.abandon()
+            else await native.complete(sessionId)
+          }
+          if (onChatText || !reportProgress || outputSchema) return output
+          const commentary = createJourneyCommentaryReader()
+          return commentary.push(output) + commentary.finish()
+        } catch (error) {
+          if (onChatText && process.env.APPRAISE_CHAT_TIMINGS === '1')
+            console.info('[claude chat outcome]', {
+              stage,
+              reason: error instanceof ClaudeCodeJourneyFailure ? error.reason : 'UNCLASSIFIED',
+              elapsedMs: Math.round(performance.now() - startedAt),
+            })
+          if (error instanceof ClaudeCodeJourneyFailure && error.reason === 'CHILD_CLEANUP_UNPROVEN')
+            await native?.hold()
+          else await native?.abandon()
+          await bound.dispose()
+          if (onChatText && error instanceof ClaudeCodeJourneyFailure && error.reason === 'TERMINAL_AUTHORIZATION') {
+            bound.authorizationFailed()
+          }
+          throw error
         }
-        if (onChatText || !reportProgress || outputSchema) return output
-        const commentary = createJourneyCommentaryReader()
-        return commentary.push(output) + commentary.finish()
       } catch (error) {
-        if (error instanceof ClaudeCodeJourneyFailure && error.reason === 'CHILD_CLEANUP_UNPROVEN') await native?.hold()
-        else await native?.abandon()
-        await bound.dispose()
-        if (onChatText && error instanceof ClaudeCodeJourneyFailure && error.reason === 'TERMINAL_AUTHORIZATION') {
-          bound.authorizationFailed()
-        }
+        if (stage === 'session' && onChatText && process.env.APPRAISE_CHAT_TIMINGS === '1')
+          console.info('[claude chat outcome]', {
+            stage,
+            reason: error instanceof ClaudeCodeJourneyFailure ? error.reason : 'UNCLASSIFIED',
+            elapsedMs: Math.round(performance.now() - startedAt),
+          })
         throw error
       }
     },

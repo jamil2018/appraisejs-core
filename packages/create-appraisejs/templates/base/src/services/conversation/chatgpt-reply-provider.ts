@@ -1,4 +1,4 @@
-import { openResponseTurn } from '../provider-connection/chatgpt-session'
+import { ChatGptConfirmedRejection, openResponseTurn } from '../provider-connection/chatgpt-session'
 import { chatActionGuidance } from '@/lib/conversation/chat-next-step'
 import { chatTurnPolicy, catalogueScope, delegationFor, delegationTool, synthesisPrompt } from './chat-turn-policy'
 import { chatGptFunctionCall } from './chatgpt-read-provider'
@@ -233,6 +233,9 @@ export async function bindChatGptPlainReply(
         if (discussion && !(await accountIsCurrent())) return { status: 'connect' } as const
         eligible = !!discussion && !!text && text === replyText(output)
         return text ? ({ status: 'completed', text } as const) : ({ status: 'unconfirmed' } as const)
+      } catch (error) {
+        if (error instanceof ChatGptConfirmedRejection) return { status: error.status } as const
+        throw error
       } finally {
         turn?.finish(eligible)
       }

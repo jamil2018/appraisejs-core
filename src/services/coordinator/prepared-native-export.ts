@@ -13,6 +13,7 @@ import {
 import { reconstructMaterializationSource } from '@/lib/quality-journey/materialization-source-contract'
 import {
   assessNativeJourneyCompatibility,
+  unqualifiedManagedOperationReason,
   compileReviewedJourney,
   isNativePilotEnvironment,
 } from '@/lib/runtime-capsule/journey-native-plan'
@@ -40,6 +41,31 @@ const request = z
   })
   .strict()
 const conflict = (message: string) => new ServiceError(message, 'CONFLICT', 409)
+const nativeCompatibilityConflict = (message: string) =>
+  new ServiceError(message, 'CONFLICT', 409, {
+    protocol: 'PREPARED_NATIVE_COMPATIBILITY_V1',
+    reason: 'UNQUALIFIED_OPERATION',
+  })
+export function checkedPreparedNativeCompatibility(manifestJson: string, manifestHash: string) {
+  let manifest: Record<string, unknown>
+  try {
+    manifest = JSON.parse(manifestJson)
+  } catch {
+    throw conflict('The prepared manifest is unreadable.')
+  }
+  if (hashCanonical(manifest) !== manifestHash) throw conflict('The prepared manifest has changed.')
+  return {
+    manifest,
+    requireCompatibility() {
+      const compatibility = assessNativeJourneyCompatibility(manifestJson)
+      if (!compatibility.eligible)
+        throw compatibility.reason === unqualifiedManagedOperationReason
+          ? nativeCompatibilityConflict(compatibility.reason)
+          : conflict(compatibility.reason)
+      return compatibility
+    },
+  }
+}
 type Env = { id: string; targetProjectId: string; name: string; baseUrl: string; scopeVersion: number }
 function environmentChoice(row: Env) {
   return {
@@ -137,10 +163,7 @@ export async function readApprovedPreparedNativeSource(
     m.portfolioRecordId !== journey.activeScenarioPortfolioRevisionId
   )
     throw conflict('The prepared identity does not match the active approved portfolio.')
-  const compatibility = assessNativeJourneyCompatibility(row.manifestJson)
-  if (!compatibility.eligible) throw conflict(compatibility.reason)
-  const manifest = JSON.parse(row.manifestJson)
-  if (hashCanonical(manifest) !== row.manifestHash) throw conflict('The prepared manifest has changed.')
+  const { manifest, requireCompatibility } = checkedPreparedNativeCompatibility(row.manifestJson, row.manifestHash)
   const mapped = reconstructMaterializationSource({
     materialization: m,
     proof: m.sourceProof,
@@ -178,6 +201,7 @@ export async function readApprovedPreparedNativeSource(
     hashes.stepHash !== durable.stepHash
   )
     throw conflict('The referenced target binding has changed.')
+  const compatibility = requireCompatibility()
   const selection = reviewedJourneySelection(binding)
   const resolved = await resolveAuthoredDefinitions({
     invocations: selection[0].testCase.steps.map(step => step.invocation),

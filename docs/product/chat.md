@@ -3,6 +3,7 @@
 ## Start locally
 
 Select your project in **Chats**. In an ordinary chat, type `/`, choose `/scenarios` and press Enter.
+Press Escape to close command suggestions while keeping your draft. Edit the command to show matching suggestions again.
 Compare the active count with your saved scenarios. A bare command works locally without a provider.
 Try `/runs` or `/report` for recent evidence. With **Ask agent**, adding a question sends that question
 and a validated summary to the selected provider. See [command data boundaries](../chat-project-tools.md#local-commands-and-agent-analysis).
@@ -36,6 +37,8 @@ the pending attempt and lets you reconnect. It does not clear a saved account.
   `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. Connect Claude Code in Appraise.
 - **Grok Build** — On macOS connect from Appraise so it can stage and verify its CLI bundle.
   An existing desktop sign-in alone does not establish the Appraise connection.
+
+If Claude Code asks you to reconnect even though the account appeared connected, return to **Integrations → AI providers** and complete sign-in there. Send a new question to verify access. Appraise leaves an unconfirmed request in the conversation and does not resend it automatically.
 
 Select the lookup provider in Chat. Try asking “How many active scenarios are in this project?”
 Check the answer against the local command. If no models appear, check the account and host prerequisites,

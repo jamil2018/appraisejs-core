@@ -428,12 +428,16 @@ describe('passive original-start and adapter-entry disposition (actual superviso
       claimed = true
       return { intent: { claimEpoch: 1 } }
     })
-    const winner = fixture(),
-      loser = fixture(),
-      { owner, disconnect } = retained(winner)
-    owner.reserveDelivery().controller.retainDelivery(loser.supervisor as unknown as AnalysisFollowupDelivery)
-    const starts = [winner, loser].map((f, index) => owner.track(`start:${index}`, () => f.supervisor.start()))
+    const first = fixture(),
+      second = fixture(),
+      { owner, disconnect } = retained(first)
+    owner.reserveDelivery().controller.retainDelivery(second.supervisor as unknown as AnalysisFollowupDelivery)
+    const starts = [first, second].map((f, index) => owner.track(`start:${index}`, () => f.supervisor.start()))
     await Promise.allSettled(starts)
+    const winner = first.launch.mock.calls.length ? first : second
+    const loser = winner === first ? second : first
+    expect(provider.claim).toHaveBeenCalledTimes(2)
+    expect(provider.arm).toHaveBeenCalledTimes(1)
     expect(winner.launch).toHaveBeenCalledTimes(1)
     expect(loser.launch).not.toHaveBeenCalled()
     expect(loser.supervisor.snapshot().originalStartState).toBe('REJECTED')
@@ -556,8 +560,15 @@ function isolatedSupervisor(source: string, identities: object[]) {
         throw new Error('Real launch forbidden.')
       },
     },
+    '@/lib/quality-journey/codex-app-server/native-qualification-configuration': {
+      nativeQualificationModel: 'gpt-6.1-sol',
+    },
     '@/lib/quality-journey/provider-intent-contract': { providerIntentPolicy, trustedProviderObservation },
     '@/services/shared/errors': { ServiceError },
+    './quality-journey-owned-turns': {
+      readOwnedJourneyTurnDatabaseIdentity: async () => 'sha256:inert-database',
+      registerOwnedQualityJourneyTurn: () => undefined,
+    },
     './quality-journey-provider-run-service': {
       prepareQualityJourneyProviderRun: provider.prepare,
       claimQualityJourneyProviderIntent: provider.claim,

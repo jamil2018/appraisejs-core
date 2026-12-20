@@ -4,14 +4,21 @@ import { applyNodeChanges, type Connection, type Edge, type Node, type NodeChang
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 
 import type { FlowBlock } from '@/types/diagram/diagram'
+import type { StepDefinitionOption } from '@/types/step-definition-option'
 
 import type { AuthoredFlow } from './authored-flow-model'
 import { groupedNodeIds, updatedFlowBlockMembership } from './authored-flow-blocks'
 import type { DiagramNodeData } from './flow-diagram-surface'
 import type { FlowInvocationController } from './flow-invocation-controller'
+import type { FlowDiagramProps } from './flow-diagram-types'
+import { flowStepDisplay } from './flow-step-display'
+
+export { flowStepDisplay } from './flow-step-display'
 
 type FlowGraphOptions = {
   flow: AuthoredFlow
+  stepDefinitions: StepDefinitionOption[]
+  locators: FlowDiagramProps['locators']
   controller: Pick<FlowInvocationController, 'flowBlocks' | 'removeNode' | 'moveNode' | 'reorderNodes'>
   onEdit: (nodeId: string) => void
   onInsert: (nodeId: string) => void
@@ -21,16 +28,6 @@ function distinctBlockMembership(blocks: FlowBlock[]): Map<string, string> {
   const memberships = new Map<string, string>()
   blocks.forEach(block => block.nodeIds.forEach(nodeId => memberships.set(nodeId, block.id)))
   return memberships
-}
-
-function displayParameterValue(value: unknown): string {
-  if (typeof value === 'string') return value || 'Not set'
-  if (value === undefined) return 'Not set'
-  try {
-    return JSON.stringify(value) ?? String(value)
-  } catch {
-    return String(value)
-  }
 }
 
 export function isValidFlowConnection(
@@ -51,6 +48,8 @@ function flowNodes(
   positions: Record<string, { x: number; y: number }>,
   measurements: Record<string, Node<DiagramNodeData>['measured']>,
   selectedNodeIds: readonly string[],
+  stepDefinitions: StepDefinitionOption[],
+  locatorNames: ReadonlyMap<string, string>,
 ): Node<DiagramNodeData>[] {
   const selected = new Set(selectedNodeIds)
   return flow.map((item, index) => ({
@@ -63,11 +62,7 @@ function flowNodes(
     measured: measurements[item.nodeId],
     data: {
       label: item.node.label,
-      gherkinStep: item.node.gherkinStep,
-      parameters: Object.entries(item.node.invocation.inputs).map(([name, value]) => ({
-        name,
-        value: displayParameterValue(value),
-      })),
+      ...flowStepDisplay(item, stepDefinitions, locatorNames),
       onEdit,
       onInsert,
       onRemove,
@@ -169,8 +164,9 @@ function useFlowConnections(
   return { isValidConnection, onConnect, onReconnect }
 }
 
-export function useFlowGraph({ flow, controller, onEdit, onInsert }: FlowGraphOptions) {
+export function useFlowGraph({ flow, controller, onEdit, onInsert, stepDefinitions, locators }: FlowGraphOptions) {
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([])
+  const locatorNames = useMemo(() => new Map(locators.map(locator => [locator.id, locator.name])), [locators])
   const membership = useMemo(() => distinctBlockMembership(controller.flowBlocks), [controller.flowBlocks])
   const blockNames = useMemo(
     () => new Map(controller.flowBlocks.map(block => [block.id, block.name])),
@@ -197,6 +193,8 @@ export function useFlowGraph({ flow, controller, onEdit, onInsert }: FlowGraphOp
         nodePositions,
         nodeMeasurements,
         selectedNodeIds,
+        stepDefinitions,
+        locatorNames,
       ),
     [
       blockNames,
@@ -208,6 +206,8 @@ export function useFlowGraph({ flow, controller, onEdit, onInsert }: FlowGraphOp
       onEdit,
       onInsert,
       selectedNodeIds,
+      stepDefinitions,
+      locatorNames,
     ],
   )
   const onNodesChange = useFlowNodeChanges(nodes, setNodePositions, setNodeMeasurements, setSelectedNodeIds)

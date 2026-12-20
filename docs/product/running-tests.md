@@ -14,12 +14,21 @@ for matching cases across suites. Check the scope before starting. For a managed
 ## Running a test
 
 1. Open **Test Runs → Create run**. Choose **By Test Suites** and select `Home smoke`.
-2. Name the run `home-smoke-local`. Select the `Local` environment, set **Worker count** to 1
-   and choose Chromium under **Browser Engine**.
+2. Name the run `home-smoke-local`. Select the `Local` environment and choose Chromium under **Browser Engine**.
+   **Worker count** is fixed at 1 to match the execution limit for each run.
 3. Review the target and selection, then choose **Start**. Open the run details and watch progress.
    If a prerequisite is missing, check the active project, saved case, suite membership and environment.
 
+For a case that fills a configured credential, **Start** waits for a saved local automation account or a configured
+environment password reference. If the process reference is missing, set that variable in the Appraise process and
+refresh the page. Enter the variable name in the environment, not its secret value.
+
 ## Following a run
+
+If you cancel while a browser is still starting, Appraise attempts to close it. A run can stay
+in **Cancelling** if the browser never confirms closure. Check the run diagnostics and the
+original machine before retrying. Avoid starting a duplicate run while the outcome is unclear.
+
 
 Open **Technical logs** on the run details page. For more than 500 lines, use **Earlier** and
 **Later** to move through the output. **Search run logs** filters all loaded messages regardless
@@ -42,3 +51,9 @@ the default branch when reading GitHub Actions status.
 ## Next step
 
 [Review the report](viewing-reports.md).
+
+## Deleting runs
+
+Only finished independent runs without retained execution evidence can be deleted. A saved runtime capsule protects its
+run, including a completed run. If any selected run is active, protected or unavailable in this project, the whole
+selection stays in history.

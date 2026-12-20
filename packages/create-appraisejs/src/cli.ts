@@ -2,7 +2,7 @@
 import path from 'path'
 import { runPrompts, type PlaywrightBrowser } from './prompts.js'
 import { createProject } from './create-project.js'
-import { getInstallCommand } from './install.js'
+import { getInstallCommand, formatDirectoryArgument } from './install.js'
 import { parseCliArgs } from './cli-args.js'
 import type { TemplateId } from './template-catalog.js'
 
@@ -22,7 +22,9 @@ export function getSuccessMessageLines(
   playwrightBrowsers: PlaywrightBrowser[],
 ): string[] {
   const relativePath = path.relative(process.cwd(), targetDir)
-  const cdPath = relativePath.startsWith('..') ? targetDir : `./${relativePath}`
+  const cdPath = formatDirectoryArgument(
+    relativePath.startsWith('..') || path.isAbsolute(relativePath) ? targetDir : `./${relativePath}`,
+  )
   const browserInstallStep = formatBrowserInstallStep(packageManager, playwrightBrowsers)
   const lines = [
     '\n\u2713 Appraise app created successfully!\n',

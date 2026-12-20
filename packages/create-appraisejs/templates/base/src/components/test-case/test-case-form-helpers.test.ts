@@ -4,7 +4,31 @@ import { describe, expect, it, vi } from 'vitest'
 import { createAuthoredFlowNode } from '@/components/diagram/authored-flow-model'
 import type { StepDefinitionOption } from '@/types/step-definition-option'
 
-import { validateScenarioTopology } from './test-case-form-helpers'
+import { testCaseSaveErrorMessage, validateScenarioTopology } from './test-case-form-helpers'
+
+it('explains the exact unverified coverage refusal without suggesting a retry', () => {
+  expect(
+    testCaseSaveErrorMessage({
+      status: 409,
+      success: false,
+      error: 'Shared resource mutation requires exact coverage and association proof',
+      details: { protocol: 'M06_SHARED_RESOURCE_V1', reason: 'DOMAIN_COVERAGE_INCOMPLETE_OR_CORRUPT' },
+    }),
+  ).toBe(
+    'This project cannot save the scenario because coverage for its selected suite is unverified. Your entries remain on this page. Resolve project coverage before saving.',
+  )
+})
+
+it('keeps other save refusals unchanged', () => {
+  expect(
+    testCaseSaveErrorMessage({
+      status: 409,
+      success: false,
+      error: 'Other refusal',
+      details: { protocol: 'M06_SHARED_RESOURCE_V1', reason: 'ASSOCIATION_PROOF_MISSING' },
+    }),
+  ).toBe('Other refusal')
+})
 
 // Static schema enums only: never importOriginal/importActual or load the generated Prisma runtime.
 // Vitest rejects access to any runtime export absent from this file-local factory.

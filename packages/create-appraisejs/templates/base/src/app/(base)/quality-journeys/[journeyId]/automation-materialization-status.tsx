@@ -25,12 +25,14 @@ export function AutomationMaterializationStatus({
   context,
   failure,
   liveFailure,
+  hideReadyCount,
   projectId,
   journeyId,
 }: {
   context: AutomationContext | null
   failure?: ReturnType<typeof readPreparationFailure>
   liveFailure?: boolean
+  hideReadyCount?: boolean
   projectId?: string
   journeyId?: string
 }) {
@@ -58,9 +60,11 @@ export function AutomationMaterializationStatus({
             : 'Appraise verified a test-script timing issue and is preparing the correction.'}
         </p>
       ) : null}
-      <p className="text-sm">
-        {materialized.size} of {context.scenarioRevisionIds.length} approved scenarios ready to run.
-      </p>
+      {!hideReadyCount && (
+        <p className="text-sm">
+          {materialized.size} of {context.scenarioRevisionIds.length} approved scenarios ready to run.
+        </p>
+      )}
       {needsRepreparation && (
         <div className="space-y-1 text-sm">
           <p>Appraise could not verify this preparation against the approved steps. New preparation is required.</p>

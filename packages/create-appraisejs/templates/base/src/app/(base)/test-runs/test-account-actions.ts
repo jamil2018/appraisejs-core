@@ -27,9 +27,12 @@ export async function testAutomationAccount(input: unknown) {
     if (!test.steps.some(s => needsAutomationAccount(s.invocationJson))) throw new Error()
     const env = await prisma.environment.findFirstOrThrow({
       where: { id: environmentId, targetProjectId, scopeVersion, archivedAt: null },
-      select: { baseUrl: true, username: true, credentialState: true },
+      select: { baseUrl: true, username: true, credentialState: true, passwordEnvironmentVariable: true },
     })
-    if (env.username || env.credentialState !== 'NONE') return 'existing' as const
+    if (env.username || env.credentialState !== 'NONE') {
+      const reference = env.passwordEnvironmentVariable
+      return reference && process.env[reference] ? ('existing' as const) : ('missing_reference' as const)
+    }
     const scope = { targetProjectId, environmentId, baseUrl: env.baseUrl }
     if (account) saveAutomationAccount(scope, account)
     return readAutomationAccount(scope) ? ('saved' as const) : ('missing' as const)

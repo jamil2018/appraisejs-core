@@ -39,6 +39,10 @@ it('invalidates the suite list only after a successful scoped deletion', async (
   expect(mocks.remove).toHaveBeenCalledWith(['suite-1'], 'project-1')
   expect(mocks.revalidate).toHaveBeenCalledWith('/test-suites')
   mocks.remove.mockRejectedValue(new ServiceError('blocked', 'CONFLICT', 409))
-  await expect(deleteTestSuiteAction(['suite-1'])).resolves.toMatchObject({ success: false })
+  await expect(deleteTestSuiteAction(['suite-1'])).resolves.toMatchObject({
+    status: 409,
+    success: false,
+    error: 'blocked',
+  })
   expect(mocks.revalidate).toHaveBeenCalledTimes(1)
 })

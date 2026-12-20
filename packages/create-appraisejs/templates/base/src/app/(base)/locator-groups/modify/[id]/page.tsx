@@ -54,6 +54,7 @@ const ModifyLocator = async ({
         successMessage="Locator Group updated successfully"
         onSubmitAction={updateLocatorGroupAction}
         id={id}
+        expectedUpdatedAt={locatorGroup.updatedAt.toISOString()}
         moduleList={moduleList as Module[]}
       />
     </div>

@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
 import { render, screen, cleanup } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { ServiceError } from '@/services/shared/errors'
 import Page from './page'
-const mocks = vi.hoisted(() => ({ project: vi.fn(), list: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  project: vi.fn(),
+  list: vi.fn(),
+  notFound: vi.fn(() => {
+    throw new Error('NEXT_NOT_FOUND')
+  }),
+}))
+vi.mock('next/navigation', () => ({ notFound: mocks.notFound }))
 vi.mock('@/lib/active-project', () => ({ requireActiveProject: mocks.project }))
 vi.mock('@/services/coordinator/quality-journey-artifact-library-service', () => ({
   listQualityJourneyArtifactLibrary: mocks.list,
@@ -81,4 +89,22 @@ it('shows an empty history and normalizes an invalid offset', async () => {
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   expect(screen.queryByRole('link', { name: 'Previous' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Next' })).not.toBeInTheDocument()
+})
+
+it('returns a 404 when the project-scoped Journey is unavailable', async () => {
+  mocks.project.mockResolvedValue({ id: 'project' })
+  mocks.list.mockRejectedValue(new ServiceError('missing', 'NOT_FOUND'))
+
+  await expect(Page({ params: Promise.resolve({ journeyId: 'missing' }) })).rejects.toThrow('NEXT_NOT_FOUND')
+  expect(mocks.notFound).toHaveBeenCalledOnce()
+  expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ targetProjectId: 'project' }))
+})
+
+it('keeps other service failures in the error boundary', async () => {
+  mocks.project.mockResolvedValue({ id: 'project' })
+  const failure = new ServiceError('unavailable', 'INTERNAL')
+  mocks.list.mockRejectedValue(failure)
+
+  await expect(Page({ params: Promise.resolve({ journeyId: 'journey' }) })).rejects.toBe(failure)
+  expect(mocks.notFound).not.toHaveBeenCalled()
 })

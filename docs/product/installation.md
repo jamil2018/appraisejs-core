@@ -5,6 +5,8 @@
 Use Node.js 22 (package minimum 20.19), npm and Git. Work on a single-user machine.
 Keep Appraise on loopback. Linux browser installation can require permission to install system packages.
 
+If you disconnect an agent, its existing MCP session loses access to project resources. Follow the [MCP setup guide](../agent-mcp-setup.md) to reconnect.
+
 ## Step-by-step procedure
 
 For a **fresh core checkout**, open the repository root at your chosen release revision. Check that
@@ -45,6 +47,10 @@ Open [the local app](http://127.0.0.1:3000/) at the default port. Add or select 
 that you can open **Workspace**. A project can start empty.
 
 ## Recovery steps
+
+If npm setup stops partway through a generated project, keep the project folder. When a lockfile is available and
+the install is incomplete, run `npm ci --legacy-peer-deps` in that folder to replace the incomplete dependencies,
+then run `npm run setup`. Check that the selected browsers are installed before starting a run.
 
 If the browser is missing, run `npm run install-playwright -- chromium` in the project.
 For an existing database, back it up before applying a known upgrade with `npm run migrate-db`.

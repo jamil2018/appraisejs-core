@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createTestCaseFromInput, deleteTestCasesByIds, getTestCaseByIdOrThrow, listTestCases, updateTestCaseFromInput,
 } from './test-case-service'
-import { prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import { prepareManualCaseMutation, prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { computeStepReferenceHash, type StepDefinition } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 
 const { root, tx } = vi.hoisted(() => {
-  const delegates = () => ({ findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn() })
+  const delegates = () => ({ findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() })
   const client = () => ({ testCase: delegates(), testSuite: delegates(), module: delegates(), tag: delegates(),
     stepDefinition: delegates(), testCaseStep: delegates(), testCaseStepParameter: delegates(), locator: delegates(),
     testCaseFlowBlock: delegates(), testCaseFlowBlockNode: delegates(), testCaseMetrics: delegates(),
@@ -24,10 +24,12 @@ vi.mock('@prisma/client', () => ({
 vi.mock('@/lib/test-case-utils', () => ({ generateUniqueTestCaseIdentifier: () => 'tc_fixture' }))
 vi.mock('@/services/coordinator/quality-journey-shared-resource-guard-service', () => ({
   prepareSharedResourceMutationInTransaction: vi.fn(),
+  prepareManualCaseMutation: vi.fn(),
 }))
 
 type Row = Record<string, unknown>
 const project = 'project-1'
+const manual = vi.mocked(prepareManualCaseMutation)
 const prepare = vi.mocked(prepareSharedResourceMutationInTransaction)
 // Synthetic metadata for the real pure definition reader/persistence helpers; no execution handler or issuer.
 const definition: StepDefinition = {
@@ -42,7 +44,7 @@ const definition: StepDefinition = {
 }
 const caseRow = (id = 'case-1', extra: Row = {}) => ({ id, targetProjectId: project, archivedAt: null, collaborationManaged: false,
   updatedAt: new Date('2026-01-01T00:00:00.000Z'), ...extra })
-const suiteRow = (id = 'suite-1', extra: Row = {}) => ({ id, targetProjectId: project, moduleId: 'module-1', archivedAt: null, ...extra })
+const suiteRow = (id = 'suite-1', extra: Row = {}) => ({ id, targetProjectId: project, moduleId: 'module-1', updatedAt: new Date(0), archivedAt: null, ...extra })
 const tagRow = (id = 'tag-1', extra: Row = {}) => ({ id, targetProjectId: project, name: 'filter', tagExpression: '@filter', type: 'FILTER', archivedAt: null, ...extra })
 const input = () => ({ title: 'Authored case', description: 'Description', testSuiteIds: ['suite-1'], tagIds: ['tag-1'],
   steps: [{ gherkinStep: 'Given fixture payload', label: 'Fixture', icon: 'MOUSE' as const, nodeId: 'flow-node', order: 0,
@@ -68,6 +70,7 @@ function selected(rows: Row[], query: { select: Record<string, unknown>; take?: 
   return rows.slice(0, query.take).map(row => projection(row, query.select))
 }
 function noWrites() {
+  expect(manual).not.toHaveBeenCalled()
   expect(prepare).not.toHaveBeenCalled()
   for (const delegate of Object.values(tx)) {
     expect(delegate.create).not.toHaveBeenCalled(); expect(delegate.update).not.toHaveBeenCalled()
@@ -99,6 +102,7 @@ beforeEach(() => {
     return row ? projection(row, query.select) : null
   })
   tx.testCase.findMany.mockImplementation(async query => selected(cases.filter(row => query.where.id.in.includes(row.id)), query))
+  tx.testSuite.updateMany.mockImplementation(async query => ({ count: query.where.id.in.length }))
   tx.testSuite.findMany.mockImplementation(async query => selected(query.where.id
     ? suppliedSuites.filter(row => query.where.id.in.includes(row.id)) : oldSuites, query))
   tx.module.findMany.mockImplementation(async query => selected(modules.filter(row => query.where.id.in.includes(row.id)), query))
@@ -121,6 +125,7 @@ beforeEach(() => {
   for (const delegate of [tx.testRunTestCase, tx.review, tx.linkedJiraTicket, tx.reportTestCase,
     tx.qualityJourneyAutomationMaterialization, tx.qualityJourneyAutomationTargetBinding]) delegate.findFirst.mockResolvedValue(null)
   tx.coverageDecision.findMany.mockResolvedValue([])
+  manual.mockImplementation(async () => { events.push('prepare') })
   prepare.mockImplementation(async () => { events.push('prepare') })
   tx.tag.create.mockImplementation(async query => { events.push('identifier'); return { id: 'identifier-new', ...structuredClone(query.data) } })
   tx.testCase.create.mockImplementation(async query => { events.push('case-create'); return { ...structuredClone(query.data) } })
@@ -140,8 +145,8 @@ describe('createTestCaseFromInput mutation boundary', () => {
   it('prepares supplied Suite membership and the fresh Case before identifier or nested writes using the original transaction', async () => {
     const result = await createTestCaseFromInput(input(), project)
     expect(result.id).toMatch(/^[a-f0-9-]{36}$/)
-    expect(prepare).toHaveBeenCalledExactlyOnceWith(tx, project, {
-      existing: [{ kind: 'TEST_SUITE', resourceId: 'suite-1' }], newRoots: [{ kind: 'TEST_CASE', resourceId: result.id }], deleted: [],
+    expect(manual).toHaveBeenCalledExactlyOnceWith(tx, project, {
+      operation: 'create', caseId: result.id, suiteIds: ['suite-1'], steps: input().steps,
     })
     expect(tx.stepDefinition.findMany).toHaveBeenCalledTimes(1); expect(root.stepDefinition.findMany).not.toHaveBeenCalled()
     expect(events).toEqual(['tx', 'prepare', 'identifier', 'case-create', 'commit'])
@@ -193,7 +198,7 @@ describe('createTestCaseFromInput mutation boundary', () => {
     noWrites(); expect(tx.stepDefinition.findMany).toHaveBeenCalledTimes(1)
   })
   it('propagates preparation refusal before the first identifier writer without retry', async () => {
-    prepare.mockRejectedValue(new Error('guard refused'))
+    manual.mockRejectedValue(new Error('guard refused'))
     await expect(createTestCaseFromInput(input(), project)).rejects.toThrow('guard refused')
     expect(tx.tag.create).not.toHaveBeenCalled(); expect(tx.testCase.create).not.toHaveBeenCalled(); expect(root.$transaction).toHaveBeenCalledTimes(1)
   })
@@ -228,7 +233,7 @@ describe('updateTestCaseFromInput', () => {
 
   it('guards only the Case before exact child replacement and retains validation-only Suite membership', async () => {
     await updateTestCaseFromInput(input(), 'case-1', project)
-    expect(prepare).toHaveBeenCalledExactlyOnceWith(tx, project, { existing: [{ kind: 'TEST_CASE', resourceId: 'case-1' }], newRoots: [], deleted: [] })
+    expect(manual).toHaveBeenCalledExactlyOnceWith(tx, project, { operation: 'edit', caseId: 'case-1', steps: input().steps, expectedUpdatedAt: undefined })
     expect(tx.stepDefinition.findMany).toHaveBeenCalledTimes(1)
     expect(events).toEqual(['tx', 'prepare', 'parameters', 'steps', 'blocks', 'case-update', 'commit'])
     const data = tx.testCase.update.mock.calls[0][0].data
@@ -239,7 +244,7 @@ describe('updateTestCaseFromInput', () => {
     oldSuites = [suiteRow('suite-old', { archivedAt: new Date() })]
     oldTags = [identifier({ archivedAt: new Date() })]; locators = [{ id: 'locator-old', targetProjectId: project, archivedAt: new Date() }]
     await updateTestCaseFromInput(input(), 'case-1', project)
-    expect(tx.testCase.update.mock.calls[0][0].data.tags.set).toEqual([{ id: 'tag-1' }]); expect(prepare.mock.calls[0][2].existing).toEqual([{ kind: 'TEST_CASE', resourceId: 'case-1' }])
+    expect(tx.testCase.update.mock.calls[0][0].data.tags.set).toEqual([{ id: 'tag-1' }]); expect(manual.mock.calls[0][2]).toMatchObject({ operation: 'edit', caseId: 'case-1' })
     expect(tx.testSuite.findMany.mock.calls[1][0].where).toEqual({ testCases: { some: { id: { in: ['case-1'] } } } })
   })
   it('snapshots update child payloads before the edited Case lookup awaits', async () => {
@@ -286,7 +291,7 @@ describe('updateTestCaseFromInput', () => {
     }
   })
   it('propagates guard or child deletion failure without a final update or nested retry', async () => {
-    prepare.mockRejectedValueOnce(new Error('guard refused'))
+    manual.mockRejectedValueOnce(new Error('guard refused'))
     await expect(updateTestCaseFromInput(input(), 'case-1', project)).rejects.toThrow('guard refused')
     expect(tx.testCaseStepParameter.deleteMany).not.toHaveBeenCalled()
     tx.testCaseStepParameter.deleteMany.mockRejectedValueOnce(new Error('child fault'))

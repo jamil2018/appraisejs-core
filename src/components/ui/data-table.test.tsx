@@ -170,3 +170,29 @@ describe('DataTable', () => {
     expect(screen.getByRole('checkbox', { name: 'Select Smoke' })).toBeChecked()
   })
 })
+
+it.each([
+  [409, 'Protected history', 'Protected history'],
+  [500, 'internal stack /private/path', 'Unable to delete the selected records. Refresh the list and try again.'],
+] as const)('shows a safe bulk refusal and retains selection for status %i', async (status, error, description) => {
+  const user = userEvent.setup()
+  render(
+    <DataTable
+      columns={columns}
+      data={[{ id: 'one', name: 'Only' }]}
+      tableLabel="Modules"
+      filterColumn="name"
+      filterPlaceholder="Search modules"
+      deleteAction={async () => ({ status, success: false, error })}
+    />,
+  )
+  await user.click(screen.getByRole('checkbox', { name: 'Select Only' }))
+  await user.click(screen.getByRole('button', { name: 'Delete selected item(s)' }))
+  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive', description })),
+  )
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('checkbox', { name: 'Select Only' })).toBeChecked()
+})

@@ -55,6 +55,8 @@ describe('test run download route', () => {
       params: Promise.resolve({ runId: 'run-1' }),
     })
     expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
     expect(Buffer.from(await response.arrayBuffer()).subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04'))
     expect(vi.mocked(ZipStream.prototype.entry).mock.calls.map(([, entry]) => entry?.name)).toEqual([
       'cucumber.json',
@@ -85,6 +87,8 @@ describe('test run download route', () => {
       params: Promise.resolve({ runId: 'run-1' }),
     })
     expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
     expect(Buffer.from(await response.arrayBuffer()).subarray(0, 4)).toEqual(Buffer.from('PK\x03\x04'))
     expect(vi.mocked(ZipStream.prototype.entry).mock.calls.map(([, entry]) => entry?.name)).toEqual([
       'cucumber.json',

@@ -17,6 +17,7 @@ export type DeletePromptProps = {
   isDisabled?: boolean
   dialogTitle: string
   dialogDescription: string
+  loadPreview?: () => Promise<string | null>
   confirmationText: string
   deleteHandler: () => Promise<boolean | void>
   open?: boolean
@@ -28,6 +29,7 @@ export type DeletePromptProps = {
 
 export default function DeletePrompt({
   isDisabled,
+  loadPreview,
   dialogTitle,
   dialogDescription,
   confirmationText,
@@ -39,6 +41,8 @@ export default function DeletePrompt({
   cancelLabel = 'Cancel',
 }: DeletePromptProps) {
   const cancel = useRef<HTMLButtonElement>(null)
+  const [preview, setPreview] = useState<string | null>()
+  const request = useRef(0)
   const [internalOpen, setInternalOpen] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -46,6 +50,15 @@ export default function DeletePrompt({
   const isOpen = isControlled ? open : internalOpen
 
   const handleOpenChange = (nextOpen: boolean) => {
+    const current = ++request.current
+    if (loadPreview && nextOpen) {
+      setPreview(undefined)
+      void loadPreview()
+        .catch(() => null)
+        .then(value => {
+          if (request.current === current) setPreview(value)
+        })
+    }
     if (!isControlled) {
       setInternalOpen(nextOpen)
     }
@@ -54,6 +67,7 @@ export default function DeletePrompt({
   }
 
   const handleDelete = async () => {
+    if (loadPreview && !preview) return
     setIsDeleting(true)
 
     try {
@@ -94,6 +108,13 @@ export default function DeletePrompt({
           <DialogDescription>{dialogDescription}</DialogDescription>
         </DialogHeader>
         <div className="mb-4 flex flex-col gap-2">
+          {loadPreview && (
+            <p role="status" className="text-sm">
+              {preview === undefined
+                ? 'Checking affected records…'
+                : (preview ?? 'Could not verify affected records. Refresh the list and try again.')}
+            </p>
+          )}
           <p className="text-md">{confirmationText}</p>
         </div>
         <DialogFooter>
@@ -101,7 +122,7 @@ export default function DeletePrompt({
             variant="destructive"
 
             onClick={handleDelete}
-            disabled={isDeleting}
+            disabled={isDeleting || (!!loadPreview && !preview)}
           >
             <span className="text-danger-foreground flex items-center gap-2">
               <Trash className="size-4" aria-hidden="true" />

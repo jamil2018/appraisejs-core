@@ -105,6 +105,16 @@ function getActionErrorMessage(response: ActionResponse) {
   return response.error || 'An error occurred'
 }
 
+export function testCaseSaveErrorMessage(response: ActionResponse) {
+  if (
+    response.details?.protocol === 'M06_SHARED_RESOURCE_V1' &&
+    response.details.reason === 'DOMAIN_COVERAGE_INCOMPLETE_OR_CORRUPT'
+  ) {
+    return 'This project cannot save the scenario because coverage for its selected suite is unverified. Your entries remain on this page. Resolve project coverage before saving.'
+  }
+  return response.error ?? response.message ?? 'Could not save the test case. Please try again.'
+}
+
 export function handleTestCaseSaveResponse({
   response,
   redirectPath,

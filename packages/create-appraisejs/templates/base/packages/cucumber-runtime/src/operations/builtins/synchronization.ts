@@ -2,6 +2,7 @@ import { resolveLocator } from '../../locator.util.ts'
 import type { SelectorName } from '../../types.ts'
 import type { CustomWorld } from '../../world.ts'
 import type { BuiltinBrowserOperation } from '../builtin-contracts.ts'
+import { waitForCollectionState } from '../collection-state.ts'
 
 export const synchronizationBuiltins = [
   {
@@ -36,7 +37,7 @@ export const synchronizationBuiltins = [
       }
       const selector = await resolveLocator(this.page, elementName, { validate: false })
       if (!selector) throw new Error(`Selector ${elementName} not found`)
-      await this.page.locator(selector).waitFor({ state: state as 'attached' | 'detached' | 'visible' | 'hidden' })
+      await waitForCollectionState(this.page.locator(selector), state as 'attached' | 'detached' | 'visible' | 'hidden')
     },
   },
   {

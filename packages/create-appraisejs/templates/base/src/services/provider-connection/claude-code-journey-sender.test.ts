@@ -358,6 +358,30 @@ describe('Claude Code Journey sender', () => {
     expect((failure as Error).message).not.toContain(privateMessage)
   })
 
+  it.each([
+    { outer: 'future_cli_code', nested: 'authentication_error', expected: 'TERMINAL_AUTHORIZATION' },
+    { outer: 'rate_limit_error', nested: 'authentication_error', expected: 'TERMINAL_RATE_LIMIT' },
+  ])('uses the first recognized structured terminal code', async ({ outer, nested, expected }) => {
+    const sender = await createClaudeCodeJourneySender(async () => ({
+      dispose: async () => {},
+      modelOptions: async () => undefined,
+      authorizationFailed: vi.fn(),
+      identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
+      sessionRevision: 'fixture',
+      run: async () => ({
+        exitCode: 1,
+        output: JSON.stringify({
+          type: 'result',
+          subtype: 'success',
+          is_error: true,
+          error_code: outer,
+          error: { code: nested, message: 'private account detail' },
+        }),
+      }),
+    }))
+    await expect(sender.run('prompt')).rejects.toMatchObject({ reason: expected })
+  })
+
   it.each(['', 'Failed to authenticate. '])('reports a recognized CLI status prefix %j safely', async prefix => {
     const sender = await createClaudeCodeJourneySender(async () => ({
       dispose: async () => {},
@@ -378,6 +402,65 @@ describe('Claude Code Journey sender', () => {
     const failure = await sender.run('prompt').catch((error: unknown) => error)
     expect(classifyClaudeCodeJourneyFailure(failure)).toContain('authorization error')
     expect(classifyClaudeCodeJourneyFailure(failure)).not.toContain('private account details')
+  })
+
+  it('classifies a nested CLI status and keeps unknown terminal diagnostics finite', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    vi.stubEnv('APPRAISE_CLAUDE_TERMINAL_DIAGNOSTICS', '1')
+    const reply = (error: unknown) =>
+      createClaudeCodeJourneySender(async () => ({
+        dispose: async () => {},
+        modelOptions: async () => undefined,
+        authorizationFailed: vi.fn(),
+        identity: { executableSha256: image, accountFingerprint: 'b'.repeat(64), protocol: 'claude-code-print/v1' },
+        sessionRevision: 'fixture',
+        run: async () => ({
+          exitCode: 1,
+          output: JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, error }),
+        }),
+      }))
+    try {
+      await expect((await reply({ message: 'API Error: 401 private token' })).run('prompt')).rejects.toMatchObject({
+        reason: 'TERMINAL_AUTHORIZATION',
+      })
+      await expect((await reply({ message: 'sensitive unknown error' })).run('prompt')).rejects.toMatchObject({
+        reason: 'TERMINAL_UNCLASSIFIED',
+      })
+      expect(JSON.stringify(info.mock.calls)).not.toContain('sensitive unknown error')
+      expect(JSON.stringify(info.mock.calls)).not.toContain('private token')
+      expect(info.mock.calls.some(call => call[0] === '[claude terminal shape]' && call[1].errorObject === true)).toBe(
+        true,
+      )
+    } finally {
+      vi.unstubAllEnvs()
+      info.mockRestore()
+    }
+  })
+
+  it('treats a CLI login instruction inside an error result as a reconnect request', async () => {
+    const connection = createClaudeCodeConnection(async () => ({
+      executableSha256: image,
+      run: async command =>
+        command === 'status'
+          ? statusReply('person@example.test')
+          : {
+              exitCode: 0,
+              output: JSON.stringify({
+                type: 'result',
+                subtype: 'success',
+                is_error: true,
+                result: 'Not logged in. Please run /login. Private account detail',
+              }),
+            },
+    }))
+    const sender = await createClaudeCodeJourneySender(connection.bindJourney)
+    await expect(sender.run('hello', undefined, {}, undefined, undefined, vi.fn())).rejects.toMatchObject({
+      reason: 'TERMINAL_AUTHORIZATION',
+    })
+    expect(await connection.status()).toMatchObject({
+      state: 'failed',
+      message: expect.stringContaining('renew access'),
+    })
   })
 
   it('reports failed token renewal even when CLI account status remains signed in', async () => {
@@ -405,6 +488,35 @@ describe('Claude Code Journey sender', () => {
       message: expect.stringContaining('renew access'),
     })
   })
+
+  it.each(['0', '1'])(
+    'limits optional Claude Chat diagnostics to a bounded category with timing flag %s',
+    async flag => {
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+      vi.stubEnv('APPRAISE_CHAT_TIMINGS', flag)
+      try {
+        const connection = createClaudeCodeConnection(async () => ({
+          executableSha256: image,
+          run: async command =>
+            command === 'status' ? statusReply('private@example.test') : { exitCode: 1, output: 'sensitive payload' },
+        }))
+        const sender = await createClaudeCodeJourneySender(connection.bindJourney)
+        await expect(sender.run('private prompt', undefined, {}, undefined, undefined, vi.fn())).rejects.toThrow()
+        const entries = info.mock.calls.filter(([key]) => key === '[claude chat outcome]')
+        expect(entries).toHaveLength(flag === '1' ? 1 : 0)
+        if (flag === '1')
+          expect(entries[0][1]).toEqual({
+            stage: expect.any(String),
+            reason: expect.stringMatching(/^[A-Z_]+$/),
+            elapsedMs: expect.any(Number),
+          })
+        expect(JSON.stringify(entries)).not.toMatch(/sensitive|private|example.test/)
+      } finally {
+        vi.unstubAllEnvs()
+        info.mockRestore()
+      }
+    },
+  )
 
   it('uses one fixed generic detail for unexpected errors', () => {
     expect(classifyClaudeCodeJourneyFailure(new Error('private CLI stderr'))).toBe(

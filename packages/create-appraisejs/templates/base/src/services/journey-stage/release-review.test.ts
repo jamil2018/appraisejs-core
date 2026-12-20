@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { hashQualityJourneyExecutionValue as hash } from '@/lib/quality-journey'
 import { readReleaseReview } from './release-review'
 
@@ -15,13 +15,23 @@ const approval = {
   testCaseId: 'case-1',
 }
 const scope = { journeyId: 'journey', targetProjectId: 'project', testRunId: 'run-1' }
+const mocks = vi.hoisted(() => ({ passing: vi.fn(), standard: vi.fn() }))
 vi.mock('@/services/report/journey-assertion-lineage', () => ({
-  readHistoricalRunApproval: (request: { scenarioRevisionId?: string; requiredResult?: string }) =>
-    request.scenarioRevisionId === 'scenario-r2' && !request.requiredResult
-      ? { ...approval, scenarioRevisionId: 'scenario-r2', result: 'PASSED', testCaseId: 'case-2' }
-      : approval,
+  readHistoricalPassingReleaseApproval: mocks.passing,
+  readHistoricalRunApproval: mocks.standard,
   readReportJourneyAssertion: () => ({ ...approval, testRunId: scope.testRunId, step: { expected: 'Order number 1' } }),
 }))
+
+beforeEach(() => {
+  mocks.passing.mockReset().mockResolvedValue(null)
+  mocks.standard
+    .mockReset()
+    .mockImplementation((request: { scenarioRevisionId?: string; requiredResult?: string }) =>
+      request.scenarioRevisionId === 'scenario-r2' && !request.requiredResult
+        ? { ...approval, scenarioRevisionId: 'scenario-r2', result: 'PASSED', testCaseId: 'case-2' }
+        : approval,
+    )
+})
 
 function closureRow() {
   const source = {
@@ -148,4 +158,44 @@ it('keeps the passing scenario separate from failures in the same run', async ()
     approval: { scenarioRevisionId: 'scenario-r2' },
     failedStep: undefined,
   })
+  expect(mocks.passing).not.toHaveBeenCalled()
+})
+
+it('uses grouped passing lineage only after the original passing reader cannot verify it', async () => {
+  mocks.standard.mockResolvedValue(null)
+  mocks.passing.mockResolvedValue({ ...approval, result: 'PASSED' })
+  const client = {
+    qualityJourneyExecutionTestRun: {
+      findFirst: async () => ({
+        executionCycleId: 'execution',
+        testRun: { status: 'COMPLETED', result: 'PASSED', reports: [{ id: 'report' }] },
+      }),
+    },
+    qualityJourneyClosure: { findFirst: async () => null },
+  } as unknown as PrismaClient
+
+  await expect(readReleaseReview(scope, client)).resolves.toMatchObject({
+    status: 'verified',
+    result: 'PASSED',
+    risk: { status: 'none' },
+  })
+  expect(mocks.standard).toHaveBeenCalledWith(expect.objectContaining({ requiredResult: 'PASSED' }), client)
+  expect(mocks.passing).toHaveBeenCalledOnce()
+})
+
+it('keeps a failed aggregate unavailable when only a passing scenario can be verified', async () => {
+  mocks.standard.mockResolvedValue(null)
+  mocks.passing.mockResolvedValue({ ...approval, result: 'PASSED' })
+  const client = {
+    qualityJourneyExecutionTestRun: {
+      findFirst: async () => ({
+        executionCycleId: 'execution',
+        testRun: { status: 'COMPLETED', result: 'FAILED', reports: [{ id: 'report' }] },
+      }),
+    },
+  } as unknown as PrismaClient
+
+  await expect(readReleaseReview(scope, client)).resolves.toEqual({ status: 'unavailable' })
+  expect(mocks.standard).toHaveBeenCalledWith(expect.objectContaining({ requiredResult: 'FAILED' }), client)
+  expect(mocks.passing).not.toHaveBeenCalled()
 })

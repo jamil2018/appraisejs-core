@@ -18,7 +18,6 @@ the canonical MCP registry. Human-owned lifecycle meaning and examples remain in
 | `workspace-records-read`     | GET    | `/api/internal/coordinator/workspace/records`    |
 | `environment-read`           | GET    | `/api/internal/coordinator/environments`         |
 | `quality-read`               | GET    | `/api/internal/coordinator/quality/*`            |
-| `step-definitions-write`     | POST   | `/api/internal/coordinator/step-definitions/*`   |
 | `diagnostic-preflight-write` | POST   | `/api/internal/coordinator/diagnostic/preflight` |
 | `quality-write`              | POST   | `/api/internal/coordinator/quality/*`            |
 | `environment-write`          | POST   | `/api/internal/coordinator/environments/ensure`  |

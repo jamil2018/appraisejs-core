@@ -7,7 +7,11 @@ import {
   qualityJourneyIdentifierSchema as id,
   qualityJourneyTriageReportSchema,
 } from '@/lib/quality-journey'
-import { readHistoricalRunApproval, readReportJourneyAssertion } from '@/services/report/journey-assertion-lineage'
+import {
+  readHistoricalPassingReleaseApproval,
+  readHistoricalRunApproval,
+  readReportJourneyAssertion,
+} from '@/services/report/journey-assertion-lineage'
 
 const scopeSchema = z
   .object({ targetProjectId: id, journeyId: id, testRunId: id, scenarioRevisionId: id.optional() })
@@ -115,7 +119,7 @@ export async function readReleaseReview(input: Scope, client: PrismaClient = pri
     (binding.testRun.result !== 'PASSED' && binding.testRun.result !== 'FAILED')
   )
     return unavailable
-  const approval = await readHistoricalRunApproval(
+  const original = await readHistoricalRunApproval(
     {
       targetProjectId,
       testRunId,
@@ -124,6 +128,11 @@ export async function readReleaseReview(input: Scope, client: PrismaClient = pri
     },
     client,
   )
+  const approval =
+    original ??
+    (binding.testRun.result === 'PASSED' || scenarioRevisionId
+      ? await readHistoricalPassingReleaseApproval({ targetProjectId, testRunId, scenarioRevisionId }, client)
+      : null)
   if (!approval || approval.journeyId !== journeyId || approval.sourceCycleId !== binding.executionCycleId)
     return unavailable
   const reportId = binding.testRun.reports[0]!.id

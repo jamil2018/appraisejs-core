@@ -198,8 +198,37 @@ async function verifyPreparedSource(
     throw new Error('The approved design policy changed.')
   const { route, detailRoute, kind, region, expected, query, targetRole, fieldName, pressEnter, retainQuery } =
     check.probe
+  // Only attest to the literal reviewed by the operator. The guard separately
+  // checks the actual final DOM and URL before emitting any observation.
+  const steps = scenario.behavioralIntent.steps
+  const rootInspection =
+    kind === 'inspect' &&
+    route === '/' &&
+    expected &&
+    !setup &&
+    !check.probe.dataRule &&
+    !check.probe.live &&
+    !detailRoute &&
+    steps.length === 2 &&
+    steps[0].action === 'Open / as a visitor' &&
+    steps[0].expected === 'The browser reaches /.' &&
+    steps[1].expected === `“${expected}” is visible.`
+  const heading = rootInspection && steps[1].action === `Find “${expected}” on the page`
+  const link =
+    rootInspection &&
+    check.probe.id === 'inspect_root_link' &&
+    targetRole === 'link' &&
+    region === 'main' &&
+    !fieldName &&
+    !query &&
+    !pressEnter &&
+    !retainQuery &&
+    !check.probe.initialQuery &&
+    steps[1].action === `Find the “${expected}” link in the main area`
   return {
     caseId: source.testCaseId,
+    ...(heading && { headingScenarioRevisionId: source.scenarioRevisionId }),
+    ...(link && { linkScenarioRevisionId: source.scenarioRevisionId }),
     ...(check.probe.live && { live: check.probe.live }),
     ...(check.probe.initialQuery && { initialQuery: check.probe.initialQuery }),
     ...(check.probe.dataRule && { dataRule: check.probe.dataRule }),

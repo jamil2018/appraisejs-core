@@ -13,6 +13,8 @@ command without deleting Journey data. Cached credentials are rejected; explicit
 and assignment ownership still requires authoritative reread and the existing takeover gates. See the
 [compatibility matrix](quality-journey-compatibility.md) for stale schemas, storage refusal and in-flight limits.
 
+On disconnect, existing stdio sessions lose access to local resource reads, including project identity and catalog contracts. HTTP identity refusals omit local filesystem paths.
+
 The coordinator exposes Quality Journey lifecycle operations plus general project, environment, runtime, locator,
 Step Definition, and project-bound repository collaboration operations. Quality Journey remains the only
 Appraise-owned agent quality workflow; repository collaboration has no Journey authority.

@@ -14,6 +14,8 @@ import {
   passiveCriterion,
   searchNeeds,
   missingDesignCoverage,
+  pairedRootHeading,
+  passiveRootLink,
   type CoverageCharter,
 } from '@/lib/quality-journey/requirement-coverage'
 import { sensitivePage } from './analysis-browser-grant'
@@ -64,7 +66,12 @@ function interactiveChecks(
   for (const criterion of criteria) {
     const intent = interactionIntent(criterion)
     const candidates = page.controls.filter(c => {
-      if (!intent) return passiveCriterion(criterion, c.name)
+      if (!intent)
+        return passiveCriterion(criterion, c.name, {
+          route: page.path,
+          role: c.role,
+          region: c.region,
+        })
       if (intent.fieldName !== c.name || (intent.region && intent.region !== c.region)) return false
       return intent.kind === 'activate' ? c.role === 'button' || c.role === 'link' : c.role === 'textbox'
     })
@@ -115,6 +122,68 @@ export function automaticChecks(
   )
     return
   const criteria = coverageCriteria(charter)
+  const paired = pairedRootHeading(charter)
+  if (paired) {
+    const pages = preview.pages.filter(page => page.path === '/' && page.observed && routes.includes('/'))
+    if (pages.length !== 1 || pages[0].access || preview.sensitiveStart || sensitivePage(preview.origin, '/')) return
+    const headings = pages[0].controls.filter(
+      c => c.role === 'heading' && c.region === 'main' && c.enabled && c.name === paired.name,
+    )
+    if (headings.length !== 1) return
+    const probe = designProbeSchema.safeParse({
+      id: 'inspect_root_heading',
+      kind: 'inspect',
+      route: '/',
+      region: 'main',
+      targetRole: 'heading',
+      expected: paired.name,
+      requirementIds: [charter.requirements[0].requirementId],
+      criterionIndices: [paired.loadIndex, paired.headingIndex],
+    })
+    if (!probe.success || missingDesignCoverage(charter, [probe.data])) return
+    return {
+      type: 'authorize',
+      environmentId: preview.environmentId,
+      loadResources: true,
+      useStartGrant: true,
+      allowSearch: false,
+      probes: [probe.data],
+    }
+  }
+  const approvedLinks = preview.pages
+    .flatMap(page => page.controls)
+    .filter(c => c.role === 'link' && c.region === 'main')
+    .map(c => passiveRootLink(charter, c.name))
+    .filter(link => !!link)
+  const approvedLink = approvedLinks[0]
+  if (approvedLink) {
+    if (approvedLinks.length !== 1) return
+    const pages = preview.pages.filter(page => page.path === '/' && page.observed && routes.includes('/'))
+    if (pages.length !== 1 || pages[0].access || preview.sensitiveStart || sensitivePage(preview.origin, '/')) return
+    const links = pages[0].controls.filter(
+      c => c.role === 'link' && c.region === 'main' && c.enabled && c.name === approvedLink.name,
+    )
+    if (links.length !== 1) return
+    const probe = designProbeSchema.safeParse({
+      id: 'inspect_root_link',
+      kind: 'inspect',
+      route: '/',
+      region: 'main',
+      targetRole: 'link',
+      expected: approvedLink.name,
+      requirementIds: [approvedLink.requirementId],
+      criterionIndices: [approvedLink.criterionIndex],
+    })
+    if (!probe.success || missingDesignCoverage(charter, [probe.data])) return
+    return {
+      type: 'authorize',
+      environmentId: preview.environmentId,
+      loadResources: true,
+      useStartGrant: true,
+      allowSearch: false,
+      probes: [probe.data],
+    }
+  }
   const interactive = criteria.some(interactionIntent)
   if (interactive && criteria.length > 16) return
   const cases = requirements.flatMap(req => {

@@ -148,6 +148,7 @@ export function ConversationComposer({
   const setLiveTurn = live?.setTurn
   const hydrated = useHydrated()
   const [content, setContent] = useState('')
+  const [commandsDismissed, setCommandsDismissed] = useState(false)
   const [attachmentRemoved, setAttachmentRemoved] = useState(false)
   const context = journey ? initialContext : attachmentRemoved ? undefined : initialContext
   const [attachedFile, setAttachedFile] = useState<BriefFile | null>(null)
@@ -220,9 +221,10 @@ export function ConversationComposer({
   }, [canSendPlainReply, projectId, replySelection])
   const command = parseChatCommand(content)
   const commandPrefix = canSendPlainReply && /^\/[^\s]*$/.test(content) ? content.toLowerCase() : ''
-  const suggestedCommands = commandPrefix
-    ? chatCommandSuggestions.filter(item => item.command.startsWith(commandPrefix))
-    : []
+  const suggestedCommands =
+    commandPrefix && !commandsDismissed
+      ? chatCommandSuggestions.filter(item => item.command.startsWith(commandPrefix))
+      : []
   const chatPath = withProjectScope(
     conversationId ? `/conversations/${conversationId}` : '/conversations/new',
     projectId,
@@ -535,7 +537,16 @@ export function ConversationComposer({
         />
       )}
       {suggestedCommands.length > 0 && (
-        <div aria-label="Chat commands" className="rounded-xl border border-border bg-card p-1.5">
+        <div
+          aria-label="Chat commands"
+          className="rounded-xl border border-border bg-card p-1.5"
+          onKeyDown={event => {
+            if (event.key !== 'Escape') return
+            event.preventDefault()
+            setCommandsDismissed(true)
+            messageRef.current?.focus()
+          }}
+        >
           {suggestedCommands.map(item => (
             <div key={item.command} className="flex items-center justify-between gap-2">
               <button
@@ -621,8 +632,14 @@ export function ConversationComposer({
             const text = event.target.value
             draft.current = text.trim() ? (draft.current ?? currentReview) : null
             setContent(text)
+            setCommandsDismissed(false)
           }}
           onKeyDown={event => {
+            if (event.key === 'Escape' && suggestedCommands.length) {
+              event.preventDefault()
+              setCommandsDismissed(true)
+              return
+            }
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
             event.preventDefault()
             event.currentTarget.form?.requestSubmit()

@@ -32,10 +32,26 @@ describe('getTemplateTestCaseByIdOrThrow', () => {
 describe('deleteTemplateTestCases', () => {
   it('does not destructively delete collaboration-managed template test cases', async () => {
     vi.clearAllMocks()
-    vi.mocked(prisma.templateTestCase.findFirst).mockResolvedValue({ id: 'template-1' } as never)
+    const tx = {
+      templateTestCase: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([
+            { id: 'template-1', targetProjectId: 'project-1', archivedAt: null, collaborationManaged: true },
+          ]),
+        deleteMany: vi.fn(),
+      },
+      templateTestCaseStepParameter: { deleteMany: vi.fn() },
+      templateTestCaseStep: { deleteMany: vi.fn() },
+      templateTestCaseFlowBlock: { deleteMany: vi.fn() },
+    }
+    vi.mocked(prisma.$transaction).mockImplementationOnce(async callback => callback(tx as never) as never)
 
     await expect(deleteTemplateTestCases(['template-1'], 'project-1')).rejects.toMatchObject({ statusCode: 409 })
-    expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(tx.templateTestCaseStepParameter.deleteMany).not.toHaveBeenCalled()
+    expect(tx.templateTestCaseStep.deleteMany).not.toHaveBeenCalled()
+    expect(tx.templateTestCaseFlowBlock.deleteMany).not.toHaveBeenCalled()
+    expect(tx.templateTestCase.deleteMany).not.toHaveBeenCalled()
   })
 })
 

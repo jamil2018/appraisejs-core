@@ -94,7 +94,7 @@ const TestRunForm = ({
   const [readyAccount, setReadyAccount] = useState('')
   function requiredAccount(values: TestRun) {
     const env = environments.find(e => e.id === values.environmentId)
-    if (!env || env.username || env.credentialState !== 'NONE') return
+    if (!env) return
     const { testSuites: chosen, tags } = buildTestRunSubmitValue(values, testSelectionType)
     const caseId = selectedCredentialCase(testSuites, chosen, tags)
     if (caseId)
@@ -119,15 +119,7 @@ const TestRunForm = ({
           description: successMessage,
         })
         push(moduleExecutionHref(getTestRunSuccessPath(res.data), projectId, moduleId))
-      }
-      if (res.status === 400) {
-        toast({
-          title: 'Error',
-          description: getActionErrorMessage(res),
-          variant: 'destructive',
-        })
-      }
-      if (res.status === 500) {
+      } else {
         toast({
           title: 'Error',
           description: getActionErrorMessage(res),
@@ -355,12 +347,7 @@ const TestRunForm = ({
                   return (
                     <div className="flex min-w-0 flex-col gap-2">
                       <Label htmlFor={field.name}>Worker count</Label>
-                      <Input
-                        id={field.name}
-                        type="number"
-                        value={field.state.value}
-                        onChange={e => field.handleChange(Number(e.target.value))}
-                      />
+                      <Input id={field.name} type="number" readOnly value={field.state.value ?? 1} />
                       <TestRunFieldErrors errors={field.state.meta.errors} isTouched={field.state.meta.isTouched} />
                     </div>
                   )

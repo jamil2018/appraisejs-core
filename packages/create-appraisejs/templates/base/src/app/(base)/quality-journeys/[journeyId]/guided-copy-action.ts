@@ -43,6 +43,7 @@ export async function copyUnstartedManagedJourneyBriefWithAssistantAction(input:
     revalidatePath('/quality-journeys')
     return { status: result.replayed ? 200 : 201, success: true, data: result }
   } catch (error) {
+    if (error instanceof z.ZodError) return { status: 400, success: false, error: 'Invalid Journey request.' }
     return error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
   }
 }

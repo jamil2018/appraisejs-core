@@ -71,7 +71,7 @@ export async function deleteTestRunAction(id: string[]): Promise<ActionResponse>
     return {
       message: 'Test run(s) deleted successfully',
     }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function getAllTestSuiteTestCasesAction(targetProjectId?: string): Promise<ActionResponse> {
@@ -108,7 +108,10 @@ export async function createTestRunAction(
   scope?: { projectId: string; moduleId: string },
 ): Promise<ActionResponse> {
   try {
-    testRunSchema.parse(value)
+    const resultCheck = testRunSchema.safeParse(value)
+    if (!resultCheck.success) {
+      return { status: 400, success: false, error: resultCheck.error.issues[0]?.message ?? 'Invalid run settings.' }
+    }
 
     const project = await requireActiveProjectForMutation(scope?.projectId)
     const result = await createTestRunFromValidatedValue(value, project.id, scope?.moduleId)
@@ -164,7 +167,7 @@ export async function checkTraceViewerStatusAction(testRunId: string, testCaseId
       `[TestRunAction] Error checking trace viewer status for testRunId: ${testRunId}, testCaseId: ${testCaseId}:`,
       error,
     )
-    return unknownErrorToActionResponse(error)
+    return error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
   }
 }
 
@@ -219,7 +222,7 @@ export async function spawnTraceViewerAction(testRunId: string, testCaseId: stri
       `[TestRunAction] Error spawning trace viewer for testRunId: ${testRunId}, testCaseId: ${testCaseId}:`,
       error,
     )
-    return unknownErrorToActionResponse(error)
+    return error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
   }
 }
 
@@ -271,7 +274,7 @@ export async function cancelTestRunAction(testRunId: string): Promise<ActionResp
     }
   } catch (error) {
     console.error(`[TestRunAction] Error stopping test run ${testRunId}:`, error)
-    return unknownErrorToActionResponse(error)
+    return error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
   }
 }
 

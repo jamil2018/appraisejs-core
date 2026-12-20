@@ -84,6 +84,8 @@ function createZipDownloadResponse(zipBuffer: Buffer, runId: string) {
     status: 200,
     headers: {
       'Content-Type': 'application/zip',
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
       'Content-Disposition': `attachment; filename="test-run-${runId}-${timestamp}.zip"`,
       'Content-Length': zipBuffer.length.toString(),
     },

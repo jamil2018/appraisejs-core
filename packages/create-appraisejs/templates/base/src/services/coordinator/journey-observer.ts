@@ -286,6 +286,7 @@ async function verify(
       return end('INCOMPLETE_STATE')
     if (nodes.length !== 1) return end(nodes.length ? 'AMBIGUOUS_TARGET' : 'TARGET_NOT_FOUND')
     const target = nodes[0]
+    if (id === 'inspect_root_link' && !target.plainMainLink) return end('TARGET_NOT_ACTIONABLE')
     if (!target.enabled || !target.locator) return end('TARGET_NOT_ACTIONABLE')
     result.targetRef = result.signalRef = target.ref
     result.bindings.result = target.locator

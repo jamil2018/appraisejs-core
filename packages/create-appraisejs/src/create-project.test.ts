@@ -74,3 +74,11 @@ describe('createProject', () => {
     )
   })
 })
+
+it('reports a partial npm setup with recovery instructions and the original failure', async () => {
+  const deps = createDependencies({ runSetup: vi.fn().mockRejectedValue(new Error('exit 130')) })
+  await expect(createProject({ ...ANSWERS, packageManager: 'npm' }, deps, createLogger().logger)).rejects.toThrow(
+    /files were created.*npm run setup.*npm ci --legacy-peer-deps.*\nexit 130/,
+  )
+  expect(deps.copyTemplate).toHaveBeenCalledTimes(1)
+})

@@ -28,7 +28,7 @@ export async function deleteTemplateTestCaseAction(id: string[]): Promise<Action
     await deleteTemplateTestCases(id, project.id)
     revalidatePath('/template-test-cases')
     return { message: 'Template test case(s) deleted successfully' }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function createTemplateTestCaseAction(

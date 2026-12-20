@@ -24,7 +24,7 @@ const targetProjectId = 'project-1'
 const prepare = vi.mocked(prepareSharedResourceMutationInTransaction), createGroup = vi.mocked(createLocatorGroup)
 const archivedAt = new Date('2026-10-24T00:00:00.000Z')
 const locatorRow = (id: string, extra = {}) => ({ id, targetProjectId, name: `Old ${id}`, value: '#old',
-  locatorGroupId: 'group-1' as string | null, archivedAt: null as Date | null, collaborationManaged: false, ...extra })
+  locatorGroupId: 'group-1' as string | null, archivedAt: null as Date | null, collaborationManaged: false, updatedAt: new Date(0), ...extra })
 const groupRow = (id: string, extra = {}) => ({ id, targetProjectId, name: id === 'group-1' ? 'Original' : 'Chosen',
   route: id === 'group-1' ? '/old' : '/chosen', moduleId: id === 'group-1' ? 'module-1' : 'module-2', archivedAt: null as Date | null, ...extra })
 const moduleRow = (id: string, extra = {}) => ({ id, targetProjectId,

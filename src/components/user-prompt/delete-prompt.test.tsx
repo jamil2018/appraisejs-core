@@ -58,3 +58,27 @@ describe('DeletePrompt', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })
+
+it('keeps confirmation disabled until the current preview succeeds and refreshes after cancel', async () => {
+  const user = userEvent.setup()
+  const preview = vi.fn().mockRejectedValueOnce(new Error('private')).mockResolvedValueOnce('Modules: 3')
+  const remove = vi.fn()
+  render(
+    <DeletePrompt
+      dialogTitle="Delete"
+      dialogDescription="Modules"
+      confirmationText="Confirm?"
+      loadPreview={preview}
+      deleteHandler={remove}
+    />,
+  )
+  const open = () => user.click(screen.getByRole('button', { name: 'Delete item' }))
+  await open()
+  expect(await screen.findByText(/Could not verify/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  await open()
+  expect(await screen.findByText('Modules: 3')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled()
+  expect(remove).not.toHaveBeenCalled()
+})

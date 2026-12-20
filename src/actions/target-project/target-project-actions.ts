@@ -147,6 +147,16 @@ export async function deleteTargetProjectAction(input: unknown): Promise<ActionR
     revalidatePath('/projects')
     return { status: 200, success: true, data: { targetProjectId: targetProject.id } }
   } catch (error) {
+    if (
+      error instanceof ServiceError &&
+      error.details?.protocol === 'M06_TARGET_DELETION_EFFECTS_V1' &&
+      ['TAG_RUNTIME_HISTORY', 'RUN_CASE_HISTORY', 'TARGET_RUNTIME_HISTORY'].includes(String(error.details.reason))
+    )
+      return {
+        ...errorResponse(error, 'Project removal failed'),
+        message:
+          'Project removal is blocked because this project has test-run history or links that Appraise preserves. Open Runs to check any active run. Finishing or cancelling a run does not clear its history; keep this project and register a new one for future work.',
+      }
     return errorResponse(error, 'Project removal failed')
   }
 }

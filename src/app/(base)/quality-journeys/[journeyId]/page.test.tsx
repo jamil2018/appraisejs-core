@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   operatorTriage: vi.fn(),
   readConversation: vi.fn(),
   readEvidence: vi.fn(),
+  chatFocus: vi.fn(),
 }))
 
 vi.mock('@/services/coordinator/journey-sign-in', () => ({ readJourneyAccess: mocks.access }))
@@ -114,6 +115,7 @@ vi.mock('@/services/coordinator/quality-journey-closure-service', () => ({
 vi.mock('@/services/conversation/journey-conversation-service', () => ({
   readJourneyConversation: mocks.readConversation,
 }))
+vi.mock('./journey-chat-focus', () => ({ readJourneyChatFocus: mocks.chatFocus }))
 vi.mock('@/services/conversation/conversation-journey-evidence', () => ({
   readJourneyRunEvidence: mocks.readEvidence,
 }))
@@ -266,6 +268,7 @@ async function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.readConversation.mockResolvedValue(null)
+  mocks.chatFocus.mockResolvedValue(null)
   mocks.designer.mockResolvedValue(null)
   mocks.readEvidence.mockResolvedValue(null)
   mocks.discoveryCaptureStatus.mockResolvedValue('MANUAL_REQUIRED')
@@ -991,6 +994,60 @@ describe('QualityJourneyDetailPage', () => {
     expect(screen.getByText('1 of 1 approved scenarios ready to run.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /open live run/i })).not.toBeInTheDocument()
     expect(mocks.getAutomation).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
+  })
+
+  it('shows the prepared count once when the chat run card includes it', async () => {
+    mocks.getScenarios.mockResolvedValue({ portfolio: { approvedIntentHash: digest('b'), scenarios: [] } })
+    mocks.getJourney.mockResolvedValue({
+      ...journey({
+        stage: 'AUTOMATION',
+        activeCycleId: 'cycle',
+        activeWorkItemIds: ['work-auto'],
+        unresolvedQuestionIds: [],
+      }),
+      workItems: [{ id: 'work-auto', cycleId: 'cycle', role: 'AUTOMATOR', currentAttempt: 1, status: 'IN_PROGRESS' }],
+    })
+    mocks.getAutomation.mockResolvedValue({
+      scenarioRevisionIds: ['scenario-r1'],
+      remediation: { verifiedExploreRepair: true },
+      materializations: [{ scenarioRevisionId: 'scenario-r1', preparationVerified: true }],
+    })
+    mocks.attempts.mockResolvedValue([
+      {
+        id: 'attempt-auto',
+        workItemId: 'work-auto',
+        attempt: 1,
+        dispatchAdapterId: 'APP_SERVER_LOCAL_V1_PREPARATION_AUTOMATOR',
+        failureJson: JSON.stringify({
+          stage: 'SEMANTIC_VALIDATION',
+          reason: 'SEMANTIC_VALIDATION_DID_NOT_COMPLETE',
+          rejection: {
+            kind: 'CANONICAL',
+            message: 'Supplemental selectors are limited to noninteractive observation operations.',
+          },
+        }),
+      },
+    ])
+    mocks.readConversation.mockResolvedValue({ conversation: { id: 'conversation-1' }, messages: [] })
+    mocks.chatFocus.mockResolvedValue({
+      observation: null,
+      card: <section aria-label="Test preparation">1 of 1 approved scenarios ready to run.</section>,
+    })
+
+    await renderPage()
+
+    expect(screen.getAllByText('1 of 1 approved scenarios ready to run.')).toHaveLength(1)
+    expect(
+      screen.getByText('Appraise corrected the test-script timing issue. The rerun requires permission.'),
+    ).toBeVisible()
+    expect(
+      screen.getByText('Supplemental selectors are limited to noninteractive observation operations.'),
+    ).toBeVisible()
+    expect(mocks.chatFocus).toHaveBeenCalledWith({
+      projectId: 'project-1',
+      journeyId: 'journey-1',
+      savedConversationId: 'conversation-1',
+    })
   })
 
   it('shows only the prepared operations frozen by the latest execution cycle', async () => {

@@ -41,7 +41,7 @@ export async function deleteTestSuiteAction(id: string[]): Promise<ActionRespons
     await deleteTestSuitesByIds(id, project.id)
     revalidatePath('/test-suites')
     return { message: 'Test suite(s) deleted successfully' }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function getTestSuiteByIdAction(id: string): Promise<ActionResponse> {

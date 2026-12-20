@@ -270,8 +270,8 @@ export function JourneyDesigner({
         !view.searchRequest &&
         !view.targetChoice && (
           <p role="status" className="text-xs text-muted-foreground">
-            Appraise couldn’t verify all approved outcomes with the available browser actions. Check that the feature is
-            available to signed-out visitors. The missing behavior remains unverified.
+            Appraise couldn’t verify all approved outcomes. No automatic design checks are available to continue right
+            now. The missing behavior remains unverified.
           </p>
         )}
       {editable && !view.permission && view.discoveryRecovery && (

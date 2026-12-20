@@ -47,6 +47,7 @@ export function JourneyStageLabel({
 const designActivity = {
   WAITING: 'Preparing the designer',
   AUTHORIZE: 'Checking the approved page',
+  NO_CHECKS: 'Approved outcomes remain unverified. No automatic browser checks are available.',
   RUNNING: 'Checking the approved examples',
   RECOVERING_PAGE: 'Retrying the interrupted page load',
   QUESTIONS: 'Choose the control to check',
@@ -130,6 +131,7 @@ function activityLabel(state: Activity, runtime?: string | null, role?: string, 
   }
   if (state.blocked) return 'Action needed to continue'
   if (state.question) return 'Waiting for your answer'
+  if (state.designStatus === 'NO_CHECKS') return designActivity.NO_CHECKS
   if (
     (state.stage === 'DISCOVERY' ||
       (state.stage === 'AUTOMATION' &&
@@ -317,7 +319,7 @@ export function JourneyActivity(props: Activity) {
     (!complete &&
       (stalled ||
         currentState.status === 'PAUSED' ||
-        ['RETRY', 'ATTENTION', 'REGRESSION', 'REFRESH', 'BLOCKED', 'SEARCH_EXAMPLES'].includes(
+        ['NO_CHECKS', 'RETRY', 'ATTENTION', 'REGRESSION', 'REFRESH', 'BLOCKED', 'SEARCH_EXAMPLES'].includes(
           currentState.designStatus ?? '',
         ) ||
         currentState.blocked ||
@@ -349,7 +351,7 @@ export function JourneyActivity(props: Activity) {
     }
   }
 
-  if (work && canAnimate && !complete) live = work
+  if (work && canAnimate && !complete && currentState.designStatus !== 'NO_CHECKS') live = work
   return (
     <section aria-label="Appraise progress" className="space-y-2">
       {live ? (

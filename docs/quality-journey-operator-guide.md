@@ -412,6 +412,12 @@ submission and its sender has cleaned up, a separate manual preparation assignme
 original lease expires. It uses the same approved scenarios, consumes the original attempt budget, and does not
 send another provider request. Execution still requires consent.
 
+If Claude Code’s assessment fails validation without a saved draft, Appraise may offer **Review sealed run evidence**
+once sender cleanup is verified. Inspect the recorded steps and receipt for each run. Describe any failures, then
+confirm that you reviewed the results and choose **Save reviewed report**. This creates a separate human report,
+preserves the original unknown attempt, and sends no new provider request. Your tests do not run again. Review the
+saved report separately before deciding whether to close the Journey.
+
 During managed requirements analysis, the server owns the child process and enforces a three-minute deadline. **Pause** stops Appraise from starting new work. It cannot interrupt this particular child directly. A lost server process or unverified cleanup leaves the consumed dispatch unresolved. Inspect the original attempt before starting any further work.
 
 Use **Pause** when admissions must stop. Pause fences new work and snapshots owned cleanup targets while preserving accepted decisions and sealed evidence. The UI reports owned browser and execution cleanup separately; external task status remains unknown. Resume only after the Journey's existing reconciliation succeeds. A sealed result may wait for resume before lifecycle publication, and an earlier admitted spawn may still need cleanup. See [pause and recovery](quality-journey-recovery.md).

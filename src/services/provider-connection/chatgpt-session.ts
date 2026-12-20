@@ -1,6 +1,56 @@
 import { createHash } from 'node:crypto'
 import { WebSocket } from 'undici'
 
+// Deliberately exclude socket URLs, headers, prompts, model output and IDs.
+function trace(stage: string, kind: 'chat' | 'journey') {
+  if (process.env.APPRAISE_CHAT_TIMINGS === '1') console.info('[chatgpt socket]', { kind, stage })
+}
+
+const rejectionCodes = {
+  invalid_request_error: 'rejected',
+  model_not_found: 'rejected',
+  unsupported_parameter: 'rejected',
+  invalid_parameter: 'rejected',
+  insufficient_quota: 'restricted',
+  rate_limit_exceeded: 'rate_limit',
+} as const
+export class ChatGptConfirmedRejection extends Error {
+  constructor(readonly status: (typeof rejectionCodes)[keyof typeof rejectionCodes]) {
+    super('ChatGPT explicitly rejected the request.')
+  }
+}
+function confirmedRejection(frame: Record<string, unknown>, kind: 'chat' | 'journey', firstFrame: boolean) {
+  if (frame.type !== 'error' || !frame.error || typeof frame.error !== 'object') return
+  const error = frame.error as Record<string, unknown>
+  const code = error.code ?? error.type
+  const param = error.param
+  const safeParam =
+    param === 'model' ||
+    param === 'tools' ||
+    param === 'input' ||
+    param === 'stream' ||
+    param === 'stream_id' ||
+    param === 'parallel_tool_calls'
+      ? param
+      : undefined
+  const status = error.status ?? frame.status
+  if (process.env.APPRAISE_CHAT_TIMINGS === '1') {
+    console.info('[chatgpt socket]', {
+      kind,
+      stage: 'provider_error_metadata',
+      ...(typeof code === 'string' && Object.hasOwn(rejectionCodes, code) ? { code } : {}),
+      ...(typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 500 ? { status } : {}),
+      ...(safeParam ? { param: safeParam } : {}),
+    })
+  }
+  if (kind !== 'chat' || !firstFrame || typeof code !== 'string' || !Object.hasOwn(rejectionCodes, code)) return
+  for (const value of [error.status, frame.status]) {
+    if (value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < 400 || value >= 500))
+      return
+  }
+  return new ChatGptConfirmedRejection(rejectionCodes[code as keyof typeof rejectionCodes])
+}
+
 export type ResponseTurn = { key: string; turn: string; previousTurn?: string }
 type Idle = {
   socket: WebSocket
@@ -76,6 +126,7 @@ export async function openResponseTurn(
           headers: { Authorization: 'Bearer ' + token },
         })
   } catch {
+    trace('construction_failed', kind)
     return
   }
   pool.active.add(socket)
@@ -89,16 +140,20 @@ export async function openResponseTurn(
     if (!(await verify()) || generation !== pool.generation) throw Error('ChatGPT account changed.')
     signal.throwIfAborted()
     if (!connected || socket.readyState !== 1) {
+      trace('handshake_unavailable', kind)
       discard()
       return
     }
+    trace(reuse ? 'reused' : 'connected', kind)
   } catch (error) {
+    trace('prewrite_failed', kind)
     discard()
     throw error
   }
 
   let sent = false
   let completed: string | undefined
+  let firstFrame = false
   return {
     send(body: { input: unknown[] }) {
       if (sent || generation !== pool.generation || signal.aborted) {
@@ -113,43 +168,54 @@ export async function openResponseTurn(
           let bytes = 0
           function detach() {
             socket.removeEventListener('message', receive)
-            socket.removeEventListener('close', fail)
-            socket.removeEventListener('error', fail)
-            signal.removeEventListener('abort', fail)
+            socket.removeEventListener('close', onClose)
+            socket.removeEventListener('error', onError)
+            signal.removeEventListener('abort', onAbort)
           }
-          function fail() {
+          function fail(stage: string, reason?: Error) {
+            trace(stage, kind)
             detach()
             discard()
-            controller.error(Error('ChatGPT did not confirm the response.'))
+            controller.error(reason ?? Error('ChatGPT did not confirm the response.'))
           }
+          const onClose = () => fail('socket_closed')
+          const onError = () => fail('socket_error')
+          const onAbort = () => fail('aborted')
           function receive(event: { data: unknown }) {
             try {
-              if (typeof event.data !== 'string') return fail()
+              if (typeof event.data !== 'string') return fail('nontext_frame')
               bytes += Buffer.byteLength(event.data)
-              if (bytes > (kind === 'chat' ? 256 * 1024 : 8_000_000)) return fail()
+              if (bytes > (kind === 'chat' ? 256 * 1024 : 8_000_000)) return fail('limit_exceeded')
               const frame = JSON.parse(event.data)
-              if (frame.type === 'error' || (frame.stream_id && frame.stream_id !== 'main')) return fail()
+              if (frame.stream_id !== undefined && frame.stream_id !== 'main') return fail('unexpected_stream')
+              const wasFirstFrame = !firstFrame
+              if (!firstFrame) {
+                firstFrame = true
+                trace('first_frame', kind)
+              }
+              if (frame.type === 'error')
+                return fail('provider_error_frame', confirmedRejection(frame, kind, wasFirstFrame))
               controller.enqueue(encoder.encode('data: ' + JSON.stringify(frame) + '\n\n'))
               if (['response.completed', 'response.failed', 'response.incomplete'].includes(frame.type)) {
+                trace(frame.type, kind)
                 detach()
                 if (frame.type === 'response.completed' && frame.response?.status === 'completed')
                   completed = frame.response.id
                 controller.close()
               }
             } catch {
-              fail()
+              fail('invalid_frame')
             }
           }
           socket.addEventListener('message', receive)
-          socket.addEventListener('error', fail)
-          socket.addEventListener('close', fail)
-          signal.addEventListener('abort', fail)
+          socket.addEventListener('error', onError)
+          socket.addEventListener('close', onClose)
+          signal.addEventListener('abort', onAbort)
           try {
             socket.send(
               JSON.stringify({
                 ...body,
                 type: 'response.create',
-                stream_id: 'main',
                 model,
                 store: false,
                 ...(reuse && {
@@ -158,8 +224,9 @@ export async function openResponseTurn(
                 }),
               }),
             )
+            trace('request_written', kind)
           } catch {
-            fail()
+            fail('write_failed')
           }
         },
         cancel() {

@@ -6,6 +6,7 @@ import type { OperationDefinition } from './contracts.ts'
 import { waitForRouteSettled, withReviewedSelectorResolver } from '../locator.util.ts'
 import { builtinBrowserOperations } from './builtins/index.ts'
 import { handlerSourceHash } from './handler-source-hash.ts'
+import { collectionHasVisible } from './collection-state.ts'
 import type { CustomWorld } from '../world.ts'
 import { assertSealedPageOrigin, resolveSealedNavigationUrl, SealedOriginError } from './sealed-origin.ts'
 
@@ -134,7 +135,7 @@ const managedHandlers = {
     assertEqual(await (await target(context)).isVisible(), true, 'Expected target to be visible')
   },
   'browser.assertions.hidden@1': async context => {
-    assertEqual(await (await target(context)).isVisible(), false, 'Expected target to be absent or hidden')
+    assertEqual(await collectionHasVisible(await target(context)), false, 'Expected target to be absent or hidden')
   },
   'browser.assertions.text@1': async context => {
     const actual = (await (await target(context)).textContent()) ?? ''

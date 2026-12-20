@@ -56,6 +56,7 @@ const interruptedDesign = z
     recoveryEligible: z.literal(false),
     canonicalSubmissionStarted: z.literal(false),
     submissionIdempotencyKey: z.string().regex(/^app-preparation:[a-f0-9]{64}:submit$/),
+    appOwnedNavigation: z.literal(true).optional(),
     rejection: z.object({ kind: z.literal('UNCLASSIFIED') }).strict(),
     detail: z.literal('Grok Build sender did not complete; the original outcome may be unknown.'),
   })

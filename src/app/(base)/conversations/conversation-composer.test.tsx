@@ -68,6 +68,30 @@ it('suggests slash lookups and lets the user ask the selected agent about one', 
   })
 })
 
+it('dismisses slash suggestions with Escape and reopens them after editing', async () => {
+  const user = userEvent.setup()
+  render(<ConversationComposer projectId="project-1" allowProviderReply />)
+  const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+  await user.type(message, '/')
+  expect(screen.getByLabelText('Chat commands')).toBeVisible()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByLabelText('Chat commands')).not.toBeInTheDocument()
+  expect(message).toHaveValue('/')
+  expect(mocks.submit).not.toHaveBeenCalled()
+
+  await user.type(message, 's')
+  const command = screen.getByRole('button', { name: /\/scenarios Count saved scenarios/ })
+  command.focus()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByLabelText('Chat commands')).not.toBeInTheDocument()
+  expect(message).toHaveFocus()
+  expect(message).toHaveValue('/s')
+
+  await user.type(message, 'c')
+  await user.click(screen.getByRole('button', { name: /\/scenarios Count saved scenarios/ }))
+  expect(message).toHaveValue('/scenarios')
+})
+
 it('keeps the preferred model for follow-ups while submitting a bare lookup locally', async () => {
   mocks.submit.mockResolvedValue({ success: true, conversationId: 'conversation-1' })
   const user = userEvent.setup()

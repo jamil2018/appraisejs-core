@@ -29,6 +29,9 @@ export type TriageInput = {
     testRunId: string
     runId: string
     scenarioRevisionId: string
+    // Local projection only. Never persisted in a frozen assignment.
+    verifiedHeadingCaseId?: string
+    verifiedLinkCaseId?: string
     testCaseId?: string
     preparedCapsuleId?: string
     evidenceReceiptId: string

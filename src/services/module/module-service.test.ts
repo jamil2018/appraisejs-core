@@ -4,7 +4,7 @@ import { sharedResourceBounds } from '@/lib/quality-journey/shared-resource-cont
 import type { SharedModuleMutationEffects } from '@/services/coordinator/quality-journey-shared-resource-module-mutation-effects-service'
 import { collectSharedModuleMutationEffectsInTransaction } from '@/services/coordinator/quality-journey-shared-resource-module-mutation-effects-service'
 import { prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
-import { createModule, deleteModules, getModuleByIdOrThrow, listModules, updateModule } from './module-service'
+import { createModule, previewModuleDeletion, deleteModules, getModuleByIdOrThrow, listModules, updateModule } from './module-service'
 
 const { tx, root } = vi.hoisted(() => {
   const delegates = () => ({
@@ -465,4 +465,20 @@ describe('listModules', () => {
       where: { targetProjectId, archivedAt: null }, include: { parent: { select: { name: true } } },
     })
   })
+})
+
+it('previews overlapping roots once without preparing or deleting anything', async () => {
+  await expect(previewModuleDeletion(['module-1', 'child-1', 'module-1'], targetProjectId)).resolves.toEqual({
+    modules: 2,
+    suites: 1,
+    groups: 1,
+    locators: 1,
+    retainedCases: 2,
+  })
+  expect(collect).toHaveBeenCalledExactlyOnceWith(tx, targetProjectId, ['child-1', 'module-1'])
+  await expect(previewModuleDeletion(['module-1', 'missing'], targetProjectId)).rejects.toMatchObject({
+    statusCode: 409,
+  })
+  await expect(previewModuleDeletion(['module-1'], 'foreign')).rejects.toMatchObject({ statusCode: 409 })
+  expectNoPreparationOrWrite()
 })

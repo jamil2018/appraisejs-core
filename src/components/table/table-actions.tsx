@@ -71,7 +71,7 @@ const TableActions = ({
       return true
     } else {
       toast({
-        title: `${res.message}`,
+        title: res.message || 'Deletion failed',
         description: res.error,
         variant: 'destructive',
       })

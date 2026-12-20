@@ -4,6 +4,7 @@ import { z } from 'zod'
 import prisma from '@/config/db-config'
 import { readNativeFailureObservation } from '@/lib/runtime-capsule/native-report'
 import { preparedRuntimeCapsuleSchema } from '@/lib/quality-journey/automation-contracts'
+import { designPinSchema } from '@/lib/quality-journey/designer-pin'
 import { readApprovedScenario } from '@/services/coordinator/prepared-scenario-approval'
 import {
   hashRuntimeCapsuleBytes,
@@ -23,7 +24,7 @@ import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artif
 const hash = hashRuntimeCapsuleValue
 const identity = z.string().min(1)
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/)
-const stepReference = z.object({ id: identity, version: identity })
+const stepReference = z.object({ id: identity, version: identity, definitionHash: digest.optional() })
 const memberSchema = z.object({
   testCaseId: identity,
   suiteId: identity,
@@ -69,6 +70,17 @@ const preparedManifestSchema = z.object({
   suiteId: identity,
   steps: z
     .array(z.object({ stepId: identity, definition: stepReference }))
+    .min(1)
+    .max(128),
+})
+
+const pinnedPreparedManifestSchema = preparedManifestSchema.extend({
+  steps: preparedManifestSchema.shape.steps.element
+    .extend({
+      operation: z.object({ id: identity, version: identity }),
+      definition: stepReference.extend({ definitionHash: digest }),
+    })
+    .array()
     .min(1)
     .max(128),
 })
@@ -360,6 +372,70 @@ function readMappedApproval(prepared: Prepared, frozen: FrozenSnapshot, stepInde
   return { ...approval, step: steps[stepIndex] }
 }
 
+/** Passing release previews may use several consecutive operations per approved design step. */
+function readPinnedPassingApproval(prepared: Prepared, frozen: FrozenSnapshot) {
+  const approval = readApprovedScenario(prepared)
+  if (!approval) return null
+  let pin: z.infer<typeof designPinSchema>
+  let manifest: z.infer<typeof pinnedPreparedManifestSchema>
+  try {
+    const note = approval.exact.enrichment.feasibilityNotes?.[0]
+    if (typeof note !== 'string') return null
+    pin = designPinSchema.parse(JSON.parse(note))
+    const raw: unknown = JSON.parse(prepared.manifestJson)
+    if (hash(raw) !== prepared.manifestHash) return null
+    manifest = pinnedPreparedManifestSchema.parse(raw)
+  } catch {
+    return null
+  }
+  const mapping = readPreparedSteps(prepared, frozen)
+  const approved = approval.exact.behavioralIntent.steps
+  const authored = frozen.selection.testCase.steps.toSorted((a, b) => a.order - b.order)
+  if (
+    manifest.steps.some(
+      (step, index) =>
+        !authored[index]?.invocation.step.definitionHash ||
+        step.definition.definitionHash !== authored[index].invocation.step.definitionHash,
+    )
+  )
+    return null
+  return mapping && verifiedPinnedOperationGroups(approved, pin.operations, manifest.steps, mapping) ? approval : null
+}
+
+/** Compare only hash-verified prepared and approved inputs supplied by the caller. */
+export function verifiedPinnedOperationGroups(
+  approved: ReadonlyArray<{ stepId: string }>,
+  groups: readonly (readonly string[])[],
+  steps: ReadonlyArray<{ stepId: string; operation: { id: string; version: string } }>,
+  frozenSourceStepIds: readonly string[],
+) {
+  if (
+    !approved.length ||
+    new Set(approved.map(step => step.stepId)).size !== approved.length ||
+    groups.length !== approved.length ||
+    steps.length <= approved.length ||
+    steps.length !== frozenSourceStepIds.length
+  )
+    return false
+  let position = 0
+  for (const [index, operations] of groups.entries()) {
+    if (!operations.length) return false
+    for (const operation of operations) {
+      const step = steps[position]
+      if (
+        !step ||
+        step.stepId !== approved[index]!.stepId ||
+        frozenSourceStepIds[position] !== approved[index]!.stepId ||
+        step.operation.id !== operation ||
+        step.operation.version !== '1'
+      )
+        return false
+      position++
+    }
+  }
+  return position === steps.length
+}
+
 async function readVerifiedLineage(report: HistoricalReport, client: PrismaClient, access: ReadArtifacts) {
   const selected = readSelectedStep(report)
   if (selected?.step.status !== 'FAILED') return null
@@ -456,6 +532,24 @@ export async function readHistoricalRunApproval(
   client: PrismaClient = prisma,
   access: ReadArtifacts = new TestRunArtifactAccessService(client),
 ) {
+  return readHistoricalApproval(scope, client, access, false)
+}
+
+/** Separate passing-only release view; rerun and failed-step readers keep their stricter mapping. */
+export async function readHistoricalPassingReleaseApproval(
+  scope: ScenarioScope & { testRunId: string; targetProjectId: string },
+  client: PrismaClient = prisma,
+  access: ReadArtifacts = new TestRunArtifactAccessService(client),
+) {
+  return readHistoricalApproval(scope, client, access, true)
+}
+
+async function readHistoricalApproval(
+  scope: ScenarioScope & { testRunId: string; targetProjectId: string; requiredResult?: 'PASSED' | 'FAILED' },
+  client: PrismaClient,
+  access: ReadArtifacts,
+  passingReleaseOnly: boolean,
+) {
   const run = await client.testRun.findFirst({
     where: { id: scope.testRunId, targetProjectId: scope.targetProjectId, intent: 'QUALITY_JOURNEY' },
     include: historicalRunEvidence,
@@ -466,6 +560,7 @@ export async function readHistoricalRunApproval(
     if (!seal || seal.cycle.status !== 'COMPLETED') return null
     const execution = readFrozenExecution(run, seal, scope)
     if (!execution || (scope.requiredResult && execution.result !== scope.requiredResult)) return null
+    if (passingReleaseOnly && execution.result !== 'PASSED') return null
     const parsed = await readSealedReport(access, run, seal.report)
     const scenario = parsed && readExecutedScenario(parsed, execution.selection, execution.frozen.journey.testCaseId)
     if (!scenario || !matchesExecutedSteps(scenario.steps, execution.frozen)) return null
@@ -483,7 +578,9 @@ export async function readHistoricalRunApproval(
     const frozenJourney = execution.frozen.journey
     const prepared = await loadPreparedScenario(client, frozenJourney.preparedCapsuleId, scope.targetProjectId)
     if (!prepared || !verifyPreparedIdentity(prepared, execution.frozen, seal)) return null
-    const approval = readMappedApproval(prepared, execution.frozen, 0)
+    const approval = passingReleaseOnly
+      ? readPinnedPassingApproval(prepared, execution.frozen)
+      : readMappedApproval(prepared, execution.frozen, 0)
     if (!approval) return null
     // The lower-level rerun API selects by revision. Refuse a revision that would select a sibling capsule too.
     const siblings = z

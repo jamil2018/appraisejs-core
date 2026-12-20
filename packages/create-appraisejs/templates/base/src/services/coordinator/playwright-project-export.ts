@@ -68,6 +68,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
         revisions: { orderBy: { revision: 'asc' }, take: 1, select: { contentJson: true } },
         activeScenarioPortfolioRevision: {
           select: {
+            id: true,
             targetProjectId: true,
             journeyId: true,
             scenarios: {
@@ -122,6 +123,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
   const approvedContentHashes = new Map<string, string>()
   const liveById = new Map(liveCases.map(row => [row.id, row]))
   const preparedCaseIds = new Set<string>()
+  const diagnosedCaseIds = new Set<string>()
   for (const journey of journeys) {
     const brief = journey.revisions[0]?.contentJson
     const journeyTitle = brief ? qualityJourneyRequirementSummary(brief) : 'Quality Journey'
@@ -154,7 +156,21 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
           status: 'PREPARED',
           materialization: { scenarioRevisionId },
         },
-        select: { id: true, capsuleHash: true },
+        select: {
+          id: true,
+          capsuleHash: true,
+          materialization: {
+            select: {
+              status: true,
+              targetProjectId: true,
+              journeyId: true,
+              cycleId: true,
+              scenarioRevisionId: true,
+              portfolioRecordId: true,
+              testCaseId: true,
+            },
+          },
+        },
         take: 2,
       })
       if (capsules.length !== 1) {
@@ -220,6 +236,21 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
           )
         }
       } catch (error) {
+        const materialization = capsules[0].materialization
+        if (
+          error instanceof ServiceError &&
+          error.details?.protocol === 'PREPARED_NATIVE_COMPATIBILITY_V1' &&
+          error.details?.reason === 'UNQUALIFIED_OPERATION' &&
+          materialization.status === 'MATERIALIZED' &&
+          materialization.targetProjectId === projectId &&
+          materialization.journeyId === journey.id &&
+          materialization.cycleId === journey.activeCycleId &&
+          materialization.scenarioRevisionId === scenarioRevisionId &&
+          materialization.portfolioRecordId === portfolio.id &&
+          materialization.testCaseId &&
+          liveById.has(materialization.testCaseId)
+        )
+          diagnosedCaseIds.add(materialization.testCaseId)
         issues.push({
           ...issue,
           reason:
@@ -232,7 +263,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
   }
 
   for (const testCase of liveCases) {
-    if (!preparedCaseIds.has(testCase.id))
+    if (!preparedCaseIds.has(testCase.id) && !diagnosedCaseIds.has(testCase.id))
       issues.push({
         scenarioId: testCase.id,
         title: testCase.title,

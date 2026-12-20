@@ -287,6 +287,11 @@ describe.skipIf(process.env.APPRAISE_NATIVE_PARITY !== '1')('one checkout click 
           if (webdriver) await driver.wait(requireRuntime('selenium-webdriver').until.urlIs(receiptUrl), 3000)
           else await page.waitForURL(receiptUrl)
         }
+        // A truncated response has no receipt navigation barrier. WebDriver can
+        // return before the loopback merchant records this single submission.
+        if (mode === 'lost-response' && !orders.has(trial)) {
+          await once(recorded, trial, { signal: AbortSignal.timeout(3000) })
+        }
         const submitted = posts.get(trial)!
         const accepted = receipted || mode === 'lost-response'
         const recipient = mode === 'replace' ? 'replacement' : 'original'

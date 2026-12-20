@@ -145,4 +145,22 @@ describe('operator recovery and report actions', () => {
     expect(result.error).not.toContain('private credential')
     expect(mocks.fence).toHaveBeenCalledOnce()
   })
+  it('requires affirmative recovery and rejects extraneous recovery fields', async () => {
+    const request = { ...scope, inputHash: hash, findings: [] }
+    const recovery = { attemptId: 'attempt-1', failureHash: hash }
+    for (const bad of [
+      recovery,
+      { ...recovery, authorizeRecovery: false },
+      { ...recovery, authorizeRecovery: true, owner: 'other' },
+    ]) {
+      expect(await saveOperatorTriageAction({ ...request, recovery: bad })).toMatchObject({ status: 400 })
+    }
+    expect(mocks.triage).not.toHaveBeenCalled()
+    const decision = { ...recovery, authorizeRecovery: true }
+    expect(await saveOperatorTriageAction({ ...request, recovery: decision })).toMatchObject({ success: true })
+    expect(mocks.triage).toHaveBeenCalledWith(
+      { ...scope, targetProjectId: 'active-project' },
+      { inputHash: hash, findings: [], recovery: decision },
+    )
+  })
 })

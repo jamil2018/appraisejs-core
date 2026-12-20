@@ -504,6 +504,10 @@
     {
       "name": "20261219040000_index_run_report_relations",
       "checksum": "540bdee843f6d7f775be0919f62c073e934f2071a7ee1d8e7435fccfe46b883e"
+    },
+    {
+      "name": "20261220090000_manual_authoring_origin",
+      "checksum": "30f70e80c81ddd90d31fbfe728cb660b8d8bc125aa85d21dec3737e18ab77d8c"
     }
   ]
 }

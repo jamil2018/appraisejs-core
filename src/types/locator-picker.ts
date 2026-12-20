@@ -58,6 +58,7 @@ export interface StartLocatorPickerSessionRequest {
 
 export interface SavePickedLocatorRequest {
   locatorId?: string
+  expectedUpdatedAt?: string
   sessionId?: string
   locatorName: string
   selector: string

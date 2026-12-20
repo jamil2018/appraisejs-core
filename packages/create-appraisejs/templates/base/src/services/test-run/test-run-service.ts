@@ -1195,25 +1195,52 @@ export async function diagnoseTestRunEvidence(
 }
 
 export async function deleteTestRunsByIds(ids: string[], targetProjectId: string): Promise<void> {
-  const testRuns = await prisma.testRun.findMany({
-    where: { id: { in: ids }, targetProjectId },
-    select: {
-      runId: true,
-      logPath: true,
-      reportPath: true,
-      testCases: {
-        select: {
-          testCaseId: true,
-          tracePath: true,
-        },
+  if (!Array.isArray(ids) || !ids.length || !targetProjectId || ids.some(id => typeof id !== 'string' || !id)) {
+    throw new ServiceError('Select a test run to delete.', 'VALIDATION', 400)
+  }
+  const selected = [...new Set(ids)]
+  const deletedRunTestCaseIds = await prisma.$transaction(async tx => {
+    const where = { id: { in: selected }, targetProjectId }
+    const runs = await tx.testRun.findMany({
+      where,
+      select: {
+        runId: true,
+        status: true,
+        intent: true,
+        runtimeCapsule: { select: { id: true } },
+        runtimeCapsuleExecutionAttempt: { select: { id: true } },
+        qualityJourneyExecutionBinding: { select: { id: true } },
+        qualityJourneyExecutionEvidence: { select: { id: true } },
+        testCases: { select: { testCaseId: true } },
       },
-    },
-  })
-
-  const deletedRunTestCaseIds = testRuns.flatMap(testRun => testRun.testCases.map(testCase => testCase.testCaseId))
-
-  await prisma.testRun.deleteMany({
-    where: { id: { in: ids }, targetProjectId },
+    })
+    if (runs.length !== selected.length) {
+      throw new ServiceError('A selected run is unavailable in this project.', 'NOT_FOUND', 404)
+    }
+    // A legacy cancellation can publish CANCELLED before the process has finished cleanup.
+    if (runs.some(run => (run.status !== 'COMPLETED' && run.status !== 'CANCELLED') || processManager.has(run.runId))) {
+      throw new ServiceError('Wait for all selected runs to finish before deleting them.', 'CONFLICT', 409)
+    }
+    if (
+      runs.some(
+        run =>
+          run.intent !== 'INDEPENDENT' ||
+          run.runtimeCapsule ||
+          run.runtimeCapsuleExecutionAttempt ||
+          run.qualityJourneyExecutionBinding ||
+          run.qualityJourneyExecutionEvidence,
+      )
+    ) {
+      throw new ServiceError(
+        'A selected run has retained execution evidence or belongs to a Journey. No runs were deleted.',
+        'CONFLICT',
+        409,
+      )
+    }
+    const deleted = await tx.testRun.deleteMany({ where })
+    if (deleted.count !== selected.length)
+      throw new ServiceError('The run selection changed. Refresh and try again.', 'CONFLICT', 409)
+    return runs.flatMap(run => run.testCases.map(testCase => testCase.testCaseId))
   })
 
   const { recalculateMetricsForTestCases, updateDashboardMetrics } = await import('@/lib/metrics/metric-calculator')

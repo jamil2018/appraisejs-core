@@ -43,6 +43,7 @@ const capture = session.extend({ snapshotId: id }).strict()
 const managedReview = binding.extend({ reviewHash: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict()
 
 function failure(error: unknown): ActionResponse {
+  if (error instanceof z.ZodError) return { status: 400, success: false, error: 'Invalid Journey request.' }
   return error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
 }
 

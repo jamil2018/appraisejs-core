@@ -17,11 +17,6 @@ describe('coordinator operation registry', () => {
     ['POST', ['quality', 'journeys', 'journey-1', 'analysis', 'publish'], 'quality-write'],
     ['POST', ['environments', 'ensure'], 'environment-write'],
     ['POST', ['locators', 'ensure'], 'locator-write'],
-    [
-      'POST',
-      ['step-definitions', 'drafts', '7aee2494-01ac-45c4-ada7-528eaba27fe1', 'publish'],
-      'step-definitions-write',
-    ],
   ] satisfies Array<[CoordinatorMethod, string[], string]>)('resolves %s /%s', (method, operation, expected) => {
     expect(coordinatorOperationRegistry.resolve(method, operation)).toBe(expected)
   })
@@ -30,6 +25,8 @@ describe('coordinator operation registry', () => {
     ['GET', []],
     ['GET', ['providers']],
     ['POST', ['diagnostic']],
+    ['POST', ['step-definitions', 'drafts', '7aee2494-01ac-45c4-ada7-528eaba27fe1', 'publish']],
+    ['POST', ['step-definitions', 'drafts']],
     ['POST', ['unknown-surface', 'run-1']],
     ['PUT', ['quality', 'journeys', 'journey-1']],
   ] satisfies Array<[CoordinatorMethod, string[]]>)('fails closed for %s /%s', (method, operation) => {

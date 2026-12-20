@@ -5,7 +5,10 @@ export const testRunSchema = z.object({
   name: z.string().min(1, { message: 'Name is required' }),
   environmentId: z.string().min(1, { message: 'Environment is required' }),
   tags: z.array(z.string()),
-  testWorkersCount: z.number().min(1, { message: 'Test workers count must be at least 1' }).optional(),
+  testWorkersCount: z
+    .number()
+    .refine((count): boolean => count === 1, { message: 'This run requires one worker.' })
+    .optional(),
   browserEngine: z.nativeEnum(BrowserEngine),
   testSuites: z.array(
     z.object({

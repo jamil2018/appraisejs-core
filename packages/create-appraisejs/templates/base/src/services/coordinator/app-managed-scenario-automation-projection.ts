@@ -307,7 +307,9 @@ export function appManagedPreparationProjection(
       return { scenarioKey, steps }
     })
   const designScenarios =
-    role === 'TEST_SCENARIO_DESIGNER' && designer.designPlans ? designChoices(designer.designPlans) : undefined
+    role === 'TEST_SCENARIO_DESIGNER' && designer.designPlans
+      ? designChoices(designer.designPlans, designer.analysisCharter)
+      : undefined
   const designMaterializations =
     role === 'AUTOMATOR' && automator.designPlans
       ? sourceScenarios.map(({ scenario }, index) =>

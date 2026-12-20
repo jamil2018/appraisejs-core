@@ -58,6 +58,7 @@ export type DataTableProps<TData, TValue> = {
   createLink?: string
   modifyLink?: string
   modifyLinkProjectId?: string
+  previewDeleteAction?: (ids: string[]) => Promise<string | null>
   deleteConfirmation?: string
   deleteAction?: (id: string[]) => Promise<ActionResponse>
   multiOptionCreateButton?: boolean
@@ -167,6 +168,7 @@ export function DataTable<TData, TValue>({
   modifyLinkProjectId,
   viewLink,
   deleteAction,
+  previewDeleteAction,
   deleteConfirmation = 'Are you sure you want to delete the selected item(s)?',
   showSelectedRows = true,
   density = 'standard',
@@ -225,7 +227,10 @@ export function DataTable<TData, TValue>({
 
     toast({
       title: 'Error deleting item(s)',
-      description: res.message,
+      description:
+        res.status >= 500
+          ? 'Unable to delete the selected records. Refresh the list and try again.'
+          : res.error || res.message || 'Deletion was refused.',
       variant: 'destructive',
     })
 
@@ -326,6 +331,8 @@ export function DataTable<TData, TValue>({
               ))}
             {deleteAction && (
               <DeletePrompt
+                key={previewDeleteAction ? JSON.stringify(selectedIds) : undefined}
+                loadPreview={previewDeleteAction ? () => previewDeleteAction(selectedIds) : undefined}
                 isDisabled={selectedIds.length === 0}
                 dialogTitle="Delete Item"
                 dialogDescription={`${tableLabel} · ${selectedIds.length} selected`}

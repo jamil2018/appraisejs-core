@@ -42,6 +42,17 @@ describe('module helpers', () => {
     ).toEqual([{ id: 'module-2', name: 'Checkout' }])
   })
 
+  it('omits descendants in any order and terminates on cyclic data while keeping unrelated choices', () => {
+    const choices = [
+      { id: 'leaf', name: 'Leaf', parentId: 'child' },
+      { id: 'child', name: 'Child', parentId: 'root' },
+      { id: 'root', name: 'Root', parentId: 'leaf' },
+      { id: 'other', name: 'Other', parentId: null },
+    ]
+    expect(getModuleParentOptions(choices, 'root')).toEqual([{ id: 'other', name: 'Other' }])
+    expect(getModuleParentOptions(choices)).toHaveLength(4)
+  })
+
   it('falls back to the root module parent id and formats action errors', () => {
     expect(getModuleFormParentId(null)).toBe('00000000-0000-0000-0000-000000000000')
     expect(getModuleFormParentId('module-1')).toBe('module-1')

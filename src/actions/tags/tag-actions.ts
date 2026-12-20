@@ -23,7 +23,7 @@ export async function deleteTagAction(ids: string[]): Promise<ActionResponse> {
     await deleteTags(ids, project.id)
     revalidatePath('/tags')
     return { message: 'Tag deleted successfully' }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function createTagAction(_prev: unknown, value: z.infer<typeof tagSchema>): Promise<ActionResponse> {

@@ -10,14 +10,21 @@ import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
 import { withProjectScope } from '@/lib/project-scope'
 import { getTestCaseByIdOrThrow } from '@/services/test-case/test-case-service'
 import prisma from '@/config/db-config'
+import { canOpenManualCaseEditor } from '@/services/test-case/manual-authoring-proof'
 import { hasTestCaseEditCoverage } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { ServiceError } from '@/services/shared/errors'
+import { listReferencedStepDefinitionOptionsAction } from '@/actions/step-definition/step-definition-actions'
+import { flowStepDisplay } from '@/components/diagram/flow-step-display'
+import type { StepDefinitionOption } from '@/types/step-definition-option'
+import { stepInvocationSchema } from '../../../../../packages/cucumber-runtime/src/step-definitions/invocation-contracts.ts'
 
 export const metadata = { title: 'Test Case' }
 
 type TestCase = Awaited<ReturnType<typeof getTestCaseByIdOrThrow>>
 
-function TestCaseSteps({ steps }: { steps: TestCase['steps'] }) {
+type DisplayStep = Pick<TestCase['steps'][number], 'id' | 'label' | 'order' | 'gherkinStep'>
+
+function TestCaseSteps({ steps }: { steps: DisplayStep[] }) {
   if (!steps.length)
     return <p className="text-sm text-muted-foreground">No steps have been saved for this test case.</p>
   return (
@@ -43,12 +50,14 @@ function TestCaseDetails({
   embedded,
   canEdit,
   back,
+  displaySteps,
 }: {
   testCase: TestCase
   projectId: string
   embedded: boolean
   canEdit: boolean
   back?: string
+  displaySteps: DisplayStep[]
 }) {
   const id = testCase.id
   const scope = back ? new URL(back, 'http://appraise.local').searchParams : null
@@ -112,7 +121,7 @@ function TestCaseDetails({
           <CardTitle className="text-sm">Test steps</CardTitle>
         </CardHeader>
         <CardContent className="p-4 pt-0">
-          <TestCaseSteps steps={testCase.steps} />
+          <TestCaseSteps steps={displaySteps} />
         </CardContent>
       </Card>
     </div>
@@ -133,7 +142,56 @@ export default async function TestCaseDetailPage({
     throw error
   })
   const embedded = query.view === journeyArtifactView
-  const canEdit = !embedded && (await hasTestCaseEditCoverage(prisma, project.id, testCase.id))
+  const canEdit =
+    !embedded &&
+    ((await hasTestCaseEditCoverage(prisma, project.id, testCase.id)) ||
+      (await canOpenManualCaseEditor(prisma, project.id, testCase.id)))
+  const invocations = testCase.steps.map(step => {
+    try {
+      const parsed = stepInvocationSchema.safeParse(JSON.parse(step.invocationJson))
+      return parsed.success ? parsed.data : null
+    } catch {
+      return null
+    }
+  })
+  const references = invocations.flatMap(invocation => (invocation ? [invocation.step] : []))
+  const definitionsResponse = references.length ? await listReferencedStepDefinitionOptionsAction(references) : null
+  const definitions =
+    definitionsResponse?.success && Array.isArray(definitionsResponse.data)
+      ? (definitionsResponse.data as StepDefinitionOption[])
+      : []
+  const locatorIds = invocations.flatMap(invocation => {
+    if (!invocation) return []
+    const definition = definitions.find(
+      candidate =>
+        candidate.reference.id === invocation.step.id &&
+        candidate.reference.version === invocation.step.version &&
+        candidate.reference.definitionHash === invocation.step.definitionHash,
+    )
+    return (
+      definition?.inputs.flatMap(input => {
+        const value = invocation.inputs[input.name]
+        return input.type === 'locator' && typeof value === 'string' ? [value] : []
+      }) ?? []
+    )
+  })
+  const locators = locatorIds.length
+    ? await prisma.locator.findMany({
+        where: { id: { in: [...new Set(locatorIds)] }, targetProjectId: project.id, archivedAt: null },
+        select: { id: true, name: true },
+      })
+    : []
+  const locatorNames = new Map(locators.map(locator => [locator.id, locator.name]))
+  const displaySteps = testCase.steps.map((step, index) => ({
+    ...step,
+    gherkinStep: invocations[index]
+      ? (flowStepDisplay(
+          { node: { gherkinStep: step.gherkinStep, invocation: invocations[index] } },
+          definitions,
+          locatorNames,
+        ).gherkinStep ?? step.gherkinStep)
+      : step.gherkinStep,
+  }))
   return (
     <TestCaseDetails
       testCase={testCase}
@@ -141,6 +199,7 @@ export default async function TestCaseDetailPage({
       embedded={embedded}
       canEdit={canEdit}
       back={authoringReturnTo(query.back, project.id)}
+      displaySteps={displaySteps}
     />
   )
 }

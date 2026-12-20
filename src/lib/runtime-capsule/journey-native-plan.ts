@@ -103,6 +103,8 @@ type NativeCompatibility =
   | { eligible: true; operations: number; supplementalLocators?: true }
   | { eligible: false; reason: string; stepId?: string; operationId?: string }
 
+export const unqualifiedManagedOperationReason = 'This operation has not qualified for managed native execution.'
+
 /** Assess immutable prepared-manifest semantics without reading the project, touching a browser, or requesting permission. */
 export function assessNativeJourneyCompatibility(manifestJson: string): NativeCompatibility {
   let value: unknown
@@ -170,7 +172,7 @@ export function assessNativeJourneyCompatibility(manifestJson: string): NativeCo
       reason,
     })
     const contract = nativeContracts.get(id)
-    if (!contract?.managed) return unsupported('This operation has not qualified for managed native execution.')
+    if (!contract?.managed) return unsupported(unqualifiedManagedOperationReason)
     const registered = defaultOperationDefinitions.find(
       item => item.id === id && item.version === step.operation.version,
     )

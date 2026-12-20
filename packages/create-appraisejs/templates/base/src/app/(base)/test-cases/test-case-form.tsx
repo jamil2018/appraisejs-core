@@ -1,5 +1,6 @@
 'use client'
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import {
   getFieldErrorMessage,
@@ -56,6 +57,7 @@ import {
   buildScenarioSteps,
   getNodesWithMissingMandatoryParams,
   handleTestCaseSaveResponse,
+  testCaseSaveErrorMessage,
   testCaseQuickTips,
   testCaseSubmitSchema,
   validateScenarioTopology,
@@ -99,6 +101,7 @@ type TestCaseFormProps = {
     value: z.infer<typeof testCaseSchema>,
     id?: string,
     expectedUpdatedAt?: string,
+    expectedSuiteIds?: string[],
   ) => Promise<ActionResponse>
   onCreateTestSuiteAction: TestSuiteFormSubmitAction
   onCreateTagAction: TagFormSubmitAction
@@ -825,11 +828,12 @@ function FlowStep({
       <LazyMotion features={domAnimation} strict>
         <LayoutGroup id="test-case-flow-panel-layout">
           <div className="w-full min-w-0">
-            {isFlowImmersive ? (
-              <div className="fixed inset-0 z-40 bg-background p-3 sm:p-4">{immersiveFlowPanel}</div>
-            ) : (
-              flowPanel
-            )}
+            {isFlowImmersive
+              ? createPortal(
+                  <div className="fixed inset-0 z-40 bg-background p-3 sm:p-4">{immersiveFlowPanel}</div>,
+                  document.body,
+                )
+              : flowPanel}
             <TestCaseFormFieldError id="steps-error" message={errors.steps} />
           </div>
         </LayoutGroup>
@@ -1034,7 +1038,7 @@ function showTestCaseSaveResult(response: ActionResponse, push: (path: string) =
   }
   toast({
     title: 'Error',
-    description: response.error ?? response.message ?? 'Could not save the test case. Please try again.',
+    description: testCaseSaveErrorMessage(response),
     variant: 'destructive',
   })
 }
@@ -1049,6 +1053,7 @@ function useTestCaseSubmitHandler({
   push,
   returnPath,
   expectedUpdatedAt,
+  expectedSuiteIds,
   selectedTags,
   selectedTestSuites,
   title,
@@ -1063,6 +1068,7 @@ function useTestCaseSubmitHandler({
   push: (path: string) => void
   returnPath: string
   expectedUpdatedAt?: string
+  expectedSuiteIds?: string[]
   selectedTags: string[]
   selectedTestSuites: string[]
   title: string
@@ -1112,7 +1118,7 @@ function useTestCaseSubmitHandler({
       const response =
         expectedUpdatedAt === undefined
           ? await onSubmitAction(result.data, id)
-          : await onSubmitAction(result.data, id, expectedUpdatedAt)
+          : await onSubmitAction(result.data, id, expectedUpdatedAt, expectedSuiteIds)
       showTestCaseSaveResult(response, push, returnPath)
     } catch {
       toast({
@@ -1134,6 +1140,7 @@ function useTestCaseSubmitHandler({
     push,
     returnPath,
     expectedUpdatedAt,
+    expectedSuiteIds,
     selectedTags,
     selectedTestSuites,
     dispatch,
@@ -1461,6 +1468,7 @@ const TestCaseForm = ({
   const { handleSubmit, isSaving } = useTestCaseSubmitHandler({
     returnPath,
     expectedUpdatedAt,
+    expectedSuiteIds: defaultTestSuiteIds,
     description,
     detailsStepIndex,
     dispatch,
@@ -1475,6 +1483,15 @@ const TestCaseForm = ({
   })
 
   useBodyScrollLock(isFlowImmersive)
+  useEffect(() => {
+    if (!isFlowImmersive) return
+    const exitOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"]')) return
+      dispatch({ type: 'toggleFlowImmersive' })
+    }
+    window.addEventListener('keydown', exitOnEscape)
+    return () => window.removeEventListener('keydown', exitOnEscape)
+  }, [dispatch, isFlowImmersive])
 
   const flowPanelProps: Omit<FlowPanelProps, 'className'> = {
     nodesOrder,

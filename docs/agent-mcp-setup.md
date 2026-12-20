@@ -4,6 +4,8 @@ After registering a compatible client, use `workspace_record_search` with the re
 cases, suites, templates, runs, and reports in its project. It returns record identifiers and titles and grants read
 access only within that target. Appraise Settings account authorization and MCP registration are separate steps.
 
+After disconnect, reopen the MCP client with the rotated credential before reading project resources. HTTP access errors do not include the local hub path.
+
 For the complete operator path from setup through handoff, recovery, and upgrade, see the
 [Quality Journey operator guide](quality-journey-operator-guide.md).
 

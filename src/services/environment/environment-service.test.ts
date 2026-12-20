@@ -177,7 +177,7 @@ describe('deleteEnvironments', () => {
     vi.mocked(prisma.environment.findFirst).mockResolvedValueOnce(null)
     vi.mocked(prisma.environment.deleteMany).mockResolvedValue({ count: 1 } as never)
 
-    await deleteEnvironments(['env-1'], targetProjectId)
+    await deleteEnvironments(['env-1', 'env-1'], targetProjectId)
 
     expect(prisma.environment.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: ['env-1'] }, targetProjectId, archivedAt: null, collaborationManaged: false },

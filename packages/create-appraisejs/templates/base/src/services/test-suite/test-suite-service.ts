@@ -1,3 +1,4 @@
+import { prepareManualResourceEdit } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import prisma from '@/config/db-config'
 import { randomUUID } from 'node:crypto'
 import { testSuiteSchema } from '@/constants/form-opts/test-suite-form-opts'
@@ -266,7 +267,9 @@ export async function updateTestSuiteFromInput(
       input.testCases === undefined ? [] : [...oldMembers.map(row => row.id), ...input.testCases],
     )
     const identifier = getIdentifierTagByPrefix(tags, 'ts_')
-    await prepareSharedResourceMutationInTransaction(tx, targetProjectId, { existing, newRoots: [], deleted: [] })
+    const batch = { existing, newRoots: [], deleted: [] }
+    if (editVersion) await prepareManualResourceEdit(tx, targetProjectId, batch, 'TEST_SUITE', id)
+    else await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
     const identifierId = identifier?.id ?? (await createIdentifier(tx, targetProjectId)).id
     try {
       await tx.testSuite.update({

@@ -4,7 +4,11 @@ import * as contracts from '@/lib/runtime-capsule/contracts'
 import * as matching from '@/lib/test-run/matching'
 import { groupedRunId } from '@/lib/quality-journey/execution-groups'
 import { hashRuntimeCapsuleBytes, hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
-import { readHistoricalRunApproval, readReportJourneyAssertion } from './journey-assertion-lineage'
+import {
+  readHistoricalRunApproval,
+  readReportJourneyAssertion,
+  verifiedPinnedOperationGroups,
+} from './journey-assertion-lineage'
 
 const { findReport, findRun, findPrepared, readBytes } = vi.hoisted(() => ({
   findRun: vi.fn(),
@@ -90,6 +94,45 @@ function receiptFor(run: ReturnType<typeof retainedRun>, attemptId: string) {
 }
 
 beforeEach(() => vi.resetAllMocks())
+
+describe('passing release design groups', () => {
+  const approved = [{ stepId: 'open' }, { stepId: 'check' }]
+  const groups = [
+    ['navigate', 'reload'],
+    ['wait', 'visible', 'text'],
+  ]
+  const steps = [
+    ...groups[0].map(id => ({ stepId: 'open', operation: { id, version: '1' } })),
+    ...groups[1].map(id => ({ stepId: 'check', operation: { id, version: '1' } })),
+  ]
+  const frozen = steps.map(step => step.stepId)
+
+  it('accepts exact consecutive operations for each approved step', () => {
+    expect(verifiedPinnedOperationGroups(approved, groups, steps, frozen)).toBe(true)
+  })
+
+  it('refuses missing, reordered, substituted or cross-boundary operations', () => {
+    expect(verifiedPinnedOperationGroups(approved, [], steps, frozen)).toBe(false)
+    expect(verifiedPinnedOperationGroups([{ stepId: 'open' }, { stepId: 'open' }], groups, steps, frozen)).toBe(false)
+    expect(
+      verifiedPinnedOperationGroups(approved, [['navigate'], ['text']], [steps[0], steps[4]], ['open', 'check']),
+    ).toBe(false)
+    expect(verifiedPinnedOperationGroups(approved, groups, steps.slice(0, -1), frozen.slice(0, -1))).toBe(false)
+    expect(verifiedPinnedOperationGroups(approved, groups, [steps[1], steps[0], ...steps.slice(2)], frozen)).toBe(false)
+    expect(
+      verifiedPinnedOperationGroups(approved, groups, [{ ...steps[0], stepId: 'check' }, ...steps.slice(1)], frozen),
+    ).toBe(false)
+    expect(verifiedPinnedOperationGroups(approved, groups, steps, ['check', ...frozen.slice(1)])).toBe(false)
+    expect(
+      verifiedPinnedOperationGroups(
+        approved,
+        groups,
+        [{ ...steps[0], operation: { id: 'navigate', version: '2' } }, ...steps.slice(1)],
+        frozen,
+      ),
+    ).toBe(false)
+  })
+})
 
 describe('historical report assertion evidence', () => {
   it('requires the report, step and run to belong to the requested project', async () => {

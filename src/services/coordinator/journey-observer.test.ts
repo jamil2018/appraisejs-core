@@ -50,7 +50,7 @@ const scope = {
   scopeHash: 'context',
   journeyId: 'first',
   environmentId: 'test',
-  routes: ['/explore', '/posts/apricot'],
+  routes: ['/explore', '/posts/apricot', '/'],
   allowSearch: true,
 }
 const probes: ObserverProbe[] = [
@@ -97,7 +97,7 @@ const server = createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   if (req.url === '/posts/apricot') return res.end('<main><h1>Apricot Jam</h1></main>')
   if (req.url === '/explore' && landing === null) return res.writeHead(302, { Location: '/signin' }).end()
-  if (req.url === '/explore') return res.end(landing)
+  if (req.url === '/explore' || req.url === '/') return res.end(landing)
   if (req.url === '/explore?q=zzfixture') return res.end('<h2>No posts found</h2>')
   return res.writeHead(403).end()
 })
@@ -219,6 +219,32 @@ async function run(
 }
 
 describe('owned design observation', () => {
+  it('limits root link inspection to exact plain text in main and never activates the link', async () => {
+    const probe: ObserverProbe = {
+      id: 'inspect_root_link',
+      kind: 'inspect',
+      route: '/',
+      region: 'main',
+      targetRole: 'link',
+      expected: 'About',
+    }
+    const link = '<a href="/about">About</a>'
+    for (const main of ['<main>', '<main role="main">', '<div role="main">']) {
+      const valid = await run(main + link + (main.startsWith('<main') ? '</main>' : '</div>'), [probe], false)
+      expect(valid.checks[0].status).toBe('VERIFIED')
+      expect(hits).toEqual(['GET /'])
+    }
+    for (const html of [
+      '<main><a href="/about" aria-label="Other">About</a></main>',
+      '<main><a href="/about" aria-label="About">More</a></main>',
+      '<main><a href="/about"> About </a></main>',
+      '<main><a href="/about"><span>About</span></a></main>',
+      '<footer>' + link + '</footer>',
+    ]) {
+      expect((await run(html, [probe], false)).checks[0].status).not.toBe('VERIFIED')
+      expect(hits).toEqual(['GET /'])
+    }
+  }, 30000)
   const explore: ObserverProbe = {
     id: 'inspect',
     kind: 'inspect',

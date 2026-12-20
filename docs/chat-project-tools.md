@@ -81,6 +81,10 @@ Claude Code and Grok Build use the signed-in subscription CLIs. Start the local 
 
 If Claude Code cannot renew access, unlock the macOS login keychain if needed and reconnect in **Integrations → AI providers**. A local CLI sign-in check alone cannot confirm that the provider accepts a request.
 
+ChatGPT Chat and Journeys use a single WebSocket stream and omit `stream_id` from outgoing requests. Chat recognizes specific request, quota and rate errors on the first response frame. If delivery is uncertain after writing a request, Appraise does not repeat it over HTTP.
+
+Claude Code can report a sign-in error in a terminal result even when its subtype is success. Chat prompts for reconnection and leaves delivery unconfirmed. Set `APPRAISE_CLAUDE_TERMINAL_DIAGNOSTICS=1` to inspect the shape of unclassified errors. These diagnostics report bounded categories, counts and field presence without the error text.
+
 While a reply is in progress, Chat shows the provider, elapsed time and current activity. Connection checks, provider dispatch, project lookups and streamed text update the same row. The working label can mention scenarios or reports from your question. This hint does not route the request. “Counting saved test scenarios” appears only when Appraise begins the scoped count. Fast steps can pass immediately and never delay the answer. The activity row is temporary and excludes private reasoning, tool arguments and credentials.
 
 Stop cancels the request and preserves the draft. Press Enter with the unchanged draft to recover the same turn. A saved interruption is never replaced by a partial answer. Send a new turn to ask again after a confirmed interruption.

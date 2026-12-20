@@ -116,6 +116,11 @@ describe('Journey designer', () => {
     expect(screen.queryByRole('button')).toBeNull()
     expect(mocks.save).not.toHaveBeenCalled()
   })
+  it('does not advise signing out when no design checks exist', () => {
+    render(<JourneyDesigner {...scope} view={view} />)
+    expect(screen.getByRole('status')).toHaveTextContent('No automatic design checks are available')
+    expect(screen.getByRole('status')).not.toHaveTextContent('signed-out visitors')
+  })
   it('keeps reviewed examples fixed when resolving a preparation discrepancy', async () => {
     const user = userEvent.setup()
     render(

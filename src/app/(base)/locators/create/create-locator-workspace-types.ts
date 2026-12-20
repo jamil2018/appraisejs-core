@@ -43,6 +43,7 @@ export type CreateLocatorWorkspaceProps = {
   mode?: LocatorWorkspaceMode
   displayMode?: LocatorWorkspaceDisplayMode
   locatorId?: string
+  expectedUpdatedAt?: string
   projectId?: string
   returnToChat?: string
   authoringReturn?: string

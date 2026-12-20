@@ -5,7 +5,12 @@ import {
   computeStepReferenceHash,
 } from '../../../packages/cucumber-runtime/src/step-definitions'
 import { nativeOperation } from '@/lib/native-compiler/compiler'
-import { assessNativeJourneyCompatibility, compileReviewedJourney, nativePilotTarget } from './journey-native-plan'
+import {
+  assessNativeJourneyCompatibility,
+  compileReviewedJourney,
+  nativePilotTarget,
+  unqualifiedManagedOperationReason,
+} from './journey-native-plan'
 const hash = 'sha256:' + '3'.repeat(64)
 const operation = (id: string) => ({
   stepId: id,
@@ -81,6 +86,20 @@ it('explains migration blockers against the exact prepared step and handler', ()
     })
   }
   expect(assessNativeJourneyCompatibility('{bad')).toMatchObject({ eligible: false })
+  expect(
+    assessNativeJourneyCompatibility(JSON.stringify({ ...manifest, steps: [operation('unqualified.operation')] })),
+  ).toMatchObject({ eligible: false, reason: unqualifiedManagedOperationReason })
+  expect(
+    assessNativeJourneyCompatibility(
+      JSON.stringify({
+        ...manifest,
+        steps: [
+          manifest.steps[0],
+          { ...manifest.steps[1], operation: { ...manifest.steps[1].operation, version: '2' } },
+        ],
+      }),
+    ),
+  ).not.toMatchObject({ reason: unqualifiedManagedOperationReason })
 })
 
 it.each([nativeOperation.title, nativeOperation.fullUrl, nativeOperation.urlContains])(

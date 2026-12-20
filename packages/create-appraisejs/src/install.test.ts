@@ -3,7 +3,12 @@ import path from 'path'
 import os from 'os'
 import { fileURLToPath } from 'node:url'
 import { describe, it, expect } from 'vitest'
-import { getInstallCommand, getPlaywrightInstallCommand, patchPackageJsonScripts } from './install.js'
+import {
+  formatDirectoryArgument,
+  getInstallCommand,
+  getPlaywrightInstallCommand,
+  patchPackageJsonScripts,
+} from './install.js'
 
 const template = fileURLToPath(new URL('../templates/base/package.json', import.meta.url))
 
@@ -68,4 +73,11 @@ describe('getInstallCommand', () => {
       args: ['run', 'install-playwright', '--'],
     })
   })
+})
+
+it('prints one literal directory argument for the generated project', () => {
+  expect(formatDirectoryArgument('./my-app')).toBe('./my-app')
+  expect(formatDirectoryArgument('./starter with spaces')).toBe("'./starter with spaces'")
+  expect(formatDirectoryArgument("./user's app", 'darwin')).toBe(`'./user'"'"'s app'`)
+  expect(formatDirectoryArgument("./user's app", 'win32')).toBe("'./user''s app'")
 })

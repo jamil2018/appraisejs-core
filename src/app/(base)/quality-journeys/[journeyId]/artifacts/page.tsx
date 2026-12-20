@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import { artifactParameters } from './artifact-parameters'
 import Link from 'next/link'
 import { Archive, Download, ExternalLink } from 'lucide-react'
@@ -12,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { requireActiveProject } from '@/lib/active-project'
 import { listQualityJourneyArtifactLibrary } from '@/services/coordinator/quality-journey-artifact-library-service'
+import { ServiceError } from '@/services/shared/errors'
 
 type PageProps = {
   params: Promise<{ journeyId: string }>
@@ -48,6 +50,9 @@ export default async function QualityJourneyArtifactLibraryPage({ params, search
     kind: query?.kind,
     query: query?.query,
     offset,
+  }).catch(error => {
+    if (error instanceof ServiceError && error.code === 'NOT_FOUND') return notFound()
+    throw error
   })
   const outOfRange = library.offset > 0 && !library.entries.length && library.total > 0
   const hasPrevious = library.offset > 0

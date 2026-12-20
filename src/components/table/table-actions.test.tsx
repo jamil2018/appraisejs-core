@@ -90,3 +90,22 @@ describe('TableActions', () => {
     expect(await screen.findByText('Actions')).toBeInTheDocument()
   })
 })
+
+it('names a refused deletion even when the server returns only an error', async () => {
+  const user = userEvent.setup()
+  render(
+    <TableActions
+      rowName="Home"
+      deleteHandler={async () => ({ status: 409, success: false, error: 'Retained history' })}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: 'Actions for Home' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  await user.click(screen.getByRole('button', { name: /^delete$/i }))
+  await waitFor(() =>
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Deletion failed', description: 'Retained history' }),
+    ),
+  )
+  expect(screen.getByRole('dialog')).toBeVisible()
+})

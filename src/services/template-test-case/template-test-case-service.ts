@@ -32,29 +32,54 @@ export async function listTemplateTestCases(targetProjectId: string) {
 }
 
 export async function deleteTemplateTestCases(ids: string[], targetProjectId: string): Promise<void> {
-  const managed = await prisma.templateTestCase.findFirst({
-    where: { id: { in: ids }, targetProjectId, collaborationManaged: true },
-    select: { id: true },
-  })
-  if (managed)
-    throw new ServiceError('Collaboration-managed template test cases must be archived, not deleted.', 'CONFLICT', 409)
+  const refuseScope = (): never => {
+    throw new ServiceError('Template test case deletion requires exact active project scope.', 'CONFLICT', 409)
+  }
+  if (
+    !Array.isArray(ids) ||
+    ids.length > 4096 ||
+    ids.some(id => typeof id !== 'string' || !id || id.length > 256) ||
+    typeof targetProjectId !== 'string' ||
+    !targetProjectId ||
+    targetProjectId.length > 256
+  )
+    refuseScope()
+  const requested = Object.freeze([...new Set(ids)])
+  if (!requested.length) return
   await prisma.$transaction(async tx => {
+    const rows = await tx.templateTestCase.findMany({
+      where: { id: { in: [...requested] } },
+      select: { id: true, targetProjectId: true, archivedAt: true, collaborationManaged: true },
+      take: requested.length + 1,
+    })
+    if (
+      rows.length !== requested.length ||
+      rows.some(row => !requested.includes(row.id) || row.targetProjectId !== targetProjectId || row.archivedAt)
+    )
+      refuseScope()
+    if (rows.some(row => row.collaborationManaged))
+      throw new ServiceError(
+        'Collaboration-managed template test cases must be archived, not deleted.',
+        'CONFLICT',
+        409,
+      )
     await tx.templateTestCaseStepParameter.deleteMany({
       where: {
         templateTestCaseStep: {
-          templateTestCaseId: { in: ids },
+          templateTestCaseId: { in: [...requested] },
         },
       },
     })
     await tx.templateTestCaseStep.deleteMany({
-      where: { templateTestCaseId: { in: ids } },
+      where: { templateTestCaseId: { in: [...requested] } },
     })
     await tx.templateTestCaseFlowBlock.deleteMany({
-      where: { templateTestCaseId: { in: ids } },
+      where: { templateTestCaseId: { in: [...requested] } },
     })
-    await tx.templateTestCase.deleteMany({
-      where: { id: { in: ids }, targetProjectId, archivedAt: null, collaborationManaged: false },
+    const result = await tx.templateTestCase.deleteMany({
+      where: { id: { in: [...requested] }, targetProjectId, archivedAt: null, collaborationManaged: false },
     })
+    if (result.count !== requested.length) refuseScope()
   })
 }
 

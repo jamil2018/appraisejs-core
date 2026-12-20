@@ -24,7 +24,9 @@ function runtime() {
     evaluate: vi.fn().mockResolvedValue('Accessible name'),
     waitFor: vi.fn(),
     count: vi.fn().mockResolvedValue(1),
+    nth: vi.fn(),
   } as unknown as Locator
+  vi.mocked(locator.nth).mockReturnValue(locator)
   const page = {
     locator: vi.fn().mockReturnValue(locator),
     goto: vi.fn(),
@@ -34,6 +36,7 @@ function runtime() {
     setViewportSize: vi.fn(),
     waitForLoadState: vi.fn(),
     waitForURL: vi.fn(),
+    waitForEvent: vi.fn(),
     waitForTimeout: vi.fn(),
     evaluate: vi.fn().mockResolvedValue(true),
     on: vi.fn(),
@@ -111,6 +114,24 @@ describe('browser operation handlers', () => {
     await expect(executeBrowserOperation('browser.assertions.hidden@1', value.context)).rejects.toMatchObject({
       code: 'operation_assertion_failed',
     })
+  })
+
+  it('evaluates declared collection visibility and wait operations across multiple matches', async () => {
+    const value = runtime()
+    const members = [{ isVisible: vi.fn().mockResolvedValue(false) }, { isVisible: vi.fn().mockResolvedValue(true) }]
+    vi.mocked(value.locator.count).mockResolvedValue(2)
+    vi.mocked(value.locator.nth).mockImplementation(index => members[index] as unknown as Locator)
+    value.context.inputs = { elementName: { id: 'rows' }, isVisible: true }
+    await expect(executeBrowserOperation('browser.assertions.visibility@1', value.context)).resolves.toBeUndefined()
+    value.context.inputs = { elementName: { id: 'rows' }, state: 'visible' }
+    await expect(
+      executeBrowserOperation('browser.synchronization.wait.for.element.state@1', value.context),
+    ).resolves.toBeUndefined()
+    members[1]!.isVisible.mockResolvedValue(false)
+    value.context.inputs = { elementName: { id: 'rows' } }
+    await expect(
+      executeBrowserOperation('browser.wait.wait.for.element.to.disappear@1', value.context),
+    ).resolves.toBeUndefined()
   })
 
   it('asserts reviewed collection text in exact document order without inventing a selector', async () => {
@@ -197,6 +218,37 @@ describe('browser operation handlers', () => {
       executeBrowserOperation('browser.navigation.assertion.assert.url.route.equals@1', value.context),
     ).rejects.toMatchObject({ code: 'ORIGIN_DENIED' })
     expect(value.page.waitForURL).not.toHaveBeenCalled()
+  })
+
+  it.each(['', 'about:blank'])('waits through an initial popup URL of %j before switching pages', async initialUrl => {
+    const value = runtime()
+    value.context.inputs = { elementName: { id: 'open' } }
+    const popup = {
+      url: vi.fn().mockReturnValueOnce(initialUrl).mockReturnValue('https://example.test/next'),
+      waitForLoadState: vi.fn(),
+      waitForURL: vi.fn(),
+    } as unknown as Page
+    vi.mocked(value.page.waitForEvent).mockResolvedValue(popup)
+
+    await executeBrowserOperation('browser.tabs.frames.dialogs.click.and.switch.to.popup@1', value.context)
+
+    expect(popup.waitForURL).toHaveBeenCalledOnce()
+    expect(value.context.world.page).toBe(popup)
+  })
+
+  it('refuses to switch to a popup outside the sealed target origin', async () => {
+    const value = runtime()
+    value.context.inputs = { elementName: { id: 'open' } }
+    const popup = {
+      url: vi.fn().mockReturnValue('https://attacker.test/next'),
+      waitForLoadState: vi.fn(),
+    } as unknown as Page
+    vi.mocked(value.page.waitForEvent).mockResolvedValue(popup)
+
+    await expect(
+      executeBrowserOperation('browser.tabs.frames.dialogs.click.and.switch.to.popup@1', value.context),
+    ).rejects.toMatchObject({ code: 'ORIGIN_DENIED' })
+    expect(value.context.world.page).toBe(value.page)
   })
 
   it('does not fill a resolved credential before reaching the sealed origin and redacts it from errors', async () => {

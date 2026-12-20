@@ -34,6 +34,7 @@ export function useLocatorWorkspace({
   mode = 'create',
   displayMode = 'page',
   locatorId,
+  expectedUpdatedAt,
   projectId,
   returnToChat,
   authoringReturn,
@@ -169,6 +170,7 @@ export function useLocatorWorkspace({
 
     const response = await savePickedLocatorAction({
       locatorId,
+      expectedUpdatedAt,
       sessionId: session?.sessionId,
       locatorName: state.locatorName,
       selector: state.selector,

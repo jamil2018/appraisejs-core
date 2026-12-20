@@ -56,7 +56,9 @@ beforeEach(() => {
     const row = typeof query.where.id === 'string' ? tags.find(value => value.id === query.where.id) : null
     return row ? projection(row, query.select) : null
   })
-  tx.tag.findMany.mockImplementation(async query => selected(tags.filter(row => query.where.id.in.includes(row.id)), query))
+  tx.tag.findMany.mockImplementation(async query =>
+    query.where.id?.in ? selected(tags.filter(row => query.where.id.in.includes(row.id)), query) : [],
+  )
   tx.testCase.findMany.mockImplementation(async query => selected(cases, query))
   tx.testSuite.findMany.mockImplementation(async query => selected(suites, query))
   tx.module.findMany.mockImplementation(async query => selected(modules.filter(row => query.where.id.in.includes(row.id)), query))
@@ -84,6 +86,16 @@ describe('getTagByIdOrThrow', () => {
 })
 
 describe('createTag', () => {
+  it('trims form whitespace before checking and persisting a new tag', async () => {
+    await expect(createTag({ name: ' Smoke ', tagExpression: ' @smoke ' }, project)).resolves.toMatchObject(input())
+    expect(tx.tag.findFirst).toHaveBeenNthCalledWith(1, { where: { name: 'Smoke', targetProjectId: project } })
+    expect(tx.tag.findFirst).toHaveBeenNthCalledWith(2, { where: { tagExpression: '@smoke', targetProjectId: project } })
+    expect(tx.tag.create).toHaveBeenCalledWith({ data: { ...input(), targetProjectId: project } })
+  })
+  it('rejects a whitespace-only name before any write', async () => {
+    await expect(createTag({ name: '  ', tagExpression: '@smoke' }, project)).rejects.toMatchObject({ statusCode: 400 })
+    noWrites()
+  })
   it('throws when tag name already exists', async () => {
     tx.tag.findFirst.mockResolvedValueOnce({ id: 'tag-other' })
     await expect(createTag(input(), project)).rejects.toMatchObject({ message: expect.stringContaining('tag name'), statusCode: 400 })

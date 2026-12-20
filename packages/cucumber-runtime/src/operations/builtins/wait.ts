@@ -2,6 +2,7 @@ import { resolveLocator } from '../../locator.util.ts'
 import type { SelectorName } from '../../types.ts'
 import type { CustomWorld } from '../../world.ts'
 import type { BuiltinBrowserOperation } from '../builtin-contracts.ts'
+import { waitForCollectionState } from '../collection-state.ts'
 
 export const waitBuiltins = [
   {
@@ -36,7 +37,7 @@ export const waitBuiltins = [
       }
 
       try {
-        await this.page.locator(selector).waitFor({ state: 'hidden' })
+        await waitForCollectionState(this.page.locator(selector), 'hidden')
       } catch (error) {
         throw new Error(`Failed to wait for the ${elementName} element to disappear: ${error}`)
       }

@@ -14,7 +14,10 @@ import {
   prepareSharedResourceMutationInTransaction,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { isSharedResourceId } from '@/lib/quality-journey/shared-resource-contract'
-import { normalizedLoopbackOrigin } from '@/services/environment/environment-origin-reservation'
+import {
+  assertLoopbackOriginReservation,
+  normalizedLoopbackOrigin,
+} from '@/services/environment/environment-origin-reservation'
 import { createEnvironmentInTransaction } from '@/services/environment/environment-service'
 import { collectTargetProjectDeletionEffects } from './target-project-deletion-effects'
 
@@ -285,6 +288,7 @@ export async function registerTargetProject(
             data: {
               id,
               kind: 'LOCAL_WORKSPACE',
+              manualAuthoringOrigin: { create: { canonicalIdentity } },
               canonicalIdentity,
               canonicalPath,
               automationFramework: input.automationFramework,
@@ -311,6 +315,7 @@ export async function registerTargetProject(
     const existing = await tx.targetProject.findUnique({ where: { canonicalIdentity } })
     assertRegistrationFramework(existing, input.automationFramework)
     const id = existing?.id ?? randomUUID()
+    await assertLoopbackOriginReservation({ targetProjectId: id, baseUrl: normalizedRemoteOrigin }, tx)
     if (!existing) await initializeNewTargetSharedResourceCoverage(tx, id)
     const targetProject = existing
       ? await tx.targetProject.update({

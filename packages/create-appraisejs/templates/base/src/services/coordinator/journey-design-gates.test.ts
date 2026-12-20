@@ -12,6 +12,7 @@ import {
 import { appManagedPreparationProjection } from './app-managed-scenario-automation-projection'
 import { appManagedScenarioAutomationNativeOutputSchema } from './app-managed-scenario-automation-contract'
 import {
+  designChoices,
   designOperationIds,
   designPlan,
   designProof,
@@ -468,4 +469,41 @@ describe('verified design gates', () => {
     })
     expect(() => view.compile(input, 'fixed')).toThrow(/steps\[0\]/)
   })
+})
+
+it('offers different assertions for the root path and the main heading only on the paired plan', () => {
+  const charter = {
+    requirements: [{ requirementId: 'home', statement: 'See the heading “Hello” after the Local QA home page loads.' }],
+    obligations: [
+      {
+        requirementId: 'home',
+        statement: 'Open the Local QA home page.',
+        acceptanceSignals: ['The root page loads.', 'The heading “Hello” appears in the main area.'],
+      },
+    ],
+  }
+  const plan = {
+    discoveryObservationId: 'obs',
+    ...designPlan(origin, {
+      ...plans[0].check,
+      probe: {
+        id: 'hello',
+        kind: 'inspect',
+        route: '/',
+        targetRole: 'heading',
+        region: 'main',
+        expected: 'Hello',
+        requirementIds: ['home'],
+        criterionIndices: [0, 1],
+      },
+      bindings: { result: 'main h1' },
+    }),
+  }
+  expect(designChoices([plan], charter)[0].behavioralIntent.coverageChecks).toMatchObject([
+    { criterionIndex: 0, actionStepIndex: 0, assertionStepIndex: 0 },
+    { criterionIndex: 1, actionStepIndex: 0, assertionStepIndex: 1 },
+  ])
+  expect(
+    designChoices([plan], { requirements: charter.requirements })[0].behavioralIntent.coverageChecks,
+  ).toBeUndefined()
 })

@@ -673,6 +673,7 @@ function JourneyCurrentWork({
                 context={automation}
                 failure={readPreparationFailure(preparationAttempt?.failureJson ?? null)}
                 liveFailure
+                hideReadyCount={Boolean(runCard)}
                 projectId={projectId}
                 journeyId={journeyId}
               />
@@ -1053,21 +1054,27 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       analyzingEnabled={agentEnabled}
       reviewing={Boolean(currentAnalysisReview(detail))}
       designStatus={
-        detail.designer?.automatic && detail.designer.interruptedPage
-          ? 'RECOVERING_PAGE'
-          : detail.designer?.automatic && detail.designer.retryInspection
-            ? 'RUNNING'
-            : detail.designer?.targetChoice
-              ? 'QUESTIONS'
-              : detail.designer?.interruptedPage
-                ? 'RETRY'
-                : detail.designer?.issues?.some(i => i.open && i.kind === 'regression')
-                  ? 'REGRESSION'
-                  : detail.designer?.searchRequest && !detail.designer.permission
-                    ? 'SEARCH_EXAMPLES'
-                    : detail.designer?.retryInspection
-                      ? 'RETRY'
-                      : (detail.designer?.discoveryRecovery ?? detail.designer?.status)
+        detail.designer?.status === 'AUTHORIZE' &&
+        !detail.designer.permission &&
+        !detail.designer.automatic &&
+        !detail.designer.searchRequest &&
+        !detail.designer.targetChoice
+          ? 'NO_CHECKS'
+          : detail.designer?.automatic && detail.designer.interruptedPage
+            ? 'RECOVERING_PAGE'
+            : detail.designer?.automatic && detail.designer.retryInspection
+              ? 'RUNNING'
+              : detail.designer?.targetChoice
+                ? 'QUESTIONS'
+                : detail.designer?.interruptedPage
+                  ? 'RETRY'
+                  : detail.designer?.issues?.some(i => i.open && i.kind === 'regression')
+                    ? 'REGRESSION'
+                    : detail.designer?.searchRequest && !detail.designer.permission
+                      ? 'SEARCH_EXAMPLES'
+                      : detail.designer?.retryInspection
+                        ? 'RETRY'
+                        : (detail.designer?.discoveryRecovery ?? detail.designer?.status)
       }
       discoveryCaptureStatus={detail.designer ? undefined : (detail.discoveryCaptureStatus ?? undefined)}
       awaitingReportReview={detail.operatorTriageAvailable}

@@ -56,7 +56,17 @@ export async function createProject(
 
   if (runInstall) {
     logger.info('  Running setup (dependencies, env, production build)...')
-    await dependencies.runSetup(directory, packageManager, playwrightBrowsers)
+    try {
+      await dependencies.runSetup(directory, packageManager, playwrightBrowsers)
+    } catch (error) {
+      const recovery =
+        packageManager === 'npm'
+          ? ' If installation was interrupted and package-lock.json exists, run npm ci --legacy-peer-deps to reinstall dependencies before retrying.'
+          : ''
+      throw new Error(
+        `Project files were created in ${directory}, but setup did not finish. From that directory, retry ${packageManager} run setup.${recovery}\n${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
     logger.info('  Setup complete.\n')
   }
 

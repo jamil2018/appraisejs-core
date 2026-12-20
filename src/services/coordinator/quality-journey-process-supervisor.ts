@@ -131,9 +131,7 @@ export function createQualityJourneyProcessSupervisor(
   function observationFields() {
     return {
       state,
-      turnStartEntered,
       fenced,
-      deliveryFenceFailed,
       ...(nativeReadiness
         ? { provenance: 'NATIVE_QUALIFICATION_OBSERVATION' as const, runtimeQualified: false as const }
         : {}),
@@ -154,7 +152,6 @@ export function createQualityJourneyProcessSupervisor(
       threadId,
       turnId,
       completed,
-      turnOutcome,
       requestSequence: child?.transport.snapshot().issuedRequests,
       cleanup,
       transport: child?.transport.snapshot(),
@@ -164,7 +161,15 @@ export function createQualityJourneyProcessSupervisor(
   }
 
   function snapshot() {
-    return Object.freeze({ ...observationFields(), originalStartState, childLaunchEntered })
+    // Keep live turn and fence diagnostics out of the persisted transport identity.
+    return Object.freeze({
+      ...observationFields(),
+      originalStartState,
+      childLaunchEntered,
+      turnStartEntered,
+      deliveryFenceFailed,
+      turnOutcome,
+    })
   }
 
   async function observe(kind: string) {

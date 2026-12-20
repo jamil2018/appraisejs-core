@@ -1,7 +1,84 @@
 import { expect, it } from 'vitest'
 import { designPlan } from '@/services/coordinator/journey-design-gates'
 import type { DesignProbe } from './designer'
-import { coverageCriteria, coverageGaps, missingDesignCoverage } from './requirement-coverage'
+import { coverageCriteria, coverageGaps, missingDesignCoverage, pairedRootHeading } from './requirement-coverage'
+
+it('requires separate root-load and exact heading assertions for the paired Local QA charter', () => {
+  const charter = {
+    requirements: [
+      { requirementId: 'home', statement: 'See the heading “Welcome” after the Local QA home page loads.' },
+    ],
+    obligations: [
+      {
+        requirementId: 'home',
+        caseType: 'CORE',
+        statement: 'Open the Local QA home page.',
+        acceptanceSignals: ['The root page loads.', 'The heading “Welcome” appears in the main area.'],
+      },
+    ],
+    acceptanceSignals: ['The root page loads.', 'The heading “Welcome” appears in the main area.'],
+  }
+  const paired = pairedRootHeading(charter)
+  expect(paired).toEqual({ name: 'Welcome', loadIndex: 0, headingIndex: 1 })
+  const probe: DesignProbe = {
+    id: 'root',
+    kind: 'inspect',
+    route: '/',
+    region: 'main',
+    targetRole: 'heading',
+    expected: 'Welcome',
+    requirementIds: ['home'],
+    criterionIndices: [0, 1],
+  }
+  const steps = [
+    { action: 'Open / as a visitor', expected: 'The browser reaches /.' },
+    { action: 'Find “Welcome” on the page', expected: '“Welcome” is visible.' },
+  ]
+  const checks = [
+    { criterionIndex: 0, actionStepIndex: 0, assertionStepIndex: 0, wouldFailIf: 'The root document does not load.' },
+    { criterionIndex: 1, actionStepIndex: 0, assertionStepIndex: 1, wouldFailIf: 'The main heading does not appear.' },
+  ]
+  const scenario = { intent: { requirementIds: ['home'], steps, coverageChecks: checks } }
+  expect(missingDesignCoverage(charter, [probe])).toBe(false)
+  expect(missingDesignCoverage(charter, [probe, probe])).toBe(true)
+  expect(missingDesignCoverage(charter, [{ ...probe, requirementIds: ['home', 'other'] }])).toBe(true)
+  expect(coverageGaps({ analysis: { content: charter }, scenarios: [scenario] })).toEqual([])
+  for (const changed of [
+    { ...scenario, intent: { ...scenario.intent, coverageChecks: checks.slice(1) } },
+    {
+      ...scenario,
+      intent: { ...scenario.intent, coverageChecks: [{ ...checks[0], assertionStepIndex: 1 }, checks[1]] },
+    },
+    {
+      ...scenario,
+      intent: { ...scenario.intent, coverageChecks: [checks[0], { ...checks[1], wouldFailIf: steps[1].expected }] },
+    },
+    { ...scenario, intent: { ...scenario.intent, steps: [steps[0]] } },
+  ])
+    expect(coverageGaps({ analysis: { content: charter }, scenarios: [changed] })).toHaveLength(1)
+  for (const wrong of [
+    { ...charter, obligations: [{ ...charter.obligations[0], acceptanceSignals: ['The root page loads.'] }] },
+    {
+      ...charter,
+      obligations: [
+        {
+          ...charter.obligations[0],
+          acceptanceSignals: ['The root page loads.', 'The heading “Other” appears in the main area.'],
+        },
+      ],
+    },
+    {
+      ...charter,
+      obligations: [
+        {
+          ...charter.obligations[0],
+          acceptanceSignals: [...charter.obligations[0].acceptanceSignals, 'The About link works.'],
+        },
+      ],
+    },
+  ])
+    expect(pairedRootHeading(wrong)).toBeUndefined()
+})
 
 const content = {
   requirements: [
@@ -113,6 +190,179 @@ it('refuses active checks attached to a different feature and credits only genui
       scenarios: [quantity, invalid, coupon],
     })[0]?.reason,
   ).toContain('persists')
+})
+
+it('requires exact root setup and the approved main heading for page-opening visibility coverage', () => {
+  const charter = {
+    requirements: [
+      { requirementId: 'home', statement: 'Open the home page and confirm its heading reads “Welcome to QA Demo”.' },
+    ],
+    obligations: [
+      {
+        requirementId: 'home',
+        statement: 'Open the home page at the root path and confirm the heading is shown.',
+        acceptanceSignals: ['“Welcome to QA Demo” appears as a heading in the main area.'],
+      },
+    ],
+  }
+  const probe: DesignProbe = {
+    id: 'heading',
+    kind: 'inspect',
+    route: '/',
+    targetRole: 'heading',
+    region: 'main',
+    expected: 'Welcome to QA Demo',
+    requirementIds: ['home'],
+    criterionIndices: [0],
+  }
+  expect(missingDesignCoverage(charter, [probe])).toBe(false)
+  for (const change of [
+    { route: '/other' },
+    { targetRole: 'link' },
+    { region: 'header' },
+    { expected: 'Welcome' },
+  ] as const)
+    expect(missingDesignCoverage(charter, [{ ...probe, ...change }])).toBe(true)
+  for (const changed of [
+    {
+      ...charter,
+      requirements: [
+        { ...charter.requirements[0], statement: 'Open the home page and confirm its heading reads “Wrong”.' },
+      ],
+    },
+    {
+      ...charter,
+      obligations: [
+        { ...charter.obligations[0], acceptanceSignals: ['“Wrong” appears as a heading in the main area.'] },
+      ],
+    },
+    {
+      ...charter,
+      obligations: [
+        {
+          ...charter.obligations[0],
+          acceptanceSignals: ['“Welcome to QA Demo” is not visible as a heading in the main area.'],
+        },
+      ],
+    },
+    {
+      ...charter,
+      obligations: [
+        {
+          ...charter.obligations[0],
+          acceptanceSignals: [
+            '“Welcome to QA Demo” appears as a heading in the main area and the footer link is visible.',
+          ],
+        },
+      ],
+    },
+  ])
+    expect(missingDesignCoverage(changed, [probe])).toBe(true)
+  const scenario = {
+    intent: {
+      requirementIds: ['home'],
+      steps: [
+        { action: 'Open / as a visitor', expected: 'The browser reaches /.' },
+        { action: 'Find “Welcome to QA Demo” on the page', expected: '“Welcome to QA Demo” is visible.' },
+      ],
+      coverageChecks: [
+        { criterionIndex: 0, actionStepIndex: 1, assertionStepIndex: 1, wouldFailIf: 'The heading text differs.' },
+      ],
+    },
+  }
+  expect(coverageGaps({ analysis: { content: charter }, scenarios: [scenario] })).toEqual([])
+  for (const steps of [
+    scenario.intent.steps.slice(1),
+    [{ ...scenario.intent.steps[0], action: 'Open /other as a visitor' }, scenario.intent.steps[1]],
+    [scenario.intent.steps[0], { ...scenario.intent.steps[1], expected: '“Wrong” is visible.' }],
+  ])
+    expect(
+      coverageGaps({ analysis: { content: charter }, scenarios: [{ intent: { ...scenario.intent, steps } }] }),
+    ).toHaveLength(1)
+})
+
+it('credits the exact Local QA main heading after passive root opening', () => {
+  const charter = {
+    requirements: [
+      { requirementId: 'home', statement: 'See the heading “Welcome” after opening the Local QA home page.' },
+    ],
+    obligations: [
+      {
+        requirementId: 'home',
+        statement: 'Open the Local QA home page and look at the main area.',
+        acceptanceSignals: ['The heading “Welcome” appears in the main area.'],
+      },
+    ],
+  }
+  const probe: DesignProbe = {
+    id: 'heading',
+    kind: 'inspect',
+    route: '/',
+    targetRole: 'heading',
+    region: 'main',
+    expected: 'Welcome',
+    requirementIds: ['home'],
+    criterionIndices: [0],
+  }
+  const scenario = {
+    intent: {
+      requirementIds: ['home'],
+      steps: [
+        { action: 'Open / as a visitor', expected: 'The browser reaches /.' },
+        { action: 'Find “Welcome” on the page', expected: '“Welcome” is visible.' },
+      ],
+      coverageChecks: [
+        { criterionIndex: 0, actionStepIndex: 1, assertionStepIndex: 1, wouldFailIf: 'The heading text differs.' },
+      ],
+    },
+  }
+  expect(missingDesignCoverage(charter, [probe])).toBe(false)
+  expect(coverageGaps({ analysis: { content: charter }, scenarios: [scenario] })).toEqual([])
+  const generic = JSON.parse(
+    JSON.stringify(charter).replaceAll('Local QA home page', 'home page').replaceAll('Welcome', 'Catalog'),
+  )
+  expect(missingDesignCoverage(generic, [{ ...probe, expected: 'Catalog' }])).toBe(false)
+  const inconsistent = JSON.parse(JSON.stringify(charter).replace('Local QA home page', 'home page'))
+  expect(missingDesignCoverage(inconsistent, [probe])).toBe(true)
+  for (const change of [
+    { route: '/other' },
+    { targetRole: 'link' as const },
+    { region: 'header' as const },
+    { expected: 'Wrong' },
+  ])
+    expect(missingDesignCoverage(charter, [{ ...probe, ...change }])).toBe(true)
+  for (const changed of [
+    {
+      ...charter,
+      requirements: [
+        { ...charter.requirements[0], statement: 'See the heading “Wrong” after opening the Local QA home page.' },
+      ],
+    },
+    {
+      ...charter,
+      obligations: [
+        { ...charter.obligations[0], acceptanceSignals: ['The heading “Wrong” appears in the main area.'] },
+      ],
+    },
+    {
+      ...charter,
+      obligations: [
+        { ...charter.obligations[0], statement: 'Open the Local QA account page and look at the main area.' },
+      ],
+    },
+    {
+      ...charter,
+      obligations: [
+        {
+          ...charter.obligations[0],
+          acceptanceSignals: ['The heading “Welcome” appears in the main area and a link is clicked.'],
+        },
+      ],
+    },
+  ]) {
+    expect(missingDesignCoverage(changed, [probe])).toBe(true)
+    expect(coverageGaps({ analysis: { content: changed }, scenarios: [scenario] })).toHaveLength(1)
+  }
 })
 
 it('rejects collapsed and duplicated cart behaviors but keeps assertions for one case together', () => {

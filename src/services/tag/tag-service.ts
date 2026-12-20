@@ -45,7 +45,10 @@ function scoped<T extends { id: string; targetProjectId: string }>(
 }
 function snapshot(value: z.infer<typeof tagSchema>, targetProjectId: string) {
   if (!isSharedResourceId(targetProjectId)) refuse('TARGET_SCOPE')
-  return { name: value.name, tagExpression: value.tagExpression }
+  const name = value.name.trim()
+  const tagExpression = value.tagExpression.trim()
+  if (!name) throw new ServiceError('Tag name is required.', 'VALIDATION', 400)
+  return { name, tagExpression }
 }
 async function effects(tx: Tx, ids: string[], targetProjectId: string, budget: Examined) {
   // Reverse endpoints are intentionally unfiltered, including archived authored rows.
@@ -112,7 +115,15 @@ async function checkUniqueTagName(tx: Tx, name: string, targetProjectId: string,
     },
   })
 
-  return !!existing
+  if (existing) return true
+  // Older tags could retain form whitespace. Match their displayed name without rewriting them.
+  const candidates = await tx.tag.findMany({
+    where: { targetProjectId, name: { contains: name }, ...(excludeId && { id: { not: excludeId } }) },
+    select: { name: true },
+    take: rowLimit + 1,
+  })
+  if (candidates.length > rowLimit) refuse('TAG_NAME_BOUND')
+  return candidates.some(tag => tag.name.trim() === name)
 }
 
 async function checkUniqueTagExpression(
@@ -129,7 +140,18 @@ async function checkUniqueTagExpression(
     },
   })
 
-  return !!existing
+  if (existing) return true
+  const candidates = await tx.tag.findMany({
+    where: {
+      targetProjectId,
+      tagExpression: { contains: tagExpression },
+      ...(excludeId && { id: { not: excludeId } }),
+    },
+    select: { tagExpression: true },
+    take: rowLimit + 1,
+  })
+  if (candidates.length > rowLimit) refuse('TAG_EXPRESSION_BOUND')
+  return candidates.some(tag => tag.tagExpression.trim() === tagExpression)
 }
 
 export async function listFilterTags(targetProjectId: string): Promise<Tag[]> {

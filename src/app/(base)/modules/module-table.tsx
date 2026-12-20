@@ -1,4 +1,6 @@
-import { deleteModuleAction } from '@/actions/modules/module-actions'
+'use client'
+
+import { deleteModuleAction, previewModuleDeletionAction } from '@/actions/modules/module-actions'
 import { DataTable } from '@/components/ui/data-table'
 
 import type { ModuleTableRow } from './module-helpers'
@@ -19,7 +21,8 @@ export default function ModuleTable({ rows }: { rows: ModuleTableRow[] }) {
       filterPlaceholder="Search modules"
       modifyLink="/modules/modify"
       modifyLinkProjectId={projectId}
-      deleteAction={deleteModuleAction}
+      previewDeleteAction={ids => previewModuleDeletionAction(projectId, ids)}
+      deleteAction={ids => deleteModuleAction(ids, projectId)}
       density="compact"
       initialColumnVisibility={{ createdAt: false }}
     />

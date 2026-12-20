@@ -13,6 +13,7 @@ import {
   sharedResourceDigest,
   type SharedResourceKind,
 } from '@/lib/quality-journey/shared-resource-contract'
+import { verifyManualAuthoringScope, type ManualCaseSave, type ManualResourceEdit } from '@/services/test-case/manual-authoring-proof'
 import { ServiceError } from '@/services/shared/errors'
 
 export type SharedResourceMutationKey = Readonly<{
@@ -250,18 +251,81 @@ export async function prepareSharedResourceMutationInTransaction(
   targetProjectId: string,
   batch: SharedResourceMutationBatch,
 ): Promise<void> {
+  return prepareMutation(tx, targetProjectId, batch)
+}
+
+// The general writer never accepts a caller assertion that coverage is safe.
+// Only manual editors can request this additional proof. Deletion, publication,
+// imported changes and automation continue to use the ordinary guard.
+export async function prepareManualResourceEdit(
+  tx: Prisma.TransactionClient,
+  targetProjectId: string,
+  batch: SharedResourceMutationBatch,
+  kind: ManualResourceEdit['kind'],
+  resourceId: string,
+) {
+  if (!['MODULE', 'TEST_SUITE', 'LOCATOR_GROUP', 'LOCATOR'].includes(kind) ||
+    batch.deleted.length || batch.newRoots.length ||
+    !batch.existing.some(key => key.kind === kind && key.resourceId === resourceId))
+    refuse('RESOURCE_BATCH_INVALID')
+  return prepareMutation(tx, targetProjectId, batch, { operation: 'resource', kind, resourceId })
+}
+
+export async function prepareManualCaseMutation(
+  tx: Prisma.TransactionClient,
+  targetProjectId: string,
+  save: ManualCaseSave,
+) {
+  const manual = structuredClone(save)
+  if (manual.operation !== 'create' && manual.operation !== 'edit') refuse('RESOURCE_BATCH_INVALID')
+  if (manual.operation === 'create' && !manual.suiteIds.length) refuse('RESOURCE_BATCH_INVALID')
+  const batch: SharedResourceMutationBatch = manual.operation === 'create'
+    ? {
+        existing: manual.suiteIds.map(resourceId => ({ kind: 'TEST_SUITE', resourceId })),
+        newRoots: [{ kind: 'TEST_CASE', resourceId: manual.caseId }],
+        deleted: [],
+      }
+    : {
+        existing: [
+          { kind: 'TEST_CASE', resourceId: manual.caseId },
+          ...(manual.changedSuiteIds ?? []).map(resourceId => ({ kind: 'TEST_SUITE' as const, resourceId })),
+        ],
+        newRoots: [],
+        deleted: [],
+      }
+  return prepareMutation(tx, targetProjectId, batch, manual)
+}
+
+async function prepareMutation(
+  tx: Prisma.TransactionClient, targetProjectId: string, batch: SharedResourceMutationBatch, manual?: ManualCaseSave | ManualResourceEdit,
+) {
   assertTargetId(targetProjectId)
-  const { existingIds, deletedIds, union } = snapshotMutationBatch(batch)
+  const { existingIds, deletedIds, union, existing } = snapshotMutationBatch(batch)
   if (!union.length) return
   const target = await tx.targetProject.findUnique({ where: { id: targetProjectId }, select: { id: true } })
   if (!target || target.id !== targetProjectId) refuse('TARGET_MISSING')
 
-  // A domain is contended exactly once, before any guard/claim absence read.
+  let scoped = false
+  if (manual && existing.length) {
+    const kind = existing[0].kind
+    const coverage = await tx.qualityJourneySharedResourceCoverage.findUnique({
+      where: { targetProjectId_kind_protocolVersion: { targetProjectId, kind, protocolVersion: 1 } },
+    })
+    if (coverage?.state === 'UNKNOWN') {
+      // Take SQLite's write position before reading negative evidence. Failure
+      // propagates to the owning transaction, including any prior writes.
+      const locked = await tx.$executeRaw`UPDATE ManualAuthoringOrigin SET canonicalIdentity=canonicalIdentity WHERE projectId=${targetProjectId}`
+      if (locked !== 1 || !(await verifyManualAuthoringScope(tx, targetProjectId, manual)))
+        refuse('DOMAIN_COVERAGE_INCOMPLETE_OR_CORRUPT')
+      scoped = true
+    }
+  }
+  // Each affected domain advances once. Manual proof also holds the SQLite write lock.
   for (const kind of [...new Set(union.map(resource => resource.kind))].sort()) {
     const coverage = await tx.qualityJourneySharedResourceCoverage.findUnique({
       where: { targetProjectId_kind_protocolVersion: { targetProjectId, kind, protocolVersion: 1 } },
     })
-    if (union.some(resource => resource.kind === kind && existingIds.has(`${kind}\0${resource.resourceId}`)))
+    if (!scoped && union.some(resource => resource.kind === kind && existingIds.has(`${kind}\0${resource.resourceId}`)))
       assertCompleteCoverage(coverage, targetProjectId, kind)
     else assertUnknownOrCompleteCoverage(coverage, targetProjectId, kind)
     const row = coverage!
@@ -273,6 +337,14 @@ export async function prepareSharedResourceMutationInTransaction(
       data: { epoch: nextSharedResourceEpoch(row.epoch) },
     })
     if (changed.count !== 1) refuse('DOMAIN_COVERAGE_CAS_LOST')
+    if (scoped) {
+      const extra = union.filter(resource => resource.kind === kind).length - 1
+      if (extra > 0) await tx.manualAuthoringBatchOffset.upsert({
+        where: { projectId_kind: { projectId: targetProjectId, kind } },
+        create: { projectId: targetProjectId, kind, extra },
+        update: { extra: { increment: extra } },
+      })
+    }
   }
 
   // A genuinely fresh-only batch has no retained root whose association can

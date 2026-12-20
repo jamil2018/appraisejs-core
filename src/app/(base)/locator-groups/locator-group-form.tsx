@@ -22,6 +22,7 @@ const LocatorGroupForm = ({
   successTitle,
   successMessage,
   id,
+  expectedUpdatedAt,
   onSubmitAction,
   moduleList,
   projectId,
@@ -32,9 +33,16 @@ const LocatorGroupForm = ({
   moduleList: Module[]
   projectId?: string
   id?: string
-  onSubmitAction: (_prev: unknown, value: LocatorGroup, id?: string) => Promise<ActionResponse>
+  expectedUpdatedAt?: string
+  onSubmitAction: (
+    _prev: unknown,
+    value: LocatorGroup,
+    id?: string,
+    expectedUpdatedAt?: string,
+  ) => Promise<ActionResponse>
 }) => {
   const { push } = useRouter()
+  const [saveError, setSaveError] = React.useState<string>()
   const debounceTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
   // Debounced function to check name uniqueness
@@ -74,27 +82,24 @@ const LocatorGroupForm = ({
     defaultValues: defaultValues ?? locatorGroupFormOpts.defaultValues,
     validators: locatorGroupFormOpts.validators,
     onSubmit: async ({ value }) => {
-      const res = await onSubmitAction(undefined, value, id)
+      setSaveError(undefined)
+      const res =
+        expectedUpdatedAt === undefined
+          ? await onSubmitAction(undefined, value, id)
+          : await onSubmitAction(undefined, value, id, expectedUpdatedAt)
       if (res.status === 200) {
         toast({
           title: successTitle,
           description: successMessage,
         })
         push(projectId ? withProjectScope('/locator-groups', projectId) : '/locator-groups')
-      }
-      if (res.status === 400) {
-        toast({
-          title: 'Error',
-          description: res.error,
-          variant: 'destructive',
-        })
-      }
-      if (res.status === 500) {
-        toast({
-          title: 'Error',
-          description: res.error,
-          variant: 'destructive',
-        })
+      } else {
+        setSaveError(
+          res.details?.reason === 'DOMAIN_COVERAGE_INCOMPLETE_OR_CORRUPT'
+            ? 'The locator group was not saved because Appraise could not verify its coverage and associations.'
+            : (res.status < 500 && (res.error || res.message)) ||
+                'The locator group could not be saved. Check your changes and try again.',
+        )
       }
     },
   })
@@ -211,6 +216,11 @@ const LocatorGroupForm = ({
         }}
       </form.Field>
 
+      {saveError && (
+        <p role="alert" className="text-sm text-destructive lg:col-span-2">
+          {saveError}
+        </p>
+      )}
       <div className="flex border-t border-border pt-4 lg:col-span-2">
         <form.Subscribe selector={formState => [formState.canSubmit, formState.isSubmitting]}>
           {([canSubmit, isSubmitting]) => <FormSubmitButton canSubmit={canSubmit} isSubmitting={isSubmitting} />}

@@ -41,6 +41,8 @@ When an agent host cannot attach native MCP tools to a delegated task, call the 
 appraisejs mcp-call project_diagnostic --input-json '{"expectedTargetWorkspacePath":"/absolute/target"}'
 ```
 
+`mcp-call` prints the tool result as JSON and exits with status 1 when the tool reports an error. Check the exit status before using the output.
+
 Pass `--endpoint` only when the local sidecar uses a non-default loopback port or path.
 
 The coordinator `--base-url` is also local-only: use a credential-free HTTP(S) URL on `localhost`, `127.0.0.1`, or
@@ -61,6 +63,8 @@ appraisejs agent plugin uninstall --json
 appraisejs agent disconnect --cwd <hub> --json
 appraisejs agent reconnect --cwd <hub> --json
 ```
+
+Disconnect also stops local MCP resource reads. HTTP identity errors omit the workspace path.
 
 Install and uninstall require a fresh Codex task or reconnect before skill visibility can be observed. Appraise
 plugin uninstall revokes the selected hub credential first, even if removal fails; `--cwd` selects that hub.

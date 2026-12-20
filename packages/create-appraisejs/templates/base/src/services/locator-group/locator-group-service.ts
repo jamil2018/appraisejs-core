@@ -1,3 +1,5 @@
+import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/shared/authoring-edit-version'
+import { prepareManualResourceEdit } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import prisma from '@/config/db-config'
 import { randomUUID } from 'node:crypto'
 import { locatorGroupSchema } from '@/constants/form-opts/locator-group-form-opts'
@@ -324,13 +326,16 @@ export async function updateLocatorGroup(
   id: string | undefined,
   value: z.infer<typeof locatorGroupSchema>,
   targetProjectId: string,
+  expectedUpdatedAt?: string,
 ): Promise<LocatorGroupWithModule> {
   if (!id) {
     throw new ServiceError('Locator group id is required', 'VALIDATION', 400)
   }
 
   const requested = snapshot(value)
-  return prisma.$transaction(tx => updateLocatorGroupPreparedInTransaction(tx, id, requested, targetProjectId))
+  return prisma.$transaction(tx =>
+    updateLocatorGroupPreparedInTransaction(tx, id, requested, targetProjectId, undefined, expectedUpdatedAt),
+  )
 }
 
 type ExactGroupSnapshot = { name: string; moduleId: string; route: string; updatedAt: Date }
@@ -341,11 +346,12 @@ async function updateLocatorGroupPreparedInTransaction(
   requested: ReturnType<typeof snapshot>,
   targetProjectId: string,
   exact?: ExactGroupSnapshot,
+  expectedUpdatedAt?: string,
 ): Promise<LocatorGroupWithModule> {
   const scoped = { id, targetProjectId, archivedAt: null, ...exact }
   const current = await tx.locatorGroup.findFirst({
     where: scoped,
-    select: groupSelect,
+    select: { ...groupSelect, updatedAt: true },
   })
   if (!current || current.id !== id || current.targetProjectId !== targetProjectId || current.archivedAt !== null) {
     if (exact) throw new ServiceError('The locator group changed. Review it again before renaming.', 'CONFLICT', 409)
@@ -354,19 +360,23 @@ async function updateLocatorGroupPreparedInTransaction(
   if (current.name !== requested.name && (await checkUniqueName(tx, requested.name, targetProjectId, id)))
     throw duplicateName()
   await validateModule(tx, requested.moduleId, targetProjectId)
+  const editVersion = authoringEditVersion(current.updatedAt, expectedUpdatedAt)
   const effects = await collectEffects(tx, targetProjectId, [current], requested.locators ?? [])
-  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+  const batch = {
     existing: effects.existing,
     newRoots: [],
     deleted: [],
-  })
+  }
+  if (editVersion) await prepareManualResourceEdit(tx, targetProjectId, batch, 'LOCATOR_GROUP', id)
+  else await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
   try {
     return await tx.locatorGroup.update({
-      where: exact ? scoped : { id },
+      where: editVersion ? { ...scoped, updatedAt: editVersion.expected } : exact ? scoped : { id },
       data: {
         name: requested.name,
         moduleId: requested.moduleId,
         route: requested.route,
+        ...(editVersion ? { updatedAt: editVersion.next } : {}),
         ...(exact ? { updatedAt: new Date(Math.max(Date.now(), exact.updatedAt.getTime() + 1)) } : {}),
         ...(requested.locators !== undefined && {
           locators: {
@@ -378,6 +388,7 @@ async function updateLocatorGroupPreparedInTransaction(
     })
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw duplicateName()
+    if (editVersion) throwIfStaleAuthoringUpdate(error)
     if (exact && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025')
       throw new ServiceError('The locator group changed. Review it again before renaming.', 'CONFLICT', 409)
     throw error

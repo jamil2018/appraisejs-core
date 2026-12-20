@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   operator: vi.fn(),
   bytes: vi.fn(),
   task: vi.fn(),
+  recovery: vi.fn(),
 }))
 vi.mock('./quality-journey-coordinator-session', () => ({
   assertCurrentCoordinatorSession: mocks.current,
@@ -22,6 +23,7 @@ vi.mock('./app-managed-operator-triage', async importOriginal => ({
   ...(await importOriginal<typeof import('./app-managed-operator-triage')>()),
   hasOperatorPreparation: mocks.operator,
 }))
+vi.mock('./app-managed-triage-operator-recovery', () => ({ getClaudeTriageOperatorRecovery: mocks.recovery }))
 vi.mock('./app-managed-triage-task', () => ({ prepareAppManagedTriageTask: mocks.task }))
 vi.mock('@/services/test-run/test-run-artifact-access-service', () => ({
   TestRunArtifactAccessService: class {
@@ -35,9 +37,15 @@ const bytes = Buffer.from(
   JSON.stringify([
     {
       uri: 'test.feature',
+      tags: [],
       name: 'Checkout',
       elements: [
-        { name: 'Confirm order', type: 'scenario', steps: [{ name: 'Confirm order', result: { status: 'passed' } }] },
+        {
+          name: 'Confirm order',
+          type: 'scenario',
+          tags: [],
+          steps: [{ keyword: 'Then', name: 'Confirm order', result: { status: 'passed' } }],
+        },
       ],
     },
   ]),
@@ -64,6 +72,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.current.mockResolvedValue({ journey })
   mocks.scoped.mockResolvedValue(journey)
+  mocks.recovery.mockReset().mockResolvedValue(null)
   mocks.operator.mockResolvedValue(true)
   mocks.bytes.mockResolvedValue({ bytes })
   mocks.frozen.mockResolvedValue({
@@ -140,6 +149,33 @@ describe('operator report preview without a worker lease', () => {
       .mockResolvedValueOnce({ journey })
       .mockResolvedValueOnce({ journey: { ...journey, stateHash: inputHash } })
     await expect(operatorTriage(input, null, client)).rejects.toThrow('changed during review')
+    expect(mocks.task).not.toHaveBeenCalled()
+  })
+  it('previews the failed assessment without a manual preparation or a new worker claim', async () => {
+    const recovery = { attemptId: 'failed-1', failureHash: inputHash }
+    mocks.operator.mockResolvedValue(false)
+    mocks.recovery.mockResolvedValue(recovery)
+    await expect(operatorTriage(input, null, client)).resolves.toMatchObject({
+      recovery,
+      inputHash,
+      runs: [{ steps: [{ name: 'Confirm order', status: 'passed' }] }],
+    })
+    expect(mocks.task).not.toHaveBeenCalled()
+  })
+  it.each([
+    { attemptId: 'failed-2', failureHash: inputHash },
+    { attemptId: 'failed-1', failureHash: stateHash },
+  ])('rejects changed recovery authority during the sealed read (%o)', async changed => {
+    mocks.operator.mockResolvedValue(false)
+    mocks.recovery.mockResolvedValueOnce({ attemptId: 'failed-1', failureHash: inputHash }).mockResolvedValue(changed)
+    await expect(operatorTriage(input, null, client)).rejects.toThrow('changed during review')
+    expect(mocks.task).not.toHaveBeenCalled()
+  })
+  it('blocks recovery when sealed report bytes have no matching steps for a passed run', async () => {
+    mocks.recovery.mockResolvedValue({ attemptId: 'failed-1', failureHash: inputHash })
+    const frozen = await mocks.frozen()
+    mocks.frozen.mockResolvedValue({ ...frozen, runs: [{ ...frozen.runs[0], testCaseId: 'missing' }] })
+    await expect(operatorTriage(input, null, client)).rejects.toThrow('Sealed passing report steps')
     expect(mocks.task).not.toHaveBeenCalled()
   })
 })

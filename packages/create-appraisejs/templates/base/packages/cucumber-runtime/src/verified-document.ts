@@ -4,6 +4,8 @@ export type ObserverNode = {
   role: string
   name: string
   region: 'header' | 'main'
+  inMain?: boolean
+  plainMainLink?: true
   enabled: boolean
   ref: string
   parent: string | null
@@ -208,6 +210,9 @@ const publicLink = link => {
 }`
 export const publicEmptyPattern =
   /^(?:No (?:matching )?(?:results?|matches|items|products|records|posts|articles|entries|listings|documents|events|files|pages|jobs|results for your search)(?: (?:were )?found| available)?|Nothing (?:was )?found|Your search returned no results|0 (?:results|matches))[.!]?$/i
+export const plainMainLinkSelector =
+  ':is(:is(main:not([role]), [role="main"]) a[href]:not([role]):not([aria-label]):not([aria-labelledby]):not([hidden]):not([aria-hidden]):not(:has(*)):not(:where(header, [role="banner"]) a):not(:where([hidden], [aria-hidden="true"], [inert]) *))'
+
 const program = String.raw`function (approved, routes, items, command, explore, sensitivePattern, discoverEmpty) {
   ${publicLinkCheck}
   const elements = document.querySelectorAll(
@@ -342,10 +347,13 @@ const program = String.raw`function (approved, routes, items, command, explore, 
       role,
       name,
       region: region(e),
+      inMain: !!e.closest('main,[role=main]') && !e.closest('header,[role=banner]'),
       enabled: enabled(e),
       ref: ref(e),
       parent: parent ? ref(parent) : null,
       locator: locator(e),
+      // The passive link template replays a literal text assertion, not an ARIA lookup.
+      ...(role === 'link' && name && name === e.textContent && e.matches(${JSON.stringify(plainMainLinkSelector)}) && {plainMainLink:true}),
     }
     if (emptyLabel) emptyLabels.add(e)
     nodes.set(e, node)

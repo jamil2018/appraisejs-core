@@ -46,10 +46,11 @@ export async function updateLocatorGroupAction(
   _prev: unknown,
   value: z.infer<typeof locatorGroupSchema>,
   id?: string,
+  expectedUpdatedAt?: string,
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
-    const updatedLocatorGroup = await updateLocatorGroup(id, value, project.id)
+    const updatedLocatorGroup = await updateLocatorGroup(id, value, project.id, expectedUpdatedAt)
     revalidatePath('/locator-groups')
     return { data: updatedLocatorGroup, message: 'Locator group updated successfully' }
   })
@@ -61,7 +62,7 @@ export async function deleteLocatorGroupAction(ids: string[]): Promise<ActionRes
     await deleteLocatorGroups(ids, project.id)
     revalidatePath('/locator-groups')
     return { data: ids, message: `${ids.length} locator group(s) deleted successfully` }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function checkLocatorGroupNameUniqueAction(name: string, excludeId?: string): Promise<ActionResponse> {

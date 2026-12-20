@@ -29,6 +29,8 @@ export function installVerifiedRun(input: VerifiedRun | VerifiedRun[]) {
 config()
 
 const SCREENSHOT_ATTACHMENT_MEDIA_TYPE = 'application/vnd.appraisejs.report-step-screenshot+json'
+const VERIFIED_HEADING_ATTACHMENT_MEDIA_TYPE = 'application/vnd.appraisejs.verified-heading+json'
+const VERIFIED_LINK_ATTACHMENT_MEDIA_TYPE = 'application/vnd.appraisejs.verified-link+json'
 type RuntimeBrowser = ChromiumBrowser | FirefoxBrowser | WebKitBrowser
 let browser: RuntimeBrowser
 let launchPromise: Promise<RuntimeBrowser> | undefined
@@ -68,9 +70,19 @@ if (process.platform === 'win32' && process.channel && process.env.TEST_RUN_ID) 
   })
   process.channel.unref()
 } else if (process.platform !== 'win32') {
+  let stopping = false
   process.on('SIGTERM', () => {
-    if (!launchPromise) return
-    void closeBrowser().finally(() => process.exit(143))
+    if (!launchPromise || stopping) return
+    stopping = true
+    // A browser can be detached before Playwright finishes its handshake. Let
+    // Node run Playwright's exit cleanup before the supervisor's 1.5s escalation.
+    // Only a successful closeBrowser() may acknowledge browser closure.
+    const deadline = !browser ? setTimeout(() => process.exit(143), 1000) : undefined
+    const finish = () => {
+      clearTimeout(deadline)
+      process.exit(143)
+    }
+    void closeBrowser().then(finish, finish)
   })
 }
 
@@ -155,8 +167,48 @@ BeforeStep(async function (this: CustomWorld, result) {
 
 AfterStep(async function (this: CustomWorld, result) {
   const status = result.result?.status
-  if (policies && status === 'PASSED')
-    await verified.get(this)!.after(result.pickle.steps.findIndex(step => step.id === result.pickleStep.id))
+  if (policies && status === 'PASSED') {
+    const stepIndex = result.pickle.steps.findIndex(step => step.id === result.pickleStep.id)
+    const matched = await verified.get(this)!.after(stepIndex)
+    const policy = policies.get('@tc_' + caseIds.get(this))
+    if (matched === 'heading' && policy?.headingScenarioRevisionId) {
+      try {
+        await this.attach(
+          JSON.stringify({
+            version: 1,
+            caseId: policy.caseId,
+            scenarioRevisionId: policy.headingScenarioRevisionId,
+            stepIndex,
+            role: 'heading',
+            region: 'main',
+            approvedTextMatched: true,
+          }),
+          VERIFIED_HEADING_ATTACHMENT_MEDIA_TYPE,
+        )
+      } catch {
+        // Missing evidence must not turn a passed browser assertion into a failure.
+      }
+    }
+    if (matched === 'link' && policy?.linkScenarioRevisionId) {
+      try {
+        await this.attach(
+          JSON.stringify({
+            version: 1,
+            caseId: policy.caseId,
+            scenarioRevisionId: policy.linkScenarioRevisionId,
+            stepIndex,
+            role: 'link',
+            region: 'main',
+            approvedTextMatched: true,
+            activated: false,
+          }),
+          VERIFIED_LINK_ATTACHMENT_MEDIA_TYPE,
+        )
+      } catch {
+        // Missing evidence must not turn a passed browser assertion into a failure.
+      }
+    }
+  }
   if (status === 'FAILED') {
     currentScenarioStatus = 'failed'
 

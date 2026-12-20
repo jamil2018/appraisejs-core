@@ -88,6 +88,7 @@ const ModifyLocator = async ({
         mode="modify"
         authoringReturn={back}
         locatorId={id}
+        expectedUpdatedAt={locator.updatedAt.toISOString()}
         projectId={project.id}
         initialValues={{
           locatorName: locator.name ?? '',

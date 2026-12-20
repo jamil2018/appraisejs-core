@@ -27,6 +27,8 @@ export function expectedTextSelector(text: string) {
   return ':text-is(' + JSON.stringify(text) + '):visible'
 }
 export type VerifiedRun = {
+  headingScenarioRevisionId?: string
+  linkScenarioRevisionId?: string
   loadResources?: boolean
   dataRule?: DataRule
   live?: true
@@ -58,6 +60,90 @@ export type VerifiedRun = {
     bindings: VerifiedRun['bindings']
     operationCount: number
   }
+}
+
+const headingOperations = [
+  'browser.navigation.goto',
+  'browser.navigation.assertion.assert.url.route.equals',
+  'browser.synchronization.wait.for.element.state',
+  'browser.assertions.visible',
+  'browser.text.assertion.assert.element.equals.text',
+]
+
+export function eligibleVerifiedHeading(reviewed: VerifiedRun): boolean {
+  return (
+    !!reviewed.headingScenarioRevisionId &&
+    reviewed.caseId.length > 0 &&
+    reviewed.kind === 'inspect' &&
+    reviewed.route === '/' &&
+    reviewed.region !== 'header' &&
+    reviewed.targetRole === 'heading' &&
+    !!reviewed.expected &&
+    !!reviewed.bindings.result &&
+    !reviewed.dataRule &&
+    !reviewed.query &&
+    !reviewed.detailRoute &&
+    !reviewed.searchSetup &&
+    !reviewed.live &&
+    reviewed.operations.length === headingOperations.length &&
+    reviewed.operations.every((operation, index) => operation === headingOperations[index])
+  )
+}
+
+export function verifiedHeadingMatch(reviewed: VerifiedRun, state: Sample, url: string): boolean {
+  if (!eligibleVerifiedHeading(reviewed) || url !== reviewed.origin + '/' || !state.complete || state.access)
+    return false
+  const matches = state.tree.filter(
+    node =>
+      node.role === 'heading' &&
+      node.inMain &&
+      node.name === reviewed.expected &&
+      node.locator === reviewed.bindings.result &&
+      node.enabled,
+  )
+  return matches.length === 1
+}
+
+export function eligibleVerifiedLink(reviewed: VerifiedRun): boolean {
+  return (
+    !!reviewed.linkScenarioRevisionId &&
+    !reviewed.headingScenarioRevisionId &&
+    reviewed.caseId.length > 0 &&
+    reviewed.kind === 'inspect' &&
+    reviewed.route === '/' &&
+    reviewed.region === 'main' &&
+    reviewed.targetRole === 'link' &&
+    !!reviewed.expected &&
+    !!reviewed.bindings.result &&
+    Object.keys(reviewed.bindings).every(key => key === 'result') &&
+    !reviewed.dataRule &&
+    !reviewed.fieldName &&
+    !reviewed.initialQuery &&
+    !reviewed.pressEnter &&
+    !reviewed.retainQuery &&
+    !reviewed.query &&
+    !reviewed.detailRoute &&
+    !reviewed.searchSetup &&
+    !reviewed.live &&
+    reviewed.operations.length === headingOperations.length &&
+    reviewed.operations.every((operation, index) => operation === headingOperations[index])
+  )
+}
+
+export function verifiedLinkMatch(reviewed: VerifiedRun, state: Sample, url: string): boolean {
+  if (
+    !eligibleVerifiedLink(reviewed) ||
+    url !== reviewed.origin + '/' ||
+    !state.complete ||
+    state.access ||
+    state.limitations.length
+  )
+    return false
+  const matches = state.tree.filter(
+    node =>
+      node.role === 'link' && node.region === 'main' && node.inMain && node.name === reviewed.expected && node.enabled,
+  )
+  return matches.length === 1 && matches[0].plainMainLink === true && matches[0].locator === reviewed.bindings.result
 }
 
 function refuse(): never {
@@ -513,6 +599,8 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
     )
       refuse()
     if (policy.kind === 'blank') search(state, bindings.usable)
+    const headingMatched = index === operations.length - 1 && verifiedHeadingMatch(reviewed, state, page.url())
+    const linkMatched = index === operations.length - 1 && verifiedLinkMatch(reviewed, state, page.url())
     if (setupComplete) {
       if (!bindings.destination || policy.kind !== 'empty') refuse()
       search(state, bindings.field)
@@ -526,6 +614,7 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
       query = policy.query!
       activeQuery = query
     }
+    return headingMatched ? 'heading' : linkMatched ? 'link' : undefined
   }
   // Driver messages may contain network URLs, selector strings, query values and page text.
   return {

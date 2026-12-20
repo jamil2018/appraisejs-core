@@ -140,6 +140,18 @@ describe('TestRunForm', () => {
       description: 'The test run has been created successfully',
     })
     expect(push).toHaveBeenCalledWith('/test-runs/run-1?project=north')
+    push.mockClear()
+    onSubmitAction.mockResolvedValueOnce({ status: 409, success: false, error: 'The selection changed.' })
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: 'The selection changed.',
+          variant: 'destructive',
+        }),
+      ),
+    )
+    expect(push).not.toHaveBeenCalled()
   })
 
   it('shows a validation message when tags mode is active without selected tags', async () => {
@@ -212,4 +224,45 @@ it('requests a missing account for a selected credential step without adding sec
   await user.click(start)
   await waitFor(() => expect(onSubmitAction).toHaveBeenCalled())
   expect(JSON.stringify(onSubmitAction.mock.calls)).not.toMatch(/qa-user|fixture-pass/)
+})
+
+it.each([
+  ['missing_reference', false],
+  ['existing', true],
+] as const)('keeps Start %s for a configured credential reference', async (status, ready) => {
+  testAccount.mockResolvedValueOnce(status)
+  const steps = [{ invocationJson: JSON.stringify({ step: { id: 'browser.forms.fill.configured.credential' } }) }]
+  render(
+    <TestRunForm
+      projectId="north"
+      defaultValues={{
+        name: 'Reference run',
+        environmentId: 'env',
+        tags: [],
+        browserEngine: BrowserEngine.CHROMIUM,
+        testWorkersCount: 1,
+        testSuites: [{ testSuiteId: 'suite-1', runAll: true, testCaseIds: [] }],
+      }}
+      successTitle="OK"
+      successMessage="OK"
+      testSuites={[{ id: 'suite-1', tags: [], testCases: [{ id: 'test', tags: [], steps }] } as never]}
+      environments={[
+        { id: 'env', name: 'Reference', scopeVersion: 1, credentialState: 'REFERENCE_CONFIGURED' } as never,
+      ]}
+      tags={[]}
+      onSubmitAction={vi.fn()}
+    />,
+  )
+  const start = screen.getByRole('button', { name: 'Start' })
+  await waitFor(() => (ready ? expect(start).toBeEnabled() : expect(start).toBeDisabled()))
+  if (!ready) {
+    expect(screen.getByRole('alert')).toHaveTextContent('process environment variable')
+    expect(screen.queryByLabelText('Test password')).not.toBeInTheDocument()
+  }
+  expect(testAccount).toHaveBeenCalledWith({
+    projectId: 'north',
+    environmentId: 'env',
+    scopeVersion: 1,
+    caseId: 'test',
+  })
 })

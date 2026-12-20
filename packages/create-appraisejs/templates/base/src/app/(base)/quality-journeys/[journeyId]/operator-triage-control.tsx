@@ -21,10 +21,12 @@ const kinds: Array<[OperatorFinding['kind'], string]> = [
 
 function RunReview({
   run,
+  expanded,
   finding,
   onChange,
 }: {
   run: Preview['runs'][number]
+  expanded: boolean
   finding?: OperatorFinding
   onChange: (value: OperatorFinding) => void
 }) {
@@ -34,7 +36,7 @@ function RunReview({
       <legend className="px-1 text-sm font-medium">
         {run.title}: {run.passed ? 'Passed' : 'Needs review'}
       </legend>
-      <details>
+      <details open={expanded}>
         <summary className="cursor-pointer text-sm">Sealed evidence and test steps</summary>
         <dl className="mt-2 break-words text-xs">
           <dt>Run</dt>
@@ -113,6 +115,7 @@ export function OperatorTriageControl({ journeyId, stateHash }: { journeyId: str
   const [preview, setPreview] = useState<Preview | null>(null)
   const [findings, setFindings] = useState<OperatorFinding[]>([])
   const [message, setMessage] = useState('')
+  const [reviewed, setReviewed] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   return (
     <section className="flex flex-col gap-3 rounded-lg border p-4" aria-labelledby="operator-report-title">
@@ -121,7 +124,7 @@ export function OperatorTriageControl({ journeyId, stateHash }: { journeyId: str
       </h2>
       <p className="text-sm text-muted-foreground">
         Review sealed test evidence and describe each result that needs attention. Saving creates a report for your
-        separate approval; it does not close the Journey.
+        separate approval. The Journey stays open.
       </p>
       {!preview ? (
         <Button
@@ -163,7 +166,7 @@ export function OperatorTriageControl({ journeyId, stateHash }: { journeyId: str
         <form
           className="flex flex-col gap-3"
           action={() => {
-            if (pending || submitted) return
+            if (pending || submitted || (preview.recovery && (!reviewed || preview.recovery.availableAt))) return
             startTransition(async () => {
               try {
                 const result = await saveOperatorTriageAction({
@@ -171,6 +174,15 @@ export function OperatorTriageControl({ journeyId, stateHash }: { journeyId: str
                   expectedStateHash: preview.expectedStateHash,
                   inputHash: preview.inputHash,
                   findings,
+                  ...(preview.recovery
+                    ? {
+                        recovery: {
+                          attemptId: preview.recovery.attemptId,
+                          failureHash: preview.recovery.failureHash,
+                          authorizeRecovery: true,
+                        },
+                      }
+                    : {}),
                 })
                 setMessage(
                   result.success
@@ -187,9 +199,16 @@ export function OperatorTriageControl({ journeyId, stateHash }: { journeyId: str
           }}
         >
           <fieldset disabled={pending || submitted} className="flex min-w-0 flex-col gap-3">
+            {preview.recovery ? (
+              <p className="text-sm">
+                Claude Code’s assessment failed validation. The original attempt stays recorded as unknown. Saving
+                creates a separate human report without contacting Claude or running tests again.
+              </p>
+            ) : null}
             {preview.runs.map(run => (
               <RunReview
                 key={run.scenarioRevisionId}
+                expanded={Boolean(preview.recovery)}
                 run={run}
                 finding={findings.find(
                   finding =>
@@ -211,11 +230,28 @@ export function OperatorTriageControl({ journeyId, stateHash }: { journeyId: str
                 All assigned runs passed with sealed evidence. The report will retain their requirement coverage.
               </p>
             ) : null}
+            {preview.recovery?.availableAt ? (
+              <p role="note" className="text-sm">
+                The previous assessment is still reserved. Reload after{' '}
+                {new Date(preview.recovery.availableAt).toLocaleString()} to review and save.
+              </p>
+            ) : preview.recovery ? (
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  required
+                  checked={reviewed}
+                  onChange={event => setReviewed(event.target.checked)}
+                />
+                I reviewed the sealed results and want to record my assessment as a human report.
+              </label>
+            ) : null}
             <Button
               type="submit"
               disabled={
                 pending ||
                 submitted ||
+                Boolean(preview.recovery && (!reviewed || preview.recovery.availableAt)) ||
                 findings.some(
                   finding => !finding.observation.trim() || !finding.expectation.trim() || !finding.nextAction.trim(),
                 )

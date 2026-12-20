@@ -3171,6 +3171,45 @@ async function readIssuedClaimAuthorization(item: QualityJourneyWorkItem, tx: Pr
   return authorization
 }
 
+async function auditedOperatorTriagerReplacement(
+  item: QualityJourneyWorkItem,
+  authorization: QualityJourneyWorkAuthorization,
+  tx: Prisma.TransactionClient,
+) {
+  if (item.role !== 'TRIAGER' || item.status !== 'REPLACEMENT_REQUESTED') return false
+  const prior = await tx.qualityJourneyWorkAttempt.findFirst({
+    where: { workItemId: item.id, attempt: item.currentAttempt, authorizationId: authorization.id },
+  })
+  if (!prior?.failureJson || prior.status !== 'CANCELLED' || prior.dispatchAdapterId !== 'APP_SERVER_LOCAL_V1_TRIAGE')
+    return false
+  const event = await tx.qualityJourneyEvent.findFirst({
+    where: {
+      journeyId: item.journeyId,
+      targetProjectId: item.targetProjectId,
+      eventType: 'TRIAGER_OPERATOR_RECOVERY_REQUESTED',
+    },
+    orderBy: { sequence: 'desc' },
+  })
+  if (!event) return false
+  try {
+    const payload = JSON.parse(event.payloadJson)
+    return (
+      payload.schemaVersion === 'appraise.triage-operator-recovery/v1' &&
+      payload.cycleId === item.cycleId &&
+      payload.workItemId === item.id &&
+      payload.predecessorAttemptId === prior.id &&
+      payload.successorAttempt === prior.attempt + 1 &&
+      payload.inputHash === item.inputHash &&
+      payload.failureHash === hash(JSON.parse(prior.failureJson)) &&
+      payload.authorized === true &&
+      payload.nativeSend === false &&
+      payload.senderCleanupVerified === true
+    )
+  } catch {
+    return false
+  }
+}
+
 async function prepareAuthorizedWorkClaim(
   item: QualityJourneyWorkItem,
   authorization: QualityJourneyWorkAuthorization,
@@ -3185,8 +3224,14 @@ async function prepareAuthorizedWorkClaim(
   const authorizationPayload = validateFactoryAuthorization(authorization, journey, item)
   const derived = await deriveClaimInput(item, authorizationPayload, tx)
   const { inputArtifacts, projectionHash } = derived
+  const triagerRecovery =
+    journey.hostingMode === 'APP_SERVER_LOCAL_V1' &&
+    item.role === 'TRIAGER' &&
+    (await auditedOperatorTriagerReplacement(item, authorization, tx))
   const inputHash =
-    journey.hostingMode === 'APP_SERVER_LOCAL_V1' && item.role === 'AUTOMATOR' ? item.inputHash : derived.inputHash
+    journey.hostingMode === 'APP_SERVER_LOCAL_V1' && (item.role === 'AUTOMATOR' || triagerRecovery)
+      ? item.inputHash
+      : derived.inputHash
   const attempt = await persistWorkClaim(item, inputHash, tx)
   return { authorizationPayload, inputArtifacts, inputHash, projectionHash, attempt }
 }

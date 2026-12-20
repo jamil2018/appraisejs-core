@@ -29,6 +29,7 @@ import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/sh
 import { flowBlockCreates, testCaseStepCreates } from '@/services/shared/authored-step-persistence'
 import { resolveReadyExactStepDefinitions } from '@/services/shared/step-invocation-validation'
 import {
+  prepareManualCaseMutation,
   contendSharedResourceDomainsForJourneyCreation,
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
@@ -405,21 +406,44 @@ async function orphanIdentifiers(
   return orphanIds
 }
 
+async function invalidateSuiteEditors(tx: Tx, targetProjectId: string, changedSuiteIds: string[]) {
+  if (changedSuiteIds.length) {
+    // Invalidate other open suite editors before changing the join rows.
+    const suites = await tx.testSuite.findMany({
+      where: { id: { in: changedSuiteIds }, targetProjectId, archivedAt: null },
+      select: { id: true, updatedAt: true },
+    })
+    if (suites.length !== changedSuiteIds.length) relationships()
+    const next = new Date(Math.max(Date.now(), ...suites.map(suite => suite.updatedAt.getTime() + 1)))
+    const touched = await tx.testSuite.updateMany({
+      where: { id: { in: changedSuiteIds }, targetProjectId, archivedAt: null },
+      data: { updatedAt: next },
+    })
+    if (touched.count !== changedSuiteIds.length) relationships()
+  }
+}
+
 async function createTestCaseFromSnapshotInTransaction(
   tx: Tx,
   input: TestCaseInput,
   targetProjectId: string,
   id: string,
+  manual = false,
 ) {
   const definitions = await validateTestCaseRelationships(tx, input, targetProjectId, { count: 0 })
   const prepared = prepareTestCaseWrites(input, definitions),
     existing = keys([], input.testSuiteIds)
   if (existing.length + 1 > sharedResourceBounds.keys) refuse('RESOURCE_BOUND')
-  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-    existing,
-    newRoots: [{ kind: 'TEST_CASE', resourceId: id }],
-    deleted: [],
-  })
+  const batch = { existing, newRoots: [{ kind: 'TEST_CASE' as const, resourceId: id }], deleted: [] }
+  if (manual && existing.length)
+    await prepareManualCaseMutation(tx, targetProjectId, {
+      operation: 'create',
+      caseId: id,
+      suiteIds: input.testSuiteIds,
+      steps: input.steps,
+    })
+  else await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
+  if (manual) await invalidateSuiteEditors(tx, targetProjectId, input.testSuiteIds)
   return storePreparedCase(tx, input, targetProjectId, id, prepared)
 }
 
@@ -651,7 +675,7 @@ export async function createTestCaseFromInputInTransaction(tx: Tx, value: TestCa
 export async function createTestCaseFromInput(value: TestCaseInput, targetProjectId: string) {
   const input = snapshot(value, targetProjectId),
     id = randomUUID()
-  return prisma.$transaction(tx => createTestCaseFromSnapshotInTransaction(tx, input, targetProjectId, id))
+  return prisma.$transaction(tx => createTestCaseFromSnapshotInTransaction(tx, input, targetProjectId, id, true))
 }
 
 /** Save an authored scenario shell. Legacy editors and run preflight still require real steps. */
@@ -795,7 +819,9 @@ export async function updateTestCaseFromInput(
   id: string,
   targetProjectId: string,
   expectedUpdatedAt?: string,
+  expectedSuiteIds?: string[],
 ) {
+  const expected = expectedSuiteIds === undefined ? undefined : inputIds(expectedSuiteIds)
   const input = snapshot(value, targetProjectId)
   if (!isSharedResourceId(id)) missing()
   return prisma.$transaction(async tx => {
@@ -815,12 +841,30 @@ export async function updateTestCaseFromInput(
         ...(input.tagIds ?? []),
       ]),
     ]
-    // testSuiteIds remain validation-only on update; this writer does not change membership.
-    await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
-      existing: keys([id], []),
-      newRoots: [],
-      deleted: [],
+    // Only the versioned editor supplies its original membership. A suite-side
+    // change can leave the case timestamp untouched, so compare both snapshots.
+    const changedSuiteIds: string[] = []
+    if (expected !== undefined) {
+      const currentIds = new Set(old.suites.map(suite => suite.id))
+      if (
+        !editVersion ||
+        old.suites.some(suite => suite.archivedAt !== null) ||
+        currentIds.size !== expected.length ||
+        expected.some(suiteId => !currentIds.has(suiteId))
+      )
+        throw new ServiceError('Suite membership changed. Reload the case before saving.', 'CONFLICT', 409)
+      const selected = new Set(input.testSuiteIds)
+      for (const suiteId of currentIds) if (!selected.has(suiteId)) changedSuiteIds.push(suiteId)
+      for (const suiteId of selected) if (!currentIds.has(suiteId)) changedSuiteIds.push(suiteId)
+    }
+    await prepareManualCaseMutation(tx, targetProjectId, {
+      operation: 'edit',
+      caseId: id,
+      expectedUpdatedAt,
+      ...(changedSuiteIds.length ? { changedSuiteIds } : {}),
+      steps: input.steps,
     })
+    await invalidateSuiteEditors(tx, targetProjectId, changedSuiteIds)
     await removeChildren(tx, [id], owned)
     try {
       return await tx.testCase.update({
@@ -828,6 +872,7 @@ export async function updateTestCaseFromInput(
         data: {
           title: input.title,
           description: input.description ?? '',
+          ...(changedSuiteIds.length ? { TestSuite: { set: input.testSuiteIds.map(id => ({ id })) } } : {}),
           tags: { set: tagIds.map(tagId => ({ id: tagId })) },
           steps: { create: prepared.steps },
           flowBlocks: { create: prepared.flowBlocks },

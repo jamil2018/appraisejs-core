@@ -121,12 +121,22 @@ export async function previewOperatorTriageAction(input: unknown): Promise<Actio
 export async function saveOperatorTriageAction(input: unknown): Promise<ActionResponse> {
   try {
     const value = scope
-      .extend({ inputHash: digest, findings: z.array(operatorFindingSchema).max(512) })
+      .extend({
+        inputHash: digest,
+        findings: z.array(operatorFindingSchema).max(512),
+        recovery: z
+          .object({ attemptId: id, failureHash: digest, authorizeRecovery: z.literal(true) })
+          .strict()
+          .optional(),
+      })
       .strict()
       .parse(input)
     const project = await requireActiveProjectForMutation()
-    const { inputHash, findings, ...request } = value
-    const result = await operatorTriage({ ...request, targetProjectId: project.id }, { inputHash, findings })
+    const { inputHash, findings, recovery, ...request } = value
+    const result = await operatorTriage(
+      { ...request, targetProjectId: project.id },
+      { inputHash, findings, ...(recovery ? { recovery } : {}) },
+    )
     revalidatePath(`/quality-journeys/${value.journeyId}`)
     return { success: true, status: 200, data: result }
   } catch (error) {

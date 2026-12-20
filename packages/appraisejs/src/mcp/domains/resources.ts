@@ -1,8 +1,17 @@
+import { isLocalProjectIdentityCurrent } from '../../project-identity.js'
 import type { McpRegistryContext } from '../registry.js'
 import { LOCATOR_GRAPH_CONTRACT_VERSION, OPERATION_CATALOG_CONTRACT_VERSION, projectPayload } from '../shared.js'
 
 export function registerResourcesOperations(context: McpRegistryContext): void {
   const { server, api } = context
+  // These reads are served locally, without the coordinator request's identity check.
+  async function readLocalResource(uri: URL, value: () => unknown) {
+    if (!(await isLocalProjectIdentityCurrent(api.project.canonicalProjectPath, api.identity))) {
+      throw new Error('Local coordinator access revoked. Reconnect the MCP client.')
+    }
+    return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(value()) }] }
+  }
+
   const phase1Contracts = [
     {
       name: 'operation-catalog-contract',
@@ -31,13 +40,8 @@ export function registerResourcesOperations(context: McpRegistryContext): void {
   ] as const
 
   for (const contract of phase1Contracts) {
-    server.registerResource(
-      contract.name,
-      contract.uri,
-      { title: contract.title, mimeType: 'application/json' },
-      async uri => ({
-        contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(contract.value) }],
-      }),
+    server.registerResource(contract.name, contract.uri, { title: contract.title, mimeType: 'application/json' }, uri =>
+      readLocalResource(uri, () => contract.value),
     )
   }
 
@@ -45,15 +49,7 @@ export function registerResourcesOperations(context: McpRegistryContext): void {
     'project',
     'appraise://project',
     { title: 'AppraiseJS project identity', mimeType: 'application/json' },
-    async uri => ({
-      contents: [
-        {
-          uri: uri.href,
-          mimeType: 'application/json',
-          text: JSON.stringify(projectPayload(api)),
-        },
-      ],
-    }),
+    uri => readLocalResource(uri, () => projectPayload(api)),
   )
 
   server.registerResource(

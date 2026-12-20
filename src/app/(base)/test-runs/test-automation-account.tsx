@@ -51,6 +51,13 @@ export function TestAutomationAccount({
         Check the system credential store and refresh before starting this test.
       </p>
     )
+  if (status === 'missing_reference')
+    return (
+      <p role="alert" className="text-sm">
+        This environment’s automation password reference is unavailable to Appraise. Configure its process environment
+        variable, then refresh this page before starting the test.
+      </p>
+    )
   function save() {
     const username = ref.current!.querySelector<HTMLInputElement>('input[name=username]')!
     const password = ref.current!.querySelector<HTMLInputElement>('input[name=password]')!

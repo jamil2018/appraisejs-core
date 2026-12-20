@@ -1,9 +1,10 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -77,6 +78,7 @@ function httpClient(port: number, token: string) {
 it('revokes real stdio and HTTP MCP reads until a new credential and client are established', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'appraise-mcp-revoke-'))
   await fs.writeFile(path.join(cwd, 'package.json'), '{"name":"mcp-revoke-smoke"}')
+  let denyTool = false
   const hub = http.createServer(async (request, response) => {
     const persisted = JSON.parse(await fs.readFile(path.join(cwd, '.appraisejs', 'coordinator.json'), 'utf8')) as {
       token: string
@@ -88,6 +90,10 @@ it('revokes real stdio and HTTP MCP reads until a new credential and client are 
     }
     if (request.url !== '/api/internal/coordinator/target-projects') {
       response.writeHead(404).end()
+      return
+    }
+    if (denyTool) {
+      response.writeHead(403).end()
       return
     }
     response.writeHead(200, { 'content-type': 'application/json' }).end('[]')
@@ -115,13 +121,36 @@ it('revokes real stdio and HTTP MCP reads until a new credential and client are 
     expect((await stdio.client.callTool({ name: 'project_list', arguments: {} })).isError).not.toBe(true)
     expect((await httpAccess.client.callTool({ name: 'project_list', arguments: {} })).isError).not.toBe(true)
 
+    denyTool = true
+    await expect(
+      promisify(execFile)(
+        process.execPath,
+        cliArgs('mcp-call', 'project_list', '--cwd', cwd, '--endpoint', `http://127.0.0.1:${mcpPort}/mcp`),
+        { cwd: packageRoot },
+      ),
+    ).rejects.toMatchObject({ code: 1, stdout: expect.stringMatching(/\S/) })
+    denyTool = false
+    const localResources = [
+      'appraise://project',
+      'appraise://contracts/locator-graph',
+      'appraise://contracts/operation-catalog',
+    ]
+    for (const uri of localResources) expect((await stdio.client.readResource({ uri })).contents[0]?.uri).toBe(uri)
     expect(localAction(cwd, 'disconnect').localAccess).toBe('disabled')
     expect((await stdio.client.callTool({ name: 'project_list', arguments: {} })).isError).toBe(true)
     await expect(httpAccess.client.callTool({ name: 'project_list', arguments: {} })).rejects.toThrow()
+    for (const uri of localResources) {
+      await expect(stdio.client.readResource({ uri })).rejects.toThrow('access revoked')
+      await expect(httpAccess.client.readResource({ uri })).rejects.toThrow(
+        'Local coordinator access unavailable. Reconnect the MCP client.',
+      )
+      await expect(httpAccess.client.readResource({ uri })).rejects.not.toThrow(cwd)
+    }
     expect(localAction(cwd, 'reconnect').localAccess).toBe('enabled')
     expect((await stdio.client.callTool({ name: 'project_list', arguments: {} })).isError).toBe(true)
     await expect(httpAccess.client.callTool({ name: 'project_list', arguments: {} })).rejects.toThrow()
 
+    await expect(stdio.client.readResource({ uri: 'appraise://project' })).rejects.toThrow('access revoked')
     const rotated = await ensureLocalProjectIdentity(cwd)
     expect(rotated.identity.token).not.toBe(first.identity.token)
     const freshStdio = stdioClient(cwd, hubPort)
@@ -129,6 +158,8 @@ it('revokes real stdio and HTTP MCP reads until a new credential and client are 
     clients.push(freshStdio.client, freshHttp.client)
     await freshStdio.client.connect(freshStdio.transport)
     await freshHttp.client.connect(freshHttp.transport)
+    for (const client of [freshStdio.client, freshHttp.client])
+      expect((await client.readResource({ uri: 'appraise://project' })).contents[0]?.uri).toBe('appraise://project')
     expect((await freshStdio.client.callTool({ name: 'project_list', arguments: {} })).isError).not.toBe(true)
     expect((await freshHttp.client.callTool({ name: 'project_list', arguments: {} })).isError).not.toBe(true)
   } finally {
