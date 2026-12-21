@@ -373,9 +373,11 @@ async function retryCheckout(page: Page, source: string, targetProjectId: string
     }),
   ).toMatchObject([{ status: 'AUTHORIZED' }, { status: 'COMPLETED' }])
   expect(await prisma.qualityJourneyExecutionConsent.count({ where: { targetProjectId, status: 'CONSUMED' } })).toBe(2)
-  expect(
-    await prisma.qualityJourneyExecutionEvidenceReceipt.count({ where: { executionCycleId: next.id, testRunId: id } }),
-  ).toBe(1)
+  await expect
+    .poll(() =>
+      prisma.qualityJourneyExecutionEvidenceReceipt.count({ where: { executionCycleId: next.id, testRunId: id } }),
+    )
+    .toBe(1)
   const discovery = await prisma.qualityJourneyArtifact.findFirstOrThrow({
     where: { targetProjectId, cycleId: next.cycleId, kind: 'RERUN_DISCOVERY' },
   })
