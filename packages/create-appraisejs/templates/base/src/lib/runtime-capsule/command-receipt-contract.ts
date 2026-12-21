@@ -44,9 +44,10 @@ const absolutePath = z
       'contains an unresolved placeholder; resolve the path from the registered target or Appraise hub before sealing the runtime capsule',
   })
 const envKey = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/)
+export const MAX_CAPSULE_TAG_EXPRESSION_LENGTH = 4096
 const tagExpression = z
   .string()
-  .max(4096)
+  .max(MAX_CAPSULE_TAG_EXPRESSION_LENGTH)
   .refine(value => !/[\0\r\n]/.test(value), 'must be a single line')
 const ALLOWED_ENV_KEYS = new Set([
   'APPRAISE_BASE_URL',

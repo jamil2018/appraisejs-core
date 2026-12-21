@@ -32,17 +32,9 @@ export function normalizeSuiteSelection(
     }
   }
 
-  const selectedChildIds = selection.testCaseIds.filter(testCaseId => childIds.includes(testCaseId))
+  const selectedChildIds = [...new Set(selection.testCaseIds.filter(testCaseId => childIds.includes(testCaseId)))]
   if (selectedChildIds.length === 0) {
     return null
-  }
-
-  if (selectedChildIds.length === childIds.length) {
-    return {
-      testSuiteId: testSuite.id,
-      runAll: true,
-      testCaseIds: [],
-    }
   }
 
   return {
@@ -96,15 +88,6 @@ export function applyChildCheckboxSelection(
     return next
   }
 
-  if (nextSelectedIds.size === childIds.length) {
-    next[testSuite.id] = {
-      testSuiteId: testSuite.id,
-      runAll: true,
-      testCaseIds: [],
-    }
-    return next
-  }
-
   next[testSuite.id] = {
     testSuiteId: testSuite.id,
     runAll: false,
@@ -118,17 +101,19 @@ export function buildNormalizedSelectionsFromDraft(
   testSuites: TestSuitePickerRow[],
   draftSelections: DraftSelectionMap,
 ): TestSuiteSelection[] {
-  return testSuites.reduce<TestSuiteSelection[]>((selections, testSuite) => {
-    const selection = draftSelections[testSuite.id]
-    if (selection !== null && selection !== undefined) {
-      const normalizedSelection = normalizeSuiteSelection(testSuite, selection)
-      if (normalizedSelection) {
-        selections.push(normalizedSelection)
-      }
-    }
-
-    return selections
-  }, [])
+  const available = new Map(testSuites.map(testSuite => [testSuite.id, testSuite]))
+  return Object.values(draftSelections).flatMap(selection => {
+    const suite = available.get(selection.testSuiteId)
+    // Preserve stale selections for the server to refuse. Dropping them here
+    // can silently narrow a user's requested run when suite data changes.
+    if (
+      !suite ||
+      (!selection.runAll && selection.testCaseIds.some(id => !suite.testCases.some(item => item.id === id)))
+    )
+      return [selection]
+    const normalized = normalizeSuiteSelection(suite, selection)
+    return normalized ? [normalized] : [selection]
+  })
 }
 
 export function suiteMatchesQuery(testSuite: TestSuitePickerRow, query: string): boolean {

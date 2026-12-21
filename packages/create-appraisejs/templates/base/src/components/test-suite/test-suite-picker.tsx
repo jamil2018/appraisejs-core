@@ -143,7 +143,10 @@ function TestSuitePicker({
       }
 
       const normalizedSelection = normalizeSuiteSelection(suite, selection)
-      if (normalizedSelection) {
+      if (
+        normalizedSelection &&
+        (selection.runAll || normalizedSelection.testCaseIds.length === selection.testCaseIds.length)
+      ) {
         suites.push({
           suite,
           selection: normalizedSelection,
@@ -221,6 +224,14 @@ function TestSuitePicker({
         </ScrollArea>
       </PickerBrowseDialogFrame>
 
+      {savedSuites.length !== selectedSuites.length && (
+        <div role="alert" className="flex items-center gap-2 text-sm">
+          Some selections are no longer available. Clear the selection and choose again.
+          <Button type="button" size="sm" variant="outline" onClick={() => onSave([])}>
+            Clear selection
+          </Button>
+        </div>
+      )}
       {savedSuites.length > 0 && (
         <div className="rounded-lg border bg-muted/20">
           <div className="border-b px-4 py-3 text-sm font-medium">{selectedLabel}</div>

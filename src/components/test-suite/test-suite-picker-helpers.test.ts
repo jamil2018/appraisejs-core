@@ -61,8 +61,8 @@ describe('test-suite-picker helpers', () => {
       }),
     ).toEqual({
       testSuiteId: 'suite-1',
-      runAll: true,
-      testCaseIds: [],
+      runAll: false,
+      testCaseIds: ['case-1', 'case-2'],
     })
   })
 
@@ -80,18 +80,35 @@ describe('test-suite-picker helpers', () => {
 
     const full = applyChildCheckboxSelection(partial, suite, 'case-2', true)
     expect(full).toEqual({
-      'suite-1': { testSuiteId: 'suite-1', runAll: true, testCaseIds: [] },
+      'suite-1': { testSuiteId: 'suite-1', runAll: false, testCaseIds: ['case-1', 'case-2'] },
     })
 
+    const grown = { ...suite, testCases: [...suite.testCases, { ...suite.testCases[0], id: 'later' }] }
+    expect(buildNormalizedSelectionsFromDraft([grown], full)).toEqual([full['suite-1']])
     expect(applySuiteCheckboxSelection(full, suite, false)).toEqual({})
   })
 
-  it('drops selections that are not present in the project-owned suite rows', () => {
+  it('does not count repeated child IDs as selecting a whole suite', () => {
+    expect(
+      normalizeSuiteSelection(suite, {
+        testSuiteId: 'suite-1',
+        runAll: false,
+        testCaseIds: ['case-1', 'case-1'],
+      }),
+    ).toEqual({ testSuiteId: 'suite-1', runAll: false, testCaseIds: ['case-1'] })
+  })
+
+  it('retains stale selections for the server to refuse instead of silently narrowing them', () => {
     expect(
       buildNormalizedSelectionsFromDraft([suite], {
         'other-project-suite': { testSuiteId: 'other-project-suite', runAll: true, testCaseIds: [] },
       }),
-    ).toEqual([])
+    ).toEqual([{ testSuiteId: 'other-project-suite', runAll: true, testCaseIds: [] }])
+    expect(
+      buildNormalizedSelectionsFromDraft([suite], {
+        'suite-1': { testSuiteId: 'suite-1', runAll: false, testCaseIds: ['case-1', 'removed'] },
+      }),
+    ).toEqual([{ testSuiteId: 'suite-1', runAll: false, testCaseIds: ['case-1', 'removed'] }])
   })
 
   it('matches suites against module, suite, tag, and child test text', () => {

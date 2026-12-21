@@ -30,7 +30,25 @@ describe('TestSuitePicker', () => {
     expect(onRefresh).toHaveBeenCalledOnce()
   })
 
-  it('saves a partial suite selection', async () => {
+  it('shows unavailable selections and lets the user clear them', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn()
+    render(
+      <TestSuitePicker
+        testSuites={[]}
+        selectedSuites={[{ testSuiteId: 'gone', runAll: true, testCaseIds: [] }]}
+        onSave={onSave}
+        triggerPlaceholder="Select suites"
+        dialogTitle="Select suites"
+        dialogDescription="Pick suites"
+        selectedLabel="Selected suites"
+      />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('no longer available')
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+    expect(onSave).toHaveBeenCalledWith([])
+  })
+  it.each([false, true])('preserves explicit child selection with both selected %s', async both => {
     const user = userEvent.setup()
     const onSave = vi.fn()
 
@@ -76,6 +94,7 @@ describe('TestSuitePicker', () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /checkout/i }))
     await user.click(screen.getByRole('checkbox', { name: 'Select test case Pay with card' }))
+    if (both) await user.click(screen.getByRole('checkbox', { name: 'Select test case Pay with wallet' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     await waitFor(() => {
@@ -83,7 +102,7 @@ describe('TestSuitePicker', () => {
         {
           testSuiteId: 'suite-1',
           runAll: false,
-          testCaseIds: ['case-1'],
+          testCaseIds: both ? ['case-1', 'case-2'] : ['case-1'],
         },
       ])
     })

@@ -26,20 +26,21 @@ export function normalizeSuiteSelection(
     }
   }
 
-  const selectedTestCaseIds = selection.testCaseIds.filter(testCaseId => availableTestCaseIds.includes(testCaseId))
-
-  if (selectedTestCaseIds.length === availableTestCaseIds.length) {
-    return {
-      testSuiteId: selection.testSuiteId,
-      runAll: true,
-      testCaseIds: [] as string[],
-    }
-  }
+  const selectedTestCaseIds = selection.testCaseIds
+  if (!selectedTestCaseIds.length || new Set(selectedTestCaseIds).size !== selectedTestCaseIds.length)
+    throw new ServiceError('Select each test case only once in a partial suite.', 'VALIDATION', 400)
+  const available = new Set(availableTestCaseIds)
+  if (selectedTestCaseIds.some(testCaseId => !available.has(testCaseId)))
+    throw new ServiceError(
+      'A selected test case is no longer available in this suite. Refresh the selection.',
+      'VALIDATION',
+      400,
+    )
 
   return {
     testSuiteId: selection.testSuiteId,
     runAll: false,
-    testCaseIds: selectedTestCaseIds,
+    testCaseIds: [...selectedTestCaseIds],
   }
 }
 

@@ -15,6 +15,9 @@ import {
   reconcileCancelledCapsuleTestRun,
 } from './runtime-capsule-stop-service'
 import { frozenRemoteEnvironmentPacketSnapshot } from '@/lib/runtime-capsule/frozen-environment-snapshot'
+import { checkAuthoredPageSetup } from './authored-page-preflight'
+import { buildCapsuleSelectionTagExpression } from '@/lib/runtime-capsule/command-receipt-sealer'
+import { MAX_CAPSULE_TAG_EXPRESSION_LENGTH } from '@/lib/runtime-capsule/command-receipt-contract'
 import type { TestRun as TestRunFormValue } from '@/constants/form-opts/test-run-form-opts'
 import { ServiceError } from '@/services/shared/errors'
 import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
@@ -292,6 +295,15 @@ async function resolveSuiteTestRunFilters(
   value: TestRunFormValue['testSuites'],
   targetProjectId: string,
 ): Promise<ResolvedTestRunFilters> {
+  if (new Set(value.map(selection => selection.testSuiteId)).size !== value.length)
+    throw new ServiceError('Select each test suite only once.', 'VALIDATION', 400)
+  for (const selection of value) {
+    if (
+      !selection.runAll &&
+      (!selection.testCaseIds.length || new Set(selection.testCaseIds).size !== selection.testCaseIds.length)
+    )
+      throw new ServiceError('Select each test case only once in a partial suite.', 'VALIDATION', 400)
+  }
   await ensureTestSuiteIdentifierTags(
     value.map(testSuite => testSuite.testSuiteId),
     targetProjectId,
@@ -327,10 +339,6 @@ async function resolveSuiteTestRunFilters(
 
   for (const suiteSelection of value) {
     const suiteResult = resolveSuiteSelectionFilter(selectedSuiteById.get(suiteSelection.testSuiteId), suiteSelection)
-    if (!suiteResult) {
-      continue
-    }
-
     suiteClauses.push(suiteResult.clause)
     testRunTestCases.push(...suiteResult.testRunTestCases)
   }
@@ -352,19 +360,19 @@ function resolveSuiteSelectionFilter(
       }
     | undefined,
   suiteSelection: TestRunFormValue['testSuites'][number],
-): { clause: string; testRunTestCases: TestRunTestCaseLink[] } | null {
+): { clause: string; testRunTestCases: TestRunTestCaseLink[] } {
   if (!selectedSuite || selectedSuite.testCases.length === 0) {
-    return null
+    throw new ServiceError(
+      'A selected test suite has no available test cases. Refresh the selection.',
+      'VALIDATION',
+      400,
+    )
   }
 
   const normalizedSelection = normalizeSuiteSelection(
     suiteSelection,
     selectedSuite.testCases.map(testCase => testCase.id),
   )
-
-  if (!normalizedSelection) {
-    return null
-  }
 
   const suiteIdentifierTag = getIdentifierTagByPrefix(selectedSuite.tags, 'ts_')
   if (!suiteIdentifierTag) {
@@ -1071,6 +1079,7 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
       )
     if (testCase.steps.length === 0)
       throw new ServiceError(`Authored test case ${testCase.id} has no executable Step Invocations.`, 'VALIDATION', 400)
+    const caseStart = invocations.length
     for (const step of testCase.steps) {
       try {
         invocations.push(stepInvocationSchema.parse(JSON.parse(step.invocationJson)))
@@ -1082,6 +1091,7 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
         )
       }
     }
+    checkAuthoredPageSetup(invocations.slice(caseStart).map(item => item.step))
   }
   const references = [...new Map(invocations.map(item => [`${item.step.id}@${item.step.version}`, item.step])).values()]
   const definitions = await prisma.stepDefinition.findMany({
@@ -1102,6 +1112,22 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
         400,
       )
   }
+  // Independent authored validation IDs are `authored_` plus a 64-character
+  // snapshot hash. The canonical builder therefore gives the exact final length
+  // before creating a TestRun or capsule.
+  const selectionExpression = buildCapsuleSelectionTagExpression(
+    selections.map(item => ({
+      validationId: `authored_${'0'.repeat(64)}`,
+      suiteId: item.testSuiteId,
+      caseId: item.testCaseId,
+    })),
+  )
+  if (selectionExpression.length > MAX_CAPSULE_TAG_EXPRESSION_LENGTH)
+    throw new ServiceError(
+      'This selection is too large for one run. Choose fewer test cases and start another run.',
+      'VALIDATION',
+      400,
+    )
   if (await isTestRunNameTaken(input.name, input.targetProjectId))
     throw new ServiceError('A test run with this name already exists.', 'VALIDATION', 400)
   const testRun = await prisma.$transaction(async tx => {

@@ -26,7 +26,9 @@ function canonicalCapsuleBaseUrl(value: string) {
   return parsed.toString()
 }
 
-function buildCapsuleSelectionTagExpression(cases: BuiltCapsuleFiles['cases']) {
+export function buildCapsuleSelectionTagExpression(
+  cases: Array<Pick<BuiltCapsuleFiles['cases'][number], 'validationId' | 'suiteId' | 'caseId'>>,
+) {
   return cases
     .map(item => `(@appraise_validation_${item.validationId} and @ts_${item.suiteId} and @tc_${item.caseId})`)
     .join(' or ')

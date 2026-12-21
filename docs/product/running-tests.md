@@ -9,6 +9,10 @@ If another tab saves an environment while you are editing it, Appraise keeps you
 asks you to review the newer version. Copy the changes you want to keep before reloading, then
 compare them with the saved environment and reapply what still belongs.
 
+Start each independent browser case by opening the environment or navigating to a URL before using a locator.
+Appraise checks required locator inputs in the opening built-in steps of each case before creating the run.
+It cannot infer page setup inside a custom composition.
+
 ## Choosing a run type
 
 For an independent run choose **By Test Suites** for an explicit suite selection or **By Tags**
@@ -23,6 +27,12 @@ for matching cases across suites. Check the scope before starting. For a managed
 3. Review the target and selection, then choose **Start**. Open the run details and watch progress.
    If a prerequisite is missing, check the active project, saved case, suite membership and environment.
 
+Selecting a suite includes all its cases at start time. Selecting cases individually keeps those exact IDs, even
+when you check every case in the list.
+
+If a selected case has moved or was removed, refresh the suite selection before starting. A selection too large for
+one run is refused before a run is created. Choose fewer cases and start another run for the rest.
+
 For a case that fills a configured credential, **Start** waits for a saved local automation account or a configured
 environment password reference. If the process reference is missing, set that variable in the Appraise process and
 refresh the page. Enter the variable name in the environment, not its secret value.
@@ -32,7 +42,6 @@ refresh the page. Enter the variable name in the environment, not its secret val
 If you cancel while a browser is still starting, Appraise attempts to close it. A run can stay
 in **Cancelling** if the browser never confirms closure. Check the run diagnostics and the
 original machine before retrying. Avoid starting a duplicate run while the outcome is unclear.
-
 
 Open **Technical logs** on the run details page. For more than 500 lines, use **Earlier** and
 **Later** to move through the output. **Search run logs** filters all loaded messages regardless
