@@ -9,7 +9,6 @@ import {
   updateModule,
 } from '@/services/module/module-service'
 import { runProjectAction } from '@/actions/project-action-response'
-import { unknownErrorToActionResponse } from '@/services/shared/errors'
 import { ActionResponse } from '@/types/form/actionHandler'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
@@ -20,7 +19,7 @@ export async function getAllModulesAction(): Promise<ActionResponse> {
     const project = await requireActiveProjectForMutation()
     const modules = await listModules(project.id)
     return { data: modules }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function previewModuleDeletionAction(projectId: string, ids: string[]) {
@@ -36,17 +35,20 @@ export async function previewModuleDeletionAction(projectId: string, ids: string
 export async function deleteModuleAction(ids: string[], projectId?: string): Promise<ActionResponse> {
   return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation(projectId)
-    await deleteModules(ids, project.id)
+    await deleteModules(ids, project.id, true)
     revalidatePath('/modules')
     return { message: 'Modules deleted successfully' }
   })
 }
 
 export async function createModuleAction(projectId: string, value: z.infer<typeof moduleSchema>) {
+  const input = moduleSchema.extend({ name: z.string().trim().min(1), parentId: z.string().min(1) }).safeParse(value)
+  if (!input.success) return { status: 400, success: false, error: 'Invalid module input.' }
+  const scope = z.string().min(1).safeParse(projectId)
+  if (!scope.success) return { status: 400, success: false, error: 'Invalid project scope.' }
   return runProjectAction(async () => {
-    const input = moduleSchema.extend({ name: z.string().trim().min(1), parentId: z.string().min(1) }).parse(value)
-    const project = await requireActiveProjectForMutation(z.string().min(1).parse(projectId))
-    const newModule = await createModule(input, project.id)
+    const project = await requireActiveProjectForMutation(scope.data)
+    const newModule = await createModule(input.data, project.id)
     revalidatePath('/modules')
     revalidatePath('/authoring')
     return {
@@ -62,10 +64,13 @@ export async function updateModuleAction(
   id?: string,
   expectedUpdatedAt?: string,
 ): Promise<ActionResponse> {
+  const input = moduleSchema.extend({ name: z.string().trim().min(1) }).safeParse(value)
+  if (!input.success) return { status: 400, success: false, error: 'Invalid module input.' }
+  const scope = z.string().min(1).safeParse(projectId)
+  if (!scope.success) return { status: 400, success: false, error: 'Invalid project scope.' }
   return runProjectAction(async () => {
-    const input = moduleSchema.extend({ name: z.string().trim().min(1) }).parse(value)
-    const project = await requireActiveProjectForMutation(z.string().min(1).parse(projectId))
-    const updatedModule = await updateModule(id, input, project.id, expectedUpdatedAt)
+    const project = await requireActiveProjectForMutation(scope.data)
+    const updatedModule = await updateModule(id, input.data, project.id, expectedUpdatedAt)
     revalidatePath('/authoring')
     revalidatePath('/modules')
     return {

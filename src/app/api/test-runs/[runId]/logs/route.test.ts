@@ -76,6 +76,63 @@ describe('test run logs route', () => {
     },
   )
 
+  it('uses the explicitly selected project when a different project cookie is present', async () => {
+    const projects = new Map([
+      ['run-a:project-a', { id: 'db-a', status: TestRunStatus.COMPLETED }],
+      ['run-b:project-b', { id: 'db-b', status: TestRunStatus.COMPLETED }],
+    ])
+    mockTestRunFindUnique.mockImplementation(
+      async ({ where }: { where: { runId: string; targetProjectId: string } }) =>
+        projects.get(`${where.runId}:${where.targetProjectId}`) ?? null,
+    )
+    const selected = await GET(
+      new NextRequest('http://localhost/api/test-runs/run-b/logs?targetProjectId=project-b', {
+        headers: { Accept: 'text/event-stream', Cookie: 'appraise-active-project=project-a' },
+      }),
+      { params: Promise.resolve({ runId: 'run-b' }) },
+    )
+    expect(selected.status).toBe(200)
+    await expect(selected.text()).resolves.toBe('event: archived\ndata: {}\n\n')
+    expect(mockTestRunFindUnique).toHaveBeenCalledWith({
+      where: { runId: 'run-b', targetProjectId: 'project-b' },
+      select: { id: true, status: true },
+    })
+    const cookieFallback = await GET(
+      new NextRequest('http://localhost/api/test-runs/run-a/logs', {
+        headers: { Accept: 'text/event-stream', Cookie: 'appraise-active-project=project-a' },
+      }),
+      { params: Promise.resolve({ runId: 'run-a' }) },
+    )
+    expect(cookieFallback.status).toBe(200)
+    await expect(cookieFallback.text()).resolves.toBe('event: archived\ndata: {}\n\n')
+    const wrong = await GET(
+      new NextRequest('http://localhost/api/test-runs/run-b/logs?targetProjectId=project-a', {
+        headers: { Accept: 'text/event-stream', Cookie: 'appraise-active-project=project-a' },
+      }),
+      { params: Promise.resolve({ runId: 'run-b' }) },
+    )
+    expect(wrong.status).toBe(404)
+    await wrong.body?.cancel()
+  })
+
+  it('does not throw when a missing-run SSE response is cancelled before its close timer', async () => {
+    vi.useFakeTimers()
+    try {
+      mockTestRunFindUnique.mockResolvedValue(null)
+      const response = await GET(
+        new NextRequest('http://localhost/api/test-runs/missing/logs?targetProjectId=project-a', {
+          headers: { Accept: 'text/event-stream' },
+        }),
+        { params: Promise.resolve({ runId: 'missing' }) },
+      )
+      expect(response.status).toBe(404)
+      await response.body?.cancel()
+      await vi.advanceTimersByTimeAsync(100)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('returns only stderr entries for errorsOnly mode', async () => {
     const response = await GET(
       new NextRequest('http://localhost/api/test-runs/run-1/logs?targetProjectId=project-1&mode=errorsOnly'),

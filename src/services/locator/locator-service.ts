@@ -12,6 +12,7 @@ import type { SavePickedLocatorRequest } from '@/types/locator-picker'
 import { createLocatorGroup } from '@/services/locator-group/locator-group-service'
 import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import {
+  prepareManualResourceDeletion,
   prepareManualResourceEdit,
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
@@ -176,7 +177,7 @@ export async function listLocators(targetProjectId: string) {
   })
 }
 
-export async function deleteLocators(ids: string[], targetProjectId: string) {
+export async function deleteLocators(ids: string[], targetProjectId: string, manual = false) {
   if (!Array.isArray(ids) || ids.length > sharedResourceBounds.keys || !ids.every(isSharedResourceId))
     refuse('REQUEST_SCOPE_OR_BOUNDS')
   const requested = [...new Set(ids)].sort(compare)
@@ -201,11 +202,21 @@ export async function deleteLocators(ids: string[], targetProjectId: string) {
     const active = found.filter(row => row.archivedAt === null)
     if (!active.length) return { count: 0 }
     const existing = await collectLocatorEffects(tx, targetProjectId, active)
-    await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+    const batch = {
       existing,
       newRoots: [],
-      deleted: active.map(row => ({ kind: 'LOCATOR', resourceId: row.id })),
-    })
+      deleted: active.map(row => ({ kind: 'LOCATOR' as const, resourceId: row.id })),
+    }
+    let finish: (() => Promise<void>) | undefined
+    if (manual)
+      finish = await prepareManualResourceDeletion(
+        tx,
+        targetProjectId,
+        batch,
+        'LOCATOR',
+        active.map(row => row.id),
+      )
+    else await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
     const result = await tx.locator.deleteMany({
       where: {
         id: { in: active.map(row => row.id).sort(compare) },
@@ -215,6 +226,7 @@ export async function deleteLocators(ids: string[], targetProjectId: string) {
       },
     })
     if (result.count !== active.length) refuse('DELETE_COUNT_MISMATCH')
+    if (finish) await finish()
     return result
   })
 }
@@ -329,8 +341,8 @@ const savePickedLocatorSchema = z.object({
   locatorId: z.string().min(1).optional(),
   expectedUpdatedAt: z.string().optional(),
   sessionId: z.string().min(1).optional(),
-  locatorName: z.string().min(1, { message: 'Locator name is required.' }),
-  selector: z.string().min(1, { message: 'Selector is required.' }),
+  locatorName: z.string().trim().min(1, { message: 'Locator name is required.' }),
+  selector: z.string().trim().min(1, { message: 'Selector is required.' }),
   resolutionMode: z.enum(['existing', 'create']),
   existingLocatorGroupId: z.string().optional(),
   newLocatorGroupName: z.string().optional(),
@@ -357,7 +369,10 @@ export async function savePickedLocatorFromRequest(
   request: SavePickedLocatorRequest,
   targetProjectId: string,
 ): Promise<SavePickedLocatorOutcome> {
-  const value = Object.freeze(savePickedLocatorSchema.parse(request))
+  const parsed = savePickedLocatorSchema.safeParse(request)
+  if (!parsed.success)
+    return { kind: 'error', status: 400, message: 'Enter a locator name, selector and valid group selection.' }
+  const value = Object.freeze(parsed.data)
   const id = value.locatorId ?? randomUUID()
   if (!isSharedResourceId(targetProjectId)) refuse('REQUEST_SCOPE_OR_BOUNDS')
   const session = value.sessionId

@@ -9,7 +9,7 @@ import {
   updateEnvironment,
 } from '@/services/environment/environment-service'
 import { runProjectAction } from '@/actions/project-action-response'
-import { unknownErrorToActionResponse } from '@/services/shared/errors'
+import { ServiceError } from '@/services/shared/errors'
 import { ActionResponse } from '@/types/form/actionHandler'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
@@ -20,7 +20,7 @@ export async function getAllEnvironmentsAction(targetProjectId?: string): Promis
     const project = await requireActiveProjectForMutation(targetProjectId)
     const environments = await listEnvironments(project.id)
     return { data: environments }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function deleteEnvironmentAction(ids: string[]): Promise<ActionResponse> {
@@ -29,7 +29,7 @@ export async function deleteEnvironmentAction(ids: string[]): Promise<ActionResp
     await deleteEnvironments(ids, project.id)
     revalidatePath('/environments')
     return { message: 'Environments deleted successfully' }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function createEnvironmentAction(
@@ -37,7 +37,9 @@ export async function createEnvironmentAction(
   value: z.infer<typeof environmentSchema>,
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
-    environmentSchema.parse(value)
+    if (!environmentSchema.safeParse(value).success) {
+      throw new ServiceError('Invalid environment input.', 'VALIDATION', 400)
+    }
     const project = await requireActiveProjectForMutation()
     const newEnvironment = await createEnvironment(value, project.id)
     revalidatePath('/environments')
@@ -62,7 +64,9 @@ export async function updateEnvironmentAction(
   id?: string,
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
-    environmentSchema.parse(value)
+    if (!environmentSchema.safeParse(value).success) {
+      throw new ServiceError('Invalid environment input.', 'VALIDATION', 400)
+    }
     const project = await requireActiveProjectForMutation()
     const updatedEnvironment = await updateEnvironment(id, value, project.id)
     revalidatePath('/environments')

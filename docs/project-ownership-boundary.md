@@ -33,6 +33,14 @@ registered by canonical local path, or `REMOTE_BLACK_BOX`, registered by a norma
 Remote registration creates the initial default Environment and never fabricates workspace metadata, Git state,
 markers, or launch capability. Local registration retains those workspace-only capabilities. Both kinds use a unique
 `canonicalIdentity`; `canonicalPath` is optional and never substitutes for a remote origin.
+The local continuity marker at `.appraisejs/project.json` records the hub fingerprint and target identity. A
+registration may refresh a marker only when its schema, hub fingerprint, target ID, and target fingerprint match.
+If an existing marker is foreign, malformed, or reached through a symbolic link, registration remains successful
+and reports the marker write as skipped without changing the existing file.
+Marker publication stages and syncs a complete file in the same directory. A first write uses no-clobber publication;
+same-owner refresh replaces the marker atomically after rechecking ownership and file identity. Markers with multiple
+hard links are refused. These checks do not make the target workspace safe against an external process that replaces
+the marker directory or marker in the interval between the final check and filesystem publication.
 For web registration, choose **Local app** or **Remote app**. AppraiseJS creates and initializes the local project workspace automatically. An optional **Local app URL** creates a
 named, credential-free environment for that project using the same loopback origin reservation as the environment
 form. Registration selects the new project and resumes onboarding on the requested page. Removing a project is

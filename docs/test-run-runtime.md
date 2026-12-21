@@ -119,8 +119,10 @@ durations, statuses, identifiers, correlation tags and screenshot references ret
 
 On Windows, the browser runner checks local drive paths and owner-only permissions on run files.
 Its supervisor joins a private [Windows job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
-before launch. Completion requires browser closure and a drained job. A forced cleanup without those
-acknowledgements remains unverified. Native execution still requires a POSIX host.
+before launch. Completion requires a drained job and either acknowledged browser closure or an explicit
+no-launch acknowledgement after the worker seals future launch admission. On POSIX, the supervisor briefly
+defers an early stop until the worker installs its stop handler. Without that handshake, process exit remains
+unverified. Native execution still requires a POSIX host.
 
 Credential-bearing scenarios suppress Playwright traces and failed-step screenshots. Human IdP
 credentials and MFA codes remain in the Appraise-owned headed Discovery browser. A distinct fixture automation

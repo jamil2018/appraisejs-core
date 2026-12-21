@@ -1,7 +1,8 @@
 # Manual authoring in a local installation
 
 Case creation in one suite, case edits and versioned edits to modules, suites and their case membership,
-locator groups and individual locators can use a transaction-local proof. Publishing drafts, imports, deletion,
+locator groups and individual locators can use a transaction-local proof. Manual deletion has a separate
+transaction-local check described below. Publishing drafts, imports,
 automation, execution and Journey operations receive no authority from it. No domain is certified by this path.
 
 ## Registration and scope
@@ -31,15 +32,35 @@ Project deletion cascades to both tables. Retained resource guards still prohibi
    installation. Managed worker slots must be idle. Only completed or cancelled independent runs are
    allowed within the edited project.
 5. Every local root must match a live fresh-insert guard and the domain epochs must reconcile with insert
-   and edit counts. A single domain advance can touch several guards. ManualAuthoringBatchOffset records the extra guard advances per project and kind in the same transaction. The upper bound is 4,096 roots. Cross-project joins, unresolved foreign keys, archived or
+   and mutation counts. A single domain advance can touch several guards. ManualAuthoringBatchOffset records the extra guard advances per project and kind in the same transaction. The upper bound is 4,096 live and deleted identities combined. Cross-project joins, unresolved foreign keys, archived or
    managed roots, unverified locators, missing or stale edit versions and pending work cause refusal.
 6. Normal domain and resource compare-and-swap checks still run. Case creation reserves the new ID and
    advances one suite guard. Editing advances the case guard. A versioned case editor compares its original suite set with the current
    membership and guards every added or removed suite. Creation and moves invalidate stale suite editors. The same transaction
    writes the identifier and all children or rolls everything back. UNKNOWN remains UNKNOWN.
 
+## Manual deletion
+
+Only the project-scoped UI actions for modules, suites, cases, locator groups and locators request
+this check. The default service path and reviewed automated deletions still require normal coverage.
+The caller computes the complete affected set, including cascade targets and surviving cases, inside
+the write transaction. Existing dependency and history restrictions apply. A saved draft protects its
+suite. Locator references in authored steps, template defaults and draft content can also prevent deletion.
+
+For an eligible local project with UNKNOWN coverage, the writer checks the selection against live
+roots before it changes the guards. It records deletion time and advances each affected guard once,
+retaining the original identity and digest. The domain counters include deleted guards and account
+for same-domain batches. After the physical delete, the transaction checks the full inventory again.
+Every live root must still have one live guard. Each deleted guard must have a valid timestamp and
+positive epoch, and its identity must be absent from the corresponding table across all projects.
+Any mismatch rolls back the writes. A later edit repeats these checks. Removal cannot free an
+identity for reuse or promote coverage to COMPLETE.
+
 The proof assumes the local database and installed application are controlled by the operator. It does not
 authenticate a database supplied by an adversary. No existing first-publication receipt, installer trust
 decision, or Journey evidence is synthesized by this path.
 
 See [Creating tests](product/creating-tests.md) for the user workflow.
+# Manual tag rename scope
+
+The explicit Modify Tag form may rename an active filter tag linked to authored cases and suites under UNKNOWN coverage only with its exact saved edit version and unchanged tag expression. The manual proof checks app-created local provenance, the complete linked case/suite set, retained guards and protected history in the owning transaction. Completed independent run-tag associations remain by ID; deletion of a tag linked to any run remains blocked. Imported, managed and Journey-owned state keeps the ordinary refusal.

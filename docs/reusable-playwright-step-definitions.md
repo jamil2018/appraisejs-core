@@ -26,6 +26,10 @@ deleted with its exact optimistic revision. A human-authored published version c
 version draft; source-owned definitions remain versioned through source registration. Deprecation removes a ready
 version from default discovery while preserving exact historical resolution. Published versions are never deleted.
 
+The app saves draft source, examples and compiled output in the local database. Deleting the exact draft revision
+also removes its database artifacts. The app no longer creates a second copy in `.appraise/step-definitions/drafts`.
+Files left by earlier versions are untouched. Published versions retain their reviewed artifacts.
+
 The human editor separates technical execution checks, exact publication review, and immutable publication into
 distinct actions. Untouched generated handler scaffolds cannot pass execution checks. A successful publication keeps
 its version receipt visible until the user explicitly opens the library or starts another draft. The legacy

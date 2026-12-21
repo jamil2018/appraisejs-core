@@ -108,3 +108,15 @@ describe('case-template edit version', () => {
     expect(tx.templateTestCase.update).not.toHaveBeenCalled()
   })
 })
+
+it.each(['   ', ' a ', '\t\n', '\u00a0\u3000 ', 42, undefined])(
+  'refuses invalid title %j before any write',
+  async title => {
+    vi.clearAllMocks()
+    const value = { title, steps: [], flowBlocks: [] } as never
+    await expect(createTemplateTestCase(value, 'p')).rejects.toMatchObject({ statusCode: 400 })
+    await expect(updateTemplateTestCase('t', value, 'p')).rejects.toMatchObject({ statusCode: 400 })
+    expect(prisma.templateTestCase.create).not.toHaveBeenCalled()
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+  },
+)

@@ -3,7 +3,7 @@ import {
   stepInvocationSchema,
   validateStepInvocationInputs,
 } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
-import type { Prisma } from '@prisma/client'
+import { TagType, type Prisma } from '@prisma/client'
 import {
   isSharedResourceId,
   sharedResourceBounds,
@@ -27,7 +27,19 @@ export type ManualResourceEdit = {
   kind: 'MODULE' | 'TEST_SUITE' | 'LOCATOR_GROUP' | 'LOCATOR'
   resourceId: string
 }
-type Selection = ManualResourceEdit | ManualCaseSave | { operation: 'preview'; caseId: string }
+export type ManualDeletion = {
+  operation: 'delete' | 'verify-deletion'
+  deleted: readonly { kind: SharedResourceKind; resourceId: string }[]
+}
+export type ManualTagNameEdit = {
+  operation: 'tag-name'
+  tagId: string
+  currentName: string
+  tagExpression: string
+  expectedUpdatedAt: string
+  linked: readonly { kind: 'TEST_CASE' | 'TEST_SUITE'; resourceId: string }[]
+}
+type Selection = ManualDeletion | ManualResourceEdit | ManualCaseSave | ManualTagNameEdit | { operation: 'preview'; caseId: string }
 const roots = {
   MODULE: 'Module',
   LOCATOR_GROUP: 'LocatorGroup',
@@ -107,7 +119,12 @@ async function verifiedRoots(tx: Tx, projectId: string) {
     where: { targetProjectId: projectId },
     take: 6,
   })
-  if (guards.length > limit || domains.length !== sharedResourceKinds.length) return null
+  if (
+    guards.length > limit ||
+    domains.length !== sharedResourceKinds.length ||
+    guards.some(g => !sharedResourceKinds.some(kind => g.kind === kind))
+  )
+    return null
   const offsets = await tx.manualAuthoringBatchOffset.findMany({ where: { projectId }, take: 6 })
   if (
     offsets.length > sharedResourceKinds.length ||
@@ -129,14 +146,33 @@ async function verifiedRoots(tx: Tx, projectId: string) {
     const ids = new Set(rows.map(r => r.id))
     all.set(kind, ids)
     const owned = guards.filter(g => g.kind === kind)
-    if (owned.length !== ids.size) return null
+    // Deletion is a terminal guard transition. It does not erase the original
+    // insertion, its domain epoch, or any subsequent mutation epochs.
+    if (owned.filter(g => g.resourceState === 'LIVE').length !== ids.size) return null
+    if (owned.some(g => g.resourceState === 'DELETED')) {
+      const reused = await tx.$queryRawUnsafe<unknown[]>(
+        'SELECT 1 FROM QualityJourneySharedResourceGuard g JOIN main."' +
+          roots[kind] +
+          '" r ON r.id=g.resourceId WHERE g.targetProjectId=? AND g.kind=? AND g.resourceState=? LIMIT 1',
+        projectId,
+        kind,
+        'DELETED',
+      )
+      if (reused.length) return null
+    }
     let epoch = 0
     for (const g of owned) {
       if (
-        !ids.has(g.resourceId) ||
+        !isSharedResourceId(g.resourceId) ||
+        (g.resourceState === 'LIVE'
+          ? !ids.has(g.resourceId) || g.deletedAt !== null
+          : g.resourceState !== 'DELETED' ||
+            ids.has(g.resourceId) ||
+            g.epoch < 1 ||
+            !g.deletedAt ||
+            !Number.isFinite(g.deletedAt.getTime()) ||
+            g.deletedAt < g.createdAt) ||
         g.coverageState !== 'COMPLETE_V1' ||
-        g.resourceState !== 'LIVE' ||
-        g.deletedAt !== null ||
         !Number.isSafeInteger(g.epoch) ||
         g.epoch < 0 ||
         !Number.isFinite(g.createdAt.getTime()) ||
@@ -157,8 +193,8 @@ async function verifiedRoots(tx: Tx, projectId: string) {
       row.state !== 'UNKNOWN' ||
       row.protocolVersion !== 1 ||
       row.epoch !== epoch - (offsets.find(offset => offset.kind === kind)?.extra ?? 0) ||
-      row.epoch < ids.size ||
-      owned.some(g => g.epoch > row.epoch - ids.size) ||
+      row.epoch < owned.length ||
+      owned.some(g => g.epoch > row.epoch - owned.length) ||
       epoch >= sharedResourceBounds.epoch ||
       !Number.isFinite(row.createdAt.getTime()) ||
       [
@@ -172,8 +208,35 @@ async function verifiedRoots(tx: Tx, projectId: string) {
     )
       return null
   }
-  if ([...all.values()].reduce((n, set) => n + set.size, 0) !== guards.length) return null
   return all
+}
+
+// Draft suite IDs and invocation inputs are not all foreign keys. Reject
+// removal while any surviving authored record still points to the selection.
+async function preservesReferences(tx: Tx, deleted: ManualDeletion['deleted']) {
+  const selected = (kind: SharedResourceKind) => deleted.filter(key => key.kind === kind).map(key => key.resourceId)
+  const suites = selected('TEST_SUITE')
+  if (
+    suites.length &&
+    (await tx.authoringScenarioDraft.findFirst({
+      where: { suiteId: { in: suites } },
+      select: { id: true },
+    }))
+  )
+    return false
+  const locators = selected('LOCATOR')
+  if (!locators.length) return true
+  const keys = JSON.stringify(locators)
+  const referenced = await tx.$queryRaw<unknown[]>`
+    WITH selected(id) AS (SELECT value FROM json_each(${keys}))
+    SELECT 1 FROM TestCaseStepParameter WHERE locatorId IN selected OR value IN selected
+    UNION ALL SELECT 1 FROM TemplateTestCaseStepParameter
+      WHERE locatorId IN selected OR defaultLocatorId IN selected OR defaultValue IN selected
+    UNION ALL SELECT 1 FROM TestCaseStep s, json_tree(s.invocationJson) j WHERE j.atom IN selected
+    UNION ALL SELECT 1 FROM TemplateTestCaseStep s, json_tree(s.invocationJson) j WHERE j.atom IN selected
+    UNION ALL SELECT 1 FROM AuthoringScenarioDraft d, json_tree(d.contentJson) j WHERE j.atom IN selected
+    LIMIT 1`
+  return referenced.length === 0
 }
 
 export async function verifyManualAuthoringScope(tx: Tx, projectId: string, selection: Selection) {
@@ -190,7 +253,37 @@ export async function verifyManualAuthoringScope(tx: Tx, projectId: string, sele
     return false
   const all = await verifiedRoots(tx, projectId)
   if (!all) return false
-  if (selection.operation === 'resource') {
+  if ('deleted' in selection) {
+    if (
+      !selection.deleted.length ||
+      selection.deleted.some(key => all.get(key.kind)?.has(key.resourceId) !== (selection.operation === 'delete'))
+    )
+      return false
+    if (selection.operation === 'delete' && !(await preservesReferences(tx, selection.deleted))) return false
+  } else if (selection.operation === 'tag-name') {
+    const tag = await tx.tag.findUnique({ where: { id: selection.tagId }, select: {
+      id: true, targetProjectId: true, type: true, archivedAt: true, collaborationManaged: true,
+      name: true, tagExpression: true, updatedAt: true,
+    } })
+    if (!tag || tag.targetProjectId !== projectId || tag.type !== TagType.FILTER ||
+      tag.archivedAt !== null || tag.collaborationManaged || tag.name !== selection.currentName ||
+      tag.tagExpression !== selection.tagExpression || tag.updatedAt.toISOString() !== selection.expectedUpdatedAt ||
+      !selection.linked.length || selection.linked.length > sharedResourceBounds.keys) return false
+    const linked = [
+      ...(await tx.testCase.findMany({ where: { tags: { some: { id: tag.id } } },
+        select: { id: true, targetProjectId: true }, take: sharedResourceBounds.keys + 1 }))
+        .map(row => ({ kind: 'TEST_CASE' as const, resourceId: row.id, targetProjectId: row.targetProjectId })),
+      ...(await tx.testSuite.findMany({ where: { tags: { some: { id: tag.id } } },
+        select: { id: true, targetProjectId: true }, take: sharedResourceBounds.keys + 1 }))
+        .map(row => ({ kind: 'TEST_SUITE' as const, resourceId: row.id, targetProjectId: row.targetProjectId })),
+    ]
+    const key = (row: { kind: string; resourceId: string }) => `${row.kind}\0${row.resourceId}`
+    const expected = selection.linked.map(key).sort()
+    const actual = linked.map(key).sort()
+    if (linked.length !== selection.linked.length || linked.some(row => row.targetProjectId !== projectId ||
+      !all.get(row.kind)?.has(row.resourceId)) || new Set(expected).size !== expected.length ||
+      expected.some((value, index) => value !== actual[index])) return false
+  } else if (selection.operation === 'resource') {
     if (!all.get(selection.kind)?.has(selection.resourceId)) return false
   } else if (selection.operation === 'create') {
     if (selection.suiteIds.length !== 1 || !all.get('TEST_SUITE')?.has(selection.suiteIds[0])) return false

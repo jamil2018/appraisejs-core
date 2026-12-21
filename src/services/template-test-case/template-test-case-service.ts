@@ -1,3 +1,4 @@
+import { stepInvocationSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 import prisma from '@/config/db-config'
 import { templateTestCaseSchema } from '@/constants/form-opts/template-test-case-form-opts'
 import { ServiceError } from '@/services/shared/errors'
@@ -83,6 +84,12 @@ export async function deleteTemplateTestCases(ids: string[], targetProjectId: st
   })
 }
 
+function validatedTemplateTitle(input: unknown) {
+  const title = templateTestCaseSchema.shape.title.safeParse(input)
+  if (!title.success) throw new ServiceError('Title must be at least 3 characters', 'VALIDATION', 400)
+  return title.data
+}
+
 async function validateStepInvocations(value: TemplateTestCaseInput) {
   const definitions = await resolveReadyExactStepDefinitions(value.steps)
   if (!definitions)
@@ -100,20 +107,51 @@ function prepareTemplateTestCaseWrites(
   }
 }
 
+async function checkTemplateLocators(
+  tx: Prisma.TransactionClient,
+  targetProjectId: string,
+  prepared: ReturnType<typeof prepareTemplateTestCaseWrites>,
+  definitions: Awaited<ReturnType<typeof validateStepInvocations>>,
+) {
+  const ids = new Set<string>()
+  const refuse = () => new ServiceError('Select active locators from this project.', 'VALIDATION', 400)
+  // Inspect the exact serialized invocation and the editable parameter defaults independently.
+  for (const [index, step] of prepared.steps.entries()) {
+    const { inputs } = stepInvocationSchema.parse(JSON.parse(step.invocationJson))
+    for (const field of definitions[index].inputs) {
+      if (field.type !== 'locator') continue
+      const id = Object.hasOwn(inputs, field.name) ? inputs[field.name] : field.defaultValue
+      if (id === undefined && !field.required) continue
+      if (typeof id !== 'string' || !id.trim()) throw refuse()
+      ids.add(id)
+    }
+    for (const parameter of step.parameters.create) {
+      if (parameter.type === 'LOCATOR') ids.add(parameter.defaultValue)
+    }
+  }
+  if (!ids.size) return
+  const count = await tx.locator.count({ where: { id: { in: [...ids] }, targetProjectId, archivedAt: null } })
+  if (count !== ids.size) throw refuse()
+}
+
 export async function createTemplateTestCase(
   value: TemplateTestCaseInput,
   targetProjectId: string,
 ): Promise<TemplateTestCase> {
+  const title = validatedTemplateTitle(value.title)
   const definitions = await validateStepInvocations(value)
   const prepared = prepareTemplateTestCaseWrites(value, definitions)
-  return prisma.templateTestCase.create({
-    data: {
-      name: value.title,
-      description: value.description ?? '',
-      targetProjectId,
-      steps: { create: prepared.steps },
-      flowBlocks: { create: prepared.flowBlocks },
-    },
+  return prisma.$transaction(async tx => {
+    await checkTemplateLocators(tx, targetProjectId, prepared, definitions)
+    return tx.templateTestCase.create({
+      data: {
+        name: title,
+        description: value.description ?? '',
+        targetProjectId,
+        steps: { create: prepared.steps },
+        flowBlocks: { create: prepared.flowBlocks },
+      },
+    })
   })
 }
 
@@ -144,6 +182,7 @@ export async function updateTemplateTestCase(
       400,
     )
   }
+  const title = validatedTemplateTitle(value.title)
   const definitions = await validateStepInvocations(value)
   const prepared = prepareTemplateTestCaseWrites(value, definitions)
 
@@ -154,6 +193,7 @@ export async function updateTemplateTestCase(
     })
     if (!current) throw new ServiceError('Template test case not found', 'NOT_FOUND', 404)
     const editVersion = authoringEditVersion(current.updatedAt, expectedUpdatedAt)
+    await checkTemplateLocators(tx, targetProjectId, prepared, definitions)
     const steps = await tx.templateTestCaseStep.findMany({ where: { templateTestCaseId: id }, select: { id: true } })
     const stepIds = steps.map(step => step.id)
     if (stepIds.length > 0) {
@@ -168,7 +208,7 @@ export async function updateTemplateTestCase(
       return await tx.templateTestCase.update({
         where: { id, ...(editVersion ? { targetProjectId, archivedAt: null, updatedAt: editVersion.expected } : {}) },
         data: {
-          name: value.title,
+          name: title,
           description: value.description ?? '',
           steps: { create: prepared.steps },
           flowBlocks: { create: prepared.flowBlocks },

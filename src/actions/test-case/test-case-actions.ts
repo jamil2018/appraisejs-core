@@ -12,20 +12,20 @@ import {
   updateTestCaseFromInput,
 } from '@/services/test-case/test-case-service'
 import { runProjectAction } from '@/actions/project-action-response'
-import { unknownErrorToActionResponse } from '@/services/shared/errors'
+import { ServiceError } from '@/services/shared/errors'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 
 export async function getAllTestCasesAction(): Promise<ActionResponse> {
   return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
     return { data: await listTestCases(project.id) }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function deleteTestCaseAction(ids: string[]): Promise<ActionResponse> {
   return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
-    await deleteTestCasesByIds(ids, project.id)
+    await deleteTestCasesByIds(ids, project.id, true)
     revalidatePath('/test-cases')
     return { message: 'Test case(s) deleted successfully' }
   })
@@ -33,7 +33,9 @@ export async function deleteTestCaseAction(ids: string[]): Promise<ActionRespons
 
 export async function createTestCaseAction(value: z.infer<typeof testCaseSchema>): Promise<ActionResponse> {
   return runProjectAction(async () => {
-    testCaseSchema.parse(value)
+    if (!testCaseSchema.safeParse(value).success) {
+      throw new ServiceError('Invalid test case input.', 'VALIDATION', 400)
+    }
     const project = await requireActiveProjectForMutation()
     const newTestCase = await createTestCaseFromInput(value, project.id)
     revalidatePath('/test-cases')
@@ -62,7 +64,9 @@ export async function updateTestCaseAction(
     }
   }
   return runProjectAction(async () => {
-    testCaseSchema.parse(value)
+    if (!testCaseSchema.safeParse(value).success) {
+      throw new ServiceError('Invalid test case input.', 'VALIDATION', 400)
+    }
     const project = await requireActiveProjectForMutation()
     const testCase =
       expectedSuiteIds === undefined

@@ -18,6 +18,7 @@ let draining = false
 let stopped = false
 let resourceState = 'none'
 let resourceBuffer = ''
+let requireRuntimeBrowserClose = false
 
 process.on('SIGTERM', () => {})
 
@@ -62,6 +63,11 @@ async function waitForChildClose(timeoutMs) {
 }
 
 async function terminateMembers(termWaitMs) {
+  if (stopped && requireRuntimeBrowserClose && resourceState === 'none') {
+    const deadline = Date.now() + 1500
+    while (!childExited && resourceState === 'none' && Date.now() < deadline)
+      await new Promise(resolve => setTimeout(resolve, 25))
+  }
   if ((await members()).length === 0) return true
   process.kill(-process.pid, 'SIGTERM')
   return waitForDrain(termWaitMs)
@@ -69,7 +75,11 @@ async function terminateMembers(termWaitMs) {
 
 async function escalateGroup() {
   // The callback flushes protocol evidence before self-inclusive SIGKILL.
-  await send({ type: 'escalating', browserClosed: resourceState === 'closed' })
+  await send({
+    type: 'escalating',
+    browserClosed: resourceState === 'closed',
+    browserLaunchSkipped: resourceState === 'skipped',
+  })
   process.kill(-process.pid, 'SIGKILL')
 }
 
@@ -87,7 +97,12 @@ async function drain(termWaitMs = 1500, killWaitMs = 2000) {
         if (Date.now() >= deadline) throw new Error('Job did not drain.')
         await new Promise(resolve => setTimeout(resolve, 25))
       }
-      await send({ type: 'finished', jobDrained: true, browserClosed: resourceState === 'closed' })
+      await send({
+        type: 'finished',
+        jobDrained: true,
+        browserClosed: resourceState === 'closed',
+        browserLaunchSkipped: resourceState === 'skipped',
+      })
       process.exit(completionCode())
     }
     await finishDrain(termWaitMs, killWaitMs)
@@ -109,7 +124,11 @@ async function finishDrain(termWaitMs, killWaitMs) {
     process.kill(-process.pid, 'SIGKILL')
     return
   }
-  await send({ type: 'finished', browserClosed: resourceState === 'closed' })
+  await send({
+    type: 'finished',
+    browserClosed: resourceState === 'closed',
+    browserLaunchSkipped: resourceState === 'skipped',
+  })
   process.exit(completionCode())
 }
 
@@ -119,7 +138,8 @@ function completionCode() {
 }
 
 const transitions = {
-  none: { 'appraise.browser.launch-intent.v1': 'launching' },
+  none: { 'appraise.browser.stop-ready.v1': 'ready', 'appraise.browser.launch-intent.v1': 'launching' },
+  ready: { 'appraise.browser.launch-intent.v1': 'launching', 'appraise.browser.launch-skipped.v1': 'skipped' },
   launching: { 'appraise.browser.closed.v1': 'closed' },
 }
 
@@ -157,6 +177,7 @@ async function startChild(message) {
     process.exit(1)
   }
   // The child receives precisely the sealed command, cwd and environment.
+  requireRuntimeBrowserClose = message.requireRuntimeBrowserClose === true
   child = spawn(message.command, message.args, {
     cwd: message.cwd,
     env: message.env,

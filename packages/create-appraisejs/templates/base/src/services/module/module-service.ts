@@ -1,7 +1,10 @@
 import { prepareManualResourceEdit } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import prisma from '@/config/db-config'
 import { randomUUID } from 'node:crypto'
-import { prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import {
+  prepareManualResourceDeletion,
+  prepareSharedResourceMutationInTransaction,
+} from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { collectSharedModuleMutationEffectsInTransaction } from '@/services/coordinator/quality-journey-shared-resource-module-mutation-effects-service'
 import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import { moduleSchema, ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
@@ -142,7 +145,7 @@ export async function previewModuleDeletion(ids: string[], targetProjectId: stri
   })
 }
 
-export async function deleteModules(ids: string[], targetProjectId: string): Promise<void> {
+export async function deleteModules(ids: string[], targetProjectId: string, manual = false): Promise<void> {
   if (!Array.isArray(ids) || ids.length > sharedResourceBounds.keys || !ids.every(isSharedResourceId))
     refuseModuleScope()
   const requested = Object.freeze([...new Set(ids)].sort(compareIds))
@@ -184,15 +187,19 @@ export async function deleteModules(ids: string[], targetProjectId: string): Pro
     // Cases survive both Suite membership and Locator deletion; guard their
     // changed descriptors without tombstoning those retained identities.
     const deleted = effects.existing.filter(key => key.kind !== 'TEST_CASE')
-    await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+    const batch = {
       existing: effects.existing,
       newRoots: [],
       deleted,
-    })
+    }
+    let finish: (() => Promise<void>) | undefined
+    if (manual) finish = await prepareManualResourceDeletion(tx, targetProjectId, batch, 'MODULE', activeIds)
+    else await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
     const result = await tx.module.deleteMany({
       where: { id: { in: roots }, targetProjectId, archivedAt: null, collaborationManaged: false },
     })
     if (result.count !== roots.length) refuseModuleScope()
+    if (finish) await finish()
   })
 }
 

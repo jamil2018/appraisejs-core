@@ -308,6 +308,208 @@ describe('target project service', () => {
     })
   })
 
+  it('refreshes the same marker through a real workspace alias', async () => {
+    const workspace = await createWorkspace()
+    const aliasRoot = await createWorkspace(null)
+    const alias = path.join(aliasRoot, 'alias')
+    await fs.symlink(workspace, alias, 'dir')
+    mockTargetProjectCreate.mockImplementation(async args => args.data)
+    mockTargetProjectUpdate.mockImplementation(async args => ({ ...targetProject, ...args.data }))
+    const targetProject = await registerTargetProject({ path: workspace })
+    mockTargetProjectFindUnique.mockResolvedValue(targetProject)
+    const aliasProject = await registerTargetProject({ path: alias })
+    expect(aliasProject.id).toBe(targetProject.id)
+    expect(aliasProject.canonicalPath).toBe(await fs.realpath(workspace))
+
+    await expect(writeTargetProjectMarker(targetProject, 'sha256:hub')).resolves.toMatchObject({ status: 'written' })
+    await expect(writeTargetProjectMarker(aliasProject, 'sha256:hub')).resolves.toMatchObject({
+      status: 'refreshed',
+      path: path.join(await fs.realpath(workspace), '.appraisejs', 'project.json'),
+    })
+  })
+
+  it.each([
+    [
+      'foreign hub',
+      JSON.stringify({
+        schema: 'appraise.target-project/v1',
+        hubFingerprint: 'sha256:other',
+        targetProjectId: 'target-1',
+        targetProjectFingerprint: 'sha256:target',
+      }),
+    ],
+    [
+      'foreign target',
+      JSON.stringify({
+        schema: 'appraise.target-project/v1',
+        hubFingerprint: 'sha256:hub',
+        targetProjectId: 'target-2',
+        targetProjectFingerprint: 'sha256:target',
+      }),
+    ],
+    [
+      'foreign fingerprint',
+      JSON.stringify({
+        schema: 'appraise.target-project/v1',
+        hubFingerprint: 'sha256:hub',
+        targetProjectId: 'target-1',
+        targetProjectFingerprint: 'sha256:other',
+      }),
+    ],
+    ['malformed marker', '{broken json'],
+  ])('preserves a %s marker byte for byte', async (_label, original) => {
+    const workspace = await createWorkspace()
+    const markerDirectory = path.join(workspace, '.appraisejs')
+    const markerPath = path.join(markerDirectory, 'project.json')
+    await fs.mkdir(markerDirectory)
+    await fs.writeFile(markerPath, original)
+    const targetProject = {
+      id: 'target-1',
+      kind: 'LOCAL_WORKSPACE',
+      canonicalPath: workspace,
+      displayName: 'Target app',
+      fingerprint: 'sha256:target',
+    } as Parameters<typeof writeTargetProjectMarker>[0]
+
+    await expect(writeTargetProjectMarker(targetProject, 'sha256:hub')).resolves.toMatchObject({
+      status: 'skipped',
+      warning: expect.stringContaining('Target project was registered'),
+    })
+    expect(await fs.readFile(markerPath, 'utf8')).toBe(original)
+  })
+
+  it('does not follow a marker or marker-directory symlink', async () => {
+    const workspace = await createWorkspace()
+    const elsewhere = await createWorkspace(null)
+    const canary = path.join(elsewhere, 'canary.json')
+    await fs.writeFile(canary, 'untouched')
+    const targetProject = {
+      id: 'target-1',
+      kind: 'LOCAL_WORKSPACE',
+      canonicalPath: workspace,
+      displayName: 'Target app',
+      fingerprint: 'sha256:target',
+    } as Parameters<typeof writeTargetProjectMarker>[0]
+    const markerDirectory = path.join(workspace, '.appraisejs')
+    await fs.symlink(elsewhere, markerDirectory, 'dir')
+    await expect(writeTargetProjectMarker(targetProject, 'sha256:hub')).resolves.toMatchObject({ status: 'skipped' })
+    await fs.unlink(markerDirectory)
+    await fs.mkdir(markerDirectory)
+    await fs.symlink(canary, path.join(markerDirectory, 'project.json'))
+    await expect(writeTargetProjectMarker(targetProject, 'sha256:hub')).resolves.toMatchObject({ status: 'skipped' })
+    expect(await fs.readFile(canary, 'utf8')).toBe('untouched')
+  })
+
+  it('does not clobber a competing first marker creation', async () => {
+    const workspace = await createWorkspace()
+    const first = {
+      id: 'target-1',
+      kind: 'LOCAL_WORKSPACE',
+      canonicalPath: workspace,
+      displayName: 'First',
+      fingerprint: 'sha256:first',
+    } as Parameters<typeof writeTargetProjectMarker>[0]
+    const second = { ...first, id: 'target-2', displayName: 'Second', fingerprint: 'sha256:second' }
+
+    const results = await Promise.all([
+      writeTargetProjectMarker(first, 'sha256:hub-1'),
+      writeTargetProjectMarker(second, 'sha256:hub-2'),
+    ])
+    expect(results.map(result => result.status).sort()).toEqual(['skipped', 'written'])
+    const marker = JSON.parse(await fs.readFile(path.join(workspace, '.appraisejs', 'project.json'), 'utf8')) as {
+      targetProjectId: string
+      hubFingerprint: string
+    }
+    const winner = results[0].status === 'written' ? first : second
+    expect(marker).toMatchObject({
+      targetProjectId: winner.id,
+      hubFingerprint: results[0].status === 'written' ? 'sha256:hub-1' : 'sha256:hub-2',
+    })
+  })
+
+  it.each([false, true])(
+    'keeps the previous marker intact after an interrupted staged write (existing: %s)',
+    async existing => {
+      const workspace = await createWorkspace()
+      const targetProject = {
+        id: 'target-1',
+        kind: 'LOCAL_WORKSPACE',
+        canonicalPath: workspace,
+        displayName: 'Target app',
+        fingerprint: 'sha256:target',
+      } as Parameters<typeof writeTargetProjectMarker>[0]
+      const markerDirectory = path.join(workspace, '.appraisejs')
+      const markerPath = path.join(markerDirectory, 'project.json')
+      if (existing) await writeTargetProjectMarker(targetProject, 'sha256:hub')
+      const before = existing ? await fs.readFile(markerPath, 'utf8') : undefined
+      const originalOpen = fs.open.bind(fs)
+      const open = vi.spyOn(fs, 'open').mockImplementation(async (file, flags, mode) => {
+        const handle = await originalOpen(file, flags, mode)
+        if (String(file).includes('.project.json.')) {
+          const originalWrite = handle.writeFile.bind(handle)
+          vi.spyOn(handle, 'writeFile').mockImplementation(async () => {
+            await originalWrite('partial')
+            throw new Error('injected interrupted write')
+          })
+        }
+        return handle
+      })
+      try {
+        await expect(writeTargetProjectMarker(targetProject, 'sha256:hub')).resolves.toMatchObject({
+          status: 'skipped',
+        })
+      } finally {
+        open.mockRestore()
+      }
+      expect(await fs.readdir(markerDirectory)).toEqual(existing ? ['project.json'] : [])
+      if (existing) expect(await fs.readFile(markerPath, 'utf8')).toBe(before)
+    },
+  )
+
+  it('refuses to refresh a marker with another hard link', async () => {
+    const workspace = await createWorkspace()
+    const targetProject = {
+      id: 'target-1',
+      kind: 'LOCAL_WORKSPACE',
+      canonicalPath: workspace,
+      displayName: 'Target app',
+      fingerprint: 'sha256:target',
+    } as Parameters<typeof writeTargetProjectMarker>[0]
+    await writeTargetProjectMarker(targetProject, 'sha256:hub')
+    const markerPath = path.join(workspace, '.appraisejs', 'project.json')
+    const linkedPath = path.join(workspace, 'linked-project.json')
+    await fs.link(markerPath, linkedPath)
+    const before = await fs.readFile(markerPath, 'utf8')
+    await expect(writeTargetProjectMarker(targetProject, 'sha256:hub')).resolves.toMatchObject({ status: 'skipped' })
+    expect(await fs.readFile(markerPath, 'utf8')).toBe(before)
+    expect(await fs.readFile(linkedPath, 'utf8')).toBe(before)
+  })
+
+  it('keeps a complete same-owner marker during competing refreshes', async () => {
+    const workspace = await createWorkspace()
+    const targetProject = {
+      id: 'target-1',
+      kind: 'LOCAL_WORKSPACE',
+      canonicalPath: workspace,
+      displayName: 'Target app',
+      fingerprint: 'sha256:target',
+    } as Parameters<typeof writeTargetProjectMarker>[0]
+    await writeTargetProjectMarker(targetProject, 'sha256:hub')
+    const results = await Promise.all([
+      writeTargetProjectMarker({ ...targetProject, displayName: 'First refresh' }, 'sha256:hub'),
+      writeTargetProjectMarker({ ...targetProject, displayName: 'Second refresh' }, 'sha256:hub'),
+    ])
+    expect(results.some(result => result.status === 'refreshed')).toBe(true)
+    expect(results.every(result => result.status === 'refreshed' || result.status === 'skipped')).toBe(true)
+    const marker = JSON.parse(await fs.readFile(path.join(workspace, '.appraisejs', 'project.json'), 'utf8')) as {
+      targetProjectId: string
+      hubFingerprint: string
+      displayName: string
+    }
+    expect(marker).toMatchObject({ targetProjectId: 'target-1', hubFingerprint: 'sha256:hub' })
+    expect(['First refresh', 'Second refresh']).toContain(marker.displayName)
+  })
+
   it('reports marker write failures as skipped without failing registration callers', async () => {
     const workspace = await createWorkspace()
     const blockedPath = path.join(workspace, 'package.json')

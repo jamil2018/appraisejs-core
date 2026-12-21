@@ -32,3 +32,23 @@ it('keeps rejected changes editable and explains an association conflict', async
   expect(route).toHaveValue('/catalog')
   expect(push).not.toHaveBeenCalled()
 })
+
+it('keeps Save disabled for a whitespace-only group name', async () => {
+  const user = userEvent.setup()
+  const onSubmitAction = vi.fn()
+  render(
+    <LocatorGroupForm
+      projectId="north"
+      defaultValues={{ name: 'Home', moduleId: 'm', route: '/' }}
+      moduleList={[{ id: 'm', name: 'Main' } as never]}
+      successTitle="Saved"
+      successMessage="Done"
+      onSubmitAction={onSubmitAction}
+    />,
+  )
+  const name = screen.getByPlaceholderText('Enter locator group name')
+  await user.clear(name)
+  await user.type(name, '   ')
+  expect(screen.getByRole('button', { name: /save/i })).toBeDisabled()
+  expect(onSubmitAction).not.toHaveBeenCalled()
+})

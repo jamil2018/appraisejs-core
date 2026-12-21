@@ -165,6 +165,15 @@ describe('managed cancellation completion receipt gate', () => {
     expect(current()).toMatchObject({ status: TestRunStatus.CANCELLED, result: TestRunResult.CANCELLED })
   })
 
+  it('accepts a durable no-launch acknowledgement after owned exit and final output', async () => {
+    const receipt = { ...exactReceipt(), runtimeBrowserCleanup: 'NO_LAUNCH_ACKNOWLEDGED' }
+    const { client, args, onTerminal, current } = await fixture(receipt)
+    await scheduleTestRunCompletion({ ...args, waitForProcess: vi.fn(async () => 0) })
+    await vi.waitFor(() => expect(onTerminal).toHaveBeenCalledOnce())
+    expect(client.testRun.updateMany).toHaveBeenCalled()
+    expect(current()).toMatchObject({ status: TestRunStatus.CANCELLED, result: TestRunResult.CANCELLED })
+  })
+
   it('leaves the run nonterminal when owned exit is unverified', async () => {
     const { client, args, onTerminal, current } = await fixture(null)
     await scheduleTestRunCompletion({

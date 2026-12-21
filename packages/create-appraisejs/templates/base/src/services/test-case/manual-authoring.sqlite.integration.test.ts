@@ -25,11 +25,14 @@ vi.mock('@/config/db-config', () => ({
 }))
 
 import { registerTargetProject } from '@/services/target-project/target-project-service'
-import { createModule } from '@/services/module/module-service'
+import { createModule, deleteModules } from '@/services/module/module-service'
 import { ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
 import { createTestSuiteFromInput } from '@/services/test-suite/test-suite-service'
 import { createLocatorGroup } from '@/services/locator-group/locator-group-service'
-import { prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import {
+  prepareManualResourceDeletion,
+  prepareSharedResourceMutationInTransaction,
+} from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { createTestCaseFromInput, updateTestCaseFromInput } from './test-case-service'
 
 const node = process.execPath
@@ -275,9 +278,20 @@ describe.sequential('manual authoring proof on real SQLite', () => {
     expect((await client.testCase.findUniqueOrThrow({ where: { id: caseId } })).title).toBe(before.title)
   })
 
+  it('blocks deletion of the module holding a case whose invocation references a locator', async () => {
+    const suite = await client.testSuite.findUniqueOrThrow({ where: { id: suiteId } })
+    const before = await coverage()
+    await expect(deleteModules([suite.moduleId], projectId, true)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await coverage()).toEqual(before)
+    expect(await client.locator.findUnique({ where: { id: headingLocatorId } })).not.toBeNull()
+  })
+
   it.each(['Journey', 'collaboration'])(
     'revokes the origin on %s creation and restores it only on transaction rollback',
     async kind => {
+      const root = await createModule({ name: 'Protected by ' + kind, parentId: ROOT_MODULE_UUID }, projectId)
+      const key = { kind: 'MODULE' as const, resourceId: root.id }
+      const before = await coverage()
       await expect(
         client.$transaction(async tx => {
           if (kind === 'Journey') {
@@ -302,14 +316,21 @@ describe.sequential('manual authoring proof on real SQLite', () => {
             })
           }
           expect(await tx.manualAuthoringOrigin.findUnique({ where: { projectId } })).toBeNull()
+          await expect(
+            prepareManualResourceDeletion(tx, projectId, { existing: [key], newRoots: [], deleted: [key] }, 'MODULE', [
+              root.id,
+            ]),
+          ).rejects.toMatchObject({ statusCode: 409 })
           throw new Error('rollback-revocation')
         }),
       ).rejects.toThrow('rollback-revocation')
+      expect(await coverage()).toEqual(before)
       expect(await client.manualAuthoringOrigin.findUnique({ where: { projectId } })).not.toBeNull()
     },
   )
 
   it('refuses an origin revoked by the resource ownership trigger', async () => {
+    const root = await createModule({ name: 'Imported project root', parentId: ROOT_MODULE_UUID }, projectId)
     await client.projectResourceOwnership.create({
       data: {
         entityType: 'QA',
@@ -322,6 +343,8 @@ describe.sequential('manual authoring proof on real SQLite', () => {
     })
     const before = await coverage()
     await expect(createTestCaseFromInput(caseInput('No origin'), projectId)).rejects.toThrow()
+    await expect(deleteModules([root.id], projectId, true)).rejects.toMatchObject({ statusCode: 409 })
+    expect(await client.module.findUnique({ where: { id: root.id } })).not.toBeNull()
     expect((await coverage()).map(row => row.epoch)).toEqual(before.map(row => row.epoch))
     expect(await client.manualAuthoringOrigin.findUnique({ where: { projectId } })).toBeNull()
   })

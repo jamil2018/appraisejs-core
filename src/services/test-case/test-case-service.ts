@@ -29,6 +29,7 @@ import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/sh
 import { flowBlockCreates, testCaseStepCreates } from '@/services/shared/authored-step-persistence'
 import { resolveReadyExactStepDefinitions } from '@/services/shared/step-invocation-validation'
 import {
+  prepareManualResourceDeletion,
   prepareManualCaseMutation,
   contendSharedResourceDomainsForJourneyCreation,
   prepareSharedResourceMutationInTransaction,
@@ -1031,7 +1032,12 @@ export async function deleteReviewedTestCasesInTransaction(
   )
 }
 
-async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetProjectId: string): Promise<void> {
+async function deleteTestCasesInTransaction(
+  tx: Tx,
+  requested: string[],
+  targetProjectId: string,
+  manual = false,
+): Promise<void> {
   const budget = { count: 0 }
   const cases = scoped(
     await tx.testCase.findMany({ where: { id: { in: requested } }, select: caseSelect, take: rowLimit + 1 }),
@@ -1052,14 +1058,17 @@ async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetP
   const owned = await children(tx, activeIds, targetProjectId, budget)
   const orphanIds = await orphanIdentifiers(tx, old.tags, activeIds, targetProjectId, budget)
   const deleted = keys(activeIds, [])
-  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+  const batch = {
     existing: keys(
       activeIds,
       old.suites.map(row => row.id),
     ),
     newRoots: [],
     deleted,
-  })
+  }
+  let finish: (() => Promise<void>) | undefined
+  if (manual) finish = await prepareManualResourceDeletion(tx, targetProjectId, batch, 'TEST_CASE', activeIds)
+  else await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
   await cleanDecisions()
   await removeChildren(tx, activeIds, owned)
   const result = await tx.testCase.deleteMany({
@@ -1080,9 +1089,10 @@ async function deleteTestCasesInTransaction(tx: Tx, requested: string[], targetP
     })
     if (cleanup.count !== orphanIds.length) refuse('IDENTIFIER_DELETE_COUNT')
   }
+  if (finish) await finish()
 }
 
-export async function deleteTestCasesByIds(ids: string[], targetProjectId: string): Promise<void> {
+export async function deleteTestCasesByIds(ids: string[], targetProjectId: string, manual = false): Promise<void> {
   if (
     !isSharedResourceId(targetProjectId) ||
     !Array.isArray(ids) ||
@@ -1092,7 +1102,7 @@ export async function deleteTestCasesByIds(ids: string[], targetProjectId: strin
     refuse('REQUESTED_IDS')
   const requested = [...new Set(ids)].sort(compare)
   if (!requested.length) return
-  await prisma.$transaction(tx => deleteTestCasesInTransaction(tx, requested, targetProjectId))
+  await prisma.$transaction(tx => deleteTestCasesInTransaction(tx, requested, targetProjectId, manual))
 }
 
 function savedScenarios(targetProjectId: string) {

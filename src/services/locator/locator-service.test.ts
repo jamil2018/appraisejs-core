@@ -222,6 +222,24 @@ describe('deleteLocators', () => {
 })
 
 describe('savePickedLocatorFromRequest', () => {
+  it('rejects blank or wrong-type manual names and selectors before session or persistence effects', async () => {
+    for (const candidate of [
+      input({ locatorName: '   ' }),
+      input({ locatorName: undefined as never }),
+      input({ locatorName: 12 as never }),
+      input({ selector: '   ' }),
+      input({ selector: undefined as never }),
+      input({ selector: 12 as never }),
+      input({ existingLocatorGroupId: 12 as never }),
+    ])
+      await expect(savePickedLocatorFromRequest(candidate, targetProjectId)).resolves.toMatchObject({
+        kind: 'error',
+        status: 400,
+      })
+    expect(sessions.markSaving).not.toHaveBeenCalled()
+    expect(root.$transaction).not.toHaveBeenCalled()
+    noMutation()
+  })
   it('refuses a missing or foreign picker session before any locator mutation', async () => {
     sessions.getSession.mockResolvedValueOnce(null)
     await expect(savePickedLocatorFromRequest(input(), targetProjectId)).resolves.toMatchObject({

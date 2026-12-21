@@ -35,11 +35,12 @@ type RuntimeBrowser = ChromiumBrowser | FirefoxBrowser | WebKitBrowser
 let browser: RuntimeBrowser
 let launchPromise: Promise<RuntimeBrowser> | undefined
 let closePromise: Promise<void> | undefined
+let stopping = false
 let currentScenarioStatus = 'unknown'
 
 // The managed supervisor supplies a private pipe at fd 3. Ordinary runtimes
 // have no such pipe; a Node IPC socket is deliberately never written to.
-function reportBrowserState(state: 'launch-intent' | 'closed'): void {
+function reportBrowserState(state: 'stop-ready' | 'launch-intent' | 'closed' | 'launch-skipped'): void {
   try {
     if (process.channel) {
       if (process.platform === 'win32' && process.env.TEST_RUN_ID && process.connected)
@@ -66,14 +67,32 @@ async function closeBrowser(): Promise<void> {
 if (process.platform === 'win32' && process.channel && process.env.TEST_RUN_ID) {
   process.on('message', message => {
     if ((message as { type?: string } | null)?.type !== 'appraise.browser.stop.v1') return
+    if (stopping) return
+    stopping = true
+    if (!launchPromise) {
+      // Flush the private IPC acknowledgement before exit; a callback failure
+      // leaves the supervisor without proof and therefore fails closed.
+      const deadline = setTimeout(() => process.exit(143), 500)
+      if (!process.connected) return process.exit(143)
+      process.send?.('appraise.browser.launch-skipped.v1', () => {
+        clearTimeout(deadline)
+        process.exit(143)
+      })
+      return
+    }
     void closeBrowser().finally(() => process.exit(143))
   })
   process.channel.unref()
 } else if (process.platform !== 'win32') {
-  let stopping = false
   process.on('SIGTERM', () => {
-    if (!launchPromise || stopping) return
+    if (stopping) return
     stopping = true
+    if (!launchPromise) {
+      // No launch can begin after this synchronous admission fence. This is
+      // explicit no-browser evidence, distinct from a successful close().
+      reportBrowserState('launch-skipped')
+      process.exit(143)
+    }
     // A browser can be detached before Playwright finishes its handshake. Let
     // Node run Playwright's exit cleanup before the supervisor's 1.5s escalation.
     // Only a successful closeBrowser() may acknowledge browser closure.
@@ -86,7 +105,12 @@ if (process.platform === 'win32' && process.channel && process.env.TEST_RUN_ID) 
   })
 }
 
+// The supervisor can defer an early stop until this handler is installed.
+// Its private pipe is the only source of this readiness signal.
+reportBrowserState('stop-ready')
+
 BeforeAll(async function () {
+  if (stopping) throw new Error('Managed browser launch was stopped before startup.')
   setDefaultTimeout(60000)
   const browserName = (process.env.BROWSER as BrowserName) || 'chromium'
   reportBrowserState('launch-intent')

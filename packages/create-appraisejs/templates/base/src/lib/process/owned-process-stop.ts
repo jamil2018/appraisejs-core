@@ -10,7 +10,7 @@ export type OwnedProcessStopObservation = {
   groupId: number
   observedAt: string
   supervisorProtocol: 'appraise.owned-supervisor/v1'
-  runtimeBrowserCleanup: 'CLOSE_ACKNOWLEDGED' | 'NOT_REQUIRED'
+  runtimeBrowserCleanup: 'CLOSE_ACKNOWLEDGED' | 'NO_LAUNCH_ACKNOWLEDGED' | 'NOT_REQUIRED'
 }
 
 export class OwnedProcessStopError extends Error {
@@ -32,6 +32,7 @@ type Capability = {
   failed: boolean
   requireRuntimeBrowserClose: boolean
   browserClosed: boolean
+  browserLaunchSkipped: boolean
   childPid?: number
   stopFlight?: Promise<OwnedProcessStopObservation>
 }
@@ -41,6 +42,7 @@ type SupervisorMessage = {
   childPid?: unknown
   reason?: unknown
   browserClosed?: unknown
+  browserLaunchSkipped?: unknown
   managedJob?: unknown
   jobDrained?: unknown
 }
@@ -66,6 +68,7 @@ function applySupervisorStatus(
     if (process.platform === 'win32' && (message.type !== 'finished' || message.jobDrained !== true))
       capability.failed = true
     capability.browserClosed = message.browserClosed === true
+    capability.browserLaunchSkipped = message.browserLaunchSkipped === true
     if (message.type === 'finished') capability.finished = true
     else capability.escalating = true
   }
@@ -159,6 +162,7 @@ export async function spawnOwnedProcessGroup(
     failed: false,
     requireRuntimeBrowserClose,
     browserClosed: false,
+    browserLaunchSkipped: false,
   }
   let settleStart: (() => void) | undefined
   let failStart: ((error: Error) => void) | undefined
@@ -257,8 +261,8 @@ async function verifyOwnedExit(
 ): Promise<OwnedProcessStopObservation> {
   if (capability.failed || (!capability.finished && !capability.escalating))
     throw new OwnedProcessStopError('exit_unverified', 'Owned supervisor exited without a verified drain protocol.')
-  if (capability.requireRuntimeBrowserClose && !capability.browserClosed)
-    throw new OwnedProcessStopError('exit_unverified', 'Managed browser closure was not acknowledged.')
+  if (capability.requireRuntimeBrowserClose && !capability.browserClosed && !capability.browserLaunchSkipped)
+    throw new OwnedProcessStopError('exit_unverified', 'Managed browser closure or no-launch was not acknowledged.')
   if (process.platform !== 'win32' && !(await groupExited(spawned.pid!, killWaitMs)))
     throw new OwnedProcessStopError('exit_unverified', 'Owned process-group members remain after supervisor exit.')
   return {
@@ -266,7 +270,11 @@ async function verifyOwnedExit(
     groupId: spawned.pid!,
     observedAt: new Date().toISOString(),
     supervisorProtocol: 'appraise.owned-supervisor/v1',
-    runtimeBrowserCleanup: capability.requireRuntimeBrowserClose ? 'CLOSE_ACKNOWLEDGED' : 'NOT_REQUIRED',
+    runtimeBrowserCleanup: !capability.requireRuntimeBrowserClose
+      ? 'NOT_REQUIRED'
+      : capability.browserClosed
+        ? 'CLOSE_ACKNOWLEDGED'
+        : 'NO_LAUNCH_ACKNOWLEDGED',
   }
 }
 

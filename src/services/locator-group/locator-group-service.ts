@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { locatorGroupSchema } from '@/constants/form-opts/locator-group-form-opts'
 import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import {
+  prepareManualResourceDeletion,
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
@@ -48,6 +49,9 @@ const duplicateName = () =>
   new ServiceError('A locator group with this name already exists. Please choose a different name.', 'VALIDATION', 400)
 
 function snapshot(value: z.infer<typeof locatorGroupSchema>) {
+  const parsed = locatorGroupSchema.safeParse(value)
+  if (!parsed.success) throw new ServiceError('Enter a locator group name, module and route.', 'VALIDATION', 400)
+  value = parsed.data
   if (
     value.locators !== undefined &&
     (!Array.isArray(value.locators) ||
@@ -438,7 +442,7 @@ export async function renameExactLocatorGroupInTransaction(
   return { id: renamed.id, name: renamed.name }
 }
 
-export async function deleteLocatorGroups(ids: string[], targetProjectId: string): Promise<string[]> {
+export async function deleteLocatorGroups(ids: string[], targetProjectId: string, manual = false): Promise<string[]> {
   if (!Array.isArray(ids) || ids.length > sharedResourceBounds.keys || !ids.every(isSharedResourceId))
     refuse('REQUEST_SCOPE_OR_BOUNDS')
   const requested = [...ids]
@@ -453,14 +457,24 @@ export async function deleteLocatorGroups(ids: string[], targetProjectId: string
     const active = groups.filter(row => row.archivedAt === null)
     if (!active.length) return
     const effects = await collectEffects(tx, targetProjectId, active, [])
-    await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+    const batch = {
       existing: effects.existing,
       newRoots: [],
       deleted: [
         ...active.map(row => ({ kind: 'LOCATOR_GROUP' as const, resourceId: row.id })),
         ...effects.locatorIds.map(resourceId => ({ kind: 'LOCATOR' as const, resourceId })),
       ],
-    })
+    }
+    let finish: (() => Promise<void>) | undefined
+    if (manual)
+      finish = await prepareManualResourceDeletion(
+        tx,
+        targetProjectId,
+        batch,
+        'LOCATOR_GROUP',
+        active.map(row => row.id),
+      )
+    else await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
     const deleted = await tx.locatorGroup.deleteMany({
       where: {
         id: { in: active.map(row => row.id).sort(compare) },
@@ -470,6 +484,7 @@ export async function deleteLocatorGroups(ids: string[], targetProjectId: string
       },
     })
     if (deleted.count !== active.length) refuse('DELETE_COUNT_MISMATCH')
+    if (finish) await finish()
   })
   return requested
 }

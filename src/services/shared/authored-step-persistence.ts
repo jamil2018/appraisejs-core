@@ -29,9 +29,16 @@ function exactDefinitionForAuthoredStep(step: AuthoredStep, definitions: StepDef
   return definition
 }
 
+export class AuthoredInputError extends Error {}
+
 function authoredStepBase(step: AuthoredStep, definitions: StepDefinition[]) {
   const invocation = stepInvocationSchema.parse(step.invocation)
-  validateStepInvocationInputs(exactDefinitionForAuthoredStep(step, definitions), invocation.inputs)
+  const definition = exactDefinitionForAuthoredStep(step, definitions)
+  try {
+    validateStepInvocationInputs(definition, invocation.inputs)
+  } catch (error) {
+    throw new AuthoredInputError(error instanceof Error ? error.message : 'Invalid step inputs')
+  }
   return {
     gherkinStep: step.gherkinStep,
     flowNodeId: step.nodeId,

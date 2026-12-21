@@ -251,7 +251,7 @@ async function executeExamples(
 export class StepDefinitionExtensionService {
   constructor(
     private readonly database: PrismaClient,
-    private readonly stagingRoot = path.join(process.cwd(), '.appraise', 'step-definitions', 'drafts'),
+    private readonly stagingRoot?: string,
   ) {}
 
   async saveDraftArtifact(draftId: string, expectedRevision: number, value: unknown) {
@@ -264,13 +264,14 @@ export class StepDefinitionExtensionService {
     const contractSource = generateStepDefinitionContract(definition)
     const sourceHash = stepDefinitionContentHash(input.handlerSource)
     const manifest = artifactManifest(definition, sourceHash, stepDefinitionContentHash(contractSource))
-    await stageArtifact(this.stagingRoot, draftId, {
-      'definition.json': canonicalStepDefinitionJson(definition),
-      'contract.ts': contractSource,
-      'handler.ts': input.handlerSource,
-      'examples.json': canonicalStepDefinitionJson(input.examples),
-      'manifest.json': canonicalStepDefinitionJson(manifest),
-    })
+    if (this.stagingRoot)
+      await stageArtifact(this.stagingRoot, draftId, {
+        'definition.json': canonicalStepDefinitionJson(definition),
+        'contract.ts': contractSource,
+        'handler.ts': input.handlerSource,
+        'examples.json': canonicalStepDefinitionJson(input.examples),
+        'manifest.json': canonicalStepDefinitionJson(manifest),
+      })
     return this.database.stepDefinitionDraftArtifact.upsert({
       where: { draftId },
       create: {
@@ -317,7 +318,8 @@ export class StepDefinitionExtensionService {
     const compiledHash = result.compiledSource ? stepDefinitionContentHash(result.compiledSource) : null
     const examples = JSON.parse(artifact.examplesJson) as DraftExample[]
     const exampleResults = await executeExamples(result.compiledSource, definition, examples, signal)
-    if (result.compiledSource) await stageArtifact(this.stagingRoot, draftId, { 'handler.mjs': result.compiledSource })
+    if (this.stagingRoot && result.compiledSource)
+      await stageArtifact(this.stagingRoot, draftId, { 'handler.mjs': result.compiledSource })
     const conformance = conformanceEvidence(result, examples, exampleResults)
     const conformanceHash = stepDefinitionContentHash(conformance)
     const updated = await this.database.stepDefinitionDraftArtifact.update({

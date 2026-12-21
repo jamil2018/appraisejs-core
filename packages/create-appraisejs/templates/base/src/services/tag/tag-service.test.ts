@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTag, deleteTags, getTagByIdOrThrow, listFilterTags, updateTag } from './tag-service'
-import { prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import { prepareManualTagNameEdit, prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 
 const { root, tx } = vi.hoisted(() => {
   const delegates = () => ({ findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn() })
@@ -10,15 +10,17 @@ const { root, tx } = vi.hoisted(() => {
 vi.mock('@/config/db-config', () => ({ default: root }))
 vi.mock('@prisma/client', () => ({ TagType: { IDENTIFIER: 'IDENTIFIER', FILTER: 'FILTER' } }))
 vi.mock('@/services/coordinator/quality-journey-shared-resource-guard-service', () => ({
+  prepareManualTagNameEdit: vi.fn(),
   prepareSharedResourceMutationInTransaction: vi.fn(),
 }))
 
 type Row = Record<string, unknown>
 const project = 'project-1'
 const prepare = vi.mocked(prepareSharedResourceMutationInTransaction)
+const manual = vi.mocked(prepareManualTagNameEdit)
 const input = () => ({ name: 'Smoke', tagExpression: '@smoke' })
 const tagRow = (id = 'tag-1', extra: Row = {}) => ({ id, targetProjectId: project, archivedAt: null,
-  collaborationManaged: false, name: 'Smoke', tagExpression: '@smoke',
+  collaborationManaged: false, type: 'FILTER', name: 'Smoke', tagExpression: '@smoke',
   updatedAt: new Date('2026-01-01T00:00:00.000Z'), ...extra })
 let tags: Row[], cases: Row[], suites: Row[], modules: Row[], runs: Row[], events: string[]
 function projection(row: Row, select: Record<string, unknown>): Row {
@@ -135,6 +137,38 @@ describe('createTag', () => {
 })
 
 describe('updateTag', () => {
+  it('routes only exact versioned name-only UI edits of linked FILTER tags through manual preparation', async () => {
+    const version = '2026-01-01T00:00:00.000Z'
+    await updateTag('tag-1', { name: 'Smoke renamed', tagExpression: '@smoke' }, project, version, true)
+    expect(manual).toHaveBeenCalledExactlyOnceWith(tx, project, parentBatch, {
+      operation: 'tag-name', tagId: 'tag-1', currentName: 'Smoke', tagExpression: '@smoke',
+      expectedUpdatedAt: version, linked: parentBatch.existing,
+    })
+    expect(prepare).not.toHaveBeenCalled()
+    expect(tx.tag.update).toHaveBeenCalledTimes(1)
+  })
+  it('does not write a linked tag when manual proof or a protected root refuses', async () => {
+    manual.mockRejectedValueOnce(new Error('protected root'))
+    await expect(updateTag('tag-1', { name: 'Smoke renamed', tagExpression: '@smoke' }, project,
+      '2026-01-01T00:00:00.000Z', true)).rejects.toThrow('protected root')
+    expect(tx.tag.update).not.toHaveBeenCalled()
+    expect(root.$transaction).toHaveBeenCalledTimes(1)
+  })
+  it('keeps versionless, expression changes and managed tags on the ordinary guard', async () => {
+    const version = '2026-01-01T00:00:00.000Z'
+    await updateTag('tag-1', { name: 'Renamed', tagExpression: '@smoke' }, project, undefined, true)
+    expect(manual).not.toHaveBeenCalled()
+    expect(prepare).toHaveBeenCalledOnce()
+    vi.clearAllMocks()
+    await updateTag('tag-1', { name: 'Renamed', tagExpression: '@renamed' }, project, version, true)
+    expect(manual).not.toHaveBeenCalled()
+    expect(prepare).toHaveBeenCalledOnce()
+    vi.clearAllMocks()
+    tags = [tagRow('tag-1', { collaborationManaged: true })]
+    await updateTag('tag-1', { name: 'Renamed', tagExpression: '@smoke' }, project, version, true)
+    expect(manual).not.toHaveBeenCalled()
+    expect(prepare).toHaveBeenCalledOnce()
+  })
   it('rejects a stale tag edit before reading connected cases or suites', async () => {
     tags = [tagRow('tag-1', { updatedAt: new Date('2026-01-01T00:00:00.001Z') })]
     await expect(updateTag('tag-1', input(), project, '2026-01-01T00:00:00.000Z'))

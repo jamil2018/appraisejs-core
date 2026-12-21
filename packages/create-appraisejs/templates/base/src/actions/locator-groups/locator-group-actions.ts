@@ -10,7 +10,7 @@ import {
   updateLocatorGroup,
 } from '@/services/locator-group/locator-group-service'
 import { runProjectAction } from '@/actions/project-action-response'
-import { unknownErrorToActionResponse } from '@/services/shared/errors'
+import { ServiceError } from '@/services/shared/errors'
 import { ActionResponse } from '@/types/form/actionHandler'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
@@ -20,7 +20,7 @@ export async function getAllLocatorGroupsAction(): Promise<ActionResponse> {
   return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
     return { data: await listLocatorGroups(project.id) }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function getLocatorGroupByIdAction(id: string): Promise<ActionResponse> {
@@ -36,7 +36,9 @@ export async function createLocatorGroupAction(
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
-    const locatorGroup = await createLocatorGroup(value, project.id)
+    const parsed = locatorGroupSchema.safeParse(value)
+    if (!parsed.success) throw new ServiceError('Enter a locator group name, module and route.', 'VALIDATION', 400)
+    const locatorGroup = await createLocatorGroup(parsed.data, project.id)
     revalidatePath('/locator-groups')
     return { data: locatorGroup, message: 'Locator group created successfully' }
   })
@@ -50,7 +52,9 @@ export async function updateLocatorGroupAction(
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
-    const updatedLocatorGroup = await updateLocatorGroup(id, value, project.id, expectedUpdatedAt)
+    const parsed = locatorGroupSchema.safeParse(value)
+    if (!parsed.success) throw new ServiceError('Enter a locator group name, module and route.', 'VALIDATION', 400)
+    const updatedLocatorGroup = await updateLocatorGroup(id, parsed.data, project.id, expectedUpdatedAt)
     revalidatePath('/locator-groups')
     return { data: updatedLocatorGroup, message: 'Locator group updated successfully' }
   })
@@ -59,7 +63,7 @@ export async function updateLocatorGroupAction(
 export async function deleteLocatorGroupAction(ids: string[]): Promise<ActionResponse> {
   return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
-    await deleteLocatorGroups(ids, project.id)
+    await deleteLocatorGroups(ids, project.id, true)
     revalidatePath('/locator-groups')
     return { data: ids, message: `${ids.length} locator group(s) deleted successfully` }
   })
@@ -69,5 +73,5 @@ export async function checkLocatorGroupNameUniqueAction(name: string, excludeId?
   return runProjectAction(async () => {
     const project = await requireActiveProjectForMutation()
     return { data: { isUnique: await checkLocatorGroupNameUnique(name, project.id, excludeId) } }
-  }, unknownErrorToActionResponse)
+  })
 }

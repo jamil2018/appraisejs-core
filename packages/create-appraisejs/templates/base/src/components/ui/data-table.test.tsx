@@ -196,3 +196,23 @@ it.each([
   await user.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(screen.getByRole('checkbox', { name: 'Select Only' })).toBeChecked()
 })
+
+it('keeps the current page when selecting a row with an external search toolbar', async () => {
+  const user = userEvent.setup()
+  const data = Array.from({ length: 11 }, (_, i) => ({ id: String(i), name: `Run ${i + 1}` }))
+  render(
+    <DataTable
+      columns={columns}
+      data={data}
+      filterColumn="name"
+      filterPlaceholder="Search names"
+      tableLabel="Runs"
+      searchToolbar={<input aria-label="Search runs" />}
+    />,
+  )
+
+  await user.click(screen.getByRole('button', { name: 'Go to next page' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select Run 11' }))
+  expect(screen.getByRole('checkbox', { name: 'Select Run 11' })).toBeChecked()
+  expect(screen.getByText('1 of 11 row(s) selected.')).toBeVisible()
+})

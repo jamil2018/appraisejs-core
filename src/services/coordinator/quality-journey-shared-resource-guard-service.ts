@@ -13,7 +13,7 @@ import {
   sharedResourceDigest,
   type SharedResourceKind,
 } from '@/lib/quality-journey/shared-resource-contract'
-import { verifyManualAuthoringScope, type ManualCaseSave, type ManualResourceEdit } from '@/services/test-case/manual-authoring-proof'
+import { verifyManualAuthoringScope, type ManualCaseSave, type ManualDeletion, type ManualResourceEdit, type ManualTagNameEdit } from '@/services/test-case/manual-authoring-proof'
 import { ServiceError } from '@/services/shared/errors'
 
 export type SharedResourceMutationKey = Readonly<{
@@ -251,11 +251,11 @@ export async function prepareSharedResourceMutationInTransaction(
   targetProjectId: string,
   batch: SharedResourceMutationBatch,
 ): Promise<void> {
-  return prepareMutation(tx, targetProjectId, batch)
+  await prepareMutation(tx, targetProjectId, batch)
 }
 
 // The general writer never accepts a caller assertion that coverage is safe.
-// Only manual editors can request this additional proof. Deletion, publication,
+// Manual saves and deletions have separate entry points. Publication,
 // imported changes and automation continue to use the ordinary guard.
 export async function prepareManualResourceEdit(
   tx: Prisma.TransactionClient,
@@ -268,7 +268,7 @@ export async function prepareManualResourceEdit(
     batch.deleted.length || batch.newRoots.length ||
     !batch.existing.some(key => key.kind === kind && key.resourceId === resourceId))
     refuse('RESOURCE_BATCH_INVALID')
-  return prepareMutation(tx, targetProjectId, batch, { operation: 'resource', kind, resourceId })
+  await prepareMutation(tx, targetProjectId, batch, { operation: 'resource', kind, resourceId })
 }
 
 export async function prepareManualCaseMutation(
@@ -293,15 +293,64 @@ export async function prepareManualCaseMutation(
         newRoots: [],
         deleted: [],
       }
-  return prepareMutation(tx, targetProjectId, batch, manual)
+  await prepareMutation(tx, targetProjectId, batch, manual)
+}
+
+/** Explicit form save of one name-only FILTER tag with its exact linked authored roots. */
+export async function prepareManualTagNameEdit(
+  tx: Prisma.TransactionClient,
+  targetProjectId: string,
+  batch: SharedResourceMutationBatch,
+  edit: ManualTagNameEdit,
+) {
+  const { existing, newRoots, deleted } = snapshotMutationBatch(batch)
+  if (edit.operation !== 'tag-name' || !existing.length || newRoots.length || deleted.length ||
+    existing.some(key => key.kind !== 'TEST_CASE' && key.kind !== 'TEST_SUITE') ||
+    existing.length !== edit.linked.length ||
+    existing.some((key, index) => key.kind !== edit.linked[index]?.kind || key.resourceId !== edit.linked[index]?.resourceId))
+    refuse('RESOURCE_BATCH_INVALID')
+  await prepareMutation(tx, targetProjectId, batch, structuredClone(edit))
+}
+
+// UI delete services construct the complete physical effect set, then call
+// the returned check before committing. No authority crosses transactions.
+export async function prepareManualResourceDeletion(
+  tx: Prisma.TransactionClient,
+  targetProjectId: string,
+  batch: SharedResourceMutationBatch,
+  kind: SharedResourceKind,
+  activeIds: readonly string[],
+): Promise<() => Promise<void>> {
+  const { existing, newRoots, deleted } = snapshotMutationBatch(batch)
+  if (newRoots.length || !Array.isArray(activeIds) || !activeIds.length ||
+    activeIds.length > sharedResourceBounds.keys || new Set(activeIds).size !== activeIds.length ||
+    !sharedResourceKinds.includes(kind)) refuse('RESOURCE_BATCH_INVALID')
+
+  const roots = new Set(activeIds)
+  const allowed: Record<SharedResourceKind, SharedResourceKind[]> = {
+    MODULE: ['MODULE', 'TEST_SUITE', 'LOCATOR_GROUP', 'LOCATOR'],
+    LOCATOR_GROUP: ['LOCATOR_GROUP', 'LOCATOR'],
+    LOCATOR: ['LOCATOR'],
+    TEST_SUITE: ['TEST_SUITE'],
+    TEST_CASE: ['TEST_CASE'],
+  }
+  if (activeIds.some(id => !deleted.some(key => key.kind === kind && key.resourceId === id)) ||
+    deleted.some(key => !allowed[kind].includes(key.kind) ||
+      (key.kind === kind && kind !== 'MODULE' && !roots.has(key.resourceId)))) refuse('RESOURCE_BATCH_INVALID')
+
+  const scoped = await prepareMutation(tx, targetProjectId, { existing, newRoots, deleted }, { operation: 'delete', deleted })
+  return async () => {
+    if (scoped && !(await verifyManualAuthoringScope(tx, targetProjectId, { operation: 'verify-deletion', deleted })))
+      refuse('RESOURCE_DELETION_NOT_RECONCILED')
+  }
 }
 
 async function prepareMutation(
-  tx: Prisma.TransactionClient, targetProjectId: string, batch: SharedResourceMutationBatch, manual?: ManualCaseSave | ManualResourceEdit,
+  tx: Prisma.TransactionClient, targetProjectId: string, batch: SharedResourceMutationBatch, manual?: ManualCaseSave | ManualResourceEdit | ManualDeletion | ManualTagNameEdit,
 ) {
   assertTargetId(targetProjectId)
   const { existingIds, deletedIds, union, existing } = snapshotMutationBatch(batch)
-  if (!union.length) return
+  if (!union.length) return false
   const target = await tx.targetProject.findUnique({ where: { id: targetProjectId }, select: { id: true } })
   if (!target || target.id !== targetProjectId) refuse('TARGET_MISSING')
 
@@ -376,6 +425,7 @@ async function prepareMutation(
       } })
     }
   }
+  return scoped
 }
 
 /** Exact existing-resource single-operation compatibility wrapper. */

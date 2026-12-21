@@ -22,6 +22,8 @@ describe('create-locator-workspace helpers', () => {
 
     expect(canLaunchPicker(state)).toBe(true)
     expect(canSaveLocator(state)).toBe(true)
+    expect(canSaveLocator({ ...state, locatorName: '   ' })).toBe(false)
+    expect(canSaveLocator({ ...state, selector: '   ' })).toBe(false)
   })
 
   it('applies a picked locator suggestion to empty or auto-filled fields', () => {

@@ -185,6 +185,23 @@ describe.skipIf(process.platform === 'win32')('owned capsule process-group super
     })
   })
 
+  it('defers an early stop until the worker seals launch admission and acknowledges no launch', async () => {
+    const spawned = await launch(
+      'const fs=require("node:fs");setTimeout(()=>{process.on("SIGTERM",()=>{fs.writeSync(3,"appraise.browser.launch-skipped.v1\\n");process.exit(143)});fs.writeSync(3,"appraise.browser.stop-ready.v1\\n")},200);setInterval(()=>{},1000)',
+      [],
+      {},
+      true,
+    )
+    await expect(stopOwnedProcessGroup(spawned)).resolves.toMatchObject({
+      runtimeBrowserCleanup: 'NO_LAUNCH_ACKNOWLEDGED',
+    })
+  })
+
+  it('does not infer browser cleanup from an early process exit with no worker handshake', async () => {
+    const spawned = await launch('setInterval(()=>{},1000)', [], {}, true)
+    await expect(stopOwnedProcessGroup(spawned)).rejects.toMatchObject({ kind: 'exit_unverified' })
+  })
+
   it.skipIf(process.env.APPRAISE_REAL_BROWSER_PROBE !== '1')(
     'cleans up a detached browser stalled before launch without claiming a close receipt',
     async () => {

@@ -69,6 +69,22 @@ describe('savePickedLocatorAction', () => {
     vi.clearAllMocks()
   })
 
+  it('returns a validation envelope without invalidating pages when the save input is rejected', async () => {
+    vi.mocked(savePickedLocatorFromRequest).mockResolvedValueOnce({
+      kind: 'error',
+      status: 400,
+      message: 'Enter a locator name, selector and valid group selection.',
+    })
+    const result = await savePickedLocatorAction({
+      locatorName: '   ',
+      selector: '   ',
+      resolutionMode: 'existing',
+      existingLocatorGroupId: 'group-1',
+    })
+    expect(result).toMatchObject({ status: 400, success: false })
+    expect(revalidatePath).not.toHaveBeenCalled()
+  })
+
   it('revalidates locator pages after a successful update', async () => {
     vi.mocked(savePickedLocatorFromRequest).mockResolvedValue({
       kind: 'success',

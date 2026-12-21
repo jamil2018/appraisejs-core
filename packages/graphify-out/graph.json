@@ -10930,7 +10930,7 @@
       "label": "reportBrowserState()",
       "file_type": "code",
       "source_file": "cucumber-runtime/src/hooks.ts",
-      "source_location": "L42",
+      "source_location": "L43",
       "_origin": "ast",
       "community": 7,
       "norm_label": "reportbrowserstate()",
@@ -10941,7 +10941,7 @@
       "label": "closeBrowser()",
       "file_type": "code",
       "source_file": "cucumber-runtime/src/hooks.ts",
-      "source_location": "L56",
+      "source_location": "L57",
       "_origin": "ast",
       "community": 7,
       "norm_label": "closebrowser()",
@@ -47316,5 +47316,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "8bbf04adead263e818fd866fb74f6044141cdc2b"
+  "built_at_commit": "a58e8f034c29758c79f45345f78a0f1ab64cb761"
 }

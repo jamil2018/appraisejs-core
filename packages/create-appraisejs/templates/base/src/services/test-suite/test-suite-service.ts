@@ -7,6 +7,7 @@ import { generateUniqueTestSuiteIdentifier } from '@/lib/test-suite-utils'
 import { getIdentifierTagByPrefix } from '@/lib/tag-filters'
 import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import {
+  prepareManualResourceDeletion,
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
@@ -482,7 +483,7 @@ export async function renameExactTestSuiteInTransaction(
   return { id: suite.id, name: nextName }
 }
 
-export async function deleteTestSuitesByIds(ids: string[], targetProjectId: string): Promise<void> {
+export async function deleteTestSuitesByIds(ids: string[], targetProjectId: string, manual = false): Promise<void> {
   if (!Array.isArray(ids) || ids.length > sharedResourceBounds.keys || ids.some(id => !isSharedResourceId(id)))
     refuse('REQUESTED_IDS')
   const requested = [...new Set(ids)].sort(compare)
@@ -540,14 +541,17 @@ export async function deleteTestSuitesByIds(ids: string[], targetProjectId: stri
         orphanIds.push(tagId)
     }
     const deleted = keys(activeIds, [])
-    await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+    const batch = {
       existing: keys(
         activeIds,
         oldMembers.map(row => row.id),
       ),
       newRoots: [],
       deleted,
-    })
+    }
+    let finish: (() => Promise<void>) | undefined
+    if (manual) finish = await prepareManualResourceDeletion(tx, targetProjectId, batch, 'TEST_SUITE', activeIds)
+    else await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
     const result = await tx.testSuite.deleteMany({
       where: { id: { in: activeIds }, targetProjectId, archivedAt: null, collaborationManaged: false },
     })
@@ -566,5 +570,6 @@ export async function deleteTestSuitesByIds(ids: string[], targetProjectId: stri
       })
       if (cleanup.count !== orphanIds.length) refuse('IDENTIFIER_DELETE_COUNT')
     }
+    if (finish) await finish()
   })
 }

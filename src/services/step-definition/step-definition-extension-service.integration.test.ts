@@ -87,6 +87,29 @@ describe('StepDefinitionExtensionService', () => {
     expect(generateStepDefinitionHandlerBoilerplate(definition())).toContain('Implement the reviewed behavior here.')
   })
 
+  it('keeps normal drafts in SQLite and removes their artifacts at the exact revision', async () => {
+    const service = new StepDefinitionExtensionService(prisma)
+    const draft = await registry.createDraft(definition())
+    const directory = path.join(process.cwd(), '.appraise', 'step-definitions', 'drafts', draft.id)
+    const source = "export const handler = async ({ name }: { name: string }) => ({ message: 'Hello ' + name })"
+    await service.saveDraftArtifact(draft.id, draft.revision, {
+      handlerSource: source,
+      examples: [{ name: 'Ada', inputs: { name: 'Ada' } }],
+    })
+    const compiled = await service.compileDraftArtifact(draft.id, draft.revision)
+    expect(compiled.conformance.passed).toBe(true)
+    await expect(fs.lstat(directory)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(registry.deleteDraft(draft.id, draft.revision)).rejects.toMatchObject({ code: 'stale_revision' })
+    const reopened = new StepDefinitionExtensionService(prisma)
+    await expect(reopened.readDraftArtifact(draft.id)).resolves.toMatchObject({
+      handlerSource: source,
+      compiledSource: expect.any(String),
+    })
+    await registry.deleteDraft(draft.id, compiled.revision)
+    await expect(reopened.readDraftArtifact(draft.id)).resolves.toBeNull()
+    await expect(fs.lstat(directory)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('rejects undeclared imports and forbidden globals', async () => {
     const draft = await registry.createDraft(definition())
     await extensions.saveDraftArtifact(draft.id, draft.revision, {

@@ -166,6 +166,16 @@ describe('LocatorGroup inspection', () => {
 })
 
 describe('createLocatorGroup', () => {
+  it('rejects whitespace, wrong-type names and absent routes before opening a transaction', async () => {
+    for (const candidate of [
+      value({ name: '   ' }),
+      value({ name: 42 as never }),
+      value({ route: undefined as never }),
+    ])
+      await expect(createLocatorGroup(candidate, targetProjectId)).rejects.toMatchObject({ statusCode: 400 })
+    expect(root.$transaction).not.toHaveBeenCalled()
+    noPreparationOrWrite()
+  })
   it('creates the group without synchronizing target files', async () => {
     groups.set('prior-group', group('prior-group', { archivedAt, moduleId: 'old-module' }))
     modules.set('old-module', { ...moduleRow('old-module'), archivedAt })
@@ -240,6 +250,13 @@ describe('createLocatorGroup', () => {
 })
 
 describe('updateLocatorGroup', () => {
+  it('rejects malformed group input before opening a transaction', async () => {
+    await expect(
+      updateLocatorGroup('group-1', value({ route: undefined as never }), targetProjectId),
+    ).rejects.toMatchObject({ statusCode: 400 })
+    expect(root.$transaction).not.toHaveBeenCalled()
+    noPreparationOrWrite()
+  })
   it('renames the group without updating a locator map file', async () => {
     await updateLocatorGroup('group-1', value({ locators: ['loc-new'] }), targetProjectId)
     expect(prepare).toHaveBeenCalledExactlyOnceWith(tx, targetProjectId, {

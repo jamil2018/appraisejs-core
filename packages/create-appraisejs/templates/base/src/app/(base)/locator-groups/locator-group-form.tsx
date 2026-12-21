@@ -48,10 +48,10 @@ const LocatorGroupForm = ({
   // Debounced function to check name uniqueness
   const checkNameUniqueness = useCallback(
     async (name: string) => {
-      if (!name || name.length < 1) return true
+      if (!name.trim()) return true
 
       try {
-        const response = await checkLocatorGroupNameUniqueAction(name, id)
+        const response = await checkLocatorGroupNameUniqueAction(name.trim(), id)
         return response.status === 200 && (response.data as { isUnique: boolean })?.isUnique
       } catch (error) {
         console.error('Error checking name uniqueness:', error)
@@ -111,7 +111,7 @@ const LocatorGroupForm = ({
       <form.Field
         name="name"
         validators={{
-          onChange: z.string().min(1, { message: 'Name is required' }),
+          onChange: locatorGroupSchema.shape.name,
           onChangeAsync: async ({ value }) => {
             if (!value || value.length < 1) return undefined
             const isValid = await debouncedNameValidation(value)

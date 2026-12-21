@@ -1,7 +1,7 @@
 import { planDecisionCleanup } from '@/services/reconciliation/decision-retention'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { existsSync, promises as fs } from 'node:fs'
+import { constants, existsSync, promises as fs } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
@@ -351,31 +351,117 @@ export async function writeTargetProjectMarker(
   hubFingerprint: string,
 ): Promise<TargetProjectMarkerStatus> {
   if (!isLocalTargetProject(targetProject)) return { status: 'skipped' }
-  const markerDirectory = path.join(/* turbopackIgnore: true */ targetProject.canonicalPath, '.appraisejs')
-  const markerPath = path.join(markerDirectory, 'project.json')
+  let markerPath = path.join(/* turbopackIgnore: true */ targetProject.canonicalPath, '.appraisejs', 'project.json')
   try {
-    const existed = existsSync(markerPath)
-    await fs.mkdir(markerDirectory, { recursive: true })
-    await fs.writeFile(
-      markerPath,
-      `${JSON.stringify(
-        {
-          schema: 'appraise.target-project/v1',
-          hubFingerprint,
-          targetProjectId: targetProject.id,
-          targetProjectFingerprint: targetProject.fingerprint,
-          displayName: targetProject.displayName,
-          ...(targetProject.automationFramework ? { automationFramework: targetProject.automationFramework } : {}),
-          registeredAt: new Date().toISOString(),
-          guidance:
-            'Future AppraiseJS plans for this workspace should go through the registered Appraise hub. This marker only records routing metadata; it does not make the target workspace an Appraise hub.',
-        },
-        null,
-        2,
-      )}\n`,
-      'utf8',
+    const canonicalPath = await fs.realpath(targetProject.canonicalPath)
+    const markerDirectory = path.join(canonicalPath, '.appraisejs')
+    markerPath = path.join(markerDirectory, 'project.json')
+    try {
+      await fs.mkdir(markerDirectory)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    const directory = await fs.lstat(markerDirectory)
+    if (!directory.isDirectory() || directory.isSymbolicLink()) {
+      throw new Error('AppraiseJS marker directory must be a real directory.')
+    }
+    const content = `${JSON.stringify(
+      {
+        schema: 'appraise.target-project/v1',
+        hubFingerprint,
+        targetProjectId: targetProject.id,
+        targetProjectFingerprint: targetProject.fingerprint,
+        displayName: targetProject.displayName,
+        ...(targetProject.automationFramework ? { automationFramework: targetProject.automationFramework } : {}),
+        registeredAt: new Date().toISOString(),
+        guidance:
+          'Future AppraiseJS plans for this workspace should go through the registered Appraise hub. This marker only records routing metadata; it does not make the target workspace an Appraise hub.',
+      },
+      null,
+      2,
+    )}\n`
+    const readOwnedMarker = async () => {
+      const entry = await fs.lstat(markerPath)
+      if (!entry.isFile() || entry.isSymbolicLink() || entry.nlink !== 1) {
+        throw new Error('AppraiseJS marker must be an unlinked regular file.')
+      }
+      const handle = await fs.open(/* turbopackIgnore: true */ markerPath, constants.O_RDONLY | constants.O_NOFOLLOW)
+      try {
+        const opened = await handle.stat()
+        if (!opened.isFile() || opened.nlink !== 1 || opened.dev !== entry.dev || opened.ino !== entry.ino) {
+          throw new Error('AppraiseJS marker changed while it was being checked.')
+        }
+        let marker: unknown
+        try {
+          marker = JSON.parse(await handle.readFile('utf8')) as unknown
+        } catch {
+          throw new Error('Existing AppraiseJS marker is malformed.')
+        }
+        if (
+          !marker ||
+          typeof marker !== 'object' ||
+          Array.isArray(marker) ||
+          (marker as Record<string, unknown>).schema !== 'appraise.target-project/v1' ||
+          (marker as Record<string, unknown>).hubFingerprint !== hubFingerprint ||
+          (marker as Record<string, unknown>).targetProjectId !== targetProject.id ||
+          (marker as Record<string, unknown>).targetProjectFingerprint !== targetProject.fingerprint
+        ) {
+          throw new Error('Existing AppraiseJS marker belongs to another hub or target project.')
+        }
+        return { dev: opened.dev, ino: opened.ino }
+      } finally {
+        await handle.close()
+      }
+    }
+
+    // Stage a complete file before either publishing or replacing project.json.
+    const stagingPath = path.join(markerDirectory, `.project.json.${randomUUID()}.tmp`)
+    const staged = await fs.open(
+      stagingPath,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+      0o600,
     )
-    return { status: existed ? 'refreshed' : 'written', path: markerPath }
+    try {
+      try {
+        await staged.writeFile(content, 'utf8')
+        await staged.sync()
+      } finally {
+        await staged.close()
+      }
+      const currentDirectory = await fs.lstat(markerDirectory)
+      if (
+        !currentDirectory.isDirectory() ||
+        currentDirectory.isSymbolicLink() ||
+        currentDirectory.dev !== directory.dev ||
+        currentDirectory.ino !== directory.ino
+      ) {
+        throw new Error('AppraiseJS marker directory changed while it was being checked.')
+      }
+      try {
+        await fs.link(stagingPath, markerPath)
+        return { status: 'written', path: markerPath }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      }
+      const original = await readOwnedMarker()
+      const latestDirectory = await fs.lstat(markerDirectory)
+      if (
+        !latestDirectory.isDirectory() ||
+        latestDirectory.isSymbolicLink() ||
+        latestDirectory.dev !== directory.dev ||
+        latestDirectory.ino !== directory.ino
+      ) {
+        throw new Error('AppraiseJS marker directory changed before refresh.')
+      }
+      const latest = await readOwnedMarker()
+      if (latest.dev !== original.dev || latest.ino !== original.ino) {
+        throw new Error('AppraiseJS marker changed before refresh.')
+      }
+      await fs.rename(stagingPath, markerPath)
+      return { status: 'refreshed', path: markerPath }
+    } finally {
+      await fs.rm(stagingPath, { force: true })
+    }
   } catch (error) {
     return {
       status: 'skipped',

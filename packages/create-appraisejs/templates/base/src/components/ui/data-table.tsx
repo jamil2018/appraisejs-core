@@ -153,6 +153,9 @@ function DataTableSearch<TData>({
   )
 }
 
+// A new filter array triggers TanStack's page reset on every render.
+const emptyFilters: never[] = []
+
 export function DataTable<TData, TValue>({
   columns,
   data,
@@ -196,7 +199,7 @@ export function DataTable<TData, TValue>({
     onPaginationChange: update('pagination'),
     onRowSelectionChange: update('rowSelection'),
     onColumnVisibilityChange: update('columnVisibility'),
-    state: searchToolbar ? { ...state, columnFilters: [] } : state,
+    state: searchToolbar ? { ...state, columnFilters: emptyFilters } : state,
     getRowId: (row, index) => getResolvedRowId(row, index, getRowId),
   })
 

@@ -34,7 +34,7 @@ export async function getAllTestRunsAction(
     return {
       data: testRuns,
     }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function getTestRunByIdAction(id: string, targetProjectId?: string): Promise<ActionResponse> {
@@ -81,7 +81,7 @@ export async function getAllTestSuiteTestCasesAction(targetProjectId?: string): 
     return {
       data: testSuiteTestCases,
     }
-  }, unknownErrorToActionResponse)
+  })
 }
 
 export async function getTestRunLogsAction(testRunId: string, targetProjectId?: string): Promise<ActionResponse> {
@@ -97,7 +97,7 @@ export async function getTestRunLogsAction(testRunId: string, targetProjectId?: 
     }
   } catch (error) {
     console.error(`[TestRunAction] Error retrieving logs for testRunId: ${testRunId}:`, error)
-    return unknownErrorToActionResponse(error)
+    return error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
   }
 }
 
@@ -285,5 +285,5 @@ export async function checkTestRunNameUniqueAction(name: string, excludeId?: str
     return {
       data: { isUnique: !nameExists },
     }
-  }, unknownErrorToActionResponse)
+  })
 }

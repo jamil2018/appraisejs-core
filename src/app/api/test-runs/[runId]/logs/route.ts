@@ -84,14 +84,22 @@ async function storedLogsResponse(input: {
 }
 
 function sseErrorResponse(status: number, payload: Record<string, unknown>) {
+  let closeTimer: ReturnType<typeof setTimeout> | undefined
   const errorStream = new ReadableStream({
     start(controller) {
       const encoder = new TextEncoder()
       const message = `event: error\ndata: ${JSON.stringify(payload)}\n\n`
       controller.enqueue(encoder.encode(message))
-      setTimeout(() => {
-        controller.close()
+      closeTimer = setTimeout(() => {
+        try {
+          controller.close()
+        } catch {
+          // The client may have cancelled the stream after receiving the error.
+        }
       }, 100)
+    },
+    cancel() {
+      if (closeTimer) clearTimeout(closeTimer)
     },
   })
 
@@ -176,8 +184,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const mode = parseLogMode(request.nextUrl.searchParams.get('mode'))
   const limit = Math.min(Math.max(Number(request.nextUrl.searchParams.get('limit') ?? 50) || 50, 1), 500)
   const expectedTargetProjectId =
-    request.cookies.get(ACTIVE_PROJECT_COOKIE)?.value ??
     request.nextUrl.searchParams.get('targetProjectId') ??
+    request.cookies.get(ACTIVE_PROJECT_COOKIE)?.value ??
     undefined
   if (!expectedTargetProjectId) return Response.json({ error: 'Test run not found.' }, { status: 404 })
 

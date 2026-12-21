@@ -28,7 +28,8 @@ function validStopObservation(receipt: Record<string, unknown>): boolean {
   return (
     receipt.kind === 'group_exit_observed' &&
     receipt.supervisorProtocol === 'appraise.owned-supervisor/v1' &&
-    receipt.runtimeBrowserCleanup === 'CLOSE_ACKNOWLEDGED' &&
+    (receipt.runtimeBrowserCleanup === 'CLOSE_ACKNOWLEDGED' ||
+      receipt.runtimeBrowserCleanup === 'NO_LAUNCH_ACKNOWLEDGED') &&
     Number.isSafeInteger(receipt.groupId) &&
     Number(receipt.groupId) > 1
   )

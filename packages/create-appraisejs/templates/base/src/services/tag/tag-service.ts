@@ -4,8 +4,8 @@ import { ServiceError } from '@/services/shared/errors'
 import { authoringEditVersion, throwIfStaleAuthoringUpdate } from '@/services/shared/authoring-edit-version'
 import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import {
+  prepareManualTagNameEdit,
   prepareSharedResourceMutationInTransaction,
-  type SharedResourceMutationKey,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import { TagType, type Prisma, type Tag } from '@prisma/client'
 import type { z } from 'zod'
@@ -21,6 +21,7 @@ const tagSelect = {
   collaborationManaged: true,
   name: true,
   tagExpression: true,
+  type: true,
 } as const
 const refuse: (reason: string) => never = reason => {
   throw new ServiceError('Tag mutation requires exact bounded shared-resource effects.', 'CONFLICT', 409, {
@@ -72,7 +73,7 @@ async function effects(tx: Tx, ids: string[], targetProjectId: string, budget: E
     targetProjectId,
     budget,
   )
-  const existing: SharedResourceMutationKey[] = [
+  const existing: { kind: 'TEST_CASE' | 'TEST_SUITE'; resourceId: string }[] = [
     ...cases.map(row => ({ kind: 'TEST_CASE' as const, resourceId: row.id })),
     ...suites.map(row => ({ kind: 'TEST_SUITE' as const, resourceId: row.id })),
   ].sort((a, b) => compare(a.kind, b.kind) || compare(a.resourceId, b.resourceId))
@@ -246,6 +247,7 @@ export async function updateTag(
   value: z.infer<typeof tagSchema>,
   targetProjectId: string,
   expectedUpdatedAt?: string,
+  manualNameOnly = false,
 ): Promise<Tag> {
   if (!id) {
     throw new ServiceError('Tag id is required', 'VALIDATION', 400)
@@ -286,11 +288,31 @@ export async function updateTag(
     }
     const closure = await effects(tx, [id], targetProjectId, budget)
     // Renaming changes no run-tag edges; scoped historical display is not a mutation authority.
-    await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+    const batch = {
       existing: closure.existing,
       newRoots: [],
       deleted: [],
-    })
+    } as const
+    if (
+      manualNameOnly &&
+      expectedUpdatedAt &&
+      currentTag.type === TagType.FILTER &&
+      !currentTag.collaborationManaged &&
+      currentTag.name !== input.name &&
+      currentTag.tagExpression === input.tagExpression &&
+      closure.existing.length
+    ) {
+      await prepareManualTagNameEdit(tx, targetProjectId, batch, {
+        operation: 'tag-name',
+        tagId: id,
+        currentName: currentTag.name,
+        tagExpression: currentTag.tagExpression,
+        expectedUpdatedAt: expectedUpdatedAt!,
+        linked: closure.existing,
+      })
+    } else {
+      await prepareSharedResourceMutationInTransaction(tx, targetProjectId, batch)
+    }
     try {
       return await tx.tag.update({
         where: { id, ...(editVersion ? { targetProjectId, archivedAt: null, updatedAt: editVersion.expected } : {}) },

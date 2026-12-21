@@ -2,7 +2,7 @@
 
 import { ActionResponse } from '@/types/form/actionHandler'
 import { getRunningTestRunsCount } from '@/services/dashboard/dashboard-service'
-import { unknownErrorToActionResponse } from '@/services/shared/errors'
+import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionResponse } from '@/services/shared/errors'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 
 export async function getRunningTestRunsCountAction(targetProjectId?: string): Promise<ActionResponse> {
@@ -15,6 +15,6 @@ export async function getRunningTestRunsCountAction(targetProjectId?: string): P
       data: count,
     }
   } catch (error) {
-    return unknownErrorToActionResponse(error)
+    return error instanceof ServiceError ? serviceErrorToActionResponse(error) : unknownErrorToActionResponse(error)
   }
 }

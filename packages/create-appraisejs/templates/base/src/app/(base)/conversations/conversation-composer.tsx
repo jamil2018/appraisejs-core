@@ -154,6 +154,7 @@ export function ConversationComposer({
   const [attachedFile, setAttachedFile] = useState<BriefFile | null>(null)
   const [readingFile, setReadingFile] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  const commandsRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   const [replySelection, setReplySelection] = useState<ChatReplySelection>(
@@ -540,11 +541,23 @@ export function ConversationComposer({
         <div
           aria-label="Chat commands"
           className="rounded-xl border border-border bg-card p-1.5"
+          ref={commandsRef}
           onKeyDown={event => {
-            if (event.key !== 'Escape') return
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              setCommandsDismissed(true)
+              messageRef.current?.focus()
+              return
+            }
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+            const options = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-chat-command]')]
+            if (!options.length) return
             event.preventDefault()
-            setCommandsDismissed(true)
-            messageRef.current?.focus()
+            const direction = event.key === 'ArrowDown' ? 1 : -1
+            const current = options.indexOf(document.activeElement as HTMLButtonElement)
+            let next = direction === 1 ? 0 : options.length - 1
+            if (current >= 0) next = (current + direction + options.length) % options.length
+            options[next]?.focus()
           }}
         >
           {suggestedCommands.map(item => (
@@ -552,6 +565,7 @@ export function ConversationComposer({
               <button
                 className="app-focus min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted"
                 type="button"
+                data-chat-command
                 onClick={() => {
                   setContent(item.command)
                   messageRef.current?.focus()
@@ -638,6 +652,15 @@ export function ConversationComposer({
             if (event.key === 'Escape' && suggestedCommands.length) {
               event.preventDefault()
               setCommandsDismissed(true)
+              return
+            }
+            if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && suggestedCommands.length) {
+              const options = commandsRef.current?.querySelectorAll<HTMLButtonElement>('[data-chat-command]')
+              const next = event.key === 'ArrowDown' ? options?.[0] : options && options[options.length - 1]
+              if (next) {
+                event.preventDefault()
+                next.focus()
+              }
               return
             }
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
