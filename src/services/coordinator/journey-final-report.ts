@@ -254,6 +254,7 @@ async function loadClosedJourney(scope: Scope) {
               testRunId: true,
               testRun: {
                 select: {
+                  testCases: { select: { testCaseId: true } },
                   runId: true,
                   status: true,
                   result: true,
@@ -344,7 +345,7 @@ export function savedBrief(row?: { id: string; contentHash: string; contentJson:
 }
 
 async function runCode(cycle: ClosedJourney['executionCycles'][number], runs: Run[], projectId: string) {
-  const excerpts = new Map<string, string>()
+  const excerpts = new Map<string, { number: number; text: string }[]>()
   const access = new TestRunArtifactAccessService()
   for (const { testRunId, testRun } of cycle.testRuns) {
     if (!testRun.runtimeCapsule) continue

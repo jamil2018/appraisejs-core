@@ -263,7 +263,9 @@ async function readFromReports(page: Page, targetProjectId: string, mismatch: bo
   await reader.reload()
   await verifyHistory(reader)
   await expect(heading).toBeVisible()
-  await reader.locator('summary').filter({ hasText: 'Place order' }).first().click()
+  await expect(
+    reader.getByRole('region', { name: 'Requirements and tests' }).getByRole('link', { name: /Place order/ }),
+  ).toBeVisible()
   expect(await reader.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   if (mismatch) {
     await expect(reader.getByText('Closed with risks accepted')).toBeVisible()
@@ -301,9 +303,10 @@ async function checkMissingEvidence(page: Page, testRunId: string) {
 async function verifyHistory(reader: Page) {
   const history = reader.getByRole('region', { name: 'Execution history' })
   await expect(history.getByRole('link', { name: 'Open Test Run Report' })).toHaveCount(1)
-  await expect(reader.getByText(/1 generated test · 2 test file versions/)).toBeVisible()
+  await expect(reader.getByRole('region', { name: 'Changed files' })).toContainText('2 runtime files')
   await expect(reader.getByText(/Summed runner time · [0-9]/)).toBeVisible()
   await expect(reader.getByText(/1 run started .*0 retry cycles started/)).toBeVisible()
+  await reader.getByText('Scenario and steps').first().click()
   await expect(reader.getByText(/checkout · revision 2 · Prepared for execution/)).toBeVisible()
   const report = reader
     .locator('article')
@@ -324,14 +327,18 @@ async function verifyHistory(reader: Page) {
   await reader.goBack()
   await expect(reader).toHaveURL(reportUrl)
   await expect(report).toBeVisible()
-  const files = history.getByText('2 runtime test files')
-  await files.click()
-  await expect(history.getByText(/features.*feature/)).toBeVisible()
-  await expect(history.getByText(/bindings.*mjs/)).toBeVisible()
-  await expect(history.getByLabel('Feature code excerpt')).toContainText('Then Open /demo as a visitor')
-  await expect(history.getByLabel('Binding code excerpt')).toContainText('registrations["Then"]')
-  await expect(history.getByLabel('Binding code excerpt')).not.toContainText('dispatch(this')
-  await files.click()
+  await inspectRuntimeFiles(reader)
+}
+
+async function inspectRuntimeFiles(reader: Page) {
+  const files = reader.getByRole('region', { name: 'Changed files' })
+  await files.getByText('Gherkin feature').first().click()
+  await files.getByText('Step bindings').first().click()
+  await expect(files.getByLabel('Feature code excerpt').first()).toContainText('Then Open /demo as a visitor')
+  const binding = files.getByLabel('Binding code excerpt').first()
+  await expect(binding).toContainText('registrations["Then"]')
+  await expect(binding).not.toContainText('dispatch(this')
+  await expect(files).toContainText('Repository changes unavailable')
 }
 
 async function retryCheckout(page: Page, source: string, targetProjectId: string, first: string, count: number) {
@@ -406,6 +413,10 @@ async function retryCheckout(page: Page, source: string, targetProjectId: string
   await expect(reader.getByText(/2 runs started .*1 retry cycle started/)).toBeVisible()
   await expect(reader.getByText(/Summed runner time · [0-9]/)).toBeVisible()
   await expect(history.getByText(/Runner time [0-9]/)).toHaveCount(2)
+  const band = reader.getByRole('region', { name: 'Closing scope' })
+  await expect(band.locator('dd')).toHaveText(['1', '1', '1', '0'])
+  await expect(reader.getByRole('region', { name: 'Changed files' })).toContainText('4 runtime files')
+  await inspectRuntimeFiles(reader)
   for (const [index, run] of [first, id].entries()) {
     const report = await prisma.report.findFirstOrThrow({ where: { testRunId: run, targetProjectId } })
     await expect(links.nth(index)).toHaveAttribute('href', new RegExp(report.id))

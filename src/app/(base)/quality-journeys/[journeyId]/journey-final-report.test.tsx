@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { generatedLines } from './journey-runtime-files'
+import { closingTests } from './journey-test-scope'
 import { JourneyFinalReport } from './journey-final-report'
 import { expect, it, vi } from 'vitest'
 import { hashQualityJourneyExecutionValue as hash, type QualityJourneyTriageReport } from '@/lib/quality-journey'
@@ -251,7 +253,13 @@ it('binds the exact closure instead of array order and isolates approval and evi
   mocks.find.mockResolvedValue({
     closure,
     revisions: [],
-    automationMaterializations: [],
+    automationMaterializations: ['total-r2', 'confirmation-r2', 'confirmation-r1'].map(id => ({
+      status: 'MATERIALIZED',
+      cycleId: 'cycle',
+      scenarioContentHash: 'fixture',
+      scenarioRevisionId: id,
+      testCaseId: 'case-' + id,
+    })),
     triageReports: [original.row, retry.row],
     analysisRevisions: [original.approval, retry.approval],
     executionCycles: [original.cycle, { ...retry.cycle, predecessorExecutionCycleId: original.cycle.id }],
@@ -266,6 +274,18 @@ it('binds the exact closure instead of array order and isolates approval and evi
   expect(result?.current.requirements.map(r => r.outcome)).toEqual(['Not run', 'Passed'])
   expect(result?.history[0].approval?.revision).toBe(1)
   expect(result?.history[0].requirements[0]).toMatchObject({ statement: 'Show confirmation.', outcome: 'Passed' })
+  if (!result) throw new Error('missing report')
+  expect(closingTests(result)).toMatchObject({ generated: 2, passed: 1, failed: 0, notRun: 1 })
+  const current = result.current
+  const shared = { ...current, requirements: [...current.requirements, current.requirements[1]] }
+  expect(closingTests({ ...result, current: shared })).toMatchObject({ generated: 2, passed: 1 })
+  const stale = result.generated.map(g => ({ ...g, scenarioContentHash: 'stale' }))
+  expect(closingTests({ ...result, generated: stale })).toMatchObject({
+    generated: null,
+    passed: null,
+    failed: null,
+    missing: 2,
+  })
   // Exercise the same server component with synthetic approved histories.
   render(await JourneyFinalReport({ projectId: scope.targetProjectId, journeyId: scope.journeyId }))
   expect(screen.getByText('Original brief unavailable.')).toBeVisible()
@@ -285,6 +305,7 @@ it('binds the exact closure instead of array order and isolates approval and evi
   expect(screen.getByText(/Retry of cycle 1/)).toBeVisible()
   expect(screen.getByText('Show order #1042.').closest('summary')).toHaveTextContent('Not run')
   expect(screen.getByText('Show confirmation.')).not.toBeVisible()
+  await userEvent.click(screen.getByText('Approved scope and history'))
   await userEvent.click(screen.getByText(/Revision 1 · first/))
   expect(screen.getByText('Show confirmation.').closest('summary')).toHaveTextContent('Passed')
   expect(screen.getAllByRole('link', { name: 'Open Test Run Report' }).map(link => link.getAttribute('href'))).toEqual([
@@ -293,7 +314,9 @@ it('binds the exact closure instead of array order and isolates approval and evi
     '/reports/second-total?project=project',
   ])
   mocks.summary.mockResolvedValue({ reportByteVerification: 'missing' })
-  expect((await readJourneyFinalReport(scope))?.current.requirements[1].outcome).toBe('Unverified')
+  const missing = await readJourneyFinalReport(scope)
+  expect(missing?.current.requirements[1].outcome).toBe('Unverified')
+  expect(missing && closingTests(missing)).toMatchObject({ passed: null, failed: null, unverified: 1 })
   closure.reportHash = original.row.contentHash
   expect(await readJourneyFinalReport(scope)).toBeNull()
 })
@@ -317,4 +340,15 @@ it('requires a matching failed assertion and verified evidence before comparing 
   expect(projected().failedExpectations).toEqual([])
   data.runs[1].outcome = 'UNVERIFIED'
   expect(projected().finding).toBeUndefined()
+})
+
+it('withholds generated additions for missing bytes, ambiguous files and different generator nodes', () => {
+  const id = 'authored_' + 'a'.repeat(64)
+  const feature = { role: 'feature' as const, path: 'features/' + id + '.feature', size: 40, hash: 'fixture' }
+  const binding = { ...feature, role: 'binding' as const, path: 'bindings/' + id + '.mjs' }
+  const lines = [{ number: 5, text: '    Then Show receipt' }]
+  expect(generatedLines([feature, binding], feature, lines)).toEqual(lines)
+  expect(generatedLines([feature, binding], feature)).toBeUndefined()
+  expect(generatedLines([feature, feature, binding], feature, lines)).toBeUndefined()
+  expect(generatedLines([feature, { ...binding, path: 'bindings/other.mjs' }], feature, lines)).toBeUndefined()
 })

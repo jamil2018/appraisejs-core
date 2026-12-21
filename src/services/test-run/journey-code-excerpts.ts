@@ -18,10 +18,16 @@ export function journeyCodeExcerpt(role: 'feature' | 'binding', bytes: Buffer, l
       )
     }
   }
-  const lines: string[] = []
+  const lines: { number: number; text: string }[] = []
+  let remaining = 16000
+  let number = 0
   for (const line of bytes.toString('utf8').split('\n')) {
+    number++
     const prefix = role === 'feature' ? line : line.split(' await dispatch(this, ', 1)[0]
-    if (allowed.has(prefix)) lines.push(prefix)
+    if (!allowed.has(prefix)) continue
+    remaining -= prefix.length + 1
+    if (remaining < 0) break
+    lines.push({ number, text: prefix })
   }
-  return lines.join('\n').slice(0, 16000)
+  return lines
 }

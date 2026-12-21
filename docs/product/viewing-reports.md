@@ -10,24 +10,22 @@ The **Original brief** shows the saved objective and context from brief revision
 saved brief** for additional intake details. The approved requirements and their revision appear separately.
 If the original cannot be verified, the report marks it unavailable.
 
-Check the decision and unresolved items first. Accepting a risk leaves the failed or unevaluated requirements
-visible. Each requirement shows its wording and any separate approved expectations before you expand it.
-Execution history pairs a failed assertion with its own revision’s approved expectation when the saved mapping
-identifies it. A review observation comes from the recorded finding. Use the step link for runner evidence.
-Expand a requirement for its scenarios, observations and links to the original
-**Test Run Report** and steps. A passing test alone cannot establish requirement coverage. If evidence is
-unavailable, review the run before relying on its outcome.
+The verdict band counts unique generated test cases in the closing scope. A scenario shared by two
+requirements counts once. Pass and failure totals use verified results for this attempt only. Missing
+mappings and unverified results are flagged separately. Accepting risk does not turn a failure into a pass.
 
-**Generated tests and files** links the generated test cases to their approved requirements where the
-scenario revision and content match. The count covers unique test case IDs across the Journey. Expand
-the file list on a run to inspect its feature files, step bindings and native scripts. Across runs, the
-same path and content count once. These files come from recorded runner manifests. AppraiseJS does
-not record a Journey-specific Git diff, so the number of repository changes is unknown.
+**Requirements and tests** groups each approved expectation with its generated cases, observations,
+assertion links and original **Test Run Report**. Expand **Approved scope and history** for earlier
+revisions and their own evidence. Passing one test alone cannot establish requirement coverage.
+A failed assertion shows its own approved expectation when the recorded mapping identifies it.
+Review observations come from findings. Follow the failed step for runner evidence.
 
-Expand the runtime files to inspect verified Gherkin lines and JavaScript registration headers that match
-reported steps. The preview omits binding bodies, selectors and invocation data. Native scripts link to the
-existing verified source viewer on the run. Missing or unverifiable files have no code preview. These
-excerpts show the code for one execution. They do not establish a repository diff.
+**Changed files** counts runtime test files per run. Expand a generated feature or step binding to
+review the line numbers and generated text verified against the run's sealed files and reported steps.
+Plus signs identify generated excerpts. Binding bodies, selectors and invocation data are withheld.
+Native scripts link to the run's existing source viewer. Missing or ambiguous evidence has no preview.
+Each run can generate a separate file pair for the same test. AppraiseJS records no Journey-specific
+repository baseline, so the report cannot establish Git edits or compare temporary paths as revisions.
 
 **Execution history** groups run records by cycle. A grouped run with several tests counts as one start.
 Only a recorded runner start counts as an invocation. A retry cycle needs a link to the previous cycle
