@@ -308,7 +308,9 @@ async function verifyHistory(reader: Page) {
   await expect(report.getByRole('region', { name: 'Original brief' })).toContainText(
     'Check guest checkout and its order confirmation. Click Place order. Use no personal data.',
   )
+  const reportUrl = reader.url()
   await report.getByRole('link', { name: 'View full saved brief' }).click()
+  await expect(reader).toHaveURL(/\/artifacts\/REQUIREMENT_REVISION/)
   await expect(reader.getByRole('heading', { name: 'Original brief' })).toBeVisible()
   await expect(
     reader.getByText('Check guest checkout and its order confirmation. Click Place order. Use no personal data.', {
@@ -316,6 +318,7 @@ async function verifyHistory(reader: Page) {
     }),
   ).toBeVisible()
   await reader.goBack()
+  await expect(reader).toHaveURL(reportUrl)
   await expect(report).toBeVisible()
   const files = history.getByText('2 runtime test files')
   await files.click()
