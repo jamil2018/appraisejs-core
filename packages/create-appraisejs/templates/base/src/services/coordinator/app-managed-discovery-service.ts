@@ -1,3 +1,4 @@
+import { backgroundJourney } from '@/services/provider-connection/chatgpt-background'
 import type { PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import { z } from 'zod'
@@ -235,6 +236,11 @@ async function runAppManagedDiscovery(
         }),
       },
     })
+    if (rejection && provider === 'CHATGPT' && backgroundJourney.getStore()?.signal.aborted !== false)
+      throw new ServiceError(
+        'ChatGPT resource selection did not pass validation. Review the attempt before requesting a correction.',
+        'CONFLICT',
+      )
     if (rejection) return { accepted: false as const, attemptId: task.binding.attemptId }
     throw new ServiceError(
       'Discovery did not finish. The dispatch is consumed and may be UNKNOWN. Reload to inspect accepted work and use recovery; do not restart it.',

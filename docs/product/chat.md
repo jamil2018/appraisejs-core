@@ -41,6 +41,27 @@ Select the lookup provider in Chat. Try asking “How many active scenarios are 
 Check the answer against the local command. If no models appear, check the account and host prerequisites,
 then reopen provider setup. A successful lookup alone does not establish Journey readiness.
 
+## Choose when ChatGPT can use your plan
+
+In **Integrations → AI providers → ChatGPT**, choose either option before connecting or change it later.
+Both start off, including for existing connections. Ordinary Send, reviewed lookups and direct questions
+still work with both off. Checking the connection or listing models does not ask ChatGPT for a reply.
+
+- **Suggest a Chat title** sends part of your message after the first substantive reply to name the chat.
+  With this off, Appraise keeps the local title.
+- **Continue new ChatGPT Journeys** lets Appraise request analysis, discovery, scenario design, automation
+  preparation and triage for Journeys you start while enabled. Eligible steps, retries and queued work can
+  run or resume after you leave the page. You still review proposals and authorize execution separately.
+
+Both options consume ChatGPT plan usage. They apply only to the selected sign-in on this running server.
+Uncheck an option to stop future requests. Starting sign-in again, disconnecting or restarting the server
+resets both. Enabling Journey work again leaves earlier Journeys in manual mode.
+
+Choose **Disconnect ChatGPT** and confirm **Disconnect** to end the selected session. Appraise asks ChatGPT
+to revoke renewal and removes the local access, refresh and ID tokens. The account stays listed for sign-in.
+Requests already sent may count toward your plan. If remote revocation is unconfirmed, disconnect AppraiseJS
+in ChatGPT Settings. If local cleanup fails, restore access to secure storage and retry Disconnect.
+
 ## Continue a conversation
 
 ChatGPT, Claude Code and Grok Build can continue a confirmed conversation. In a Journey, each agent role

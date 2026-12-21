@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { act, render } from '@testing-library/react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ continue: vi.fn(), refresh: vi.fn() }))
+const mocks = vi.hoisted(() => ({ continue: vi.fn(), refresh: vi.fn(), run: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }))
 vi.mock('../quality-journey-managed-progression-actions', () => ({
   continueQualityJourneyManagedAction: mocks.continue,
+  runChatGptJourneyStepAction: mocks.run,
 }))
 import { ManagedJourneyProgression } from './managed-journey-progression'
 afterEach(() => {
@@ -63,4 +64,23 @@ it('waits for the current continuation check before sending another after a time
     await vi.advanceTimersByTimeAsync(10_000)
   })
   expect(mocks.continue).toHaveBeenCalledTimes(2)
+})
+
+it('offers one explicit ChatGPT step without starting it on reconnect', async () => {
+  mocks.continue.mockResolvedValue({ success: true, data: { scheduled: false, chatGptStep: 'Analyze the brief' } })
+  mocks.run.mockResolvedValue({ success: false, error: 'Reload to check the original attempt.' })
+  render(<ManagedJourneyProgression journeyId="journey" stateHash="current" />)
+  const button = await screen.findByRole('button', { name: 'Analyze the brief with ChatGPT' })
+  await act(async () => {
+    window.dispatchEvent(new Event('online'))
+  })
+  expect(mocks.run).not.toHaveBeenCalled()
+  fireEvent.click(button)
+  expect(await screen.findByRole('status')).toHaveTextContent('Reload to check the original attempt.')
+  expect(mocks.run).toHaveBeenCalledWith({
+    journeyId: 'journey',
+    expectedStateHash: 'current',
+    step: 'Analyze the brief',
+  })
+  expect(screen.queryByRole('button')).toBeNull()
 })

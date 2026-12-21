@@ -7,7 +7,8 @@ Test Run does not advance a Journey. See [lifecycle flow](agent-lifecycle-flow.m
 
 The sidebar shows the recorded provider beside each named thread when available. Appraise gives a new
 thread an immediate local title. After the first substantive chat reply, the same provider can make a short
-background request to name the chat. A Journey gets its suggested title during initial analysis. The original
+background request to name the chat. ChatGPT requires the separate title option in AI providers.
+A Journey gets its suggested title during initial analysis. The original
 request stays in the thread. Viewing older threads does not send a naming request.
 
 Compatible scenarios share a run. Open the run to see each case result and select the scenario you want to
@@ -263,6 +264,11 @@ account used at Start. If that connection expires or changes, reconnect the orig
 uses the selected model’s default effort. Claude Code offers its own effort option, and Grok Build includes effort in
 its model variants. The project chat’s workspace lookup provider is selected separately.
 
+ChatGPT Journey steps run one at a time on request unless you [allow background Journey work](product/chat.md#choose-when-chatgpt-can-use-your-plan)
+before Start. Automatic work is limited to the current server, sign-in and new Journeys started with that option.
+Closing the tab does not revoke it. After revocation or restart, use the named step on the Journey page.
+Existing human review, execution consent and recovery requirements still apply.
+
 The local Appraise server starts checking provider connections and loading model choices in the background at startup.
 It checks connections about every two minutes and refreshes connected model lists about every five minutes. Changes
 made through provider setup refresh the affected cache. Journey pages use the latest cached choices and can open
@@ -347,6 +353,7 @@ Appraise distinguishes queued work, observed dispatch, human review, and interru
 
 When Appraise rejects a resource selection before submission, the agent receives the validation rule and
 affected indices and can correct the selection automatically within the three-attempt authorization.
+ChatGPT needs active background permission for that Journey to retry automatically.
 Each correction uses a separate worker and attempt on the same Inspection revision. **Retry resource review**
 resumes a rejected selection with saved page evidence and approved criteria. Only an explicit retry can
 renew an exhausted resource authorization. Older failures may lack the original field-level diagnostic.

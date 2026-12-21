@@ -1,3 +1,4 @@
+import { chatGptSessionSignal } from '../provider-connection/chatgpt-session'
 import { z } from 'zod'
 import { markChat, recordChatUsage } from './chat-reply-progress'
 
@@ -205,7 +206,9 @@ export function createChatGptReadProvider(
   readAccessToken: () => Promise<string | undefined>,
   transport = fetch,
 ): ConversationLookupProvider {
+  const lifetime = chatGptSessionSignal()
   return async ({ query, lookup, signal }) => {
+    signal = AbortSignal.any([signal, lifetime])
     const accessToken = await readAccessToken().catch(() => undefined)
     if (!accessToken || signal.aborted) return 'failed'
     const authorization = `Bearer ${accessToken}`

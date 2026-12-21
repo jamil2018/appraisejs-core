@@ -100,8 +100,9 @@ it.each([
   expect(transport).toHaveBeenCalledTimes(2)
 })
 
-it('retains the local reply length cap and forwards the same deadline to the provider', async () => {
-  const signal = AbortSignal.timeout(45_000)
+it('retains the reply length cap and propagates caller cancellation to the provider', async () => {
+  const caller = new AbortController()
+  const signal = caller.signal
   const longMessage = { ...reply, content: [{ type: 'output_text', text: 'a'.repeat(8200) }] }
   const transport = vi
     .fn<typeof fetch>()
@@ -109,7 +110,10 @@ it('retains the local reply length cap and forwards the same deadline to the pro
     .mockResolvedValueOnce(terminal([longMessage]))
   const send = createChatGptReplyProvider(async () => 'fixture', transport)
   await expect(send('Draft', signal)).resolves.toEqual({ status: 'completed', text: 'a'.repeat(7900) })
-  expect(transport.mock.calls[1][1]?.signal).toBe(signal)
+  const sent = transport.mock.calls[1][1]?.signal
+  expect(sent?.aborted).toBe(false)
+  caller.abort()
+  expect(sent?.aborted).toBe(true)
 })
 
 it('cancels consumption beyond the stream byte limit and does not retry an unknown outcome', async () => {

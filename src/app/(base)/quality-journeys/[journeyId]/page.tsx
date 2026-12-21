@@ -1461,6 +1461,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             !['DISCOVERY', 'AUTOMATION'].includes(stage) ||
             ['READY', 'WAITING'].includes(detail.designer.status)) ? (
             <ManagedJourneyProgression
+              key={journey.journey.stateHash}
               journeyId={journeyId}
               stateHash={journey.journey.stateHash}
               discoveryCaptureStatus={detail.discoveryCaptureStatus}

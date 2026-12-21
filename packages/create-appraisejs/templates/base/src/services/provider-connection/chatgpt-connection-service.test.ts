@@ -1,92 +1,18 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
-import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-
+import { readdir } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
-
+import {
+  setup,
+  fixtureVault,
+  createFixtureStore,
+  jwks,
+  signedIdToken,
+  callbackFrom,
+  authorize,
+  completeSyntheticAuthorization,
+  discovery,
+} from '@/test/chatgpt-loopback'
 import { createChatGptConnection } from './chatgpt-connection-service'
-import { createChatGptCredentialStore } from './chatgpt-credential-store'
 import type { ProviderSecretVault } from './provider-secret-vault'
-
-const secrets = new Map<string, Buffer>()
-const fixtureVault: ProviderSecretVault = {
-  async read(id) {
-    const secret = secrets.get(id)
-    return secret && Buffer.from(secret)
-  },
-  async create(id, secret) {
-    if (secrets.has(id)) throw new Error('existing key')
-    secrets.set(id, Buffer.from(secret))
-  },
-  async remove(id) {
-    secrets.delete(id)
-  },
-}
-
-function createFixtureStore(directory: string, vault: ProviderSecretVault = fixtureVault) {
-  return createChatGptCredentialStore(directory, vault)
-}
-
-const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
-const jwks = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'synthetic', alg: 'RS256', use: 'sig' }] }
-
-function signedIdToken(nonce: string) {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  const header = encode({ alg: 'RS256', kid: 'synthetic' })
-  const iat = Math.floor(Date.now() / 1000)
-  const payload = encode({
-    iss: 'https://auth.openai.com',
-    aud: 'oaiapp_synthetic',
-    iat,
-    exp: iat + 3600,
-    nonce,
-    sub: 'synthetic-subject',
-  })
-  const body = `${header}.${payload}`
-  return `${body}.${sign('sha256', Buffer.from(body), privateKey).toString('base64url')}`
-}
-
-async function setup(vault: ProviderSecretVault = fixtureVault) {
-  const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-oauth-test-'))
-  const store = createFixtureStore(directory, vault)
-  const fetchProvider = vi.fn<typeof fetch>()
-  const connection = createChatGptConnection(store, fetchProvider)
-  const dispose = async () => {
-    await connection.cancel()
-    await rm(directory, { recursive: true, force: true })
-  }
-  return { directory, store, connection, fetchProvider, dispose }
-}
-
-function completeSyntheticAuthorization(fetchProvider: ReturnType<typeof vi.fn<typeof fetch>>, nonce: string) {
-  fetchProvider
-    .mockResolvedValueOnce(
-      Response.json({
-        id_token: signedIdToken(nonce),
-        access_token: 'synthetic-access',
-        refresh_token: 'synthetic-refresh',
-        token_type: 'Bearer',
-        expires_in: 3600,
-        scope: 'openid offline_access resource.invoke chatgpt.tokens.use.direct',
-      }),
-    )
-    .mockResolvedValueOnce(Response.json(jwks))
-}
-
-function callbackFrom(authorization: { state: string } | { state: 'awaiting-consent'; authorizationUrl: string }) {
-  if (!('authorizationUrl' in authorization)) throw new Error('expected pending local authorization')
-  const parameters = new URL(authorization.authorizationUrl).searchParams
-  const callback = new URL(parameters.get('redirect_uri')!)
-  callback.searchParams.set('state', parameters.get('state')!)
-  return { parameters, callback }
-}
-
-function authorize(callback: URL) {
-  callback.searchParams.set('code', 'synthetic-code')
-  callback.searchParams.set('client_id', 'oaiapp_synthetic')
-  return fetch(callback)
-}
 
 describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => {
   it('reports an inaccessible local profile before creating a vault key', async () => {
@@ -139,7 +65,7 @@ describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => 
   it('rejects unrelated callbacks and saves the verified account once, across service restarts', async () => {
     const { connection, fetchProvider, directory, dispose } = await setup()
     try {
-      const first = await connection.start()
+      const first = await connection.start(undefined, { titles: true, journeys: false })
       expect(await connection.start()).toEqual(first)
       const { parameters, callback } = callbackFrom(first)
       callback.searchParams.set('code', 'synthetic-code')
@@ -153,15 +79,61 @@ describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => 
       const response = await authorize(callback)
       expect(response.status).toBe(200)
       expect(await response.text()).toContain('AppraiseJS is still finishing ChatGPT sign-in')
-      await vi.waitFor(async () => expect(await connection.status()).toEqual({ state: 'connected' }))
+      await vi.waitFor(async () =>
+        expect(await connection.status()).toMatchObject({
+          state: 'connected',
+          background: { titles: true, journeys: false },
+        }),
+      )
       expect(fetchProvider).toHaveBeenCalledTimes(2)
       expect(fetchProvider.mock.calls[0][0]).toBe('https://auth.openai.com/api/accounts/oauth/token')
       expect(fetchProvider.mock.calls[0][1]?.body).toContain('code=synthetic-code')
       expect(fetchProvider.mock.calls[1][0]).toBe('https://auth.openai.com/.well-known/jwks.json')
 
       const restarted = createChatGptConnection(createFixtureStore(directory), fetchProvider)
-      expect(await restarted.status()).toEqual({ state: 'connected' })
-      expect(await restarted.disconnect()).toEqual({ state: 'disconnected' })
+      const status = await restarted.status()
+      expect(status).toMatchObject({ state: 'connected', background: { titles: false, journeys: false } })
+      const profile = await restarted.readLookupProfile()
+      const optedIn = await restarted.updateBackground(status.grantId!, status.background!.revision, {
+        titles: false,
+        journeys: true,
+      })
+      const scope = { targetProjectId: 'project', journeyId: 'journey' }
+      restarted.background.onJourneyStart(status.grantId!, profile!.key)?.(scope)
+      const permission = restarted.background.journey(scope, profile!.key)
+      expect(permission?.signal.aborted).toBe(false)
+      expect(restarted.background.journey({ ...scope, targetProjectId: 'other' }, profile!.key)).toBeUndefined()
+      expect(restarted.background.journey(scope, 'other')).toBeUndefined()
+      await restarted.updateBackground(status.grantId!, optedIn.background!.revision, {
+        titles: false,
+        journeys: false,
+      })
+      expect(permission?.signal.aborted).toBe(true)
+      const stale = await restarted.updateBackground(status.grantId!, status.background!.revision, {
+        titles: true,
+        journeys: true,
+      })
+      expect(stale.background).toMatchObject({ titles: false, journeys: false })
+      fetchProvider
+        .mockResolvedValueOnce(discovery())
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      expect(await restarted.disconnect(status.grantId!)).toEqual({ state: 'disconnected' })
+      expect(fetchProvider.mock.calls[2][0]).toBe('https://auth.openai.com/.well-known/openid-configuration')
+      expect(fetchProvider.mock.calls.slice(3)).toHaveLength(2)
+      for (const [url, init] of fetchProvider.mock.calls.slice(3)) {
+        expect(url).toBe('https://auth.openai.com/fixture-revoke')
+        expect(init).toMatchObject({
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        })
+        expect(Object.fromEntries(new URLSearchParams(String(init?.body)))).toEqual({
+          token: 'synthetic-refresh',
+          token_type_hint: 'refresh_token',
+          client_id: 'oaiapp_synthetic',
+        })
+      }
       expect(await connection.status()).toEqual({ state: 'disconnected' })
       const [saved] = await restarted.profiles()
       expect(saved.selected).toBe(false)
@@ -227,6 +199,76 @@ describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => 
     },
   )
 
+  it('separates a cancelled sign-in from Disconnect, refuses a stale grant and reports unconfirmed revocation', async () => {
+    const { connection, store, fetchProvider, dispose } = await setup()
+    try {
+      const { parameters, callback } = callbackFrom(await connection.start())
+      completeSyntheticAuthorization(fetchProvider, parameters.get('nonce')!)
+      await authorize(callback)
+      await vi.waitFor(async () => expect((await connection.status()).state).toBe('connected'))
+      const first = await connection.status()
+      const record = (await store.readSelected())!
+      const other = { ...record, subject: 'second' }
+      await store.write(other)
+      const latest = await store.write(record)
+      await connection.disconnect(first.grantId!)
+      expect(fetchProvider).toHaveBeenCalledTimes(2)
+      expect((await connection.status()).grantId).toBe(latest)
+      await connection.start('new', { titles: true, journeys: true })
+      expect(await connection.cancel()).toMatchObject({
+        state: 'connected',
+        grantId: latest,
+        background: { titles: false, journeys: false },
+      })
+      vi.spyOn(store, 'prepareEncryptionKey').mockRejectedValueOnce(new Error('fixture storage'))
+      expect(await connection.start()).toMatchObject({ state: 'storage-unavailable', grantId: latest })
+      vi.spyOn(store, 'disconnect').mockRejectedValueOnce(new Error('fixture cleanup'))
+      expect(await connection.disconnect(latest)).toMatchObject({ state: 'disconnect-failed', grantId: latest })
+      expect(await connection.readLookupProfile()).toBeUndefined()
+      const [account] = (await connection.profiles()).filter(profile => profile.selected)
+      const release = Promise.withResolvers<Response>()
+      fetchProvider
+        .mockResolvedValueOnce(discovery())
+        .mockRejectedValueOnce(new Error('fixture outage'))
+        .mockReturnValueOnce(release.promise)
+      const clearing = connection.disconnect(latest)
+      await vi.waitFor(() => expect(fetchProvider).toHaveBeenCalledTimes(5))
+      expect(await connection.readLookupAccessToken(account!.key)).toBeUndefined()
+      expect(await store.readSelected()).toBeUndefined()
+      expect(await store.read(record.client_id, record.subject)).toEqual(record)
+      release.resolve(new Response('not an empty success'))
+      expect(await clearing).toEqual({ state: 'revocation-unconfirmed' })
+      expect(await connection.status()).toEqual({ state: 'revocation-unconfirmed' })
+      expect(await store.read(record.client_id, record.subject)).toBeUndefined()
+      expect(await store.read(other.client_id, other.subject)).toEqual(other)
+      expect(await store.listRegistrations()).toHaveLength(2)
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('keeps the remote warning if final cleanup fails after deleting local tokens', async () => {
+    const { connection, store, fetchProvider, dispose } = await setup()
+    try {
+      const { parameters, callback } = callbackFrom(await connection.start())
+      completeSyntheticAuthorization(fetchProvider, parameters.get('nonce')!)
+      await authorize(callback)
+      await vi.waitFor(async () => expect((await connection.status()).state).toBe('connected'))
+      const { grantId } = await connection.status()
+      const disconnect = store.disconnect.bind(store)
+      vi.spyOn(store, 'disconnect').mockImplementationOnce(async (...args) => {
+        await disconnect(...args)
+        throw new Error('fixture directory sync')
+      })
+      fetchProvider.mockResolvedValueOnce(discovery()).mockResolvedValueOnce(new Response(null, { status: 400 }))
+      expect(await connection.disconnect(grantId!)).toEqual({ state: 'revocation-unconfirmed' })
+      expect(await connection.status()).toEqual({ state: 'revocation-unconfirmed' })
+      expect(await store.readSelected()).toBeUndefined()
+    } finally {
+      await dispose()
+    }
+  })
+
   it('allows cancellation and reports provider denial without exchanging a code', async () => {
     const { connection, fetchProvider, dispose } = await setup()
     try {
@@ -281,7 +323,9 @@ describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => 
         )
         .mockResolvedValueOnce(Response.json(jwks))
       await authorize(callback)
-      await vi.waitFor(async () => expect(await connection.status()).toEqual({ state: 'plan-permission-required' }))
+      await vi.waitFor(async () =>
+        expect(await connection.status()).toMatchObject({ state: 'plan-permission-required' }),
+      )
       const retry = callbackFrom(await connection.start())
       expect(retry.parameters.get('client_id')).toBe('oaiapp_synthetic')
       expect(retry.parameters.get('prompt')).toBe('consent')

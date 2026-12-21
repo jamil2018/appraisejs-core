@@ -2,7 +2,11 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
-import { continueQualityJourneyManagedAction } from '../quality-journey-managed-progression-actions'
+import { Button } from '@/components/ui/button'
+import {
+  continueQualityJourneyManagedAction,
+  runChatGptJourneyStepAction,
+} from '../quality-journey-managed-progression-actions'
 
 /** Reconnect wakes only durable eligible work. Native dispatch remains guarded by the server. */
 export function ManagedJourneyProgression({
@@ -18,7 +22,11 @@ export function ManagedJourneyProgression({
   const captureStatus = useRef(discoveryCaptureStatus ?? null)
   const refreshedDesign = useRef<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [step, setStep] = useState<string>()
+  const [running, setRunning] = useState(false)
+  const [failure, setFailure] = useState<string>()
   useEffect(() => {
+    if (running || failure) return
     let active = true
     let inFlight = false
     const wake = async () => {
@@ -28,7 +36,9 @@ export function ManagedJourneyProgression({
         const result = await continueQualityJourneyManagedAction({ journeyId, expectedStateHash: stateHash })
         if (active) {
           setError(result.success ? null : (result.error ?? 'Journey continuation needs attention.'))
-          const data = result.data as { discoveryCaptureStatus?: string; refreshDesign?: boolean } | undefined
+          const data = result.data as
+            { discoveryCaptureStatus?: string; refreshDesign?: boolean; chatGptStep?: string } | undefined
+          setStep(result.success ? data?.chatGptStep : undefined)
           if (result.success && data?.refreshDesign && refreshedDesign.current !== stateHash) {
             refreshedDesign.current = stateHash
             refresh()
@@ -63,10 +73,38 @@ export function ManagedJourneyProgression({
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onVisible)
     }
-  }, [journeyId, stateHash, refresh])
-  return error ? (
+  }, [journeyId, stateHash, refresh, running, failure])
+
+  async function runStep() {
+    if (!step || running) return
+    setRunning(true)
+    try {
+      const result = await runChatGptJourneyStepAction({ journeyId, expectedStateHash: stateHash, step })
+      if (!result.success) setFailure(result.error ?? 'Reload to check this step before continuing.')
+    } catch {
+      setFailure('The response was interrupted. Reload to check this step before continuing.')
+    } finally {
+      setStep(undefined)
+      setRunning(false)
+      refresh()
+    }
+  }
+
+  const message = failure ?? error
+  if (step && !message)
+    return (
+      <div className="space-y-2">
+        <Button disabled={running} onClick={runStep}>
+          {running ? 'Waiting for ChatGPT…' : step + ' with ChatGPT'}
+        </Button>
+        <p className="text-sm text-muted-foreground">
+          Uses your ChatGPT plan for this step only. Further requests and retries require another click.
+        </p>
+      </div>
+    )
+  return message ? (
     <p role="status" className="rounded-lg border border-warning-border bg-warning-surface p-3 text-sm text-warning">
-      {error}
+      {message}
     </p>
   ) : null
 }

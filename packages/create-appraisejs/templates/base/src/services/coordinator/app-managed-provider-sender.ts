@@ -1,3 +1,4 @@
+import { backgroundJourney } from '@/services/provider-connection/chatgpt-background'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { z } from 'zod'
 import {
@@ -131,6 +132,25 @@ export async function journeyRoleSession(
   }
 }
 
+function chatGptPermission(
+  accountKey?: string | null,
+  role?: QualityJourneyRole,
+  scope?: Awaited<ReturnType<typeof journeyRoleSession>>,
+) {
+  const permission = backgroundJourney.getStore()
+  if (
+    permission &&
+    (!scope ||
+      permission.signal.aborted ||
+      permission.account !== accountKey ||
+      permission.role !== role ||
+      permission.journeyId !== scope.journeyId ||
+      permission.targetProjectId !== scope.targetProjectId)
+  )
+    throw new ServiceError('ChatGPT background access changed. Review this Journey before continuing.', 'CONFLICT')
+  return permission
+}
+
 /** Bind the selected executable and account before a role claim. No provider fallback is allowed. */
 export async function bindManagedJourneySender(
   provider: ManagedJourneyProvider,
@@ -156,7 +176,8 @@ export async function bindManagedJourneySender(
         }
       : undefined
   if (provider === 'CHATGPT') {
-    const sender = await bindChatGptJourneySender(accountKey, preferences.managedWorkerModel, runtime)
+    const permission = chatGptPermission(accountKey, role, scope)
+    const sender = await bindChatGptJourneySender(accountKey, preferences.managedWorkerModel, runtime, permission)
     const managedDispatchIdentityJson = canonicalContractJson({
       provider,
       protocol: 'chatgpt-plan-responses/v1',

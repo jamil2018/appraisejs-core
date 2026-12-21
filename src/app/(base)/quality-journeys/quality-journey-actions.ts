@@ -1,5 +1,6 @@
 'use server'
 
+import { chatGptConnection } from '@/services/provider-connection/chatgpt-connection-service'
 import { currentRegressionScope } from '@/services/reconciliation/journey-regressions'
 import { revalidatePath } from 'next/cache'
 import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-journey-coordinator-session'
@@ -241,8 +242,9 @@ async function requireAvailableModel(provider: ManagedWorkerProvider, model?: st
 async function checkJourneyProvider(projectId: string, provider: ManagedWorkerProvider, model?: string | null) {
   if (provider === 'CHATGPT') {
     const selected = await readChatGptJourneyConnection()
+    const enroll = selected && chatGptConnection.background?.onJourneyStart(selected.grantId, selected.key)
     const bound = await bindChatGptJourneySender(selected?.key, model)
-    return { managedChatGptAccountKey: bound.accountKey }
+    return { managedChatGptAccountKey: bound.accountKey, enroll }
   }
   await requireManagedJourneyReady(projectId, provider)
   await requireAvailableModel(provider, model)
@@ -255,7 +257,7 @@ export async function createQualityJourneyAction(input: unknown): Promise<Action
     const project = await requireActiveProjectForMutation()
     if (!(await currentRegressionScope(project.id, value.requirement)))
       throw new ServiceError('Regression coverage changed. Refresh the review before starting.', 'CONFLICT')
-    const connection = await checkJourneyProvider(
+    const { enroll, ...connection } = await checkJourneyProvider(
       project.id,
       value.managedWorkerProvider ?? 'CODEX',
       value.managedWorkerModel,
@@ -300,6 +302,7 @@ export async function createQualityJourneyAction(input: unknown): Promise<Action
         )
     }
 
+    if (!created.replayed) enroll?.({ journeyId: journey.journeyId, targetProjectId: project.id })
     const continuationError = await scheduleStartedJourney(journey.journeyId, project.id)
     revalidatePath('/quality-journeys')
     revalidatePath(`/quality-journeys/${journey.journeyId}`)
@@ -378,13 +381,14 @@ export async function confirmQualityJourneyDraftAction(
       throw new ServiceError('A newer saved version is available. Reload before confirming.', 'CONFLICT')
     if (draft.status === 'ACTIVE' && !value.browserGrant)
       throw new ServiceError('Select one environment for browser exploration.', 'VALIDATION')
-    const connection =
+    const { enroll, ...connection } =
       draft.status === 'ACTIVE'
         ? await checkJourneyProvider(project.id, draft.managedWorkerProvider, draft.managedWorkerModel)
         : draft.managedWorkerProvider === 'CHATGPT'
-          ? { managedChatGptAccountKey: (await readChatGptJourneyConnection())?.key }
+          ? { managedChatGptAccountKey: (await readChatGptJourneyConnection())?.key, enroll: undefined }
           : {}
     const result = await confirmQualityJourneyDraft({ ...value, targetProjectId: project.id, ...connection })
+    if (!result.replayed) enroll?.({ journeyId: result.journeyId, targetProjectId: project.id })
     const continuationError = await scheduleStartedJourney(result.journeyId, project.id)
     revalidatePath('/quality-journeys')
     revalidatePath(`/quality-journeys/drafts/${value.draftId}`)

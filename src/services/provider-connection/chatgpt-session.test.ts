@@ -158,3 +158,11 @@ it('rechecks the live account after opening a socket and before writing', async 
   expect(fixture.sent).toHaveLength(0)
   expect(transport.mock.calls.some(([url]) => String(url).endsWith('/responses'))).toBe(false)
 })
+
+it('retires prepared HTTP requests even if the same token is returned after reconnect', async () => {
+  const bound = await bindChatGptPlainReply(async () => fixture.token, signal, model, transport)
+  if (bound.status !== 'ready') throw Error('missing model')
+  retireChatGptSessions()
+  await expect(bound.send('late', signal)).resolves.toEqual({ status: 'connect' })
+  expect(transport.mock.calls.some(([url]) => String(url).endsWith('/responses'))).toBe(false)
+})

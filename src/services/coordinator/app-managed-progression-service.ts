@@ -1,3 +1,5 @@
+import { backgroundJourney } from '@/services/provider-connection/chatgpt-background'
+import { chatGptConnection } from '@/services/provider-connection/chatgpt-connection-service'
 import type { PrismaClient } from '@prisma/client'
 import { logManagedJourney } from './app-managed-journey-log'
 import { after } from 'next/server'
@@ -41,6 +43,16 @@ type Role =
   | 'EXPLORE_PREPARATION_RECOVERY'
   | 'TRIAGER'
   | 'VERIFIED_AUTOMATION_REPAIR'
+
+// Only these roles can consume the optional Journey permission.
+const chatGptSteps: Partial<Record<Role, string>> = {
+  REQUIREMENT_ANALYZER: 'Analyze the brief',
+  SCOUT: 'Review the target',
+  RESOURCE_EXPLORER: 'Select resources',
+  TEST_SCENARIO_DESIGNER: 'Design scenarios',
+  AUTOMATOR: 'Prepare automation',
+  TRIAGER: 'Triage results',
+}
 
 async function readContinuationCandidate(
   input: Input,
@@ -186,11 +198,29 @@ async function readContinuationCandidate(
     )
       role = 'TRIAGER'
     if (!role) return pause(reason)
+    const step = provider === 'CHATGPT' ? chatGptSteps[role] : undefined
+    const permission = step && chatGptConnection.background?.journey(input, journey.managedChatGptAccountKey)
+    const chatGptStep = permission ? undefined : step
+    if (
+      provider === 'CHATGPT' &&
+      ![
+        'DISCOVERY_CAPTURE',
+        'SCENARIO_COVERAGE_REPAIR',
+        'EXPLORE_PREPARATION_RECOVERY',
+        'VERIFIED_AUTOMATION_REPAIR',
+      ].includes(role)
+    ) {
+      if (!permission && (mode !== 'poll' || !chatGptStep)) return pause('PERMISSION')
+    }
     const availability =
       role === 'DISCOVERY_CAPTURE'
         ? 'READY'
         : await readAppManagedWorkerAvailability({ ...input, reconcilingRejectedAttemptId }, tx)
-    return { input: { ...input, expectedStateHash: journey.stateHash, role }, availability }
+    return {
+      input: { ...input, expectedStateHash: journey.stateHash, role, ...(chatGptStep && { chatGptStep }) },
+      availability,
+      permission,
+    }
   })
 }
 
@@ -266,6 +296,23 @@ async function dispatchNext(next: Input & { role: Role; version?: number }, clie
   }
 }
 
+/** A click runs just the displayed step, with no capacity queue, successor or implicit retry. */
+export async function runChatGptJourneyStep(input: Input, step: string, client: PrismaClient = prisma) {
+  const next = await readAppManagedJourneyContinuation(input, client)
+  if (!next || !('chatGptStep' in next) || !next.chatGptStep || next.chatGptStep !== step)
+    throw new ServiceError('This ChatGPT step is no longer available. Reload the Journey.', 'CONFLICT')
+  await dispatchNext(next, client)
+}
+
+function dispatchCandidate(
+  candidate: NonNullable<Awaited<ReturnType<typeof readContinuationCandidate>>>,
+  client: PrismaClient,
+) {
+  const permission = 'permission' in candidate && candidate.permission
+  const advance = () => dispatchNext(candidate.input, client)
+  return permission ? backgroundJourney.run({ ...candidate.input, ...permission }, advance) : advance()
+}
+
 /** Bounded local continuation. Review, authenticated access, consent and recovery remain explicit human gates. */
 export async function continueAppManagedJourney(input: Input, client: PrismaClient = prisma) {
   logManagedJourney('continuation.started', input)
@@ -287,7 +334,8 @@ export async function continueAppManagedJourney(input: Input, client: PrismaClie
     const started = Date.now()
     logManagedJourney('role.started', next)
     try {
-      if (!(await dispatchNext(next, client))) {
+      const advanced = await dispatchCandidate(candidate, client)
+      if (!advanced) {
         logManagedJourney('role.paused', { ...next, elapsedMs: Date.now() - started })
         break
       }

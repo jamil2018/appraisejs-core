@@ -1,3 +1,4 @@
+import { chatGptConnection } from '@/services/provider-connection/chatgpt-connection-service'
 import * as analysisContract from './app-managed-analysis-contract'
 import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { seedPreDesignerHistory } from '@/test/migrated-test-database'
@@ -8,6 +9,10 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { randomUUID } from 'node:crypto'
 
+import {
+  continueQualityJourneyManagedAction,
+  runChatGptJourneyStepAction,
+} from '@/app/(base)/quality-journeys/quality-journey-managed-progression-actions'
 import { submitConversationMessage } from '@/actions/conversation/conversation-actions'
 import {
   confirmQualityJourneyDraftAction,
@@ -72,7 +77,8 @@ vi.mock('@/lib/active-project', () => ({
 vi.mock('@/services/provider-connection/chatgpt-connection-service', async original => ({
   ...(await original<typeof import('@/services/provider-connection/chatgpt-connection-service')>()),
   chatGptConnection: {
-    readLookupProfile: async () => (entry.token ? { key: entry.account } : undefined),
+    background: (await import('@/services/provider-connection/chatgpt-background')).createChatGptBackground(),
+    readLookupProfile: async () => (entry.token ? { key: entry.account, grantId: 'fixture' } : undefined),
     readLookupAccessToken: async (key: string) => (key === entry.account ? entry.token : undefined),
   },
   isChatGptReviewMode: () => false,
@@ -185,6 +191,7 @@ afterEach(async () => {
   entry.token = undefined
   entry.account = 'a'.repeat(64)
   entry.after.length = 0
+  chatGptConnection.background.clear()
   vi.unstubAllGlobals()
   vi.useRealTimers()
   vi.unstubAllEnvs()
@@ -1141,6 +1148,15 @@ describe('local managed Analysis dispatch', () => {
       ).resolves.toMatchObject({ success: false })
       expect(transport).toHaveBeenCalledTimes(callsBeforeStale)
       expect(posts).toEqual(['hi', 'hello'])
+      const background = chatGptConnection.background
+      const allow = (journeys: boolean) =>
+        background.update(
+          'fixture',
+          entry.account,
+          { titles: false, journeys },
+          background.settings('fixture').revision,
+        )
+      if (outcome === 'navigation' || outcome === 'success') allow(true)
       const confirmed = await confirmQualityJourneyDraftAction(confirmation, entry.projectId)
       expect(confirmed).toMatchObject({ success: true })
       const journeyId = (confirmed.data as { journeyId: string }).journeyId
@@ -1167,7 +1183,32 @@ describe('local managed Analysis dispatch', () => {
       expect(await f.client.qualityJourneyWorkAttempt.count({ where: { workItem: { journeyId } } })).toBe(0)
       expect(posts).toEqual(['hi', 'hello'])
       modelListed = true
+      if (outcome === 'success') {
+        expect(background.journey(input, entry.account)).toBeDefined()
+        allow(false)
+        allow(true)
+      }
       await entry.after.shift()?.()
+      if (outcome !== 'navigation') {
+        const poll = { journeyId, expectedStateHash: dormant.stateHash }
+        const step = 'Analyze the brief'
+        if (outcome === 'success') {
+          await f.client.qualityJourneyManagedWorkerWait.create({ data: input })
+          await drainAppManagedWorkerQueue(f.client)
+          expect(await f.client.qualityJourneyManagedWorkerWait.count({ where: { journeyId } })).toBe(0)
+          await expect(runChatGptJourneyStepAction({ ...poll, step: 'Triage results' })).resolves.toMatchObject({
+            success: false,
+          })
+        }
+        await expect(continueQualityJourneyManagedAction(poll)).resolves.toMatchObject({
+          success: true,
+          data: { scheduled: false, chatGptStep: step },
+        })
+        expect(entry.after).toHaveLength(0)
+        expect(posts).toEqual(['hi', 'hello'])
+        expect(await f.client.qualityJourneyWorkAttempt.count({ where: { workItem: { journeyId } } })).toBe(0)
+        await expect(runChatGptJourneyStepAction({ ...poll, step })).resolves.toMatchObject({ success: observed })
+      }
       expect(sender.run).not.toHaveBeenCalled()
       const journey = await f.client.qualityJourney.findFirstOrThrow({
         where: { id: journeyId, targetProjectId: entry.projectId },

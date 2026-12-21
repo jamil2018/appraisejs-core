@@ -1,4 +1,8 @@
-import { openResponseTurn, type ResponseTurn } from '@/services/provider-connection/chatgpt-session'
+import {
+  chatGptSessionSignal,
+  openResponseTurn,
+  type ResponseTurn,
+} from '@/services/provider-connection/chatgpt-session'
 import { createHash } from 'node:crypto'
 import {
   journeyRuntimeKey,
@@ -53,10 +57,11 @@ type ModelBinding = { key: string; until: number; models: ReturnType<typeof mana
 const host = globalThis as typeof globalThis & { appraiseJourneyChatGptModels?: WeakMap<typeof fetch, ModelBinding> }
 const bindings = (host.appraiseJourneyChatGptModels ??= new WeakMap())
 
-async function readAccountModels(key: string, scope?: JourneyRuntimeScope) {
+async function readAccountModels(key: string, scope?: JourneyRuntimeScope, grantId?: string) {
+  const lifetime = chatGptSessionSignal()
   const generation = chatGptConnection.generation
-  const token = await chatGptConnection.readLookupAccessToken(key)
-  if (!token || generation !== chatGptConnection.generation) throw changed()
+  const token = await chatGptConnection.readLookupAccessToken(key, grantId)
+  if (!token || lifetime.aborted || generation !== chatGptConnection.generation) throw changed()
   const transport = fetch
   const bindingKey =
     scope &&
@@ -66,15 +71,20 @@ async function readAccountModels(key: string, scope?: JourneyRuntimeScope) {
     previous.until = Date.now() + journeyRuntimeIdleMs
     return { token, models: previous.models, generation, reused: true }
   }
-  const listed = await readListedChatGptModels(transport, 'Bearer ' + token, AbortSignal.timeout(10_000)).catch(
-    () => undefined,
-  )
+  const listed = await readListedChatGptModels(
+    transport,
+    'Bearer ' + token,
+    AbortSignal.any([lifetime, AbortSignal.timeout(10_000)]),
+  ).catch(() => undefined)
   if (!listed)
     throw new ServiceError(
       'ChatGPT model availability could not be checked. Try again before starting work.',
       'CONFLICT',
     )
-  if ((await chatGptConnection.readLookupAccessToken(key)) !== token || generation !== chatGptConnection.generation)
+  if (
+    (await chatGptConnection.readLookupAccessToken(key, grantId)) !== token ||
+    generation !== chatGptConnection.generation
+  )
     throw changed()
   primeChatGptChatModels(token, listed)
   const models = managedWorkerModelOptions(
@@ -90,11 +100,18 @@ export async function bindChatGptJourneySender(
   key: string | null | undefined,
   selectedModel?: string | null,
   scope?: JourneyRuntimeScope,
+  permission?: { grantId: string; signal: AbortSignal },
 ) {
   if (!key || !isChatGptConnectionSupported()) throw changed()
+  const lifetime = permission ? AbortSignal.any([chatGptSessionSignal(), permission.signal]) : chatGptSessionSignal()
   const accountKey = key
   const model = selectedModel ?? defaultManagedWorkerModel.CHATGPT
-  const { token, models, generation, reused } = await readAccountModels(accountKey, scope && { ...scope, model })
+  const { token, models, generation, reused } = await readAccountModels(
+    accountKey,
+    scope && { ...scope, model },
+    permission?.grantId,
+  )
+  if (lifetime.aborted) throw changed()
   if (!models.some(option => option.value === model))
     throw new ServiceError('The selected model is unavailable to this Journey’s ChatGPT account.', 'CONFLICT')
   let dispatched = false
@@ -105,7 +122,7 @@ export async function bindChatGptJourneySender(
     // Reservation runs inside a SQLite transaction. Check local sign-in
     // changes here, and read the current account once just before sending.
     assertCurrentAccount: () => {
-      if (chatGptConnection.generation !== generation) throw changed()
+      if (lifetime.aborted || chatGptConnection.generation !== generation) throw changed()
     },
     cleanupVerified: () => completed,
     async run(
@@ -115,13 +132,14 @@ export async function bindChatGptJourneySender(
       reportProgress?: ReportManagedProviderProgress,
       session?: ResponseTurn,
     ) {
+      signal = AbortSignal.any([signal, lifetime])
       if (outputSchema) assertChatGptJourneySchema(outputSchema)
       if (Buffer.byteLength(prompt, 'utf8') > proposalBytes)
         throw new ServiceError('The exact Journey prompt exceeds the ChatGPT request budget.', 'CONFLICT')
       signal.throwIfAborted()
       reportProgress?.('VERIFYING_ACCOUNT')
       if (
-        (await chatGptConnection.readLookupAccessToken(accountKey)) !== token ||
+        (await chatGptConnection.readLookupAccessToken(accountKey, permission?.grantId)) !== token ||
         generation !== chatGptConnection.generation
       )
         throw changed()
@@ -148,12 +166,13 @@ export async function bindChatGptJourneySender(
           : {}),
       }
       const verify = async () =>
-        (await chatGptConnection.readLookupAccessToken(accountKey)) === token &&
+        (await chatGptConnection.readLookupAccessToken(accountKey, permission?.grantId)) === token &&
         generation === chatGptConnection.generation
       const turn =
         session && scope ? await openResponseTurn(session, 'journey', token, model, signal, verify) : undefined
       let eligible = false
       try {
+        signal.throwIfAborted()
         const response = turn
           ? turn.send(body)
           : await fetch('https://api.openai.com/v1/responses', {
@@ -176,6 +195,7 @@ export async function bindChatGptJourneySender(
             reportProgress?.('RESPONSE_STARTED')
           }
         })
+        signal.throwIfAborted()
         if (result?.type !== 'response.completed' || result.response.status !== 'completed')
           throw new ServiceError('ChatGPT did not confirm a completed Journey proposal.', 'CONFLICT')
         completed = true

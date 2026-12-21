@@ -10,6 +10,7 @@ import { replyToPlainConversationMessage } from './conversation-reply-actions'
 
 const mocks = vi.hoisted(() => ({
   after: vi.fn(),
+  titleSignal: vi.fn(),
   rename: vi.fn(),
   currentTurn: vi.fn(),
   unsent: vi.fn(),
@@ -55,7 +56,7 @@ vi.mock('@/services/conversation/chatgpt-reply-provider', () => ({ bindChatGptPl
 vi.mock('@/services/provider-connection/chatgpt-connection-service', () => ({
   isChatGptConnectionSupported: () => !mocks.reviewMode(),
   isChatGptReviewMode: mocks.reviewMode,
-  chatGptConnection: { readLookupProfile: mocks.profile },
+  chatGptConnection: { readLookupProfile: mocks.profile, background: { titleSignal: mocks.titleSignal } },
 }))
 
 const input = {
@@ -221,21 +222,41 @@ it.each(['CHATGPT', 'CLAUDE_CODE', 'CURSOR'] as const)('discards partial and lat
   expect(mocks.complete).not.toHaveBeenCalled()
 })
 
-it('names the first answered request in the background with no tools or change to the reply', async () => {
-  mocks.profile.mockResolvedValue({ key: 'fixture' })
+it.each([
+  { ordinal: 1, permission: undefined },
+  { ordinal: 3, permission: new AbortController().signal },
+])(
+  'keeps the local title without scheduling another plan request at message $ordinal',
+  async ({ ordinal, permission }) => {
+    mocks.profile.mockResolvedValue({ key: 'fixture' })
+    mocks.titleSignal.mockReturnValue(permission)
+    const conversation = { ...saved.conversation, targetProjectId: input.targetProjectId, title: 'Chat' }
+    mocks.append.mockResolvedValue({ conversation, messages: [{ role: 'USER', ordinal }, ...saved.messages] })
+    mocks.ask.mockResolvedValueOnce({ status: 'completed', text: 'Check the receipt.' })
+    await replyToPlainConversationMessage(input, selection)
+    expect(mocks.ask).toHaveBeenCalledOnce()
+    expect(mocks.complete).toHaveBeenCalledOnce()
+    expect(mocks.after).not.toHaveBeenCalled()
+    expect(mocks.rename).not.toHaveBeenCalled()
+  },
+)
+
+it.each([false, true])('uses the captured title permission after the reply (revoked: %s)', async revoked => {
+  const permission = new AbortController()
+  mocks.titleSignal.mockReturnValue(permission.signal)
+  mocks.profile.mockResolvedValue({ key: 'fixture', grantId: 'grant' })
   const conversation = { ...saved.conversation, targetProjectId: input.targetProjectId, title: 'Confirmation tests' }
   mocks.append.mockResolvedValue({ conversation, messages: [{ role: 'USER', ordinal: 1 }, ...saved.messages] })
   mocks.ask
     .mockResolvedValueOnce({ status: 'completed', text: 'Check the receipt.' })
     .mockResolvedValueOnce({ status: 'completed', text: 'Confirmation page test plan' })
   await replyToPlainConversationMessage(input, selection)
-  expect(mocks.ask).toHaveBeenCalledOnce()
+  expect(mocks.titleSignal).toHaveBeenCalledWith('grant', 'fixture')
   expect(mocks.after).toHaveBeenCalledOnce()
+  if (revoked) permission.abort()
   await mocks.after.mock.calls[0][0]()
-  expect(mocks.ask).toHaveBeenLastCalledWith(expect.stringContaining(input.content), expect.any(AbortSignal))
-  expect(mocks.complete).toHaveBeenCalledOnce()
-  expect(mocks.rename).toHaveBeenCalledWith({
-    where: { ...conversation, journeyDraftId: null },
-    data: { title: 'Confirmation page test plan' },
-  })
+  expect(mocks.ask).toHaveBeenCalledTimes(revoked ? 1 : 2)
+  expect(mocks.rename).toHaveBeenCalledTimes(revoked ? 0 : 1)
+  if (!revoked)
+    expect(mocks.ask).toHaveBeenLastCalledWith(expect.stringContaining(input.content), expect.any(AbortSignal))
 })

@@ -9,9 +9,14 @@ type Idle = {
   timer: NodeJS.Timeout
   born: number
 }
-type Pool = { idle: Map<string, Idle>; active: Set<WebSocket>; generation: number }
+type Pool = { idle: Map<string, Idle>; active: Set<WebSocket>; generation: number; lifetime: AbortController }
 const host = globalThis as typeof globalThis & { appraiseResponsesPool?: Pool }
-const pool: Pool = (host.appraiseResponsesPool ??= { idle: new Map(), active: new Set(), generation: 0 })
+const pool: Pool = (host.appraiseResponsesPool ??= {
+  idle: new Map(),
+  active: new Set(),
+  generation: 0,
+  lifetime: new AbortController(),
+})
 const limit = 8
 const ttl = 30 * 60_000
 
@@ -24,8 +29,16 @@ function remove(key: string) {
   return entry
 }
 
+// Pin HTTP, queued sends and WebSocket fallbacks to the same sign-in as the original request.
+export function chatGptSessionSignal() {
+  return pool.lifetime.signal
+}
+
 export function retireChatGptSessions() {
   pool.generation++
+  const previous = pool.lifetime
+  pool.lifetime = new AbortController()
+  previous.abort()
   for (const key of pool.idle.keys()) remove(key)?.socket.close()
   for (const socket of pool.active) socket.close()
 }

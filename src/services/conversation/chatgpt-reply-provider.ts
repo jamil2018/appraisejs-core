@@ -1,4 +1,4 @@
-import { openResponseTurn } from '../provider-connection/chatgpt-session'
+import { chatGptSessionSignal, openResponseTurn } from '../provider-connection/chatgpt-session'
 import { chatActionGuidance } from '@/lib/conversation/chat-next-step'
 import { chatTurnPolicy, catalogueScope, delegationFor, delegationTool, synthesisPrompt } from './chat-turn-policy'
 import { chatGptFunctionCall } from './chatgpt-read-provider'
@@ -44,7 +44,10 @@ export async function bindChatGptPlainReply(
   selectedModel?: string,
   transport = fetch,
 ) {
+  const lifetime = chatGptSessionSignal()
+  signal = AbortSignal.any([signal, lifetime])
   const accessToken = await readAccessToken()
+  signal.throwIfAborted()
   if (!accessToken) return { status: 'connect' } as const
   const authorization = `Bearer ${accessToken}`
   const catalog = chatCatalog(transport)
@@ -54,7 +57,7 @@ export async function bindChatGptPlainReply(
         const listed = await readListedChatGptModels(
           transport,
           authorization,
-          background ? AbortSignal.timeout(10_000) : signal,
+          background ? AbortSignal.any([lifetime, AbortSignal.timeout(10_000)]) : signal,
         )
         return listed && Array.from(listed)
       })
@@ -74,7 +77,10 @@ export async function bindChatGptPlainReply(
       onObserved?: (text: string) => void,
       commandAnalysis = false,
     ) => {
-      if (projectTools) signal = AbortSignal.any([signal, AbortSignal.timeout(projectChatDeadlineMs)])
+      if (lifetime.aborted) return { status: 'connect' } as const
+      signal = AbortSignal.any(
+        projectTools ? [signal, lifetime, AbortSignal.timeout(projectChatDeadlineMs)] : [signal, lifetime],
+      )
       const accountIsCurrent = async () => (await readAccessToken()) === accessToken
       markChat('verifyStart')
       if (!(await accountIsCurrent())) return { status: 'connect' } as const
@@ -95,6 +101,8 @@ export async function bindChatGptPlainReply(
         },
       ]
       const request = async (body: object, requestSignal = signal) => {
+        signal.throwIfAborted()
+        requestSignal.throwIfAborted()
         markChat('requestStart')
         const response = await withChatGptTransportTiming(() =>
           transport('https://api.openai.com/v1/responses', {
@@ -155,6 +163,7 @@ export async function bindChatGptPlainReply(
         const output = terminalOutput(
           await readChatGptResponseTerminal(response, undefined, tools ? undefined : onDelta),
         )
+        signal.throwIfAborted()
         if (!output) return { status: 'unconfirmed' } as const
         const actions = output.filter(
           item => !(typeof item === 'object' && item && 'type' in item && item.type === 'reasoning'),

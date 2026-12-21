@@ -532,6 +532,9 @@ async function validateLegacyAccount(
   await read(clientId, subject)
 }
 
+type Selection = { clientId: string; subject: string; grantId: string; disconnecting: boolean }
+type DisconnectRequest = { grantId: string; revoke: (record: ChatGptCredentials) => Promise<boolean> }
+
 /** Caller chooses an application-owned directory outside the project and keeps records server-side. */
 export function createChatGptCredentialStore(
   directory: string,
@@ -541,13 +544,35 @@ export function createChatGptCredentialStore(
   getOrCreateHostId(): Promise<string>
   listRegistrations(): Promise<ChatGptRegistration[]>
   readSelected(): Promise<ChatGptCredentials | undefined>
+  readSelection(): Promise<{ record: ChatGptCredentials; grantId: string; disconnecting: boolean } | undefined>
   read(clientId: string, subject: string): Promise<ChatGptCredentials | undefined>
-  write(record: ChatGptCredentials): Promise<void>
-  disconnect(clientId: string, subject: string): Promise<void>
+  write(record: ChatGptCredentials): Promise<string>
+  disconnect(clientId: string, subject: string, request?: DisconnectRequest): Promise<boolean | undefined>
 } {
   const hostFile = path.join(directory, 'host-id')
   const selectedFile = path.join(directory, 'selected-account.json')
   const keyFile = path.join(directory, KEY_ID_FILE)
+
+  async function selection(): Promise<Selection | undefined> {
+    const content = await readPrivateFile(selectedFile)
+    if (content === undefined) return
+    const parsed = z
+      .object({
+        clientId: z.string().refine(validIdentity),
+        subject: z.string().refine(validIdentity),
+        grantId: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+        disconnecting: z.boolean().default(false),
+      })
+      .safeParse(parsePrivateJson(content))
+    if (!parsed.success) throw unavailable()
+    // Legacy selections predate grant IDs. Every new sign-in replaces this ID,
+    // even when reauthorizing the same registration within the same millisecond.
+    const grantId = parsed.data.grantId ?? createHash('sha256').update(content).digest('hex')
+    return { ...parsed.data, grantId }
+  }
 
   async function storedHostId() {
     const hostId = await readPrivateFile(hostFile, 2)
@@ -646,21 +671,21 @@ export function createChatGptCredentialStore(
       )
     },
     async readSelected() {
-      if (!(await privateDirectory(directory, false))) return undefined
-      const content = await readPrivateFile(selectedFile)
-      if (content === undefined) return undefined
-      let selected: unknown
-      try {
-        selected = JSON.parse(content)
-      } catch {
+      const selected = await this.readSelection()
+      return selected?.disconnecting ? undefined : selected?.record
+    },
+    async readSelection() {
+      if (!(await privateDirectory(directory, false))) return
+      const current = await selection()
+      if (!current) return
+      const record = await this.read(current.clientId, current.subject)
+      const latest = await selection()
+      if (!latest || current.grantId !== latest.grantId) return
+      if (!record) {
+        if (latest.disconnecting) return
         throw unavailable()
       }
-      if (!selected || typeof selected !== 'object' || Array.isArray(selected)) throw unavailable()
-      const { clientId, subject } = selected as { clientId?: string; subject?: string }
-      if (!validIdentity(clientId ?? '') || !validIdentity(subject ?? '')) throw unavailable()
-      const record = await this.read(clientId!, subject!)
-      if (!record) throw unavailable()
-      return record
+      return { record, grantId: latest.grantId, disconnecting: latest.disconnecting }
     },
     async read(clientId, subject) {
       if (!(await privateDirectory(directory, false))) return undefined
@@ -689,6 +714,7 @@ export function createChatGptCredentialStore(
       if (!validRecord(record, record.client_id, record.subject)) throw unavailable()
       const hostId = await this.getOrCreateHostId()
       if (record.ext_agent_host_id !== hostId) throw unavailable()
+      const grantId = randomBytes(32).toString('hex')
       await withCredentialWriteLock(directory, async () => {
         const filename = path.join(directory, recordName(record.client_id, record.subject))
         const previous = await loadAccount(filename, record.client_id, record.subject)
@@ -715,7 +741,7 @@ export function createChatGptCredentialStore(
             },
             {
               filename: selectedFile,
-              content: JSON.stringify({ clientId: record.client_id, subject: record.subject }),
+              content: JSON.stringify({ clientId: record.client_id, subject: record.subject, grantId }),
             },
           ],
           async () => {
@@ -724,31 +750,24 @@ export function createChatGptCredentialStore(
           },
         )
       })
+      return grantId
     },
-    async disconnect(clientId, subject) {
+    async disconnect(clientId, subject, request) {
       if (!(await privateDirectory(directory, false))) return
-      await withCredentialWriteLock(directory, async () => {
+      return withCredentialWriteLock(directory, async () => {
         const filename = path.join(directory, recordName(clientId, subject))
-        const selected = await readPrivateFile(selectedFile)
-        if (selected !== undefined) {
-          let current: unknown
-          try {
-            current = JSON.parse(selected)
-          } catch {
-            throw unavailable()
-          }
-          if (
-            current &&
-            typeof current === 'object' &&
-            !Array.isArray(current) &&
-            (current as { clientId?: string }).clientId === clientId &&
-            (current as { subject?: string }).subject === subject
-          ) {
-            await unlink(selectedFile)
-          }
-        }
-        if (!(await inspectPrivateFile(filename))) return
+        const current = await selection()
+        const selected = current?.clientId === clientId && current.subject === subject
+        if (request && (!selected || current.grantId !== request.grantId)) return
+        const account = await loadAccount(filename, clientId, subject)
+        if (!account) return
+        // Block readers (also after a crash) while retaining the encrypted record for revocation or retry.
+        if (selected) await atomicPrivateWrite(selectedFile, JSON.stringify({ ...current, disconnecting: true }))
+        const revoked = await request?.revoke(account.record)
         await unlink(filename)
+        if (selected) await unlink(selectedFile)
+        await syncDirectory(directory)
+        return revoked
       })
     },
   }

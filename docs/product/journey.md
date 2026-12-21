@@ -5,6 +5,11 @@
 Treat this workflow as a preview. [Connect a provider](chat.md) first. Leaving the composer can discard
 unsubmitted edits. Choose an active environment on an owned, disposable site where page reads are safe.
 
+For ChatGPT, choose the named step on the Journey page, such as **Analyze the brief with ChatGPT**.
+Each click requests one step. For automatic work, enable [background Journey use](chat.md#choose-when-chatgpt-can-use-your-plan)
+before starting a new Journey. Reopening a Journey, signing in again or enabling this option later does not
+authorize earlier work. A suggested Journey title comes from the analysis response.
+
 ## Review the work
 
 1. Open a new Journey or review a proposed brief in Chat. Try “As a signed-out visitor I can open the

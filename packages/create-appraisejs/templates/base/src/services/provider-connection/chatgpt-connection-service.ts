@@ -1,3 +1,5 @@
+import { z } from 'zod'
+import { createChatGptBackground, type ChatGptBackgroundChoices } from './chatgpt-background'
 import { retireChatGptSessions } from './chatgpt-session'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -12,7 +14,7 @@ import {
 } from '@/lib/conversation/chatgpt-sign-in'
 
 import { createChatGptCredentialStore } from './chatgpt-credential-store'
-import { chatGptConnectionStatus, validateChatGptTokenResponse } from './chatgpt-identity'
+import { chatGptConnectionStatus, validateChatGptTokenResponse, type ChatGptCredentials } from './chatgpt-identity'
 
 const CALLBACK_LIFETIME = 5 * 60_000
 const JWKS_URL = 'https://auth.openai.com/.well-known/jwks.json'
@@ -20,11 +22,18 @@ const MAX_RESPONSE_BYTES = 96 * 1024
 const ISSUED_CLIENT_ID = /^oaiapp_[A-Za-z0-9_-]{1,240}$/
 
 type AccountStatus = ReturnType<typeof chatGptConnectionStatus>
-export type ChatGptSettingsStatus =
+export type ChatGptSettingsStatus = {
+  grantId?: string
+  account?: string
+  background?: ChatGptBackgroundChoices & { revision: string }
+} & (
   | AccountStatus
   | { state: 'awaiting-consent'; authorizationUrl: string; attemptId: string }
   | {
       state:
+        | 'disconnecting'
+        | 'disconnect-failed'
+        | 'revocation-unconfirmed'
         | 'starting'
         | 'verifying'
         | 'denied'
@@ -34,6 +43,7 @@ export type ChatGptSettingsStatus =
         | 'unavailable'
         | 'review-mode'
     }
+)
 
 export type ChatGptProfile = { key: string; label: string; selected: boolean }
 
@@ -46,6 +56,7 @@ function registrationKey({ clientId, subject }: Registration) {
 }
 
 type Pending = {
+  choices?: ChatGptBackgroundChoices
   id: string
   attempt: ChatGptSignInAttempt
   subject?: string
@@ -104,11 +115,74 @@ function invalidGrant(value: unknown) {
   return !!value && typeof value === 'object' && 'error' in value && value.error === 'invalid_grant'
 }
 
+async function discoverRevocationEndpoint(issuer: string, fetchProvider: typeof fetch, init: RequestInit) {
+  const response = await fetchProvider(issuer + '/.well-known/openid-configuration', init)
+  if (!response.ok) {
+    await response.body?.cancel()
+    if (response.status >= 500) throw new Error('Temporary discovery failure')
+    return
+  }
+  const metadata = await providerJson(Promise.resolve(response))
+  const parsed = z.object({ issuer: z.literal(issuer), revocation_endpoint: z.url() }).safeParse(metadata)
+  if (!parsed.success) return
+  const url = new URL(parsed.data.revocation_endpoint)
+  if (url.origin !== issuer || url.username || url.password || url.hash || url.search) return
+  return url.href
+}
+
+async function revocationResult(response: Response) {
+  if (response.status !== 200) {
+    await response.body?.cancel()
+    return response.status >= 500 ? undefined : false
+  }
+  const reader = response.body?.getReader()
+  if (!reader) return true
+  try {
+    return Boolean((await reader.read()).done)
+  } finally {
+    await reader.cancel()
+  }
+}
+
+// Keep provider bodies, URLs and errors out of settings, logs and action responses.
+async function revokeSession(record: ChatGptCredentials, fetchProvider: typeof fetch): Promise<boolean> {
+  if (!ISSUED_CLIENT_ID.test(record.client_id) || !record.refresh_token) return false
+  let endpoint: string | undefined
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 250))
+    const init = { redirect: 'error' as const, signal: AbortSignal.timeout(4000), cache: 'no-store' as const }
+    try {
+      if (!endpoint) {
+        endpoint = await discoverRevocationEndpoint(record.issuer, fetchProvider, init)
+        if (!endpoint) return false
+      }
+      const response = await fetchProvider(endpoint, {
+        ...init,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          token: record.refresh_token,
+          token_type_hint: 'refresh_token',
+          client_id: record.client_id,
+        }).toString(),
+      })
+      const result = await revocationResult(response)
+      if (result !== undefined) return result
+    } catch {
+      // Retry transient discovery or revocation failures while the record is still in custody.
+    }
+  }
+  return false
+}
+
 export function createChatGptConnection(
   store: ReturnType<typeof createChatGptCredentialStore>,
   fetchProvider: typeof fetch = fetch,
 ) {
+  const background = createChatGptBackground()
   let generation = 0
+  let blockedGrant: string | undefined
+  let revocationUnconfirmed = false
   let pending: Pending | undefined
   let operation: 'starting' | 'verifying' | 'disconnecting' | undefined
   let outcome: 'denied' | 'timed-out' | 'failed' | 'storage-unavailable' | undefined
@@ -130,23 +204,45 @@ export function createChatGptConnection(
     }
   }
 
-  async function status(): Promise<ChatGptSettingsStatus> {
-    if (operation) return { state: operation === 'disconnecting' ? 'verifying' : operation }
-    if (pending)
-      return { state: 'awaiting-consent', authorizationUrl: pending.attempt.authorizationUrl, attemptId: pending.id }
-    if (outcome) return { state: outcome }
-    try {
-      return chatGptConnectionStatus(await store.readSelected())
-    } catch {
-      return { state: 'unavailable' }
+  function selectedStatus({
+    record,
+    grantId,
+    disconnecting,
+  }: NonNullable<Awaited<ReturnType<typeof store.readSelection>>>): ChatGptSettingsStatus {
+    const account = chatGptConnectionStatus(record)
+    const state = disconnecting || blockedGrant === grantId ? 'disconnect-failed' : (outcome ?? account.state)
+    return {
+      ...account,
+      state,
+      grantId,
+      ...(account.state === 'connected' &&
+        state !== 'disconnect-failed' && { background: background.settings(grantId) }),
     }
   }
 
+  async function status(): Promise<ChatGptSettingsStatus> {
+    if (operation) return { state: operation }
+    if (pending)
+      return { state: 'awaiting-consent', authorizationUrl: pending.attempt.authorizationUrl, attemptId: pending.id }
+    try {
+      const selected = await store.readSelection()
+      if (!selected) return { state: revocationUnconfirmed ? 'revocation-unconfirmed' : (outcome ?? 'disconnected') }
+      return selectedStatus(selected)
+    } catch {
+      if (blockedGrant) return { state: 'disconnect-failed', grantId: blockedGrant }
+      return { state: outcome ?? 'unavailable' }
+    }
+  }
+
+  const busy = () => Boolean(operation || pending)
+
   async function lookupCredentials() {
-    if (operation || pending) return undefined
-    const selected = await store.readSelected()
-    if (operation || pending) return undefined
-    return chatGptConnectionStatus(selected).state === 'connected' ? selected : undefined
+    if (busy()) return undefined
+    const revision = generation
+    const selected = await store.readSelection()
+    if (!selected || selected.disconnecting || blockedGrant === selected.grantId || busy() || revision !== generation)
+      return undefined
+    return chatGptConnectionStatus(selected.record).state === 'connected' ? selected : undefined
   }
 
   async function exchange(
@@ -199,7 +295,13 @@ export function createChatGptConnection(
       const record = await exchange(listener, callback)
       retryClient = undefined
       try {
-        await store.write(record)
+        const grantId = await store.write(record)
+        if (listener.choices && chatGptConnectionStatus(record).state === 'connected') {
+          const key = registrationKey({ clientId: record.client_id, subject: record.subject })
+          background.update(grantId, key, listener.choices, background.settings(grantId).revision)
+        }
+        blockedGrant = undefined
+        revocationUnconfirmed = false
       } catch {
         outcome = 'storage-unavailable'
       }
@@ -213,7 +315,7 @@ export function createChatGptConnection(
     }
   }
 
-  async function listen(client: ChatGptSignInAttempt['client'], subject?: string) {
+  async function listen(client: ChatGptSignInAttempt['client'], subject?: string, choices?: ChatGptBackgroundChoices) {
     let listener: Pending | undefined
     const server = createServer({ requestTimeout: 10_000, headersTimeout: 5_000 }, (request, response) => {
       if (listener) void handleCallback(request, response, listener)
@@ -247,6 +349,7 @@ export function createChatGptConnection(
       }, CALLBACK_LIFETIME).unref()
       listener = {
         id: randomUUID(),
+        choices,
         attempt,
         subject,
         close() {
@@ -285,6 +388,12 @@ export function createChatGptConnection(
   return {
     status,
     profiles,
+    background,
+    async updateBackground(grantId: string, revision: string, choices: ChatGptBackgroundChoices) {
+      const profile = await this.readLookupProfile()
+      if (profile?.grantId === grantId) background.update(grantId, profile.key, choices, revision)
+      return status()
+    },
     get generation() {
       return generation
     },
@@ -292,20 +401,26 @@ export function createChatGptConnection(
       const selected = await lookupCredentials().catch(() => undefined)
       return (
         selected && {
-          key: registrationKey({ clientId: selected.client_id, subject: selected.subject }),
-          account: selected.email,
+          key: registrationKey({ clientId: selected.record.client_id, subject: selected.record.subject }),
+          account: selected.record.email,
+          grantId: selected.grantId,
         }
       )
     },
-    async readLookupAccessToken(profileKey: string) {
+    async readLookupAccessToken(profileKey: string, grantId?: string) {
       const selected = await lookupCredentials()
-      if (selected && registrationKey({ clientId: selected.client_id, subject: selected.subject }) === profileKey) {
-        return selected.access_token
+      if (
+        selected &&
+        (!grantId || grantId === selected.grantId) &&
+        registrationKey({ clientId: selected.record.client_id, subject: selected.record.subject }) === profileKey
+      ) {
+        return selected.record.access_token
       }
     },
-    async start(selection?: string): Promise<ChatGptSettingsStatus> {
+    async start(selection?: string, choices?: ChatGptBackgroundChoices): Promise<ChatGptSettingsStatus> {
       if (operation || pending) return status()
       generation++
+      background.clear()
       retireChatGptSessions()
       operation = 'starting'
       outcome = undefined
@@ -317,7 +432,8 @@ export function createChatGptConnection(
         } catch {
           retryClient = undefined
           outcome = 'storage-unavailable'
-          return { state: outcome }
+          operation = undefined
+          return status()
         }
         const account = await accountFor(selection)
         const retry = !selection && retryClient && Date.now() <= retryClient.until ? retryClient.clientId : undefined
@@ -326,7 +442,7 @@ export function createChatGptConnection(
         const client: ChatGptSignInAttempt['client'] = clientId
           ? { kind: 'returning', hostId, clientId, requestConsent: !retry && account?.requestConsent }
           : { kind: 'initial', hostId, agentName: 'AppraiseJS' }
-        await listen(client, retry ? undefined : account?.subject)
+        await listen(client, retry ? undefined : account?.subject, choices)
       } catch {
         outcome = 'failed'
       } finally {
@@ -342,18 +458,34 @@ export function createChatGptConnection(
       outcome = undefined
       return status()
     },
-    async disconnect(): Promise<ChatGptSettingsStatus> {
+    async disconnect(grantId: string): Promise<ChatGptSettingsStatus> {
       if (operation || pending) return status()
-      generation++
-      retireChatGptSessions()
       operation = 'disconnecting'
-      outcome = undefined
-      retryClient = undefined
       try {
-        const selected = await store.readSelected()
-        if (selected) await store.disconnect(selected.client_id, selected.subject)
+        const selected = await store.readSelection()
+        if (selected && selected.grantId === grantId) {
+          generation++
+          background.clear()
+          retireChatGptSessions()
+          outcome = undefined
+          retryClient = undefined
+          const { client_id, subject } = selected.record
+          const confirmed = await store.disconnect(client_id, subject, {
+            grantId,
+            async revoke(record) {
+              // Token deletion can succeed even if the final directory sync fails.
+              // Keep the remote result independently of local cleanup.
+              const revoked = await revokeSession(record, fetchProvider)
+              revocationUnconfirmed = !revoked
+              return revoked
+            },
+          })
+          if (confirmed !== undefined) blockedGrant = undefined
+        }
       } catch {
-        outcome = 'failed'
+        blockedGrant = grantId
+        background.clear()
+        retireChatGptSessions()
       } finally {
         operation = undefined
       }
