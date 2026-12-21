@@ -236,12 +236,17 @@ async function verifyLiteralPages(db: PrismaClient, targetProjectId: string, env
   const shared = { targetProjectId, environmentId, startedAt: new Date(1000) }
   await db.testRun.createMany({
     data: [
-      ...Array.from({ length: 260 }, (_, i) => ({ ...shared, id: 'z' + i, name: 'QA 5000done ' + i })),
+      ...Array.from({ length: 260 }, (_, i) => ({ ...shared, id: 'z' + i, name: 'QA 5000done #_ ' + i })),
       { ...shared, id: 'b', name: 'QA 50%_done Ω' },
       { ...shared, id: 'a', name: 'QA 50%_done [A]' },
       { ...shared, id: 'c', name: 'QA 50%xdone' },
     ],
   })
+  expect((await listTestRuns(targetProjectId, undefined, { q: 'ω' })).items.map(row => row.id)).toEqual(['b'])
+  expect((await listTestRuns(targetProjectId, undefined, { q: '%_done ω' })).items.map(row => row.id)).toEqual(['b'])
+  const common = await listTestRuns(targetProjectId, undefined, { q: '_', limit: 100 })
+  expect(common.items).toHaveLength(100)
+  expect(common.nextCursor).toBeTruthy()
   const page = { q: '50%_DONE', limit: 1 }
   const first = await listTestRuns(targetProjectId, undefined, page)
   expect(first.items.map(row => row.id)).toEqual(['b'])

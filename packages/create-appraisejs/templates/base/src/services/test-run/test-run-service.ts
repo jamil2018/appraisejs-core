@@ -112,7 +112,6 @@ export async function listTestRuns(
       : targetProjectId
   const conditions = [filterWhere]
   if (page.moduleId) conditions.push(moduleRunWhere(targetProjectId, page.moduleId))
-  if (query) conditions.push({ name: { contains: query } })
   const whereClause = { AND: conditions }
   const limit = appliedPageLimit(page.limit)
   const cursor = decodePageCursor(page.cursor, scope)
@@ -130,25 +129,45 @@ function afterRun(startedAt: Date, id: string): Prisma.TestRunWhereInput {
   return { OR: [{ startedAt: { lt: startedAt } }, { startedAt, id: { lt: id } }] }
 }
 
+const nameBatchSize = 256
+
+// For rare literal searches, avoid transferring every LIKE candidate from SQLite.
+// SQLite lower() only folds ASCII. Keep non-ASCII names for the same JS comparison
+// used in other lists, and leave module, recency and cursor checks to Prisma.
+async function runNameFilter(projectId: string, query: string, where: Prisma.TestRunWhereInput, take: number) {
+  if (!query) return {}
+  if (!/[%_]|[^ -~]/u.test(query)) return { name: { contains: query } }
+  const punctuation = query.match(/[%_]+/)?.[0] ?? ''
+  const rows = await prisma.$queryRaw<Array<{ id: string; name: string }>>`
+    SELECT id, name FROM TestRun
+    WHERE targetProjectId = ${projectId} AND instr(name, ${punctuation}) > 0
+      AND (instr(lower(name), ${query.toLowerCase()}) > 0 OR name GLOB '*[^ -~]*')
+    LIMIT ${nameBatchSize + 1}`
+  const ids =
+    rows.length <= nameBatchSize
+      ? rows.filter(row => matchesEntityQuery(query, row.name)).map(row => row.id)
+      : await literalRunIds(where, query, take)
+  return { id: { in: ids } }
+}
+
 // SQLite contains uses LIKE. Check punctuation literally before deciding if a page is full.
 // Scan only keys and names in bounded batches, retaining at most one page plus its lookahead.
 async function literalRunIds(where: Prisma.TestRunWhereInput, query: string, take: number) {
   const ids: string[] = []
-  const batch = 256
   let after: Prisma.TestRunWhereInput = {}
   while (ids.length < take) {
     const rows = await prisma.testRun.findMany({
       where: { AND: [where, after] },
       select: { id: true, name: true, startedAt: true },
       orderBy: runOrder,
-      take: batch,
+      take: nameBatchSize,
     })
     for (const row of rows) {
       if (matchesEntityQuery(query, row.name)) ids.push(row.id)
       if (ids.length === take) return ids
     }
-    if (rows.length < batch) break
-    const last = rows[batch - 1]
+    if (rows.length < nameBatchSize) break
+    const last = rows[nameBatchSize - 1]
     after = afterRun(last.startedAt, last.id)
   }
   return ids
@@ -165,9 +184,9 @@ async function getTestRunPageItems(input: {
   const where: Prisma.TestRunWhereInput = {
     AND: [input.whereClause, { targetProjectId: input.targetProjectId }, cursorWhere],
   }
-  if (/[%_]/.test(input.query)) where.id = { in: await literalRunIds(where, input.query, input.limit + 1) }
+  const names = await runNameFilter(input.targetProjectId, input.query, where, input.limit + 1)
   const runs = await prisma.testRun.findMany({
-    where,
+    where: { ...where, ...names },
     include: {
       _count: { select: { testCases: true } },
       tags: { select: { id: true, name: true, type: true } },
