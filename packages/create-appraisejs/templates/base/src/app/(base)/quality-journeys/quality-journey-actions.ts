@@ -461,6 +461,15 @@ export async function answerQualityJourneyAnalysisQuestionAction(input: unknown)
   }
 }
 
+function requireCommittedAnalysisReview(result: { outcome: string }) {
+  if (result.outcome !== 'COMMITTED')
+    throw new ServiceError(
+      'This review was not saved. Refresh the Journey and check the current criteria before trying again.',
+      'CONFLICT',
+      409,
+    )
+}
+
 async function continueAfterJourneyReview<T>(journeyId: string, targetProjectId: string, result: T) {
   await scheduleStartedJourney(journeyId, targetProjectId)
   revalidatePath(`/quality-journeys/${journeyId}`)
@@ -501,6 +510,7 @@ export async function requestQualityJourneyAnalysisRevisionAction(input: unknown
       undefined,
       trustedHumanCoordinatorSession,
     )
+    requireCommittedAnalysisReview(result)
     return await continueAfterJourneyReview(value.journeyId, project.id, result)
   } catch (error) {
     return qualityJourneyActionError(error)
@@ -541,6 +551,7 @@ export async function approveQualityJourneyAnalysisAction(input: unknown): Promi
       undefined,
       trustedHumanCoordinatorSession,
     )
+    requireCommittedAnalysisReview(result)
     return await continueAfterJourneyReview(value.journeyId, project.id, result)
   } catch (error) {
     return qualityJourneyActionError(error)

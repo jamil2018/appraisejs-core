@@ -256,6 +256,32 @@ describe('Quality Journey route actions', () => {
     )
   })
 
+  it.each(['CONFLICT', 'REJECTED'])('does not report or schedule an unsaved criteria review (%s)', async outcome => {
+    const review = {
+      journeyId: 'journey-1',
+      analysisRevisionId: 'analysis-revision-1',
+      artifactId: 'analysis-charter-1',
+      contentHash: digest('b'),
+      expectedStateHash: digest('d'),
+      commandId: 'review-command-1',
+      idempotencyKey: 'review-request-1',
+    }
+    mocks.requestQualityJourneyAnalysisRevision.mockResolvedValueOnce({ outcome })
+    mocks.decideQualityJourneyAnalysis.mockResolvedValueOnce({ outcome })
+    const refusal = { success: false, status: 409, error: expect.stringContaining('Refresh the Journey') }
+    await expect(
+      requestQualityJourneyAnalysisRevisionAction({
+        ...review,
+        expectedReviewHash: digest('c'),
+        feedback: 'Clarify this case.',
+      }),
+    ).resolves.toMatchObject(refusal)
+    await expect(approveQualityJourneyAnalysisAction(review)).resolves.toMatchObject(refusal)
+    expect(mocks.scheduleContinuation).not.toHaveBeenCalled()
+    expect(mocks.getQualityJourney).not.toHaveBeenCalled()
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
   it('delegates a revision request to the specialized exact-review service', async () => {
     await expect(
       requestQualityJourneyAnalysisRevisionAction({

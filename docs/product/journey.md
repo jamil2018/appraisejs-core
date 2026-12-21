@@ -14,6 +14,8 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
    criteria only if they describe success. Sign-in for exploration does not sign tests in.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**
    below the reply and use **Request change** for edits or **Approve criteria** to accept that revision.
+   If Appraise says the review was not saved, refresh the Journey and check the current criteria before
+   trying again. A stale review cannot advance the Journey.
 3. In **Scenario design**, compare each proposed action and assertion with the criteria. Resolve unclear
    questions and check exclusions. Approve only the scenarios you intend. **Allow once** covers the exact
    request during that check. Run permission remains separate.
