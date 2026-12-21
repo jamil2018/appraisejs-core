@@ -92,3 +92,11 @@ it('requires an explicit browser recovery and schedules only the bound successor
   expect(mocks.issue).toHaveBeenCalledWith({ ...scope, targetProjectId: 'project', ...failed })
   expect(mocks.schedule).toHaveBeenCalledOnce()
 })
+
+it('does not request recovery options for malformed or caller-scoped input', async () => {
+  expect(await readJourneyAnalysisRecovery({})).toBeNull()
+  expect(await readJourneyAnalysisRecovery({ ...scope, targetProjectId: 'other' })).toBeNull()
+  expect(mocks.project).not.toHaveBeenCalled()
+  expect(mocks.saved).not.toHaveBeenCalled()
+  expect(mocks.correction).not.toHaveBeenCalled()
+})

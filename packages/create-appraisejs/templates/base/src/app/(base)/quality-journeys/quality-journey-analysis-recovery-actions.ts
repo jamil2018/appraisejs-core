@@ -35,12 +35,14 @@ const choice = z.discriminatedUnion('kind', [
 export type AnalysisRecoveryChoice = z.infer<typeof choice>
 
 export async function readJourneyAnalysisRecovery(input: unknown): Promise<AnalysisRecoveryChoice | null> {
-  const request = scope.parse(input)
+  const parsed = scope.safeParse(input)
+  if (!parsed.success) return null
+  const request = parsed.data
   const project = await requireActiveProjectForMutation()
   const binding = { ...request, targetProjectId: project.id }
-  const saved = await getAppManagedAnalysisRetainedRecovery(binding)
+  const saved = await getAppManagedAnalysisRetainedRecovery(binding, undefined, request.expectedStateHash)
   if (saved) return { kind: 'saved', attemptId: saved.attemptId, candidateHash: saved.candidateHash }
-  const replacement = await getAppManagedAnalysisCorrection(binding)
+  const replacement = await getAppManagedAnalysisCorrection(binding, undefined, request.expectedStateHash)
   if (replacement?.browserRetry)
     return { kind: 'browser', attemptId: replacement.attemptId, failureHash: replacement.failureHash }
   if (replacement?.reuseProposalHash)

@@ -81,9 +81,14 @@ async function hasCanonicalAcceptance(
 }
 
 /** Exact current proposal observation only; neither missing output nor a new report is synthesized. */
-export async function getAppManagedAnalysisRetainedRecovery(input: Scope, client: PrismaClient = prisma) {
+export async function getAppManagedAnalysisRetainedRecovery(
+  input: Scope,
+  client: PrismaClient = prisma,
+  reviewStateHash?: string,
+) {
   const journey = await readScopedQualityJourney(input, client)
   if (
+    (reviewStateHash !== undefined && reviewStateHash !== journey.stateHash) ||
     journey.hostingMode !== 'APP_SERVER_LOCAL_V1' ||
     journey.status !== 'ACTIVE' ||
     !['ANALYSIS', 'ANALYSIS_REVIEW'].includes(journey.stage)

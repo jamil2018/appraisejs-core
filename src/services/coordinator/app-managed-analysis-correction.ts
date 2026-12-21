@@ -353,10 +353,15 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
   return { journey, owner, item, attempt, failure, followup, reuseProposalHash, browserRetry: browser.success }
 }
 
-export async function getAppManagedAnalysisCorrection(scope: Scope, client: PrismaClient = prisma) {
+export async function getAppManagedAnalysisCorrection(
+  scope: Scope,
+  client: PrismaClient = prisma,
+  reviewStateHash?: string,
+) {
   try {
     return await client.$transaction(async tx => {
       const { attempt, reuseProposalHash, browserRetry, failure, journey } = await correctionCandidate(scope, tx)
+      if (reviewStateHash !== undefined && reviewStateHash !== journey.stateHash) return null
       return {
         attemptId: attempt.id,
         failureHash: hash(JSON.parse(attempt.failureJson!)),

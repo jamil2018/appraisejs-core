@@ -522,6 +522,7 @@ describe('local managed Analysis dispatch', () => {
       .mockRejectedValueOnce(new Error('invalid native response'))
       .mockImplementationOnce((prompt: string) => output(prompt))
     await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    expect(await getAppManagedAnalysisCorrection(f.scope, f.client, 'sha256:' + 'c'.repeat(64))).toBeNull()
     const recovery = await getAppManagedAnalysisCorrection(f.scope, f.client)
     expect(recovery).not.toBeNull()
     expect(sender.grok).toHaveBeenCalledTimes(1)
@@ -712,6 +713,7 @@ describe('local managed Analysis dispatch', () => {
     sender.run.mockImplementation(output)
     sender.handoffFault = 'AFTER'
     await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    expect(await getAppManagedAnalysisRetainedRecovery(f.scope, f.client, 'sha256:' + 'c'.repeat(64))).toBeNull()
     const recovery = await getAppManagedAnalysisRetainedRecovery(f.scope, f.client)
     const attempt = await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: recovery!.attemptId } })
     const state = JSON.parse(attempt.failureJson!)
