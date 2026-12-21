@@ -37,6 +37,7 @@ import { copyMigratedTestDatabase, prepareMigratedTestDatabase } from '@/test/mi
 import { ServiceError } from '@/services/shared/errors'
 import { journeyTargetPrompt } from '@/lib/conversation/workspace-request'
 import { workspaceRecordHref } from '@/lib/conversation/workspace-records'
+import { answerSuiteRunRequest } from './suite-run-request'
 import {
   readConversationProviderState,
   releaseUnconfirmedConversationRead,
@@ -695,6 +696,10 @@ describe('durable project conversations', () => {
       callerPayload.moduleName = 'Missing'
       const committed = await committing
       const record = committed.messages[1].records[0]
+      expect(committed.messages[1].id).toBe(`suite-created:${committed.messages[0].id}`)
+      const staging = await full.environment.create({
+        data: { targetProjectId: 'suite-project', name: 'staging', baseUrl: 'http://127.0.0.1:43186' },
+      })
       expect(record).toEqual({ kind: 'TEST_SUITE', id: expect.any(String), title: 'Checkout smoke' })
       expect(workspaceRecordHref(request.targetProjectId, record)).toBe(
         `/test-suites/modify/${record.id}?project=suite-project`,
@@ -711,6 +716,31 @@ describe('durable project conversations', () => {
         deleted: [],
       })
       guard.prepare.mockClear()
+      const scopedRunRequest = () =>
+        answerSuiteRunRequest('suite-project', committed.conversation.id, staging.name, false, full)
+      expect((await scopedRunRequest()).content).toContain('has no saved scenarios')
+      const savedCase = await full.testCase.create({
+        data: {
+          targetProjectId: 'suite-project',
+          title: 'Checkout case',
+          description: '',
+          TestSuite: { connect: { id: record.id } },
+        },
+      })
+      expect(savedCase.id).toBeTruthy()
+      expect((await scopedRunRequest()).records).toContainEqual({
+        kind: 'QUALITY_JOURNEY',
+        id: 'suite-project',
+        destination: 'list',
+        title: 'Open Journeys',
+      })
+      expect(
+        (await answerSuiteRunRequest('other-suite-project', committed.conversation.id, staging.name, false, full))
+          .records,
+      ).toEqual([])
+      expect(await full.testRun.count({ where: { targetProjectId: 'suite-project' } })).toBe(0)
+      expect(await full.qualityJourneyExecutionConsent.count()).toBe(0)
+      expect(await full.runtimeCapsuleExecutionAttempt.count()).toBe(0)
       const replay = await appendConversationTurn(request, full)
       expect(replay.replayed).toBe(true)
       expect(replay.messages.map(row => row.id)).toEqual(committed.messages.map(row => row.id))
@@ -764,6 +794,8 @@ describe('durable project conversations', () => {
 
       expect(await full.testSuite.count({ where: { targetProjectId: 'suite-project' } })).toBe(1)
       expect(await full.tag.count({ where: { targetProjectId: 'suite-project', type: 'IDENTIFIER' } })).toBe(1)
+      await full.testSuite.update({ where: { id: record.id }, data: { archivedAt: new Date() } })
+      expect((await scopedRunRequest()).content).toContain('no longer available')
       expect(await full.projectConversation.count({ where: { targetProjectId: 'suite-project' } })).toBe(1)
       expect(
         await full.projectConversationMessage.count({ where: { conversation: { targetProjectId: 'suite-project' } } }),
@@ -796,6 +828,7 @@ describe('durable project conversations', () => {
       await full.$executeRaw`DROP TRIGGER reject_chat_reply`
       const saved = await appendConversationTurn(request, full)
       expect(saved.messages).toHaveLength(2)
+      expect(saved.messages[1].id).toBe(`suite-created:${saved.messages[0].id}`)
       expect(await full.testSuite.count({ where: { targetProjectId } })).toBe(1)
       expect(await full.tag.count({ where: { targetProjectId, type: 'IDENTIFIER' } })).toBe(1)
     } finally {

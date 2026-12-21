@@ -1480,7 +1480,7 @@ export async function appendConversationTurn(
         rows.push(
           await tx.projectConversationMessage.create({
             data: {
-              id: reviewMessageId,
+              id: isSuiteCreate ? `suite-created:${user.id}` : reviewMessageId,
               conversationId: conversation.id,
               ordinal: first + 1,
               role: 'APPRAISE',
