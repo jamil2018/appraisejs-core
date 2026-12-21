@@ -79,7 +79,7 @@ import {
   type PageRequest,
 } from '@/lib/pagination'
 import { readLogTail } from '@/lib/test-run/log-tail-reader'
-import { spawnTask, waitForTask } from '@/lib/process/task-spawner'
+import { spawnTask, taskSpawner, waitForTask } from '@/lib/process/task-spawner'
 import { credentialRedactor, redactCucumberReport } from '@/lib/runtime-capsule/secret-redaction'
 import {
   computeStepReferenceHash,
@@ -1489,7 +1489,7 @@ export async function checkTraceViewerStatusService(
   if (membership.kind !== 'found') return membership
 
   const processName = `trace-viewer-${testCaseId}`
-  const proc = processManager.get(processName)
+  const proc = taskSpawner.getProcess(processName)
   const isRunning = proc?.isRunning ?? false
 
   return {
