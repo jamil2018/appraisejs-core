@@ -42,6 +42,9 @@ it('wakes a replacement only after successful issuance', async () => {
   const failed = { attemptId: 'old', failureHash: hash }
   mocks.correction.mockResolvedValue(failed)
   const recovery = await readJourneyAnalysisRecovery(scope)
+  const binding = { ...scope, targetProjectId: 'project' }
+  expect(mocks.saved).toHaveBeenCalledWith(binding, undefined, hash)
+  expect(mocks.correction).toHaveBeenCalledWith(binding, undefined, hash)
   mocks.issue.mockRejectedValueOnce(new Error('invalid assignment'))
   expect(await resumeJourneyAnalysis({ ...scope, recovery })).toMatchObject({ success: false })
   expect(mocks.schedule).not.toHaveBeenCalled()

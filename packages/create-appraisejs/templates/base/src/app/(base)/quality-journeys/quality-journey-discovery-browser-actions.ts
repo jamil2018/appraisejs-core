@@ -48,7 +48,9 @@ function failure(error: unknown): ActionResponse {
 }
 
 export async function readJourneyBrowserPreviewAction(input: unknown) {
-  const scope = binding.extend({ projectId: id }).parse(input)
+  const parsed = binding.extend({ projectId: id }).safeParse(input)
+  if (!parsed.success) return null
+  const scope = parsed.data
   const project = await requireActiveProject(scope.projectId)
   if (project.id !== scope.projectId) return null
   return readAnonymousDiscoveryBrowserPreview({ ...scope, targetProjectId: project.id })

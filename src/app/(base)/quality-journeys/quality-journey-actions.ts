@@ -642,10 +642,12 @@ export async function disposeQualityJourneyScenarioCommentAction(input: unknown)
 }
 
 export async function checkScenarioPagesAction(input: unknown) {
-  const { journeyId, ...review } = z
+  const parsed = z
     .object({ journeyId: id, expectedStateHash: hash, expectedReviewHash: hash })
     .strict()
-    .parse(input)
+    .safeParse(input)
+  if (!parsed.success) return { controls: [], issue: 'SCOPE', limitations: [] }
+  const { journeyId, ...review } = parsed.data
   const project = await requireActiveProjectForMutation()
   const pages = await checkScenarioPages(prisma, { journeyId, targetProjectId: project.id, review })
   const available = pages?.filter(page => page.observed) ?? []
