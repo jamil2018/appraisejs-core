@@ -15,6 +15,9 @@ locate a slow step. The linked saved report supplies recorded step results and f
 3. If the report is missing, inspect the technical logs on the run details page. Record the run ID
    and any setup error. Treat missing evidence as unresolved. Preserve the original run when retesting.
 
+Recent case metrics cover the last seven days. After a run finishes, the case totals and failure rate
+refresh using its saved completion time.
+
 ## Checkpoint
 
 For a [Journey](journey.md), check **Results** for each scenario, including any uncovered requirement.

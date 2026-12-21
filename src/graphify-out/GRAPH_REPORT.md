@@ -4,12 +4,12 @@
 - cluster-only mode — file stats not available
 
 ## Summary
-- 17722 nodes · 45332 edges · 496 communities (483 shown, 13 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 340 edges (avg confidence: 0.8)
+- 17724 nodes · 45331 edges · 498 communities (483 shown, 15 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 339 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e1f24ac1`
+- Built from commit: `34274d96`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -414,7 +414,6 @@
 - [[_COMMUNITY_Community 397|Community 397]]
 - [[_COMMUNITY_Community 398|Community 398]]
 - [[_COMMUNITY_Community 399|Community 399]]
-- [[_COMMUNITY_Community 400|Community 400]]
 - [[_COMMUNITY_Community 401|Community 401]]
 - [[_COMMUNITY_Community 402|Community 402]]
 - [[_COMMUNITY_Community 403|Community 403]]
@@ -435,7 +434,6 @@
 - [[_COMMUNITY_Community 418|Community 418]]
 - [[_COMMUNITY_Community 419|Community 419]]
 - [[_COMMUNITY_Community 420|Community 420]]
-- [[_COMMUNITY_Community 421|Community 421]]
 - [[_COMMUNITY_Community 422|Community 422]]
 - [[_COMMUNITY_Community 423|Community 423]]
 - [[_COMMUNITY_Community 424|Community 424]]
@@ -470,8 +468,6 @@
 - [[_COMMUNITY_Community 453|Community 453]]
 - [[_COMMUNITY_Community 454|Community 454]]
 - [[_COMMUNITY_Community 455|Community 455]]
-- [[_COMMUNITY_Community 456|Community 456]]
-- [[_COMMUNITY_Community 457|Community 457]]
 - [[_COMMUNITY_Community 458|Community 458]]
 - [[_COMMUNITY_Community 459|Community 459]]
 - [[_COMMUNITY_Community 460|Community 460]]
@@ -491,13 +487,19 @@
 - [[_COMMUNITY_Community 474|Community 474]]
 - [[_COMMUNITY_Community 475|Community 475]]
 - [[_COMMUNITY_Community 476|Community 476]]
+- [[_COMMUNITY_Community 477|Community 477]]
 - [[_COMMUNITY_Community 478|Community 478]]
 - [[_COMMUNITY_Community 479|Community 479]]
+- [[_COMMUNITY_Community 480|Community 480]]
 - [[_COMMUNITY_Community 481|Community 481]]
 - [[_COMMUNITY_Community 482|Community 482]]
-- [[_COMMUNITY_Community 493|Community 493]]
-- [[_COMMUNITY_Community 494|Community 494]]
-- [[_COMMUNITY_Community 495|Community 495]]
+- [[_COMMUNITY_Community 483|Community 483]]
+- [[_COMMUNITY_Community 484|Community 484]]
+- [[_COMMUNITY_Community 486|Community 486]]
+- [[_COMMUNITY_Community 487|Community 487]]
+- [[_COMMUNITY_Community 489|Community 489]]
+- [[_COMMUNITY_Community 490|Community 490]]
+- [[_COMMUNITY_Community 491|Community 491]]
 
 ## God Nodes (most connected - your core abstractions)
 1. `canonicalContractJson()` - 368 edges
@@ -514,8 +516,8 @@
 ## Surprising Connections (you probably didn't know these)
 - `Unavailable()` --calls--> `withProjectScope()`  [INFERRED]
   app/(base)/collaboration/changes/proposals/[id]/page.tsx → lib/project-scope.ts
-- `proposeLandReview()` --calls--> `Proposal`  [INFERRED]
-  lib/repository-collaboration/land-review.ts → app/(base)/step-definitions/step-definition-draft-editor.tsx
+- `advanceQualityJourneyAnalysisFollowup()` --calls--> `waiting`  [INFERRED]
+  services/coordinator/quality-journey-analysis-scheduler.ts → components/test-run/log-viewer.tsx
 - `bindNativeChatReply()` --calls--> `bind`  [INFERRED]
   services/conversation/native-chat-reply-provider.ts → lib/quality-journey/codex-app-server/native-e2-private-protocol.test.ts
 - `launchNativeQualificationChild()` --calls--> `uncertain()`  [INFERRED]
@@ -528,19 +530,39 @@
 - 3-file cycle: `lib/quality-journey/codex-app-server/native-outcome-profile.ts -> lib/quality-journey/codex-app-server/native-outcome-source.ts -> lib/quality-journey/codex-app-server/native-outcome-replay.ts -> lib/quality-journey/codex-app-server/native-outcome-profile.ts`
 - 3-file cycle: `services/coordinator/quality-journey-discovery-service.ts -> services/coordinator/quality-journey-external-submission-input.ts -> services/coordinator/quality-journey-service.ts -> services/coordinator/quality-journey-discovery-service.ts`
 
-## Communities (496 total, 13 thin omitted)
+## Communities (498 total, 15 thin omitted)
 
 ### Community 0 - "Community 0"
 Cohesion: 0.02
-Nodes (130): contiguousNodeIds(), groupedNodeIds(), nodeIndexById(), normalizeAuthoredFlowBlocks(), definition, flow, updatedFlowBlockMembership(), appendFlowNode() (+122 more)
+Nodes (217): observeManagedAnalysisCleanup(), isChatGptReplyModel(), appManagedAnalysisAnswerResolutionContract(), appManagedAnalysisArgumentsSchema, appManagedAnalysisDefinitions, appManagedAnalysisOutputSchema, environmentTraceTarget(), id (+209 more)
 
 ### Community 1 - "Community 1"
 Cohesion: 0.02
-Nodes (224): observeManagedAnalysisCleanup(), appManagedAnalysisAnswerResolutionContract(), appManagedAnalysisArgumentsSchema, appManagedAnalysisDefinitions, appManagedAnalysisOutputSchema, environmentTraceTarget(), id, correctionCandidate() (+216 more)
+Nodes (216): issueAppManagedAnalysisCorrection(), answerFixtureQuestion(), clients, legacyFailure, setup(), strandFixtureTask(), workspaces, activeCaptures (+208 more)
 
 ### Community 2 - "Community 2"
 Cohesion: 0.02
-Nodes (170): AgentIcon(), Choice, ScenarioHelpers(), {
+Nodes (233): canonicalContractJson(), beforeWrite(), exploreRepairProbeEventId(), assertAnalysisFollowupAttemptBudget(), readAnalysisFollowupAttemptBudget(), recordQualityJourneyAnalysisAnswerInTransaction(), requestQualityJourneyAnalysisRevisionInTransaction(), submitQualityJourneyAnalysisDecisionInTransaction() (+225 more)
+
+### Community 3 - "Community 3"
+Cohesion: 0.02
+Nodes (162): request, mocks, startAppManagedAnalysis(), conflict(), getAppManagedManualAutomationDraftContext(), localOwner(), conflict(), getAppManagedAutomatorManualRecovery() (+154 more)
+
+### Community 4 - "Community 4"
+Cohesion: 0.02
+Nodes (141): assertManagedScenarioCoverage(), assertVerifiedCorrectionPlan(), AutomatorContext, decodeValue(), deny(), denyApprovedStepMapping(), describeStepMismatch(), DesignerContext (+133 more)
+
+### Community 5 - "Community 5"
+Cohesion: 0.02
+Nodes (156): AiProvidersPage(), metadata, Provider, providers, SavedWork, Search, queries, renderProviders() (+148 more)
+
+### Community 6 - "Community 6"
+Cohesion: 0.02
+Nodes (141): AgentIcon(), AgentSetupPage(), metadata, Search, setupDestination(), AgentSetupRefresh(), ArtifactCard(), href() (+133 more)
+
+### Community 7 - "Community 7"
+Cohesion: 0.02
+Nodes (140): Choice, {
   push,
   refresh,
   toast,
@@ -548,1035 +570,1015 @@ Nodes (170): AgentIcon(), Choice, ScenarioHelpers(), {
   getLocatorPickerSessionAction,
   closeLocatorPickerSessionAction,
   savePickedLocatorAction,
-}, FlowDiagramBlockDialog(), FlowDiagramBlockDialogProps, InvocationParseResult, parseInputValue() (+162 more)
-
-### Community 3 - "Community 3"
-Cohesion: 0.02
-Nodes (242): canonicalContractJson(), beforeWrite(), isSettledLegacyGrokFailure(), exploreRepairProbeEventId(), assertAnalysisFollowupAttemptBudget(), readAnalysisFollowupAttemptBudget(), boundary, fixture() (+234 more)
-
-### Community 4 - "Community 4"
-Cohesion: 0.02
-Nodes (177): runProjectAction(), AiProvidersPage(), LegacySetupCiPage(), LegacySetupCiPage(), metadata, metadata, metadata, ModifyLocator() (+169 more)
-
-### Community 5 - "Community 5"
-Cohesion: 0.02
-Nodes (125): AgentSetupPage(), metadata, Search, setupDestination(), AgentSetupRefresh(), artifactParameters(), ArtifactCard(), href() (+117 more)
-
-### Community 6 - "Community 6"
-Cohesion: 0.02
-Nodes (132): metadata, Logo(), LogoProps, searchSchema, searchWorkspaceHistory(), mocks, HistoryFilter, historyFilters (+124 more)
-
-### Community 7 - "Community 7"
-Cohesion: 0.02
-Nodes (148): acceptsWithoutWrites(), { configuredDatabaseReads }, fixture(), leaseExpiresAt, lineageSeed(), Mode, modes, principal (+140 more)
+}, FlowDiagramBlockDialog(), FlowDiagramBlockDialogProps, InvocationParseResult, parseInputValue(), StepInvocationEditorProps, displayValue() (+132 more)
 
 ### Community 8 - "Community 8"
-Cohesion: 0.02
-Nodes (148): categories, Category, createChatCatalogue(), descriptions, discovery, keys, recent, summary (+140 more)
+Cohesion: 0.03
+Nodes (155): executeToCompletion(), requireCollaborationPermission(), canonicalJson(), collaborationHash(), appendCollaborationJournalEntry(), Transaction, DivergentReconciliationReview, DivergentWorktreeCleanup (+147 more)
 
 ### Community 9 - "Community 9"
 Cohesion: 0.03
-Nodes (124): metadata, AuthoringPage(), caseReturn(), formats, LastRun(), metadata, ModuleLocators(), ModuleSuites() (+116 more)
+Nodes (113): metadata, metadata, metadata, metadata, metadata, getAuthoringNavigation(), saveScenarioDraft(), list (+105 more)
 
 ### Community 10 - "Community 10"
-Cohesion: 0.03
-Nodes (160): abortRouteFailClosed(), allowedRequest(), allowsTargetRequest(), AnonymousPreview, anonymousResources, anonymousRuntime, applyPendingMainFrameCommit(), armHumanReturn() (+152 more)
+Cohesion: 0.02
+Nodes (125): categories, Category, createChatCatalogue(), descriptions, discovery, keys, recent, summary (+117 more)
 
 ### Community 11 - "Community 11"
 Cohesion: 0.02
-Nodes (116): sealedScenarios(), Capability, CompilerVersion, nativeCapabilities, nativeContracts, nativeCssSelector, nativeOperation, stringInput (+108 more)
+Nodes (139): unqualified, candidateSchema, createQualityJourneyAnalysisFixtureDelivery(), digest(), QualityJourneyAnalysisFixtureDeliveryOptions, deliveries, Delivery, Fixture (+131 more)
 
 ### Community 12 - "Community 12"
-Cohesion: 0.03
-Nodes (149): appManagedScenarioAutomationNativeOutputSchema, ambiguousTargets(), approvedSearchData(), automaticChecks(), Control, interactiveChecks(), Preview, publicSource() (+141 more)
+Cohesion: 0.10
+Nodes (21): DiscoveryResourceLabel, displayTextControls, hash(), readDiscoveryResourceLabels(), Resource, hash(), locatorRow, mocks (+13 more)
 
 ### Community 13 - "Community 13"
-Cohesion: 0.05
-Nodes (67): metadata, metadata, metadata, answerSuiteCreation(), confirmSuiteOffer(), readSuiteOffer(), receiptId(), SuiteOfferScope (+59 more)
+Cohesion: 0.08
+Nodes (24): checkedPullHref(), HostedCodeReview(), LocalCodeReview(), LocalView, PullLinks(), PullObservation, RawLocalDiff(), recovery (+16 more)
 
 ### Community 14 - "Community 14"
 Cohesion: 0.03
-Nodes (133): assertDesignPortfolio(), assertStoredDesignPortfolio(), currentDesignPlans(), Approval, exactReviewedScenarioRevision(), includeDecision, Prepared, verifiedApprovalChain() (+125 more)
+Nodes (144): abortRouteFailClosed(), allowedRequest(), allowsTargetRequest(), AnonymousPreview, anonymousResources, anonymousRuntime, applyPendingMainFrameCommit(), armHumanReturn() (+136 more)
 
 ### Community 15 - "Community 15"
-Cohesion: 0.03
-Nodes (126): commandBrand, createInertE2CustodyCore(), E2CoreObservation, E2CoreOwner, E2CoreResult, E2GrantRequest, E2InertGrantCandidate, E2InertReceipt (+118 more)
+Cohesion: 0.04
+Nodes (95): NativeOutcomeAdmissionIdentity, NativeOutcomeJournal, nativeOutcomeProtocolDigest, assertNativeLedger(), assertNativeLedgerChain(), assertNativeState(), committedReceipt(), exactFields() (+87 more)
 
 ### Community 16 - "Community 16"
 Cohesion: 0.03
-Nodes (117): pinnedDiscoveryOperation(), projectAppManagedDiscoverySelection(), fixture(), exploreOperationInputs(), omitFields(), credentials, events, fixture() (+109 more)
+Nodes (87): CapsuleExecutionRequest, CapsuleExecutorAdapter, sealedCredentialReceipt(), ensureOwnedProcessGroupExited(), waitForTask(), buildCapsuleExecutionArgv(), buildCapsulePreflightArgv(), absolutePath (+79 more)
 
 ### Community 17 - "Community 17"
-Cohesion: 0.04
-Nodes (102): assertNativePublicInput(), describeLink(), describeNativeCredential(), linkNativeCredential(), NativeCredentialDescriptor, readNativePublicBytes(), requireMetadata(), unlinkNativeCredential() (+94 more)
+Cohesion: 0.02
+Nodes (233): pinnedDiscoveryOperation(), fixture(), omitFields(), retained(), credentials, events, fixture(), H() (+225 more)
 
 ### Community 18 - "Community 18"
 Cohesion: 0.03
-Nodes (98): SavedProposalLinks(), ScenarioCarousel(), Carry, LocalScenarioProposal(), PreviewProps, scopeMessages, unsupportedMessages, usePreview() (+90 more)
+Nodes (107): ready(), createQualityJourneyInternalDiscoveryGateway(), digest(), submissionArguments, createQualityJourneyInternalScenarioAutomationGateway(), hash(), idempotencyKey, roles (+99 more)
 
 ### Community 19 - "Community 19"
-Cohesion: 0.04
-Nodes (65): Allocation, Frame, SyntheticOutcomeCustodian, acquireOriginalSqliteOutcomeCustody(), assertCommittedTuple(), committedReceipt(), committedResult(), committedState() (+57 more)
+Cohesion: 0.03
+Nodes (111): canRetryInterruptedDesign(), cursorIdentity, interruptedDesign, attempt, count, failure, journey, receipt (+103 more)
 
 ### Community 20 - "Community 20"
-Cohesion: 0.04
-Nodes (29): streamChatSend(), fetchJourneyArtifacts(), Attachment, autoAttach, CdpContext, CdpFrame, CdpPage, CdpResponse (+21 more)
+Cohesion: 0.02
+Nodes (129): actionCopy, blockedReason, BranchChanges(), branchStatus, resultMessages, ReviewWorkspace(), CiSetupDraftIntent, CiSetupDraftReceipt (+121 more)
 
 ### Community 21 - "Community 21"
-Cohesion: 0.03
-Nodes (80): metadata, ChatPresence(), metadata, redirectInvalidProjectScope(), RootLayout(), viewport, conversationContextHref(), listRecentProjectConversations() (+72 more)
+Cohesion: 0.04
+Nodes (87): runProjectAction(), metadata, metadata, metadata, readSuiteOffer(), SuiteOfferScope, ChatSuiteOffer(), CreateTestSuite() (+79 more)
 
 ### Community 22 - "Community 22"
-Cohesion: 0.04
-Nodes (124): seedRetainedReplay(), validateExecutionReservationRequest(), descriptor(), fixture(), fixtures, H(), inIds(), matchingRoots() (+116 more)
+Cohesion: 0.02
+Nodes (91): Capability, CompilerVersion, nativeCapabilities, nativeContracts, nativeCssSelector, nativeOperation, stringInput, boundaries (+83 more)
 
 ### Community 23 - "Community 23"
-Cohesion: 0.03
-Nodes (81): analysisApprovalReceiptText(), ChatAnalysisQuestion, chatAnalysisQuestionSchema, ChatAnalysisReview, chatAnalysisReviewSchema, hash, readConversationExecution(), ChatScenarioReview (+73 more)
+Cohesion: 0.04
+Nodes (115): validateRetainedAutomationMaterialization(), withJourneySharedResourcePublicationInTransaction(), E2BusinessScope, seedRetainedReplay(), descriptor(), fixture(), fixtures, H() (+107 more)
 
 ### Community 24 - "Community 24"
-Cohesion: 0.03
-Nodes (117): answerConversationAnalysisQuestion(), approveConversationAnalysis(), ChatTurnScope, readAnalysisWake(), readCurrentChatAnalysis(), requestConversationAnalysisRevision(), unqualified, assertCurrentExternalAnalysisAuthorization() (+109 more)
+Cohesion: 0.04
+Nodes (95): SavedProposalLinks(), Carry, LocalScenarioProposal(), PreviewProps, scopeMessages, unsupportedMessages, usePreview(), VerifiedPreview() (+87 more)
 
 ### Community 25 - "Community 25"
-Cohesion: 0.03
-Nodes (96): Admission, admitBusinessGroup(), assertTerminalInput(), assertTerminalRows(), AttemptTerminalInput, BeforeJourneyBusinessWrite, conflict(), digestJson() (+88 more)
+Cohesion: 0.04
+Nodes (85): GET(), privateNoStore, { findUnique, readDiagnostic }, canonicalTagExpression(), canonicalTagName(), updateTestSuiteMetrics(), readObservedStepIndex(), ExecutedTestCaseSets (+77 more)
 
 ### Community 26 - "Community 26"
-Cohesion: 0.04
-Nodes (108): executeToCompletion(), requireCollaborationPermission(), canonicalJson(), collaborationHash(), appendCollaborationJournalEntry(), Transaction, persistDivergentWorktreeIntent(), reviewedProposal() (+100 more)
+Cohesion: 0.03
+Nodes (88): collectSharedModuleMutationEffectsInTransaction(), ModuleRow, moduleSelect, refuse(), rootSelect, SharedModuleMutationEffects, SharedModuleMutationEffectsRefusalReason, CaseQuery (+80 more)
 
 ### Community 27 - "Community 27"
 Cohesion: 0.04
-Nodes (88): readListedChatGptLookupModel(), readChatGptStreamEvent(), codexLookupParameters, codexLookupPrompt(), admitsContinuation(), completed, completionOutput(), content (+80 more)
+Nodes (76): ensureProjectDatabaseUrl(), globalForPrisma, normalizeDatabaseUrl(), { PrismaClient }, PrismaClientInstance, readProjectDatabaseUrl(), require, prepareConversationJourneyDraft() (+68 more)
 
 ### Community 28 - "Community 28"
-Cohesion: 0.05
-Nodes (70): metadata, metadata, metadata, NewScenarioForm(), hasTestCaseEditCoverage(), getConvertedTemplateTestCaseData(), CreateFromTemplateForm(), CreateFromTemplateFormProps (+62 more)
+Cohesion: 0.02
+Nodes (148): formats, LastRun(), metadata, recordHref(), ScenarioPreviewFocus(), ScenarioTableRegion(), ConversationViewport(), nearBottom() (+140 more)
 
 ### Community 29 - "Community 29"
-Cohesion: 0.04
-Nodes (66): getFieldErrorMessage(), TestRun, testRunFormOpts, testRunSchema, getFilterTags(), TagShape, selectedCredentialCase(), getAllTestSuiteTestCasesAction() (+58 more)
+Cohesion: 0.03
+Nodes (114): metadata, metadata, conversationContextHref(), getProjectKnowledgeRequirements(), listProjectKnowledgeRequirements(), parseCharter(), revisionStatus(), charter (+106 more)
 
 ### Community 30 - "Community 30"
-Cohesion: 0.05
-Nodes (96): caseDeletionReviewHashSchema, isCaseDeletionRequest(), parseCaseDeletionRequest(), answerChatRerun(), answerRerunOutcome(), parseConversationCollaborationRequest(), answerActivityRequest(), answerCollaborationRequest() (+88 more)
+Cohesion: 0.04
+Nodes (70): ChatRoutingControls(), Model, Routing, getFieldErrorMessage(), TestRun, testRunFormOpts, getFilterTags(), TagShape (+62 more)
 
 ### Community 31 - "Community 31"
-Cohesion: 0.03
-Nodes (91): GET(), privateNoStore, { findUnique, readDiagnostic }, TestRunExecutionResult, canonicalTagExpression(), canonicalTagName(), updateTestSuiteMetrics(), ExecutedTestCaseSets (+83 more)
+Cohesion: 0.04
+Nodes (90): FixtureFault, Hook, observeProducerGenerationRefusal(), ProducerCreateRejectionDetails, ProducerGenerationDifferentialEvidence, ProducerGenerationDifferentialObservation, start(), approveQualityJourneyRerun() (+82 more)
 
 ### Community 32 - "Community 32"
-Cohesion: 0.03
-Nodes (74): appliedPageLimit(), cursorSchema, decodePageCursor(), encodePageCursor(), Page, PageCursor, pageFromItems(), PageRequest (+66 more)
+Cohesion: 0.04
+Nodes (67): m, metadata, metadata, ModifyLocator(), readEditorHandoff(), getEnvironmentRows(), getLocatorGroupRows(), getModuleRows() (+59 more)
 
 ### Community 33 - "Community 33"
 Cohesion: 0.04
-Nodes (65): commandHash, contentHash, environmentSnapshotHash, mocks, native, records(), scope, source (+57 more)
+Nodes (62): DiffCode(), DiffMark, DiffReplacement(), diffRow(), DiffScroll(), syntax(), SavedReview, SavedReviewList() (+54 more)
 
 ### Community 34 - "Community 34"
-Cohesion: 0.03
-Nodes (87): ciLinks(), current, GitHubActionsPage(), Links, messages, metadata, Observation, Problem (+79 more)
-
-### Community 35 - "Community 35"
 Cohesion: 0.06
 Nodes (41): NativeRangeVerifier, Operation, Origin, RawRecord, b, d, emptyManifest, emptyRpc() (+33 more)
 
+### Community 35 - "Community 35"
+Cohesion: 0.15
+Nodes (23): notifyAppManagedRuntimeTerminal(), cancelQualityJourneyExecutionRuntime(), capsuleEvidenceIdentity(), collectEvidence(), collectRunEvidence(), conflict(), EvidenceBinding, EvidenceCycle (+15 more)
+
 ### Community 36 - "Community 36"
-Cohesion: 0.04
-Nodes (89): conflict(), Evidence, ManagedScoutEvidenceReviewView, manifest(), Member, memberRefs(), readSealedManagedScoutEvidence(), reviewHash() (+81 more)
+Cohesion: 0.05
+Nodes (83): assertNativePublicInput(), describeLink(), describeNativeCredential(), linkNativeCredential(), NativeCredentialDescriptor, readNativePublicBytes(), requireMetadata(), unlinkNativeCredential() (+75 more)
 
 ### Community 37 - "Community 37"
-Cohesion: 0.03
-Nodes (90): artifact, finding, input, appManagedTriageAssignmentSchema, digest, EvidenceCall, pageSchema, readAppManagedTriageEvidence() (+82 more)
+Cohesion: 0.05
+Nodes (94): fixture(), outcomeSafeInteger(), acquireProviderSourceDatabaseHold(), actualBinding(), admitLookup(), assertConnectionMarker(), assertConnectionMarkerRows(), assertFile() (+86 more)
 
 ### Community 38 - "Community 38"
 Cohesion: 0.04
-Nodes (83): commitSnapshot(), execFile, git(), originalCwd, prismaState, startCoordinatorRouteServer(), WorkLease, workspaces (+75 more)
+Nodes (25): Attachment, autoAttach, CdpContext, CdpFrame, CdpPage, CdpResponse, CdpRoute, CdpRuntime (+17 more)
 
 ### Community 39 - "Community 39"
-Cohesion: 0.03
-Nodes (87): candidateSchema, createQualityJourneyAnalysisFixtureDelivery(), digest(), QualityJourneyAnalysisFixtureDeliveryOptions, fixture(), mocks, analysisFollowupDescriptorSchema, AnalysisFollowupDescriptorV1 (+79 more)
+Cohesion: 0.05
+Nodes (70): childrenExcludeCompanion(), DirectForkWatch, nativeCodeModeBeforeTurnRelease, NativeProcessMetadata, observeNativeCodeModeHost(), ProcessIdentity, sameBirth(), watchOriginalForks() (+62 more)
 
 ### Community 40 - "Community 40"
-Cohesion: 0.03
-Nodes (123): issueAppManagedAnalysisCorrection(), deny(), deterministicallyRejected(), getAppManagedAnalysisRetainedRecovery(), hasCanonicalAcceptance(), recoverable(), recoverAppManagedAnalysisRetained(), startAppManagedAnalysis() (+115 more)
+Cohesion: 0.05
+Nodes (86): isCaseDeletionRequest(), parseCaseDeletionRequest(), reportChatActivity(), answerEvidenceRequest(), answerLocalWorkspaceRequest(), answerReportRequest(), order, requireRenameContext() (+78 more)
 
 ### Community 41 - "Community 41"
 Cohesion: 0.04
-Nodes (63): AdmissionOwner, mocks, RetainedExecutionIdentity, capabilities, Capability, execFileAsync, groupExited(), liveGroupMembers() (+55 more)
+Nodes (82): commitSnapshot(), execFile, git(), originalCwd, prismaState, startCoordinatorRouteServer(), WorkLease, workspaces (+74 more)
 
 ### Community 42 - "Community 42"
-Cohesion: 0.06
-Nodes (92): acquireProviderSourceDatabaseHold(), actualBinding(), admitLookup(), assertConnectionMarker(), assertConnectionMarkerRows(), assertFile(), assertFlags(), assertLibraryConfiguration() (+84 more)
+Cohesion: 0.07
+Nodes (41): prepareSharedResourceMutationInTransaction(), getIdentifierTagByPrefix(), ensureTestSuiteIdentifierTags(), getOrCreateTestSuiteIdentifierTagId(), refuse(), repairIdentifiers(), identifier, prepare (+33 more)
 
 ### Community 43 - "Community 43"
 Cohesion: 0.04
-Nodes (58): fake, send(), createOriginalNativeOutcomeCandidate(), NativeOutcomeReviewDecision, fake, fixture(), transports, NativeDiagnosticObserver (+50 more)
+Nodes (59): AdmissionOwner, mocks, RetainedExecutionIdentity, OwnedProcessStopError, freezeJourneyExecutionEnvironment(), localPacket, restoreJourneyExecutionEnvironment(), environment (+51 more)
 
 ### Community 44 - "Community 44"
-Cohesion: 0.03
-Nodes (77): AuthoredFlow, ADD_NODE_PROMPT_NODE_TYPE, isAddNodePromptNode(), FlowBlockBounds, getFlowBlockBounds(), normalizeFlowBlocks(), FlowDiagramBlockOverlays(), FlowDiagramBlockOverlaysProps (+69 more)
+Cohesion: 0.04
+Nodes (79): ChatContext, chatContextFromJourney(), chatContextKinds, ChatContextReference, chatContextReferenceFromJourney(), journeyReferenceFromChat(), kinds, loadChatContext() (+71 more)
 
 ### Community 45 - "Community 45"
-Cohesion: 0.04
-Nodes (77): canRetryInterruptedDesign(), cursorIdentity, interruptedDesign, matchesFields(), originalClaimMatches(), attempt, count, failure (+69 more)
+Cohesion: 0.05
+Nodes (84): assertCurrentExternalAnalysisAuthorization(), assertExternalAnalysisGeneration(), assertManagedAnalysisArtifactBindings(), assertManagedAnalysisAssignmentEvidence(), assertManagedAnalysisCurrentInputs(), assertManagedAnalysisRoleContract(), assertManagedAnalysisSuccessorInputs(), assertPublishableAnalysisAttempt() (+76 more)
 
 ### Community 46 - "Community 46"
 Cohesion: 0.04
-Nodes (83): matches(), readApprovedScenario(), addCapsuleDownloadArtifacts(), createZipDownloadResponse(), GET(), getDownloadTestRun(), privateNoStore, { mockFindFirst, mockReadBytes, mockReadNative } (+75 more)
+Nodes (57): fake, send(), createOriginalNativeOutcomeCandidate(), NativeOutcomeReviewDecision, fake, fixture(), transports, NativeDiagnosticObserver (+49 more)
 
 ### Community 47 - "Community 47"
-Cohesion: 0.03
-Nodes (70): CapsuleExecutorAdapter, ensureOwnedProcessGroupExited(), absolutePath, ALLOWED_ENV_KEYS, boundedText, canonicalNetworkOrigin(), CAPSULE_PREFLIGHT_CHECK_CODES, CAPSULE_PREFLIGHT_CHECK_ORDER (+62 more)
+Cohesion: 0.04
+Nodes (59): fixture(), cleanups, fixture(), fixture(), fixture(), cleanups, fixture(), hash() (+51 more)
 
 ### Community 48 - "Community 48"
 Cohesion: 0.04
-Nodes (51): activeEnvironment(), digest, eligibleEnvironment(), Env, environmentChoice(), envSelect, exportPreparedNativeSource(), preparedExportEnvironments() (+43 more)
+Nodes (76): readAnalysisFollowupPhysicalReadiness(), acceptsWithoutWrites(), { configuredDatabaseReads }, fixture(), leaseExpiresAt, lineageSeed(), Mode, modes (+68 more)
 
 ### Community 49 - "Community 49"
-Cohesion: 0.05
-Nodes (79): readStoredNativeOutcomeCommittedReplay(), isOriginalNativeOutcomeSource(), readOriginalNativeOutcomeReplay(), readOriginalSqliteCommittedReplay(), resolveOriginalSqliteRetirementFromReplay(), acknowledgementConflicts(), after(), ArmQualityJourneyProviderIntentInput (+71 more)
+Cohesion: 0.08
+Nodes (32): isRuntimePath(), hashRuntimeCapsuleBytes(), RuntimeCapsuleManifest, CapsuleBlobReference, CapsuleRowIdentity, RuntimeCapsuleBlobRepository, RuntimeCapsuleIntegrity, RuntimeCapsuleRepository (+24 more)
 
 ### Community 50 - "Community 50"
-Cohesion: 0.05
-Nodes (60): acknowledgeUnconfirmedRead(), engine, mode, release, requireNativeCodexConfiguration(), runConversationChatGptLookup(), runConversationClaudeCodeLookup(), runConversationCursorLookup() (+52 more)
+Cohesion: 0.03
+Nodes (85): TestRunExecutionResult, testRunSchema, appliedPageLimit(), cursorSchema, decodePageCursor(), encodePageCursor(), Page, PageCursor (+77 more)
 
 ### Community 51 - "Community 51"
-Cohesion: 0.02
-Nodes (84): description, type, enum, type, type, oneOf, enum, type (+76 more)
+Cohesion: 0.04
+Nodes (68): readListedChatGptLookupModel(), codexLookupParameters, codexLookupPrompt(), admitsContinuation(), completed, content, matchingText(), nativeRequest (+60 more)
 
 ### Community 52 - "Community 52"
-Cohesion: 0.05
-Nodes (53): GeneratedBindingStep, generateExecutableBindings(), groupedSteps(), managedEditFailureHandler(), registrationLines(), reloadInvocation, sealedDefinitions, canonicalRuntimeCapsuleJson() (+45 more)
+Cohesion: 0.04
+Nodes (80): activeEnvironment(), checkedPreparedNativeCompatibility(), conflict(), digest, eligibleEnvironment(), Env, environmentChoice(), envSelect (+72 more)
 
 ### Community 53 - "Community 53"
-Cohesion: 0.05
-Nodes (76): digest(), inspectCleanFirstPublicationInTransaction(), matchCleanPublicationDraftBody(), observeFreshBuiltInRegistry(), SchemaRow, Tx, Identity, inspectStoredFirstPublicationV2() (+68 more)
+Cohesion: 0.06
+Nodes (77): assertCollaborationOnlyWorktree(), assertCommit(), assertDivergentReconciliationReview(), assertOperationId(), assertPreparedSource(), assertProposal(), changedDivergentWorktreePaths(), changedPaths() (+69 more)
 
 ### Community 54 - "Community 54"
-Cohesion: 0.04
-Nodes (70): AttemptLookupArgs, AttemptRow, AuthorizationRow, control, credentials, hash(), principal, RevisionRow (+62 more)
+Cohesion: 0.05
+Nodes (67): FirstPublicationCustody, withFirstPublicationV2Custody(), decideConversationCaseDeletionAction(), decisionSchema, caseDeletionReviewHashSchema, caseDeletionReviewSchema, applyDecision(), buildCaseDeletionReview() (+59 more)
 
 ### Community 55 - "Community 55"
-Cohesion: 0.05
-Nodes (49): fixture(), cleanups, fixture(), fixture(), fixture(), cleanups, fixture(), hash() (+41 more)
+Cohesion: 0.07
+Nodes (78): currentBrowserPreview(), pendingBrowserPage(), saveBrowserRecord(), assertRun(), Db, pendingInteraction(), processInstance, requestSuccessorReview() (+70 more)
 
 ### Community 56 - "Community 56"
 Cohesion: 0.05
-Nodes (57): captureOfflineProviderBinding(), captureOfflineProviderJson(), captureOfflineProviderTimeouts(), digest, id, offlineCompositionDigest(), OfflineCompositionReason, OfflineOwnedProviderPort (+49 more)
+Nodes (75): ambiguousTargets(), approvedSearchData(), automaticChecks(), Control, interactiveChecks(), Preview, publicSource(), searchDesign() (+67 more)
 
 ### Community 57 - "Community 57"
-Cohesion: 0.05
-Nodes (31): GET(), headers, readScopedArtifacts(), scopeSchema, Model, Routing, ConversationViewport(), nearBottom() (+23 more)
+Cohesion: 0.02
+Nodes (84): description, type, enum, type, type, oneOf, enum, type (+76 more)
 
 ### Community 58 - "Community 58"
-Cohesion: 0.05
-Nodes (63): authPolicy(), execFile, listen(), LoginResult, mockClient(), realChromiumRuntime(), scope, startServers() (+55 more)
+Cohesion: 0.06
+Nodes (73): analysisApprovalReceiptText(), ChatAnalysisQuestion, chatAnalysisQuestionSchema, ChatAnalysisReview, chatAnalysisReviewSchema, hash, answerActivityRequest(), answerConversationAnalysisQuestion() (+65 more)
 
 ### Community 59 - "Community 59"
-Cohesion: 0.05
-Nodes (42): createCoordinatorStepDefinitionService(), assertArtifactBinding(), assertArtifactConformance(), assertBuiltInDefinitionIsUnchanged(), assertBuiltInRegistration(), assertDraftCreationIsAllowed(), assertReuseEvidenceIsFresh(), assertReviewedArtifactIsCurrent() (+34 more)
+Cohesion: 0.03
+Nodes (130): approveConversationScenarios(), Approval, includeDecision, matches(), Prepared, readApprovedScenario(), verifiedApprovalChain(), approvedCharter() (+122 more)
 
 ### Community 60 - "Community 60"
-Cohesion: 0.05
-Nodes (42): globalForTaskSpawner, killTask(), removeTask(), SpawnedProcess, SpawnerOptions, spawnTask(), TaskSpawner, waitForTask() (+34 more)
+Cohesion: 0.09
+Nodes (7): assertDraftCreationIsAllowed(), assertReuseEvidenceIsFresh(), executionKind(), parseReuseEvidence(), persistedStatus(), reviewReceipt(), StepDefinitionRegistryService
 
 ### Community 61 - "Community 61"
-Cohesion: 0.04
-Nodes (71): AgentActivityLog(), CaseDeletionReview, chatCommandSuggestions, commands, ChatContext, chatContextFromJourney(), chatContextKinds, ChatContextReference (+63 more)
+Cohesion: 0.05
+Nodes (59): ensureDesignRecheck(), runDesignInspection(), saveJourneyDesigner(), activate, after(), before(), filter, hits (+51 more)
 
 ### Community 62 - "Community 62"
 Cohesion: 0.05
-Nodes (53): ReviewFiles(), DiffLines, DiffRow(), feedbackHref(), hunkHref(), HunkNote(), HunkProps, isSelected() (+45 more)
+Nodes (56): recordTitles, Scope, managedWorkerEfforts, managedWorkerOptions, managedWorkerProviders, readBriefFile(), briefFileContextSchema, briefFileFields (+48 more)
 
 ### Community 63 - "Community 63"
-Cohesion: 0.05
-Nodes (57): ConversationLookupProvider, createCursorReadProvider(), createFixture(), Packet, protocolFixture(), query, SessionBehavior, actionResponse (+49 more)
+Cohesion: 0.06
+Nodes (38): StepDefinitionPicker(), StepDefinitionPickerProps, definitions, EntitySearchCommand(), LoadAction, LoadState, NavCommandProps, NavCommandSearch() (+30 more)
 
 ### Community 64 - "Community 64"
-Cohesion: 0.04
-Nodes (25): Custody, boundedBrowserStartupStep(), deferred(), DiscoveryBrowserStartupCleanup, DiscoveryBrowserStartupError, DiscoveryBrowserStartupFailure, DiscoveryBrowserStartupFlight, DiscoveryBrowserStartupPhase (+17 more)
+Cohesion: 0.03
+Nodes (117): readJourneyRunEvidence(), fixture(), linkedJourney, scope, isSealedFailedRun(), readSealedReportDescriptor(), historicalRunRerunKey(), verifyEvidencePreparedMembership() (+109 more)
 
 ### Community 65 - "Community 65"
-Cohesion: 0.08
-Nodes (63): CollaborationGitStep, completeStep(), ExecuteCollaborationGitStepInput, executeStartedGitStep(), getCollaborationGitStatus(), observeOperationRepository(), parseCreateCommitIntent(), persistedCreateCommitIntent() (+55 more)
+Cohesion: 0.06
+Nodes (69): digest(), inspectCleanFirstPublicationInTransaction(), matchCleanPublicationDraftBody(), observeFreshBuiltInRegistry(), SchemaRow, Tx, encodeCleanPublicationBindingV2(), assertBootstrapInventory() (+61 more)
 
 ### Community 66 - "Community 66"
-Cohesion: 0.05
-Nodes (55): createClaudeCodeReadProvider(), lookupArgs, outputSchema, structuredOutput, terminalResponse, ClaudeCodeCli, ClaudeCodeJourneyFailure, ClaudeCodeJourneyFailureReason (+47 more)
+Cohesion: 0.06
+Nodes (68): readStoredNativeOutcomeCommittedReplay(), isOriginalNativeOutcomeSource(), readOriginalSqliteCommittedReplay(), resolveOriginalSqliteRetirementFromReplay(), acknowledgementConflicts(), after(), ArmQualityJourneyProviderIntentInput, assertAdmittedAssignment() (+60 more)
 
 ### Community 67 - "Community 67"
-Cohesion: 0.06
-Nodes (63): readJourneyRunEvidence(), fixture(), linkedJourney, scope, notifyAppManagedRuntimeTerminal(), checkedPreparedNativeCompatibility(), conflict(), readApprovedPreparedNativeSource() (+55 more)
+Cohesion: 0.05
+Nodes (56): CaseDeletionReview, Answer, answerChatRerun(), answerRerunOutcome(), Binding, readChatRerunReview(), Review, Selection (+48 more)
 
 ### Community 68 - "Community 68"
-Cohesion: 0.06
-Nodes (64): rerunInput(), assertConsumableExecutionConsent(), assertInitialPreparedSelection(), assertRerunReportCurrent(), cancelQualityJourneyExecution(), cancelsEntireExecutionCycle(), ChatCancellationOptions, ChatExecutionOptions (+56 more)
-
-### Community 69 - "Community 69"
 Cohesion: 0.03
 Nodes (70): description, type, description, type, description, type, description, format (+62 more)
 
+### Community 69 - "Community 69"
+Cohesion: 0.05
+Nodes (70): branchPullLink(), changesBackLink(), ChangesPage(), GitHubBranchReview(), LocalOperations(), metadata, Overview, pullReviewLink() (+62 more)
+
 ### Community 70 - "Community 70"
 Cohesion: 0.05
-Nodes (39): FixtureFault, Hook, observeProducerGenerationRefusal(), ProducerCreateRejectionDetails, ProducerGenerationDifferentialEvidence, ProducerGenerationDifferentialObservation, retirement(), defaultOperationDefinitions (+31 more)
+Nodes (52): assertE2EnsureModels(), assertExistingGroupContract(), conflict(), deterministicId(), EnsuredGroup, EnsuredModule, ensureOnce(), ensureRequestHash() (+44 more)
 
 ### Community 71 - "Community 71"
 Cohesion: 0.08
-Nodes (22): inspectNativeOutcomeProfile(), NativeOutcomeReplay, acquireOriginalNativeOutcomeCustody(), fail(), NativeOutcomeCandidateOptions, nativeThreadUuid(), Operation, OriginalNativeOutcome (+14 more)
+Nodes (23): inspectNativeOutcomeProfile(), NativeOutcomeReplay, acquireOriginalNativeOutcomeCustody(), fail(), NativeOutcomeCandidateOptions, nativeThreadUuid(), Operation, OriginalNativeOutcome (+15 more)
 
 ### Community 72 - "Community 72"
-Cohesion: 0.06
-Nodes (60): captureAppManagedAnonymousDiscovery(), sealManagedScoutEvidenceReview(), capture(), CaptureContext, CaptureRouteHandler, captureRuntime(), discoveryReady(), executableRefused() (+52 more)
+Cohesion: 0.05
+Nodes (57): detail(), refused(), scope, when, collect(), Db, entryId(), evidenceProjection() (+49 more)
 
 ### Community 73 - "Community 73"
 Cohesion: 0.06
-Nodes (47): CiSetupDraftIntent, CiSetupDraftReceipt, CiSetupDraftTransport, confirmation, confirmCiSetupPr(), fingerprint, checkoutFixture(), additions() (+39 more)
+Nodes (47): ReviewFiles(), DiffLines, DiffRow(), feedbackHref(), hunkHref(), HunkNote(), HunkProps, isSelected() (+39 more)
 
 ### Community 74 - "Community 74"
-Cohesion: 0.06
-Nodes (57): archiveReview(), recordKey(), archiveIfRequested(), CollisionCheck, CollisionLookup, collisionLookupByKind, createCollisionChecker(), entityKindByRecordKind (+49 more)
+Cohesion: 0.04
+Nodes (37): ErrorMessage(), Tag, tagFormOpts, tagSchema, getActionErrorMessage(), getCreatedTag(), tagFieldValidators, TagFormSubmitAction (+29 more)
 
 ### Community 75 - "Community 75"
-Cohesion: 0.05
-Nodes (52): ensureProjectDatabaseUrl(), globalForPrisma, normalizeDatabaseUrl(), { PrismaClient }, PrismaClientInstance, readProjectDatabaseUrl(), require, Answer (+44 more)
+Cohesion: 0.06
+Nodes (58): materialize, recordKey(), archiveIfRequested(), CollisionCheck, CollisionLookup, collisionLookupByKind, createCollisionChecker(), entityKindByRecordKind (+50 more)
 
 ### Community 76 - "Community 76"
-Cohesion: 0.05
-Nodes (46): codeAt(), CodeSelection, keyboardOffsets, lineGroup(), readTextSelection(), ScenarioCode(), ScenarioDetails(), selectedCodeIndex() (+38 more)
+Cohesion: 0.06
+Nodes (59): initialStageFrom(), metadata, ResumeStepDefinitionDraftPage(), mocks, artifactFingerprint(), ArtifactFingerprintSetter, BooleanSetter, CompileData (+51 more)
 
 ### Community 77 - "Community 77"
 Cohesion: 0.06
-Nodes (48): ensureDesignRecheck(), runDesignInspection(), activate, after(), before(), filter, hits, replay() (+40 more)
+Nodes (49): confirmCiSetupPr(), checkoutFixture(), additions(), describe(), Project, reviewCiSetup(), fixture(), blocked() (+41 more)
 
 ### Community 78 - "Community 78"
-Cohesion: 0.06
-Nodes (53): createQualityJourneyInternalDiscoveryGateway(), digest(), submissionArguments, createQualityJourneyInternalScenarioAutomationGateway(), hash(), idempotencyKey, roles, createQualityJourneyInternalTriageGateway() (+45 more)
+Cohesion: 0.05
+Nodes (46): cleanupFailedLaunch(), cleanupOwnedChild(), fixtureCommand(), launchOwnedFixtureChild(), launchOwnedProviderChild(), OwnedChildLaunchError, ownedFixture(), OwnedFixtureChildOptions (+38 more)
 
 ### Community 79 - "Community 79"
-Cohesion: 0.05
-Nodes (52): PrepareCollaborationRestoreInput, RecordUnseenTombstoneInput, canonicalize(), authoredStepSchema, COLLABORATION_FORMAT, collaborationEntityKinds, collaborationEntityKindSchema, CollaborationManifest (+44 more)
+Cohesion: 0.07
+Nodes (63): newJourney(), createAppManagedJourney(), environmentRegistryHash(), getQualityJourneyAnalysisRoute(), postQualityJourneyAnalysisRoute(), submitExternal(), assertResolvedAuthority(), getQualityJourneyAutomationRoute() (+55 more)
 
 ### Community 80 - "Community 80"
 Cohesion: 0.06
-Nodes (55): SelectedOperation(), bindingForTarget(), collaborationRequestSchemas, divergentProposalDecisionRequest, id, operationSummary(), policyVersion, postActions (+47 more)
+Nodes (58): bindingForTarget(), collaborationRequestSchemas, divergentProposalDecisionRequest, id, operationSummary(), policyVersion, postActions, postConnect() (+50 more)
 
 ### Community 81 - "Community 81"
-Cohesion: 0.05
-Nodes (53): assertE2EnsureModels(), assertExistingGroupContract(), conflict(), deterministicId(), EnsuredGroup, EnsuredModule, ensureOnce(), ensureRequestHash() (+45 more)
+Cohesion: 0.04
+Nodes (47): streamChatSend(), fetchJourneyArtifacts(), cleanup, hash(), operator(), post(), proof(), approvedScout() (+39 more)
 
 ### Community 82 - "Community 82"
-Cohesion: 0.07
-Nodes (54): acquireDivergentMutationLease(), acquirePreparationLease(), assertDivergentCollaborationReadyForIntegration(), assertDivergentProposalMutationFence(), assertFreshProposalAttempt(), assertFreshWorkerFence(), assertLockedDivergentRepositoryIdentity(), assertOperationVersion() (+46 more)
+Cohesion: 0.05
+Nodes (52): PrepareCollaborationRestoreInput, RecordUnseenTombstoneInput, canonicalize(), authoredStepSchema, COLLABORATION_FORMAT, collaborationEntityKinds, collaborationEntityKindSchema, CollaborationManifest (+44 more)
 
 ### Community 83 - "Community 83"
 Cohesion: 0.05
-Nodes (58): detail(), refused(), retained(), scope, when, collect(), Db, entryId() (+50 more)
+Nodes (51): Work, GeneratedBindingStep, generateExecutableBindings(), groupedSteps(), managedEditFailureHandler(), registrationLines(), reloadInvocation, sealedDefinitions (+43 more)
 
 ### Community 84 - "Community 84"
 Cohesion: 0.07
-Nodes (48): analysisRouteHints(), commonWords, Db, matchingRoutes(), pageFromBrief(), searchTerms(), workspacePages(), analysisDataSources() (+40 more)
+Nodes (36): Allocation, Frame, SyntheticOutcomeCustodian, assertOutcomeIdentity(), captureOutcomeRequestPin(), OutcomeActivationRoute, outcomeActivationRoutes, OutcomeCleanupCell (+28 more)
 
 ### Community 85 - "Community 85"
-Cohesion: 0.07
-Nodes (48): setup(), ready(), inspectQualityJourneyAnalysisContinuation(), fixtures, setup(), readyAnalyzer(), readyExternalAnalyzer(), createQualityJourneyAssignmentCustodyService() (+40 more)
+Cohesion: 0.09
+Nodes (53): CollaborationGitStep, ExecuteCollaborationGitStepInput, executeStartedGitStep(), getCollaborationGitStatus(), observeOperationRepository(), parseCreateCommitIntent(), persistedCreateCommitIntent(), persistGitStepIntent() (+45 more)
 
 ### Community 86 - "Community 86"
-Cohesion: 0.06
-Nodes (46): assertE2PrivateCommandMatchesGrant(), assertE2PrivateReceiptMatchesGrant(), commandExtras, common, decodeE2PrivateFrame(), digestFields, E2_PRIVATE_MAGIC, E2_PRIVATE_VERSION (+38 more)
+Cohesion: 0.07
+Nodes (44): Logo(), LogoProps, ArtifactViewerSidebar(), JourneyNavigationItem, JourneyProgress(), currentNavigationArea(), NavigationArea, AppSidebar() (+36 more)
 
 ### Community 87 - "Community 87"
 Cohesion: 0.06
-Nodes (45): absoluteExecutable, assertStagedMetadata(), ClaudeCodeCommand, ClaudeCodeLegacyCredentialError, claudeCodeRuntimePaths(), ClaudeImageSource, { execute }, help (+37 more)
+Nodes (39): SpawnedProcess, readVerifiedAttemptPreflight(), CAPTCHA_DETECTOR_VERSION, CHECKPOINTS, findHumanVerificationEvent(), HUMAN_VERIFICATION_EVENT, HUMAN_VERIFICATION_REASON, humanVerificationData() (+31 more)
 
 ### Community 88 - "Community 88"
 Cohesion: 0.08
-Nodes (53): assertCollaborationOnlyWorktree(), assertCommit(), assertDivergentReconciliationReview(), assertOperationId(), assertPreparedSource(), assertProposal(), changedDivergentWorktreePaths(), changedPaths() (+45 more)
+Nodes (49): POST(), GET(), PUT(), RouteContext, POST(), POST(), DELETE(), GET() (+41 more)
 
 ### Community 89 - "Community 89"
-Cohesion: 0.08
-Nodes (48): POST(), GET(), PUT(), RouteContext, POST(), POST(), DELETE(), GET() (+40 more)
+Cohesion: 0.06
+Nodes (45): assertE2PrivateCommandMatchesGrant(), assertE2PrivateReceiptMatchesGrant(), commandExtras, common, decodeE2PrivateFrame(), digestFields, E2_PRIVATE_MAGIC, E2_PRIVATE_VERSION (+37 more)
 
 ### Community 90 - "Community 90"
-Cohesion: 0.07
-Nodes (53): graph, Baseline, baselines(), Db, repository(), changeTerms(), checkedRoot(), compareHistory() (+45 more)
+Cohesion: 0.06
+Nodes (40): ActiveOperation, ChangesControls(), Mutation, RepositoryControls(), RepositoryDefaults, Status, mocks, status (+32 more)
 
 ### Community 91 - "Community 91"
+Cohesion: 0.07
+Nodes (47): analysisRouteHints(), commonWords, Db, matchingRoutes(), pageFromBrief(), searchTerms(), workspacePages(), analysisDataSources() (+39 more)
+
+### Community 92 - "Community 92"
+Cohesion: 0.06
+Nodes (41): AgentActivityLog(), AgentWork, AgentWorking(), CompletedActivity, drawings, prepareChatReplySelection(), readChatReplyCatalog(), f (+33 more)
+
+### Community 93 - "Community 93"
+Cohesion: 0.04
+Nodes (51): editorPrefill, editorRecordKinds, loadEditorHandoff(), locatorEditorPrefill, moduleEditorPrefill, readStepDraftOffer(), receipt, scenarioEditorPrefill (+43 more)
+
+### Community 94 - "Community 94"
+Cohesion: 0.07
+Nodes (25): NativeSourcePanel(), read, scope, ReportTraceNotice(), readReason, parseCanonicalCapsuleCommandReceipt(), parseCanonicalRuntimeCapsuleManifest(), GET() (+17 more)
+
+### Community 95 - "Community 95"
+Cohesion: 0.05
+Nodes (40): buildModuleHierarchy(), buildModuleHierarchyInTransaction(), findModuleByPath(), getAllModulesWithPaths(), PlannedModule, { findFirst, create, findMany, transaction, prepareMutation, randomUUID }, tx, automationScenarioMaterializationSchema (+32 more)
+
+### Community 96 - "Community 96"
+Cohesion: 0.05
+Nodes (23): Custody, boundedBrowserStartupStep(), deferred(), DiscoveryBrowserStartupCleanup, DiscoveryBrowserStartupError, DiscoveryBrowserStartupFailure, DiscoveryBrowserStartupFlight, DiscoveryBrowserStartupPhase (+15 more)
+
+### Community 97 - "Community 97"
+Cohesion: 0.06
+Nodes (51): activeDependencies(), archivePreparation(), archiveReview(), beforeImage(), localStateHash(), operationAfterImage(), operationInput(), orderedRecords() (+43 more)
+
+### Community 98 - "Community 98"
 Cohesion: 0.04
 Nodes (56): description, type, enum, type, enum, type, enum, type (+48 more)
 
-### Community 92 - "Community 92"
-Cohesion: 0.03
-Nodes (58): description, type, enum, type, enum, type, oneOf, enum (+50 more)
-
-### Community 93 - "Community 93"
-Cohesion: 0.07
-Nodes (52): POST(), projectIdSchema, writeSchema, managedWorkerEffortSchema, managedWorkerModelSchema, answerQualityJourneyAnalysisQuestionAction(), answerQuestionSchema, approveQualityJourneyAnalysisAction() (+44 more)
-
-### Community 94 - "Community 94"
-Cohesion: 0.09
-Nodes (40): acceptNativeQualificationAnalysis(), Artifact, assertNativeQualificationLossGateway(), assertNativeQualificationLossQuiescent(), assertNativeQualificationLossSender(), bindNativeQualificationAnalysisSource(), bindNativeQualificationLossControl(), captureNativeQualificationLossChildCleanup() (+32 more)
-
-### Community 95 - "Community 95"
-Cohesion: 0.08
-Nodes (39): answerFixtureQuestion(), AnalysisFollowupController, AnalysisFollowupDelivery, AnalysisFollowupSchedulerInput, answerQualityJourneyAnalysisQuestion(), acknowledgeQualityJourneyWake(), assertMachineKey(), claimQualityJourneyWake() (+31 more)
-
-### Community 96 - "Community 96"
-Cohesion: 0.07
-Nodes (51): activeDependencies(), archivePreparation(), beforeImage(), localStateHash(), operationAfterImage(), operationInput(), orderedRecords(), prepareCollaborationArchive() (+43 more)
-
-### Community 97 - "Community 97"
-Cohesion: 0.05
-Nodes (35): request, mocks, FirstPublicationCustody, withFirstPublicationV2Custody(), prepareChatJourney(), mocks, order, approveConversationScenarios() (+27 more)
-
-### Community 98 - "Community 98"
-Cohesion: 0.09
-Nodes (20): NativeOutcomeAdmissionIdentity, NativeOutcomeJournal, fixture(), database, DiscardWindowTicket, initialHead, makeRecord(), OutcomeSourceSqliteJournal (+12 more)
-
 ### Community 99 - "Community 99"
-Cohesion: 0.07
-Nodes (60): ApproveChatExecution, approveConversationExecution(), assertSavedJourney(), attemptKey(), ChatExecutionScope, chatOptions(), RequestChatExecution, requestConversationExecution() (+52 more)
+Cohesion: 0.04
+Nodes (56): description, type, enum, type, enum, type, oneOf, enum (+48 more)
 
 ### Community 100 - "Community 100"
-Cohesion: 0.08
-Nodes (49): externalAdmissionRequest(), externalAssignmentSecretHash(), externalClaimRequestInput(), activeWorkItemIds(), assertActiveTriageCycle(), assertAdmissionBindings(), assertAdmissionPrincipal(), assertAdmissionReceipt() (+41 more)
+Cohesion: 0.04
+Nodes (54): anyOf, anyOf, anyOf, anyOf, description, type, anyOf, additionalProperties (+46 more)
 
 ### Community 101 - "Community 101"
-Cohesion: 0.04
-Nodes (51): anyOf, anyOf, anyOf, anyOf, description, type, anyOf, properties (+43 more)
+Cohesion: 0.07
+Nodes (41): ProviderTransportAuthorityTrace, fixture(), OwnedTurn, readOwnedJourneyTurnDatabaseIdentity(), registerOwnedQualityJourneyTurn(), Scope, scope, turns (+33 more)
 
 ### Community 102 - "Community 102"
 Cohesion: 0.08
-Nodes (37): getIdentifierTagByPrefix(), ensureTestSuiteIdentifierTags(), getOrCreateTestSuiteIdentifierTagId(), refuse(), repairIdentifiers(), identifier, prepare, { root, tx } (+29 more)
+Nodes (47): assertE2BusinessAdmission(), assertExactCredentials(), assertJourneyVersion(), assertRow(), commitE2RetirementRequest(), conflict(), E2Journey, E2RetirementReason (+39 more)
 
 ### Community 103 - "Community 103"
-Cohesion: 0.06
-Nodes (34): assertScenarioDecisionNotBlocked(), notices, Pages, Props, reasons, ScenarioClarification(), coverageChecks(), CoverageScope (+26 more)
+Cohesion: 0.07
+Nodes (35): ChatHistory, historyScope(), matchesJourney(), recentChatContext(), recentChatHistory(), chatJournal(), finish(), messages (+27 more)
 
 ### Community 104 - "Community 104"
-Cohesion: 0.04
-Nodes (52): description, type, enum, type, type, oneOf, description, oneOf (+44 more)
+Cohesion: 0.06
+Nodes (49): activeOwnedBrowserRows(), armQualityJourneyDiscoveryBrowserHumanReturn(), assertAuthenticatedReturnAtFrozenTarget(), assertCurrentSessionOperation(), assertDurableOwnershipAllowsStart(), assertNoUnresolvedOwnedCleanup(), assertOriginalLaunchingOwnership(), assertOwnedQualityJourneyDiscoveryBrowserCleanupReconciled() (+41 more)
 
 ### Community 105 - "Community 105"
 Cohesion: 0.04
-Nodes (51): description, type, enum, type, description, type, description, enum (+43 more)
+Nodes (52): description, type, enum, type, type, oneOf, description, oneOf (+44 more)
 
 ### Community 106 - "Community 106"
 Cohesion: 0.07
-Nodes (40): AgentWork, AgentWorking(), CompletedActivity, drawings, Attempt, Event, projectJourneyStageActivity(), successorStage() (+32 more)
+Nodes (37): authPolicy(), execFile, listen(), LoginResult, mockClient(), realChromiumRuntime(), scope, startServers() (+29 more)
 
 ### Community 107 - "Community 107"
-Cohesion: 0.08
-Nodes (38): ProviderTransportAuthorityTrace, fixture(), OwnedTurn, readOwnedJourneyTurnDatabaseIdentity(), registerOwnedQualityJourneyTurn(), Scope, scope, turns (+30 more)
+Cohesion: 0.06
+Nodes (41): coordinatorStepDefinitionService, correlationIdSchema, createCoordinatorStepDefinitionService(), createDraft(), DefinitionActionHandler, definitionActionHandlers, DraftActionHandler, draftActionHandlers (+33 more)
 
 ### Community 108 - "Community 108"
-Cohesion: 0.10
-Nodes (43): nativeOutcomeProtocolDigest, assertNativeLedger(), assertNativeLedgerChain(), assertNativeState(), committedReceipt(), exactFields(), nativeReceiptDialect(), nativeReplayResult() (+35 more)
+Cohesion: 0.09
+Nodes (45): assertCompleteCoverage(), assertCompleteLiveGuard(), assertFreshRootAbsent(), assertLiveResourceTarget(), assertNoPreparingUse(), assertSharedResourcesMutable(), assertTargetId(), assertUnknownOrCompleteCoverage() (+37 more)
 
 ### Community 109 - "Community 109"
 Cohesion: 0.07
-Nodes (39): readListedChatGptModels(), chatGptModelLabel(), chatReplyModels, isChatGptReplyModel(), assertChatGptJourneyAccount(), bindChatGptJourneySender(), changed(), host (+31 more)
+Nodes (46): managedWorkerEffortSchema, answerQualityJourneyAnalysisQuestionAction(), answerQuestionSchema, approveQualityJourneyAnalysisAction(), archiveQualityJourneyDraftAction(), checkJourneyProvider(), checkScenarioPagesAction(), commentQualityJourneyScenarioPortfolioAction() (+38 more)
 
 ### Community 110 - "Community 110"
-Cohesion: 0.08
-Nodes (44): appManagedAnalysisCorrectionIssuanceSchema, browserFailure, digest, environmentRejection, readAppManagedWorkerProgress(), runtime, Scope, scopeKey() (+36 more)
-
-### Community 111 - "Community 111"
-Cohesion: 0.08
-Nodes (44): pauseOwnedQualityJourneyDiscoveryBrowserCleanup(), revokePendingStartup(), stopOwnedQualityJourneyTurns(), invalidateUnsentProviderIntents(), appendOperationalEvent(), assertCapturedProviderCleanupForResume(), assertManagedTurnCleanup(), assertManagedTurnReceipts() (+36 more)
-
-### Community 112 - "Community 112"
-Cohesion: 0.04
-Nodes (48): description, type, enum, type, enum, type, oneOf, description (+40 more)
-
-### Community 113 - "Community 113"
-Cohesion: 0.10
-Nodes (35): buildJsonReportFormat(), getAutomationActionStepsDir(), getAutomationConfigDir(), getAutomationEnvironmentsDir(), getAutomationFeaturesDir(), getAutomationLocatorsDir(), getAutomationMappingDir(), getAutomationReportLogsDir() (+27 more)
-
-### Community 114 - "Community 114"
-Cohesion: 0.06
-Nodes (40): correlationIdSchema, createDraft(), createSearchReceipt(), DefinitionActionHandler, definitionActionHandlers, DraftActionHandler, draftActionHandlers, draftActionInput (+32 more)
-
-### Community 115 - "Community 115"
-Cohesion: 0.08
-Nodes (20): sealedCredentialReceipt(), buildCapsuleExecutionArgv(), buildCapsulePreflightArgv(), canonicalCapsuleCommandReceipt(), parseCanonicalCapsuleCommandReceipt(), APPRAISE_HOOKS_PATH, APPRAISE_RUNTIME_PATH, buildCapsuleSelectionTagExpression() (+12 more)
-
-### Community 116 - "Community 116"
 Cohesion: 0.06
 Nodes (41): catalogEntityIdSchema, catalogEntityVersionSchema, locatorCatalogReferenceSchema, ComponentNode, componentNodeSchema, createLocatorGraph(), hash, LOCATOR_GRAPH_CONTRACT_VERSION (+33 more)
 
+### Community 111 - "Community 111"
+Cohesion: 0.04
+Nodes (48): description, type, enum, type, enum, type, oneOf, description (+40 more)
+
+### Community 112 - "Community 112"
+Cohesion: 0.06
+Nodes (45): addApprovedRequirementIssues(), addCanonicalOrderIssue(), addClassificationPresenceIssue(), addCrossTargetIssue(), addEvidenceReceiptIssues(), addInputArtifactIdentityIssue(), addInputArtifactOrderIssue(), addProvenanceIssues() (+37 more)
+
+### Community 113 - "Community 113"
+Cohesion: 0.08
+Nodes (33): assertArtifactBinding(), assertArtifactConformance(), assertBuiltInDefinitionIsUnchanged(), assertBuiltInRegistration(), assertReviewedArtifactIsCurrent(), assertReviewedExtensionIsActive(), bindReviewedArtifactForReview(), CreateDraftOptions (+25 more)
+
+### Community 114 - "Community 114"
+Cohesion: 0.10
+Nodes (35): buildJsonReportFormat(), getAutomationActionStepsDir(), getAutomationConfigDir(), getAutomationEnvironmentsDir(), getAutomationFeaturesDir(), getAutomationLocatorsDir(), getAutomationMappingDir(), getAutomationReportLogsDir() (+27 more)
+
+### Community 115 - "Community 115"
+Cohesion: 0.07
+Nodes (41): LocalExportObservation, textualPatch(), deriveHelperReview(), exactPortableMember(), Export, exportObjectSeal(), gitBlob(), hash() (+33 more)
+
+### Community 116 - "Community 116"
+Cohesion: 0.07
+Nodes (36): absoluteExecutable, assertStagedMetadata(), ClaudeCodeCommand, claudeCodeRuntimePaths(), ClaudeImageSource, { execute }, help, executableDigest() (+28 more)
+
 ### Community 117 - "Community 117"
-Cohesion: 0.09
-Nodes (42): acquireNativeLock(), assertNoOrphanEncryptedAccounts(), associatedData(), atomicPrivateWrite(), ChatGptRegistration, createChatGptCredentialStore(), createKeyId(), CredentialFile (+34 more)
+Cohesion: 0.08
+Nodes (42): boundedBytes(), Candidate, canPreview(), changedRanges(), Checkout, checkoutIdentity(), collectFiles(), DiffScope (+34 more)
 
 ### Community 118 - "Community 118"
-Cohesion: 0.08
-Nodes (37): providerControls(), ChatGptSignInAttempt, ChatGptSignInCallbackResult, ChatGptSignInClient, ChatGptSignInEntropy, ChatGptTokenExchangeRequest, consumeChatGptSignInCallback(), createChatGptSignInAttempt() (+29 more)
+Cohesion: 0.04
+Nodes (51): description, type, enum, type, description, type, enum, type (+43 more)
 
 ### Community 119 - "Community 119"
 Cohesion: 0.07
-Nodes (35): recordTitles, Scope, readBriefFile(), BriefFile, briefFileContextSchema, briefFileFields, getBriefFileContext(), getBriefRecordContext() (+27 more)
+Nodes (37): PagePermission(), probeNames, BrowserState(), Check, DesignEvidence(), EvidenceLinks(), instant(), Observation (+29 more)
 
 ### Community 120 - "Community 120"
-Cohesion: 0.07
-Nodes (39): LocalExportObservation, readLocalReviewWithExport(), deriveHelperReview(), exactPortableMember(), Export, exportObjectSeal(), gitBlob(), hash() (+31 more)
+Cohesion: 0.08
+Nodes (34): createManagedJourneyProviderCache(), Entry, processCache, models, ready, scope, signedOut, getManagedJourneyProviderObservation() (+26 more)
 
 ### Community 121 - "Community 121"
-Cohesion: 0.10
-Nodes (42): generateUniqueTestCaseIdentifier(), caseSelect, children(), createTestCaseFromExactTemplateInTransaction(), createTestCaseFromInputInTransaction(), createTestCaseFromSnapshotInTransaction(), deleteReviewedTestCasesInTransaction(), deleteTestCasesInTransaction() (+34 more)
+Cohesion: 0.07
+Nodes (34): recordAppManagedWorkerProgress(), runtime, Scope, scopeKey(), WorkerProgress, Activity, activityLabel(), designActivity (+26 more)
 
 ### Community 122 - "Community 122"
-Cohesion: 0.08
-Nodes (38): freezeJourneyExecutionEnvironment(), localPacket, restoreJourneyExecutionEnvironment(), environment, url, readVerifiedAttemptPreflight(), canonicalFrozenRemoteEnvironmentPacket(), canonicalFrozenRemoteOrigin() (+30 more)
+Cohesion: 0.07
+Nodes (31): ChatRunActivityCard(), label(), ChatRunActivityRefresh(), ChatRunPermissionCard(), label(), Permission, ChatRunRequest(), ClosurePanel() (+23 more)
 
 ### Community 123 - "Community 123"
-Cohesion: 0.07
-Nodes (31): metadata, Provider, providers, SavedWork, Search, queries, renderProviders(), beginClaudeCodeConnection() (+23 more)
+Cohesion: 0.11
+Nodes (35): Binding, candidates(), exploreBeforeAnalysis(), assertFailedInspection(), browserEnvironment(), checkBrowserScope(), Db, grantAnalysisBrowser() (+27 more)
 
 ### Community 124 - "Community 124"
-Cohesion: 0.11
-Nodes (33): prepareConversationJourneyDraft(), newJourney(), advisorySeedDigest(), archiveQualityJourneyDraft(), confirmQualityJourneyDraft(), copyQualityJourneyBriefToDraft(), createAndSubmitDraftJourney(), createQualityJourneyDraft() (+25 more)
+Cohesion: 0.10
+Nodes (36): GET(), browserFailure, digest, environmentRejection, readAppManagedWorkerProgress(), agentMessageProgress(), attemptNeedsRecovery(), awaitsInitialAnalysis() (+28 more)
 
 ### Community 125 - "Community 125"
 Cohesion: 0.08
-Nodes (40): boundedBytes(), Candidate, canPreview(), changedRanges(), Checkout, checkoutIdentity(), collectFiles(), DiffScope (+32 more)
+Nodes (39): OpenPullReview(), Problem, checks, checksForHead(), connect(), Details, DisplayedBase, files (+31 more)
 
 ### Community 126 - "Community 126"
-Cohesion: 0.09
-Nodes (50): ensureEnvironment(), environmentSummary(), getQualityJourneyAnalysisRoute(), getQualityJourneyAutomationRoute(), getQualityJourneyDiscoveryRoute(), getQualityJourneyExecutionRoute(), matches(), postQualityJourneyExecutionRoute() (+42 more)
+Cohesion: 0.07
+Nodes (34): commandBrand, createInertE2CustodyCore(), E2CoreObservation, E2CoreOwner, E2CoreResult, E2GrantRequest, E2InertGrantCandidate, E2InertReceipt (+26 more)
 
 ### Community 127 - "Community 127"
 Cohesion: 0.08
-Nodes (29): mocks, createManagedJourneyProviderCache(), Entry, processCache, models, ready, scope, signedOut (+21 more)
+Nodes (33): createSearchReceipt(), canonicalStepDiscoveryText(), conceptByTerm, semanticConcepts, StepDiscoveryDescriptor, stepDiscoveryTerms(), assertReadyIndexMatchesSource(), BuiltInReadinessReceipt (+25 more)
 
 ### Community 128 - "Community 128"
-Cohesion: 0.08
-Nodes (32): bindingSchema, captureOfflineReadiness(), initializeSchema, OfflineCleanupFacts, OfflineReadinessPort, OfflineReadinessReason, OfflineReadinessReceipt, OfflineReadinessSnapshot (+24 more)
+Cohesion: 0.10
+Nodes (38): pauseCurrent(), stopOwnedQualityJourneyTurns(), invalidateUnsentProviderIntents(), appendOperationalEvent(), assertCapturedProviderCleanupForResume(), assertManagedTurnCleanup(), assertManagedTurnReceipts(), assertQualityJourneyHostingTransferCleanup() (+30 more)
 
 ### Community 129 - "Community 129"
-Cohesion: 0.08
-Nodes (28): prepareSharedResourceMutationInTransaction(), createModule(), owner, checkUniqueTagExpression(), checkUniqueTagName(), createTag(), createTagInTransaction(), deleteTags() (+20 more)
+Cohesion: 0.09
+Nodes (33): ChatRunRequestForm(), JourneyFocusCard(), analysis, freshness, Criterion, CriterionChanges, activityFocus(), approachFocus() (+25 more)
 
 ### Community 130 - "Community 130"
 Cohesion: 0.08
-Nodes (41): OpenPullReview(), Problem, checks, checksForHead(), connect(), Details, DisplayedBase, files (+33 more)
+Nodes (24): coverageChecks(), CoverageScope, coverageSummary(), Plan, Points(), readable(), reviewWording(), ScenarioCoverage() (+16 more)
 
 ### Community 131 - "Community 131"
-Cohesion: 0.13
-Nodes (18): canonicalStepDiscoveryText(), conceptByTerm, semanticConcepts, StepDiscoveryDescriptor, stepDiscoveryTerms(), cachedIndexes, cachedReadyRows, contextTerms() (+10 more)
-
-### Community 132 - "Community 132"
-Cohesion: 0.08
-Nodes (36): charter(), completedDiscovery(), databasePaths, digest(), externalPrincipal, fixtureResolutionEvidence(), frozenRouteAssertionDefinition(), hash() (+28 more)
-
-### Community 133 - "Community 133"
-Cohesion: 0.08
-Nodes (36): decideCoverageReview(), schema, CoverageReview(), Props, mocks, review, Results(), archiveOlder() (+28 more)
-
-### Community 134 - "Community 134"
-Cohesion: 0.16
-Nodes (19): readEditorHandoff(), Module, moduleFormOpts, moduleSchema, EditableModule, EditModulePopover(), getActionErrorMessage(), moduleFieldValidators (+11 more)
-
-### Community 135 - "Community 135"
-Cohesion: 0.12
-Nodes (34): Binding, candidates(), exploreBeforeAnalysis(), assertFailedInspection(), browserEnvironment(), checkBrowserScope(), Db, grantAnalysisBrowser() (+26 more)
-
-### Community 136 - "Community 136"
-Cohesion: 0.13
-Nodes (38): currentBrowserPreview(), saveBrowserRecord(), assertRun(), pendingInteraction(), requestSuccessorReview(), seal(), blocked(), canTestOutcome() (+30 more)
-
-### Community 137 - "Community 137"
-Cohesion: 0.09
-Nodes (34): collectSharedModuleMutationEffectsInTransaction(), ModuleRow, moduleSelect, refuse(), rootSelect, SharedModuleMutationEffects, SharedModuleMutationEffectsRefusalReason, CaseQuery (+26 more)
-
-### Community 138 - "Community 138"
-Cohesion: 0.08
-Nodes (33): PagePermission(), probeNames, BrowserState(), Check, DesignEvidence(), EvidenceLinks(), instant(), Observation (+25 more)
-
-### Community 139 - "Community 139"
 Cohesion: 0.07
 Nodes (34): AdvisoryReuseInputReference, advisoryReuseInputReferenceSchema, advisorySeedReadSchema, assertAdvisoryReuseLease(), assignmentMatchesAdvisoryLease(), attemptIsCurrentForAdvisoryLease(), attemptMatchesAdvisoryLease(), createQualityJourneyDraftFromReuseBrief() (+26 more)
 
-### Community 140 - "Community 140"
+### Community 132 - "Community 132"
+Cohesion: 0.10
+Nodes (37): encodeE2PrivateFrame(), Actor, applyInertE2GrantSqlKernel(), Attempt, Authorization, costs(), count(), date() (+29 more)
+
+### Community 133 - "Community 133"
 Cohesion: 0.08
-Nodes (35): artifactFingerprint(), ArtifactFingerprintSetter, BooleanSetter, CompileData, CompiledDraftState, compileDraft(), DefinitionSetter, DiagnosticsSetter (+27 more)
+Nodes (28): AuthoredStep, authoredStepBase(), exactDefinitionForAuthoredStep(), FlowBlock, flowBlockCreates(), templateTestCaseStepCreates(), authoredStep(), definition (+20 more)
 
-### Community 141 - "Community 141"
-Cohesion: 0.05
-Nodes (18): StepDefinitionCodeEditor(), CompositionSearchResponse, DraftReference, executionLabels, executionRuntime(), ExecutionSettings(), inputTypes, PatchDefinition (+10 more)
-
-### Community 142 - "Community 142"
+### Community 134 - "Community 134"
 Cohesion: 0.06
-Nodes (35): cleanupFailureReasons, closePairs, commonOutcomeReasons, DiagnosticPair, failurePairs, lifecyclePairs, matchesDiagnosticPair(), NativeCleanupFailureReason (+27 more)
+Nodes (39): properties, type, description, type, ConfigReadParams, ExternalAgentConfigImportHistoryRecordSuccessParams, ExternalAgentConfigImportItemTypeFailure, ExternalAgentConfigMigrationItem (+31 more)
 
-### Community 143 - "Community 143"
-Cohesion: 0.13
-Nodes (37): assertCompleteCoverage(), assertCompleteLiveGuard(), assertFreshRootAbsent(), assertLiveResourceTarget(), assertNoPreparingUse(), assertSharedResourcesMutable(), assertTargetId(), assertUnknownOrCompleteCoverage() (+29 more)
-
-### Community 144 - "Community 144"
-Cohesion: 0.09
-Nodes (28): checkLocatorGroupNameUnique(), checkUniqueName(), collectEffects(), createLocatorGroup(), createLocatorGroupPreparedInTransaction(), deleteLocatorGroups(), duplicateName(), exactGroups() (+20 more)
-
-### Community 145 - "Community 145"
+### Community 135 - "Community 135"
 Cohesion: 0.07
 Nodes (32): AssignmentAttemptIdentity, AssignmentCredentialCustody, AssignmentCredentialMaterial, AssignmentCredentialStore, AssignmentCustodyError, AssignmentCustodyReceipt, AssignmentCustodyScope, attemptSchema (+24 more)
 
-### Community 146 - "Community 146"
-Cohesion: 0.11
-Nodes (26): decisionSchema, copyUnstartedManagedJourneyBriefWithAssistant(), GuidedCopyInput, readGuidedCopyReplay(), closeQualityJourney(), ActionResponse, closeQualityJourneyAction(), copyUnstartedManagedJourneyBriefWithAssistantAction() (+18 more)
+### Community 136 - "Community 136"
+Cohesion: 0.06
+Nodes (34): cleanupFailureReasons, closePairs, commonOutcomeReasons, DiagnosticPair, failurePairs, lifecyclePairs, matchesDiagnosticPair(), NativeCleanupFailureReason (+26 more)
 
-### Community 147 - "Community 147"
-Cohesion: 0.10
-Nodes (29): classified(), classifyManagedAnalysisFailure(), CleanupObservation, configuration(), consume(), consumeModelCatalog(), custodyGlobal, describeManagedCodexCredential() (+21 more)
-
-### Community 148 - "Community 148"
-Cohesion: 0.08
-Nodes (24): finish(), messages, Owner, Pending, reconcileChat(), recoverChat(), reserveChat(), Terminal (+16 more)
-
-### Community 149 - "Community 149"
+### Community 137 - "Community 137"
 Cohesion: 0.09
-Nodes (24): answerProjectWorkspaceRequest(), ProjectWorkspaceAnswer, summarize(), { listEnvironments, listLocatorGroups, listLocators, listTargetProjects }, fixture, checkUniqueName(), createEnvironment(), createEnvironmentInTransaction() (+16 more)
+Nodes (30): Attempt, Event, projectJourneyStageActivity(), successorStage(), at(), command(), operational(), JourneyStageTimeline() (+22 more)
 
-### Community 150 - "Community 150"
-Cohesion: 0.08
-Nodes (30): retained(), assertProviderEffectsQuiescent(), fixture(), journey(), successor(), ActivateQualityJourneyCoordinatorSessionInput, adoptUnownedLegacyQualityJourneyCoordinatorSession(), ApprovedSessionRequest (+22 more)
+### Community 138 - "Community 138"
+Cohesion: 0.11
+Nodes (31): hash, pinJourneyStage(), previewJourneyStageForPublication(), publication, publishJourneyStage(), selection, stageKey, evaluateJourneyStage() (+23 more)
 
-### Community 151 - "Community 151"
+### Community 139 - "Community 139"
 Cohesion: 0.06
 Nodes (38): type, description, properties, required, type, anyOf, anyOf, AppInfo (+30 more)
 
-### Community 152 - "Community 152"
+### Community 140 - "Community 140"
+Cohesion: 0.09
+Nodes (32): actionResponse, channels, discoveryNotifications, envelope, forgetRetainedSession(), freshSession(), initializeAcp(), models (+24 more)
+
+### Community 141 - "Community 141"
+Cohesion: 0.11
+Nodes (28): classified(), classifyManagedAnalysisFailure(), CleanupObservation, configuration(), consume(), consumeModelCatalog(), custodyGlobal, describeManagedCodexCredential() (+20 more)
+
+### Community 142 - "Community 142"
 Cohesion: 0.07
 Nodes (37): properties, required, type, properties, required, type, properties, required (+29 more)
 
-### Community 153 - "Community 153"
-Cohesion: 0.08
-Nodes (29): admission(), assertPublished(), AuthorityFields, authorizationFence(), carrier, client(), contentHash(), dataOf() (+21 more)
-
-### Community 154 - "Community 154"
-Cohesion: 0.06
-Nodes (36): properties, type, additionalProperties, properties, required, type, items, type (+28 more)
-
-### Community 155 - "Community 155"
-Cohesion: 0.11
-Nodes (33): analysisDecisionAction(), AttentionItem, attentionItems(), blockerAction(), blockerCandidate(), closedAction(), closedCandidate(), decisionCandidate() (+25 more)
-
-### Community 156 - "Community 156"
-Cohesion: 0.05
-Nodes (37): anyOf, description, type, anyOf, description, description, description, type (+29 more)
-
-### Community 157 - "Community 157"
-Cohesion: 0.08
-Nodes (25): GET(), QualityJourneyStatusSnapshot, hasNewInlineWork(), hasNewJourneyAttention(), initialControl(), inlineReviewStages, JourneyStatusFreshness, JourneyStatusFreshnessContext (+17 more)
-
-### Community 158 - "Community 158"
-Cohesion: 0.07
-Nodes (26): actionCopy, blockedReason, BranchChanges(), branchStatus, resultMessages, Action, actor, assertReply() (+18 more)
-
-### Community 159 - "Community 159"
-Cohesion: 0.11
-Nodes (32): actionKey(), actionSubject(), assertDesignRecheck(), assertionBindings(), assertPinScope(), checkedDesignSource(), Db, DesignScope (+24 more)
-
-### Community 160 - "Community 160"
-Cohesion: 0.08
-Nodes (33): snapshotDiscoveryCoordinatorSession(), snapshotExternalDiscoverySubmissionBinding(), submitExternalQualityJourneyResourceResolution(), submitExternalQualityJourneyTargetObservation(), submitQualityJourneyResourceResolution(), submitQualityJourneyTargetObservation(), DiscoveryPostHandler, externalTargetObservationSubmissionSchema (+25 more)
-
-### Community 161 - "Community 161"
-Cohesion: 0.10
-Nodes (30): approveQualityJourneyHandoffTakeover(), assertHandoffSnapshotCurrent(), codexCoordinatorProvider, CoordinatorProvider, coordinatorProviderRegistry, createNeutralWorkspace(), currentLaunchResult(), Db (+22 more)
-
-### Community 162 - "Community 162"
-Cohesion: 0.17
-Nodes (15): ProjectRequiredEmptyState(), replace, deleteTargetProjectAction(), deletionSchema, errorResponse(), localEnvironmentSchema, registerTargetProjectAction(), registrationSchema (+7 more)
-
-### Community 163 - "Community 163"
-Cohesion: 0.09
-Nodes (21): deleteEnvironmentAction(), getEnvironmentByIdAction(), { active, list, remove, revalidate }, updateEnvironmentAction(), EnvironmentFormProps, { push, toast }, environmentFieldValidators, EnvironmentFormSubmitAction (+13 more)
-
-### Community 164 - "Community 164"
-Cohesion: 0.12
-Nodes (16): ExternalAgentConfigDetectParams, properties, type, description, type, description, format, minimum (+8 more)
-
-### Community 165 - "Community 165"
-Cohesion: 0.12
-Nodes (29): withCursorWorkspace(), attachment, BusyCursorImageError, cursorImageCommand(), cursorProfileUnavailable(), diskImageList, diskTool(), ensureCursorImageAvailable() (+21 more)
-
-### Community 166 - "Community 166"
-Cohesion: 0.10
-Nodes (27): Answer, answerRunFailure(), describe(), excerpt(), listRunFailedSteps(), nonAssertionOutcome(), Outcome, Selection (+19 more)
-
-### Community 167 - "Community 167"
-Cohesion: 0.10
-Nodes (26): approvedScout(), disposableHerokuSameOriginSubresources, Phase, sanitizedOriginPath(), terminalSessionError(), transitPolicy(), waitForAuthorizedProviderSuccess(), waitForHumanReturn() (+18 more)
-
-### Community 168 - "Community 168"
+### Community 143 - "Community 143"
 Cohesion: 0.05
 Nodes (37): description, type, enum, type, oneOf, description, enum, type (+29 more)
 
-### Community 169 - "Community 169"
-Cohesion: 0.11
-Nodes (26): metadata, metadata, JourneyBriefOffer(), readCurrentManagedJourneyProviderChoices(), pinJourneyStageInTransaction(), readJourneyStageVersion(), bindJourneyTemplate(), listJourneyTemplates() (+18 more)
+### Community 144 - "Community 144"
+Cohesion: 0.07
+Nodes (21): GET(), headers, readScopedArtifacts(), scopeSchema, artifactDate, ArtifactLink(), ArtifactRead, ArtifactsContext (+13 more)
 
-### Community 170 - "Community 170"
-Cohesion: 0.11
-Nodes (23): requestQualityJourneyAnalysisRevision(), submitQualityJourneyAnalysisSuccessor(), AnalysisPostHandler, answer(), answerSchema, commandBase(), commandBaseSchema, CommandInput (+15 more)
-
-### Community 171 - "Community 171"
+### Community 145 - "Community 145"
 Cohesion: 0.08
-Nodes (21): PreparedScenarioFlow(), CanvasProps, FlowNode, nodeTypes, ScenarioFlowNode, ScenarioNode(), assertionRules, IconRule (+13 more)
+Nodes (29): admission(), assertPublished(), AuthorityFields, authorizationFence(), carrier, client(), contentHash(), dataOf() (+21 more)
 
-### Community 172 - "Community 172"
-Cohesion: 0.12
-Nodes (27): copyPinnedArchive(), createBundleResolver(), CursorAuthCommand, CursorAuthReply, cursorCanConnectWithoutProfile(), cursorSource(), execute, lookupDestinations (+19 more)
-
-### Community 173 - "Community 173"
-Cohesion: 0.11
-Nodes (23): GET(), headers, identifier, LiveRunProgressCase, observations, parseObservation(), readLiveRunProgress(), RunCaseState (+15 more)
-
-### Community 174 - "Community 174"
+### Community 146 - "Community 146"
 Cohesion: 0.10
-Nodes (22): createNativeQualificationProtocol(), localReferences(), reject(), responses, activeProtocol(), initialization(), passiveStartReceipt(), cleanupFailedLaunch() (+14 more)
+Nodes (31): approveQualityJourneyHandoffTakeover(), assertHandoffSnapshotCurrent(), codexCoordinatorProvider, CoordinatorProvider, coordinatorProviderRegistry, createNeutralWorkspace(), currentLaunchResult(), Db (+23 more)
 
-### Community 175 - "Community 175"
-Cohesion: 0.08
-Nodes (25): Db, processInstance, Reservation, DesignPlan, planSchema, RunScope, designOutcome(), deviation (+17 more)
+### Community 147 - "Community 147"
+Cohesion: 0.05
+Nodes (45): assertActiveParent(), assertUpdatedParentInTransaction(), createModule(), createModuleInTransaction(), deleteModules(), getModuleByIdOrThrow(), moduleInclude, ModuleOwnerRow (+37 more)
 
-### Community 176 - "Community 176"
-Cohesion: 0.07
-Nodes (15): carrier, client(), Fixture, fixtureFault, hashFile(), migrationIds, newFixture(), openFreshCase() (+7 more)
-
-### Community 177 - "Community 177"
-Cohesion: 0.11
-Nodes (29): initialStageFrom(), metadata, ResumeStepDefinitionDraftPage(), mocks, StepDefinitionDraftEditor(), StepDefinitionEditorDraft, mocks, useDraftEditorState() (+21 more)
-
-### Community 178 - "Community 178"
-Cohesion: 0.09
-Nodes (22): assertActiveParent(), assertUpdatedParentInTransaction(), createModuleInTransaction(), deleteModules(), getModuleByIdOrThrow(), moduleInclude, ModuleOwnerRow, moduleOwnerSelect (+14 more)
-
-### Community 179 - "Community 179"
+### Community 148 - "Community 148"
 Cohesion: 0.06
-Nodes (32): description, properties, required, type, CommandExecParams, description, type, description (+24 more)
+Nodes (36): properties, type, additionalProperties, properties, required, type, items, type (+28 more)
 
-### Community 180 - "Community 180"
-Cohesion: 0.07
-Nodes (32): type, ExternalAgentConfigImportItemTypeFailure, ExternalAgentConfigImportItemTypeSuccess, ExternalAgentConfigImportTypeResult, type, properties, required, type (+24 more)
+### Community 149 - "Community 149"
+Cohesion: 0.13
+Nodes (35): acquireNativeLock(), assertNoOrphanEncryptedAccounts(), associatedData(), atomicPrivateWrite(), ChatGptRegistration, createKeyId(), CredentialFile, decryptRecord() (+27 more)
 
-### Community 181 - "Community 181"
+### Community 150 - "Community 150"
+Cohesion: 0.11
+Nodes (33): analysisDecisionAction(), AttentionItem, attentionItems(), blockerAction(), blockerCandidate(), closedAction(), closedCandidate(), decisionCandidate() (+25 more)
+
+### Community 151 - "Community 151"
+Cohesion: 0.08
+Nodes (26): createClaudeCodeReadProvider(), lookupArgs, outputSchema, structuredOutput, terminalResponse, ClaudeCodeCli, ClaudeCodeLegacyCredentialError, ClaudeCodePreparedChat (+18 more)
+
+### Community 152 - "Community 152"
+Cohesion: 0.15
+Nodes (34): activeWorkItemIds(), assertActiveTriageCycle(), assertAdmissionBindings(), assertAdmissionPrincipal(), assertAdmissionReceipt(), assertAdmissionRequest(), assertAttemptIdentity(), assertEvidenceScope() (+26 more)
+
+### Community 153 - "Community 153"
+Cohesion: 0.12
+Nodes (29): withCursorWorkspace(), attachment, BusyCursorImageError, cursorImageCommand(), cursorProfileUnavailable(), diskImageList, diskTool(), ensureCursorImageAvailable() (+21 more)
+
+### Community 154 - "Community 154"
+Cohesion: 0.08
+Nodes (32): artifactReferenceSchema, assignmentAuthorityViolations(), assignmentBoundaryViolations(), assignmentIdentityViolations(), ClosureContractInput, closureContractIssues(), closureDecisionIssues(), closureIdentityIssues() (+24 more)
+
+### Community 155 - "Community 155"
+Cohesion: 0.06
+Nodes (34): anyOf, description, type, anyOf, description, description, description, type (+26 more)
+
+### Community 156 - "Community 156"
+Cohesion: 0.10
+Nodes (27): Answer, answerRunFailure(), describe(), excerpt(), listRunFailedSteps(), nonAssertionOutcome(), Outcome, Selection (+19 more)
+
+### Community 157 - "Community 157"
+Cohesion: 0.08
+Nodes (35): DeadlineField, due(), E2_DUE_AT_SOURCE_DOMAIN, E2DueAtSource, e2DueAtSourceDigest(), evaluateSyntheticE2Admission(), issueE2GrantInTx(), readE2IdentityAndLineage() (+27 more)
+
+### Community 158 - "Community 158"
+Cohesion: 0.06
+Nodes (34): useMergedStepDefinitionOptions(), StepInvocationEditor(), definition, useStepInvocationResources(), templateTestCaseSchema, testCaseStepsSchema, formatOrderedGherkinSteps(), GHERKIN_KEYWORDS (+26 more)
+
+### Community 159 - "Community 159"
+Cohesion: 0.10
+Nodes (33): graph, RepositoryChange, addEditEvidence(), addSideEvidence(), advanceTree(), analyzeChanges(), analyzeRevisions(), cachedGraph() (+25 more)
+
+### Community 160 - "Community 160"
 Cohesion: 0.10
 Nodes (28): postTargetProject(), planDecisionCleanup(), ActiveProjectSelectionSource, detectPackageManager(), execFileAsync, extractScripts(), initializeTargetGitRepository(), InitialLocalEnvironment (+20 more)
 
-### Community 182 - "Community 182"
+### Community 161 - "Community 161"
+Cohesion: 0.10
+Nodes (20): FileUpdateChange, ImageGenerationInputImage, type, properties, required, type, description, properties (+12 more)
+
+### Community 162 - "Community 162"
+Cohesion: 0.10
+Nodes (24): GET(), headers, identifier, LiveRunProgressCase, observations, parseObservation(), readLiveRunProgress(), RunCaseState (+16 more)
+
+### Community 163 - "Community 163"
+Cohesion: 0.09
+Nodes (22): ConversationLookupProvider, createCursorReadProvider(), createFixture(), Packet, protocolFixture(), query, SessionBehavior, readNativeChatReplyModels() (+14 more)
+
+### Community 164 - "Community 164"
+Cohesion: 0.08
+Nodes (21): PreparedScenarioFlow(), CanvasProps, FlowNode, nodeTypes, ScenarioFlowNode, ScenarioNode(), assertionRules, IconRule (+13 more)
+
+### Community 165 - "Community 165"
+Cohesion: 0.12
+Nodes (27): copyPinnedArchive(), createBundleResolver(), CursorAuthCommand, CursorAuthReply, cursorCanConnectWithoutProfile(), cursorSource(), execute, lookupDestinations (+19 more)
+
+### Community 166 - "Community 166"
+Cohesion: 0.11
+Nodes (21): searchSchema, searchWorkspaceHistory(), mocks, HistoryFilter, historyFilters, HistoryParams, HistorySearch, listWorkspaceHistory() (+13 more)
+
+### Community 167 - "Community 167"
+Cohesion: 0.10
+Nodes (26): sealedScenarios(), digest(), exec, verifyCanonicalFailure(), pageCapabilities, strictLocatorExpectation(), absolutePath, file (+18 more)
+
+### Community 168 - "Community 168"
+Cohesion: 0.07
+Nodes (15): carrier, client(), Fixture, fixtureFault, hashFile(), migrationIds, newFixture(), openFreshCase() (+7 more)
+
+### Community 169 - "Community 169"
+Cohesion: 0.11
+Nodes (20): InlineLocatorSaveResult, AuthoredFlowItem, FlowBlock, NodeOrderMap, TemplateTestCaseNodeOrderMap, FlowInvocationController, FlowInvocationEditor(), EMPTY_RESOURCES (+12 more)
+
+### Community 170 - "Community 170"
+Cohesion: 0.09
+Nodes (23): hasNewInlineWork(), hasNewJourneyAttention(), initialControl(), inlineReviewStages, JourneyStatusFreshness, JourneyStatusFreshnessContext, JourneyStatusObservationContext, JourneyStatusObservationProvider() (+15 more)
+
+### Community 171 - "Community 171"
+Cohesion: 0.06
+Nodes (32): description, properties, required, type, CommandExecParams, description, type, description (+24 more)
+
+### Community 172 - "Community 172"
+Cohesion: 0.06
+Nodes (35): ExternalAgentConfigImportHistoryRecordParams, ExternalAgentConfigImportHistoryRecordTypeResultParams, ExternalAgentConfigImportParams, items, type, properties, required, type (+27 more)
+
+### Community 173 - "Community 173"
+Cohesion: 0.07
+Nodes (32): type, ExternalAgentConfigImportItemTypeFailure, ExternalAgentConfigImportItemTypeSuccess, ExternalAgentConfigImportTypeResult, type, properties, required, type (+24 more)
+
+### Community 174 - "Community 174"
+Cohesion: 0.10
+Nodes (27): JourneyCommand, JourneyWorkItemStatus, applyProjection(), commandBlockerId(), CommittedCommand, conflict(), deterministicEventId(), finalize() (+19 more)
+
+### Community 175 - "Community 175"
 Cohesion: 0.06
 Nodes (32): additionalProperties, properties, required, type, AsyncUserInputQuestion, MemoryCitation, items, type (+24 more)
 
-### Community 183 - "Community 183"
+### Community 176 - "Community 176"
 Cohesion: 0.13
 Nodes (29): assertDossierIdentity(), assertDossierSourceBlob(), assertDossierStaticBinding(), assertDossierTreePaths(), assertNativeOutcomeDossierFacts(), assertNativeOutcomeSourceFacts(), assertNativeStartupEvidenceFacts(), captureNativeOutcomeProfile() (+21 more)
 
-### Community 184 - "Community 184"
-Cohesion: 0.10
-Nodes (22): collectLocatorEffects(), deleteLocators(), detectAndCreateConflicts(), getLocatorByIdOrThrow(), LocatorReadBudget, LocatorRow, locatorSelect, refuse() (+14 more)
+### Community 177 - "Community 177"
+Cohesion: 0.09
+Nodes (22): captureOfflineProviderBinding(), captureOfflineProviderJson(), captureOfflineProviderTimeouts(), digest, id, offlineCompositionDigest(), OfflineOwnedProviderPort, OfflineProviderBinding (+14 more)
 
-### Community 185 - "Community 185"
+### Community 178 - "Community 178"
+Cohesion: 0.11
+Nodes (22): ClaudeCodeJourneyFailure, ClaudeCodeJourneyFailureReason, ClaudeCodeRunOptions, runOwnedJourneyCommand(), createClaudeCodeConnection(), bindClaudeCodeChatSender(), classifyClaudeCodeJourneyFailure(), createClaudeCodeJourneySender() (+14 more)
+
+### Community 179 - "Community 179"
+Cohesion: 0.10
+Nodes (25): deny(), deterministicallyRejected(), getAppManagedAnalysisRetainedRecovery(), hasCanonicalAcceptance(), recoverable(), recoverAppManagedAnalysisRetained(), signInRequest, AnalysisRecoveryControl() (+17 more)
+
+### Community 180 - "Community 180"
+Cohesion: 0.14
+Nodes (11): createTemplateAuthoredFlowNode(), insertFlowNode(), moveFlowNode(), removeFlowNode(), reorderFlowNodes(), templateInputParameters(), FlowInvocationControllerOptions, InvocationEditorProps (+3 more)
+
+### Community 181 - "Community 181"
+Cohesion: 0.18
+Nodes (5): makeRecord(), OutcomeSourceSqliteJournal, readProviderSourceLedgerRecords(), unknown(), ProviderSourceDatabaseHold
+
+### Community 182 - "Community 182"
 Cohesion: 0.11
 Nodes (26): JourneyBrowserPreview(), props, read, authorizeQualityJourneyDiscoveryBrowserExactReturnAction(), binding, capture, captureQualityJourneyDiscoveryBrowserReceiptAction(), closeQualityJourneyDiscoveryBrowserAction() (+18 more)
 
-### Community 186 - "Community 186"
-Cohesion: 0.07
-Nodes (30): properties, type, description, properties, required, type, items, type (+22 more)
+### Community 183 - "Community 183"
+Cohesion: 0.09
+Nodes (20): namedProjectRecord, AuthoredInputError, metadata, rowSchema, Tags(), createTemplateTestCaseAction(), deleteTemplateTestCaseAction(), getAllTemplateTestCasesAction() (+12 more)
 
-### Community 187 - "Community 187"
-Cohesion: 0.15
-Nodes (28): authorityReceiptSchema, cancelCollaborationAction(), cancelSchema, collaborationDigestSchema, connectCollaborationAction(), connectSchema, createCollaborationHandoffAction(), decideCollaborationAction() (+20 more)
+### Community 184 - "Community 184"
+Cohesion: 0.06
+Nodes (35): properties, type, AdditionalFileSystemPermissions, ExternalAgentConfigImportCompletedNotification, ExternalAgentConfigImportProgressNotification, items, type, properties (+27 more)
 
-### Community 188 - "Community 188"
-Cohesion: 0.08
-Nodes (12): ActiveOperation, ChangesControls(), Mutation, RepositoryControls(), RepositoryDefaults, Status, mocks, status (+4 more)
-
-### Community 189 - "Community 189"
+### Community 185 - "Community 185"
 Cohesion: 0.10
 Nodes (23): activateUse(), admission(), assertOneAdmissionBeforeEffects(), assertPublished(), authorizationFence(), carrier, client(), dataOf() (+15 more)
 
-### Community 190 - "Community 190"
-Cohesion: 0.12
-Nodes (24): RegressionOption, RegressionPlan, regressionRef(), withRegressions(), QualityJourneyRequirement, JourneyRegressionReview(), Review, request (+16 more)
-
-### Community 191 - "Community 191"
-Cohesion: 0.13
-Nodes (27): aliasMatches(), aliasPaths(), anchorKeys, AstNode, candidatePaths(), collectChildren(), compilerPaths(), configCache (+19 more)
-
-### Community 192 - "Community 192"
-Cohesion: 0.11
-Nodes (19): authoringEditVersion(), throwIfStaleAuthoringUpdate(), InvocationInput, resolveReadyExactStepDefinitions(), StepDefinitionReader, client, definition, owner (+11 more)
-
-### Community 193 - "Community 193"
-Cohesion: 0.07
-Nodes (29): description, format, type, Turn, description, format, type, anyOf (+21 more)
-
-### Community 194 - "Community 194"
-Cohesion: 0.07
-Nodes (29): description, format, type, Turn, description, format, type, anyOf (+21 more)
-
-### Community 195 - "Community 195"
-Cohesion: 0.14
-Nodes (12): NativeStartupMetadata, refusal(), account(), metadata(), opened(), ready(), warning(), title (+4 more)
-
-### Community 196 - "Community 196"
-Cohesion: 0.13
-Nodes (19): ConversationJourneyEvidenceRun, ConversationJourneyEvidenceStep, Outcome, readSeal(), Scope, SealedEvidence, UnverifiedReason, selectEvidenceStep() (+11 more)
-
-### Community 197 - "Community 197"
-Cohesion: 0.11
-Nodes (22): ask(), choose(), Db, fromReferences(), historyFields, Match, Message, readReferences() (+14 more)
-
-### Community 198 - "Community 198"
-Cohesion: 0.09
-Nodes (19): cleanup, Gate, gateFor(), opened(), ready(), Attachment, autoAttach, deferred() (+11 more)
-
-### Community 199 - "Community 199"
-Cohesion: 0.12
-Nodes (24): contextualFeedback, envelope, explicitFeedback, LandAgent, LandAgentInput, landAgentInputSchema, landAgentReplySchema, landAttempt (+16 more)
-
-### Community 200 - "Community 200"
-Cohesion: 0.07
-Nodes (28): description, items, type, description, properties, required, type, description (+20 more)
-
-### Community 201 - "Community 201"
-Cohesion: 0.08
-Nodes (28): description, properties, type, description, properties, type, description, type (+20 more)
-
-### Community 202 - "Community 202"
-Cohesion: 0.07
-Nodes (28): description, type, description, properties, required, type, description, properties (+20 more)
-
-### Community 203 - "Community 203"
-Cohesion: 0.07
-Nodes (29): properties, type, description, type, ConfigReadParams, ExternalAgentConfigImportHistoryRecordSuccessParams, ExternalAgentConfigImportItemTypeFailure, type (+21 more)
-
-### Community 204 - "Community 204"
-Cohesion: 0.08
-Nodes (28): properties, type, description, properties, type, anyOf, description, properties (+20 more)
-
-### Community 205 - "Community 205"
-Cohesion: 0.12
-Nodes (21): m, value, cancelTestRunAction(), checkTestRunNameUniqueAction(), checkTraceViewerStatusAction(), createTestRunAction(), getTestRunByIdAction(), getTestRunLogsAction() (+13 more)
-
-### Community 206 - "Community 206"
-Cohesion: 0.11
-Nodes (20): AutomationAccountFields(), signInRequest, AnalysisRecoveryControl(), mocks, state, AccessProps, JourneyAccess(), JourneySignIn() (+12 more)
-
-### Community 207 - "Community 207"
-Cohesion: 0.09
-Nodes (24): ExternalAgentConfigImportHistoryRecordTypeResultParams, ExternalAgentConfigMigrationItem, type, anyOf, items, type, properties, required (+16 more)
-
-### Community 208 - "Community 208"
-Cohesion: 0.11
-Nodes (16): artifactManifest(), CompileResult, compileSource(), conformanceEvidence(), containedDraftDirectory(), DraftExample, ExampleResult, executeExamples() (+8 more)
-
-### Community 209 - "Community 209"
-Cohesion: 0.16
-Nodes (4): deadline(), record(), replyFault(), RpcTransport
-
-### Community 210 - "Community 210"
-Cohesion: 0.08
-Nodes (30): getAuthoringNavigation(), saveScenarioDraft(), list, scope, active(), AuthoringModule, AuthoringScenario, byName (+22 more)
-
-### Community 211 - "Community 211"
-Cohesion: 0.12
-Nodes (21): allowsAuthTransitRequest(), identityProviderOriginsFromDiscoveryAuthTransitPolicy(), canonicalAbsolutePath(), canonicalArray(), canonicalHttpsOrigin(), canonicalReturn(), canonicalRule(), discoveryAuthTransitPathMatches() (+13 more)
-
-### Community 212 - "Community 212"
-Cohesion: 0.04
-Nodes (68): m, testCaseSchema, namedProjectRecord, formatDateTime(), deleteLocatorGroupAction(), locatorGroupTableCols, LocatorGroupTable(), deleteLocatorAction() (+60 more)
-
-### Community 213 - "Community 213"
+### Community 186 - "Community 186"
 Cohesion: 0.09
 Nodes (26): properties, required, type, properties, required, type, properties, required (+18 more)
 
-### Community 214 - "Community 214"
+### Community 187 - "Community 187"
+Cohesion: 0.08
+Nodes (24): artifactReferenceContractSchema, analysisRevisionCommand, applyGoldenCommand(), attribution(), baseCommand, commandSequence(), designDefectCommand, fixtureStepSchema (+16 more)
+
+### Community 188 - "Community 188"
+Cohesion: 0.13
+Nodes (24): RegressionOption, RegressionPlan, regressionRef(), QualityJourneyRequirement, Review, request, reviewJourneyRegressions(), input (+16 more)
+
+### Community 189 - "Community 189"
+Cohesion: 0.07
+Nodes (29): description, format, type, Turn, description, format, type, anyOf (+21 more)
+
+### Community 190 - "Community 190"
+Cohesion: 0.07
+Nodes (29): description, format, type, Turn, description, format, type, anyOf (+21 more)
+
+### Community 191 - "Community 191"
+Cohesion: 0.20
+Nodes (13): conflict(), Evidence, manifest(), Member, memberRefs(), readSealedManagedScoutEvidence(), reviewHash(), reviewIdentity() (+5 more)
+
+### Community 192 - "Community 192"
+Cohesion: 0.14
+Nodes (12): NativeStartupMetadata, refusal(), account(), metadata(), opened(), ready(), warning(), title (+4 more)
+
+### Community 193 - "Community 193"
+Cohesion: 0.13
+Nodes (19): ConversationJourneyEvidenceRun, ConversationJourneyEvidenceStep, Outcome, readSeal(), Scope, SealedEvidence, UnverifiedReason, selectEvidenceStep() (+11 more)
+
+### Community 194 - "Community 194"
+Cohesion: 0.11
+Nodes (22): ask(), choose(), Db, fromReferences(), historyFields, Match, Message, readReferences() (+14 more)
+
+### Community 195 - "Community 195"
+Cohesion: 0.09
+Nodes (19): cleanup, Gate, gateFor(), opened(), ready(), Attachment, autoAttach, deferred() (+11 more)
+
+### Community 196 - "Community 196"
+Cohesion: 0.11
+Nodes (23): FlowDiagram(), FlowDiagramWithControllerProps, DiagramNodeData, FlowAuthoringSidebar(), FlowBlockControls(), FlowGraphCanvas(), FlowNodeSearch(), FlowDiagramProps (+15 more)
+
+### Community 197 - "Community 197"
+Cohesion: 0.07
+Nodes (28): description, items, type, description, properties, required, type, description (+20 more)
+
+### Community 198 - "Community 198"
+Cohesion: 0.08
+Nodes (28): description, properties, type, description, properties, type, description, type (+20 more)
+
+### Community 199 - "Community 199"
+Cohesion: 0.07
+Nodes (28): description, type, description, properties, required, type, description, properties (+20 more)
+
+### Community 200 - "Community 200"
+Cohesion: 0.09
+Nodes (26): DiscoveryPostHandler, externalTargetObservationSubmissionSchema, hash, id, postHandlers, postQualityJourneyDiscoveryRoute(), reason, resourceResolutionSubmissionSchema (+18 more)
+
+### Community 201 - "Community 201"
+Cohesion: 0.13
+Nodes (26): aliasMatches(), aliasPaths(), anchorKeys, AstNode, candidatePaths(), collectChildren(), compilerPaths(), configCache (+18 more)
+
+### Community 202 - "Community 202"
+Cohesion: 0.08
+Nodes (28): properties, type, description, properties, type, anyOf, description, properties (+20 more)
+
+### Community 203 - "Community 203"
+Cohesion: 0.14
+Nodes (14): MemoryCitationEntry, format, minimum, type, format, minimum, type, properties (+6 more)
+
+### Community 204 - "Community 204"
+Cohesion: 0.12
+Nodes (25): archiveOlder(), blockedReason(), brief(), Case, closelyRelated(), compare(), compareTerms(), coverageSuccessors() (+17 more)
+
+### Community 205 - "Community 205"
+Cohesion: 0.11
+Nodes (16): artifactManifest(), CompileResult, compileSource(), conformanceEvidence(), containedDraftDirectory(), DraftExample, ExampleResult, executeExamples() (+8 more)
+
+### Community 206 - "Community 206"
+Cohesion: 0.16
+Nodes (4): deadline(), record(), replyFault(), RpcTransport
+
+### Community 207 - "Community 207"
+Cohesion: 0.11
+Nodes (21): ChatGptSignInAttempt, ChatGptSignInCallbackResult, ChatGptSignInClient, ChatGptSignInEntropy, ChatGptTokenExchangeRequest, consumeChatGptSignInCallback(), createChatGptSignInAttempt(), randomParameter() (+13 more)
+
+### Community 208 - "Community 208"
+Cohesion: 0.11
+Nodes (21): allowsAuthTransitRequest(), loadFrozenScope(), identityProviderOriginsFromDiscoveryAuthTransitPolicy(), canonicalAbsolutePath(), canonicalArray(), canonicalHttpsOrigin(), canonicalReturn(), canonicalRule() (+13 more)
+
+### Community 209 - "Community 209"
+Cohesion: 0.12
+Nodes (18): fixture, checkUniqueName(), createEnvironment(), createEnvironmentInTransaction(), createOrReplayEnvironment(), deleteEnvironments(), EnsuredEnvironment, ensureEnvironment() (+10 more)
+
+### Community 210 - "Community 210"
+Cohesion: 0.14
+Nodes (23): bodyRecord(), coordinatorEffectContext(), CoordinatorEffectState, coordinatorErrorCode(), CoordinatorErrorContext, coordinatorErrorDetails(), coordinatorErrorMessage(), coordinatorErrorPayload() (+15 more)
+
+### Community 211 - "Community 211"
+Cohesion: 0.17
+Nodes (22): Baseline, baselines(), Db, repository(), changeTerms(), checkedRoot(), compareHistory(), Cursor (+14 more)
+
+### Community 212 - "Community 212"
 Cohesion: 0.13
 Nodes (16): FeatureChartProps, OverviewChartProps, ChartConfig, ChartContainer(), ChartContext, ChartContextProps, ChartTooltipContent(), ChartTooltipContentActive() (+8 more)
 
-### Community 215 - "Community 215"
+### Community 213 - "Community 213"
 Cohesion: 0.08
 Nodes (26): description, format, type, Turn, description, format, type, anyOf (+18 more)
 
-### Community 216 - "Community 216"
-Cohesion: 0.11
-Nodes (18): checkedPullHref(), HostedCodeReview(), LocalCodeReview(), LocalView, PullLinks(), PullObservation, RawLocalDiff(), recovery (+10 more)
-
-### Community 217 - "Community 217"
-Cohesion: 0.13
-Nodes (17): createChatReadiness(), runtime, fixture(), evaluateLocalRequestBoundary(), forwardedPeersAreLocal(), isLoopbackHost(), LocalRequestBoundaryInput, LocalRequestBoundaryResult (+9 more)
-
-### Community 218 - "Community 218"
-Cohesion: 0.11
-Nodes (18): readAppManagedJourneyContinuation(), scheduleAppManagedJourneyContinuation(), client, input, item, journey, mocks, tx (+10 more)
-
-### Community 219 - "Community 219"
+### Community 214 - "Community 214"
 Cohesion: 0.11
 Nodes (16): registerAppManagedJourneyRuntimeWake(), startAppManagedWorkerQueue(), owner, registerAppManagedRuntimeWake(), Scope, Wake, register(), scheduler (+8 more)
 
-### Community 220 - "Community 220"
-Cohesion: 0.14
-Nodes (20): openJourneyConversationAction(), requireActiveProjectForMutation(), recoverQualityJourneyManagedTriageAction(), request, startQualityJourneyManagedTriageAction(), input, mocks, digest (+12 more)
+### Community 215 - "Community 215"
+Cohesion: 0.12
+Nodes (23): browsers, count(), Cycle, executionMessages(), inspectionOnly(), inspectionOperations, liveStepMessages(), preparationMessages() (+15 more)
 
-### Community 221 - "Community 221"
+### Community 216 - "Community 216"
+Cohesion: 0.12
+Nodes (22): E2_ENVELOPE_DIGEST_DOMAIN, E2_ENVELOPE_VERSION, E2_PAYLOAD_RECEIVE_TIMEOUT_MS, E2ActorTotals, E2ContractError, E2GrantKind, e2Limits, E2SetupStage (+14 more)
+
+### Community 217 - "Community 217"
 Cohesion: 0.08
 Nodes (24): description, type, definitions, McpServerStatusDetail, anyOf, description, description, format (+16 more)
 
-### Community 222 - "Community 222"
+### Community 218 - "Community 218"
 Cohesion: 0.08
 Nodes (25): additionalProperties, properties, required, type, AsyncUserInputQuestion, MemoryCitation, items, type (+17 more)
+
+### Community 219 - "Community 219"
+Cohesion: 0.08
+Nodes (25): additionalProperties, properties, required, type, AsyncUserInputQuestion, MemoryCitation, items, type (+17 more)
+
+### Community 220 - "Community 220"
+Cohesion: 0.14
+Nodes (18): m, value, cancelTestRunAction(), checkTestRunNameUniqueAction(), checkTraceViewerStatusAction(), createTestRunAction(), getTestRunByIdAction(), getTestRunLogsAction() (+10 more)
+
+### Community 221 - "Community 221"
+Cohesion: 0.10
+Nodes (18): ciLinks(), current, GitHubActionsPage(), Links, messages, metadata, Observation, Problem (+10 more)
+
+### Community 222 - "Community 222"
+Cohesion: 0.13
+Nodes (15): AutomationAccountFields(), accountReference(), accountSchema, AccountScope, entry(), readAutomationAccount(), saveAutomationAccount(), pair (+7 more)
 
 ### Community 223 - "Community 223"
-Cohesion: 0.08
-Nodes (25): additionalProperties, properties, required, type, AsyncUserInputQuestion, MemoryCitation, items, type (+17 more)
-
-### Community 224 - "Community 224"
 Cohesion: 0.14
 Nodes (21): answerAuthoringWorkspaceRequest(), answerReadyStepSearch(), AuthoringKind, AuthoringRequest, creations, parseAuthoringContinuation(), parseAuthoringWorkspaceRequest(), parseReadyStepSearch() (+13 more)
 
+### Community 224 - "Community 224"
+Cohesion: 0.14
+Nodes (20): common, ConversationCollaborationDecision, ConversationCollaborationReview, conversationCollaborationReviewSchema, digest, parseConversationCollaborationRequest(), sameConversationCollaborationReview(), review (+12 more)
+
 ### Community 225 - "Community 225"
 Cohesion: 0.20
-Nodes (21): canLaunchPicker(), canSaveLocator(), createWorkspaceAutoFillSnapshot(), formatStatus(), getLocatorSourceType(), getLocatorWorkspaceResolutionMode(), getPickerPayloadSignature(), statusTone() (+13 more)
+Nodes (21): canLaunchPicker(), canSaveLocator(), createInitialWorkspaceState(), createWorkspaceAutoFillSnapshot(), formatStatus(), getLocatorSourceType(), getLocatorWorkspaceResolutionMode(), getPickerPayloadSignature() (+13 more)
 
 ### Community 226 - "Community 226"
-Cohesion: 0.16
-Nodes (21): buildRecalculatedMetricUpdateData(), CompletedTestRunTestCase, countConsecutiveFailures(), findMostRecentOlderTestRunTestCases(), findOlderResultDate(), findRecentCompletedTestRunTestCases(), getCompletedAt(), getMostRecentResultDate() (+13 more)
+Cohesion: 0.32
+Nodes (6): verifySavedChatRerun(), hash, historicalRerunAction(), request, mocks, scope
 
 ### Community 227 - "Community 227"
 Cohesion: 0.08
 Nodes (23): format, type, definitions, JSONRPCErrorError, RequestId, description, $ref, $ref (+15 more)
 
 ### Community 228 - "Community 228"
-Cohesion: 0.15
-Nodes (13): cleanupLingeringCompanionSessions(), getSessionAgeMs(), isMissingProcessError(), isTerminalStatus(), LocatorPickerSessionManager, processExists(), safeUrlParts(), shutdownCompanionProcess() (+5 more)
-
-### Community 229 - "Community 229"
-Cohesion: 0.09
-Nodes (23): properties, required, type, properties, required, type, properties, required (+15 more)
-
-### Community 230 - "Community 230"
-Cohesion: 0.10
-Nodes (23): type, FeedbackSaveParams, FeedbackUploadParams, items, type, properties, required, type (+15 more)
-
-### Community 231 - "Community 231"
-Cohesion: 0.16
-Nodes (22): bodyRecord(), coordinatorEffectContext(), CoordinatorEffectState, coordinatorErrorCode(), CoordinatorErrorContext, coordinatorErrorDetails(), coordinatorErrorMessage(), coordinatorErrorPayload() (+14 more)
-
-### Community 232 - "Community 232"
-Cohesion: 0.09
-Nodes (23): properties, required, type, anyOf, default, description, ActivePermissionProfile, ThreadSection (+15 more)
-
-### Community 233 - "Community 233"
-Cohesion: 0.13
-Nodes (16): DiffCode(), DiffMark, DiffReplacement(), diffRow(), DiffScroll(), syntax(), SavedReview, SavedReviewList() (+8 more)
-
-### Community 234 - "Community 234"
-Cohesion: 0.15
-Nodes (19): verifySavedChatRerun(), historicalRunRerunKey(), proposeQualityJourneyRerun(), snapshotExecutionCredentials(), startQualityJourneyRerun(), hash, historicalRerunAction(), request (+11 more)
-
-### Community 235 - "Community 235"
-Cohesion: 0.19
-Nodes (15): readJourneyConversation(), appendJourneyAgentMessage(), journeyConversationKey(), JourneyConversationScope, journeyConversationWhere(), openJourneyConversation(), readJourneyAgentMessagesForPage(), readRecentJourneyAgentMessages() (+7 more)
-
-### Community 236 - "Community 236"
-Cohesion: 0.16
-Nodes (21): assertClosureStageReady(), assertExecutionStageReady(), CurrentJourney, Db, evaluation(), Frozen, frozenCapsule, Input (+13 more)
-
-### Community 237 - "Community 237"
-Cohesion: 0.12
-Nodes (15): carrier, client(), Fixture, fixtureFault, guardRows(), hashFile(), migrationIds, newFixture() (+7 more)
-
-### Community 238 - "Community 238"
-Cohesion: 0.11
-Nodes (16): storedLandRevision, LandJob, landJobKey, landJobRequest, LandJobState, landProposalJobsPath(), openLandProposalJobs(), rowSchema (+8 more)
-
-### Community 239 - "Community 239"
-Cohesion: 0.11
-Nodes (13): carrier, client(), Fixture, fixtureFault, hashFile(), migrationIds, newFixture(), openFreshCase() (+5 more)
-
-### Community 240 - "Community 240"
-Cohesion: 0.11
-Nodes (17): click(), ClickPath, expectedEvents, launchDriver(), Mode, orders, posts, receipts (+9 more)
-
-### Community 241 - "Community 241"
-Cohesion: 0.09
-Nodes (22): anyOf, $ref, type, properties, type, properties, required, type (+14 more)
-
-### Community 242 - "Community 242"
-Cohesion: 0.23
-Nodes (20): advanceLandJob(), assess(), cancelLandAttempt(), describeJob(), jobMessages, Jobs, JobView, keyFor() (+12 more)
-
-### Community 243 - "Community 243"
-Cohesion: 0.14
-Nodes (19): DisplayMaterialization, isConfidentialValue(), ManifestStep, Materialization, namedValue, operationsByIdentity, parseRecord(), preparedManifest (+11 more)
-
-### Community 244 - "Community 244"
-Cohesion: 0.14
-Nodes (16): assertCascade(), assertPrepared(), carrier, client(), fileHash(), Fixture, guards(), knownFault (+8 more)
-
-### Community 245 - "Community 245"
-Cohesion: 0.10
-Nodes (20): description, type, allOf, description, definitions, AbsolutePathBuf, description, type (+12 more)
-
-### Community 246 - "Community 246"
-Cohesion: 0.11
-Nodes (18): $ref, type, additionalProperties, properties, type, additionalProperties, type, properties (+10 more)
-
-### Community 247 - "Community 247"
 Cohesion: 0.08
 Nodes (24): anyOf, type, additionalProperties, type, type, type, type, type (+16 more)
 
-### Community 248 - "Community 248"
+### Community 229 - "Community 229"
+Cohesion: 0.14
+Nodes (18): POST(), projectIdSchema, writeSchema, evaluateLocalRequestBoundary(), forwardedPeersAreLocal(), isLoopbackHost(), LocalRequestBoundaryInput, LocalRequestBoundaryResult (+10 more)
+
+### Community 230 - "Community 230"
+Cohesion: 0.13
+Nodes (18): pinJourneyStageInTransaction(), readJourneyStageVersion(), bindJourneyTemplate(), referencedStages(), saveJourneyTemplate(), templateFields, saveJourneyTemplateAction(), Draft (+10 more)
+
+### Community 231 - "Community 231"
+Cohesion: 0.20
+Nodes (7): updateFlowInvocation(), definition, deprecatedDefinition, deprecatedTemplateDefinition, jsonDefinition, locatorDefinition, resources
+
+### Community 232 - "Community 232"
+Cohesion: 0.15
+Nodes (13): cleanupLingeringCompanionSessions(), getSessionAgeMs(), isMissingProcessError(), isTerminalStatus(), LocatorPickerSessionManager, processExists(), safeUrlParts(), shutdownCompanionProcess() (+5 more)
+
+### Community 233 - "Community 233"
+Cohesion: 0.09
+Nodes (23): properties, required, type, properties, required, type, properties, required (+15 more)
+
+### Community 234 - "Community 234"
 Cohesion: 0.10
-Nodes (21): type, type, type, McpAppUi, McpToolCallAppContext, type, description, properties (+13 more)
+Nodes (23): type, FeedbackSaveParams, FeedbackUploadParams, items, type, properties, required, type (+15 more)
+
+### Community 235 - "Community 235"
+Cohesion: 0.11
+Nodes (17): createChatGptConnection(), createFixtureStore(), fail(), fixtureVault, jwks, { privateKey, publicKey }, read(), secrets (+9 more)
+
+### Community 236 - "Community 236"
+Cohesion: 0.09
+Nodes (23): properties, required, type, anyOf, default, description, ActivePermissionProfile, ThreadSection (+15 more)
+
+### Community 237 - "Community 237"
+Cohesion: 0.14
+Nodes (12): mocks, ManagedJourneyProviderReadiness, JourneyProviderReadinessRefresh(), mocks, JourneyProviderChoices, JourneyProviderChoiceScope, defaultManagedWorkerModel, commonProviders (+4 more)
+
+### Community 238 - "Community 238"
+Cohesion: 0.16
+Nodes (17): Identity, inspectStoredFirstPublicationV2(), listCurrentDraftPublications(), Stored, verifyStoredPublication(), activeSuite(), getScenarioDraft(), listScenarioDrafts() (+9 more)
+
+### Community 239 - "Community 239"
+Cohesion: 0.12
+Nodes (15): carrier, client(), Fixture, fixtureFault, guardRows(), hashFile(), migrationIds, newFixture() (+7 more)
+
+### Community 240 - "Community 240"
+Cohesion: 0.09
+Nodes (31): artifact, finding, input, readRetainedTriageNotes(), ClosureContext, closureGates(), conflict(), Db (+23 more)
+
+### Community 241 - "Community 241"
+Cohesion: 0.10
+Nodes (26): appendFlowNode(), assertValidAuthoredFlow(), AuthoredFlow, AuthoredFlowNode, createAuthoredFlowNode(), flowFromNodeOrder(), initialInvocation(), inputParameters() (+18 more)
+
+### Community 242 - "Community 242"
+Cohesion: 0.11
+Nodes (13): carrier, client(), Fixture, fixtureFault, hashFile(), migrationIds, newFixture(), openFreshCase() (+5 more)
+
+### Community 243 - "Community 243"
+Cohesion: 0.11
+Nodes (17): click(), ClickPath, expectedEvents, launchDriver(), Mode, orders, posts, receipts (+9 more)
+
+### Community 244 - "Community 244"
+Cohesion: 0.14
+Nodes (19): aiProvidersNavigationItem, CommandMode, commandModeLabels, commandModePlaceholders, getCommandBadge(), getControlSection(), getExecutionSection(), getLibrarySection() (+11 more)
+
+### Community 245 - "Community 245"
+Cohesion: 0.12
+Nodes (17): ChatGptConfirmedRejection, handshake(), host, Idle, openResponseTurn(), Pool, rejectionCodes, remove() (+9 more)
+
+### Community 246 - "Community 246"
+Cohesion: 0.18
+Nodes (17): getTestRunDetailsData(), getTraceViewerStatusData(), getDurationSeconds(), getProgressStats(), getTraceViewerEligibleTestCases(), getEvidenceHealthMeta(), getTestCaseResultMeta(), getTestCaseStatusMeta() (+9 more)
+
+### Community 247 - "Community 247"
+Cohesion: 0.09
+Nodes (22): anyOf, $ref, type, properties, type, properties, required, type (+14 more)
+
+### Community 248 - "Community 248"
+Cohesion: 0.18
+Nodes (18): configuredMacCodexReadExecutable(), copyImageBytes(), MacCodexReadLaunch, openMacCodexReadTransport(), pinImage(), quote(), requireNotAborted(), sandboxProfile() (+10 more)
 
 ### Community 249 - "Community 249"
-Cohesion: 0.10
-Nodes (21): type, type, type, McpAppUi, McpToolCallAppContext, type, description, properties (+13 more)
+Cohesion: 0.16
+Nodes (20): assertClosureStageReady(), assertExecutionStageReady(), CurrentJourney, Db, evaluation(), Frozen, frozenCapsule, Input (+12 more)
 
 ### Community 250 - "Community 250"
-Cohesion: 0.10
-Nodes (21): type, type, type, McpAppUi, McpToolCallAppContext, type, description, properties (+13 more)
+Cohesion: 0.13
+Nodes (20): DisplayMaterialization, isConfidentialValue(), ManifestStep, Materialization, namedValue, operationsByIdentity, parseRecord(), preparedManifest (+12 more)
 
 ### Community 251 - "Community 251"
-Cohesion: 0.13
-Nodes (14): branchPullLink(), changesBackLink(), ChangesPage(), GitHubBranchReview(), LocalOperations(), metadata, Overview, pullReviewLink() (+6 more)
+Cohesion: 0.14
+Nodes (16): assertCascade(), assertPrepared(), carrier, client(), fileHash(), Fixture, guards(), knownFault (+8 more)
 
 ### Community 252 - "Community 252"
 Cohesion: 0.10
-Nodes (22): common, ConversationCollaborationDecision, ConversationCollaborationReview, conversationCollaborationReviewSchema, digest, sameConversationCollaborationReview(), review, decideConversationCollaborationInTransaction() (+14 more)
+Nodes (20): description, type, allOf, description, definitions, AbsolutePathBuf, description, type (+12 more)
 
 ### Community 253 - "Community 253"
-Cohesion: 0.13
-Nodes (12): cleanup, hash(), operator(), post(), proof(), startC233Operator(), assertAuthenticatedReturn(), c233Phases (+4 more)
+Cohesion: 0.10
+Nodes (21): type, type, type, McpAppUi, McpToolCallAppContext, type, description, properties (+13 more)
 
 ### Community 254 - "Community 254"
-Cohesion: 0.19
-Nodes (18): E2_REVIEWED_PROVIDER_INTENT_POLICY_DIGEST, E2_REVIEWED_PROVIDER_INTENT_POLICY_JSON, E2KernelExpectedCustody, E2KernelFreshIds, E2KernelRequest, at(), expected(), freshIds (+10 more)
+Cohesion: 0.10
+Nodes (21): type, type, type, McpAppUi, McpToolCallAppContext, type, description, properties (+13 more)
 
 ### Community 255 - "Community 255"
-Cohesion: 0.13
-Nodes (15): JourneyRecoveryPanel(), Operation, PendingRequest, Props, mocks, props, useRecoverySubmission(), base (+7 more)
+Cohesion: 0.10
+Nodes (21): type, type, type, McpAppUi, McpToolCallAppContext, type, description, properties (+13 more)
 
 ### Community 256 - "Community 256"
-Cohesion: 0.16
-Nodes (13): accountReference(), accountSchema, AccountScope, entry(), readAutomationAccount(), saveAutomationAccount(), pair, scope (+5 more)
+Cohesion: 0.19
+Nodes (16): providerControls(), beginChatGptConnection(), cancelChatGptConnection(), disconnectChatGptConnection(), readChatGptConnection(), readChatGptProfiles(), ChatGptProfile, ChatGptSettingsStatus (+8 more)
 
 ### Community 257 - "Community 257"
-Cohesion: 0.11
-Nodes (20): properties, required, type, ConfigWarningNotification, DeprecationNoticeNotification, properties, required, type (+12 more)
+Cohesion: 0.15
+Nodes (13): CoordinatorProjectDetails, CoordinatorProjectIdentityError, deriveCoordinatorProjectIdentity(), assertLoopbackUrl(), CoordinatorProjectMismatchError, guardCoordinatorRequest(), LOOPBACK_HOSTS, readCoordinatorJson() (+5 more)
 
 ### Community 258 - "Community 258"
 Cohesion: 0.19
-Nodes (17): createChatGptConnection(), createFixtureStore(), fail(), fixtureVault, jwks, { privateKey, publicKey }, read(), secrets (+9 more)
+Nodes (18): E2_REVIEWED_PROVIDER_INTENT_POLICY_DIGEST, E2_REVIEWED_PROVIDER_INTENT_POLICY_JSON, E2KernelExpectedCustody, E2KernelFreshIds, E2KernelRequest, at(), expected(), freshIds (+10 more)
 
 ### Community 259 - "Community 259"
-Cohesion: 0.22
-Nodes (18): absent(), block(), Entries, entriesAt(), label(), landObservation, LandProposal, parseEntries() (+10 more)
+Cohesion: 0.11
+Nodes (20): properties, required, type, ConfigWarningNotification, DeprecationNoticeNotification, properties, required, type (+12 more)
 
 ### Community 260 - "Community 260"
 Cohesion: 0.23
@@ -1591,140 +1593,147 @@ Cohesion: 0.10
 Nodes (20): description, type, oneOf, definitions, AbsolutePathBuf, AskForApproval, DynamicToolNamespaceTool, DynamicToolSpec (+12 more)
 
 ### Community 263 - "Community 263"
-Cohesion: 0.10
-Nodes (20): FileUpdateChange, ImageGenerationInputImage, type, properties, required, type, description, properties (+12 more)
+Cohesion: 0.15
+Nodes (15): projects, recentItems, route, archiveKey(), artifactSidebarWidth, defaults, getSnapshot(), listeners (+7 more)
 
 ### Community 264 - "Community 264"
-Cohesion: 0.14
-Nodes (14): decideConversationCaseDeletionAction(), caseDeletionReviewSchema, applyDecision(), buildCaseDeletionReview(), decideConversationCaseDeletion(), decideConversationCaseDeletionFromHumanReview(), Decision, readCaseDeletionReview() (+6 more)
+Cohesion: 0.11
+Nodes (19): FileUpdateChange, ImageGenerationInputImage, type, properties, required, type, description, properties (+11 more)
 
 ### Community 265 - "Community 265"
-Cohesion: 0.15
-Nodes (13): CoordinatorProjectDetails, CoordinatorProjectIdentityError, deriveCoordinatorProjectIdentity(), assertLoopbackUrl(), CoordinatorProjectMismatchError, guardCoordinatorRequest(), LOOPBACK_HOSTS, readCoordinatorJson() (+5 more)
+Cohesion: 0.11
+Nodes (19): FileUpdateChange, ImageGenerationInputImage, type, properties, required, type, description, properties (+11 more)
 
 ### Community 266 - "Community 266"
-Cohesion: 0.20
-Nodes (12): readJourneyStageGate(), JourneyStageDefinition, journeyStageDefinitionSchema, JourneyStageFinding, journeyStageFindingSchema, journeyStageInputSchema, definition, ConnectedStageReview() (+4 more)
-
-### Community 267 - "Community 267"
-Cohesion: 0.10
-Nodes (21): ExternalAgentConfigImportHistoryRecordParams, ExternalAgentConfigImportParams, properties, required, type, properties, required, type (+13 more)
-
-### Community 268 - "Community 268"
-Cohesion: 0.22
-Nodes (14): getTestRunDetailsData(), getTraceViewerStatusData(), getDurationSeconds(), getProgressStats(), getTraceViewerEligibleTestCases(), getTestCaseResultMeta(), getTestCaseStatusMeta(), getTestRunResultText() (+6 more)
-
-### Community 269 - "Community 269"
-Cohesion: 0.11
-Nodes (19): FileUpdateChange, ImageGenerationInputImage, type, properties, required, type, description, properties (+11 more)
-
-### Community 270 - "Community 270"
-Cohesion: 0.11
-Nodes (19): FileUpdateChange, ImageGenerationInputImage, type, properties, required, type, description, properties (+11 more)
-
-### Community 271 - "Community 271"
 Cohesion: 0.18
 Nodes (12): listLatestAgentPreflightReceipts(), receiptSummary(), recordAgentPreflightReceipt(), snapshotHash(), AgentPreflight, agentPreflightLayerStatusSchema, AgentPreflightReceiptInput, agentPreflightReceiptInputSchema (+4 more)
 
-### Community 272 - "Community 272"
+### Community 267 - "Community 267"
+Cohesion: 0.13
+Nodes (15): bindingSchema, initializeSchema, OfflineCleanupFacts, optionsSchema, parseInput(), ReadinessBinding, ReadinessOptions, requiredMcpSchema (+7 more)
+
+### Community 268 - "Community 268"
 Cohesion: 0.12
 Nodes (14): commit, entry, GithubCiDestination, githubCiSetupTransport(), positiveId, pulls, pullSide, ref (+6 more)
 
-### Community 273 - "Community 273"
-Cohesion: 0.22
-Nodes (12): requirementForConfirmation(), hashQualityJourneyRequirementForBrowser(), hashQualityJourneyRequirement(), environmentIds, parseQualityJourneyRequirement(), qualityJourneyCoverageRigorSchema, qualityJourneyRequirementSchema, QualityJourneyRequirementV1 (+4 more)
-
-### Community 274 - "Community 274"
+### Community 269 - "Community 269"
 Cohesion: 0.29
 Nodes (16): getInlineLocatorSaveResult(), getLocatorPickerSession(), getLocatorRow(), hasDateProp(), hasDateProps(), hasNullableStringProp(), hasNullableStringProps(), hasStringProp() (+8 more)
 
-### Community 275 - "Community 275"
+### Community 270 - "Community 270"
 Cohesion: 0.16
-Nodes (16): browsers, count(), Cycle, executionMessages(), inspectionOperations, liveStepMessages(), preparationMessages(), RunEvidence (+8 more)
+Nodes (10): {
+  getTestRunByIdAction,
+  getTestRunStatusAction,
+  spawnTraceViewerAction,
+  checkTraceViewerStatusAction,
+  cancelTestRunAction,
+  toast,
+}, TestRunDetailsData, getTestRunHeaderPollMode(), matchesTestRunExitEvent(), TestRunExitEventDetail, TestRunHeaderPollMode, completedRunAt, { getTestRunByIdAction, getTestRunStatusAction } (+2 more)
 
-### Community 276 - "Community 276"
+### Community 271 - "Community 271"
 Cohesion: 0.11
 Nodes (18): properties, required, type, CollabAgentState, McpToolCallError, MisalignmentSteer, properties, required (+10 more)
 
-### Community 277 - "Community 277"
+### Community 272 - "Community 272"
 Cohesion: 0.11
 Nodes (18): description, $ref, type, TurnEnvironmentParams, type, items, type, $ref (+10 more)
 
-### Community 278 - "Community 278"
+### Community 273 - "Community 273"
 Cohesion: 0.21
-Nodes (13): EntityMetrics, getDashboardMetrics(), getEntityMetrics(), getRunningTestRunsCount(), getTestSuiteExecutionData(), ProjectRunOutcomes, { readDashboardMetricCountsMock }, Dashboard() (+5 more)
+Nodes (13): primeChatGptChatModels(), chatGptModelLabel(), bindChatGptJourneySender(), changed(), host, ModelBinding, outputMessage, readAccountModels() (+5 more)
 
-### Community 279 - "Community 279"
-Cohesion: 0.18
-Nodes (14): extractModulePathFromAutomationFile(), getAutomationFeaturesDir(), getAutomationLocatorMapPath(), getAutomationLocatorsDir(), toPosixPath(), EXCLUDED_DIRS, EXCLUDED_EXTENSIONS, EXCLUDED_FILENAMES (+6 more)
-
-### Community 280 - "Community 280"
-Cohesion: 0.12
-Nodes (17): description, properties, required, type, type, AppBranding, type, type (+9 more)
-
-### Community 281 - "Community 281"
-Cohesion: 0.12
-Nodes (17): description, type, description, properties, required, type, CommandExecOutputDeltaNotification, description (+9 more)
-
-### Community 282 - "Community 282"
-Cohesion: 0.17
-Nodes (13): trustedHumanCoordinatorSession, approveQualityJourneyRemediation(), requestQualityJourneyReportRevision(), action, invalidReviewRequest(), qualityJourneyTriageReviewAction(), reviewActionFailure(), reviewInput (+5 more)
-
-### Community 283 - "Community 283"
-Cohesion: 0.22
-Nodes (13): bounded(), chatGptConnectionStatus(), decodeSegment(), equal(), object(), ObjectValue, jwks, now (+5 more)
-
-### Community 284 - "Community 284"
-Cohesion: 0.21
-Nodes (14): activeScope(), message(), pinFields, pinStageAction(), previewFields, previewStageAction(), proposalFields, proposeStageAction() (+6 more)
-
-### Community 285 - "Community 285"
-Cohesion: 0.12
-Nodes (16): items, type, anyOf, WebSearchToolConfig, type, anyOf, allowed_domains, context_size (+8 more)
-
-### Community 286 - "Community 286"
-Cohesion: 0.12
-Nodes (16): properties, required, type, CollabAgentState, McpToolCallError, MisalignmentSteer, properties, required (+8 more)
-
-### Community 287 - "Community 287"
-Cohesion: 0.12
-Nodes (16): properties, required, type, CollabAgentState, McpToolCallError, MisalignmentSteer, properties, required (+8 more)
-
-### Community 288 - "Community 288"
-Cohesion: 0.20
-Nodes (13): observerScopeSchema, readInternalScoutEvidence(), capturedControlFacts(), accepted, checks, checkScenarioPages(), failureReason(), frozen (+5 more)
-
-### Community 289 - "Community 289"
+### Community 274 - "Community 274"
 Cohesion: 0.15
 Nodes (10): admitted(), AdmittedFixture, Command, CommandHandler, fakeTransport(), flush(), Options, pausedResponseRoute() (+2 more)
 
+### Community 275 - "Community 275"
+Cohesion: 0.07
+Nodes (24): ProjectRequiredEmptyState(), replace, deleteTargetProjectAction(), deletionSchema, errorResponse(), localEnvironmentSchema, registerTargetProjectAction(), registrationSchema (+16 more)
+
+### Community 276 - "Community 276"
+Cohesion: 0.18
+Nodes (14): extractModulePathFromAutomationFile(), getAutomationFeaturesDir(), getAutomationLocatorMapPath(), getAutomationLocatorsDir(), toPosixPath(), EXCLUDED_DIRS, EXCLUDED_EXTENSIONS, EXCLUDED_FILENAMES (+6 more)
+
+### Community 277 - "Community 277"
+Cohesion: 0.12
+Nodes (17): description, properties, required, type, type, AppBranding, type, type (+9 more)
+
+### Community 278 - "Community 278"
+Cohesion: 0.12
+Nodes (17): description, type, description, properties, required, type, CommandExecOutputDeltaNotification, description (+9 more)
+
+### Community 279 - "Community 279"
+Cohesion: 0.25
+Nodes (8): description, properties, required, type, items, type, AppListUpdatedNotification, data
+
+### Community 280 - "Community 280"
+Cohesion: 0.20
+Nodes (10): type, properties, type, anyOf, BrowserUseConfig, additionalProperties, type, allow_history_access (+2 more)
+
+### Community 281 - "Community 281"
+Cohesion: 0.20
+Nodes (13): assertChatGptJourneyAccount(), readChatGptJourneyConnection(), readJourneyStageAdvisoryContext(), AgentTurn, dispatchAgentTurn(), reserveAgentTurn(), runtime, active (+5 more)
+
+### Community 282 - "Community 282"
+Cohesion: 0.26
+Nodes (11): QualityJourneyArtifactLibraryEntry, ArtifactDetailContent(), artifactDisplayTitle(), BriefDetail(), record(), records(), ScenarioDetail(), string() (+3 more)
+
+### Community 283 - "Community 283"
+Cohesion: 0.21
+Nodes (14): GET(), LogMode, parseLogMode(), readTestRunStatusForLogs(), selectLogs(), sseErrorResponse(), storedLogsErrorResponse(), storedLogsResponse() (+6 more)
+
+### Community 284 - "Community 284"
+Cohesion: 0.12
+Nodes (16): ExternalAgentConfigDetectParams, properties, type, description, type, description, format, minimum (+8 more)
+
+### Community 285 - "Community 285"
+Cohesion: 0.22
+Nodes (13): bounded(), chatGptConnectionStatus(), decodeSegment(), equal(), object(), ObjectValue, jwks, now (+5 more)
+
+### Community 286 - "Community 286"
+Cohesion: 0.12
+Nodes (16): items, type, anyOf, WebSearchToolConfig, type, anyOf, allowed_domains, context_size (+8 more)
+
+### Community 287 - "Community 287"
+Cohesion: 0.12
+Nodes (15): $ref, $ref, items, type, description, items, type, properties (+7 more)
+
+### Community 288 - "Community 288"
+Cohesion: 0.12
+Nodes (16): properties, required, type, CollabAgentState, McpToolCallError, MisalignmentSteer, properties, required (+8 more)
+
+### Community 289 - "Community 289"
+Cohesion: 0.12
+Nodes (16): properties, required, type, CollabAgentState, McpToolCallError, MisalignmentSteer, properties, required (+8 more)
+
 ### Community 290 - "Community 290"
-Cohesion: 0.17
-Nodes (13): projectExternalQualityJourneySubmission(), assertExactDesignerResult(), submitExternalQualityJourneyScenarioPortfolio(), submitQualityJourneyScenarioPortfolio(), command(), commandBase, digest, externalSubmission (+5 more)
+Cohesion: 0.40
+Nodes (5): anyOf, $ref, properties, capabilities, clientInfo
 
 ### Community 291 - "Community 291"
-Cohesion: 0.22
-Nodes (11): useToast(), Toast(), ToastClose(), ToastData, ToastDescription(), toastManager, ToastProps, ToastTitle() (+3 more)
-
-### Community 292 - "Community 292"
-Cohesion: 0.19
-Nodes (11): mocks, renderNotice(), view(), JourneyRuntimeStatus(), JourneyPresentation, journeyStageName(), JourneyStatusLabel, projectJourneyPresentation() (+3 more)
-
-### Community 293 - "Community 293"
 Cohesion: 0.13
 Nodes (15): description, format, minimum, type, description, properties, required, type (+7 more)
 
-### Community 294 - "Community 294"
+### Community 292 - "Community 292"
 Cohesion: 0.28
 Nodes (11): hashRepositoryExportBytes(), repositoryExportFileSchema, RepositoryExportManifest, repositoryExportManifestSchema, assertRelativeExportPath(), contained(), currentConflicts(), publishRepositoryExport() (+3 more)
 
-### Community 295 - "Community 295"
-Cohesion: 0.18
-Nodes (11): AuthoredStep, authoredStepBase(), exactDefinitionForAuthoredStep(), FlowBlock, flowBlockCreates(), templateTestCaseStepCreates(), authoredStep(), definition (+3 more)
-
-### Community 296 - "Community 296"
+### Community 293 - "Community 293"
 Cohesion: 0.36
 Nodes (14): hasFields(), hasTestRunCollections(), hasTestRunScalarFields(), isEnvironmentRow(), isEvidenceHealth(), isObjectRecord(), isReportRow(), isTagRow() (+6 more)
+
+### Community 294 - "Community 294"
+Cohesion: 0.13
+Nodes (15): default, description, format, type, ThreadItem, completedAtMs, startedAtMs, default (+7 more)
+
+### Community 295 - "Community 295"
+Cohesion: 0.13
+Nodes (15): MisalignmentErrorDetails, description, type, description, type, properties, type, detailedExplanation (+7 more)
+
+### Community 296 - "Community 296"
+Cohesion: 0.13
+Nodes (15): default, type, anyOf, description, CodexErrorInfo, TurnError, anyOf, default (+7 more)
 
 ### Community 297 - "Community 297"
 Cohesion: 0.13
@@ -1747,120 +1756,116 @@ Cohesion: 0.13
 Nodes (15): MisalignmentErrorDetails, description, type, description, type, properties, type, detailedExplanation (+7 more)
 
 ### Community 302 - "Community 302"
-Cohesion: 0.13
-Nodes (15): default, type, anyOf, description, CodexErrorInfo, TurnError, anyOf, default (+7 more)
+Cohesion: 0.16
+Nodes (7): captureOfflineReadiness(), OfflineReadinessPort, OfflineReadinessReceipt, createOfflineReadinessController(), binding(), fixture(), options()
 
 ### Community 303 - "Community 303"
-Cohesion: 0.13
-Nodes (15): default, description, format, type, ThreadItem, completedAtMs, startedAtMs, default (+7 more)
-
-### Community 304 - "Community 304"
-Cohesion: 0.13
-Nodes (15): MisalignmentErrorDetails, description, type, description, type, properties, type, detailedExplanation (+7 more)
+Cohesion: 0.24
+Nodes (11): browserIsAlive(), C233GracefulRestartQualification, child(), ObserverMessage, OwnerMessage, ownerPath, qualifyC233GracefulOwnerRestart(), Scope (+3 more)
 
 ### Community 305 - "Community 305"
-Cohesion: 0.24
-Nodes (12): conflict(), createAppManagedDiscoveryCorrection(), requestAppManagedExplorerCorrection(), requestAppManagedScoutCorrection(), retryAppManagedInspection(), createQualityJourneyDiscoveryCorrectionAction(), request, requestQualityJourneyExplorerCorrectionAction() (+4 more)
-
-### Community 306 - "Community 306"
-Cohesion: 0.12
-Nodes (10): Delegate, IdList, mocks, Model, modelNames, Query, Relation, Row (+2 more)
-
-### Community 307 - "Community 307"
 Cohesion: 0.14
 Nodes (14): description, type, description, properties, required, type, type, type (+6 more)
 
-### Community 308 - "Community 308"
-Cohesion: 0.24
-Nodes (12): getAllTestCaseMetricsForFilter(), getAllTestSuiteMetricsForFilter(), getReportByIdOrThrow(), listReports(), getAllReportsAction(), getAllTestCaseMetricsAction(), getAllTestSuiteMetricsAction(), getReportByIdAction() (+4 more)
+### Community 306 - "Community 306"
+Cohesion: 0.20
+Nodes (12): appendUniqueById(), appendUniqueId(), applyUpdater(), AuthoringView, createTestCaseFormState(), CreateTestCaseFormStateInput, definition, TestCaseFormAction (+4 more)
 
-### Community 309 - "Community 309"
-Cohesion: 0.16
-Nodes (8): caseRow(), definition, identifier(), manual, prepare, { root, tx }, Row, tagRow()
-
-### Community 310 - "Community 310"
+### Community 307 - "Community 307"
 Cohesion: 0.16
 Nodes (12): admission, admittedCases, digest(), FileRecord, fileRecordSchema, manifestSchema, operationsSchema, owner (+4 more)
 
-### Community 311 - "Community 311"
-Cohesion: 0.22
-Nodes (8): TestRunDetailsData, getTestRunHeaderPollMode(), matchesTestRunExitEvent(), TestRunExitEventDetail, TestRunHeaderPollMode, completedRunAt, { getTestRunByIdAction, getTestRunStatusAction }, LiveRunContext
-
-### Community 312 - "Community 312"
+### Community 308 - "Community 308"
 Cohesion: 0.25
 Nodes (12): containsFunctionStart(), countLineDelimiters(), DelimiterCounts, findJSDocStartLine(), findStepCallEndLine(), findStepFunctionBounds(), hasMatchingSignature(), isBalancedStepCall() (+4 more)
 
-### Community 313 - "Community 313"
-Cohesion: 0.12
-Nodes (16): type, properties, type, ComputerUseWindowsConfig, items, type, $ref, items (+8 more)
+### Community 309 - "Community 309"
+Cohesion: 0.15
+Nodes (14): properties, required, type, properties, required, type, ConfigLayer, ConfigLayerMetadata (+6 more)
 
-### Community 314 - "Community 314"
-Cohesion: 0.10
-Nodes (21): $ref, properties, required, type, properties, required, type, ConfigLayer (+13 more)
-
-### Community 315 - "Community 315"
+### Community 310 - "Community 310"
 Cohesion: 0.14
 Nodes (14): $ref, type, TurnEnvironmentParams, type, $ref, cwd, environmentId, runtimeWorkspaceRoots (+6 more)
 
-### Community 316 - "Community 316"
+### Community 311 - "Community 311"
 Cohesion: 0.14
 Nodes (14): description, type, description, properties, required, type, type, type (+6 more)
 
-### Community 317 - "Community 317"
+### Community 312 - "Community 312"
 Cohesion: 0.14
 Nodes (14): default, type, anyOf, description, CodexErrorInfo, TurnError, anyOf, default (+6 more)
 
-### Community 318 - "Community 318"
+### Community 313 - "Community 313"
+Cohesion: 0.14
+Nodes (14): description, type, description, properties, required, type, type, type (+6 more)
+
+### Community 314 - "Community 314"
 Cohesion: 0.14
 Nodes (14): MemoryCitationEntry, format, minimum, type, format, minimum, type, properties (+6 more)
+
+### Community 315 - "Community 315"
+Cohesion: 0.14
+Nodes (14): description, type, description, properties, required, type, type, type (+6 more)
+
+### Community 316 - "Community 316"
+Cohesion: 0.14
+Nodes (14): MemoryCitationEntry, format, minimum, type, format, minimum, type, properties (+6 more)
+
+### Community 317 - "Community 317"
+Cohesion: 0.22
+Nodes (10): approve, approveChatJourneyExecutionPermission(), digest, execute(), request, requestChatJourneyExecutionPermission(), scope, mocks (+2 more)
+
+### Community 318 - "Community 318"
+Cohesion: 0.18
+Nodes (9): persistDiscoveryBrowserReceipt(), withTransaction(), controlFacts, DiscoveryControlPresence, discoveryControlPresenceFacts(), DiscoveryControlPresenceSnapshot, knownControlFacts, parseDiscoveryControlPresence() (+1 more)
 
 ### Community 319 - "Community 319"
-Cohesion: 0.14
-Nodes (14): description, type, description, properties, required, type, type, type (+6 more)
-
-### Community 320 - "Community 320"
-Cohesion: 0.14
-Nodes (14): MemoryCitationEntry, format, minimum, type, format, minimum, type, properties (+6 more)
-
-### Community 321 - "Community 321"
-Cohesion: 0.14
-Nodes (14): description, type, description, properties, required, type, type, type (+6 more)
-
-### Community 322 - "Community 322"
-Cohesion: 0.14
-Nodes (14): MemoryCitationEntry, format, minimum, type, format, minimum, type, properties (+6 more)
-
-### Community 323 - "Community 323"
-Cohesion: 0.18
-Nodes (12): editorPrefill, editorRecordKinds, loadEditorHandoff(), locatorEditorPrefill, moduleEditorPrefill, readStepDraftOffer(), receipt, scenarioEditorPrefill (+4 more)
-
-### Community 324 - "Community 324"
-Cohesion: 0.29
-Nodes (10): hash, pinJourneyStage(), previewJourneyStageForPublication(), publication, publishJourneyStage(), readJourneyStagePins(), selection, stageKey (+2 more)
-
-### Community 325 - "Community 325"
 Cohesion: 0.27
 Nodes (12): findNearestJSDocStart(), findTopLevelJSDocStart(), firstTopLevelDeclarationLine(), nextImportLine(), normalizeGroupTypeStrict(), parseGroupJSDocStrict(), parseStepJSDocStrict(), readGroupMetadataLine() (+4 more)
 
-### Community 326 - "Community 326"
+### Community 320 - "Community 320"
 Cohesion: 0.15
 Nodes (13): type, ExperimentalFeatureEnablementSetParams, additionalProperties, description, type, additionalProperties, description, type (+5 more)
 
-### Community 327 - "Community 327"
+### Community 321 - "Community 321"
 Cohesion: 0.15
 Nodes (13): properties, required, type, AccountLoginCompletedNotification, $ref, type, type, anyOf (+5 more)
 
-### Community 328 - "Community 328"
+### Community 322 - "Community 322"
 Cohesion: 0.15
 Nodes (13): properties, required, type, properties, required, type, AppReview, CollabAgentState (+5 more)
 
-### Community 329 - "Community 329"
-Cohesion: 0.17
-Nodes (13): ExternalAgentConfigImportCompletedNotification, ExternalAgentConfigImportProgressNotification, properties, required, type, properties, required, type (+5 more)
+### Community 323 - "Community 323"
+Cohesion: 0.50
+Nodes (4): ReasoningEffort, description, minLength, type
 
-### Community 330 - "Community 330"
+### Community 324 - "Community 324"
+Cohesion: 0.22
+Nodes (13): profileDirectory(), ClaudeNativeSessionDispatch, cleanupTranscript(), findTranscript(), hex(), prepareClaudeNativeSession(), privateDirectory(), prune() (+5 more)
+
+### Community 325 - "Community 325"
 Cohesion: 0.23
 Nodes (10): metadata, PublishedReceiptPage(), PublishedReceiptPageProps, reader, receipt, first(), parsePublishedReceiptParams(), PublishedReader (+2 more)
+
+### Community 326 - "Community 326"
+Cohesion: 0.27
+Nodes (8): createNativeQualificationProtocol(), localReferences(), reject(), responses, activeProtocol(), initialization(), passiveStartReceipt(), OwnedFixtureChild
+
+### Community 327 - "Community 327"
+Cohesion: 0.20
+Nodes (7): OfflineCompositionReason, OfflineProviderCompositionReceipt, OfflineProviderTimeouts, OfflineRoleDelivery, cleanupFacts(), nullCleanup(), OfflineCompositionFault
+
+### Community 328 - "Community 328"
+Cohesion: 0.24
+Nodes (10): OfflineReadinessReason, OfflineReadinessSnapshot, OfflineReadinessState, booleanCleanupFact(), cleanupObservation(), contradictoryCleanup(), Observation, ownCleanupValues() (+2 more)
+
+### Community 329 - "Community 329"
+Cohesion: 0.18
+Nodes (10): admission, credentials, fixture(), hash(), json(), result, retire, scope (+2 more)
+
+### Community 330 - "Community 330"
+Cohesion: 0.17
+Nodes (6): admitted, canonicalAdmission, credentials, JourneyRow, scope, SessionRow
 
 ### Community 331 - "Community 331"
 Cohesion: 0.33
@@ -1879,36 +1884,36 @@ Cohesion: 0.17
 Nodes (12): properties, required, type, ByteRange, format, minimum, type, end (+4 more)
 
 ### Community 335 - "Community 335"
-Cohesion: 0.20
-Nodes (10): journeyStageDecision(), previewJourneyStage(), Draft, draftSchema, empty, Slot, slots, steps (+2 more)
+Cohesion: 0.30
+Nodes (10): ProjectCoverage(), Props, Results(), readCoverageReview(), coverageReply(), coverageRequest(), normalized(), readCoverageNotes() (+2 more)
 
 ### Community 336 - "Community 336"
-Cohesion: 0.17
-Nodes (12): additionalProperties, properties, type, anyOf, properties, type, AnalyticsConfig, AppToolConfig (+4 more)
+Cohesion: 0.27
+Nodes (8): environmentIds, qualityJourneyCoverageRigorSchema, qualityJourneyRequirementSchema, QualityJourneyRequirementV1, qualityJourneyRequirementVersion, qualityJourneyTestDimensionSchema, testDimensions, text
 
 ### Community 337 - "Community 337"
-Cohesion: 0.17
-Nodes (12): type, type, WebSearchLocation, city, country, region, timezone, type (+4 more)
+Cohesion: 0.21
+Nodes (8): connectableStates, NativeProviderSettings(), NativeProviderStatus, SettingsProps, stateLabel, useNativeProviderStatus(), ClearProviderConnection(), ProviderConnectionCard()
 
 ### Community 338 - "Community 338"
 Cohesion: 0.17
-Nodes (12): SandboxWorkspaceWrite, default, type, default, type, default, type, exclude_slash_tmp (+4 more)
+Nodes (12): additionalProperties, properties, type, anyOf, properties, type, AnalyticsConfig, AppToolConfig (+4 more)
 
 ### Community 339 - "Community 339"
 Cohesion: 0.17
-Nodes (12): McpServerInfo, items, type, description, properties, required, type, icons (+4 more)
+Nodes (12): type, type, WebSearchLocation, city, country, region, timezone, type (+4 more)
 
 ### Community 340 - "Community 340"
 Cohesion: 0.17
-Nodes (12): ResourceTemplate, type, annotations, mimeType, title, uriTemplate, description, properties (+4 more)
+Nodes (12): SandboxWorkspaceWrite, default, type, default, type, default, type, exclude_slash_tmp (+4 more)
 
 ### Community 341 - "Community 341"
 Cohesion: 0.17
-Nodes (12): properties, required, type, ByteRange, format, minimum, type, end (+4 more)
+Nodes (12): McpServerInfo, items, type, description, properties, required, type, icons (+4 more)
 
 ### Community 342 - "Community 342"
 Cohesion: 0.17
-Nodes (12): properties, required, type, ByteRange, format, minimum, type, end (+4 more)
+Nodes (12): ResourceTemplate, type, annotations, mimeType, title, uriTemplate, description, properties (+4 more)
 
 ### Community 343 - "Community 343"
 Cohesion: 0.17
@@ -1916,71 +1921,71 @@ Nodes (12): properties, required, type, ByteRange, format, minimum, type, end (+
 
 ### Community 344 - "Community 344"
 Cohesion: 0.17
-Nodes (12): Settings, type, description, type, developer_instructions, model, reasoning_effort, anyOf (+4 more)
+Nodes (12): properties, required, type, ByteRange, format, minimum, type, end (+4 more)
 
 ### Community 345 - "Community 345"
 Cohesion: 0.17
 Nodes (12): properties, required, type, ByteRange, format, minimum, type, end (+4 more)
 
 ### Community 346 - "Community 346"
-Cohesion: 0.25
-Nodes (9): approve, approveChatJourneyExecutionPermission(), digest, execute(), request, requestChatJourneyExecutionPermission(), scope, mocks (+1 more)
+Cohesion: 0.17
+Nodes (12): Settings, type, description, type, developer_instructions, model, reasoning_effort, anyOf (+4 more)
 
 ### Community 347 - "Community 347"
-Cohesion: 0.25
-Nodes (6): createSubmissionPayloadCapture(), exactIdentity(), observations, PayloadObservation, recordSubmissionPayloadIdentity(), SubmissionPayloadIdentity
+Cohesion: 0.17
+Nodes (12): properties, required, type, ByteRange, format, minimum, type, end (+4 more)
 
 ### Community 348 - "Community 348"
-Cohesion: 0.29
-Nodes (9): submitExternalQualityJourneyTriageReport(), envelope, getQualityJourneyTriageRoute(), matches(), postQualityJourneyTriageRoute(), scopedRequest(), target, mocks (+1 more)
+Cohesion: 0.24
+Nodes (8): decideCoverageReview(), schema, CoverageReview(), Props, mocks, review, CoverageReviewData, decideCoverage()
 
 ### Community 349 - "Community 349"
-Cohesion: 0.25
-Nodes (7): buildModuleHierarchy(), buildModuleHierarchyInTransaction(), findModuleByPath(), getAllModulesWithPaths(), PlannedModule, { findFirst, create, findMany, transaction, prepareMutation, randomUUID }, tx
-
-### Community 350 - "Community 350"
 Cohesion: 0.18
 Nodes (11): properties, required, type, ActivePermissionProfile, default, description, type, description (+3 more)
 
-### Community 351 - "Community 351"
-Cohesion: 0.24
-Nodes (4): leaseDuration(), RuntimeCapsuleLeaseRepository, identity, now
+### Community 350 - "Community 350"
+Cohesion: 0.08
+Nodes (24): date, offsetTimestamp, time, utcTimestamp, CAPSULE_PREFLIGHT_STAGES, runtimeCapsuleHashSchema, runtimeCapsuleManifestEnvelopeSchema, runtimeCapsuleManifestSchemaInternal (+16 more)
 
-### Community 352 - "Community 352"
+### Community 351 - "Community 351"
 Cohesion: 0.18
 Nodes (10): type, description, type, properties, data, nextCursor, required, $schema (+2 more)
 
-### Community 353 - "Community 353"
+### Community 352 - "Community 352"
 Cohesion: 0.18
 Nodes (11): Resource, _meta, size, uri, description, properties, required, type (+3 more)
 
-### Community 354 - "Community 354"
+### Community 353 - "Community 353"
 Cohesion: 0.18
 Nodes (11): Tool, type, type, description, inputSchema, name, outputSchema, description (+3 more)
 
-### Community 355 - "Community 355"
+### Community 354 - "Community 354"
 Cohesion: 0.18
 Nodes (11): SelectedCapabilityRoot, description, type, allOf, description, id, location, description (+3 more)
 
-### Community 356 - "Community 356"
+### Community 355 - "Community 355"
 Cohesion: 0.18
 Nodes (11): allOf, description, $ref, ThreadEnvironment, type, cwd, environmentId, description (+3 more)
 
-### Community 357 - "Community 357"
+### Community 356 - "Community 356"
 Cohesion: 0.18
 Nodes (11): properties, required, type, AdditionalContextEntry, $ref, description, type, kind (+3 more)
 
-### Community 358 - "Community 358"
+### Community 357 - "Community 357"
 Cohesion: 0.18
 Nodes (11): TurnToolOutput, type, $ref, namespace, output, retain, description, type (+3 more)
 
+### Community 358 - "Community 358"
+Cohesion: 0.31
+Nodes (7): answerProjectWorkspaceRequest(), ProjectWorkspaceAnswer, summarize(), { listEnvironments, listLocatorGroups, listLocators, listTargetProjects }, listEnvironments(), listLocatorGroups(), listLocators()
+
 ### Community 359 - "Community 359"
-Cohesion: 0.27
-Nodes (8): childrenExcludeCompanion(), DirectForkWatch, nativeCodeModeBeforeTurnRelease, NativeProcessMetadata, observeNativeCodeModeHost(), ProcessIdentity, sameBirth(), watchOriginalForks()
+Cohesion: 0.36
+Nodes (9): digest(), fileHash(), fixture(), openFreshHarnessCase(), refuse(), regular(), sample, source (+1 more)
 
 ### Community 360 - "Community 360"
-Cohesion: 0.33
-Nodes (9): createInitialWorkspaceState(), buildModulePathMap(), humanizeSegment(), inferGroupSuggestion(), normalizeRoute(), normalizeText(), SuggestionLocatorGroup, SuggestionModule (+1 more)
+Cohesion: 0.40
+Nodes (7): useLocatorWorkspace(), savePickedLocatorFromRequest(), closeLocatorPickerSessionAction(), getLocatorPickerSessionAction(), savePickedLocatorAction(), startLocatorPickerSessionAction(), startLocatorPickerSessionSchema
 
 ### Community 361 - "Community 361"
 Cohesion: 0.33
@@ -1988,59 +1993,59 @@ Nodes (8): createLocatorInspectorInjectionScript(), generateCSSPath(), generateX
 
 ### Community 362 - "Community 362"
 Cohesion: 0.24
-Nodes (7): analysisRevision(), digest(), journey(), mocks, project, renderPage(), TestEventSource
+Nodes (5): ADD_NODE_PROMPT_NODE_TYPE, isAddNodePromptNode(), getFlowBlockBounds(), normalizeFlowBlocks(), PopulatedFlowCanvas()
 
 ### Community 363 - "Community 363"
+Cohesion: 0.50
+Nodes (4): updatedAt, description, format, type
+
+### Community 364 - "Community 364"
+Cohesion: 0.24
+Nodes (7): JourneyRecoveryPanel(), Operation, PendingRequest, Props, mocks, props, useRecoverySubmission()
+
+### Community 365 - "Community 365"
+Cohesion: 0.24
+Nodes (7): analysisRevision(), digest(), journey(), mocks, project, renderPage(), TestEventSource
+
+### Community 366 - "Community 366"
 Cohesion: 0.27
 Nodes (9): Action, edit(), launchDriver(), Mode, Path, Probe, requireRuntime, sample() (+1 more)
 
-### Community 364 - "Community 364"
+### Community 367 - "Community 367"
 Cohesion: 0.20
 Nodes (10): properties, required, type, description, type, ConsumeAccountRateLimitResetCreditParams, description, type (+2 more)
 
-### Community 365 - "Community 365"
+### Community 368 - "Community 368"
 Cohesion: 0.20
 Nodes (10): properties, required, type, AppScreenshot, type, fileId, url, userPrompt (+2 more)
 
-### Community 366 - "Community 366"
+### Community 369 - "Community 369"
 Cohesion: 0.20
 Nodes (10): type, properties, required, type, CreditsSnapshot, type, balance, hasCredits (+2 more)
 
-### Community 367 - "Community 367"
+### Community 370 - "Community 370"
 Cohesion: 0.20
 Nodes (9): devDependencies, @playwright/test, engines, node, name, private, scripts, test (+1 more)
 
-### Community 368 - "Community 368"
+### Community 371 - "Community 371"
 Cohesion: 0.27
 Nodes (8): locatorIssueForDetail(), mappingDetails, preparationDetail(), readPreparationFailure(), scenarioNumber, stages, stepMismatchSchema, unfrozenLocatorReasons
 
-### Community 369 - "Community 369"
-Cohesion: 0.22
-Nodes (8): JourneyStageFixture, journeyStageFixtureInput(), StageAgentReview(), fixtureLabel, initial, pointLabel, StageEditor(), Versions
-
-### Community 370 - "Community 370"
-Cohesion: 0.20
-Nodes (10): properties, required, type, ClientInfo, type, name, title, version (+2 more)
-
-### Community 371 - "Community 371"
-Cohesion: 0.20
-Nodes (10): description, type, properties, description, type, explicitGatewayOauth, mcpServerOpenaiFormElicitation, requiredHumanApproval (+2 more)
-
 ### Community 372 - "Community 372"
-Cohesion: 0.20
-Nodes (9): description, type, type, properties, cwd, includeLayers, $schema, title (+1 more)
+Cohesion: 0.22
+Nodes (8): definitions, InitializeCapabilities, description, type, required, $schema, title, type
 
 ### Community 373 - "Community 373"
 Cohesion: 0.20
-Nodes (10): definitions, McpAuthStatus, McpServerConnectionStatus, McpServerStatus, enum, type, enum, type (+2 more)
+Nodes (10): description, type, properties, description, type, explicitGatewayOauth, mcpServerOpenaiFormElicitation, requiredHumanApproval (+2 more)
 
 ### Community 374 - "Community 374"
 Cohesion: 0.20
-Nodes (10): allOf, description, TextElement, description, type, byteRange, placeholder, properties (+2 more)
+Nodes (9): description, type, type, properties, cwd, includeLayers, $schema, title (+1 more)
 
 ### Community 375 - "Community 375"
 Cohesion: 0.20
-Nodes (9): properties, threadId, turn, required, $schema, type, title, $ref (+1 more)
+Nodes (10): definitions, McpAuthStatus, McpServerConnectionStatus, McpServerStatus, enum, type, enum, type (+2 more)
 
 ### Community 376 - "Community 376"
 Cohesion: 0.20
@@ -2048,111 +2053,111 @@ Nodes (10): allOf, description, TextElement, description, type, byteRange, place
 
 ### Community 377 - "Community 377"
 Cohesion: 0.20
-Nodes (10): allOf, description, TextElement, description, type, byteRange, placeholder, properties (+2 more)
+Nodes (9): properties, threadId, turn, required, $schema, type, title, $ref (+1 more)
 
 ### Community 378 - "Community 378"
 Cohesion: 0.20
 Nodes (10): allOf, description, TextElement, description, type, byteRange, placeholder, properties (+2 more)
 
 ### Community 379 - "Community 379"
+Cohesion: 0.20
+Nodes (10): allOf, description, TextElement, description, type, byteRange, placeholder, properties (+2 more)
+
+### Community 380 - "Community 380"
+Cohesion: 0.20
+Nodes (10): allOf, description, TextElement, description, type, byteRange, placeholder, properties (+2 more)
+
+### Community 381 - "Community 381"
 Cohesion: 0.25
 Nodes (6): cleanup, fixture(), Hit, listen(), PausedRequest, RequestFacts
 
-### Community 380 - "Community 380"
+### Community 382 - "Community 382"
 Cohesion: 0.36
 Nodes (9): applyExistingGroupSuggestion(), applyNewGroupSuggestion(), applyPickedLocatorToWorkspaceState(), applyPickedSelector(), applySuggestedLocatorName(), applySuggestedRoute(), canReplaceAutoValue(), canReplaceRoute() (+1 more)
 
-### Community 381 - "Community 381"
-Cohesion: 0.44
-Nodes (6): useLocatorWorkspace(), closeLocatorPickerSessionAction(), getLocatorPickerSessionAction(), savePickedLocatorAction(), startLocatorPickerSessionAction(), startLocatorPickerSessionSchema
-
-### Community 382 - "Community 382"
-Cohesion: 0.22
-Nodes (9): description, properties, required, type, CollaborationMode, $ref, mode, settings (+1 more)
-
 ### Community 383 - "Community 383"
-Cohesion: 0.22
-Nodes (9): description, properties, required, type, CollaborationMode, $ref, mode, settings (+1 more)
+Cohesion: 0.31
+Nodes (5): OngoingTestRunsCard(), OngoingTestRunsCardProps, useRunningTestRunsCount(), getRunningTestRunsCountAction(), getRunningTestRunsCount()
 
 ### Community 384 - "Community 384"
-Cohesion: 0.22
-Nodes (3): LogViewer(), { getTestRunLogsAction }, MockEventSource
+Cohesion: 0.44
+Nodes (7): contiguousNodeIds(), groupedNodeIds(), nodeIndexById(), normalizeAuthoredFlowBlocks(), definition, flow, updatedFlowBlockMembership()
 
 ### Community 385 - "Community 385"
-Cohesion: 0.22
-Nodes (8): definitions, InitializeCapabilities, description, type, required, $schema, title, type
+Cohesion: 0.39
+Nodes (8): buildModulePathMap(), humanizeSegment(), inferGroupSuggestion(), normalizeRoute(), normalizeText(), SuggestionLocatorGroup, SuggestionModule, suggestLocatorName()
 
 ### Community 386 - "Community 386"
 Cohesion: 0.22
-Nodes (9): properties, type, anyOf, ComputerUseConfig, anyOf, default_app_access, macos, windows (+1 more)
+Nodes (9): description, properties, required, type, CollaborationMode, $ref, mode, settings (+1 more)
 
 ### Community 387 - "Community 387"
 Cohesion: 0.22
-Nodes (9): type, GitInfo, properties, type, type, branch, originUrl, sha (+1 more)
+Nodes (9): description, properties, required, type, CollaborationMode, $ref, mode, settings (+1 more)
 
 ### Community 388 - "Community 388"
 Cohesion: 0.22
-Nodes (9): items, type, McpToolCallResult, properties, required, type, content, _meta (+1 more)
+Nodes (3): LogViewer(), { getTestRunLogsAction }, MockEventSource
 
 ### Community 389 - "Community 389"
-Cohesion: 0.22
-Nodes (9): items, type, McpToolCallResult, properties, required, type, content, _meta (+1 more)
+Cohesion: 0.12
+Nodes (16): $ref, additionalProperties, type, additionalProperties, type, properties, type, properties (+8 more)
 
 ### Community 390 - "Community 390"
 Cohesion: 0.22
-Nodes (9): description, properties, required, type, CollaborationMode, $ref, mode, settings (+1 more)
+Nodes (9): properties, type, anyOf, ComputerUseConfig, anyOf, default_app_access, macos, windows (+1 more)
 
 ### Community 391 - "Community 391"
 Cohesion: 0.22
-Nodes (9): items, type, McpToolCallResult, properties, required, type, content, _meta (+1 more)
+Nodes (9): type, GitInfo, properties, type, type, branch, originUrl, sha (+1 more)
 
 ### Community 392 - "Community 392"
+Cohesion: 0.22
+Nodes (9): items, type, McpToolCallResult, properties, required, type, content, _meta (+1 more)
+
+### Community 393 - "Community 393"
+Cohesion: 0.22
+Nodes (9): items, type, McpToolCallResult, properties, required, type, content, _meta (+1 more)
+
+### Community 394 - "Community 394"
+Cohesion: 0.22
+Nodes (9): description, properties, required, type, CollaborationMode, $ref, mode, settings (+1 more)
+
+### Community 395 - "Community 395"
+Cohesion: 0.22
+Nodes (9): items, type, McpToolCallResult, properties, required, type, content, _meta (+1 more)
+
+### Community 396 - "Community 396"
+Cohesion: 0.39
+Nodes (4): createChatReadiness(), runtime, fixture(), POST()
+
+### Community 397 - "Community 397"
 Cohesion: 0.36
 Nodes (5): CoordinatorMethod, CoordinatorOperationId, coordinatorOperationRegistry, createCoordinatorOperationRegistry(), OperationDefinition
 
-### Community 393 - "Community 393"
-Cohesion: 0.25
-Nodes (6): deliveries, Delivery, Fixture, fixtures, replies, setup()
-
-### Community 395 - "Community 395"
+### Community 398 - "Community 398"
 Cohesion: 0.36
-Nodes (5): readLegacyQualityJourneyMigrationSnapshot(), ManagedJourneyAdoptionForm(), ManagedJourneyOwnershipControl(), mocks, snapshot
+Nodes (5): readJourneyStageGate(), ConnectedStageReview(), Finding, PinnedStage(), read
 
-### Community 396 - "Community 396"
-Cohesion: 0.36
-Nodes (4): OngoingTestRunsCard(), OngoingTestRunsCardProps, useRunningTestRunsCount(), getRunningTestRunsCountAction()
-
-### Community 397 - "Community 397"
+### Community 399 - "Community 399"
 Cohesion: 0.54
 Nodes (5): assertLoopbackOriginReservation(), EnvironmentClient, foreignEnvironmentOrigins(), normalizedLoopbackOrigin(), suggestAvailableLoopbackBaseUrl()
 
-### Community 398 - "Community 398"
-Cohesion: 0.25
-Nodes (4): GHERKIN_KEYWORDS, OrderedGherkinStep, StepFormatState, THEN_LIKE_PREFIXES
-
-### Community 399 - "Community 399"
+### Community 401 - "Community 401"
 Cohesion: 0.25
 Nodes (8): properties, required, type, AgentMessageModeration, anyOf, type, display, moderated
 
-### Community 400 - "Community 400"
+### Community 402 - "Community 402"
+Cohesion: 0.71
+Nodes (7): checkDefaultKeychain(), create(), invoke(), read(), remove(), unavailable(), validateId()
+
+### Community 403 - "Community 403"
 Cohesion: 0.29
 Nodes (5): checkAuthoredPageSetup(), operations, click, open, text
 
-### Community 401 - "Community 401"
-Cohesion: 0.25
-Nodes (8): items, $ref, resources, resourceTemplates, items, type, items, type
-
-### Community 402 - "Community 402"
-Cohesion: 0.25
-Nodes (8): properties, required, type, AgentMessageModeration, anyOf, type, display, moderated
-
-### Community 403 - "Community 403"
-Cohesion: 0.25
-Nodes (8): type, ThreadSectionAppearance, type, color, icon, description, properties, type
-
 ### Community 404 - "Community 404"
 Cohesion: 0.25
-Nodes (8): HookPromptFragment, properties, required, type, type, hookRunId, text, type
+Nodes (8): items, $ref, resources, resourceTemplates, items, type, items, type
 
 ### Community 405 - "Community 405"
 Cohesion: 0.25
@@ -2160,11 +2165,11 @@ Nodes (8): properties, required, type, AgentMessageModeration, anyOf, type, disp
 
 ### Community 406 - "Community 406"
 Cohesion: 0.25
-Nodes (8): HookPromptFragment, properties, required, type, type, hookRunId, text, type
+Nodes (8): type, ThreadSectionAppearance, type, color, icon, description, properties, type
 
 ### Community 407 - "Community 407"
 Cohesion: 0.25
-Nodes (7): properties, turn, required, $schema, title, $ref, type
+Nodes (8): HookPromptFragment, properties, required, type, type, hookRunId, text, type
 
 ### Community 408 - "Community 408"
 Cohesion: 0.25
@@ -2175,272 +2180,276 @@ Cohesion: 0.25
 Nodes (8): HookPromptFragment, properties, required, type, type, hookRunId, text, type
 
 ### Community 410 - "Community 410"
+Cohesion: 0.25
+Nodes (7): properties, turn, required, $schema, title, $ref, type
+
+### Community 411 - "Community 411"
+Cohesion: 0.25
+Nodes (8): properties, required, type, AgentMessageModeration, anyOf, type, display, moderated
+
+### Community 412 - "Community 412"
+Cohesion: 0.25
+Nodes (8): HookPromptFragment, properties, required, type, type, hookRunId, text, type
+
+### Community 413 - "Community 413"
 Cohesion: 0.33
 Nodes (4): GET(), headers, mocks, params
 
-### Community 411 - "Community 411"
+### Community 414 - "Community 414"
 Cohesion: 0.29
 Nodes (7): description, properties, required, type, ConfigurationReasoning, $ref, effort
 
-### Community 412 - "Community 412"
+### Community 415 - "Community 415"
 Cohesion: 0.29
 Nodes (7): description, properties, required, type, AccountRateLimitsUpdatedNotification, rateLimits, $ref
 
-### Community 413 - "Community 413"
+### Community 416 - "Community 416"
 Cohesion: 0.29
 Nodes (7): properties, type, anyOf, AccountUpdatedNotification, anyOf, authMode, planType
 
-### Community 414 - "Community 414"
+### Community 417 - "Community 417"
 Cohesion: 0.33
 Nodes (5): GET(), privateNoStore, scopeSchema, project, readChoices
 
-### Community 415 - "Community 415"
-Cohesion: 0.18
-Nodes (9): persistDiscoveryBrowserReceipt(), withTransaction(), controlFacts, DiscoveryControlPresence, discoveryControlPresenceFacts(), DiscoveryControlPresenceSnapshot, knownControlFacts, parseDiscoveryControlPresence() (+1 more)
+### Community 418 - "Community 418"
+Cohesion: 0.43
+Nodes (6): AutomationRequestFixture, capacityRequest(), corpus, digest(), mutableRequest(), request()
 
-### Community 416 - "Community 416"
+### Community 419 - "Community 419"
+Cohesion: 0.38
+Nodes (4): { getTestRunStatusAction, getTestRunByIdAction }, useLiveTestRun(), TestRunLogPanel(), useTestRunDetails()
+
+### Community 420 - "Community 420"
+Cohesion: 0.20
+Nodes (10): properties, required, type, ClientInfo, type, name, title, version (+2 more)
+
+### Community 422 - "Community 422"
 Cohesion: 0.40
 Nodes (3): contrast(), luminance(), stylesheet
 
-### Community 417 - "Community 417"
+### Community 423 - "Community 423"
 Cohesion: 0.53
 Nodes (4): getPageTransitionVariant(), PageTransitionVariant, Template(), { usePathnameMock }
 
-### Community 418 - "Community 418"
+### Community 424 - "Community 424"
 Cohesion: 0.33
 Nodes (4): bytes, input, journey, mocks
 
-### Community 419 - "Community 419"
+### Community 425 - "Community 425"
 Cohesion: 0.33
 Nodes (6): properties, required, type, CancelLoginAccountParams, type, loginId
 
-### Community 420 - "Community 420"
+### Community 426 - "Community 426"
 Cohesion: 0.33
 Nodes (6): EnvironmentConnectionNotification, properties, required, type, type, environmentId
 
-### Community 421 - "Community 421"
+### Community 427 - "Community 427"
 Cohesion: 0.33
 Nodes (4): MotionDivProps, motionReactMVitestMock, motionReactVitestMock, useReducedMotionMock
 
-### Community 422 - "Community 422"
+### Community 428 - "Community 428"
 Cohesion: 0.33
 Nodes (6): properties, type, anyOf, default, AppsConfig, _default
 
-### Community 423 - "Community 423"
+### Community 429 - "Community 429"
 Cohesion: 0.33
 Nodes (6): anyOf, description, enum, type, ApprovalsReviewer, approvalsReviewer
 
-### Community 424 - "Community 424"
+### Community 430 - "Community 430"
 Cohesion: 0.33
 Nodes (6): Personality, anyOf, description, enum, type, personality
 
-### Community 425 - "Community 425"
+### Community 431 - "Community 431"
 Cohesion: 0.33
 Nodes (6): ReasoningEffort, reasoningEffort, anyOf, description, minLength, type
 
-### Community 426 - "Community 426"
+### Community 432 - "Community 432"
 Cohesion: 0.33
 Nodes (6): anyOf, description, enum, type, ApprovalsReviewer, approvalsReviewer
 
-### Community 427 - "Community 427"
+### Community 433 - "Community 433"
 Cohesion: 0.33
 Nodes (6): Personality, anyOf, description, enum, type, personality
 
-### Community 428 - "Community 428"
+### Community 434 - "Community 434"
 Cohesion: 0.50
 Nodes (3): parseValidationResourceTypes(), resourceTypes, validationResourceTypeSchema
 
-### Community 429 - "Community 429"
+### Community 435 - "Community 435"
+Cohesion: 0.60
+Nodes (3): GET(), mocks, preview()
+
+### Community 436 - "Community 436"
 Cohesion: 0.50
 Nodes (3): EnvironmentConfig, ProjectableEnvironment, projectEnvironmentConfig()
 
-### Community 430 - "Community 430"
+### Community 437 - "Community 437"
 Cohesion: 0.40
 Nodes (5): properties, type, AdditionalNetworkPermissions, type, enabled
 
-### Community 431 - "Community 431"
-Cohesion: 0.40
-Nodes (5): anyOf, $ref, properties, capabilities, clientInfo
-
-### Community 432 - "Community 432"
+### Community 438 - "Community 438"
 Cohesion: 0.40
 Nodes (5): type, description, items, type, optOutNotificationMethods
 
-### Community 433 - "Community 433"
+### Community 439 - "Community 439"
 Cohesion: 0.40
 Nodes (5): ToolsV2, web_search, properties, type, anyOf
 
-### Community 434 - "Community 434"
+### Community 440 - "Community 440"
 Cohesion: 0.40
 Nodes (5): description, items, type, type, disabledPluginIds
 
-### Community 435 - "Community 435"
+### Community 441 - "Community 441"
 Cohesion: 0.50
 Nodes (3): invocation, mocks, reference
 
-### Community 441 - "Community 441"
+### Community 447 - "Community 447"
 Cohesion: 0.50
 Nodes (3): oneOf, $schema, title
 
-### Community 442 - "Community 442"
+### Community 448 - "Community 448"
 Cohesion: 0.50
 Nodes (4): description, enum, type, ApprovalsReviewer
-
-### Community 445 - "Community 445"
-Cohesion: 0.50
-Nodes (4): default, description, type, experimentalApi
-
-### Community 446 - "Community 446"
-Cohesion: 0.50
-Nodes (4): additionalProperties, description, type, extensions
-
-### Community 447 - "Community 447"
-Cohesion: 0.50
-Nodes (4): requestAttestation, default, description, type
-
-### Community 448 - "Community 448"
-Cohesion: 0.25
-Nodes (9): assertReadyIndexMatchesSource(), BuiltInReadinessReceipt, ensureBuiltInStepDefinitionReadiness(), hasCurrentReceipt(), PersistedBuiltIn, sourceManifestHash(), sourceRows(), ReadyStepDefinitionRow (+1 more)
-
-### Community 449 - "Community 449"
-Cohesion: 0.50
-Nodes (4): ReasoningEffort, description, minLength, type
-
-### Community 450 - "Community 450"
-Cohesion: 0.50
-Nodes (4): $ref, tools, additionalProperties, type
-
-### Community 451 - "Community 451"
-Cohesion: 0.50
-Nodes (3): $schema, title, type
 
 ### Community 452 - "Community 452"
 Cohesion: 0.50
-Nodes (4): description, enum, type, ApprovalsReviewer
+Nodes (4): default, description, type, experimentalApi
 
 ### Community 453 - "Community 453"
 Cohesion: 0.50
-Nodes (4): updatedAt, description, format, type
+Nodes (4): additionalProperties, description, type, extensions
 
 ### Community 454 - "Community 454"
-Cohesion: 0.25
-Nodes (5): coordinatorStepDefinitionService, prismaMocks, eventSchema, readStepDefinitionTelemetry(), StepDefinitionTelemetryEvent
+Cohesion: 0.50
+Nodes (4): requestAttestation, default, description, type
 
 ### Community 455 - "Community 455"
-Cohesion: 0.38
-Nodes (5): createChatGptReadProvider(), call, completed(), fixture(), start()
-
-### Community 456 - "Community 456"
 Cohesion: 0.50
-Nodes (4): ModeKind, description, enum, type
-
-### Community 457 - "Community 457"
-Cohesion: 0.50
-Nodes (4): Verbosity, description, enum, type
+Nodes (4): description, enum, type, ApprovalsReviewer
 
 ### Community 458 - "Community 458"
 Cohesion: 0.50
-Nodes (4): ReasoningEffort, description, minLength, type
+Nodes (4): $ref, tools, additionalProperties, type
+
+### Community 459 - "Community 459"
+Cohesion: 0.50
+Nodes (3): $schema, title, type
 
 ### Community 460 - "Community 460"
-Cohesion: 0.67
-Nodes (3): description, oneOf, CapabilityRootLocation
+Cohesion: 0.50
+Nodes (4): description, enum, type, ApprovalsReviewer
 
 ### Community 461 - "Community 461"
-Cohesion: 0.67
-Nodes (3): additionalProperties, type, Config
-
-### Community 462 - "Community 462"
-Cohesion: 0.67
-Nodes (3): SandboxMode, enum, type
+Cohesion: 0.50
+Nodes (4): ModeKind, description, enum, type
 
 ### Community 463 - "Community 463"
 Cohesion: 0.67
-Nodes (3): ThreadHistoryMode, enum, type
+Nodes (3): description, oneOf, CapabilityRootLocation
 
 ### Community 464 - "Community 464"
 Cohesion: 0.67
-Nodes (3): threadSource, anyOf, description
+Nodes (3): SandboxMode, enum, type
 
 ### Community 465 - "Community 465"
 Cohesion: 0.67
-Nodes (3): enum, type, CollabAgentTool
+Nodes (3): ThreadHistoryMode, enum, type
 
 ### Community 466 - "Community 466"
 Cohesion: 0.67
-Nodes (3): enum, type, CommandExecutionSource
+Nodes (3): threadSource, anyOf, description
 
 ### Community 467 - "Community 467"
 Cohesion: 0.67
-Nodes (3): ThreadActiveFlag, enum, type
+Nodes (3): enum, type, CollabAgentTool
 
 ### Community 468 - "Community 468"
 Cohesion: 0.67
-Nodes (3): enum, type, AgentMessageDelivery
+Nodes (3): enum, type, CommandExecutionSource
 
 ### Community 469 - "Community 469"
 Cohesion: 0.67
-Nodes (3): FunctionCallOutputContentItem, description, oneOf
+Nodes (3): ThreadActiveFlag, enum, type
 
 ### Community 470 - "Community 470"
 Cohesion: 0.67
-Nodes (3): McpAppDisplayMode, enum, type
+Nodes (3): enum, type, AgentMessageDelivery
 
 ### Community 471 - "Community 471"
 Cohesion: 0.67
-Nodes (3): MessagePhase, description, oneOf
+Nodes (3): FunctionCallOutputContentItem, description, oneOf
 
 ### Community 472 - "Community 472"
 Cohesion: 0.67
-Nodes (3): NetworkAccess, enum, type
+Nodes (3): McpAppDisplayMode, enum, type
 
 ### Community 473 - "Community 473"
 Cohesion: 0.67
-Nodes (3): enum, type, AgentMessageDelivery
+Nodes (3): MessagePhase, description, oneOf
 
 ### Community 474 - "Community 474"
 Cohesion: 0.67
-Nodes (3): enum, type, CommandExecutionStatus
+Nodes (3): NonSteerableTurnKind, enum, type
 
 ### Community 475 - "Community 475"
 Cohesion: 0.67
-Nodes (3): NonSteerableTurnKind, enum, type
+Nodes (3): TurnStatus, enum, type
 
 ### Community 476 - "Community 476"
 Cohesion: 0.67
-Nodes (3): TurnStatus, enum, type
+Nodes (3): NetworkAccess, enum, type
 
-### Community 493 - "Community 493"
+### Community 477 - "Community 477"
+Cohesion: 0.67
+Nodes (3): serviceTierForTurn, description, type
+
+### Community 478 - "Community 478"
 Cohesion: 0.67
 Nodes (3): turnTrigger, description, type
 
-### Community 494 - "Community 494"
+### Community 479 - "Community 479"
+Cohesion: 0.67
+Nodes (3): enum, type, AgentMessageDelivery
+
+### Community 480 - "Community 480"
 Cohesion: 0.67
 Nodes (3): enum, type, CollabAgentStatus
 
-### Community 495 - "Community 495"
+### Community 481 - "Community 481"
 Cohesion: 0.67
-Nodes (3): NonSteerableTurnKind, enum, type
+Nodes (3): enum, type, CommandExecutionStatus
+
+### Community 482 - "Community 482"
+Cohesion: 0.67
+Nodes (3): MessagePhase, description, oneOf
+
+### Community 483 - "Community 483"
+Cohesion: 0.67
+Nodes (3): PatchApplyStatus, enum, type
+
+### Community 484 - "Community 484"
+Cohesion: 0.67
+Nodes (3): TurnStatus, enum, type
 
 ## Knowledge Gaps
-- **5400 isolated node(s):** `scope`, `list`, `mocks`, `scope`, `scope` (+5395 more)
+- **5402 isolated node(s):** `scope`, `list`, `mocks`, `scope`, `scope` (+5397 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **13 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **15 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `ServiceError` connect `Community 97` to `Community 1`, `Community 3`, `Community 4`, `Community 5`, `Community 8`, `Community 9`, `Community 10`, `Community 12`, `Community 13`, `Community 14`, `Community 15`, `Community 16`, `Community 22`, `Community 23`, `Community 24`, `Community 25`, `Community 26`, `Community 28`, `Community 30`, `Community 31`, `Community 32`, `Community 33`, `Community 34`, `Community 36`, `Community 37`, `Community 38`, `Community 39`, `Community 40`, `Community 41`, `Community 43`, `Community 45`, `Community 46`, `Community 48`, `Community 49`, `Community 50`, `Community 52`, `Community 55`, `Community 57`, `Community 60`, `Community 61`, `Community 63`, `Community 65`, `Community 66`, `Community 67`, `Community 68`, `Community 73`, `Community 74`, `Community 75`, `Community 78`, `Community 80`, `Community 81`, `Community 82`, `Community 83`, `Community 84`, `Community 89`, `Community 93`, `Community 96`, `Community 99`, `Community 100`, `Community 102`, `Community 107`, `Community 108`, `Community 109`, `Community 110`, `Community 111`, `Community 114`, `Community 116`, `Community 121`, `Community 122`, `Community 124`, `Community 126`, `Community 129`, `Community 134`, `Community 135`, `Community 136`, `Community 137`, `Community 139`, `Community 143`, `Community 144`, `Community 146`, `Community 148`, `Community 149`, `Community 150`, `Community 157`, `Community 159`, `Community 160`, `Community 161`, `Community 162`, `Community 163`, `Community 166`, `Community 167`, `Community 169`, `Community 173`, `Community 178`, `Community 181`, `Community 184`, `Community 185`, `Community 187`, `Community 192`, `Community 196`, `Community 205`, `Community 206`, `Community 208`, `Community 210`, `Community 212`, `Community 218`, `Community 220`, `Community 228`, `Community 231`, `Community 234`, `Community 235`, `Community 236`, `Community 252`, `Community 255`, `Community 264`, `Community 265`, `Community 271`, `Community 272`, `Community 278`, `Community 282`, `Community 284`, `Community 290`, `Community 305`, `Community 308`, `Community 323`, `Community 324`, `Community 346`, `Community 348`, `Community 349`, `Community 362`, `Community 381`, `Community 392`, `Community 395`, `Community 396`, `Community 397`, `Community 400`, `Community 410`, `Community 414`?**
-  _High betweenness centrality (0.153) - this node is a cross-community bridge._
-- **Why does `canonicalContractJson()` connect `Community 3` to `Community 1`, `Community 132`, `Community 135`, `Community 8`, `Community 136`, `Community 10`, `Community 7`, `Community 12`, `Community 11`, `Community 14`, `Community 271`, `Community 16`, `Community 17`, `Community 15`, `Community 18`, `Community 145`, `Community 273`, `Community 22`, `Community 150`, `Community 24`, `Community 25`, `Community 153`, `Community 159`, `Community 33`, `Community 290`, `Community 36`, `Community 37`, `Community 294`, `Community 39`, `Community 40`, `Community 43`, `Community 45`, `Community 175`, `Community 48`, `Community 49`, `Community 52`, `Community 54`, `Community 183`, `Community 56`, `Community 55`, `Community 58`, `Community 139`, `Community 67`, `Community 68`, `Community 70`, `Community 71`, `Community 72`, `Community 73`, `Community 78`, `Community 81`, `Community 83`, `Community 211`, `Community 85`, `Community 347`, `Community 94`, `Community 100`, `Community 107`, `Community 108`, `Community 111`, `Community 115`, `Community 116`, `Community 120`, `Community 122`, `Community 124`, `Community 253`?**
-  _High betweenness centrality (0.060) - this node is a cross-community bridge._
-- **Why does `definitions` connect `Community 104` to `Community 257`, `Community 399`, `Community 151`, `Community 280`, `Community 152`, `Community 154`, `Community 281`, `Community 412`, `Community 413`, `Community 420`, `Community 430`, `Community 307`, `Community 180`, `Community 442`, `Community 186`, `Community 195`, `Community 327`, `Community 328`, `Community 329`, `Community 334`, `Community 350`, `Community 365`, `Community 366`, `Community 383`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+- **Why does `ServiceError` connect `Community 3` to `Community 0`, `Community 1`, `Community 2`, `Community 4`, `Community 5`, `Community 6`, `Community 8`, `Community 9`, `Community 10`, `Community 11`, `Community 12`, `Community 14`, `Community 15`, `Community 17`, `Community 18`, `Community 19`, `Community 20`, `Community 21`, `Community 23`, `Community 25`, `Community 26`, `Community 27`, `Community 28`, `Community 29`, `Community 31`, `Community 32`, `Community 35`, `Community 40`, `Community 41`, `Community 42`, `Community 43`, `Community 44`, `Community 45`, `Community 46`, `Community 47`, `Community 48`, `Community 50`, `Community 52`, `Community 54`, `Community 55`, `Community 58`, `Community 59`, `Community 64`, `Community 66`, `Community 67`, `Community 70`, `Community 72`, `Community 75`, `Community 77`, `Community 79`, `Community 80`, `Community 81`, `Community 83`, `Community 85`, `Community 87`, `Community 88`, `Community 90`, `Community 91`, `Community 93`, `Community 94`, `Community 95`, `Community 97`, `Community 101`, `Community 102`, `Community 103`, `Community 107`, `Community 108`, `Community 109`, `Community 110`, `Community 122`, `Community 123`, `Community 124`, `Community 128`, `Community 131`, `Community 132`, `Community 133`, `Community 138`, `Community 144`, `Community 146`, `Community 147`, `Community 151`, `Community 152`, `Community 156`, `Community 160`, `Community 162`, `Community 163`, `Community 179`, `Community 182`, `Community 183`, `Community 191`, `Community 193`, `Community 200`, `Community 205`, `Community 209`, `Community 210`, `Community 220`, `Community 224`, `Community 226`, `Community 229`, `Community 230`, `Community 232`, `Community 238`, `Community 240`, `Community 249`, `Community 257`, `Community 266`, `Community 268`, `Community 273`, `Community 275`, `Community 281`, `Community 283`, `Community 317`, `Community 360`, `Community 365`, `Community 383`, `Community 397`, `Community 399`, `Community 403`, `Community 413`, `Community 417`, `Community 435`?**
+  _High betweenness centrality (0.155) - this node is a cross-community bridge._
+- **Why does `canonicalContractJson()` connect `Community 2` to `Community 0`, `Community 1`, `Community 128`, `Community 3`, `Community 4`, `Community 132`, `Community 131`, `Community 135`, `Community 266`, `Community 10`, `Community 11`, `Community 12`, `Community 14`, `Community 15`, `Community 16`, `Community 17`, `Community 145`, `Community 19`, `Community 18`, `Community 22`, `Community 23`, `Community 152`, `Community 24`, `Community 27`, `Community 31`, `Community 35`, `Community 36`, `Community 292`, `Community 39`, `Community 43`, `Community 45`, `Community 46`, `Community 47`, `Community 176`, `Community 177`, `Community 48`, `Community 174`, `Community 52`, `Community 55`, `Community 56`, `Community 59`, `Community 191`, `Community 64`, `Community 66`, `Community 70`, `Community 71`, `Community 72`, `Community 329`, `Community 77`, `Community 208`, `Community 81`, `Community 336`, `Community 83`, `Community 350`, `Community 95`, `Community 101`, `Community 104`, `Community 110`, `Community 240`, `Community 112`, `Community 115`, `Community 123`?**
+  _High betweenness centrality (0.061) - this node is a cross-community bridge._
+- **Why does `definitions` connect `Community 105` to `Community 387`, `Community 259`, `Community 139`, `Community 142`, `Community 401`, `Community 148`, `Community 277`, `Community 278`, `Community 279`, `Community 415`, `Community 416`, `Community 426`, `Community 173`, `Community 305`, `Community 437`, `Community 184`, `Community 192`, `Community 321`, `Community 322`, `Community 448`, `Community 334`, `Community 349`, `Community 368`, `Community 369`?**
+  _High betweenness centrality (0.044) - this node is a cross-community bridge._
 - **Are the 21 inferred relationships involving `withProjectScope()` (e.g. with `workspaceHistoryHref()` and `CreateEnvironment()`) actually correct?**
   _`withProjectScope()` has 21 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 2 inferred relationships involving `cn()` (e.g. with `ViewReport()` and `NewConversationPage()`) actually correct?**
   _`cn()` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `scope`, `list`, `mocks` to the rest of the system?**
-  _5400 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _5402 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
-  _Cohesion score 0.02035421623050489 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.022315814103126552 - nodes in this community are weakly interconnected._

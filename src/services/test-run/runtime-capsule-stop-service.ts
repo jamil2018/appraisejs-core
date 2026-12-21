@@ -1,5 +1,7 @@
 import { TestRunResult, TestRunStatus, type PrismaClient } from '@prisma/client'
 
+import prisma from '@/config/db-config'
+import { updateMetricsForTestRun } from '@/lib/metrics/metric-calculator'
 import { stopOwnedProcessGroup, type OwnedProcessStopObservation } from '@/lib/process/owned-process-stop'
 import { canonicalRuntimeCapsuleJson, hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { processManager } from '@/lib/test-run/process-manager'
@@ -78,7 +80,7 @@ function readyForCancelledTerminal(run: {
 
 /** Both receipt and completed output are durable prerequisites; either writer may arrive first. */
 export async function reconcileCancelledCapsuleTestRun(client: PrismaClient, testRunId: string): Promise<boolean> {
-  const terminal = await client.$transaction(async tx => {
+  const outcome = await client.$transaction(async tx => {
     const run = await tx.testRun.findUnique({
       where: { id: testRunId },
       select: {
@@ -99,16 +101,17 @@ export async function reconcileCancelledCapsuleTestRun(client: PrismaClient, tes
       },
     })
     if (!run) return false
-    if (run.status === TestRunStatus.CANCELLED && run.result === TestRunResult.CANCELLED) return true
+    if (run.status === TestRunStatus.CANCELLED && run.result === TestRunResult.CANCELLED) return 'existing'
     if (!readyForCancelledTerminal(run)) return false
     const updated = await tx.testRun.updateMany({
       where: { id: run.id, status: TestRunStatus.CANCELLING, result: TestRunResult.PENDING },
       data: { status: TestRunStatus.CANCELLED, result: TestRunResult.CANCELLED, completedAt: new Date() },
     })
-    return updated.count === 1
+    return updated.count === 1 ? 'committed' : false
   })
-  if (terminal) await notifyCapsuleTerminal(testRunId)
-  return terminal
+  if (outcome === 'committed' && client === prisma) await updateMetricsForTestRun(testRunId)
+  if (outcome) await notifyCapsuleTerminal(testRunId)
+  return Boolean(outcome)
 }
 
 export async function markCapsuleOutputCompleted(

@@ -189,7 +189,8 @@ The live log viewer batches messages by frame and flushes on exit. The 500-row d
 does not truncate evidence. Unregistering a finished process releases its matching registry entry.
 
 Report storage validates the artifact and matches frozen cases before inserting the report graph
-in one transaction. Batches preserve parent IDs and ordering. Suite metrics run after commit.
+in one transaction. Batches preserve parent IDs and ordering. Suite metrics run after report storage. The final metrics refresh follows the
+run completion transaction so the seven-day case totals include the newly committed completion time.
 Later evidence reads verify stored bytes again. See [performance validation](performance-validation.md)
 for the disposable fixtures, results and recovery steps.
 

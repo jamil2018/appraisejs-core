@@ -56,11 +56,7 @@ import {
 } from '@/services/test-run/test-run-artifact-context'
 import { readRuntimeCapsuleDiagnostic } from '@/services/test-run/runtime-capsule-diagnostics-service'
 import { spawnTraceViewerFromSnapshot } from '@/services/test-run/trace-viewer-snapshot-service'
-import {
-  persistRunEvidenceHealth,
-  summarizeRunEvidence,
-  type RunEvidenceSummary,
-} from '@/services/test-run/run-evidence-summary-service'
+import { persistRunEvidenceHealth, summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 import {
   buildOrExpression,
   taggedCaseSelection,
@@ -660,29 +656,6 @@ async function persistTestRunLogs(args: {
   }
 }
 
-async function reconcileFinalRunEvidence(args: {
-  testRunDbId: string
-  runId: string
-  client?: PrismaClient
-  appraiseRoot?: string
-}): Promise<RunEvidenceSummary> {
-  const { testRunDbId, runId, client = prisma } = args
-  const summary = await persistRunEvidenceHealth(runId, client, undefined, args.appraiseRoot)
-
-  try {
-    if (client !== prisma) return summary
-    await updateMetricsForTestRun(testRunDbId)
-  } catch (error) {
-    console.error(`[TestRunService] Error updating metrics for test run ${testRunDbId}:`, error)
-  }
-
-  return {
-    ...summary,
-    evidenceHealth: summary.evidenceHealth,
-    grade: summary.evidenceHealth === 'valid' ? 'valid' : summary.grade,
-  }
-}
-
 function alreadyTerminalized(
   shouldPersist: boolean,
   attemptState: string | undefined,
@@ -775,6 +748,18 @@ async function terminalizeTestRun(args: {
       throw new Error('Execution attempt terminal state changed before terminalization CAS.')
     }
   })
+  await refreshCommittedMetrics(client, testRunDbId, terminal.shouldPersist)
+}
+
+// Recent rates depend on completedAt. Refresh only after the owning transaction
+// commits, and never project a fixture into the default database.
+async function refreshCommittedMetrics(client: PrismaClient, testRunDbId: string, committed: boolean) {
+  if (!committed || client !== prisma) return
+  try {
+    await updateMetricsForTestRun(testRunDbId)
+  } catch (error) {
+    console.error(`[TestRunService] Error updating metrics for test run ${testRunDbId}:`, error)
+  }
 }
 
 async function storeReportAfterRunIfNeeded(
@@ -955,12 +940,7 @@ export async function scheduleTestRunCompletion(args: {
 
         if (executionAttempt) await redactManagedReportOutput(reportPath, environment, redactReport)
         await storeReportAfterRunIfNeeded(testRun.id, testRun.runId, reportPath, client, appraiseRoot)
-        const evidence = await reconcileFinalRunEvidence({
-          testRunDbId: testRun.id,
-          runId: testRun.runId,
-          client,
-          appraiseRoot,
-        })
+        const evidence = await persistRunEvidenceHealth(testRun.runId, client, undefined, appraiseRoot)
         if (executionAttempt)
           await markCapsuleOutputCompleted(client, {
             testRunId: testRun.id,
@@ -1445,6 +1425,7 @@ export async function cancelTestRunService(testRunId: string): Promise<CancelTes
         completedAt: new Date(),
       },
     })
+    await updateMetricsForTestRun(testRun.id)
     return { kind: 'cancelled_no_process' }
   }
 
@@ -1472,6 +1453,7 @@ export async function cancelTestRunService(testRunId: string): Promise<CancelTes
     },
   })
 
+  await updateMetricsForTestRun(testRun.id)
   return { kind: 'stopped' }
 }
 
