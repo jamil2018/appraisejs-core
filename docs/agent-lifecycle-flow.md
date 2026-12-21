@@ -25,6 +25,12 @@ destructive.
 New public Journeys use app-managed hosting. Confirmation carries the selected Codex, Claude Code, or Grok Build provider
 and model from the exact saved draft into the Journey. Existing records default to Codex. The project chat lookup
 provider can change independently.
+
+For Grok Build, the creation event binds the [local SDK](chat-project-tools.md#grok-build-local-sdk) account
+and billing mode by fingerprint. Check that binding before progression, dispatch and discussion. A missing
+binding on a legacy Journey grants no SDK work. Preserve the original attempts, account profiles and
+approvals. SDK cleanup and historical ACP child closure have distinct evidence. Neither resolves an unknown
+provider outcome or authorizes an automatic retry.
 The worker can return structured proposals through its assigned role gateway. Appraise owns accepted artifacts, human
 decisions, and execution consent. An interrupted dispatch stays attached to the original attempt.
 The local Journey page supports migration for eligible unowned legacy Journeys.

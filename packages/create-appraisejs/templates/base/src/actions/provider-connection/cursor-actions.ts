@@ -21,9 +21,9 @@ export async function readCursorConnection() {
   return observeConnection(await getCursorConnection())
 }
 
-export async function beginCursorConnection() {
+export async function beginCursorConnection(mode: 'browser' | 'api-key') {
   invalidateManagedJourneyProviderChoices('CURSOR')
-  return observeConnection(await startCursorSignIn())
+  return observeConnection(await startCursorSignIn(mode))
 }
 
 export async function disconnectCursorConnection() {

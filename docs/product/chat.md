@@ -21,10 +21,6 @@ in the provider window. Return to Appraise and wait for the connection and model
 While Appraise checks a connection, you can switch providers or return to your work. If a check fails,
 choose **Try again** on the provider card.
 
-On macOS, opening AI providers starts preparing the public Grok Build CLI in the background. The first
-download can be large. Preparation does not start a sign-in. If you see **Preparing**, wait for the
-provider window. You only need to click Connect once.
-
 If you close a provider tab before finishing, return to **AI providers** and select **Cancel sign-in**.
 Closing an external tab alone may leave the provider waiting for up to five minutes. Cancelling stops
 the pending attempt and lets you reconnect. It does not clear a saved account.
@@ -34,8 +30,22 @@ the pending attempt and lets you reconnect. It does not clear a saved account.
   desktop with Secret Service and `secret-tool`. On Node 20 also provide the SQLite CLI.
 - **Claude Code** — On macOS install the native CLI, use Keychain and start the server with
   `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. Connect Claude Code in Appraise.
-- **Grok Build** — On macOS connect from Appraise so it can stage and verify its CLI bundle.
-  An existing desktop sign-in alone does not establish the Appraise connection.
+- **Grok Build** — Use Node.js 22.13 or newer and install dependencies with optional platform packages enabled.
+  The [official SDK](https://docs.grok.com/build/agents-window/sdk/typescript) runs the agent locally and sends
+  prompts to Grok Build for inference. Choose one of the following in **Integrations → AI providers → Grok Build**.
+  - **Sign in with Grok Build** opens the Appraise host’s browser and creates a user key for an eligible paid
+    Grok Build plan. Grok or SuperGrok alone does not establish eligibility. Use a desktop session with a default
+    browser. If the window fails to open, cancel the attempt. The sign-in expires after three minutes.
+  - **Use my CURSOR_API_KEY** explicitly selects your own Grok Build user API key from the server environment.
+    Set it before starting Appraise. Keep it out of chat, Git and client-side variables. Usage is billed to
+    the key owner’s plan. No service account, team admin key or other provider key is intended here.
+  - Both choices use the account’s SDK usage pool and may incur charges. Check the dashboard for limits and spend.
+    Browser mode ignores environment keys. Neither choice falls back to the other. **Clear local connection**
+    before switching. Restarting Appraise also clears the in-memory connection. Clear the host variable separately
+    and revoke any key you no longer need in the provider dashboard. Browser keys normally expire after 90 days.
+  - Appraise keeps saved history and leaves earlier CLI credentials untouched. Connect again after upgrading.
+    Review any interrupted work before sending a new message. Start a new Journey for a legacy Grok brief.
+    To continue an SDK Journey, reconnect the same account in the original billing mode.
 
 Select the lookup provider in Chat. Try asking “How many active scenarios are in this project?”
 Check the answer against the local command. If no models appear, check the account and host prerequisites,
@@ -46,7 +56,7 @@ then reopen provider setup. A successful lookup alone does not establish Journey
 ChatGPT, Claude Code and Grok Build can continue a confirmed conversation. In a Journey, each agent role
 has separate context within a cycle. After a session expires, Appraise can supply the current assignment
 from saved records. Those records determine approvals. If a reply is interrupted, check the saved turn
-before retrying. An uncertain disconnect does not authorize replay. See [provider session details](../chat-project-tools.md#grok-build-connection-reuse)
+before retrying. An uncertain disconnect does not authorize replay. See [provider session details](../chat-project-tools.md#grok-build-local-sdk)
 for connection and transcript handling.
 
 ## Next step

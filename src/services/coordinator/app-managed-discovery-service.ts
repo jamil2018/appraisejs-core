@@ -217,7 +217,7 @@ async function runAppManagedDiscovery(
           reason: `${stage}_DID_NOT_COMPLETE`,
           senderCleanupVerified: stage !== 'NATIVE_SEND' || grokClosed,
           ...(stage === 'NATIVE_SEND' && provider === 'CURSOR'
-            ? { cleanupEvidence: grokClosed ? 'CURSOR_ACP_CHILD_CLOSED' : 'UNCONFIRMED' }
+            ? { cleanupEvidence: grokClosed ? 'CURSOR_SDK_DISPOSED' : 'UNCONFIRMED' }
             : {}),
           canonicalSubmissionStarted: stage === 'CANONICAL_SUBMISSION',
           refusalCategory: rejection?.issueCode ?? sanitizedDiscoveryRefusal(error),

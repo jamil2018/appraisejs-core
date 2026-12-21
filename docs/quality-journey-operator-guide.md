@@ -260,8 +260,8 @@ effect on the recorded result, deterministic stage decision, or closure approval
 Select **ChatGPT**, **Claude Code**, or **Grok Build** in the Journey brief. ChatGPT uses the same connection as
 ordinary Chat. Connect it through **Integrations → AI providers**. Appraise binds a new ChatGPT Journey to the
 account used at Start. If that connection expires or changes, reconnect the original account to continue. ChatGPT
-uses the selected model’s default effort. Claude Code offers its own effort option, and Grok Build includes effort in
-its model variants. The project chat’s workspace lookup provider is selected separately.
+uses the selected model’s default effort. Claude Code offers its own effort option, and Grok Build uses the selected
+SDK model’s defaults. The project chat’s workspace lookup provider is selected separately.
 
 The local Appraise server starts checking provider connections and loading model choices in the background at startup.
 It checks connections about every two minutes and refreshes connected model lists about every five minutes. Changes
@@ -284,12 +284,14 @@ Appraise opens the provider's setup guide if sign-in is needed. A connected Clau
 project lookups and managed Journeys. Recovering or reconnecting an interrupted attempt preserves the original
 provider and attempt.
 
-For Grok Build, [connect your Grok Build account](../tasks/internal/design/chat-first/provider-proof.md#enable-grok-build-on-macos) and choose
-**Grok Build** in the brief. Appraise verifies the vendor release and checks ACP compatibility automatically.
+For Grok Build, [choose the billing mode and connect](product/chat.md) before selecting **Grok Build** in the brief.
+Choose a listed model or use the first listed model. Reconnect the original account in the same billing mode for
+an SDK Journey. A legacy CLI Journey remains readable. Review its saved artifacts and start a new Journey to use
+the SDK. Reconnecting never authorizes replay of a pending CLI assignment.
 
 ChatGPT, Claude Code and Grok Build can reuse verified resources for up to three idle minutes in the same
 Journey, project, account and model configuration. ChatGPT reuses model availability, Claude Code reuses
-the verified executable and Grok Build can keep its agent process running. Each assignment carries a complete current
+the verified executable and Grok Build retains a local checkpoint after a confirmed result. Each assignment carries a complete current
 prompt. Confirmed follow-ups may continue the same role’s conversation. A change of account, configuration or runtime requires fresh setup. Activity shows
 the current step, including request delivery, waiting for a reply and checking the result.
 

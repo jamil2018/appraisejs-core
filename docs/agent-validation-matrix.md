@@ -50,6 +50,14 @@ Routing fixtures validate allowed and prohibited routes from declared signals; t
 named selector, requested model or reasoning effort, context boundary, or sandbox. Exercise those properties through
 the real-host probe protocol and preserve or explicitly disclaim each receipt.
 
+### Grok Build SDK changes
+
+Run the cursor connection and read tests, native Chat discovery and reply tests and managed Analysis, Discovery
+and Designer SQLite suites. Use disposable local data and a mock at the SDK boundary in the built app. Check
+both explicit billing choices, model selection, a text reply, a local project read, disconnect and the legacy
+no-replay guard. Confirm the published Node entry and matching platform dependency load in the scaffold.
+These checks leave live browser authorization, plan access, inference and charges unverified.
+
 ## Reading validation outcomes
 
 `npm run validate:unit -- src/lib/pagination.test.ts` and exact log-tail utility filters skip Cucumber setup.

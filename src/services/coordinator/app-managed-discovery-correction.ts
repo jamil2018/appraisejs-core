@@ -1,3 +1,4 @@
+import { grokCleanupEvidence } from './grok-journey-binding'
 import type { PrismaClient, QualityJourneyWorkAttempt } from '@prisma/client'
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
@@ -185,7 +186,8 @@ async function reconcileAppManagedDiscoveryRole(
       failure.stage === 'NATIVE_SEND' &&
       failure.reason === 'NATIVE_SEND_DID_NOT_COMPLETE' &&
       failure.senderCleanupVerified === true &&
-      failure.cleanupEvidence === 'CURSOR_ACP_CHILD_CLOSED' &&
+      !!failure.cleanupEvidence &&
+      failure.cleanupEvidence === grokCleanupEvidence(attempt.managedDispatchIdentityJson) &&
       failure.canonicalSubmissionStarted === false &&
       JSON.parse(attempt.managedDispatchIdentityJson ?? '{}').provider === 'CURSOR'
     const legacyGrok = journey.managedWorkerProvider === 'CURSOR' && isSettledLegacyGrokFailure(attempt, failure)

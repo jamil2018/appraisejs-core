@@ -45,7 +45,7 @@ function supportsManagedWorkerModel(provider: ManagedWorkerProvider, model: stri
   if (!managedWorkerModelSchema.safeParse(model).success || model === 'default') return false
   if (provider === 'CURSOR') return true
   if (provider === 'CHATGPT') return isChatGptReplyModel(model)
-  // Codex and Claude use CLI/config arguments. Grok Build model variants are JSON-RPC string values.
+  // Codex and Claude use CLI/config arguments. Grok Build uses SDK catalog IDs.
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._:[\]-]{0,127}$/.test(model)) return false
   if (provider === 'CODEX') return /^(gpt-|codex-|o[1-9])/.test(model)
   return /^(claude-|(?:haiku|sonnet|opus|fable|opusplan)(?:\[1m\])?$)/.test(model)

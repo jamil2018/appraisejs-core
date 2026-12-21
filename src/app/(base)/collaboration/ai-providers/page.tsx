@@ -11,7 +11,6 @@ import PageHeader from '@/components/typography/page-header'
 import { readActiveProjectCookie } from '@/lib/active-project'
 import { AI_PROVIDERS_PATH } from '@/lib/project-scope'
 import { recentDisconnectedProvider } from '@/services/coordinator/app-managed-journey-provider-cache'
-import { prepareCursorSignIn } from '@/services/provider-connection/cursor-cli'
 import { resolveActiveProject } from '@/services/target-project/target-project-service'
 
 import { ProviderConnectionCard } from '../../settings/provider-connection-card'
@@ -54,7 +53,7 @@ async function providerControls(provider: Provider['id']) {
         initialStatus={recentDisconnectedProvider('CLAUDE_CODE') ?? (await readClaudeCodeConnection())}
       />
     )
-  return <CursorSettings initialStatus={recentDisconnectedProvider('CURSOR') ?? (await readCursorConnection())} />
+  return <CursorSettings initialStatus={await readCursorConnection()} />
 }
 
 type SavedWork = Awaited<ReturnType<typeof resolveSavedWorkReturn>>
@@ -80,7 +79,6 @@ function ReturnToWork({ savedWork }: { savedWork: SavedWork }) {
 }
 
 export default async function AiProvidersPage({ searchParams }: { searchParams: Promise<Search> }) {
-  if (process.env.APPRAISE_CHATGPT_REVIEW_MODE !== '1') prepareCursorSignIn()
   const query = await searchParams
   const requested = providers.find(provider => provider.id === query.provider)
   const selected = requested ?? providers[0]

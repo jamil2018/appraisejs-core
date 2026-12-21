@@ -1,3 +1,4 @@
+import { grokJourneyMatches } from './grok-journey-binding'
 import type { PrismaClient } from '@prisma/client'
 import { logManagedJourney } from './app-managed-journey-log'
 import { after } from 'next/server'
@@ -68,6 +69,7 @@ async function readContinuationCandidate(
     if (JSON.parse(journey.blockerIdsJson).length) return pause('BLOCKERS')
     if (JSON.parse(journey.unresolvedQuestionIdsJson).length) return pause('QUESTIONS')
     if (!managedJourneyProviderEnabled(provider)) return pause('PROVIDER_DISABLED')
+    if (provider === 'CURSOR' && !(await grokJourneyMatches(tx, input))) return pause('GROK_CONNECTION')
     const session = journey.currentCoordinatorSession
     if (
       session &&

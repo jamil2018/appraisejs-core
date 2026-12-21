@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 
+import { nativeChatReplyProvider } from '@/lib/conversation/reply-selection'
 import type { ProjectChatTools } from './project-chat-tools'
 
 const fixture = vi.hoisted(() => ({
@@ -52,13 +53,13 @@ function binding(identity = 'same') {
       : 'APPRAISE_TOOL:{"name":"read_saved_report_summary","arguments":{"reportId":"report-1"}}'
   })
   return {
-    identity: { accountFingerprint: identity, bundleSha256: 'b'.repeat(64), protocol: 'cursor-acp/v1' },
+    identity: { accountFingerprint: identity, sdkVersion: '1.6.1', billingMode: 'browser', protocol: 'cursor-sdk/v1' },
     modelOptions: async () => [{ value: 'model' }],
     run,
   }
 }
 
-it.each(['CURSOR', 'CLAUDE_CODE'] as const)(
+it.each(nativeChatReplyProvider.options)(
   'passes a scoped %s continuation prompt while preserving full history for a fresh session',
   async provider => {
     const bind = provider === 'CURSOR' ? fixture.bind : fixture.claudeBind
@@ -74,7 +75,7 @@ it.each(['CURSOR', 'CLAUDE_CODE'] as const)(
       identity:
         provider === 'CLAUDE_CODE'
           ? { accountFingerprint: 'account', executableSha256: 'a'.repeat(64), protocol: 'claude-code-print/v1' }
-          : { accountFingerprint: 'account', bundleSha256: 'b'.repeat(64), protocol: 'cursor-acp/v1' },
+          : { accountFingerprint: 'account', sdkVersion: '1.6.1', billingMode: 'browser', protocol: 'cursor-sdk/v1' },
       modelOptions: async () => [{ value: 'sonnet' }],
       run,
     })

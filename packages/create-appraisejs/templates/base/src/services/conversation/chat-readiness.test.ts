@@ -7,7 +7,6 @@ function fixture() {
     refresh: vi.fn(async () => true),
     prepareClaude: vi.fn(async () => {}),
     releaseClaude: vi.fn(),
-    cursorPresence: vi.fn(async () => {}),
     prepareCursor: vi.fn<(project: string, model: string, other?: string) => Promise<boolean>>(async () => true),
   }
   return { deps, ...createChatReadiness(deps) }

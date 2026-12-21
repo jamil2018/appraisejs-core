@@ -19,7 +19,11 @@ your client and call `project_diagnostic` against the intended workspace to veri
 Open **Settings → Agent setup** in the running app to connect a provider for reviewed project-chat lookups. ChatGPT
 uses browser consent and private OS credential storage on macOS or Linux; Linux needs desktop Secret Service and
 `secret-tool`. Claude Code requires a verified, digest-pinned official executable and its own sign-in on a supported
-Mac. Grok Build requires a pinned official CLI bundle and its own sign-in on a supported Mac. Settings reports unavailable
+Mac. Grok Build uses the [official local SDK](https://docs.grok.com/build/agents-window/sdk/typescript).
+Use Node.js 22.13+ with the matching optional SDK package for macOS or Linux arm64/x64 or Windows x64.
+In **Integrations → AI providers**, choose local browser sign-in with an eligible paid Grok Build plan
+or explicitly select your own server-side `CURSOR_API_KEY`. Grok or SuperGrok alone does not qualify.
+Inference is remote and usage is billed to the selected account. Reconnect after restarting. Settings reports unavailable
 providers and connection failures without making another provider a prerequisite. A saved lookup still needs its own
 review before sending it to the selected provider. Native Codex lookups require a configured, verified macOS
 app-server executable and a connected ChatGPT account.

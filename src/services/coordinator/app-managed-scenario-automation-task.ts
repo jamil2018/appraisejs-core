@@ -23,7 +23,7 @@ import {
 import { readExploreSuccessorEvidence } from './explore-preparation-recovery-record'
 import type { ExplorePreparationEvidence } from './explore-preparation-evidence'
 import { appManagedPreparationProjection } from './app-managed-scenario-automation-projection'
-import { canRetryInterruptedDesign } from './app-managed-design-interruption'
+import { canRetryInterruptedDesign, designerCleanupEvidence } from './app-managed-design-interruption'
 import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
 import { assertChatGptJourneySchema } from './chatgpt-journey-schema'
 import { managedJourneyProvider, type ManagedJourneyProvider } from './app-managed-provider-sender'
@@ -136,7 +136,7 @@ export async function readAppManagedDesignerSuccessor(
     return (
       (!interrupted ||
         (payload.schemaVersion === 'appraise.designer-interruption-retry/v1' &&
-          payload.cleanupEvidence === 'CURSOR_ACP_WORKER_RELEASED' &&
+          payload.cleanupEvidence === designerCleanupEvidence(prior) &&
           payload.providerOutcome === 'UNKNOWN')) &&
       payload.attemptId === prior.id &&
       payload.assignmentId === prior.assignmentId &&

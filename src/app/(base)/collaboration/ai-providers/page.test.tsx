@@ -3,12 +3,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 
-vi.mock('@/services/provider-connection/cursor-cli', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/services/provider-connection/cursor-cli')>()),
-  prepareCursorSignIn: queries.prepare,
-}))
 const queries = vi.hoisted(() => ({
-  prepare: vi.fn(),
   readClaude: vi.fn(),
   readGrok: vi.fn(),
   chat: vi.fn(),
@@ -58,7 +53,6 @@ it('keeps provider management in Integrations without requiring a selected proje
   expect(screen.queryByRole('heading', { name: 'AI providers' })).toBeNull()
   settings.unmount()
   await renderProviders({})
-  expect(queries.prepare).toHaveBeenCalledOnce()
   expect(screen.getByRole('heading', { name: 'AI providers' })).toBeVisible()
   expect(screen.getByRole('link', { name: 'ChatGPT' })).toHaveAttribute(
     'href',

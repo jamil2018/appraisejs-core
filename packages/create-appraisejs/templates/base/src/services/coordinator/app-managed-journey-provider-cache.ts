@@ -1,3 +1,4 @@
+import { grokJourneyMatches, grokReconnect } from './grok-journey-binding'
 import prisma from '@/config/db-config'
 import type { JourneyProviderChoices, JourneyProviderChoiceScope } from '@/lib/quality-journey/journey-provider-choices'
 import {
@@ -180,6 +181,21 @@ export async function readCurrentManagedJourneyProviderChoices(scope: JourneyPro
       reason: 'Reconnect the ChatGPT account originally used for this Journey.',
       actionLabel: 'Manage ChatGPT connection',
     })
+  }
+  if (!journey && choices.readiness.CURSOR?.ready) {
+    const savedGrok = await prisma.qualityJourney.findFirst({
+      where: { id: journeyId, targetProjectId: scope.targetProjectId, managedWorkerProvider: 'CURSOR' },
+      select: { id: true },
+    })
+    if (savedGrok && !(await grokJourneyMatches(prisma, { journeyId, targetProjectId: scope.targetProjectId }))) {
+      choices.availableModels.CURSOR = []
+      choices.readiness.CURSOR = presentManagedJourneyProviderReadiness(scope, 'CURSOR', {
+        ready: false,
+        state: 'check_connection',
+        reason: grokReconnect,
+        actionLabel: 'Manage Grok Build connection',
+      })
+    }
   }
   return choices
 }

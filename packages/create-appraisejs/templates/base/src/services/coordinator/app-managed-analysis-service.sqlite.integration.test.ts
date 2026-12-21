@@ -1,3 +1,4 @@
+import * as grokBinding from './grok-journey-binding'
 import * as analysisContract from './app-managed-analysis-contract'
 import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { seedPreDesignerHistory } from '@/test/migrated-test-database'
@@ -91,8 +92,14 @@ const sender = vi.hoisted(() => ({
 }))
 vi.mock('@/services/provider-connection/cursor-connection-service', async original => ({
   ...(await original<typeof import('@/services/provider-connection/cursor-connection-service')>()),
+  cursorAccountFingerprint: () => 'b'.repeat(64),
   bindCursorJourney: async () => ({
-    identity: { bundleSha256: 'a'.repeat(64), accountFingerprint: 'b'.repeat(64), protocol: 'cursor-acp/v1' },
+    identity: {
+      sdkVersion: '1.6.1',
+      billingMode: 'browser',
+      accountFingerprint: 'b'.repeat(64),
+      protocol: 'cursor-sdk/v1',
+    },
     modelOptions: async () => [{ value: 'default[]', label: 'Auto' }],
     run: sender.grok,
     cleanupVerified: () => true,
@@ -413,6 +420,7 @@ describe('local managed Analysis dispatch', () => {
         where: { id: f.scope.journeyId },
         data: { managedWorkerProvider: provider },
       })
+      if (provider === 'CURSOR') vi.spyOn(grokBinding, 'grokJourneyMatches').mockResolvedValue(true)
       run.mockImplementationOnce((prompt: string) => output(prompt, true))
       const initial = await startAppManagedAnalysis(f.input, f.client)
       const first = run.mock.calls[0]![6]
@@ -456,6 +464,7 @@ describe('local managed Analysis dispatch', () => {
       where: { id: f.scope.journeyId },
       data: { managedWorkerProvider: 'CURSOR', managedWorkerModel: 'default[]' },
     })
+    vi.spyOn(grokBinding, 'grokJourneyMatches').mockResolvedValue(true)
     sender.grok.mockImplementationOnce((prompt: string) => output(prompt))
     await startAppManagedAnalysis(f.input, f.client)
     const { openJourneyConversation } = await import('../conversation/journey-conversation-service')
@@ -518,6 +527,10 @@ describe('local managed Analysis dispatch', () => {
       where: { id: f.scope.journeyId },
       data: { managedWorkerProvider: 'CURSOR' },
     })
+    expect(await continueAppManagedJourney(f.input, f.client)).toEqual({ completed: [] })
+    await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('legacy Journey')
+    expect(sender.grok).not.toHaveBeenCalled()
+    vi.spyOn(grokBinding, 'grokJourneyMatches').mockResolvedValue(true)
     sender.grok
       .mockRejectedValueOnce(new Error('invalid native response'))
       .mockImplementationOnce((prompt: string) => output(prompt))

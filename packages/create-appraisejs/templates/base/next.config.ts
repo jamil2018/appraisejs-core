@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
   ...(disableDevtools && {
     devIndicators: false,
   }),
-  serverExternalPackages: ['@napi-rs/keyring', 'undici'],
+  serverExternalPackages: ['@cursor/sdk', '@napi-rs/keyring', 'undici'],
   allowedDevOrigins: ['127.0.0.1'],
   // Suppress Turbopack NFT false positive when tracing cwd-based path helpers (import trace lists next.config).
   turbopack: {

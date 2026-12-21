@@ -30,6 +30,9 @@ type SettingsProps<T extends NativeProviderStatus> = {
   setup: { href: string; label: string }
   read: () => Promise<T>
   connect: () => Promise<T>
+  connectLabel?: string
+  alternative?: { label: string; connect: () => Promise<T> }
+  note?: string
   cancel: (attemptId: string) => Promise<T>
   disconnect: () => Promise<T>
 }
@@ -92,10 +95,12 @@ function ConnectionControl<T extends NativeProviderStatus>({
   busy,
   act,
   connect,
+  connectLabel,
+  alternative,
   cancel,
   disconnect,
   name,
-}: Pick<SettingsProps<T>, 'connect' | 'cancel' | 'disconnect' | 'name'> & {
+}: Pick<SettingsProps<T>, 'connect' | 'connectLabel' | 'alternative' | 'cancel' | 'disconnect' | 'name'> & {
   status: T
   busy: boolean
   act: (action: () => Promise<T>) => void
@@ -113,9 +118,22 @@ function ConnectionControl<T extends NativeProviderStatus>({
   }
   if (!connectableStates.has(status.state)) return null
   return (
-    <Button size="sm" disabled={busy} onClick={() => act(connect)}>
-      {busy ? `Preparing ${name}…` : `Connect ${name}`}
-    </Button>
+    <>
+      <Button size="sm" disabled={busy} onClick={() => act(connect)}>
+        {busy ? `Preparing ${name}…` : (connectLabel ?? `Connect ${name}`)}
+      </Button>
+      {alternative && (
+        <Button
+          className="mt-2 block"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => act(alternative.connect)}
+        >
+          {alternative.label}
+        </Button>
+      )}
+    </>
   )
 }
 
@@ -131,7 +149,9 @@ export function NativeProviderSettings<T extends NativeProviderStatus>(props: Se
         actionError
           ? `Couldn’t check ${props.name}. Refresh AI providers and try again.`
           : status.preparing || (busy && connectableStates.has(status.state) && !status.requiresDisconnect)
-            ? `Preparing ${props.name}… Sign-in will open automatically.`
+            ? props.alternative
+              ? `Preparing ${props.name}…`
+              : `Preparing ${props.name}… Sign-in will open automatically.`
             : status.state === 'authorizing' && !status.attemptId
               ? 'Checking your connection…'
               : status.message || props.description[status.state]
@@ -142,12 +162,15 @@ export function NativeProviderSettings<T extends NativeProviderStatus>(props: Se
           busy={busy}
           act={act}
           connect={props.connect}
+          connectLabel={props.connectLabel}
+          alternative={props.alternative}
           cancel={props.cancel}
           disconnect={props.disconnect}
           name={props.name}
         />
       }
     >
+      {props.note && <p className="text-xs text-muted-foreground">{props.note}</p>}
       {status.state === 'unavailable' && <SetupLink {...props.setup} />}
     </ProviderConnectionCard>
   )

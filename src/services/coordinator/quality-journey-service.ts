@@ -1,7 +1,8 @@
+import { requireGrokAccount } from './grok-journey-binding'
 import { grantAnalysisBrowser } from './analysis-browser-grant'
 import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
 import { appManagedAnalysisCorrectionIssuanceSchema } from './app-managed-analysis-correction-contract'
-import { canRetryInterruptedDesign } from './app-managed-design-interruption'
+import { canRetryInterruptedDesign, designerCleanupEvidence } from './app-managed-design-interruption'
 import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
 import { recordSubmissionPayloadIdentity } from './quality-journey-submission-payload-observation'
 import { contendSharedResourceDomainsForJourneyCreation } from './quality-journey-shared-resource-guard-service'
@@ -2078,7 +2079,11 @@ export async function createQualityJourneyInTransaction(
       eventType: 'JOURNEY_CREATED',
       predecessorStateHash: initial.stateHash,
       successorStateHash: initial.stateHash,
-      payloadJson: json({ revisionId, revisionHash }),
+      payloadJson: json({
+        revisionId,
+        revisionHash,
+        ...(managedWorkerProvider === 'CURSOR' ? { grokSdkAccount: requireGrokAccount() } : {}),
+      }),
     },
   })
   if (predecessor) {
@@ -2953,7 +2958,7 @@ export async function requestQualityJourneyRejectedDesignerReplacement(
             schemaVersion: interrupted
               ? 'appraise.designer-interruption-retry/v1'
               : 'appraise.designer-rejected-output-replacement/v1',
-            ...(interrupted ? { cleanupEvidence: 'CURSOR_ACP_WORKER_RELEASED', providerOutcome: 'UNKNOWN' } : {}),
+            ...(interrupted ? { cleanupEvidence: designerCleanupEvidence(attempt), providerOutcome: 'UNKNOWN' } : {}),
             attemptId: attempt.id,
             assignmentId: attempt.assignmentId,
             workItemId: attempt.workItemId,

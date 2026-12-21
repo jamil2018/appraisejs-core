@@ -376,7 +376,7 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
           stage,
           reason: `${stage}_DID_NOT_COMPLETE`,
           senderCleanupVerified: senderCleanupVerified || grokClosed,
-          ...(grokClosed ? { cleanupEvidence: 'CURSOR_ACP_CHILD_CLOSED' } : {}),
+          ...(grokClosed ? { cleanupEvidence: 'CURSOR_SDK_DISPOSED' } : {}),
           nativeSendStarted,
           recoveryEligible: Boolean(candidate),
           ...(candidate

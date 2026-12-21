@@ -139,11 +139,14 @@ export function QualityJourneyCreateForm({
     {
       value: 'default',
       disabled: missingDefault,
-      label: chatGpt
-        ? 'Provider default'
-        : defaultManagedWorkerModel[state.managedWorkerProvider]
-          ? `Default (${defaultManagedWorkerModel[state.managedWorkerProvider]})`
-          : 'Provider default',
+      label:
+        state.managedWorkerProvider === 'CURSOR' && knownModels.length
+          ? 'First listed (' + knownModels[0].label + ')'
+          : chatGpt
+            ? 'Provider default'
+            : defaultManagedWorkerModel[state.managedWorkerProvider]
+              ? `Default (${defaultManagedWorkerModel[state.managedWorkerProvider]})`
+              : 'Provider default',
     },
     ...knownModels,
     ...(savedModelMissing && state.managedWorkerModel

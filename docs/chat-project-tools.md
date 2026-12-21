@@ -2,7 +2,7 @@
 
 ## Shared catalogue
 
-ChatGPT uses the signed-in account over HTTPS. Claude Code and Grok Build use the signed-in subscription CLIs. Start the local server with APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true to enable Claude Code. Each can select the four direct reads or request catalogue groups. Discovery uses one additional sender bound to the same provider identity and selected model. Appraise sends the current question and the requested definitions, then validates a single tool call. Native Chat does not send the local tool result back to the CLI. Explicit command questions separately opt into the summaries above. The CLIs have no direct workspace tool access. Journey requests retain structured output.
+ChatGPT uses the signed-in account over HTTPS. Claude Code uses its signed-in CLI and Grok Build uses its local SDK. Start the local server with APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true to enable Claude Code. Each can select the four direct reads or request catalogue groups. Discovery uses one additional sender bound to the same provider identity and selected model. Appraise sends the current question and the requested definitions, then validates a single tool call. Native Chat does not send the local tool result back to the provider. Explicit command questions separately opt into the summaries above. The providers have no direct workspace tool access. Journey requests retain structured output.
 
 The last one or two discovered group names can be reused for five minutes within the same project, conversation, provider identity and model. The process keeps at most 128 entries. Each send rebuilds definitions from current permissions and reads fresh data.
 
@@ -67,7 +67,7 @@ Enter submits the message or starts an eligible Journey brief. Shift+Enter adds 
 
 Use the project picker below a new chat or Journey to switch projects. Hover over **Projects** in the chat sidebar or tab to its controls to add a project or collapse all project chats. Expand a project again by selecting its name.
 
-Chat and Journeys share the account model catalog. Grok Build’s Auto option keeps the provider’s exact model ID. ChatGPT choices come from GPT text models listed by the connected account. The picker can show cached choices while providers refresh. Appraise checks availability again before dispatch and never substitutes a different model for an explicit selection.
+Chat and Journeys share the account model catalog. Grok Build keeps the provider’s exact model ID. ChatGPT choices come from GPT text models listed by the connected account. The picker can show cached choices while providers refresh. Appraise checks availability again before dispatch and never substitutes a different model for an explicit selection.
 
 The Journey form opened from Chat uses the same local dependency check as New Journey for ChatGPT,
 Claude and Grok. The check runs before Start and requires no provider request. Only approved regression
@@ -77,7 +77,7 @@ Approving extra scope grants no execution permission.
 
 ## Live replies
 
-Claude Code and Grok Build use the signed-in subscription CLIs. Start the local server with APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true to enable Claude Code. For an ordinary message the CLI can answer in text or select up to four distinct independent reads by name in one response. Appraise supports saved scenario inventory, latest saved report, recent run outcomes and Studio inventory. It checks the selection, supplies the project locally and displays the saved facts. The CLI receives no lookup results, project identifiers or filesystem access from this mechanism. Ordinary text previews stream as they arrive. Lookup selections wait for the complete response and cannot supply arguments or chain actions. Journey requests keep their structured output. ChatGPT withholds mixed tool responses until terminal validation. Tool-free synthesis can stream to the user while worker text stays private. A complete terminal frame can be processed while the transport closes.
+Claude Code uses its signed-in CLI and Grok Build uses its local SDK. Start the local server with APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true to enable Claude Code. For an ordinary message the provider can answer in text or select up to four distinct independent reads by name in one response. Appraise supports saved scenario inventory, latest saved report, recent run outcomes and Studio inventory. It checks the selection, supplies the project locally and displays the saved facts. The provider receives no lookup results, project identifiers or filesystem access from this mechanism. Ordinary text previews stream as they arrive. Lookup selections wait for the complete response and cannot supply arguments or chain actions. Journey requests keep their structured output. ChatGPT withholds mixed tool responses until terminal validation. Tool-free synthesis can stream to the user while worker text stays private. A complete terminal frame can be processed while the transport closes.
 
 If Claude Code cannot renew access, unlock the macOS login keychain if needed and reconnect in **Integrations → AI providers**. A local CLI sign-in check alone cannot confirm that the provider accepts a request.
 
@@ -85,7 +85,7 @@ While a reply is in progress, Chat shows the provider, elapsed time and current 
 
 Stop cancels the request and preserves the draft. Press Enter with the unchanged draft to recover the same turn. A saved interruption is never replaced by a partial answer. Send a new turn to ask again after a confirmed interruption.
 
-Successful model lists can be reused for five minutes for the same account and runtime. A request in the final minute starts one background refresh while the list is still valid. ChatGPT can use the verified picker list and keys the cache by a token digest. Claude Code reuses a recent Chat account fingerprint for model selection and still checks the live subscription before every write. Both native providers can check the bound account in parallel with resolving the current verified executable. A changed identity or digest blocks dispatch. Appraise rechecks account identity before sending. Set `APPRAISE_CHAT_TIMINGS=1` for per-send random trace IDs and elapsed server milliseconds. The Grok path distinguishes cold and warm transports and separates account, catalogue, reservation, final verification, profile access, launch, ACP setup, prompt write, first update, first emitted text, terminal validation and persistence. Prompt write to first update includes upstream and transport time. Browser paint requires separate measurement. Receipts exclude message text, paths, accounts, model names and tokens.
+Successful model lists can be reused for five minutes for the same account and runtime. A request in the final minute starts one background refresh while the list is still valid. ChatGPT can use the verified picker list and keys the cache by a token digest. Claude Code reuses a recent Chat account fingerprint for model selection and still checks the live subscription before every write. A changed identity blocks dispatch. Appraise rechecks account identity before sending. Set `APPRAISE_CHAT_TIMINGS=1` for per-send random trace IDs and elapsed server milliseconds. The Grok path records account verification, prompt dispatch, first update and first emitted text. Prompt write to first update includes upstream and transport time. Browser paint requires separate measurement. Receipts exclude message text, paths, accounts, model names and tokens.
 
 ### Agent control bus
 
@@ -95,31 +95,37 @@ Apply database migrations before starting the updated app. All app-managed agent
 - Managed Journey analysis, discovery, scenario automation and triage dispatch through the same bus after the worker reservation is armed. The Journey attempt remains the durable owner of the work, including deadlines, approval decisions, output validation and cleanup. Stage proposals and advisory reviews use separate scoped calls and cannot approve or execute work.
 - Provider-assisted workspace lookups retain their durable read reservation. Local commands without an agent and explicit review actions remain local. Catalogue discovery, delegated subcalls and synthesis stay inside their parent turn. Background readiness sends no user prompt.
 
-### Grok Build connection reuse
+### Grok Build local SDK
 
-Appraise launches Grok Build ACP in Ask mode with `--trust` for its own disposable working directory.
-The CLI receives that directory for each new session. The project checkout is outside the sandbox.
-The read-only workspace policy denies file tools, shell commands, web fetches and MCP, and Appraise rejects tool requests.
+Use the [connection steps and billing choices](product/chat.md) before sending.
+The server loads the published [TypeScript SDK](https://docs.grok.com/build/agents-window/sdk/typescript)
+(`@cursor/sdk` 1.6.1) and its matching native package from the Node installation. The
+[package terms](https://cursor.com/terms-of-service) apply. Keep the packages external to the Next.js bundle.
+The scaffold distributes dependency declarations and no vendor binaries. Install on the target OS with optional
+dependencies. The SDK requires Node.js 22.13+ and publishes macOS and Linux arm64/x64 and Windows x64 packages.
+Other architectures, Bun, missing helpers and custom backend or website endpoints are unavailable. These package
+targets do not establish live OS support. Strict engine checks can refuse installation on older Node releases.
 
-On macOS the server caches one compressed public Grok Build release archive in `~/.appraise-cursor-cli-cache`. Each cold start still reads the current release metadata and checksum. Appraise verifies a private copy before extraction and runs the compatibility probe. A missing or mismatched archive requires a verified download. A pinned CLI uses its original path. The cache contains no sign-in data.
+`Cursor.auth.login` opens the local browser. Appraise supplies `store: null`, retains the returned key only
+in memory and always passes the selected key explicitly to account, catalog and local agent calls. Appraise
+never reads a CLI profile or the shared SDK login store. Disconnect invalidates outstanding bindings, cancels
+local runs and discards cached checkpoints. Remote outcomes may still be unknown. The existing `CURSOR` and
+`CURSOR_CLI` database identifiers remain stable for old records. New dispatches use `cursor-sdk/v1`.
 
-Appraise keeps an initialized Grok Build process warm after model discovery or a successful Chat send while the app is open. Without a browser pulse, unclaimed discovery expires after 20 seconds and a completed send after 60 seconds. The first ordinary Chat send can claim it after the account, sign-in revision and bundle match. Discovery sends no user message. If discovery finishes before a browser connects, the first tab triggers missing session preparation. The Chat composer requests preparation after Grok model choices settle for 300 ms. Appraise checks project scope, the current account and the listed models before preparing sessions. While a tab is present or during the post-send grace period the idle process prepares fresh empty sessions without prompts. With routing or delegation enabled, each selected model gets its own supervised ACP process, private workspace and ordered response reader. At most two idle processes are kept. This trades extra idle memory for independent preparation. A send waits only for preparation on its own process. Each process prepares its own empty session for the next cold start. A failed preparation discards the affected worker. The initial cold handshake has a 35-second preparation budget and subsequent refills have 15 seconds. A catalogue refresh can borrow a matching idle process without changing its project or model binding.
-
-Each app tab sends a random page ID and presence event to the same-origin loopback endpoint every 20 seconds. The heartbeat sends no prompts and does not initiate sign-in. Explicitly closing the last tab allows 60 seconds for reopening. If the browser crashes or suspends timers, a missing heartbeat expires after 90 seconds. Ordinary background tabs remain eligible. A suspended or discarded tab may need a cold start. A pending response can finish before release.
-
-There is no prompt-count limit. After two hours the idle process retires and the next live heartbeat requests fresh model discovery. Network recovery and long pauses can also trigger replacement. A failed refresh leaves the next send on the cold path. Appraise retains the local CLI process, not a guaranteed remote socket. The private workspace, constrained relay and encrypted profile lease stay open with that process. Idle expiry or rotation closes them through the original supervisor. Parallel conversations never send simultaneously through the same process.
-
-Messages and new conversations can share a transport only within one project, account, sign-in revision, CLI bundle and selected model or configured model pair. Switching between the two models preserves that binding. An unused prepared session older than 30 seconds is discarded on access. This local limit is independent of the process lifetime. Every message checks Ask mode and model selection. The server rejects duplicate session IDs and mismatched reply updates. It checks the current account and CLI before dispatch even on a warm hit. A quick preparation skips the connection banner. A dead idle process is replaced before use. Failed or cancelled turns with uncertain outcomes discard their transport without automatically resending a prompt. Signing in or out retires both idle processes.
-
-For ordinary Grok Build replies, Appraise can reuse the conversation’s ACP session when the account, project, model, routing and last completed reply still match. Each live process retains up to eight sessions for up to 30 minutes of inactivity. The process can exit sooner. A restart or cache miss rebuilds the prompt from eligible, completed exchanges in the local conversation. Appraise considers the most recent 24 rows and includes up to 24,000 characters of scoped history. ChatGPT and Claude Code use the same recovery history if their sessions are unavailable.
+Each agent receives an empty virtual filesystem, no tools and no ambient settings. Appraise validates the
+assistant text, rejects SDK tool or permission requests and runs its own project checks. The SDK requires
+a model. Standalone lookups and Journeys without an explicit model use the first listed ID. Explicit IDs
+must still be in the account catalog. Local JSONL checkpoints in private temporary directories can contain
+prompts and replies. Protect the host’s temporary storage, especially after a crash. At most eight idle
+checkpoints are retained for up to 30 minutes in Chat or three minutes for Journey roles. Only an exact
+confirmed previous turn in the same scope can resume. Cold turns use the complete current assignment or
+eligible local Chat history. Appraise never requests interrupted-turn resume or resends an uncertain prompt.
 
 For ChatGPT, Appraise opens a dedicated [Responses WebSocket](https://developers.openai.com/api/docs/guides/websocket-mode) for each eligible conversation or Journey role. It keeps up to eight idle connections for at most 30 minutes from opening. Only a verified previous response on the same connection can supply context. Requests keep `store: false`. If the connection cannot open, the ordinary HTTP request includes the full local context. Changing sign-in closes the connections. A failed request after dispatch requires normal recovery.
 
 Claude Code uses `--session-id` for new sessions and `--resume` for confirmed follow-ups. The CLI still starts a fresh process and checks the account and executable on each dispatch. Its private Appraise profile can contain transcripts of prompts and replies. Protect that profile alongside the local database. On subsequent use, Appraise prunes inactive sessions after 24 hours and limits retained scopes to 128. Missing or expired transcripts cause a new session with the saved context. Standalone lookups, commands, titles and delegated work do not resume the conversation.
 
 If Appraise cannot verify that a Claude child process stopped, it blocks reuse and leaves that transcript for inspection. Verify that the original process has stopped and reconcile the outstanding attempt before restarting the app. A restart creates a new session scope and restores the next authorized turn from saved records. Never resend an uncertain assignment solely because a session expired.
-
-When a reused Grok Build session explicitly reports that it expired or is missing during the Ask mode check, Appraise opens a fresh session before sending the full prompt. Once a prompt has been written, the transport never replays it. A disconnect during a reply leaves the outcome uncertain. Check the saved conversation before sending again.
 
 After a crash, reopen the conversation. An expired reservation reconciles on read or the next reservation after 185 seconds. Keep the additive migration and saved conversations. See the [local measurements](../tasks/agent-runtime/local-warm-chat-evidence.md) for coverage and limitations.
 

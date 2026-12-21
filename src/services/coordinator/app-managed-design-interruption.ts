@@ -1,3 +1,4 @@
+import { grokDispatchIdentity } from './grok-journey-binding'
 import type { Prisma, QualityJourney, QualityJourneyWorkAttempt } from '@prisma/client'
 import { z } from 'zod'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
@@ -41,12 +42,18 @@ export async function originalClaimMatches(
   )
 }
 
-const cursorIdentity = z.object({
+const acpIdentity = z.object({
   provider: z.literal('CURSOR'),
   protocol: z.literal('cursor-acp/v1'),
   accountFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   bundleSha256: z.string().regex(/^[a-f0-9]{64}$/),
 })
+const cursorIdentity = z.union([acpIdentity, grokDispatchIdentity.extend({ provider: z.literal('CURSOR') })])
+export function designerCleanupEvidence(attempt: QualityJourneyWorkAttempt) {
+  return JSON.parse(attempt.managedDispatchIdentityJson!).protocol === 'cursor-sdk/v1'
+    ? 'CURSOR_SDK_DISPOSED'
+    : 'CURSOR_ACP_WORKER_RELEASED'
+}
 const interruptedDesign = z
   .object({
     state: z.literal('UNKNOWN'),
@@ -85,7 +92,11 @@ export async function canRetryInterruptedDesign(
   )
     return false
   const marker = interruptedDesign.safeParse(JSON.parse(attempt.failureJson))
-  if (!marker.success) return false
+  if (
+    !marker.success ||
+    (designerCleanupEvidence(attempt) === 'CURSOR_SDK_DISPOSED' && !marker.data.senderCleanupVerified)
+  )
+    return false
   const scope = { journeyId: journey.id, targetProjectId: journey.targetProjectId }
   if (
     !(await originalClaimMatches(

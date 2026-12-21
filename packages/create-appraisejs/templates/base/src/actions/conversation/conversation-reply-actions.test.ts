@@ -27,7 +27,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/services/conversation/native-chat-reply-provider', () => ({
   bindNativeChatReply: async (_provider: string, _model: string, ready: () => void) => {
     ready()
-    return Object.assign(mocks.ask, { identity: { accountFingerprint: 'fixture', bundleSha256: 'bundle' } })
+    return Object.assign(mocks.ask, {
+      identity: { accountFingerprint: 'fixture', protocol: 'cursor-sdk/v1', sdkVersion: '1.6.1' },
+    })
   },
 }))
 vi.mock('@/services/conversation/chat-journal', () => ({

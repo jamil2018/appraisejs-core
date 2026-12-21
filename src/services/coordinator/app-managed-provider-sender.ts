@@ -1,3 +1,4 @@
+import { grokDispatchIdentity, grokJourneyMatches, grokReconnect } from './grok-journey-binding'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { z } from 'zod'
 import {
@@ -7,7 +8,7 @@ import {
   runManagedAnalysis,
 } from '@/lib/quality-journey/codex-app-server/managed-analysis-sender'
 import { assertClaudeCodeJourneyRequest } from '@/services/provider-connection/claude-code-cli'
-import { assertCursorJourneyRequest } from '@/services/provider-connection/cursor-acp'
+import { assertCursorJourneyRequest } from '@/services/provider-connection/cursor-sdk'
 import {
   bindClaudeCodeJourneySender,
   classifyClaudeCodeJourneyFailure,
@@ -33,12 +34,6 @@ const claudeDispatchIdentity = z.object({
   accountFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   protocol: z.literal('claude-code-print/v1'),
 })
-const cursorDispatchIdentity = z.object({
-  bundleSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  accountFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-  protocol: z.literal('cursor-acp/v1'),
-})
-
 export function managedJourneyProvider(journey: { managedWorkerProvider?: string | null }): ManagedJourneyProvider {
   if (journey.managedWorkerProvider === 'CHATGPT') return 'CHATGPT'
   if (journey.managedWorkerProvider === 'CLAUDE_CODE') return 'CLAUDE_CODE'
@@ -68,6 +63,7 @@ export async function assertManagedProviderAtReservation(
   preferences: ManagedWorkerPreferences = {},
   expectedChatGptAccount?: string | null,
 ) {
+  if (provider === 'CURSOR' && !(await grokJourneyMatches(tx, input))) throw new ServiceError(grokReconnect, 'CONFLICT')
   const journey = await tx.qualityJourney.findFirst({
     where: { id: input.journeyId, targetProjectId: input.targetProjectId },
   })
@@ -124,6 +120,7 @@ export async function journeyRoleSession(
     journeyId,
     targetProjectId,
     role,
+    matchesGrok: (fingerprint: string) => grokJourneyMatches(client, owner, fingerprint),
     key: createHash('sha256')
       .update(JSON.stringify([targetProjectId, journeyId, cycleId, role, sessionId, coordinatorGeneration]))
       .digest('hex'),
@@ -212,7 +209,9 @@ export async function bindManagedJourneySender(
   }
   if (provider === 'CURSOR') {
     const sender = await bindCursorJourney(undefined, role, runtime)
-    const identity = cursorDispatchIdentity.parse(sender.identity)
+    const identity = grokDispatchIdentity.parse(sender.identity)
+    if (scope && !(await scope.matchesGrok(identity.accountFingerprint)))
+      throw new ServiceError(grokReconnect, 'CONFLICT')
     const managedDispatchIdentityJson = canonicalContractJson({
       provider,
       ...identity,
@@ -221,6 +220,7 @@ export async function bindManagedJourneySender(
     return {
       provider,
       managedDispatchIdentityJson,
+      assertReady: sender.assertReady,
       run: (prompt: string, outputSchema?: object, custody?: DispatchCustody) =>
         sender.run(
           prompt,

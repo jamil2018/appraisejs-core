@@ -1,3 +1,4 @@
+import { grokJourneyMatches, grokReconnect } from '../coordinator/grok-journey-binding'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import prisma from '@/config/db-config'
@@ -113,6 +114,8 @@ export async function replyToJourneyDiscussion(input: {
       : await bindNativeChatReply(provider, model, () => preparing('models'), targetProjectId, undefined, true)
   try {
     signal?.throwIfAborted()
+    if (provider === 'CURSOR' && !(await grokJourneyMatches(prisma, scope, ask.identity.accountFingerprint)))
+      throw new ServiceError(grokReconnect, 'CONFLICT')
     if (provider !== 'CHATGPT') {
       const previous = await prisma.qualityJourneyWorkAttempt.findFirst({
         where: { workItem: scope, managedDispatchIdentityJson: { not: null }, status: 'COMPLETED' },

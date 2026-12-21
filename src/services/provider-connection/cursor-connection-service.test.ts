@@ -1,164 +1,112 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import { grokFixture } from '@/test/grok-sdk-fixture'
 
-const { runJourney, runModels } = vi.hoisted(() => ({ runJourney: vi.fn(), runModels: vi.fn() }))
-vi.mock('./cursor-acp', () => ({ requestCursorJourney: runJourney, requestCursorModelOptions: runModels }))
+afterEach(() => vi.unstubAllEnvs())
 
-import type { CursorCli } from './cursor-cli'
-import { createCursorConnection } from './cursor-connection-service'
-
-vi.mock('./cursor-chat-transport', () => ({
-  createCursorChatTransport: () => ({
-    discover: (cli: CursorCli) => cli.lookup(runModels, AbortSignal.timeout(1000)),
-    reusable: () => false,
-    clear: async () => {},
-  }),
-}))
-
-function cli(bundleSha256: string, userId = 123, status = 'authenticated') {
-  return {
-    bundleSha256,
-    auth: vi.fn().mockResolvedValue({
-      exitCode: 0,
-      output: JSON.stringify({
-        status,
-        isAuthenticated: true,
-        hasAccessToken: true,
-        hasRefreshToken: true,
-        userInfo: { userId },
-      }),
-    }),
-    lookup: vi.fn().mockResolvedValue('{"status":"ok"}'),
-  } satisfies CursorCli
-}
-
-it.each([
-  ['TEST_SCENARIO_DESIGNER', 300_000],
-  ['AUTOMATOR', 180_000],
-  [undefined, 180_000],
-] as const)('limits %s to the selected deadline', async (role, deadline) => {
-  const selected = cli('a'.repeat(64))
-  const sender = await createCursorConnection(async () => selected).bindJourney(undefined, role)
-  const timeout = vi.spyOn(AbortSignal, 'timeout')
-  try {
-    await sender.run('proposal')
-    expect(timeout).toHaveBeenCalledWith(deadline)
-  } finally {
-    timeout.mockRestore()
-  }
-})
-
-it('owns a single dispatch tied to the selected bundle and account', async () => {
-  const selected = cli('a'.repeat(64))
-  const connection = createCursorConnection(async () => selected)
-  const sender = await connection.bindJourney()
-  expect(sender.identity).toEqual({
-    bundleSha256: selected.bundleSha256,
-    accountFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
-    protocol: 'cursor-acp/v1',
-  })
-  await expect(sender.run('proposal', undefined, { managedWorkerModel: 'auto' })).resolves.toBe('{"status":"ok"}')
-  await expect(sender.run('proposal')).rejects.toThrow('Connect Grok Build')
-  expect(selected.lookup).toHaveBeenCalledOnce()
-  expect(selected.lookup).toHaveBeenCalledWith(expect.any(Function), expect.any(AbortSignal), { journey: true })
-})
-
-it.each([cli('b'.repeat(64)), cli('a'.repeat(64), 456)])(
-  'refuses to dispatch when the bundle or account changes',
-  async replacement => {
-    const resolve = vi
-      .fn()
-      .mockResolvedValueOnce(cli('a'.repeat(64)))
-      .mockResolvedValue(replacement)
-    const sender = await createCursorConnection(resolve).bindJourney()
-    await expect(sender.run('proposal')).rejects.toThrow('Connect Grok Build')
-    expect(replacement.lookup).not.toHaveBeenCalled()
-  },
-)
-
-it.each(['unauthenticated', 'partially-authenticated'])(
-  'refuses Journey binding for %s status even when legacy auth flags are true',
-  async status => {
-    const selected = cli('a'.repeat(64), 123, status)
-    await expect(createCursorConnection(async () => selected).bindJourney()).rejects.toThrow('Connect Grok Build')
-    expect(selected.lookup).not.toHaveBeenCalled()
-  },
-)
-
-it('reuses the bound account and cached model catalog', async () => {
-  const selected = cli('a'.repeat(64))
-  runModels.mockResolvedValue([{ value: 'auto', label: 'Auto' }])
-  const connection = createCursorConnection(async () => selected)
-  const sender = await connection.bindJourney()
-  const first = await sender.modelOptions()
-  const second = await sender.modelOptions()
-  expect(first).toBe(second)
-  expect(selected.auth).toHaveBeenCalledTimes(1)
-  expect(selected.lookup).toHaveBeenCalledOnce()
-  await connection.signOut()
-  await expect(sender.modelOptions()).rejects.toThrow('Connect Grok Build')
-})
-
-it('deduplicates simultaneous catalog reads through bound and public entry points', async () => {
-  const selected = cli('a'.repeat(64))
-  const gate = Promise.withResolvers<Array<{ value: string; label: string }>>()
-  selected.lookup.mockImplementation(async () => gate.promise as never)
-  const connection = createCursorConnection(async () => selected)
-  const sender = await connection.bindJourney()
-  const first = sender.modelOptions()
-  const second = connection.modelOptions()
-  await vi.waitFor(() => expect(selected.lookup).toHaveBeenCalledOnce())
-  gate.resolve([{ value: 'auto', label: 'Auto' }])
-  expect(await first).toEqual([{ value: 'auto', label: 'Auto' }])
-  expect(await second).toEqual([{ value: 'auto', label: 'Auto' }])
-})
-
-it('returns immediately during cold preparation and starts just one login after verification', async () => {
-  const ready = Promise.withResolvers<CursorCli>()
-  const login = Promise.withResolvers<{ exitCode: number; output: string }>()
-  const auth = vi.fn<CursorCli['auth']>().mockReturnValue(login.promise)
-  const resolve = vi.fn(() => ready.promise)
-  const connection = createCursorConnection(resolve, async () => true)
-  const preparing = { state: 'authorizing', preparing: true, attemptId: expect.any(String) }
-  expect(await connection.signIn()).toEqual(preparing)
-  expect(await connection.signIn()).toEqual(preparing)
-  expect(resolve).toHaveBeenCalledOnce()
-  expect(auth).not.toHaveBeenCalled()
-  ready.resolve({ ...cli('a'.repeat(64)), auth })
-  await vi.waitFor(() => expect(auth).toHaveBeenCalledOnce())
-  expect(await connection.status()).toEqual(preparing)
-  auth.mock.calls[0][2]?.()
-  expect(await connection.status()).toEqual({ state: 'authorizing', attemptId: expect.any(String) })
-  login.resolve({ exitCode: 1, output: '' })
-  await vi.waitFor(async () => expect((await connection.status()).state).toBe('failed'))
-})
-
-it('does not launch Grok when preparation completes after cancellation', async () => {
-  const ready = Promise.withResolvers<CursorCli>()
-  const selected = cli('a'.repeat(64))
-  const connection = createCursorConnection(
-    () => ready.promise,
-    async () => true,
-  )
-  const first = await connection.signIn()
-  expect(first.attemptId).toBeTruthy()
-  expect((await connection.cancel(first.attemptId!)).state).toBe('disconnected')
-  ready.resolve(selected)
-  await new Promise(resolve => setImmediate(resolve))
-  expect(selected.auth).not.toHaveBeenCalled()
+it('requires a deliberate billing choice and never falls through to ambient SDK credentials', async () => {
+  vi.stubEnv('CURSOR_API_KEY', 'synthetic-user')
+  vi.stubEnv('GROK_BUILD_API_KEY', 'synthetic-other')
+  const { connection, login, me, list, create } = grokFixture()
   expect(await connection.status()).toEqual({ state: 'disconnected' })
+  expect(await connection.modelOptions()).toBeUndefined()
+  await connection.signIn('browser')
+  await vi.waitFor(async () => expect(await connection.status()).toMatchObject({ state: 'connected', mode: 'browser' }))
+  expect(login).toHaveBeenCalledWith(
+    expect.objectContaining({ store: null, openBrowser: true, onLoginUrl: expect.any(Function) }),
+  )
+  const browser = await connection.bindJourney()
+  await browser.run('hello', undefined, {}, undefined, undefined, () => {})
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      apiKey: 'synthetic-browser',
+      tools: [],
+      local: expect.objectContaining({ settingSources: [], fs: { empty: true } }),
+    }),
+  )
+  expect(create.mock.calls[0]?.[0]).not.toHaveProperty('cloud')
+  expect(me).toHaveBeenLastCalledWith({ apiKey: 'synthetic-browser' })
+  expect(list).toHaveBeenCalledWith({ apiKey: 'synthetic-browser' })
+  await connection.signOut()
+  expect(await connection.signIn('api-key')).toMatchObject({ state: 'connected', mode: 'api-key' })
+  const key = await connection.bindJourney()
+  expect(key.identity.accountFingerprint).not.toBe(browser.identity.accountFingerprint)
+  await key.modelOptions()
+  expect(list).toHaveBeenLastCalledWith({ apiKey: 'synthetic-user' })
+  vi.stubEnv('CURSOR_API_KEY', undefined)
+  await expect(key.run('changed')).rejects.toThrow()
+  expect(await connection.status()).toEqual({ state: 'disconnected' })
+  expect(await connection.signIn('api-key')).toMatchObject({ state: 'failed' })
+  expect(login).toHaveBeenCalledOnce()
+  expect(create).toHaveBeenCalledOnce()
 })
 
-it('aborts Grok without logging out and protects a later attempt', async () => {
-  const login = Promise.withResolvers<{ exitCode: number; output: string }>()
-  const auth = vi.fn<CursorCli['auth']>().mockReturnValue(login.promise)
-  const connection = createCursorConnection(async () => ({ ...cli('a'.repeat(64)), auth }))
-  const first = await connection.signIn()
-  expect((await connection.cancel(first.attemptId!)).state).toBe('disconnected')
-  expect(auth.mock.calls[0][1]?.aborted).toBe(true)
-  const retry = await connection.signIn()
-  expect(await connection.cancel(first.attemptId!)).toEqual(retry)
-  expect(auth.mock.calls[1][1]?.aborted).toBe(false)
-  await connection.cancel(retry.attemptId!)
-  login.reject(new Error('cancelled'))
-  expect(auth.mock.calls.map(([cmd]) => cmd)).toEqual(['login', 'login'])
+it('ignores a cancelled browser completion and protects a newer attempt', async () => {
+  const { connection, login } = grokFixture()
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof login>>>()
+  login.mockReturnValueOnce(pending.promise)
+  const first = await connection.signIn('browser')
+  await connection.cancel(first.attemptId!)
+  const next = await connection.signIn('browser')
+  await connection.cancel(first.attemptId!)
+  expect(next.attemptId).not.toBe(first.attemptId)
+  pending.resolve({ apiKey: 'late', apiKeyExpiresAtMs: Date.now() + 60_000 })
+  await vi.waitFor(async () => expect(await connection.status()).toMatchObject({ state: 'connected' }))
+})
+
+it('reuses only a confirmed scoped checkpoint and rejects tools, mismatched streams and nonterminal output without replay', async () => {
+  vi.stubEnv('CURSOR_API_KEY', 'synthetic-user')
+  const { connection, send, output, create, resume, dispose } = grokFixture()
+  await connection.signIn('api-key')
+  const run = async (project: string, turn: string, previousTurn?: string) => {
+    const sender = await connection.bindJourney({ project, model: 'fixture' })
+    return sender.run('full', undefined, { managedWorkerModel: 'fixture' }, undefined, undefined, () => {}, {
+      key: 'chat',
+      turn,
+      previousTurn,
+      continuationPrompt: 'delta',
+    })
+  }
+  await run('p', 'one')
+  await run('p', 'two', 'one')
+  await run('other', 'three', 'two')
+  expect(send.mock.calls.map(([text]) => text.split('\n').at(-1))).toEqual(['full', 'delta', 'full'])
+  expect(resume).toHaveBeenCalledOnce()
+  expect(create).toHaveBeenCalledTimes(2)
+  output.tool = true
+  await expect(run('p', 'four', 'two')).rejects.toThrow()
+  output.tool = false
+  output.runId = 'foreign'
+  await expect(run('p', 'five', 'four')).rejects.toThrow()
+  output.runId = 'run'
+  output.status = 'error'
+  await expect(run('p', 'six')).rejects.toThrow()
+  expect(send).toHaveBeenCalledTimes(6)
+  expect(dispose).toHaveBeenCalledTimes(6)
+  await connection.signOut()
+})
+
+it('disposes on stop, suppresses late text and never treats unverified cleanup as proof', async () => {
+  vi.stubEnv('CURSOR_API_KEY', 'synthetic-user')
+  const { connection, send, dispose } = grokFixture()
+  await connection.signIn('api-key')
+  const sender = await connection.bindJourney()
+  const stop = new AbortController()
+  const delta = vi.fn(() => stop.abort())
+  dispose.mockRejectedValueOnce(new Error('fixture'))
+  await expect(sender.run('question', undefined, {}, stop.signal, undefined, delta)).rejects.toThrow()
+  expect(delta).toHaveBeenCalledOnce()
+  expect(sender.cleanupVerified()).toBe(false)
+  await expect(sender.run('retry')).rejects.toThrow()
+  expect(send).toHaveBeenCalledOnce()
+
+  const early = await connection.bindJourney()
+  const starting = new AbortController()
+  send.mockImplementationOnce(async () => {
+    starting.abort()
+    throw starting.signal.reason
+  })
+  await expect(early.run('question', undefined, {}, starting.signal)).rejects.toThrow()
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(dispose).toHaveBeenCalledTimes(2)
+  expect(early.cleanupVerified()).toBe(false)
 })

@@ -1,3 +1,4 @@
+import * as grokBinding from './grok-journey-binding'
 import { seedPreDesignerHistory } from '@/test/migrated-test-database'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
@@ -80,6 +81,7 @@ vi.mock('@/lib/quality-journey/codex-app-server/managed-analysis-sender', () => 
   observeManagedAnalysisCleanup: localSender.cleanup,
 }))
 vi.mock('@/services/provider-connection/cursor-connection-service', () => ({
+  cursorAccountFingerprint: () => 'b'.repeat(64),
   bindCursorJourney: localSender.cursorBind,
 }))
 vi.mock(import('@/services/provider-connection/claude-code-journey-sender'), async importOriginal => ({
@@ -89,6 +91,7 @@ vi.mock(import('@/services/provider-connection/claude-code-journey-sender'), asy
 const fixtures: Awaited<ReturnType<typeof createProviderFixture>>[] = []
 const digest = (character: string) => `sha256:${character.repeat(64)}`
 afterEach(async () => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   plan.account = 'a'.repeat(64)
@@ -2044,12 +2047,18 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
         where: { id: f.scope.journeyId },
         data: { managedWorkerProvider: 'CURSOR' },
       })
+      vi.spyOn(grokBinding, 'grokJourneyMatches').mockResolvedValue(true)
       const run = vi
         .fn()
         .mockRejectedValueOnce(new Error('private failure'))
         .mockImplementation(async (prompt: string) => scenarioOutput(prompt))
       localSender.cursorBind.mockResolvedValue({
-        identity: { bundleSha256: 'a'.repeat(64), accountFingerprint: 'b'.repeat(64), protocol: 'cursor-acp/v1' },
+        identity: {
+          sdkVersion: '1.6.1',
+          billingMode: 'browser',
+          accountFingerprint: 'b'.repeat(64),
+          protocol: 'cursor-sdk/v1',
+        },
         run,
         cleanupVerified: () => true,
       })
@@ -2068,7 +2077,20 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
       const failure = JSON.parse(original.failureJson!)
       expect(failure.senderCleanupVerified).toBe(true)
       expect(original.failureJson).not.toContain('private failure')
-      if (legacy) failure.senderCleanupVerified = false
+      if (legacy) {
+        failure.senderCleanupVerified = false
+        await f.client.qualityJourneyWorkAttempt.update({
+          where: { id: original.id },
+          data: {
+            managedDispatchIdentityJson: canonicalContractJson({
+              provider: 'CURSOR',
+              bundleSha256: 'a'.repeat(64),
+              accountFingerprint: 'b'.repeat(64),
+              protocol: 'cursor-acp/v1',
+            }),
+          },
+        })
+      }
       const where = { id: original.id }
       const request = {
         ...(await f.input('TEST_SCENARIO_DESIGNER')),

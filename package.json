@@ -116,6 +116,7 @@
     "@base-ui/react": "^1.9.0",
     "@codemirror/lang-jinja": "^6.0.0",
     "@cucumber/tag-expressions": "9.1.0",
+    "@cursor/sdk": "1.6.1",
     "@faker-js/faker": "^10.5.0",
     "@monaco-editor/react": "^4.7.0",
     "@napi-rs/keyring": "2.1.3",

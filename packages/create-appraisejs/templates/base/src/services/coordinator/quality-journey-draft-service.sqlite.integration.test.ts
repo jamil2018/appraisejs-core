@@ -2,7 +2,8 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PrismaClient } from '@prisma/client'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as grok from '@/services/provider-connection/cursor-connection-service'
 import { hashQualityJourneyRequirement } from '@/lib/quality-journey'
 import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
 import {
@@ -14,6 +15,7 @@ import {
   saveQualityJourneyDraft,
   restoreQualityJourneyDraft,
 } from './quality-journey-draft-service'
+import { grokJourneyMatches } from './grok-journey-binding'
 import { createAppManagedJourney, createQualityJourney } from './quality-journey-service'
 
 const workspaces: string[] = []
@@ -372,8 +374,9 @@ describe('Quality Journey drafts', () => {
     }
   })
 
-  it('confirms one Cursor Journey with its selected model and replays the exact draft confirmation', async () => {
+  it('confirms one Grok Build Journey with its selected model and replays the exact draft confirmation', async () => {
     const client = await fixture()
+    const account = vi.spyOn(grok, 'cursorAccountFingerprint').mockReturnValue(undefined)
     try {
       const requirement = { objective: 'Check guest checkout', environmentIds: ['draft-environment'] }
       const { draft } = await createQualityJourneyDraft(
@@ -393,7 +396,13 @@ describe('Quality Journey drafts', () => {
         expectedDraftHash: draft.draftHash,
         requirementHash: hashQualityJourneyRequirement(requirement),
       }
+      await expect(confirmQualityJourneyDraft(confirmation, client)).rejects.toThrow(/Connect Grok Build/)
+      expect(await client.qualityJourney.count()).toBe(0)
+      account.mockReturnValue('a'.repeat(64))
       const confirmed = await confirmQualityJourneyDraft(confirmation, client)
+      const scope = { journeyId: confirmed.journeyId, targetProjectId: confirmation.targetProjectId }
+      expect(await grokJourneyMatches(client, scope)).toBe(true)
+      expect(await grokJourneyMatches(client, scope, 'b'.repeat(64))).toBe(false)
       expect(await confirmQualityJourneyDraft(confirmation, client)).toEqual({
         replayed: true,
         journeyId: confirmed.journeyId,
@@ -404,6 +413,7 @@ describe('Quality Journey drafts', () => {
       })
       expect(await client.qualityJourney.count()).toBe(1)
     } finally {
+      account.mockRestore()
       await client.$disconnect()
     }
   })

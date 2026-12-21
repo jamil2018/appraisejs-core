@@ -32,7 +32,9 @@ type Reply =
   | { status: keyof typeof rejectedReplies | 'connect' | 'unconfirmed' }
 type Bound = ((content: string, signal: AbortSignal, onDelta: (text: string) => void) => Promise<Reply>) & {
   identity: { accountFingerprint: string } & (
-    { bundleSha256: string } | { executableSha256: string } | { protocol: 'chatgpt-plan-responses/v1' }
+    | { protocol: 'cursor-sdk/v1'; sdkVersion: string }
+    | { executableSha256: string }
+    | { protocol: 'chatgpt-plan-responses/v1' }
   )
 }
 
@@ -69,8 +71,8 @@ export async function controlledChatReply(
   const timeout = AbortSignal.timeout(selection.provider === 'CHATGPT' ? 45_000 : 180_000)
   const identity = ask.identity
   const runtime =
-    'bundleSha256' in identity
-      ? identity.bundleSha256
+    'sdkVersion' in identity
+      ? identity.protocol + '/' + identity.sdkVersion
       : 'executableSha256' in identity
         ? identity.executableSha256
         : identity.protocol

@@ -1,3 +1,4 @@
+import { grokCleanupEvidence } from './grok-journey-binding'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import prisma from '@/config/db-config'
@@ -95,7 +96,7 @@ async function reusableProposal(
   if (taken && taken.createdAt <= startedAt) return state.candidateHash
 }
 
-function postReturnFailure(value: unknown, expired: boolean, grok: boolean, reuseProposalHash?: string) {
+function postReturnFailure(value: unknown, expired: boolean, grok: string | undefined, reuseProposalHash?: string) {
   const marker = z.record(z.string(), z.unknown()).parse(value)
   const interrupted =
     marker.stage === undefined &&
@@ -143,7 +144,7 @@ function postReturnFailure(value: unknown, expired: boolean, grok: boolean, reus
     failure.stage === 'NATIVE_SEND' &&
     (!grok ||
       !explicit ||
-      failure.cleanupEvidence !== 'CURSOR_ACP_CHILD_CLOSED' ||
+      failure.cleanupEvidence !== grok ||
       failure.recoveryEligible !== false ||
       failure.candidate !== undefined ||
       failure.canonicalRecoveryUsed !== undefined)
@@ -272,9 +273,9 @@ async function correctionCandidate(scope: Scope, tx: Prisma.TransactionClient) {
     : postReturnFailure(
         original,
         attempt.leaseExpiresAt <= new Date(),
-        journey.managedWorkerProvider === 'CURSOR' &&
-          attempt.managedWorkerPoolDispatch &&
-          JSON.parse(attempt.managedDispatchIdentityJson ?? '{}')?.provider === 'CURSOR',
+        journey.managedWorkerProvider === 'CURSOR' && attempt.managedWorkerPoolDispatch
+          ? grokCleanupEvidence(attempt.managedDispatchIdentityJson)
+          : undefined,
         reuseProposalHash,
       )
   const manifest = assignmentManifestSchema.parse(JSON.parse(attempt.assignmentJson))

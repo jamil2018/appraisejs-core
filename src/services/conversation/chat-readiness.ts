@@ -4,10 +4,7 @@ import {
   prepareClaudeCodeChat,
   releaseClaudeCodeChat,
 } from '@/services/provider-connection/claude-code-connection-service'
-import {
-  prepareCursorChatModels,
-  updateCursorChatPresence,
-} from '@/services/provider-connection/cursor-connection-service'
+import { prepareCursorChatModels } from '@/services/provider-connection/cursor-connection-service'
 import { isChatGptReviewMode } from '@/services/provider-connection/chatgpt-connection-service'
 
 // Readiness is a performance hint. The owning sender still verifies each dispatch.
@@ -15,7 +12,6 @@ export function createChatReadiness(deps: {
   refresh: () => Promise<boolean>
   prepareClaude: () => Promise<void>
   releaseClaude: () => void
-  cursorPresence: typeof updateCursorChatPresence
   prepareCursor: typeof prepareCursorChatModels
 }) {
   const tabs = new Map<string, number>()
@@ -73,7 +69,6 @@ export function createChatReadiness(deps: {
         tabs.set(tab, Date.now() + 90_000)
       }
       schedule()
-      await deps.cursorPresence(tab, event)
     },
     select(project: string, selection: ChatReplySelection) {
       if (selection.provider !== 'CURSOR' || !tabs.size) return
@@ -89,6 +84,5 @@ export const chatReadiness = (runtime.appraiseChatReadiness ??= createChatReadin
   refresh: async () => !isChatGptReviewMode() && refreshChatProviders(),
   prepareClaude: prepareClaudeCodeChat,
   releaseClaude: releaseClaudeCodeChat,
-  cursorPresence: updateCursorChatPresence,
   prepareCursor: prepareCursorChatModels,
 }))
