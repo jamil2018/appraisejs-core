@@ -238,3 +238,39 @@ it.each(['staged', 'installed'])(
     }
   },
 )
+
+it('launches only the selected native login in the same isolated profile, without ambient credentials', async () => {
+  vi.stubEnv('HOME', directory)
+  vi.stubEnv('ANTHROPIC_CONFIG_DIR', directory)
+  vi.stubEnv('ANTHROPIC_API_KEY', 'synthetic')
+  vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'synthetic')
+  const profile = path.join(directory, '.appraise-claude-code')
+  await writeBuild('signed login image')
+  const cli = await resolveClaudeCodeCli()
+  execute.mockClear()
+  execute.mockImplementation((_cmd, _args, _options, callback) =>
+    callback(null, JSON.stringify({ configDirectory: profile })),
+  )
+  await cli!.run('login')
+  await cli!.run('login', { consoleLogin: true })
+  await cli!.run('status')
+  await cli!.run('logout')
+  expect(execute.mock.calls.map(([, args]) => args.slice(args.indexOf('auth')))).toEqual([
+    ['auth', 'login'],
+    ['auth', 'login', '--console'],
+    ['auth', 'status'],
+    ['auth', 'logout'],
+  ])
+  for (const [program, args, options] of execute.mock.calls) {
+    expect(program).toBe('/usr/bin/sandbox-exec')
+    expect(args[1]).toContain('credentials')
+    expect(options.env.CLAUDE_CONFIG_DIR).toBe(profile)
+    expect(options.env.ANTHROPIC_CONFIG_DIR).toBe(path.join(profile, 'anthropic'))
+    expect(options.env).not.toHaveProperty('ANTHROPIC_API_KEY')
+    expect(options.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN')
+  }
+  execute.mockImplementationOnce((_cmd, _args, _options, callback) =>
+    callback(null, JSON.stringify({ configDirectory: directory })),
+  )
+  await expect(cli!.run('status')).rejects.toThrow('private Appraise profile')
+})

@@ -109,6 +109,7 @@ ${keychainOnly}`
 
 export type ClaudeCodeCommand = 'status' | 'login' | 'logout' | 'lookup' | 'journey' | 'models'
 export type ClaudeCodeRunOptions = {
+  consoleLogin?: boolean
   onLoginLaunch?: () => void
   reportJourneyProgress?: ReportManagedProviderProgress
   onChatText?: (text: string) => void
@@ -404,6 +405,7 @@ async function probeImage(executable: string, scratch: string, flag: '--help' | 
     LANG: 'en_US.UTF-8',
     HOME: scratch,
     CLAUDE_CONFIG_DIR: scratch,
+    ANTHROPIC_CONFIG_DIR: scratch,
     TMPDIR: scratch,
     CLAUDE_CODE_TMPDIR: scratch,
     DISABLE_AUTOUPDATER: '1',
@@ -467,13 +469,19 @@ export function claudeCodeRuntimePaths(profile: string) {
   const home = process.env.APPRAISE_CLAUDE_USE_LOGIN_HOME === '1' ? userInfo().homedir : homedir()
   if (!path.isAbsolute(home)) throw new Error('Invalid Claude Code home directory.')
   return {
-    environment: { HOME: home, CLAUDE_CONFIG_DIR: profile },
+    // The Anthropic CLI profile store has a separate default under the user's real home.
+    environment: { HOME: home, CLAUDE_CONFIG_DIR: profile, ANTHROPIC_CONFIG_DIR: path.join(profile, 'anthropic') },
     loginKeychain: path.join(home, 'Library', 'Keychains', 'login.keychain-db'),
   }
 }
 
-export async function profileDirectory() {
-  const directory = path.join(await realpath(homedir()), '.appraise-claude-code')
+export async function profileDirectory(
+  name: '.appraise-claude-code' | '.appraise-claude-connection' = '.appraise-claude-code',
+) {
+  return privateClaudeDirectory(path.join(await realpath(homedir()), name))
+}
+
+async function privateClaudeDirectory(directory: string) {
   await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'EEXIST') throw error
   })
@@ -558,6 +566,7 @@ export async function resolveClaudeCodeCli(): Promise<ClaudeCodeCli | undefined>
       const profile = await profileDirectory()
       await rejectPlaintextCredentials(profile, command)
       const paths = claudeCodeRuntimePaths(profile)
+      await privateClaudeDirectory(paths.environment.ANTHROPIC_CONFIG_DIR)
       const environment = {
         ...paths.environment,
         NODE_ENV: process.env.NODE_ENV,
@@ -576,7 +585,14 @@ export async function resolveClaudeCodeCli(): Promise<ClaudeCodeCli | undefined>
         try {
           const reply = await runCommand(
             sandboxExecutable,
-            ['-p', authSandbox, executable, 'auth', command],
+            [
+              '-p',
+              authSandbox,
+              executable,
+              'auth',
+              command,
+              ...(command === 'login' && options.consoleLogin ? ['--console'] : []),
+            ],
             { ...common, timeout: command === 'login' ? 5 * 60_000 : 5_000 },
             undefined,
             command === 'status',

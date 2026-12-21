@@ -1,6 +1,6 @@
 import { completeNativeSession, createNativeSignIn, nativeSessionBusy } from './native-sign-in'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 
 import { ServiceError } from '@/services/shared/errors'
@@ -17,6 +17,7 @@ import {
   type ClaudeCodeReply,
   resolveClaudeCodeCli,
 } from './claude-code-cli'
+import { matchesClaudeBinding, parseClaudeStatus, saveClaudeBinding, type ClaudeLogin } from './claude-code-auth'
 import { markChat } from '@/services/conversation/chat-reply-progress'
 import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
@@ -27,6 +28,7 @@ function sessionFailure(command: 'login' | 'logout', error: unknown): ClaudeCode
   if (error instanceof ClaudeCodeLegacyCredentialError) return legacyCredential
   return {
     state: 'failed',
+    ...(command === 'logout' && { requiresDisconnect: true as const }),
     message: command === 'login' ? 'Claude Code could not complete sign-in.' : 'Claude Code could not sign out.',
   }
 }
@@ -44,22 +46,6 @@ const unavailable: ClaudeCodeConnectionStatus = {
   message: 'Set up a verified Claude Code installation on the Appraise macOS host to connect.',
 }
 
-const authStatus = z.object({
-  loggedIn: z.boolean(),
-  authMethod: z.string().optional(),
-  email: z.string().nullish(),
-  orgId: z.string().optional(),
-  apiProvider: z.string().optional(),
-  subscriptionType: z.string().nullish(),
-})
-
-const subscriptionAuth = z.object({
-  authMethod: z.literal('claude.ai'),
-  apiProvider: z.literal('firstParty'),
-  email: z.string().trim().min(1),
-  subscriptionType: z.enum(['free', 'pro', 'max', 'ultra', 'team', 'enterprise']),
-})
-
 const modelListReply = z.object({
   type: z.literal('control_response'),
   response: z.object({
@@ -69,10 +55,11 @@ const modelListReply = z.object({
   }),
 })
 
-const subscriptionRequired: ClaudeCodeConnectionStatus = {
+const unverified: ClaudeCodeConnectionStatus = {
   state: 'failed',
+  requiresDisconnect: true,
   message:
-    'Claude Code could not verify an eligible Claude subscription. Connect your Claude subscription to continue.',
+    'Claude Code could not confirm the selected account and billing method. Clear the local connection and reconnect with a Claude account or a Console-managed API key.',
 }
 
 const legacyCredential: ClaudeCodeConnectionStatus = {
@@ -81,37 +68,40 @@ const legacyCredential: ClaudeCodeConnectionStatus = {
   requiresDisconnect: true,
 }
 
-function identifySubscription(auth: z.infer<typeof authStatus>) {
-  const subscription = subscriptionAuth.safeParse(auth)
-  if (!auth.loggedIn || !subscription.success) return undefined
-  return JSON.stringify([subscription.data.email, auth.orgId, subscription.data.subscriptionType])
-}
-
-function sessionFailureIfMissingSubscription(session: z.infer<typeof authStatus>) {
-  return session.loggedIn && !identifySubscription(session) ? subscriptionRequired : undefined
-}
-
 async function readSession(
   cli: ClaudeCodeCli,
   signal?: AbortSignal,
   preparedStatus?: (signal?: AbortSignal) => Promise<ClaudeCodeReply>,
 ) {
   const reply = await (preparedStatus ? preparedStatus(signal) : cli.run('status', { signal }))
-  if (reply.exitCode !== 0 && reply.exitCode !== 1) throw new Error('Claude Code status unavailable.')
-  const auth = authStatus.parse(JSON.parse(reply.output))
-  if (auth.loggedIn !== (reply.exitCode === 0)) throw new Error('Claude Code returned inconsistent status.')
-  return auth
+  const { loggedIn, account } = parseClaudeStatus(reply)
+  return { loggedIn, account: account && (await matchesClaudeBinding(account)) ? account : undefined }
 }
 
-async function observedSubscription(cli: ClaudeCodeCli): Promise<ClaudeCodeConnectionStatus> {
+async function observedConnection(cli: ClaudeCodeCli): Promise<ClaudeCodeConnectionStatus> {
   try {
     const session = await readSession(cli)
     if (!session.loggedIn) return { state: 'disconnected' }
-    return identifySubscription(session) ? { state: 'connected' } : subscriptionRequired
+    if (!session.account) return unverified
+    return session.account.method === 'console'
+      ? {
+          state: 'connected',
+          message: 'Connected through Anthropic Console. Chat and supported Journeys use your Console API billing.',
+        }
+      : { state: 'connected' }
   } catch (error) {
     if (error instanceof ClaudeCodeLegacyCredentialError) return legacyCredential
     return { state: 'failed', message: 'Claude Code could not check your sign-in.' }
   }
+}
+
+async function confirmSession(cli: ClaudeCodeCli, command: 'login' | 'logout', method: ClaudeLogin) {
+  const session = parseClaudeStatus(await cli.run('status'))
+  if (session.loggedIn !== (command === 'login'))
+    throw new Error('Claude Code did not confirm the requested session change.')
+  if (command === 'logout') return
+  if (session.account?.method !== method) return unverified
+  await saveClaudeBinding(session.account.fingerprint)
 }
 
 export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeCli | undefined>) {
@@ -146,13 +136,24 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     if (startedAt !== revision) return status()
     if (!cli) return unavailable
     if (failure) return failure
-    const observed = await observedSubscription(cli)
+    const observed = await observedConnection(cli)
     if (startedAt !== revision) return status()
     loginCandidate = observed.state === 'disconnected' ? { cli, until: Date.now() + 60_000 } : undefined
     return observed
   }
 
-  async function changeSession(command: 'login' | 'logout'): Promise<ClaudeCodeConnectionStatus> {
+  async function takeLoginCandidate(command: 'login' | 'logout') {
+    const candidate = loginCandidate
+    loginCandidate = undefined
+    await retireJourney()
+    if (command === 'login' && candidate && candidate.until > Date.now()) return candidate.cli
+    return resolveCli()
+  }
+
+  async function changeSession(
+    command: 'login' | 'logout',
+    method: ClaudeLogin = 'account',
+  ): Promise<ClaudeCodeConnectionStatus> {
     const busy = nativeSessionBusy(operation, activeReads, progress)
     if (busy) return busy
     operation = command
@@ -162,11 +163,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     failure = undefined
     catalog.clear()
     releaseChat()
-    const candidate = loginCandidate
-    loginCandidate = undefined
-    await retireJourney()
-
-    const cli = command === 'login' && candidate && candidate.until > Date.now() ? candidate.cli : await resolveCli()
+    const cli = await takeLoginCandidate(command).catch(() => undefined)
     if (attempt?.signal.aborted) return status()
     if (!cli) {
       login = undefined
@@ -174,20 +171,30 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
       return unavailable
     }
 
+    try {
+      await saveClaudeBinding()
+    } catch {
+      login = undefined
+      operation = undefined
+      failure = {
+        state: 'failed',
+        message: 'Could not save the local Claude Code connection choice. Check your home directory permissions.',
+      }
+      return failure
+    }
+    if (attempt?.signal.aborted) return status()
     const finish = async () => {
       try {
         const result = await cli.run(
           command,
-          attempt ? { signal: attempt.signal, onLoginLaunch: attempt.launch } : undefined,
+          attempt
+            ? { signal: attempt.signal, onLoginLaunch: attempt.launch, consoleLogin: method === 'console' }
+            : undefined,
         )
         if (attempt?.signal.aborted) return
         login = undefined
         if (result.exitCode !== 0) throw new Error('Claude Code did not confirm the requested session change.')
-        const session = await readSession(cli)
-        if (session.loggedIn !== (command === 'login')) {
-          throw new Error('Claude Code did not confirm the requested session change.')
-        }
-        failure = sessionFailureIfMissingSubscription(session) ?? failure
+        failure = await confirmSession(cli, command, method)
       } catch (error) {
         if (attempt?.signal.aborted) return
         failure = sessionFailure(command, error)
@@ -202,13 +209,22 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     return completeNativeSession(command, finish, progress, () => failure ?? { state: 'disconnected' })
   }
 
+  async function identifyAccount(
+    cli: ClaudeCodeCli,
+    signal?: AbortSignal,
+    preparedStatus?: ClaudeCodePreparedChat['status'],
+  ) {
+    if (operation || failure) return
+    return (await readSession(cli, signal, preparedStatus)).account?.fingerprint
+  }
+
   async function bindLookup() {
     const unavailableSession = () =>
       new ServiceError('Connect Claude Code in AI providers before sending a lookup.', 'CONFLICT')
     const boundRevision = revision
     return bindVerifiedNativeLookup<ClaudeCodeCli, ClaudeCodeReply, undefined>({
       resolveCli,
-      identify: (cli, signal) => readSession(cli, signal).then(identifySubscription),
+      identify: identifyAccount,
       current: () => !operation && boundRevision === revision,
       active: delta => {
         activeReads += delta
@@ -283,22 +299,19 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         recent.expires > Date.now() + 60_000
       )
         return
-      const subscription = await readSession(cli)
-        .then(identifySubscription)
-        .catch(() => undefined)
+      const account = await identifyAccount(cli).catch(() => undefined)
       if (operation || revision !== startedAt || warmEpoch !== startedEpoch) return
-      if (!subscription) {
+      if (!account) {
         recent = undefined
         catalog.clear()
         discardIdleImage()
         return
       }
-      const next = fingerprint(subscription)
-      if (recent && (recent.fingerprint !== next || recent.digest !== cli.executableSha256)) {
+      if (recent && (recent.fingerprint !== account || recent.digest !== cli.executableSha256)) {
         catalog.clear()
         discardIdleImage()
       }
-      recent = { fingerprint: next, digest: cli.executableSha256, revision, expires: Date.now() + 120_000 }
+      recent = { fingerprint: account, digest: cli.executableSha256, revision, expires: Date.now() + 120_000 }
     })().catch(() => undefined)
     warming = task
     try {
@@ -314,11 +327,8 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     recent = undefined
     discardIdleImage()
   }
-  function fingerprint(subscription: string) {
-    return createHash('sha256').update('appraise.claude-code.account.v1\0').update(subscription).digest('hex')
-  }
 
-  // Single idle slot per connection. Verify the subscription before claiming work.
+  // Single idle slot per connection. Verify the account before claiming work.
   // Dispatch takes exclusive ownership so two roles cannot share a workspace.
   type IdleJourney = {
     key: string
@@ -350,7 +360,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
       new ServiceError('Connect Claude Code in AI providers before starting a Journey role.', 'CONFLICT')
     const boundRevision = revision
     const boundEpoch = warmEpoch
-    if (operation) throw unavailableSession()
+    if (operation || failure) throw unavailableSession()
     const key = !chat && scope ? journeyRuntimeKey(scope) : undefined
     const { model, effort } = scope ?? {}
     if (
@@ -398,11 +408,7 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         ? recent
         : undefined
     const account =
-      warm?.fingerprint ??
-      (await readSession(cli, undefined, retained?.image.status)
-        .then(identifySubscription)
-        .then(value => value && fingerprint(value))
-        .catch(() => undefined))
+      warm?.fingerprint ?? (await identifyAccount(cli, undefined, retained?.image.status).catch(() => undefined))
     if (!account || (retained && retained.account !== account) || operation || revision !== boundRevision) {
       if (retained) await retireJourney(retained)
       await prepared?.then(image => image?.dispose())
@@ -434,8 +440,8 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         revision += 1
         failure = {
           state: 'failed',
-          message:
-            'Claude Code could not renew access. Check that your Mac keychain is unlocked, then connect Claude Code again.',
+          requiresDisconnect: true,
+          message: 'Claude Code could not renew access. Unlock Keychain, clear the local connection and reconnect.',
         }
       },
       async run(
@@ -478,15 +484,13 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
             })
             .catch(() => undefined)
           reportProgress?.('VERIFYING_ACCOUNT')
-          const [current, currentSubscription] = await Promise.all([
+          const [current, currentAccount] = await Promise.all([
             runtime,
             (chat || staged
-              ? Promise.resolve(staged ?? prepared).then(image =>
-                  readSession(cli, signal, image?.status).then(identifySubscription),
-                )
+              ? Promise.resolve(staged ?? prepared).then(image => identifyAccount(cli, signal, image?.status))
               : runtime.then(value =>
                   value?.executableSha256 === identity.executableSha256 && value
-                    ? readSession(value, signal).then(identifySubscription)
+                    ? identifyAccount(value, signal)
                     : undefined,
                 )
             ).catch(() => undefined),
@@ -494,8 +498,8 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
           if (
             !current ||
             current.executableSha256 !== identity.executableSha256 ||
-            !currentSubscription ||
-            fingerprint(currentSubscription) !== account ||
+            !currentAccount ||
+            currentAccount !== account ||
             operation ||
             revision !== boundRevision
           ) {
@@ -544,12 +548,14 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     }
   }
 
-  async function readModels(cli: ClaudeCodeCli, subscription: string, boundRevision: number) {
-    if (!cli.executableSha256 || operation || revision !== boundRevision) return
+  async function readModels(cli: ClaudeCodeCli, account: string, boundRevision: number, justChecked = false) {
+    if (!cli.executableSha256 || operation || failure || revision !== boundRevision) return
     const digest = cli.executableSha256
-    return catalog.read(subscription, digest, async () => {
+    return catalog.read(account, digest, async () => {
       activeReads += 1
       try {
+        // A bound catalogue may outlive its status check. Verify again on a miss or refresh.
+        if (!justChecked && (await identifyAccount(cli)) !== account) return
         const reply = await cli.run('models')
         if (reply.exitCode !== 0 || operation || revision !== boundRevision) return
         for (const line of reply.output.trim().split('\n')) {
@@ -577,23 +583,20 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
     const startedAt = revision
     const cli = await resolveCli()
     if (!cli) return
-    const subscription = await readSession(cli)
-      .then(identifySubscription)
-      .catch(() => undefined)
+    const account = await identifyAccount(cli).catch(() => undefined)
     if (operation || revision !== startedAt) return
-    if (!subscription || !cli.executableSha256) {
+    if (!account || !cli.executableSha256) {
       recent = undefined
       return
     }
-    const account = fingerprint(subscription)
     recent = { fingerprint: account, digest: cli.executableSha256, revision, expires: Date.now() + 120_000 }
-    return readModels(cli, account, startedAt)
+    return readModels(cli, account, startedAt, true)
   }
 
   return {
     status,
     cancel,
-    signIn: () => changeSession('login'),
+    signIn: (method?: ClaudeLogin) => changeSession('login', method),
     signOut: () => changeSession('logout'),
     bindLookup,
     bindJourney,

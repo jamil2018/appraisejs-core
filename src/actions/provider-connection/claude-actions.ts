@@ -1,5 +1,6 @@
 'use server'
 
+import type { ClaudeLogin } from '@/services/provider-connection/claude-code-auth'
 import {
   invalidateManagedJourneyProviderChoices,
   observeManagedJourneyProviderChoice,
@@ -21,9 +22,10 @@ export async function readClaudeCodeConnection() {
   return observeConnection(await getClaudeCodeConnection())
 }
 
-export async function beginClaudeCodeConnection() {
+export async function beginClaudeCodeConnection(method: ClaudeLogin) {
+  if (method !== 'account' && method !== 'console') throw new Error('Choose a Claude Code sign-in method.')
   invalidateManagedJourneyProviderChoices('CLAUDE_CODE')
-  return observeConnection(await startClaudeCodeSignIn())
+  return observeConnection(await startClaudeCodeSignIn(method))
 }
 
 export async function disconnectClaudeCodeConnection() {

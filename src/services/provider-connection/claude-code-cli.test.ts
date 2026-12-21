@@ -194,14 +194,15 @@ describe('owned Claude Code Journey child', () => {
 it('keeps Claude configuration isolated when using the macOS login home', () => {
   const isolated = path.join(tmpdir(), 'review-home')
   const profile = path.join(isolated, '.appraise-claude-code')
+  const config = { CLAUDE_CONFIG_DIR: profile, ANTHROPIC_CONFIG_DIR: path.join(profile, 'anthropic') }
   vi.stubEnv('HOME', isolated)
   try {
     vi.stubEnv('APPRAISE_CLAUDE_USE_LOGIN_HOME', '0')
-    expect(claudeCodeRuntimePaths(profile).environment).toEqual({ HOME: isolated, CLAUDE_CONFIG_DIR: profile })
+    expect(claudeCodeRuntimePaths(profile).environment).toEqual({ HOME: isolated, ...config })
     vi.stubEnv('APPRAISE_CLAUDE_USE_LOGIN_HOME', '1')
     const login = userInfo().homedir
     expect(claudeCodeRuntimePaths(profile)).toEqual({
-      environment: { HOME: login, CLAUDE_CONFIG_DIR: profile },
+      environment: { HOME: login, ...config },
       loginKeychain: path.join(login, 'Library', 'Keychains', 'login.keychain-db'),
     })
   } finally {

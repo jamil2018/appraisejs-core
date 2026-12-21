@@ -148,3 +148,6 @@ M06 Analysis fixture delivery, its owned child and smoke remain repository-only.
 ## Chat control
 
 Generated projects inherit the shared agent control bus and ChatTurn migration. The offline Claude worker prototype and its repository-only test stay outside the scaffold. Production uses fresh Claude processes with executable verification.
+The Claude Code settings, native authentication checks and disposable test fixtures sync from root.
+Neither the CLI profile nor the local billing-choice fingerprint belongs in a scaffold.
+The generated app retains the same default-off Claude Code reply and Journey preview.

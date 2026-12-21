@@ -1,3 +1,4 @@
+import { useClaudeFixtureHome } from '@/test/claude-fixture-home'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -49,18 +50,20 @@ function chatResult(emit: (text: string) => void) {
   return { result: 'Chat fixture' }
 }
 
-it('feeds Chat and Journey through the same Claude Code sign-in and checks the selected model when reopened', async () => {
-  let loggedIn = false
+it('feeds Chat and Journey through the same Claude Code sign-in and checks the selected model when reopened', async context => {
+  await useClaudeFixtureHome(context)
+  let authMethod = 'none'
   const model = 'sonnet'
   const native = vi.fn<ClaudeCodeCli['run']>(async (command, options) => {
-    if (command === 'login') loggedIn = true
-    if (command === 'logout') loggedIn = false
+    if (command === 'login') authMethod = 'claude.ai'
+    if (command === 'logout') authMethod = 'none'
     if (command === 'status') {
+      const loggedIn = authMethod !== 'none'
       return {
         exitCode: loggedIn ? 0 : 1,
         output: JSON.stringify({
           loggedIn,
-          authMethod: 'claude.ai',
+          authMethod,
           apiProvider: 'firstParty',
           subscriptionType: 'pro',
           email: 'fixture@example.test',

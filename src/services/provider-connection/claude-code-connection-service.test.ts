@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { useClaudeFixtureHome } from '@/test/claude-fixture-home'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type ClaudeCodeCli, type ClaudeCodeReply } from './claude-code-cli'
 import { createClaudeCodeConnection } from './claude-code-connection-service'
+
+beforeEach(async context => {
+  await useClaudeFixtureHome(context)
+})
 
 function statusReply(email?: string) {
   return {
@@ -125,7 +130,11 @@ describe('Claude Code connection', () => {
     { authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: null },
     { authMethod: 'claude.ai', apiProvider: 'bedrock', subscriptionType: 'pro' },
     { authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'api' },
-  ])('keeps an unverified subscription from starting a lookup', async auth => {
+    { authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'pro', apiKeySource: '/login managed key' },
+    { authMethod: 'api_key', apiProvider: 'firstParty', apiKeySource: 'ANTHROPIC_API_KEY', orgId: 'fixture-org' },
+    { authMethod: 'oauth_token', apiProvider: 'firstParty', orgId: 'fixture-org' },
+    { authMethod: 'api_key_helper', apiProvider: 'firstParty', orgId: 'fixture-org' },
+  ])('keeps an unverified sign-in from starting a lookup', async auth => {
     const run = vi.fn<ClaudeCodeCli['run']>().mockResolvedValue({
       exitCode: 0,
       output: JSON.stringify({ loggedIn: true, email: 'fixture@example.test', ...auth }),
@@ -432,4 +441,68 @@ it('aborts only the displayed Claude login and ignores a late result after retry
   await vi.waitFor(async () => expect((await connection.status()).state).toBe('connected'))
   expect((await connection.cancel(retry.attemptId!)).state).toBe('connected')
   expect(run.mock.calls.some(([cmd]) => cmd === 'logout')).toBe(false)
+})
+
+const consoleAuth = {
+  loggedIn: true,
+  apiProvider: 'firstParty',
+  authMethod: 'api_key',
+  apiKeySource: '/login managed key',
+  email: 'fixture@example.test',
+  orgId: 'fixture-org',
+  subscriptionType: null,
+}
+
+it.each([
+  { ...consoleAuth, email: null },
+  { ...consoleAuth, orgId: null },
+  { ...consoleAuth, apiKeySource: 'ANTHROPIC_API_KEY' },
+  { ...consoleAuth, authMethod: 'oauth_token' },
+  { ...consoleAuth, apiKeySource: undefined, authMethod: 'claude.ai', subscriptionType: 'pro' },
+])('refuses ambiguous or mismatched Console login and never falls back after restart', async auth => {
+  const run = vi.fn<ClaudeCodeCli['run']>(async command => ({
+    exitCode: 0,
+    output: command === 'status' ? JSON.stringify(auth) : '',
+  }))
+  const resolve = async () => ({ executableSha256: 'a'.repeat(64), run })
+  const connection = createClaudeCodeConnection(resolve)
+  await connection.signIn('console')
+  await vi.waitFor(async () =>
+    expect(await connection.status()).toMatchObject({ state: 'failed', requiresDisconnect: true }),
+  )
+  const restarted = createClaudeCodeConnection(resolve)
+  await expect(restarted.bindJourney()).rejects.toThrow('Connect Claude Code')
+  await expect(restarted.modelOptions()).resolves.toBeUndefined()
+  expect(run.mock.calls.filter(([cmd]) => cmd !== 'status').map(([cmd]) => cmd)).toEqual(['login'])
+})
+
+it('binds Console billing across restart and rejects account drift, changed method and failed logout', async () => {
+  let auth: object = consoleAuth
+  const run = vi.fn<ClaudeCodeCli['run']>(async command => ({
+    exitCode: 0,
+    output: command === 'status' ? JSON.stringify(auth) : '',
+  }))
+  const resolve = async () => ({ executableSha256: 'a'.repeat(64), run })
+  const connection = createClaudeCodeConnection(resolve)
+  expect(await connection.status()).toMatchObject({ state: 'failed', requiresDisconnect: true })
+  await connection.signIn('console')
+  await vi.waitFor(async () => expect(await connection.status()).toMatchObject({ state: 'connected' }))
+  const restarted = createClaudeCodeConnection(resolve)
+  await restarted.prepareChat()
+  const chat = await restarted.bindJourney(true)
+  const journey = await restarted.bindJourney()
+  const lookup = await restarted.bindLookup()
+  const send = vi.fn()
+  auth = { ...consoleAuth, orgId: 'changed' }
+  await expect(chat.modelOptions()).resolves.toBeUndefined()
+  await expect(lookup(send, new AbortController().signal)).resolves.toBeUndefined()
+  expect(send).not.toHaveBeenCalled()
+  await expect(journey.run('private')).rejects.toThrow('Connect Claude Code')
+  auth = { ...consoleAuth, authMethod: 'claude.ai', apiKeySource: undefined, subscriptionType: 'pro' }
+  await expect(chat.run('private')).rejects.toThrow('Connect Claude Code')
+  auth = consoleAuth
+  expect(await restarted.signOut()).toMatchObject({ state: 'failed', requiresDisconnect: true })
+  const afterLogout = createClaudeCodeConnection(resolve)
+  await expect(afterLogout.bindJourney()).rejects.toThrow('Connect Claude Code')
+  expect(run.mock.calls.filter(([cmd]) => cmd !== 'status').map(([cmd]) => cmd)).toEqual(['login', 'logout'])
 })

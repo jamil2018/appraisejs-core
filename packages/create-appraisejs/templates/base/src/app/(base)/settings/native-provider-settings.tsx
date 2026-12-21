@@ -30,6 +30,7 @@ type SettingsProps<T extends NativeProviderStatus> = {
   setup: { href: string; label: string }
   read: () => Promise<T>
   connect: () => Promise<T>
+  alternative?: { label: string; connect: () => Promise<T> }
   cancel: (attemptId: string) => Promise<T>
   disconnect: () => Promise<T>
 }
@@ -92,10 +93,11 @@ function ConnectionControl<T extends NativeProviderStatus>({
   busy,
   act,
   connect,
+  alternative,
   cancel,
   disconnect,
   name,
-}: Pick<SettingsProps<T>, 'connect' | 'cancel' | 'disconnect' | 'name'> & {
+}: Pick<SettingsProps<T>, 'connect' | 'alternative' | 'cancel' | 'disconnect' | 'name'> & {
   status: T
   busy: boolean
   act: (action: () => Promise<T>) => void
@@ -112,10 +114,19 @@ function ConnectionControl<T extends NativeProviderStatus>({
     return <ClearProviderConnection name={name} disabled={busy} onClear={() => act(disconnect)} />
   }
   if (!connectableStates.has(status.state)) return null
-  return (
+  const primary = (
     <Button size="sm" disabled={busy} onClick={() => act(connect)}>
       {busy ? `Preparing ${name}…` : `Connect ${name}`}
     </Button>
+  )
+  if (!alternative) return primary
+  return (
+    <div className="flex flex-col gap-2">
+      {primary}
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => act(alternative.connect)}>
+        {alternative.label}
+      </Button>
+    </div>
   )
 }
 
@@ -142,6 +153,7 @@ export function NativeProviderSettings<T extends NativeProviderStatus>(props: Se
           busy={busy}
           act={act}
           connect={props.connect}
+          alternative={props.alternative}
           cancel={props.cancel}
           disconnect={props.disconnect}
           name={props.name}

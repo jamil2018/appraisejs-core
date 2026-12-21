@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { useClaudeFixtureHome } from '@/test/claude-fixture-home'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   ClaudeCodeJourneyFailure,
@@ -11,6 +12,10 @@ import { classifyClaudeCodeJourneyFailure, createClaudeCodeJourneySender } from 
 import { journeyRuntimeIdleMs, type JourneyRuntimeScope } from './journey-runtime'
 import { createClaudeCodeJourneyStream } from './claude-code-journey-stream'
 
+beforeEach(async context => {
+  await useClaudeFixtureHome(context)
+})
+
 const image = 'a'.repeat(64)
 const scope = { targetProjectId: 'project', journeyId: 'journey', model: 'opus', effort: 'high' }
 const preferences = { managedWorkerModel: 'opus', managedWorkerEffort: 'high' } as const
@@ -21,7 +26,7 @@ function statusReply(email: string, loggedIn = true): ClaudeCodeReply {
     output: JSON.stringify({
       loggedIn,
       email,
-      authMethod: 'claude.ai',
+      authMethod: loggedIn ? 'claude.ai' : 'none',
       apiProvider: 'firstParty',
       subscriptionType: 'pro',
     }),

@@ -277,12 +277,11 @@ AppraiseJS project directory with the project's configured database.
 node scripts/start-local.mjs dev --hostname 127.0.0.1 --port 35968
 ```
 
-To use Claude Code, [install the native macOS CLI](../tasks/internal/design/chat-first/provider-proof.md#enable-claude-code-on-macos)
-and start Appraise on loopback with `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true`. Appraise verifies Anthropic's
-signature and the required CLI options. Choose **Claude Code** in the brief.
-Appraise opens the provider's setup guide if sign-in is needed. A connected Claude Code profile can serve both
-project lookups and managed Journeys. Recovering or reconnecting an interrupted attempt preserves the original
-provider and attempt.
+For the default-off local Claude Code preview, follow [Claude Code sign-in](product/chat.md#claude-code-sign-in).
+Choose **Claude Code** in the brief. The same private macOS profile serves Chat and Journey roles.
+Each role checks the selected Claude account or Console API billing identity before dispatch.
+If verification fails, check **Integrations → AI providers**. Recovering or reconnecting an interrupted
+attempt preserves the original provider and attempt.
 
 For Grok Build, [connect your Grok Build account](../tasks/internal/design/chat-first/provider-proof.md#enable-grok-build-on-macos) and choose
 **Grok Build** in the brief. Appraise verifies the vendor release and checks ACP compatibility automatically.

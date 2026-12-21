@@ -6,6 +6,7 @@ const EXCLUDED_DIRS = new Set([
   'graphify-out',
   '.appraisejs-chatgpt',
   '.appraise-claude-code',
+  '.appraise-claude-connection',
   '.appraise-cursor',
   '.appraisejs-local-analysis',
 ])

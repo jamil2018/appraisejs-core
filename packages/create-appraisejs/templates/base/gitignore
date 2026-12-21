@@ -42,6 +42,7 @@ yarn-error.log*
 # Local provider account stores, including copies made for troubleshooting
 .appraisejs-chatgpt/
 .appraise-claude-code/
+.appraise-claude-connection/
 .appraise-cursor/
 **/.claude/.credentials.json
 **/.cursor/auth.json

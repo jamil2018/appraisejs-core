@@ -32,14 +32,41 @@ the pending attempt and lets you reconnect. It does not clear a saved account.
 - **ChatGPT** — Choose **Connect ChatGPT** and authorize the intended account. If your browser blocks the new tab,
   choose **Continue with ChatGPT**. Use macOS Keychain or a Linux
   desktop with Secret Service and `secret-tool`. On Node 20 also provide the SQLite CLI.
-- **Claude Code** — On macOS install the native CLI, use Keychain and start the server with
-  `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. Connect Claude Code in Appraise.
+- **Claude Code** — On macOS, [install the native CLI](https://code.claude.com/docs/en/setup) and unlock
+  Keychain. See [Claude Code sign-in](#claude-code-sign-in) for the two billing choices and preview limits.
 - **Grok Build** — On macOS connect from Appraise so it can stage and verify its CLI bundle.
   An existing desktop sign-in alone does not establish the Appraise connection.
 
 Select the lookup provider in Chat. Try asking “How many active scenarios are in this project?”
 Check the answer against the local command. If no models appear, check the account and host prerequisites,
 then reopen provider setup. A successful lookup alone does not establish Journey readiness.
+
+## Claude Code sign-in
+
+Use your own account on a single-user Mac running Appraise on loopback. Under **Integrations → AI providers →
+Claude Code**, choose how Claude Code should sign you in.
+
+- **Connect Claude Code** starts Claude Code’s own account sign-in. Your plan, seat, organization policy and
+  selected model determine availability. A recognized account alone does not guarantee access.
+- **Connect via Console (API billing)** starts `claude auth login --console`. Anthropic bills API usage to
+  your Console organization separately from a Claude subscription. Use a Console-managed API key created
+  by Claude Code if offered and authorized. Never paste a key, token or login code into Appraise.
+
+Complete sign-in with Anthropic. Check the billing method on the connection card before sending work.
+[Claude Code manages authentication](https://code.claude.com/docs/en/authentication) in a separate local
+profile. Your ordinary terminal login and shell API key do not configure this connection. To switch, choose
+**Clear local connection**, confirm, then reconnect. Clearing runs Claude Code’s logout for this profile.
+It does not cancel a plan or manage Console billing.
+
+The [CLI status check](https://code.claude.com/docs/en/cli-reference) requires version 2.1.268 or newer
+to confirm the profile. For Console use 2.1.286 or newer, which [distinguishes stored API keys](https://code.claude.com/docs/en/changelog)
+from Claude accounts. Appraise requires an identifiable first-party sign-in. Keyless Console profiles,
+helper or environment keys, and diagnostics missing the managed key source, user or Console organization
+cannot be verified. If the connection needs attention, update Claude Code and clear the local connection
+before reconnecting. Appraise does not retry with another billing method.
+
+Claude Code replies and managed Journeys remain off by default. The local preview requires
+`APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true` on the server and a compatible CLI. Connecting does not enable it.
 
 ## Continue a conversation
 
