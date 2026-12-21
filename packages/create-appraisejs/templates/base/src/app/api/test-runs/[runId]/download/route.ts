@@ -11,6 +11,7 @@ export const runtime = 'nodejs'
 
 const MAX_CAPSULE_ARCHIVE_ENTRIES = 64
 const MAX_CAPSULE_ARCHIVE_BYTES = 256 * 1024 * 1024
+const privateNoStore = { 'Cache-Control': 'private, no-store' }
 
 async function getDownloadTestRun(runId: string, targetProjectId: string) {
   return prisma.testRun.findFirst({
@@ -98,16 +99,18 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const targetProjectId =
       request.nextUrl.searchParams.get('targetProjectId') ?? request.cookies.get(ACTIVE_PROJECT_COOKIE)?.value
-    if (!targetProjectId) return NextResponse.json({ error: 'Test run not found' }, { status: 404 })
+    if (!targetProjectId)
+      return NextResponse.json({ error: 'Test run not found' }, { status: 404, headers: privateNoStore })
     const testRun = await getDownloadTestRun(runId, targetProjectId)
-    if (!testRun) return NextResponse.json({ error: 'Test run not found' }, { status: 404 })
+    if (!testRun) return NextResponse.json({ error: 'Test run not found' }, { status: 404, headers: privateNoStore })
 
     if (request.nextUrl.searchParams.get('artifact') === 'native-source') {
       const native = await new TestRunArtifactAccessService().readNativeSource({
         runId,
         expectedTargetProjectId: targetProjectId,
       })
-      if (!native) return NextResponse.json({ error: 'Native artifact not found.' }, { status: 404 })
+      if (!native)
+        return NextResponse.json({ error: 'Native artifact not found.' }, { status: 404, headers: privateNoStore })
       return new NextResponse(native.source, {
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
@@ -119,9 +122,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
     const archive: ZipFile[] = []
     if (!(await addCapsuleDownloadArtifacts(archive, testRun)))
-      return NextResponse.json({ error: 'No run artifacts available for this test run' }, { status: 404 })
+      return NextResponse.json(
+        { error: 'No run artifacts available for this test run' },
+        { status: 404, headers: privateNoStore },
+      )
     return createZipDownloadResponse(await zipBuffer(archive, { zlib: { level: 9 } }), runId)
   } catch (error) {
-    return opaqueArtifactError(error)
+    const response = opaqueArtifactError(error)
+    response.headers.set('Cache-Control', 'private, no-store')
+    return response
   }
 }

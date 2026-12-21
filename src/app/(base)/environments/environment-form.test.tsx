@@ -56,6 +56,7 @@ describe('EnvironmentForm', () => {
           discoveryAuthTransitPolicyJson: '',
         },
         undefined,
+        undefined,
       )
     })
 
@@ -64,6 +65,37 @@ describe('EnvironmentForm', () => {
       description: 'Environment created successfully',
     })
     expect(push).toHaveBeenCalledWith('/settings/environments')
+  })
+
+  it('keeps the stale edit draft and forwards the original version on save', async () => {
+    const user = userEvent.setup()
+    const onSubmitAction = vi.fn().mockResolvedValue({ status: 409, error: 'This environment changed in another tab.' })
+    render(
+      <EnvironmentForm
+        id="env-1"
+        expectedScopeVersion={3}
+        defaultValues={{ name: 'Local', baseUrl: 'http://127.0.0.1:3000' }}
+        successTitle="Environment updated"
+        successMessage="Environment updated successfully"
+        onSubmitAction={onSubmitAction}
+      />,
+    )
+    await user.clear(screen.getByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'My local draft')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(onSubmitAction).toHaveBeenCalledWith(
+        undefined,
+        expect.objectContaining({ name: 'My local draft' }),
+        'env-1',
+        3,
+      ),
+    )
+    expect(screen.getByLabelText('Name')).toHaveValue('My local draft')
+    expect(push).not.toHaveBeenCalled()
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ variant: 'destructive', description: 'This environment changed in another tab.' }),
+    )
   })
 
   it('shows validation feedback for invalid base URLs and environment variable names', async () => {

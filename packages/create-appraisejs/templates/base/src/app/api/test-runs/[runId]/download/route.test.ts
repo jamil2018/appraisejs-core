@@ -30,6 +30,7 @@ describe('test run download route', () => {
       params: Promise.resolve({ runId: 'run-1' }),
     })
     expect(response.status).toBe(404)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
   })
 
   it('uses the explicit report project after another project becomes active', async () => {
@@ -110,6 +111,7 @@ describe('test run download route', () => {
       params: Promise.resolve({ runId: 'run-1' }),
     })
     expect(response.status).toBe(409)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
     await expect(response.json()).resolves.toEqual({ error: 'Artifact integrity conflict.' })
   })
   it('returns exact verified native code as a scoped download', async () => {
@@ -125,6 +127,8 @@ describe('test run download route', () => {
     expect(await response.text()).toBe('reviewed native code')
     expect(mockReadNative).toHaveBeenCalledWith({ runId: 'r1', expectedTargetProjectId: 'p1' })
     mockReadNative.mockResolvedValueOnce(null)
-    expect((await GET(request, { params: Promise.resolve({ runId: 'r1' }) })).status).toBe(404)
+    const missing = await GET(request, { params: Promise.resolve({ runId: 'r1' }) })
+    expect(missing.status).toBe(404)
+    expect(missing.headers.get('Cache-Control')).toBe('private, no-store')
   })
 })

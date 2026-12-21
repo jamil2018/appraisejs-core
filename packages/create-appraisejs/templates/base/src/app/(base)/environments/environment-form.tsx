@@ -20,6 +20,7 @@ type EnvironmentFormProps = {
   successTitle: string
   successMessage: string
   id?: string
+  expectedScopeVersion?: number
   onSubmitAction: EnvironmentFormSubmitAction
   projectId?: string
 }
@@ -29,6 +30,7 @@ const EnvironmentForm = ({
   successTitle,
   successMessage,
   id,
+  expectedScopeVersion,
   onSubmitAction,
   projectId,
 }: EnvironmentFormProps) => {
@@ -37,7 +39,7 @@ const EnvironmentForm = ({
     defaultValues: defaultValues ?? environmentFormOpts.defaultValues,
     validators: environmentFormOpts.validators,
     onSubmit: async ({ value }) => {
-      const res = await onSubmitAction(undefined, value, id)
+      const res = await onSubmitAction(undefined, value, id, expectedScopeVersion)
       handleStandardFormResult({
         status: res.status,
         successTitle,

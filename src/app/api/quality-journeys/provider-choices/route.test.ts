@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { ServiceError } from '@/services/shared/errors'
 
 const project = vi.hoisted(() => vi.fn())
 const readChoices = vi.hoisted(() => vi.fn())
@@ -35,5 +36,15 @@ it('rejects missing or mismatched workspaces before returning provider metadata'
 
   expect(malformed.status).toBe(400)
   expect(mismatched.status).toBe(404)
+  expect(malformed.headers.get('Cache-Control')).toBe('private, no-store')
+  expect(mismatched.headers.get('Cache-Control')).toBe('private, no-store')
   expect(readChoices).not.toHaveBeenCalled()
+})
+
+it('keeps a scoped service refusal private and uncached', async () => {
+  project.mockRejectedValue(new ServiceError('private provider detail', 'CONFLICT', 409))
+  const response = await GET(new Request('http://localhost/api/quality-journeys/provider-choices?project=project-a'))
+  expect(response.status).toBe(409)
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store')
+  expect(await response.text()).toBe('')
 })

@@ -176,7 +176,7 @@ async function waitForRegisteredProcess(runId: string) {
  * Security: Verifies test run exists in database before allowing access.
  * TODO: Add user authentication check when authentication is implemented.
  */
-export async function GET(request: NextRequest, { params }: { params: Promise<{ runId: string }> }) {
+export async function GET(request: NextRequest, { params }: { params: Promise<{ runId: string }> }): Promise<Response> {
   const { runId } = await params
   const acceptsEventStream = request.headers.get('accept')?.includes('text/event-stream') ?? false
   const wantsText =
@@ -190,7 +190,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!expectedTargetProjectId) return Response.json({ error: 'Test run not found.' }, { status: 404 })
 
   const statusResult = await readTestRunStatusForLogs(runId, expectedTargetProjectId)
-  if ('response' in statusResult) return statusResult.response
+  if (statusResult.response) return statusResult.response
 
   // A fast run may finish between page render and the EventSource handshake.
   // Keep the stream protocol so the viewer can switch to its saved-log path.
@@ -219,7 +219,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   const processResult = await waitForRegisteredProcess(runId)
-  if ('response' in processResult) return processResult.response
+  if (processResult.response) return processResult.response
   const process = processResult.process
 
   // Store cleanup function reference for cancel handler

@@ -21,6 +21,8 @@ vi.mock('@/config/db-config', () => ({
       findMany: vi.fn(),
       deleteMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
+      findFirstOrThrow: vi.fn(),
     },
   },
 }))
@@ -198,7 +200,8 @@ describe('updateEnvironment', () => {
     vi.mocked(prisma.environment.findFirst)
       .mockResolvedValueOnce({ name: 'Old Name' } as never)
       .mockResolvedValueOnce(null)
-    vi.mocked(prisma.environment.update).mockResolvedValue({ id: 'env-1', name: 'Dev' } as never)
+    vi.mocked(prisma.environment.updateMany).mockResolvedValue({ count: 1 } as never)
+    vi.mocked(prisma.environment.findFirstOrThrow).mockResolvedValue({ id: 'env-1', name: 'Dev' } as never)
 
     const result = await updateEnvironment(
       'env-1',
@@ -211,11 +214,12 @@ describe('updateEnvironment', () => {
         passwordEnvironmentVariable: '',
       }),
       targetProjectId,
+      1,
     )
 
     expect(result).toEqual({ id: 'env-1', name: 'Dev' })
-    expect(prisma.environment.update).toHaveBeenCalledWith({
-      where: { id: 'env-1' },
+    expect(prisma.environment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'env-1', targetProjectId, archivedAt: null, scopeVersion: 1 },
       data: {
         name: 'Dev',
         baseUrl: 'https://example.com',
@@ -228,5 +232,26 @@ describe('updateEnvironment', () => {
         scopeVersion: { increment: 1 },
       },
     })
+  })
+
+  it('refuses a stale version even after the preliminary read succeeded', async () => {
+    vi.clearAllMocks()
+    vi.mocked(prisma.environment.findFirst)
+      .mockResolvedValueOnce({ name: 'Old Name' } as never)
+      .mockResolvedValueOnce(null)
+    vi.mocked(prisma.environment.updateMany).mockResolvedValueOnce({ count: 0 } as never)
+    await expect(updateEnvironment('env-1', basePayload, targetProjectId, 1)).rejects.toMatchObject({
+      statusCode: 409,
+    })
+    expect(prisma.environment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ scopeVersion: 1, targetProjectId }) }),
+    )
+    expect(prisma.environment.findFirstOrThrow).not.toHaveBeenCalled()
+  })
+
+  it('requires a version before attempting a write', async () => {
+    vi.clearAllMocks()
+    await expect(updateEnvironment('env-1', basePayload, targetProjectId)).rejects.toMatchObject({ statusCode: 409 })
+    expect(prisma.environment.updateMany).not.toHaveBeenCalled()
   })
 })

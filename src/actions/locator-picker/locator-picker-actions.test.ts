@@ -21,6 +21,8 @@ vi.mock('@/lib/active-project', () => ({
   requireActiveProjectForMutation: vi.fn().mockResolvedValue({ id: 'project-1' }),
 }))
 
+import { ServiceError } from '@/services/shared/errors'
+import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { revalidatePath } from 'next/cache'
 import { locatorPickerSessionManager } from '@/lib/locator-picker/session-manager'
 import { savePickedLocatorFromRequest } from '@/services/locator/locator-service'
@@ -33,6 +35,37 @@ import {
 
 describe('project-scoped picker actions', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('rejects empty launch inputs before creating a session', async () => {
+    await expect(startLocatorPickerSessionAction({ url: '   ' })).resolves.toMatchObject({
+      status: 400,
+      success: false,
+    })
+    expect(locatorPickerSessionManager.startSession).not.toHaveBeenCalled()
+  })
+
+  it('preserves stale project refusals across all picker actions', async () => {
+    const stale = new ServiceError('Project changed.', 'CONFLICT', 409)
+    const calls = [
+      () => startLocatorPickerSessionAction({ url: 'http://127.0.0.1/' }),
+      () => getLocatorPickerSessionAction('stale'),
+      () => closeLocatorPickerSessionAction('stale'),
+      () =>
+        savePickedLocatorAction({
+          locatorName: 'Next',
+          selector: 'button',
+          resolutionMode: 'existing',
+          existingLocatorGroupId: 'group-1',
+        }),
+    ]
+    for (const call of calls) {
+      vi.mocked(requireActiveProjectForMutation).mockRejectedValueOnce(stale)
+      await expect(call()).resolves.toMatchObject({ status: 409, success: false, error: 'Project changed.' })
+    }
+    expect(locatorPickerSessionManager.startSession).not.toHaveBeenCalled()
+    expect(locatorPickerSessionManager.closeSession).not.toHaveBeenCalled()
+    expect(savePickedLocatorFromRequest).not.toHaveBeenCalled()
+  })
 
   it('passes the trusted project to session launch and refuses an environment from another project', async () => {
     vi.mocked(locatorPickerSessionManager.startSession).mockRejectedValueOnce(

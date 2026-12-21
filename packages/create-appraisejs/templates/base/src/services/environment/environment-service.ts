@@ -232,17 +232,27 @@ export async function updateEnvironment(
   id: string | undefined,
   value: z.infer<typeof environmentSchema>,
   targetProjectId: string,
+  expectedScopeVersion?: number,
 ): Promise<Environment> {
   if (!id) {
     throw new ServiceError('Environment id is required', 'VALIDATION', 400)
   }
-  await prepareEnvironmentUpdate(prisma, { id, targetProjectId, nextName: value.name, baseUrl: value.baseUrl })
-
-  const updatedEnvironment = await prisma.environment.update({
-    where: { id },
-    data: { ...normalizeEnvironmentPayload(value), scopeVersion: { increment: 1 } },
+  if (!Number.isSafeInteger(expectedScopeVersion) || !expectedScopeVersion || expectedScopeVersion < 1)
+    throw new ServiceError('Refresh this environment before saving your changes.', 'CONFLICT', 409)
+  return prisma.$transaction(async tx => {
+    await prepareEnvironmentUpdate(tx, { id, targetProjectId, nextName: value.name, baseUrl: value.baseUrl })
+    const changed = await tx.environment.updateMany({
+      where: { id, targetProjectId, archivedAt: null, scopeVersion: expectedScopeVersion },
+      data: { ...normalizeEnvironmentPayload(value), scopeVersion: { increment: 1 } },
+    })
+    if (changed.count !== 1)
+      throw new ServiceError(
+        'This environment changed in another tab. Review the latest version before saving your draft.',
+        'CONFLICT',
+        409,
+      )
+    return tx.environment.findFirstOrThrow({ where: { id, targetProjectId, archivedAt: null } })
   })
-  return updatedEnvironment
 }
 
 /** Shared manual/chat checks; the caller chooses its exact update fields and transaction owner. */

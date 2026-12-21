@@ -1,3 +1,4 @@
+import { ServiceError } from '@/services/shared/errors'
 import prisma from '@/config/db-config'
 import { normalizeRoute } from '@/lib/locator-picker/suggestions'
 import { removeTask, spawnTask } from '@/lib/process/task-spawner'
@@ -262,7 +263,7 @@ class LocatorPickerSessionManager {
       : null
 
     if (request.environmentId && !environment) {
-      throw new Error('The selected environment is unavailable in this project.')
+      throw new ServiceError('The selected environment is unavailable in this project.', 'NOT_FOUND', 404)
     }
 
     await clearLocatorPickerCrashLogs()
@@ -270,7 +271,7 @@ class LocatorPickerSessionManager {
 
     const launchUrl = request.url?.trim() || environment?.baseUrl || ''
     if (!launchUrl) {
-      throw new Error('Choose an environment or provide a URL before launching Chromium.')
+      throw new ServiceError('Choose an environment or provide a URL before launching Chromium.', 'VALIDATION', 400)
     }
 
     const normalizedUrl = /^https?:\/\//i.test(launchUrl) ? launchUrl : `https://${launchUrl}`

@@ -51,6 +51,7 @@ const ModifyEnvironment = async ({
       <EnvironmentForm
         projectId={project.id}
         id={id}
+        expectedScopeVersion={environmentData.scopeVersion}
         defaultValues={{
           name: environmentData.name,
           baseUrl: environmentData.baseUrl,

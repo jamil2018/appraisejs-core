@@ -5,6 +5,10 @@
 Check the [saved scenario](creating-tests.md), target base URL and installed browser.
 Use a test environment where you have permission to perform every selected action.
 
+If another tab saves an environment while you are editing it, Appraise keeps your draft open and
+asks you to review the newer version. Copy the changes you want to keep before reloading, then
+compare them with the saved environment and reapply what still belongs.
+
 ## Choosing a run type
 
 For an independent run choose **By Test Suites** for an explicit suite selection or **By Tags**

@@ -62,13 +62,14 @@ export async function updateEnvironmentAction(
   _prev: unknown,
   value: z.infer<typeof environmentSchema>,
   id?: string,
+  expectedScopeVersion?: number,
 ): Promise<ActionResponse> {
   return runProjectAction(async () => {
     if (!environmentSchema.safeParse(value).success) {
       throw new ServiceError('Invalid environment input.', 'VALIDATION', 400)
     }
     const project = await requireActiveProjectForMutation()
-    const updatedEnvironment = await updateEnvironment(id, value, project.id)
+    const updatedEnvironment = await updateEnvironment(id, value, project.id, expectedScopeVersion)
     revalidatePath('/environments')
     return {
       data: updatedEnvironment,

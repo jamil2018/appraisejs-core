@@ -100,7 +100,10 @@ export async function registerTargetProjectAction(
 
 export async function renameTargetProjectAction(input: unknown): Promise<ActionResponse> {
   try {
-    const value = renameSchema.parse(input)
+    const parsed = renameSchema.safeParse(input)
+    if (!parsed.success)
+      return { status: 400, success: false, message: 'Choose a project and enter a valid name and description.' }
+    const value = parsed.data
     await requireActiveProjectForMutation(value.targetProjectId)
     const targetProject = await renameTargetProject(value)
     const marker =
@@ -120,7 +123,9 @@ export async function renameTargetProjectAction(input: unknown): Promise<ActionR
 
 export async function selectTargetProjectAction(input: unknown): Promise<ActionResponse> {
   try {
-    const value = selectionSchema.parse(input)
+    const parsed = selectionSchema.safeParse(input)
+    if (!parsed.success) return { status: 400, success: false, message: 'Choose a valid project.' }
+    const value = parsed.data
     const project = await resolveTargetProject(value.targetProjectId)
     const cookieStore = await cookies()
     cookieStore.set(ACTIVE_PROJECT_COOKIE, project.id, {
@@ -137,7 +142,9 @@ export async function selectTargetProjectAction(input: unknown): Promise<ActionR
 
 export async function deleteTargetProjectAction(input: unknown): Promise<ActionResponse> {
   try {
-    const value = deletionSchema.parse(input)
+    const parsed = deletionSchema.safeParse(input)
+    if (!parsed.success) return { status: 400, success: false, message: 'Choose a valid project to remove.' }
+    const value = parsed.data
     const targetProject = await deleteTargetProject(value.targetProjectId)
     const cookieStore = await cookies()
     if (cookieStore.get(ACTIVE_PROJECT_COOKIE)?.value === targetProject.id) {

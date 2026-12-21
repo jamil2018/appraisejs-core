@@ -21,7 +21,12 @@ vi.mock('@/services/target-project/target-project-service', () => ({
 }))
 
 import { ServiceError } from '@/services/shared/errors'
-import { deleteTargetProjectAction, registerTargetProjectAction } from './target-project-actions'
+import {
+  deleteTargetProjectAction,
+  registerTargetProjectAction,
+  renameTargetProjectAction,
+  selectTargetProjectAction,
+} from './target-project-actions'
 
 const cookieStore = { set: vi.fn() }
 
@@ -44,6 +49,21 @@ beforeEach(() => {
 })
 
 describe('target-project actions', () => {
+  it.each([
+    [selectTargetProjectAction, {}, 'Choose a valid project.'],
+    [
+      renameTargetProjectAction,
+      { targetProjectId: '00000000-0000-4000-8000-000000000001', displayName: '   ' },
+      'Choose a project and enter a valid name and description.',
+    ],
+    [deleteTargetProjectAction, { targetProjectId: 1 }, 'Choose a valid project to remove.'],
+  ] as const)('rejects malformed project input before any effects (%s)', async (action, input, message) => {
+    await expect(action(input)).resolves.toEqual({ status: 400, success: false, message })
+    expect(mocks.cookies).not.toHaveBeenCalled()
+    expect(mocks.deleteTargetProject).not.toHaveBeenCalled()
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
   it.each(['TAG_RUNTIME_HISTORY', 'RUN_CASE_HISTORY', 'TARGET_RUNTIME_HISTORY'])(
     'explains %s without suggesting that finishing permits deletion',
     async reason => {

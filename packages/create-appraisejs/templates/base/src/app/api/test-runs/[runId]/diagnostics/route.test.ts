@@ -26,24 +26,24 @@ describe('GET capsule diagnostics', () => {
       { params: Promise.resolve({ runId: 'run' }) },
     )
     expect(response.status).toBe(404)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
     expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { runId: 'run', targetProjectId: 'p1' } }))
   })
   it('maps absent to 404 and corruption to opaque 409', async () => {
     findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ targetProjectId: 'target', runtimeCapsule: { id: 'capsule' } })
-    expect(
-      (
-        await GET(new Request('http://localhost?targetProjectId=target'), {
-          params: Promise.resolve({ runId: 'missing' }),
-        })
-      ).status,
-    ).toBe(404)
+    const missing = await GET(new Request('http://localhost?targetProjectId=target'), {
+      params: Promise.resolve({ runId: 'missing' }),
+    })
+    expect(missing.status).toBe(404)
+    expect(missing.headers.get('Cache-Control')).toBe('private, no-store')
     readDiagnostic.mockRejectedValue(new Error('raw receipt path'))
     const response = await GET(new Request('http://localhost?targetProjectId=target'), {
       params: Promise.resolve({ runId: 'run' }),
     })
     expect(response.status).toBe(409)
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store')
     expect(JSON.stringify(await response.json())).not.toContain('raw receipt')
   })
 })

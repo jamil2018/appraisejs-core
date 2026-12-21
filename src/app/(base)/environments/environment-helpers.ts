@@ -16,12 +16,14 @@ export type EnvironmentTableRow = {
   discoveryAuthTransitPolicyJson: string | null
   createdAt: Date
   updatedAt: Date
+  scopeVersion: number
 }
 
 export type EnvironmentFormSubmitAction = (
   _prev: unknown,
   value: EnvironmentFormValues,
   id?: string,
+  expectedScopeVersion?: number,
 ) => Promise<ActionResponse>
 
 export const environmentFieldValidators = {
@@ -63,7 +65,11 @@ function isEnvironmentRow(value: unknown): value is EnvironmentTableRow {
     'createdAt' in value &&
     value.createdAt instanceof Date &&
     'updatedAt' in value &&
-    value.updatedAt instanceof Date
+    value.updatedAt instanceof Date &&
+    'scopeVersion' in value &&
+    typeof value.scopeVersion === 'number' &&
+    Number.isSafeInteger(value.scopeVersion) &&
+    value.scopeVersion > 0
   )
 }
 
