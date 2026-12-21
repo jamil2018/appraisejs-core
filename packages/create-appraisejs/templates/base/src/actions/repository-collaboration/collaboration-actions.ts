@@ -22,7 +22,7 @@ import {
   updateCollaborationPolicyFromLocalUi,
   retryCollaborationRemoteCheck,
 } from '@/services/repository-collaboration'
-import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionResponse } from '@/services/shared/errors'
+import { ServiceError, serviceErrorToActionResponse } from '@/services/shared/errors'
 import type { ActionResponse } from '@/types/form/actionHandler'
 
 const projectSchema = z.object({ targetProjectId: z.guid() }).strict()
@@ -98,9 +98,12 @@ function result(data: unknown): ActionResponse {
 }
 
 function failure(error: unknown): ActionResponse {
-  return error instanceof ServiceError
-    ? serviceErrorToActionResponse(error)
-    : unknownErrorToActionResponse(error, 'Repository collaboration action failed')
+  if (error instanceof ServiceError) return serviceErrorToActionResponse(error)
+  if (error instanceof z.ZodError) {
+    return { status: 400, success: false, error: 'Invalid repository collaboration request.' }
+  }
+  console.error('Repository collaboration action failed', error)
+  return { status: 500, success: false, error: 'Repository collaboration action failed.' }
 }
 
 async function scopedBinding(targetProjectId: string) {

@@ -8,6 +8,12 @@ Compare the active count with your saved scenarios. A bare command works locally
 Try `/runs` or `/report` for recent evidence. With **Ask agent**, adding a question sends that question
 and a validated summary to the selected provider. See [command data boundaries](../chat-project-tools.md#local-commands-and-agent-analysis).
 
+## Review case deletion
+
+When Chat shows a deletion review, check the exact cases before choosing **Delete these cases** or **Keep these cases**.
+Only your explicit Delete decision can remove eligible local cases. Delete within 15 minutes of the
+review or request a fresh one. If a case changes or has protected history, the whole selection stays saved.
+
 ## Check a feature
 
 Select the project, then ask “Check the latest test results for password reset”. Use a saved module, suite or scenario name for the most precise match. Chat shows matching test counts separately from the whole run and links to available records. A newer pending run can appear before an older completed run. A title-only match cannot establish a feature pass. See [feature results](../chat-project-tools.md#feature-results).

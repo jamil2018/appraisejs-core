@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { caseDeletionReviewHashSchema } from '@/lib/conversation/case-deletion-review'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
-import { decideConversationCaseDeletion } from '@/services/conversation/conversation-case-deletion-service'
+import { decideConversationCaseDeletionFromHumanReview } from '@/services/conversation/conversation-case-deletion-service'
 import { ServiceError, serviceErrorToActionResponse, unknownErrorToActionResponse } from '@/services/shared/errors'
 
 const decisionSchema = z
@@ -25,7 +25,7 @@ export async function decideConversationCaseDeletionAction(input: unknown) {
     const { projectId, ...value } = decision.data
     const project = await requireActiveProjectForMutation()
     if (project.id !== projectId) throw new ServiceError('This review belongs to a different project.', 'CONFLICT')
-    await decideConversationCaseDeletion({ targetProjectId: projectId, ...value })
+    await decideConversationCaseDeletionFromHumanReview({ targetProjectId: projectId, ...value })
     revalidatePath(`/conversations/${value.conversationId}`)
     if (value.decision === 'DELETE') revalidatePath('/test-cases')
     return { success: true as const }

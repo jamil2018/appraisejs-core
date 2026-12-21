@@ -26,7 +26,14 @@ import { ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
 import { createTestSuiteFromInput, deleteTestSuitesByIds } from '@/services/test-suite/test-suite-service'
 import { createLocatorGroup, deleteLocatorGroups } from '@/services/locator-group/locator-group-service'
 import { deleteLocators } from '@/services/locator/locator-service'
-import { deleteTestCasesByIds } from './test-case-service'
+import {
+  buildCaseDeletionReview,
+  decideConversationCaseDeletion,
+} from '@/services/conversation/conversation-case-deletion-service'
+import { decideConversationCaseDeletionAction } from '@/actions/conversation/case-deletion-review-actions'
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: async () => ({ id: projectId }) }))
+import { resolveReviewedTestCaseDeletionInTransaction, deleteTestCasesByIds } from './test-case-service'
 import {
   prepareManualResourceDeletion,
   prepareSharedResourceMutationInTransaction,
@@ -175,6 +182,72 @@ describe.sequential('manual deletion proof on exclusive migrated SQLite', () => 
     expect(await guard('TEST_CASE', id)).toMatchObject({ resourceState: 'DELETED' })
     expect((await coverage()).every(row => row.state === 'UNKNOWN')).toBe(true)
   }, 30_000)
+
+  it('limits the local Chat proof to a pending human Delete and rolls back protected history', async () => {
+    const id = randomUUID()
+    const title = 'Reviewed local case'
+    await client.$transaction(async tx => {
+      await prepareSharedResourceMutationInTransaction(tx, projectId, {
+        existing: [],
+        newRoots: [{ kind: 'TEST_CASE', resourceId: id }],
+        deleted: [],
+      })
+      await tx.testCase.create({ data: { id, title, description: '', targetProjectId: projectId } })
+    })
+    const scope = { targetProjectId: projectId, conversationId: randomUUID(), messageId: randomUUID() }
+    const cases = await client.$transaction(tx =>
+      resolveReviewedTestCaseDeletionInTransaction(tx, { targetProjectId: projectId, exactTitles: [title] }),
+    )
+    const review = buildCaseDeletionReview(scope, cases)
+    const raw = JSON.stringify(review)
+    await client.projectConversation.create({
+      data: {
+        id: scope.conversationId,
+        targetProjectId: projectId,
+        title: 'Local decision',
+        messages: {
+          create: {
+            id: scope.messageId,
+            ordinal: 1,
+            role: 'APPRAISE',
+            turnId: randomUUID(),
+            content: 'review',
+            caseDeletionReviewJson: raw,
+          },
+        },
+      },
+    })
+    const decision = {
+      conversationId: scope.conversationId,
+      messageId: scope.messageId,
+      reviewHash: review.hash,
+      decision: 'DELETE' as const,
+    }
+    await expect(
+      decideConversationCaseDeletion({ ...decision, targetProjectId: projectId }, client),
+    ).rejects.toMatchObject({ statusCode: 409 })
+    const action = { ...decision, projectId }
+    const decide = decideConversationCaseDeletionAction
+    expect(await decide({ ...action, projectId: randomUUID() })).toMatchObject({ success: false })
+    expect(await decide({ ...action, origin: 'human-chat-review' })).toMatchObject({ success: false })
+    const history = await client.review.create({
+      data: { testCaseId: id, reviewerId: randomUUID(), status: 'PENDING' },
+    })
+    expect(await decide(action)).toMatchObject({ success: false, error: expect.stringContaining('history') })
+    expect(await client.projectConversationMessage.findUniqueOrThrow({ where: { id: scope.messageId } })).toMatchObject(
+      { caseDeletionReviewJson: raw },
+    )
+    expect(await client.testCase.findUnique({ where: { id } })).toBeTruthy()
+    await client.review.delete({ where: { id: history.id } })
+    expect(await decide(action)).toMatchObject({ success: true })
+    expect(await client.testCase.findUnique({ where: { id } })).toBeNull()
+    const deleted = await guard('TEST_CASE', id)
+    expect(deleted.resourceState).toBe('DELETED')
+    expect(await decide(action)).toMatchObject({ success: true })
+    expect(await decide({ ...action, decision: 'KEEP' })).toMatchObject({ success: false })
+    expect(await guard('TEST_CASE', id)).toEqual(deleted)
+    expect((await coverage()).every(row => row.state === 'UNKNOWN')).toBe(true)
+  }, 30000)
 
   it('refuses a suite held by a guided draft and preserves its row', async () => {
     const fixtureModule = await createModule({ name: 'Draft module', parentId: ROOT_MODULE_UUID }, projectId)

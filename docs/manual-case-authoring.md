@@ -42,7 +42,9 @@ Project deletion cascades to both tables. Retained resource guards still prohibi
 ## Manual deletion
 
 Only the project-scoped UI actions for modules, suites, cases, locator groups and locators request
-this check. The default service path and reviewed automated deletions still require normal coverage.
+this check, including an explicit **Delete** decision on a saved Chat case review. Chat verifies the
+project, message, review hash, pending state, age under 15 minutes and exact case versions before
+using this proof. The default service path and reviewed automated deletions still require normal coverage.
 The caller computes the complete affected set, including cascade targets and surviving cases, inside
 the write transaction. Existing dependency and history restrictions apply. A saved draft protects its
 suite. Locator references in authored steps, template defaults and draft content can also prevent deletion.

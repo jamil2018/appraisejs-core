@@ -979,6 +979,7 @@ export async function resolveReviewedTestCaseDeletionInTransaction(
 export async function deleteReviewedTestCasesInTransaction(
   tx: Tx,
   input: { targetProjectId: string; reviewedCases: ReviewedTestCaseDeletionRecord[] },
+  origin: 'standard' | 'human-chat-review' = 'standard',
 ): Promise<void> {
   const { targetProjectId, reviewedCases } = input
   if (
@@ -1029,6 +1030,7 @@ export async function deleteReviewedTestCasesInTransaction(
     tx,
     reviewed.map(row => row.id),
     targetProjectId,
+    origin === 'human-chat-review',
   )
 }
 

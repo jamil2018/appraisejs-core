@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ServiceError } from '@/services/shared/errors'
 
 const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
@@ -53,6 +54,7 @@ import {
   decideDivergentCollaborationProposalAction,
   executeCollaborationAction,
   retryCollaborationRemoteCheckAction,
+  updateCollaborationPolicyAction,
 } from './collaboration-actions'
 
 const projectId = '00000000-0000-4000-8000-000000000001'
@@ -237,4 +239,50 @@ it('derives the omitted execution key from the exact owned operation', async () 
   mocks.requireCollaborationOperationForProject.mockRejectedValueOnce(new Error('No owned operation'))
   await expect(executeCollaborationAction(payload)).resolves.toMatchObject({ success: false })
   expect(mocks.executeCollaborationOperation).not.toHaveBeenCalled()
+})
+
+it('returns bounded validation errors for malformed input on every collaboration action', async () => {
+  const actions = [
+    connectCollaborationAction,
+    updateCollaborationPolicyAction,
+    issueCollaborationAuthorityReceiptAction,
+    prepareCollaborationAction,
+    decideCollaborationAction,
+    decideDivergentCollaborationProposalAction,
+    executeCollaborationAction,
+    retryCollaborationRemoteCheckAction,
+    recoverCollaborationFilesystemAction,
+    cancelCollaborationAction,
+    createCollaborationHandoffAction,
+  ]
+  for (const action of actions) {
+    await expect(action({ targetProjectId: 'invalid' })).resolves.toEqual({
+      status: 400,
+      success: false,
+      error: 'Invalid repository collaboration request.',
+    })
+  }
+  expect(mocks.requireActiveProjectForMutation).not.toHaveBeenCalled()
+  expect(mocks.revalidatePath).not.toHaveBeenCalled()
+})
+
+it('preserves service refusals and hides unexpected exception details', async () => {
+  mocks.connectCollaboration.mockRejectedValueOnce(new ServiceError('Binding already exists.', 'CONFLICT', 409))
+  await expect(connectCollaborationAction({ targetProjectId: projectId, trackedBranch: 'main' })).resolves.toEqual({
+    status: 409,
+    success: false,
+    error: 'Binding already exists.',
+  })
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    mocks.connectCollaboration.mockRejectedValueOnce(new Error('internal-secret-marker'))
+    await expect(connectCollaborationAction({ targetProjectId: projectId, trackedBranch: 'main' })).resolves.toEqual({
+      status: 500,
+      success: false,
+      error: 'Repository collaboration action failed.',
+    })
+    expect(logged).toHaveBeenCalledWith('Repository collaboration action failed', expect.any(Error))
+  } finally {
+    logged.mockRestore()
+  }
 })
