@@ -96,12 +96,16 @@ it('searches older chats and Journey titles within one project, with stable page
             : i === 2
               ? 'Cerulean journey note'
               : i === 0
-                ? 'Cerulean literal %_ marker Ωμέγα'
+                ? 'Cerulean literal %_ marker Ωμέγα Key port-İstanbul'
                 : 'Repeated word',
         contextJson: '{"private":"metadata only"}',
       })),
     })
     expect((await listWorkspaceHistory(projectA, 'ωμέγα', 1, client)).items.map(row => row.id)).toEqual(['older-a'])
+    for (const query of ['key', 'port-i']) {
+      expect((await listWorkspaceHistory(projectA, query, 1, client)).items.map(row => row.id)).toEqual(['older-a'])
+    }
+    expect((await listWorkspaceHistory(projectA, 'port-istanbul', 1, client)).items).toEqual([])
     const bodies = await listWorkspaceHistory(projectA, 'CeRuLeAn', 1, client)
     expect(bodies.items.map(row => row.id)).toEqual(['older-a', 'journey-a'])
     expect(JSON.stringify(bodies)).not.toContain('literal')

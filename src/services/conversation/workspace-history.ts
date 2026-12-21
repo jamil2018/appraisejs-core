@@ -55,6 +55,8 @@ export async function listWorkspaceHistory(
   filter: HistoryFilter = 'all',
 ) {
   const term = query.trim().slice(0, workspaceHistoryQueryLimit).toLowerCase()
+  // Two non-ASCII characters lowercase to sequences containing ASCII in JS.
+  // Match both in the SQLite path, retaining the combining dot on capital İ.
   const unicode = /[^\u0000-\u007f]/u.test(term)
   const offset = (page - 1) * workspaceHistoryPageSize
   // Older titles are synthesized at read time. Page compact project-scoped
@@ -104,7 +106,7 @@ export async function listWorkspaceHistory(
       CASE WHEN ${unicode || !term} THEN 0
         ELSE EXISTS (
           SELECT 1 FROM ProjectConversationMessage m
-          WHERE m.conversationId = h.threadId AND instr(lower(m.content), ${term}) > 0
+          WHERE m.conversationId = h.threadId AND instr(lower(replace(replace(m.content, 'K', 'k'), 'İ', 'i' || char(775))), ${term}) > 0
         )
       END AS bodyMatch
     FROM (
