@@ -6,6 +6,10 @@ Open **Reports** in the project and select a closed Journey under **Journey Repo
 the Journey also opens this report. Choose **View Journey timeline** to return to the conversation and approvals.
 Until a person approves closure, the results remain a draft.
 
+The **Original brief** shows the saved objective and context from brief revision 1. Follow **View full
+saved brief** for additional intake details. The approved requirements and their revision appear separately.
+If the original cannot be verified, the report marks it unavailable.
+
 Check the decision and unresolved items first. Accepting a risk leaves the failed or unevaluated requirements
 visible. Expand a requirement for its approved wording, scenarios, observations and links to the original
 **Test Run Report** and steps. A passing test alone cannot establish requirement coverage. If evidence is
@@ -16,6 +20,11 @@ scenario revision and content match. The count covers unique test case IDs acros
 the file list on a run to inspect its feature files, step bindings and native scripts. Across runs, the
 same path and content count once. These files come from recorded runner manifests. AppraiseJS does
 not record a Journey-specific Git diff, so the number of repository changes is unknown.
+
+Expand the runtime files to inspect verified Gherkin lines and JavaScript registration headers that match
+reported steps. The preview omits binding bodies, selectors and invocation data. Native scripts link to the
+existing verified source viewer on the run. Missing or unverifiable files have no code preview. These
+excerpts show the code for one execution. They do not establish a repository diff.
 
 **Execution history** groups run records by cycle. A grouped run with several tests counts as one start.
 Only a recorded runner start counts as an invocation. A retry cycle needs a link to the previous cycle

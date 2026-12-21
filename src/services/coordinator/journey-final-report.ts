@@ -1,5 +1,7 @@
 import type { QualityJourneyClosure } from '@prisma/client'
 import { sequence } from './journey-run-history'
+import { qualityJourneyRequirementSchema } from '@/lib/quality-journey/requirement-values'
+import { TestRunArtifactAccessService } from '@/services/test-run/test-run-artifact-access-service'
 import prisma from '@/config/db-config'
 import {
   hashQualityJourneyExecutionValue as hash,
@@ -184,6 +186,10 @@ async function loadClosedJourney(scope: Scope) {
     where: { id: scope.journeyId, targetProjectId: scope.targetProjectId, stage: 'CLOSED' },
     select: {
       closure: true,
+      sourceDraft: {
+        select: { targetProjectId: true, conversation: { select: { title: true, targetProjectId: true } } },
+      },
+      revisions: { where: { revision: 1 }, take: 1, select: { id: true, contentJson: true, contentHash: true } },
       analysisRevisions: {
         where: { targetProjectId: scope.targetProjectId, decision: { decision: 'APPROVED' } },
         select: {
@@ -304,6 +310,48 @@ function approvedScope(
   return approval ? { approval, snapshot } : null
 }
 
+export function savedBrief(row?: { id: string; contentHash: string; contentJson: string }) {
+  if (!row) return null
+  try {
+    const content = qualityJourneyRequirementSchema.parse(JSON.parse(row.contentJson))
+    if (hash(content) !== row.contentHash) return null
+    return { id: row.id, objective: content.objective, context: content.context }
+  } catch {
+    return null
+  }
+}
+
+async function runCode(cycle: ClosedJourney['executionCycles'][number], runs: Run[], projectId: string) {
+  const excerpts = new Map<string, string>()
+  const access = new TestRunArtifactAccessService()
+  for (const { testRunId, testRun } of cycle.testRuns) {
+    if (!testRun.runtimeCapsule) continue
+    const members = runs.filter(r => r.testRunId === testRunId && r.runId === testRun.runId)
+    if (!members.length || members.some(r => r.outcome === 'UNVERIFIED')) continue
+    const labels = members.flatMap(r => r.steps.map(step => step.label))
+    const snippets = await access
+      .readJourneyCode({
+        expectedTestRunId: testRunId,
+        expectedTargetProjectId: projectId,
+        runId: testRun.runId,
+        manifestHash: testRun.runtimeCapsule.manifestHash,
+        labels,
+      })
+      .catch(() => [])
+    for (const snippet of snippets) excerpts.set(testRunId + '/' + snippet.path, snippet.code)
+  }
+  return excerpts
+}
+
+function identity(journey: ClosedJourney, scope: Scope) {
+  const draft = journey.sourceDraft
+  const title =
+    draft?.targetProjectId === scope.targetProjectId && draft.conversation?.targetProjectId === scope.targetProjectId
+      ? draft.conversation.title
+      : null
+  return { title, brief: savedBrief(journey.revisions[0]) }
+}
+
 export async function readJourneyFinalReport(scope: Scope) {
   const journey = await loadClosedJourney(scope)
   if (!journey?.closure) return null
@@ -317,13 +365,26 @@ export async function readJourneyFinalReport(scope: Scope) {
     const row = current ? bound : journey.triageReports.find(r => r.assignment.executionCycleId === cycle.id)
     const verified = approvedScope(journey, cycle, await snapshotFor(scope, cycle, row), current)
     const runs = await verifiedRuns(scope, cycle.id)
-    attempts.push({ current, ...cycle, runs, ...attemptContent(verified, runs) })
+    attempts.push({
+      current,
+      ...cycle,
+      runs,
+      excerpts: await runCode(cycle, runs, scope.targetProjectId),
+      ...attemptContent(verified, runs),
+    })
   }
   const current = attempts.find(a => a.current)
   if (!current) return null
   const generated = journey.automationMaterializations
   const summary = sequence(attempts, scope.targetProjectId)
-  return { receipt, current, history: attempts.filter(a => !a.current), generated, summary }
+  return {
+    ...identity(journey, scope),
+    receipt,
+    current,
+    history: attempts.filter(a => !a.current),
+    generated,
+    summary,
+  }
 }
 
 function attemptContent(verified: ReturnType<typeof approvedScope>, runs: Run[]) {

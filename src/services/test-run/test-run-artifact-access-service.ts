@@ -1,3 +1,4 @@
+import { journeyCodeExcerpt } from './journey-code-excerpts'
 import { promises as fs } from 'node:fs'
 import { constants as fsConstants } from 'node:fs'
 import type { FileHandle } from 'node:fs/promises'
@@ -125,6 +126,47 @@ export class TestRunArtifactAccessService {
       throw new ServiceError('Capsule managed-root containment is corrupt.', 'CONFLICT', 409)
     }
     return { run, capsule, root }
+  }
+
+  async readJourneyCode(input: {
+    runId: string
+    expectedTargetProjectId: string
+    expectedTestRunId: string
+    manifestHash: string
+    labels: string[]
+  }) {
+    const { run, root, receipt, manifest } = await this.loadAuthority(input, true)
+    if (
+      run.intent !== 'QUALITY_JOURNEY' ||
+      !run.runtimeCapsuleExecutionAttempt ||
+      run.runtimeCapsule?.manifestHash !== input.manifestHash
+    )
+      return []
+    const entries = manifest.files.filter(f => f.role === 'feature' || f.role === 'binding')
+    if (entries.reduce((size, f) => size + f.size, 0) > 2 * 1024 * 1024) return []
+    const excerpts = []
+    for (const file of entries) {
+      const code = await this.readVerifiedExcerpt(root, file, receipt, input.labels)
+      if (code === null) return []
+      excerpts.push({ path: file.path, code })
+    }
+    return excerpts
+  }
+
+  private async readVerifiedExcerpt(
+    root: string,
+    file: ReturnType<typeof parseCanonicalRuntimeCapsuleManifest>['files'][number],
+    receipt: ReturnType<typeof parseCanonicalCapsuleCommandReceipt>,
+    labels: string[],
+  ) {
+    if (file.role !== 'feature' && file.role !== 'binding') return null
+    const listed =
+      file.role === 'feature' ? receipt.command.features : receipt.command.imports.filter(f => f.role === 'binding')
+    if (!listed.some(f => f.hash === file.hash && f.path === file.path)) return null
+    const verified = await this.verifyAnchored(root, file.path, file.size)
+    const bytes = await this.readVerifiedBytes(verified.absolutePath, verified.stat.dev, verified.stat.ino, file.size)
+    if (bytes.length !== file.size || hashRuntimeCapsuleBytes(bytes) !== file.hash) return null
+    return journeyCodeExcerpt(file.role, bytes, labels)
   }
 
   /** Only the native source listed in the sealed run manifest and command receipt may leave the capsule. */

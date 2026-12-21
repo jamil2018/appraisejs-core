@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 import { hashQualityJourneyExecutionValue as hash, type QualityJourneyTriageReport } from '@/lib/quality-journey'
 import type { ConversationJourneyEvidenceRun as Run } from '@/services/conversation/conversation-journey-evidence'
 import type { TriageInput } from '@/services/coordinator/quality-journey-triage-input'
-import { projectRequirements, readJourneyFinalReport } from '@/services/coordinator/journey-final-report'
+import { savedBrief, projectRequirements, readJourneyFinalReport } from '@/services/coordinator/journey-final-report'
 
 function attempt(executionCycleId: string, revisionId: string, statement: string, selection: string[]) {
   const requirements = [
@@ -246,6 +246,7 @@ it('binds the exact closure instead of array order and isolates approval and evi
   }
   mocks.find.mockResolvedValue({
     closure,
+    revisions: [],
     automationMaterializations: [],
     triageReports: [original.row, retry.row],
     analysisRevisions: [original.approval, retry.approval],
@@ -263,6 +264,7 @@ it('binds the exact closure instead of array order and isolates approval and evi
   expect(result?.history[0].requirements[0]).toMatchObject({ statement: 'Show confirmation.', outcome: 'Passed' })
   // Exercise the same server component with synthetic approved histories.
   render(await JourneyFinalReport({ projectId: scope.targetProjectId, journeyId: scope.journeyId }))
+  expect(screen.getByText('Original brief unavailable.')).toBeVisible()
   expect(screen.getByText(/3 runs started .*1 retry cycle started/)).toBeVisible()
   expect(screen.getByText('Summed runner time · 6.00 s')).toBeVisible()
   expect(screen.getByText('Elapsed · 12.00 s')).toBeVisible()
@@ -285,4 +287,12 @@ it('binds the exact closure instead of array order and isolates approval and evi
   expect((await readJourneyFinalReport(scope))?.current.requirements[1].outcome).toBe('Unverified')
   closure.reportHash = original.row.contentHash
   expect(await readJourneyFinalReport(scope)).toBeNull()
+})
+
+it('retains the verified original objective separately from later approvals', () => {
+  const content = { objective: 'Confirm the order.', context: 'Guest purchase.' }
+  const row = { id: 'original', contentHash: hash(content), contentJson: JSON.stringify(content) }
+  expect(savedBrief(row)).toEqual({ id: 'original', ...content })
+  expect(savedBrief({ ...row, contentHash: 'invalid' })).toBeNull()
+  expect(savedBrief({ ...row, contentJson: 'invalid' })).toBeNull()
 })

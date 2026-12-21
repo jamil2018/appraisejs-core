@@ -129,16 +129,46 @@ export function GeneratedTests({ data, projectId }: { data: Data; projectId: str
   )
 }
 
-function RunFiles({ row }: { row: RecordRow }) {
+function RunFiles({ row, entry, projectId }: { row: RecordRow; entry: Entry; projectId: string }) {
   if (!row.files) return <p>Runtime file manifest unavailable.</p>
   return (
     <details>
-      <summary className={toggle}>{count(row.files.length, 'runtime test file')}</summary>
-      {row.files.map(f => (
-        <p key={f.path} className="mt-1 text-xs">
-          {label(f.role)} · {f.size} bytes · <code>{f.path}</code>
-        </p>
-      ))}
+      <summary className={toggle}>Inspect code · {count(row.files.length, 'runtime test file')}</summary>
+      {row.files.map(f => {
+        const code = entry.cycle.excerpts.get(row.testRunId + '/' + f.path)
+        return (
+          <div key={f.path} className="mt-3 space-y-2 text-xs">
+            <p>
+              {label(f.role)} · {f.size} bytes · <code>{f.path}</code>
+            </p>
+            {f.role === 'native-script' ? (
+              <Link
+                className={link}
+                href={withProjectScope('/test-runs/' + encodeURIComponent(row.testRunId), projectId) + '#native-source'}
+              >
+                Review native source
+              </Link>
+            ) : code ? (
+              <>
+                <p>
+                  {f.role === 'feature'
+                    ? 'Verified Gherkin steps'
+                    : 'Verified registration headers · Inputs and bodies omitted'}
+                </p>
+                <pre
+                  tabIndex={0}
+                  aria-label={label(f.role) + ' code excerpt'}
+                  className="max-h-60 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3"
+                >
+                  <code>{code}</code>
+                </pre>
+              </>
+            ) : (
+              <p>Verified code excerpt unavailable.</p>
+            )}
+          </div>
+        )
+      })}
     </details>
   )
 }
@@ -201,7 +231,7 @@ function RunLine({ row, entry, projectId }: { row: RecordRow; entry: Entry; proj
             Open Test Run Report
           </Link>
         ))}
-        <RunFiles row={row} />
+        <RunFiles row={row} entry={entry} projectId={projectId} />
       </div>
     </li>
   )

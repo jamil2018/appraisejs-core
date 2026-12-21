@@ -20,7 +20,7 @@ function Requirements({ attempt }: { attempt: Attempt }) {
       <h2 className="text-lg font-semibold">Requirements</h2>
       <details className="text-xs text-muted-foreground">
         <summary className={summary}>
-          {attempt.approval ? 'Scope revision ' + attempt.approval.revision : 'Approval unavailable'} ·{' '}
+          {attempt.approval ? 'Approved scope · revision ' + attempt.approval.revision : 'Approval unavailable'} ·{' '}
           {attempt.startedAt.toUTCString()}
         </summary>
         <p>Execution cycle · {attempt.id}</p>
@@ -142,6 +142,7 @@ export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: 
         </Link>
       </nav>
       <header className="space-y-2">
+        <p className="font-medium text-muted-foreground">{data?.title || journeyId}</p>
         <h1 className="text-2xl font-semibold">Journey Report</h1>
       </header>
       {!data ? (
@@ -183,6 +184,31 @@ export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: 
               <p>{data.receipt.closureId}</p>
               <p>Report revision · {data.receipt.reportRevision.revisionId}</p>
             </details>
+          </section>
+          <section aria-label="Original brief" className="space-y-2">
+            <h2 className="text-lg font-semibold">Original brief</h2>
+            {data.brief ? (
+              <>
+                <p className="whitespace-pre-wrap">{data.brief.objective}</p>
+                {data.brief.context && (
+                  <p className="whitespace-pre-wrap text-muted-foreground">{data.brief.context}</p>
+                )}
+                <Link
+                  className={link}
+                  href={withProjectScope(
+                    '/quality-journeys/' +
+                      encodeURIComponent(journeyId) +
+                      '/artifacts/' +
+                      encodeURIComponent('REQUIREMENT_REVISION:' + data.brief.id),
+                    projectId,
+                  )}
+                >
+                  View full saved brief
+                </Link>
+              </>
+            ) : (
+              <p>Original brief unavailable.</p>
+            )}
           </section>
           <Requirements attempt={data.current} />
           <GeneratedTests data={data} projectId={projectId} />

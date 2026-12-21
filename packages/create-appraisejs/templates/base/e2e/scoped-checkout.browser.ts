@@ -301,9 +301,28 @@ async function verifyHistory(reader: Page) {
   await expect(reader.getByText(/Summed runner time · [0-9]/)).toBeVisible()
   await expect(reader.getByText(/1 run started .*0 retry cycles started/)).toBeVisible()
   await expect(reader.getByText(/checkout · revision 2 · Prepared for execution/)).toBeVisible()
+  const report = reader
+    .locator('article')
+    .filter({ has: reader.getByRole('heading', { name: 'Journey Report', exact: true }) })
+  await expect(report.getByText('Guest checkout tests', { exact: true })).toBeVisible()
+  await expect(report.getByRole('region', { name: 'Original brief' })).toContainText(
+    'Check guest checkout and its order confirmation. Click Place order. Use no personal data.',
+  )
+  await report.getByRole('link', { name: 'View full saved brief' }).click()
+  await expect(reader.getByRole('heading', { name: 'Original brief' })).toBeVisible()
+  await expect(
+    reader.getByText('Check guest checkout and its order confirmation. Click Place order. Use no personal data.', {
+      exact: true,
+    }),
+  ).toBeVisible()
+  await reader.goBack()
+  await expect(report).toBeVisible()
   const files = history.getByText('2 runtime test files')
   await files.click()
   await expect(history.getByText(/features.*feature/)).toBeVisible()
   await expect(history.getByText(/bindings.*mjs/)).toBeVisible()
+  await expect(history.getByLabel('Feature code excerpt')).toContainText('Then Open /demo as a visitor')
+  await expect(history.getByLabel('Binding code excerpt')).toContainText('registrations["Then"]')
+  await expect(history.getByLabel('Binding code excerpt')).not.toContainText('dispatch(this')
   await files.click()
 }
