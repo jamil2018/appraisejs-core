@@ -224,9 +224,31 @@ it('isolated real resolver read action matrix', async () => {
       expect(await action()).toMatchObject({ status: 500, success: false })
     }
     fixture.db = db
+    await verifyLiteralPages(db, a.id, envA.id)
   } finally {
     fixture.db = null
     await db.$disconnect()
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+async function verifyLiteralPages(db: PrismaClient, targetProjectId: string, environmentId: string) {
+  const shared = { targetProjectId, environmentId, startedAt: new Date(1000) }
+  await db.testRun.createMany({
+    data: [
+      ...Array.from({ length: 260 }, (_, i) => ({ ...shared, id: 'z' + i, name: 'QA 5000done ' + i })),
+      { ...shared, id: 'b', name: 'QA 50%_done Ω' },
+      { ...shared, id: 'a', name: 'QA 50%_done [A]' },
+      { ...shared, id: 'c', name: 'QA 50%xdone' },
+    ],
+  })
+  const page = { q: '50%_DONE', limit: 1 }
+  const first = await listTestRuns(targetProjectId, undefined, page)
+  expect(first.items.map(row => row.id)).toEqual(['b'])
+  expect(first.nextCursor).toBeTruthy()
+  const second = await listTestRuns(targetProjectId, undefined, { ...page, cursor: first.nextCursor! })
+  expect(second.items.map(row => row.id)).toEqual(['a'])
+  expect(second.nextCursor).toBeNull()
+  expect((await listTestRuns(targetProjectId, undefined, { q: '50%' })).items).toHaveLength(3)
+  expect((await listTestRuns(targetProjectId, undefined, { q: '_done' })).items).toHaveLength(2)
+}

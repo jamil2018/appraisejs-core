@@ -39,6 +39,8 @@ refresh the page. Enter the variable name in the environment, not its secret val
 
 ## Following a run
 
+Search **Test Runs** by part of a run name. The search treats `%` and `_` as literal characters.
+
 If you cancel while a browser is still starting, Appraise attempts to close it. A run can stay
 in **Cancelling** if the browser never confirms closure. Check the run diagnostics and the
 original machine before retrying. Avoid starting a duplicate run while the outcome is unclear.

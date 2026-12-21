@@ -1,5 +1,5 @@
 import { requireCompatibleProjectAutomation } from '@/lib/quality-journey/project-automation-framework'
-import { entityQuery } from '@/lib/entity-search'
+import { entityQuery, matchesEntityQuery } from '@/lib/entity-search'
 import { moduleRunWhere } from '@/services/module/module-execution-scope'
 import {
   journeyRunBindingSelection,
@@ -116,7 +116,7 @@ export async function listTestRuns(
   const whereClause = { AND: conditions }
   const limit = appliedPageLimit(page.limit)
   const cursor = decodePageCursor(page.cursor, scope)
-  const items = await getTestRunPageItems({ targetProjectId, whereClause, cursor, limit })
+  const items = await getTestRunPageItems({ targetProjectId, whereClause, cursor, limit, query })
   return pageFromItems({
     items,
     limit,
@@ -124,22 +124,50 @@ export async function listTestRuns(
   })
 }
 
+const runOrder = [{ startedAt: 'desc' }, { id: 'desc' }] satisfies Prisma.TestRunOrderByWithRelationInput[]
+
+function afterRun(startedAt: Date, id: string): Prisma.TestRunWhereInput {
+  return { OR: [{ startedAt: { lt: startedAt } }, { startedAt, id: { lt: id } }] }
+}
+
+// SQLite contains uses LIKE. Check punctuation literally before deciding if a page is full.
+// Scan only keys and names in bounded batches, retaining at most one page plus its lookahead.
+async function literalRunIds(where: Prisma.TestRunWhereInput, query: string, take: number) {
+  const ids: string[] = []
+  const batch = 256
+  let after: Prisma.TestRunWhereInput = {}
+  while (ids.length < take) {
+    const rows = await prisma.testRun.findMany({
+      where: { AND: [where, after] },
+      select: { id: true, name: true, startedAt: true },
+      orderBy: runOrder,
+      take: batch,
+    })
+    for (const row of rows) {
+      if (matchesEntityQuery(query, row.name)) ids.push(row.id)
+      if (ids.length === take) return ids
+    }
+    if (rows.length < batch) break
+    const last = rows[batch - 1]
+    after = afterRun(last.startedAt, last.id)
+  }
+  return ids
+}
+
 async function getTestRunPageItems(input: {
   targetProjectId: string
   whereClause: Prisma.TestRunWhereInput
   cursor?: { id: string; sortValue: string }
   limit: number
+  query: string
 }) {
-  const cursorWhere: Prisma.TestRunWhereInput = input.cursor
-    ? {
-        OR: [
-          { startedAt: { lt: new Date(input.cursor.sortValue) } },
-          { startedAt: new Date(input.cursor.sortValue), id: { lt: input.cursor.id } },
-        ],
-      }
-    : {}
+  const cursorWhere = input.cursor ? afterRun(new Date(input.cursor.sortValue), input.cursor.id) : {}
+  const where: Prisma.TestRunWhereInput = {
+    AND: [input.whereClause, { targetProjectId: input.targetProjectId }, cursorWhere],
+  }
+  if (/[%_]/.test(input.query)) where.id = { in: await literalRunIds(where, input.query, input.limit + 1) }
   const runs = await prisma.testRun.findMany({
-    where: { AND: [input.whereClause, { targetProjectId: input.targetProjectId }, cursorWhere] },
+    where,
     include: {
       _count: { select: { testCases: true } },
       tags: { select: { id: true, name: true, type: true } },
@@ -147,7 +175,7 @@ async function getTestRunPageItems(input: {
       runtimeCapsuleExecutionAttempt: runAttemptSelection,
       qualityJourneyExecutionBinding: journeyRunBindingSelection,
     },
-    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    orderBy: runOrder,
     take: input.limit + 1,
   })
   return runs.map(run => {
