@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { Button } from '@/components/ui/button'
@@ -102,6 +103,10 @@ export default function CreateLocatorWorkspace({
     onClose,
   })
 
+  const [nameEdited, setNameEdited] = useState(false)
+  const [selectorEdited, setSelectorEdited] = useState(false)
+  const missingName = nameEdited && !state.locatorName.trim()
+  const missingSelector = selectorEdited && !state.selector.trim()
   const operationPending = isStarting || isSaving || isReturning
 
   return (
@@ -290,9 +295,19 @@ export default function CreateLocatorWorkspace({
                 <Input
                   id="locator-name"
                   value={state.locatorName}
-                  onChange={event => setLocatorName(event.target.value)}
+                  aria-invalid={missingName}
+                  aria-describedby={missingName ? 'locator-name-error' : undefined}
+                  onChange={event => {
+                    setNameEdited(true)
+                    setLocatorName(event.target.value)
+                  }}
                   placeholder="Enter locator name"
                 />
+                {missingName && (
+                  <p id="locator-name-error" role="alert" className="text-sm text-destructive">
+                    Locator name is required.
+                  </p>
+                )}
               </div>
 
               <div className="min-w-0 space-y-2">
@@ -331,10 +346,20 @@ export default function CreateLocatorWorkspace({
               <Textarea
                 id="locator-selector"
                 value={state.selector}
-                onChange={event => setSelector(event.target.value)}
+                aria-invalid={missingSelector}
+                aria-describedby={missingSelector ? 'locator-selector-error' : undefined}
+                onChange={event => {
+                  setSelectorEdited(true)
+                  setSelector(event.target.value)
+                }}
                 placeholder="Playwright selector or XPath"
                 className="min-h-28"
               />
+              {missingSelector && (
+                <p id="locator-selector-error" role="alert" className="text-sm text-destructive">
+                  Selector is required.
+                </p>
+              )}
             </div>
 
             {state.resolutionMode === 'existing' ? (

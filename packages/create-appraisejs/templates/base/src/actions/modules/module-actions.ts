@@ -42,7 +42,7 @@ export async function deleteModuleAction(ids: string[], projectId?: string): Pro
 }
 
 export async function createModuleAction(projectId: string, value: z.infer<typeof moduleSchema>) {
-  const input = moduleSchema.extend({ name: z.string().trim().min(1), parentId: z.string().min(1) }).safeParse(value)
+  const input = moduleSchema.extend({ parentId: z.string().min(1) }).safeParse(value)
   if (!input.success) return { status: 400, success: false, error: 'Invalid module input.' }
   const scope = z.string().min(1).safeParse(projectId)
   if (!scope.success) return { status: 400, success: false, error: 'Invalid project scope.' }
@@ -64,7 +64,7 @@ export async function updateModuleAction(
   id?: string,
   expectedUpdatedAt?: string,
 ): Promise<ActionResponse> {
-  const input = moduleSchema.extend({ name: z.string().trim().min(1) }).safeParse(value)
+  const input = moduleSchema.safeParse(value)
   if (!input.success) return { status: 400, success: false, error: 'Invalid module input.' }
   const scope = z.string().min(1).safeParse(projectId)
   if (!scope.success) return { status: 400, success: false, error: 'Invalid project scope.' }

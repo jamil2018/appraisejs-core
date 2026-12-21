@@ -4,7 +4,7 @@ import { z } from 'zod'
 export const ROOT_MODULE_UUID = '00000000-0000-0000-0000-000000000000'
 
 export const moduleSchema = z.object({
-  name: z.string().min(1, { message: 'Name is required' }),
+  name: z.string().trim().min(1, { message: 'Name is required' }),
   parentId: z.string().optional().or(z.undefined()),
 })
 

@@ -53,6 +53,25 @@ describe('CreateLocatorWorkspace', () => {
     savePickedLocatorAction.mockReset()
   })
 
+  it('identifies blank manual fields and clears each error once corrected', () => {
+    render(<CreateLocatorWorkspace environments={[]} locatorGroups={[]} modules={[]} />)
+    const name = screen.getByLabelText('Locator Name')
+    const selector = screen.getByLabelText('Selector')
+    expect(name).not.toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(name, { target: { value: '   ' } })
+    fireEvent.change(selector, { target: { value: ' ' } })
+    expect(name).toHaveAccessibleDescription('Locator name is required.')
+    expect(selector).toHaveAccessibleDescription('Selector is required.')
+    expect(screen.getByRole('button', { name: 'Save Locator' })).toBeDisabled()
+    fireEvent.change(name, { target: { value: 'Next' } })
+    expect(name).not.toHaveAttribute('aria-invalid', 'true')
+    expect(selector).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(selector, { target: { value: '#next' } })
+    expect(selector).not.toHaveAttribute('aria-describedby')
+    expect(name).toHaveValue('Next')
+    expect(savePickedLocatorAction).not.toHaveBeenCalled()
+  })
+
   it('launches chromium from an environment', async () => {
     const user = userEvent.setup()
 

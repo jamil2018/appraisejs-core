@@ -16,6 +16,33 @@ vi.mock('@/hooks/use-toast', () => ({
 }))
 
 describe('ModuleForm', () => {
+  it('explains a whitespace-only edit before submission and accepts a corrected name', async () => {
+    const user = userEvent.setup()
+    const save = vi.fn().mockResolvedValue({ status: 200 })
+    render(
+      <ModuleForm
+        id="module-1"
+        defaultValues={{ name: 'Checkout' }}
+        onSaved={vi.fn()}
+        successTitle="Module updated"
+        successMessage="Module updated successfully"
+        onSubmitAction={save}
+      />,
+    )
+    const name = screen.getByLabelText('Name')
+    await user.clear(name)
+    await user.type(name, '   ')
+    await user.tab()
+    expect(await screen.findByText('Name is required')).toBeVisible()
+    const submit = screen.getByRole('button', { name: 'Save' })
+    expect(submit).toBeDisabled()
+    expect(save).not.toHaveBeenCalled()
+    await user.clear(name)
+    await user.type(name, 'Cart')
+    await user.click(submit)
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+  })
+
   it('keeps a stale edit visible and explains the version conflict', async () => {
     const user = userEvent.setup()
     const onSubmitAction = vi
