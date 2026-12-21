@@ -1,3 +1,4 @@
+import { JourneyOverview, GeneratedTests, ExecutionHistory } from './journey-execution-history'
 import Link from 'next/link'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { withProjectScope } from '@/lib/project-scope'
@@ -19,7 +20,7 @@ function Requirements({ attempt }: { attempt: Attempt }) {
       <h2 className="text-lg font-semibold">Requirements</h2>
       <details className="text-xs text-muted-foreground">
         <summary className={summary}>
-          {attempt.approval ? 'Approved revision ' + attempt.approval.revision : 'Approval unavailable'} ·{' '}
+          {attempt.approval ? 'Scope revision ' + attempt.approval.revision : 'Approval unavailable'} ·{' '}
           {attempt.startedAt.toUTCString()}
         </summary>
         <p>Execution cycle · {attempt.id}</p>
@@ -46,17 +47,21 @@ function Requirements({ attempt }: { attempt: Attempt }) {
               Approved expectation · {text}
             </p>
           ))}
-          {req.rationale && <p className="mt-3 text-muted-foreground">Review · {req.rationale}</p>}
+          {req.rationale && !req.scenarios.some(s => s.finding?.postmortem?.observation === req.rationale) && (
+            <p className="mt-3 text-muted-foreground">Review · {req.rationale}</p>
+          )}
           {!req.scenarios.length && <p className="mt-3">No approved scenario mapped.</p>}
           {req.scenarios.map(s => (
             <div key={s.id} className="mt-3 space-y-2 border-t pt-3">
               <h3 className="font-medium">
                 {s.title} · {scenarioStatus(s)}
               </h3>
-              <p className="text-xs text-muted-foreground">Scenario revision · {s.id}</p>
-              {Array.from(new Set(s.expectations)).map(value => (
-                <p key={value}>Expected · {value}</p>
-              ))}
+
+              {Array.from(new Set(s.expectations))
+                .filter(e => !req.expectations.includes(e))
+                .map(value => (
+                  <p key={value}>Expected · {value}</p>
+                ))}
               {s.checks.map(check => (
                 <div key={check.href + check.expected} className="border-l-2 pl-3">
                   <p>Recorded observation · {check.observation}</p>
@@ -69,17 +74,21 @@ function Requirements({ attempt }: { attempt: Attempt }) {
               {!s.checks.length && !s.finding?.postmortem && (
                 <p className="text-muted-foreground">No separate observation recorded.</p>
               )}
-              {s.run?.steps.map((step, i) => (
-                <div key={step.id}>
-                  <a className={link} href={step.reportHref}>
-                    {i + 1}. {step.label} · {step.status.toLowerCase()}
-                  </a>
-                  {step.errorMessage && <p className="mt-1 whitespace-pre-wrap text-danger">{step.errorMessage}</p>}
-                </div>
-              ))}
+              <details>
+                <summary className={summary}>Scenario revision and step evidence</summary>
+                <p className="text-xs text-muted-foreground">Scenario revision · {s.id}</p>
+                {s.run?.steps.map((step, i) => (
+                  <div key={step.id}>
+                    <a className={link} href={step.reportHref}>
+                      {i + 1}. {step.label} · {step.status.toLowerCase()}
+                    </a>
+                    {step.errorMessage && <p className="mt-1 whitespace-pre-wrap text-danger">{step.errorMessage}</p>}
+                  </div>
+                ))}
+              </details>
               {s.run?.reportHref && (
                 <Link className={link} href={s.run.reportHref}>
-                  Test Run Report · {s.run.testRunId}
+                  View Test Run Report
                 </Link>
               )}
               {s.outcome === 'UNVERIFIED' && <p className="text-warning">Run evidence unavailable or unverified.</p>}
@@ -91,43 +100,8 @@ function Requirements({ attempt }: { attempt: Attempt }) {
   )
 }
 
-function AttemptDetails({ attempt, projectId }: { attempt: Attempt; projectId: string }) {
-  return (
-    <div className="space-y-5">
-      <Requirements attempt={attempt} />
-      <section className="space-y-2">
-        <h2 className="text-base font-semibold">Test Run Reports</h2>
-        {!attempt.testRuns.length && <p>No run evidence available.</p>}
-        {attempt.testRuns.map(({ testRunId, testRun }) => (
-          <div key={testRunId}>
-            <Link className={link} href={withProjectScope('/test-runs/' + encodeURIComponent(testRunId), projectId)}>
-              Run {testRunId}
-            </Link>
-            {testRun.reports.length === 0 && ' · Report unavailable'}
-            {testRun.reports.map(report => (
-              <span key={report.id}>
-                {' '}
-                ·{' '}
-                <Link className={link} href={withProjectScope('/reports/' + encodeURIComponent(report.id), projectId)}>
-                  Open Test Run Report
-                </Link>
-              </span>
-            ))}
-            {attempt.runs
-              .filter(r => r.testRunId === testRunId)
-              .map(run => (
-                <p className="text-muted-foreground" key={run.scenarioRevisionId ?? run.testRunId}>
-                  {run.title ?? run.scenarioRevisionId ?? 'Test'} · {outcomes[run.outcome].label}
-                </p>
-              ))}
-          </div>
-        ))}
-      </section>
-    </div>
-  )
-}
-
 function Verdict({ rows }: { rows: Attempt['requirements'] }) {
+  if (!rows.length) return <p>Product pass not established · Approved scope unavailable</p>
   const passed = rows.filter(r => r.outcome === 'Passed').length
   const failed = rows.filter(r => r.outcome === 'Failed').length
   const remaining = Array.from(new Set(rows.map(r => r.outcome))).filter(s => s !== 'Passed' && s !== 'Failed')
@@ -141,7 +115,7 @@ function Verdict({ rows }: { rows: Attempt['requirements'] }) {
             : 'Product pass not established'}
       </h2>
       <p>
-        {passed} passed · {failed} failed
+        Requirements · {passed} passed · {failed} failed
         {remaining.map(status => (
           <span key={status}>
             {' '}
@@ -169,7 +143,6 @@ export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: 
       </nav>
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold">Journey Report</h1>
-        <p className="text-xs text-muted-foreground">{journeyId}</p>
       </header>
       {!data ? (
         <p role="alert">The final report could not be verified. Review the Journey timeline.</p>
@@ -184,9 +157,10 @@ export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: 
               <time dateTime={data.receipt.closedAt}>{closedAt}</time>
             </div>
             <Verdict rows={data.current.requirements} />
+            <JourneyOverview data={data} />
             {data.receipt.riskAcceptance && <p>Accepted risk · {data.receipt.riskAcceptance.rationale}</p>}
             {data.receipt.unresolvedItems.length > 0 && (
-              <details open>
+              <details>
                 <summary className={summary}>Unresolved items ({data.receipt.unresolvedItems.length})</summary>
                 <ul className="mt-2 list-disc space-y-1 pl-5">
                   {data.receipt.unresolvedItems.map(item => (
@@ -205,14 +179,17 @@ export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: 
             )}
             <details>
               <summary className={summary}>Closure record</summary>
+              <p>Journey · {journeyId}</p>
               <p>{data.receipt.closureId}</p>
               <p>Report revision · {data.receipt.reportRevision.revisionId}</p>
             </details>
           </section>
-          <AttemptDetails attempt={data.current} projectId={projectId} />
+          <Requirements attempt={data.current} />
+          <GeneratedTests data={data} projectId={projectId} />
+          <ExecutionHistory data={data} projectId={projectId} />
           {!!data.history.length && (
             <section className="space-y-3 border-t pt-4">
-              <h2 className="text-lg font-semibold">Earlier attempts</h2>
+              <h2 className="text-lg font-semibold">Earlier approvals and evidence</h2>
               <p>Each attempt shows only its own approved scope and evidence.</p>
               {data.history.map(a => (
                 <details className="space-y-4" key={a.id}>
@@ -220,7 +197,7 @@ export async function JourneyFinalReport({ journeyId, projectId }: { journeyId: 
                     {a.startedAt.toUTCString()} ·{' '}
                     {a.approval ? 'Revision ' + a.approval.revision : 'Approval unavailable'} · {a.id}
                   </summary>
-                  <AttemptDetails attempt={a} projectId={projectId} />
+                  <Requirements attempt={a} />
                 </details>
               ))}
             </section>

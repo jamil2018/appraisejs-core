@@ -1,4 +1,5 @@
 import type { QualityJourneyClosure } from '@prisma/client'
+import { sequence } from './journey-run-history'
 import prisma from '@/config/db-config'
 import {
   hashQualityJourneyExecutionValue as hash,
@@ -139,6 +140,7 @@ export function projectRequirements({ input, report }: Snapshot, runs: Run[]) {
         const checks = observedChecks(run, s.revisionId, input, criteria, row)
         return {
           id: s.revisionId,
+          contentHash: s.contentHash,
           title: typeof s.intent.title === 'string' ? s.intent.title : s.revisionId,
           expectations: Array.isArray(s.intent.expectedSignals)
             ? s.intent.expectedSignals.filter((v): v is string => typeof v === 'string')
@@ -193,6 +195,20 @@ async function loadClosedJourney(scope: Scope) {
         },
       },
       triageReports: { include: { assignment: true }, orderBy: { createdAt: 'desc' } },
+      automationMaterializations: {
+        where: { targetProjectId: scope.targetProjectId },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          scenarioRevisionId: true,
+          scenarioContentHash: true,
+          cycleId: true,
+          testCaseId: true,
+          status: true,
+          failureKind: true,
+          createdAt: true,
+          preparedCapsule: { select: { id: true } },
+        },
+      },
       executionCycles: {
         where: { targetProjectId: scope.targetProjectId },
         orderBy: { startedAt: 'desc' },
@@ -200,12 +216,24 @@ async function loadClosedJourney(scope: Scope) {
           id: true,
           cycleId: true,
           startedAt: true,
+          predecessorExecutionCycleId: true,
+          status: true,
+          completedAt: true,
           testRuns: {
             where: { testRun: { targetProjectId: scope.targetProjectId, intent: 'QUALITY_JOURNEY' } },
+            orderBy: { createdAt: 'asc' },
             select: {
               testRunId: true,
               testRun: {
-                select: { reports: { where: { targetProjectId: scope.targetProjectId }, select: { id: true } } },
+                select: {
+                  runId: true,
+                  status: true,
+                  result: true,
+                  browserEngine: true,
+                  runtimeCapsule: { select: { targetProjectId: true, manifestJson: true, manifestHash: true } },
+                  runtimeCapsuleExecutionAttempt: { select: { state: true, startedAt: true, completedAt: true } },
+                  reports: { where: { targetProjectId: scope.targetProjectId }, select: { id: true } },
+                },
               },
             },
           },
@@ -292,7 +320,10 @@ export async function readJourneyFinalReport(scope: Scope) {
     attempts.push({ current, ...cycle, runs, ...attemptContent(verified, runs) })
   }
   const current = attempts.find(a => a.current)
-  return current ? { receipt, current, history: attempts.filter(a => !a.current) } : null
+  if (!current) return null
+  const generated = journey.automationMaterializations
+  const summary = sequence(attempts, scope.targetProjectId)
+  return { receipt, current, history: attempts.filter(a => !a.current), generated, summary }
 }
 
 function attemptContent(verified: ReturnType<typeof approvedScope>, runs: Run[]) {

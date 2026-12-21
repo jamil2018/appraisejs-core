@@ -11,7 +11,21 @@ visible. Expand a requirement for its approved wording, scenarios, observations 
 **Test Run Report** and steps. A passing test alone cannot establish requirement coverage. If evidence is
 unavailable, review the run before relying on its outcome.
 
-Use **Earlier attempts** to compare approval revisions and executions. A selective retry only credits the
+**Generated tests and files** links the generated test cases to their approved requirements where the
+scenario revision and content match. The count covers unique test case IDs across the Journey. Expand
+the file list on a run to inspect its feature files, step bindings and native scripts. Across runs, the
+same path and content count once. These files come from recorded runner manifests. AppraiseJS does
+not record a Journey-specific Git diff, so the number of repository changes is unknown.
+
+**Execution history** groups run records by cycle. A grouped run with several tests counts as one start.
+Only a recorded runner start counts as an invocation. A retry cycle needs a link to the previous cycle
+and a recorded start. Open the failed step or original report to investigate each attempt.
+
+Summed runner time adds the durations of individual attempts. Elapsed time spans the first runner start
+to the last finish. Parallel runs overlap in elapsed time, and gaps between runs count toward elapsed time.
+Totals are unavailable when a run lacks consistent start and finish times.
+
+Use **Earlier approvals and evidence** to compare approval revisions and executions. A selective retry only credits the
 checks it ran. Independent manual, regression and CI runs stay in the ordinary run list.
 
 ## Report structure

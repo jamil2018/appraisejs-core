@@ -255,15 +255,16 @@ async function readFromReports(page: Page, targetProjectId: string, mismatch: bo
   await reader.goto('/reports?project=' + targetProjectId)
   await reader.getByRole('region', { name: 'Journey Reports' }).getByRole('link').click()
   await expect(heading).toBeVisible()
-  await expect(reader.getByText(/Approved revision 2/)).toBeVisible()
+  await expect(reader.getByText(/Approved revision 2/).first()).toBeVisible()
   await reader.reload()
+  await verifyHistory(reader)
   await expect(heading).toBeVisible()
   await reader.locator('summary').filter({ hasText: 'Place order' }).first().click()
   expect(await reader.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   if (mismatch) {
     await expect(reader.getByText('Closed with risks accepted')).toBeVisible()
-    await expect(reader.getByText('Review observation · Checkout displayed order #1047.')).toBeVisible()
-    await expect(reader.getByText(/Approved expectation .*1042/)).toBeVisible()
+    await expect(reader.getByText('Review observation · Checkout displayed order #1047.').first()).toBeVisible()
+    await expect(reader.getByText(/Approved expectation .*1042/).first()).toBeVisible()
     await reader
       .getByRole('link', { name: /· failed$/ })
       .first()
@@ -287,8 +288,22 @@ async function checkMissingEvidence(page: Page, testRunId: string) {
     await page.reload()
     await expect(page.getByText('Product pass not established')).toBeVisible()
     await expect(page.getByText('Unverified', { exact: true }).first()).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Open Test Run Report' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Open Test Run Report' }).first()).toBeVisible()
   } finally {
     await rename(stash, reportPath)
   }
+}
+
+async function verifyHistory(reader: Page) {
+  const history = reader.getByRole('region', { name: 'Execution history' })
+  await expect(history.getByRole('link', { name: 'Open Test Run Report' })).toHaveCount(1)
+  await expect(reader.getByText(/1 generated test · 2 test file versions/)).toBeVisible()
+  await expect(reader.getByText(/Summed runner time · [0-9]/)).toBeVisible()
+  await expect(reader.getByText(/1 run started .*0 retry cycles started/)).toBeVisible()
+  await expect(reader.getByText(/checkout · revision 2 · Prepared for execution/)).toBeVisible()
+  const files = history.getByText('2 runtime test files')
+  await files.click()
+  await expect(history.getByText(/features.*feature/)).toBeVisible()
+  await expect(history.getByText(/bindings.*mjs/)).toBeVisible()
+  await files.click()
 }

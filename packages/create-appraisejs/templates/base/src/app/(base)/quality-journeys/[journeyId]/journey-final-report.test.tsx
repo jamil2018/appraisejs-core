@@ -156,8 +156,21 @@ function published({ input, report, runs }: ReturnType<typeof attempt>, revision
     cycle: {
       id,
       cycleId: input.cycleId,
-      startedAt: new Date(),
-      testRuns: runs.map(r => ({ testRunId: r.testRunId, testRun: { reports: [{ id: r.reportId }] } })),
+      startedAt: new Date(revision * 10000),
+      predecessorExecutionCycleId: null,
+      status: 'COMPLETED',
+      testRuns: runs.map(r => ({
+        testRunId: r.testRunId,
+        testRun: {
+          runtimeCapsuleExecutionAttempt: {
+            startedAt: new Date(revision * 10000),
+            completedAt: new Date(revision * 10000 + 2000),
+          },
+          result: r.result,
+          browserEngine: 'CHROMIUM',
+          reports: [{ id: r.reportId }],
+        },
+      })),
     },
     row: {
       id,
@@ -169,8 +182,40 @@ function published({ input, report, runs }: ReturnType<typeof attempt>, revision
   }
 }
 
+function failedTotal() {
+  const data = attempt('first', 'r1', 'Show confirmation.', ['confirmation', 'total'])
+  const run = data.runs[1]
+  const selected = data.input.runs[1]
+  run.result = 'FAILED'
+  run.outcome = 'FAILED'
+  run.steps[0].status = 'FAILED'
+  selected.evidence.result = 'FAILED'
+  data.report.coverage[1].outcome = 'FAILED'
+  data.report.coverage[1].verifiedChecks = []
+  data.report.findings.push({
+    findingId: 'wrong-total',
+    testRunId: run.testRunId,
+    scenarioRevisionId: selected.scenarioRevisionId,
+    evidenceReceiptId: selected.evidenceReceiptId,
+    requirementIds: ['total'],
+    kind: 'TARGET_DEFECT',
+    targetOutcome: 'FAILED',
+    confidence: 'HIGH',
+    unresolved: false,
+    rationale: 'Total missing.',
+    competingHypotheses: [],
+    postmortem: {
+      observation: 'The total was missing.',
+      expectedBehavior: 'Show the total.',
+      causalAnalysis: 'The summary was blank.',
+      nextAction: 'Check the summary.',
+    },
+  })
+  return data
+}
+
 it('binds the exact closure instead of array order and isolates approval and evidence by cycle', async () => {
-  const original = published(attempt('first', 'r1', 'Show confirmation.', ['confirmation', 'total']), 1)
+  const original = published(failedTotal(), 1)
   const retry = published(attempt('second', 'r2', 'Show order #1042.', ['total']), 2)
   const scope = { journeyId: 'checkout', targetProjectId: 'project' }
   const closedAt = '2026-01-01T00:00:00.000Z'
@@ -201,9 +246,10 @@ it('binds the exact closure instead of array order and isolates approval and evi
   }
   mocks.find.mockResolvedValue({
     closure,
+    automationMaterializations: [],
     triageReports: [original.row, retry.row],
     analysisRevisions: [original.approval, retry.approval],
-    executionCycles: [original.cycle, retry.cycle],
+    executionCycles: [original.cycle, { ...retry.cycle, predecessorExecutionCycleId: original.cycle.id }],
   })
   mocks.read.mockImplementation(({ executionCycleId }) => (executionCycleId === 'first' ? original : retry))
   mocks.summary.mockResolvedValue({ reportByteVerification: 'verified', evidenceHealth: 'valid' })
@@ -217,14 +263,23 @@ it('binds the exact closure instead of array order and isolates approval and evi
   expect(result?.history[0].requirements[0]).toMatchObject({ statement: 'Show confirmation.', outcome: 'Passed' })
   // Exercise the same server component with synthetic approved histories.
   render(await JourneyFinalReport({ projectId: scope.targetProjectId, journeyId: scope.journeyId }))
+  expect(screen.getByText(/3 runs started .*1 retry cycle started/)).toBeVisible()
+  expect(screen.getByText('Summed runner time · 6.00 s')).toBeVisible()
+  expect(screen.getByText('Elapsed · 12.00 s')).toBeVisible()
+  expect(screen.getByText('The total was missing.')).toBeVisible()
+  expect(screen.getByRole('link', { name: 'Then check the result · failed' })).toHaveAttribute(
+    'href',
+    '/reports/first-total?step=first-total',
+  )
+  expect(screen.getByText(/Retry of cycle 1/)).toBeVisible()
   expect(screen.getByText('Show order #1042.').closest('summary')).toHaveTextContent('Not run')
   expect(screen.getByText('Show confirmation.')).not.toBeVisible()
   await userEvent.click(screen.getByText(/Revision 1 · first/))
   expect(screen.getByText('Show confirmation.').closest('summary')).toHaveTextContent('Passed')
   expect(screen.getAllByRole('link', { name: 'Open Test Run Report' }).map(link => link.getAttribute('href'))).toEqual([
-    '/reports/second-total?project=project',
     '/reports/first-confirmation?project=project',
     '/reports/first-total?project=project',
+    '/reports/second-total?project=project',
   ])
   mocks.summary.mockResolvedValue({ reportByteVerification: 'missing' })
   expect((await readJourneyFinalReport(scope))?.current.requirements[1].outcome).toBe('Unverified')
