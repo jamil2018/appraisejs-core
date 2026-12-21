@@ -215,7 +215,11 @@ function failedTotal() {
 }
 
 it('binds the exact closure instead of array order and isolates approval and evidence by cycle', async () => {
-  const original = published(failedTotal(), 1)
+  const first = failedTotal()
+  first.input.analysis.content.obligations = [
+    { requirementId: 'total', statement: 'Show the total.', acceptanceSignals: ['The total is $12.'] },
+  ]
+  const original = published(first, 1)
   const retry = published(attempt('second', 'r2', 'Show order #1042.', ['total']), 2)
   const scope = { journeyId: 'checkout', targetProjectId: 'project' }
   const closedAt = '2026-01-01T00:00:00.000Z'
@@ -269,6 +273,11 @@ it('binds the exact closure instead of array order and isolates approval and evi
   expect(screen.getByText('Summed runner time · 6.00 s')).toBeVisible()
   expect(screen.getByText('Elapsed · 12.00 s')).toBeVisible()
   expect(screen.getByText('The total was missing.')).toBeVisible()
+  const history = screen.getByRole('region', { name: 'Execution history' })
+  expect(history).toHaveTextContent('Approved expectation · The total is $12.')
+  expect(history).not.toHaveTextContent('1042')
+  expect(history).toHaveTextContent('Review observation · The total was missing.')
+  expect(screen.getAllByText('Separate approved expectation unavailable.')[0]).toBeVisible()
   expect(screen.getByRole('link', { name: 'Then check the result · failed' })).toHaveAttribute(
     'href',
     '/reports/first-total?step=first-total',
@@ -295,4 +304,17 @@ it('retains the verified original objective separately from later approvals', ()
   expect(savedBrief(row)).toEqual({ id: 'original', ...content })
   expect(savedBrief({ ...row, contentHash: 'invalid' })).toBeNull()
   expect(savedBrief({ ...row, contentJson: 'invalid' })).toBeNull()
+})
+
+it('requires a matching failed assertion and verified evidence before comparing a review finding', () => {
+  const data = failedTotal()
+  data.input.analysis.content.obligations = [
+    { requirementId: 'total', statement: 'Show the total.', acceptanceSignals: ['The total is $12.'] },
+  ]
+  const projected = () => projectRequirements(data, data.runs)[1].scenarios[0]
+  expect(projected().failedExpectations).toEqual(['The total is $12.'])
+  data.input.scenarios[1].assertionSteps = [[1]]
+  expect(projected().failedExpectations).toEqual([])
+  data.runs[1].outcome = 'UNVERIFIED'
+  expect(projected().finding).toBeUndefined()
 })

@@ -11,7 +11,10 @@ saved brief** for additional intake details. The approved requirements and their
 If the original cannot be verified, the report marks it unavailable.
 
 Check the decision and unresolved items first. Accepting a risk leaves the failed or unevaluated requirements
-visible. Expand a requirement for its approved wording, scenarios, observations and links to the original
+visible. Each requirement shows its wording and any separate approved expectations before you expand it.
+Execution history pairs a failed assertion with its own revision’s approved expectation when the saved mapping
+identifies it. A review observation comes from the recorded finding. Use the step link for runner evidence.
+Expand a requirement for its scenarios, observations and links to the original
 **Test Run Report** and steps. A passing test alone cannot establish requirement coverage. If evidence is
 unavailable, review the run before relying on its outcome.
 

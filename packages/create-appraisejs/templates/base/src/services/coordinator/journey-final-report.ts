@@ -1,3 +1,4 @@
+import { coverageCheckSchema } from '@/lib/quality-journey/scenario-contracts'
 import type { QualityJourneyClosure } from '@prisma/client'
 import { sequence } from './journey-run-history'
 import { qualityJourneyRequirementSchema } from '@/lib/quality-journey/requirement-values'
@@ -127,11 +128,34 @@ function observedChecks(
       }) ?? [])
 }
 
+// A failed navigation or setup step cannot identify a failed acceptance criterion.
+// Use only the assertion positions frozen for the scenario in this attempt.
+function failedExpectations(
+  scenario: TriageInput['scenarios'][number],
+  run: Run | null | undefined,
+  criteria: ReturnType<typeof coverageCriteria>,
+  requirementId: string,
+) {
+  if (run?.outcome !== 'FAILED' || !Array.isArray(scenario.intent.coverageChecks)) return []
+  return scenario.intent.coverageChecks.flatMap(value => {
+    const check = coverageCheckSchema.safeParse(value)
+    if (!check.success) return []
+    const criterion = criteria[check.data.criterionIndex]
+    const positions = scenario.assertionSteps?.[check.data.assertionStepIndex]
+    return criterion?.requirementId === requirementId && positions?.some(index => run.steps[index]?.status === 'FAILED')
+      ? [criterion.outcome]
+      : []
+  })
+}
+
 export function projectRequirements({ input, report }: Snapshot, runs: Run[]) {
   const criteria = coverageCriteria(input.analysis.content)
   return input.analysis.content.requirements.map(requirement => {
     const id = requirement.requirementId
     const row = report?.coverage.find(c => c.requirementId === id)
+    const expectations = criteria
+      .filter(c => c.requirementId === id && c.outcome !== requirement.statement)
+      .map(c => c.outcome)
     const scenarios = input.scenarios
       .filter(s => s.intent.requirementIds?.includes(id))
       .map(s => {
@@ -150,7 +174,8 @@ export function projectRequirements({ input, report }: Snapshot, runs: Run[]) {
           outcome: run === null ? 'Not run' : (run?.outcome ?? 'UNVERIFIED'),
           run,
           checks,
-          finding,
+          failedExpectations: failedExpectations(s, run, criteria, id).filter(text => expectations.includes(text)),
+          finding: run?.outcome === 'UNVERIFIED' ? undefined : finding,
         }
       })
     const outcome = requirementOutcome(
@@ -159,9 +184,6 @@ export function projectRequirements({ input, report }: Snapshot, runs: Run[]) {
       input,
       runs,
     )
-    const expectations = criteria
-      .filter(c => c.requirementId === id && c.outcome !== requirement.statement)
-      .map(c => c.outcome)
     return { ...requirement, expectations, outcome, scenarios, rationale: row?.rationale }
   })
 }

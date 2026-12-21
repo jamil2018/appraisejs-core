@@ -173,16 +173,50 @@ function RunFiles({ row, entry, projectId }: { row: RecordRow; entry: Entry; pro
   )
 }
 
+function failedScenarios(entry: Entry, testRunId: string) {
+  const failures = new Map<string, { title: string; expected: Set<string>; observation?: string }>()
+  for (const req of entry.cycle.requirements) {
+    for (const scenario of req.scenarios) {
+      if (scenario.run?.testRunId !== testRunId || scenario.outcome !== 'FAILED') continue
+      const group = failures.get(scenario.id) ?? {
+        title: scenario.title,
+        expected: new Set<string>(),
+        observation: scenario.finding?.postmortem?.observation,
+      }
+      for (const text of scenario.failedExpectations) group.expected.add(text)
+      failures.set(scenario.id, group)
+    }
+  }
+  return failures
+}
+function FailureComparison({ entry, testRunId }: { entry: Entry; testRunId: string }) {
+  const failures = failedScenarios(entry, testRunId)
+  if (!failures.size) return <p>Failed check comparison unavailable.</p>
+  return Array.from(failures, ([id, { title, expected, observation }]) => (
+    <div key={id} className="space-y-1 border-l-2 border-danger/40 pl-3">
+      {failures.size > 1 && <p className="font-medium">{title}</p>}
+      {Array.from(expected, text => (
+        <p key={text} className="whitespace-pre-wrap">
+          Approved expectation · {text}
+        </p>
+      ))}
+      {!expected.size && <p>Approved expectation for the failed check unavailable.</p>}
+      {observation ? (
+        <p className="whitespace-pre-wrap">
+          Review observation · <span>{observation}</span>
+        </p>
+      ) : (
+        <p>Review observation unavailable.</p>
+      )}
+    </div>
+  ))
+}
+
 function RunOutcome({ row, entry }: { row: RecordRow; entry: Entry }) {
   const runs = entry.cycle.runs.filter(r => r.testRunId === row.testRunId)
   const titles = Array.from(new Set(runs.map(r => r.title).filter(Boolean)))
   const result = row.testRun.result
   const verified = runs.length > 0 && runs.every(r => r.outcome !== 'UNVERIFIED')
-  const observations = entry.cycle.requirements.flatMap(r =>
-    r.scenarios.flatMap(s =>
-      s.run?.testRunId === row.testRunId && s.finding?.postmortem ? [s.finding.postmortem.observation] : [],
-    ),
-  )
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -192,10 +226,8 @@ function RunOutcome({ row, entry }: { row: RecordRow; entry: Entry }) {
         />
         <span className="font-medium">{titles.join(' · ') || row.testRunId}</span>
         {!verified && <span>Run status · {label(row.testRun.status)} · Evidence unverified</span>}
-        {Array.from(new Set(observations)).map(o => (
-          <span key={o}>{o}</span>
-        ))}
       </div>
+      {result === 'FAILED' && <FailureComparison entry={entry} testRunId={row.testRunId} />}
       {runs.flatMap(r =>
         r.steps
           .filter(step => step.status === 'FAILED')

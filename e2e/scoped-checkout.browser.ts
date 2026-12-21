@@ -396,7 +396,11 @@ async function retryCheckout(page: Page, source: string, targetProjectId: string
   const history = reader.getByRole('region', { name: 'Execution history' })
   const links = history.getByRole('link', { name: 'Open Test Run Report' })
   await expect(links).toHaveCount(2)
-  await expect(history).toContainText('#1047')
+  await expect(reader.locator('summary').filter({ hasText: 'Place order' }).first()).toContainText(
+    'Approved expectation · “Order confirmed for one pen. Order number 1042” is visible.',
+  )
+  await expect(history.getByText(/Approved expectation .*1042/)).toBeVisible()
+  await expect(history.getByText(/Review observation .*1047/)).toBeVisible()
   await expect(history).toContainText('Passed')
   await expect(history).toContainText('Retry of cycle 1')
   await expect(reader.getByText(/2 runs started .*1 retry cycle started/)).toBeVisible()

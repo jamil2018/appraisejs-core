@@ -41,12 +41,17 @@ function Requirements({ attempt }: { attempt: Attempt }) {
             />
             <span className="ml-2 text-xs text-muted-foreground">{req.requirementId}</span>
             <span className="mt-2 block whitespace-pre-wrap">{req.statement}</span>
+            {Array.from(new Set(req.expectations)).map(text => (
+              <span className="mt-2 block whitespace-pre-wrap font-normal" key={text}>
+                Approved expectation · {text}
+              </span>
+            ))}
+            {!req.expectations.length && (
+              <span className="mt-2 block font-normal text-muted-foreground">
+                Separate approved expectation unavailable.
+              </span>
+            )}
           </summary>
-          {Array.from(new Set(req.expectations)).map(text => (
-            <p className="mt-2" key={text}>
-              Approved expectation · {text}
-            </p>
-          ))}
           {req.rationale && !req.scenarios.some(s => s.finding?.postmortem?.observation === req.rationale) && (
             <p className="mt-3 text-muted-foreground">Review · {req.rationale}</p>
           )}
