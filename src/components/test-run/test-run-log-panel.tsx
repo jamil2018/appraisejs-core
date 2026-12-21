@@ -1,19 +1,13 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import type { TestRunStatus } from '@prisma/client'
+import type { TestRunDetailsData } from './test-run-details-helpers'
+import { useLiveTestRun } from './test-run-live-provider'
 
 import { LogViewer } from './log-viewer'
 
-export function TestRunLogPanel({
-  runId,
-  projectId,
-  status,
-}: {
-  runId: string
-  projectId: string
-  status: TestRunStatus
-}) {
+export function TestRunLogPanel({ initialTestRun }: { initialTestRun: TestRunDetailsData }) {
+  const { runId, targetProjectId: projectId, status } = useLiveTestRun(initialTestRun)
   const [open, setOpen] = useState(status === 'RUNNING' || status === 'CANCELLING')
 
   useEffect(() => {

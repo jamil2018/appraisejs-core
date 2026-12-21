@@ -2,6 +2,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TestRunLiveProvider, useLiveTestRun } from './test-run-live-provider'
+import { TestRunLogPanel } from './test-run-log-panel'
 import type { TestRunDetailsData } from './test-run-details-helpers'
 
 const { getTestRunStatusAction, getTestRunByIdAction } = vi.hoisted(() => ({
@@ -153,5 +154,34 @@ it('ignores an in-flight reply after navigation and stops once the delayed repor
   })
   expect(getTestRunStatusAction).toHaveBeenCalledTimes(2)
   expect(getTestRunByIdAction).toHaveBeenCalledExactlyOnceWith('new', 'two')
+  ui.unmount()
+})
+
+vi.mock('./log-viewer', () => ({ LogViewer: ({ status }: { status: string }) => <span>logs {status}</span> }))
+it('switches the technical log panel to terminal status on a confirmed cancellation', async () => {
+  vi.useFakeTimers()
+  const initial = {
+    id: 'one',
+    targetProjectId: 'project',
+    runId: 'live',
+    status: 'CANCELLING',
+    result: 'PENDING',
+    reports: [],
+    testCases: [],
+    completedAt: null,
+  } as unknown as TestRunDetailsData
+  const done = { ...initial, status: 'CANCELLED', result: 'CANCELLED' }
+  getTestRunStatusAction.mockResolvedValue({ success: true, data: { ...done, reportAvailable: false } })
+  getTestRunByIdAction.mockResolvedValue({ success: true, data: done })
+  const ui = render(
+    <TestRunLiveProvider initialTestRun={initial}>
+      <TestRunLogPanel initialTestRun={initial} />
+    </TestRunLiveProvider>,
+  )
+  expect(screen.getByText('logs CANCELLING')).toBeInTheDocument()
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(4000)
+  })
+  expect(screen.getByText('logs CANCELLED')).toBeInTheDocument()
   ui.unmount()
 })

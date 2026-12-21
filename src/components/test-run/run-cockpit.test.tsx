@@ -28,6 +28,27 @@ describe('RunCockpit', () => {
     expect(screen.getByRole('link', { name: 'View technical logs' })).toBeVisible()
   })
 
+  it('counts only recorded results when cancellation leaves incomplete cases', () => {
+    snapshot.progress = {
+      name: 'Checkout',
+      status: 'CANCELLED',
+      result: 'CANCELLED',
+      selected: null,
+      cases: [
+        { id: 'a', title: 'Payment', state: 'PASSED' },
+        { id: 'b', title: 'Delivery', state: 'CANCELLED' },
+        { id: 'c', title: 'Receipt', state: 'NO_RESULT' },
+      ],
+    }
+    render(<RunCockpit runId="run-1" projectId="checkout" logsHref="#test-run-logs" />)
+    expect(screen.getByText('1 of 3 tests finished')).toBeVisible()
+    const bar = screen.getByRole('progressbar')
+    expect(bar.children).toHaveLength(1)
+    expect(parseFloat((bar.children[0] as HTMLElement).style.width)).toBeCloseTo(100 / 3)
+    expect(screen.getByText(/no result/i)).toBeVisible()
+    expect(screen.getByRole('progressbar', { name: 'Completed tests' })).toHaveAttribute('aria-valuenow', '1')
+  })
+
   it('distinguishes skipped steps from unavailable step evidence', () => {
     const checkout = { id: 'checkout', title: 'Guest checkout' }
     const base: RunProgress = {

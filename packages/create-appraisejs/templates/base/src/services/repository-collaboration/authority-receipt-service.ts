@@ -111,7 +111,9 @@ export async function consumeCollaborationAuthorityReceipt<Result>(
     const result = await mutate(transaction, { trustedPrincipalId: receipt.trustedPrincipalId, provenance: 'local-ui' })
     const consumed = await transaction.collaborationAuthorityReceipt.updateMany({
       where: { id: receipt.id, consumedAt: null, invalidatedAt: null },
-      data: { consumedAt: new Date(), resultJson: canonicalJson(result) },
+      // Match the JSON wire representation, including Date.toJSON(), so a replay
+      // serializes exactly like the first response.
+      data: { consumedAt: new Date(), resultJson: JSON.stringify(result) },
     })
     if (consumed.count !== 1) throw new ServiceError('Authority receipt was already consumed.', 'CONFLICT', 409)
     return result

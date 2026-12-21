@@ -160,7 +160,7 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
           <NativeSourcePanel runId={testRun.runId} testRunId={testRun.id} projectId={testRun.targetProjectId} />
         )}
 
-        <TestRunLogPanel runId={testRun.runId} projectId={testRun.targetProjectId} status={testRun.status} />
+        <TestRunLogPanel initialTestRun={testRun} />
       </div>
     </TestRunLiveProvider>
   )

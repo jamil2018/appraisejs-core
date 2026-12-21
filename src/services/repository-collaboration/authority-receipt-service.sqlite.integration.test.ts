@@ -123,6 +123,54 @@ describe('collaboration authority receipts', () => {
     }
   })
 
+  it('replays the same JSON wire result when a decision result contains dates', async () => {
+    const { client, binding } = await fixture()
+    try {
+      const request = { target: 'target', operationId: 'operation', decisions: [{ decision: 'KEEP_LOCAL' }] }
+      const issued = await issueCollaborationAuthorityReceipt(
+        {
+          bindingId: binding.id,
+          action: 'DECIDE',
+          operationId: 'operation',
+          expectedPolicyVersion: binding.policyVersion,
+          request,
+          trustedPrincipalId: 'local-user',
+          provenance: 'local-ui',
+        },
+        client,
+      )
+      const input = {
+        token: issued.token,
+        bindingId: binding.id,
+        action: 'DECIDE' as const,
+        operationId: 'operation',
+        request,
+      }
+      const createdAt = new Date('2026-12-21T10:16:58.138Z')
+      const result = { id: 'operation', createdAt, updatedAt: createdAt, completedAt: null }
+      const first = await consumeCollaborationAuthorityReceipt(input, async () => result, client)
+      const replay = await consumeCollaborationAuthorityReceipt(
+        input,
+        async () => {
+          throw new Error('A consumed receipt must not mutate again.')
+        },
+        client,
+      )
+      const wireResult = JSON.parse(JSON.stringify(first))
+      expect(replay).toEqual(wireResult)
+      expect(wireResult).toEqual({
+        id: 'operation',
+        createdAt: '2026-12-21T10:16:58.138Z',
+        updatedAt: '2026-12-21T10:16:58.138Z',
+        completedAt: null,
+      })
+      const stored = await client.collaborationAuthorityReceipt.findFirstOrThrow({ where: { bindingId: binding.id } })
+      expect(stored.resultJson).toBe(JSON.stringify(first))
+    } finally {
+      await client.$disconnect()
+    }
+  })
+
   it('invalidates a replaced receipt and rejects expired receipts', async () => {
     const { client, binding } = await fixture()
     try {

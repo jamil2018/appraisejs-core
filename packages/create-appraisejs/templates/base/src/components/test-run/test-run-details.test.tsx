@@ -150,6 +150,13 @@ describe('TestRunDetails', () => {
     expect(screen.getAllByText('Completed').length).toBeGreaterThan(0)
   })
 
+  it('shows unfinished cases as historical after cancellation without inferring a result', () => {
+    const run = createTestRunDetails({ status: TestRunStatus.CANCELLED, result: TestRunResult.CANCELLED })
+    render(<TestRunDetails testRun={run} />)
+    expect(screen.getByText('Last recorded as pending')).toBeInTheDocument()
+    expect(screen.getAllByText('Untested').length).toBeGreaterThan(0)
+  })
+
   it('handles trace viewer launches and cancellation actions', async () => {
     const user = userEvent.setup()
 

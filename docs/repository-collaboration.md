@@ -19,6 +19,8 @@ authentication alone is insufficient. A receipt is 256-bit random, stored only a
 action, optional operation, current policy version, and canonical full request digest, expires within five minutes,
 and is invalidated when replaced. Send it only in `X-Appraise-Authority-Receipt`, never JSON, argv, environment,
 coordinator configuration, or logs. Exact consumed replay returns the stored sanitized result without a second mutation.
+Newly consumed receipts preserve the original response timestamps as ISO strings. Older receipts that saved an
+empty object for a timestamp cannot recover that value on replay. Open the operation history to check its dates.
 
 ## Exchange and review
 

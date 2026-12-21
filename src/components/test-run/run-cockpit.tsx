@@ -52,9 +52,11 @@ function runOutcome(progress: RunProgress) {
 function TestProgressBar({ cases }: { cases: RunProgress['cases'] }) {
   const counts = caseOrder.map(state => ({
     ...testStates[state],
+    state,
     count: cases.filter(item => item.state === state).length,
   }))
-  const finished = cases.filter(item => item.state !== 'RUNNING' && item.state !== 'QUEUED').length
+  const recorded = counts.filter(item => item.state === 'PASSED' || item.state === 'FAILED')
+  const finished = recorded.reduce((total, item) => total + item.count, 0)
 
   return (
     <section aria-label="Test progress" className="space-y-2 rounded-xl border border-border bg-background p-3 sm:p-4">
@@ -72,10 +74,14 @@ function TestProgressBar({ cases }: { cases: RunProgress['cases'] }) {
             className="flex h-2.5 overflow-hidden rounded-full bg-muted"
             role="progressbar"
           >
-            {counts
+            {recorded
               .filter(item => item.count > 0)
               .map(item => (
-                <span className={cn('h-full', item.color)} key={item.label} style={{ flex: item.count }} />
+                <span
+                  className={cn('h-full', item.color)}
+                  key={item.label}
+                  style={{ width: `${(item.count / cases.length) * 100}%` }}
+                />
               ))}
           </div>
           <ul aria-label="Test outcomes" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">

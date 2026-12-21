@@ -11,6 +11,7 @@ import { cn, formatDateTime } from '@/lib/utils'
 import { TraceViewerIdleLabel, TraceViewerOpeningLabel, TraceViewerRunningLabel } from './trace-viewer-button-label'
 
 import {
+  isTerminalTestRunStatus,
   getDurationSeconds,
   getEvidenceHealthMeta,
   getTestCaseResultMeta,
@@ -193,6 +194,8 @@ export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps)
                 {testRun.testCases.map(testCase => {
                   const testCaseStatusMeta = getTestCaseStatusMeta(testCase.status)
                   const testCaseResultMeta = getTestCaseResultMeta(testCase.result)
+                  const incomplete = testCase.status === 'PENDING' || testCase.status === 'RUNNING'
+                  const lastRecorded = incomplete && isTerminalTestRunStatus(testRun.status)
                   const TestCaseStatusIcon = testCaseStatusMeta.icon
                   const TestCaseResultIcon = testCaseResultMeta.icon
 
@@ -237,12 +240,14 @@ export function TestRunDetails({ testRun: initialTestRun }: TestRunDetailsProps)
                               className={cn(
                                 'size-4',
                                 testCaseStatusMeta.iconClassName,
-                                testCase.status === 'PENDING' || testCase.status === 'RUNNING'
-                                  ? 'animate-spin'
-                                  : undefined,
+                                incomplete && !lastRecorded ? 'motion-safe:animate-spin' : undefined,
                               )}
                             />
-                            <span>{testCaseStatusMeta.label}</span>
+                            <span>
+                              {lastRecorded
+                                ? `Last recorded as ${testCaseStatusMeta.label.toLowerCase()}`
+                                : testCaseStatusMeta.label}
+                            </span>
                           </div>
                         </Badge>
                         <Badge variant="outline" className="bg-secondary text-xs text-foreground">
