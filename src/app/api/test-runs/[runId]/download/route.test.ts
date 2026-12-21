@@ -97,6 +97,34 @@ describe('test run download route', () => {
     ])
   })
 
+  it.each(['empty', 'missing'])('marks an %s report without altering saved output', async mode => {
+    mockFindFirst.mockResolvedValue({ runId: 'run-1', targetProjectId: 'p1', testCases: [] })
+    mockReadBytes.mockImplementation(async ({ kind }) => {
+      if (kind === 'report' && mode === 'missing') throw new ServiceError('Missing', 'NOT_FOUND', 404)
+      return { bytes: Buffer.from(kind === 'report' ? '' : 'fixture log') }
+    })
+    const response = await GET(new NextRequest('http://localhost/api/test-runs/run-1/download?targetProjectId=p1'), {
+      params: Promise.resolve({ runId: 'run-1' }),
+    })
+    expect(response.status).toBe(200)
+    const entries = vi.mocked(ZipStream.prototype.entry).mock.calls.map(([, entry]) => entry?.name)
+    expect(entries).toEqual([
+      ...(mode === 'empty' ? ['cucumber.json'] : []),
+      'logs/cucumber.log',
+      'report-unavailable.txt',
+    ])
+  })
+
+  it('still refuses a run with no artifacts', async () => {
+    mockFindFirst.mockResolvedValue({ runId: 'run-1', targetProjectId: 'p1', testCases: [] })
+    mockReadBytes.mockRejectedValue(new ServiceError('Missing', 'NOT_FOUND', 404))
+    const response = await GET(new NextRequest('http://localhost/api/test-runs/run-1/download?targetProjectId=p1'), {
+      params: Promise.resolve({ runId: 'run-1' }),
+    })
+    expect(response.status).toBe(404)
+    expect(ZipStream.prototype.entry).not.toHaveBeenCalled()
+  })
+
   it('returns an opaque conflict for oversized capsule archives', async () => {
     mockFindFirst.mockResolvedValue({
       runId: 'run-1',

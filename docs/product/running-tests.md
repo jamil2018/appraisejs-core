@@ -46,6 +46,9 @@ original machine before retrying. Avoid starting a duplicate run while the outco
 When a run ends, **Technical logs** switches to saved output. An unfinished case shows its last recorded
 state. **Untested** means no result was recorded for that case.
 
+If a Cucumber report is missing or empty, **Download Run Artifacts** includes a
+`report-unavailable.txt` notice alongside any saved files. An empty report is preserved as recorded.
+
 Open **Technical logs** on the run details page. For more than 500 lines, use **Earlier** and
 **Later** to move through the output. **Search run logs** filters all loaded messages regardless
 of capitalization. Choose **Latest** to follow new lines again. If the stream is interrupted,

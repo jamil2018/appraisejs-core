@@ -76,6 +76,14 @@ async function addCapsuleDownloadArtifacts(
       if (!(error instanceof ServiceError) || error.details?.withheldReason !== 'sensitive-edit-input') throw error
     }
   }
+  if (count > 0 && !native && !archive.some(file => file.name === 'cucumber.json' && file.bytes.length > 0)) {
+    append(
+      Buffer.from(
+        'No Cucumber report data is available for this run. Other artifacts do not establish a passing result.\n',
+      ),
+      'report-unavailable.txt',
+    )
+  }
   return count > 0
 }
 
