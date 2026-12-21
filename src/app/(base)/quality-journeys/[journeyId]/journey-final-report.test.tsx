@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { JourneyFinalReport } from './journey-final-report'
+import { expect, it, vi } from 'vitest'
+import { hashQualityJourneyExecutionValue as hash, type QualityJourneyTriageReport } from '@/lib/quality-journey'
+import type { ConversationJourneyEvidenceRun as Run } from '@/services/conversation/conversation-journey-evidence'
+import type { TriageInput } from '@/services/coordinator/quality-journey-triage-input'
+import { projectRequirements, readJourneyFinalReport } from '@/services/coordinator/journey-final-report'
+
+function attempt(executionCycleId: string, revisionId: string, statement: string, selection: string[]) {
+  const requirements = [
+    { requirementId: 'confirmation', statement },
+    { requirementId: 'total', statement: 'Show the total.' },
+  ]
+  const scenarios = requirements.map(({ requirementId }, criterionIndex) => ({
+    artifactId: requirementId,
+    revisionId: requirementId + '-' + revisionId,
+    contentHash: 'fixture',
+    assertionSteps: [[0]],
+    intent: {
+      steps: [{ action: 'Check the ' + requirementId, expected: requirements[criterionIndex].statement }],
+      requirementIds: [requirementId],
+      coverageChecks: [
+        {
+          criterionIndex,
+          actionStepIndex: 0,
+          assertionStepIndex: 0,
+          wouldFailIf: 'The expected ' + requirementId + ' is missing.',
+        },
+      ],
+    },
+  }))
+  const runs: Run[] = scenarios
+    .filter(s => selection.includes(s.artifactId))
+    .map(s => {
+      const id = executionCycleId + '-' + s.artifactId
+      return {
+        executionCycleId,
+        testRunId: id,
+        runId: id,
+        status: 'COMPLETED',
+        result: 'PASSED',
+        title: s.artifactId,
+        outcome: 'PASSED',
+        reason: null,
+        evidenceReceiptId: id,
+        receiptHash: id,
+        reportId: id,
+        reportHref: '/reports/' + id,
+        steps: [
+          {
+            id,
+            label: 'Then check the result',
+            status: 'PASSED',
+            errorMessage: null,
+            reportHref: '/reports/' + id + '?step=' + id,
+          },
+        ],
+      }
+    })
+  const input: TriageInput = {
+    journeyId: 'checkout',
+    targetProjectId: 'project',
+    cycleId: 'cycle',
+    executionCycleId,
+    analysis: { artifactId: 'approval', revisionId, contentHash: 'fixture', content: { requirements } },
+    scenarios,
+    runs: runs.map(r => ({
+      testRunId: r.testRunId,
+      runId: r.runId,
+      scenarioRevisionId: r.title + '-' + revisionId,
+      evidenceReceiptId: r.testRunId,
+      receiptHash: r.testRunId,
+      evidence: { result: r.result, status: r.status, evidenceHealth: 'valid', missingArtifacts: [] },
+    })),
+  }
+  const report: QualityJourneyTriageReport = {
+    schemaVersion: 'appraise.quality-journey/v1',
+    reportRevisionId: executionCycleId,
+    executionCycleId,
+    cycleId: 'cycle',
+    inputHash: 'fixture',
+    summary: 'Fixture',
+    findings: [],
+    recommendations: ['Review the results.'],
+    residualRisks: [],
+    coverage: requirements.map(({ requirementId }, i) => {
+      const run = runs.find(r => r.title === requirementId)
+      return {
+        requirementId,
+        scenarioRevisionIds: [scenarios[i].revisionId],
+        testRunIds: run ? [run.testRunId] : [],
+        outcome: run ? 'PASSED' : 'NOT_EVALUATED',
+        rationale: 'Reviewed',
+        verifiedChecks: run
+          ? [{ criterionIndex: i, testRunId: run.testRunId, reportStepIndex: 0, observation: 'Recorded check' }]
+          : [],
+      }
+    }),
+  }
+  return { input, report, runs }
+}
+
+it('keeps a confirmation-only pass on its old approval even when a requirement ID is reused', () => {
+  const old = attempt('first', 'r1', 'Show confirmation.', ['confirmation'])
+  const revised = attempt('second', 'r2', 'Show order #1042.', ['confirmation'])
+  expect(projectRequirements(old, old.runs)[0]).toMatchObject({ statement: 'Show confirmation.', outcome: 'Passed' })
+  expect(projectRequirements(revised, old.runs)[0]).toMatchObject({
+    statement: 'Show order #1042.',
+    outcome: 'Unverified',
+    scenarios: [{ checks: [] }],
+  })
+})
+
+it('keeps both attempts reachable and leaves omitted requirements uncredited on a selective retry', () => {
+  const original = attempt('original', 'r1', 'Show confirmation.', ['confirmation', 'total'])
+  const retry = attempt('retry', 'r1', 'Show confirmation.', ['total'])
+  const runs = [...original.runs, ...retry.runs]
+  const before = projectRequirements(original, runs)
+  const after = projectRequirements(retry, runs)
+  expect(before.map(r => r.outcome)).toEqual(['Passed', 'Passed'])
+  expect(after.map(r => r.outcome)).toEqual(['Not run', 'Passed'])
+  expect(before[1].scenarios[0].run?.reportHref).toBe('/reports/original-total')
+  expect(after[1].scenarios[0].run?.reportHref).toBe('/reports/retry-total')
+  expect(after[0].scenarios[0].run).toBeNull()
+})
+
+it('does not upgrade missing, skipped or uncorroborated steps to a requirement pass', () => {
+  const data = attempt('first', 'r1', 'Show confirmation.', ['confirmation'])
+  const run = data.runs[0]
+  expect(projectRequirements(data, [{ ...run, steps: [] }])[0].outcome).toBe('Unverified')
+  expect(projectRequirements(data, [{ ...run, outcome: 'SKIPPED' }])[0].outcome).toBe('Skipped')
+  expect(projectRequirements(data, [{ ...run, receiptHash: 'other' }])[0].outcome).toBe('Unverified')
+})
+
+const mocks = vi.hoisted(() => ({ find: vi.fn(), read: vi.fn(), summary: vi.fn() }))
+vi.mock('@/config/db-config', () => ({ default: { qualityJourney: { findFirst: mocks.find } } }))
+vi.mock('@/services/conversation/conversation-journey-evidence', () => ({ readJourneyRunEvidence: mocks.read }))
+vi.mock('@/services/test-run/run-evidence-summary-service', () => ({ summarizeRunEvidence: mocks.summary }))
+
+function published({ input, report, runs }: ReturnType<typeof attempt>, revision: number) {
+  const { executionCycleId: id, analysis, journeyId } = input
+  analysis.contentHash = hash(analysis.content)
+  const inputHash = hash(input)
+  report.inputHash = inputHash
+  const contentHash = hash({ report, source: input })
+  return {
+    approval: {
+      artifactRevisionId: analysis.revisionId,
+      revision,
+      contentHash: analysis.contentHash,
+      artifactId: analysis.artifactId,
+      decision: { id: 'decision-' + revision },
+    },
+    cycle: {
+      id,
+      cycleId: input.cycleId,
+      startedAt: new Date(),
+      testRuns: runs.map(r => ({ testRunId: r.testRunId, testRun: { reports: [{ id: r.reportId }] } })),
+    },
+    row: {
+      id,
+      contentHash,
+      reportJson: JSON.stringify(report),
+      assignment: { inputJson: JSON.stringify(input), inputHash, executionCycleId: id, journeyId },
+    },
+    runs,
+  }
+}
+
+it('binds the exact closure instead of array order and isolates approval and evidence by cycle', async () => {
+  const original = published(attempt('first', 'r1', 'Show confirmation.', ['confirmation', 'total']), 1)
+  const retry = published(attempt('second', 'r2', 'Show order #1042.', ['total']), 2)
+  const scope = { journeyId: 'checkout', targetProjectId: 'project' }
+  const closedAt = '2026-01-01T00:00:00.000Z'
+  const receipt = {
+    schemaVersion: 'appraise.quality-journey/v1',
+    journeyId: 'checkout',
+    cycleId: 'cycle',
+    closureId: 'closed',
+    actorId: 'USER',
+    closedAt,
+    decision: 'RISK_ACCEPTED',
+    reportRevision: {
+      artifactId: 'second',
+      revisionId: 'second',
+      kind: 'TEST_REPORT_ANALYSIS_REVISION',
+      contentHash: retry.row.contentHash,
+    },
+    unresolvedItems: [{ itemId: 'omitted', summary: 'Order number was not checked.', artifactRefs: [] }],
+    riskAcceptance: { rationale: 'Review separately.', acceptedItemIds: ['omitted'], acceptedAt: closedAt },
+  }
+  const closure = {
+    id: 'closed',
+    cycleId: 'cycle',
+    contentHash: hash(receipt),
+    reportRevisionId: 'second',
+    reportHash: retry.row.contentHash,
+    closureJson: JSON.stringify(receipt),
+  }
+  mocks.find.mockResolvedValue({
+    closure,
+    triageReports: [original.row, retry.row],
+    analysisRevisions: [original.approval, retry.approval],
+    executionCycles: [original.cycle, retry.cycle],
+  })
+  mocks.read.mockImplementation(({ executionCycleId }) => (executionCycleId === 'first' ? original : retry))
+  mocks.summary.mockResolvedValue({ reportByteVerification: 'verified', evidenceHealth: 'valid' })
+  const result = await readJourneyFinalReport(scope)
+  expect(mocks.find).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { id: 'checkout', targetProjectId: 'project', stage: 'CLOSED' } }),
+  )
+  expect(result?.current.approval?.revision).toBe(2)
+  expect(result?.current.requirements.map(r => r.outcome)).toEqual(['Not run', 'Passed'])
+  expect(result?.history[0].approval?.revision).toBe(1)
+  expect(result?.history[0].requirements[0]).toMatchObject({ statement: 'Show confirmation.', outcome: 'Passed' })
+  // Exercise the same server component with synthetic approved histories.
+  render(await JourneyFinalReport({ projectId: scope.targetProjectId, journeyId: scope.journeyId }))
+  expect(screen.getByText('Show order #1042.').closest('summary')).toHaveTextContent('Not run')
+  expect(screen.getByText('Show confirmation.')).not.toBeVisible()
+  await userEvent.click(screen.getByText(/Revision 1 · first/))
+  expect(screen.getByText('Show confirmation.').closest('summary')).toHaveTextContent('Passed')
+  expect(screen.getAllByRole('link', { name: 'Open Test Run Report' }).map(link => link.getAttribute('href'))).toEqual([
+    '/reports/second-total?project=project',
+    '/reports/first-confirmation?project=project',
+    '/reports/first-total?project=project',
+  ])
+  mocks.summary.mockResolvedValue({ reportByteVerification: 'missing' })
+  expect((await readJourneyFinalReport(scope))?.current.requirements[1].outcome).toBe('Unverified')
+  closure.reportHash = original.row.contentHash
+  expect(await readJourneyFinalReport(scope)).toBeNull()
+})

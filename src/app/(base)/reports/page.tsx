@@ -1,3 +1,5 @@
+import prisma from '@/config/db-config'
+import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { EntityCount, EntityHeader, EntitySearch, entityToolbarClass } from '@/components/data-state/entity-screen'
 import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
 import { entityQuery, matchesEntityQuery } from '@/lib/entity-search'
@@ -39,6 +41,17 @@ export default async function Reports({
   const createHref = moduleExecutionHref('/test-runs/create', activeProject.id, selectedModule?.id)
   const { data, error, success, message } = await getAllReportsAction(selectedModule?.id, activeProject.id)
   const invalidData = !error && success !== false && !isValidReportList(data)
+  const journeys = selectedModule
+    ? []
+    : await prisma.qualityJourney.findMany({
+        where: { targetProjectId: activeProject.id, stage: 'CLOSED', closure: { isNot: null } },
+        select: {
+          id: true,
+          closure: { select: { closedAt: true } },
+          revisions: { orderBy: { revision: 'asc' }, take: 1, select: { contentJson: true } },
+        },
+        orderBy: { closure: { closedAt: 'desc' } },
+      })
   const allReports = isValidReportList(data) ? data : []
   const hasError = success === false || Boolean(error) || invalidData
   const query = entityQuery(q)
@@ -81,6 +94,33 @@ export default async function Reports({
           {selectedModule ? 'Module runs' : 'View runs'}
         </Button>
       </EntityHeader>
+      {journeys.length > 0 && (
+        <>
+          <section aria-label="Journey Reports" className="space-y-2">
+            <h2 className="font-semibold">Journey Reports</h2>
+            <ul className="max-h-64 divide-y overflow-auto rounded-xl border bg-card">
+              {journeys.map(journey => (
+                <li key={journey.id}>
+                  <Link
+                    className="app-focus flex flex-wrap items-center justify-between gap-2 p-3 text-sm hover:bg-secondary"
+                    href={withProjectScope('/quality-journeys/' + encodeURIComponent(journey.id), activeProject.id)}
+                  >
+                    <span className="line-clamp-2 flex-1 text-info [overflow-wrap:anywhere]">
+                      {journey.revisions[0]
+                        ? qualityJourneyRequirementSummary(journey.revisions[0].contentJson)
+                        : journey.id}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      Closed · {journey.closure?.closedAt.toUTCString()}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <h2 className="font-semibold">Test Run Reports</h2>
+        </>
+      )}
       {(hasError || reports.length === 0) && search}
       {hasError ? (
         <Alert variant="destructive">

@@ -494,6 +494,7 @@ export async function readJourneyChatFocus({
         )}
         {closure && (
           <ClosurePanel
+            projectId={projectId}
             key={closure.reportHash ?? journeyId}
             journeyId={journeyId}
             stateHash={observation.stateHash}

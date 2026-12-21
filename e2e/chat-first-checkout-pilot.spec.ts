@@ -1258,9 +1258,10 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
       } else {
         await closure.getByRole('button', { name: 'Approve report and close journey' }).click()
       }
-      await expect(closure).toContainText('Journey closed')
+      await expect(page.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
       await page.reload()
-      await expect(closure).toContainText('Journey closed')
+      await expect(page.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
+      await page.getByRole('link', { name: 'View Journey timeline' }).click()
       await expect(resultCard).toContainText(variant === 'failed' ? 'Failed' : 'Passed')
       if (variant === 'failed') {
         const accepted = await prisma.qualityJourneyClosure.findUniqueOrThrow({ where: { journeyId } })

@@ -1,5 +1,19 @@
 # Viewing reports
 
+## Journey Reports
+
+Open **Reports** in the project and select a closed Journey under **Journey Reports**. Closing or reopening
+the Journey also opens this report. Choose **View Journey timeline** to return to the conversation and approvals.
+Until a person approves closure, the results remain a draft.
+
+Check the decision and unresolved items first. Accepting a risk leaves the failed or unevaluated requirements
+visible. Expand a requirement for its approved wording, scenarios, observations and links to the original
+**Test Run Report** and steps. A passing test alone cannot establish requirement coverage. If evidence is
+unavailable, review the run before relying on its outcome.
+
+Use **Earlier attempts** to compare approval revisions and executions. A selective retry only credits the
+checks it ran. Independent manual, regression and CI runs stay in the ordinary run list.
+
 ## Report structure
 
 The run records the selection, environment, browser and overall outcome. Live progress can help you

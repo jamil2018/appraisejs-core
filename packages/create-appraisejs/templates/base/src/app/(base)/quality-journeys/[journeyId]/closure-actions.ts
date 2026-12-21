@@ -20,6 +20,7 @@ export async function closeQualityJourneyAction(value: unknown): Promise<ActionR
     )
     revalidatePath(`/quality-journeys/${input.journeyId}`)
     revalidatePath('/quality-journeys')
+    revalidatePath('/reports')
     return { success: true, status: 200, data }
   } catch (error) {
     if (error instanceof z.ZodError)

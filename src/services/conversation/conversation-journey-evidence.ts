@@ -117,7 +117,7 @@ export async function readConversationJourneyEvidence(input: Scope, client: Pris
 
 /** The Journey page is scoped by its project and Journey IDs, independently of the latest chat. */
 export async function readJourneyRunEvidence(
-  input: Pick<Scope, 'targetProjectId' | 'journeyId'>,
+  input: Pick<Scope, 'targetProjectId' | 'journeyId'> & { executionCycleId?: string },
   client: PrismaClient = prisma,
 ) {
   qualityJourneyIdentifierSchema.parse(input.targetProjectId)
@@ -126,7 +126,10 @@ export async function readJourneyRunEvidence(
     where: { id: input.journeyId, targetProjectId: input.targetProjectId },
     select: {
       executionCycles: {
-        where: { targetProjectId: input.targetProjectId },
+        where: {
+          targetProjectId: input.targetProjectId,
+          ...(input.executionCycleId && { id: input.executionCycleId }),
+        },
         select: { id: true },
         orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
         take: 1,

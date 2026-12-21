@@ -254,11 +254,11 @@ function analysisRevision({
   }
 }
 
-async function renderPage() {
+async function renderPage(view?: string) {
   return render(
     await QualityJourneyDetailPage({
       params: Promise.resolve({ journeyId: 'journey-1' }),
-      searchParams: Promise.resolve({ project: 'project-1' }),
+      searchParams: Promise.resolve({ project: 'project-1', view }),
     }),
   )
 }
@@ -956,7 +956,7 @@ describe('QualityJourneyDetailPage', () => {
         },
       ],
     })
-    await renderPage()
+    await renderPage('timeline')
     const cockpit = screen.getByRole('region', { name: 'Run cockpit', hidden: true })
     expect(cockpit.closest('details')?.querySelector('summary')).toHaveTextContent('Run tests')
     const results = screen.getByRole('article', { name: 'Result and evidence' }).closest('details')!

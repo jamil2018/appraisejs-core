@@ -470,16 +470,19 @@ async function verifyRequiredReceiptClosure(
     await expect(restoredApproval).toBeEnabled()
     expect(await closure()).toBeNull()
     await restoredApproval.click()
-    await expect(review).toContainText('Journey closed')
+    await expect(page.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
+    await expect(page.getByText('Journey closed', { exact: true })).toBeVisible()
     const closed = await closure()
     expect(closed).toMatchObject({ reportRevisionId: report.reportRevisionId })
     return { pin: pin.stageVersionId, review: report.reportRevisionId, id: closed!.id, faults: ['missing', 'stale'] }
   }
   if (result === 'PASSED') {
     await review.getByRole('button', { name: 'Approve report and close journey' }).click()
-    await expect(review).toContainText('Journey closed')
+    await expect(page.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
+    await expect(page.getByText('Journey closed', { exact: true })).toBeVisible()
     await page.reload()
-    await expect(review).toContainText('Journey closed')
+    await expect(page.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
+    await expect(page.getByText('Journey closed', { exact: true })).toBeVisible()
     expect(await closure()).toMatchObject({ reportRevisionId: report.reportRevisionId })
   } else {
     await expect(review).toContainText('requires valid passing evidence for every run before closure')
