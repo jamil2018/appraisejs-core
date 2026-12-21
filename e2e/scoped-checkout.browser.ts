@@ -50,8 +50,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     site.listen(0, '127.0.0.1')
     await once(site, 'listening')
     const address = site.address()
-    if (!address || typeof address === 'string') throw new Error('Expected an owned checkout listener.')
-    const baseUrl = `http://127.0.0.1:${address.port}/demo`
+    const baseUrl = checkoutUrl(address)
     execFileSync(process.execPath, ['--import', 'tsx', 'scripts/sync-step-definitions.ts'])
     await createTargetProjectFixture(prisma, {
       id: targetProjectId,
@@ -206,6 +205,11 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     expect(await prisma.qualityJourney.count({ where: { targetProjectId } })).toBe(1)
     expect(visits).toBe(beforeRun + 1)
     expect(deniedRequests).toBe(0)
+    if (retryRequested(mismatch)) {
+      displayed = confirmation
+      await retryCheckout(page, cycles[0].id, targetProjectId, testRunId, steps.length)
+      return
+    }
     await closeAndCheckDecision(page, mismatch)
     await readFromReports(page, targetProjectId, mismatch)
     await page.goto(chatUrl)
@@ -328,4 +332,100 @@ async function verifyHistory(reader: Page) {
   await expect(history.getByLabel('Binding code excerpt')).toContainText('registrations["Then"]')
   await expect(history.getByLabel('Binding code excerpt')).not.toContainText('dispatch(this')
   await files.click()
+}
+
+async function retryCheckout(page: Page, source: string, targetProjectId: string, first: string, count: number) {
+  await expect(page.getByText('Draft results · Pending human review')).toBeVisible()
+  await page.getByText('Run details and reruns', { exact: true }).click()
+  await page.getByText('Propose a rerun', { exact: true }).click()
+  const activity = page.getByRole('region', { name: 'Execution cycle ' + source })
+  await activity.getByRole('checkbox').check()
+  await activity.getByRole('textbox', { name: 'Reason for rerun' }).fill('Verify the corrected order number.')
+  await activity.getByRole('button', { name: 'Propose selected rerun' }).click()
+  page.setDefaultTimeout(30000)
+  await page.getByRole('button', { name: 'Approve this rerun scope' }).first().click()
+  const start = page.getByRole('button', { name: 'Start approved rerun' }).first()
+  await start.click()
+  await page.getByRole('button', { name: 'Allow these tests', exact: true }).first().click()
+  await expect(page.getByText('Permission granted', { exact: true }).first()).toBeVisible()
+  await start.click()
+  const where = { predecessorExecutionCycleId: source }
+  await expect.poll(() => prisma.qualityJourneyExecutionCycle.count({ where })).toBe(1)
+  const next = await prisma.qualityJourneyExecutionCycle.findFirstOrThrow({ where, include: { testRuns: true } })
+  const id = next.testRuns[0].testRunId
+  await page.reload()
+  const retry = page
+    .getByRole('article', { name: 'Activity' })
+    .getByRole('button', { name: 'Allow discovery and run retry' })
+  await expect(retry).toBeVisible()
+  expect(await prisma.testRun.findUniqueOrThrow({ where: { id } })).toMatchObject({
+    status: 'QUEUED',
+    result: 'PENDING',
+  })
+  await retry.click()
+  await expect
+    .poll(() => prisma.testRun.findUnique({ where: { id } }))
+    .toMatchObject({ status: 'COMPLETED', result: 'PASSED', evidenceHealth: 'valid' })
+  expect(
+    await prisma.journeyDesignCheckpoint.findMany({
+      where: { runId: next.id, operation: 'rerun_discovery' },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ).toMatchObject([{ status: 'AUTHORIZED' }, { status: 'COMPLETED' }])
+  expect(await prisma.qualityJourneyExecutionConsent.count({ where: { targetProjectId, status: 'CONSUMED' } })).toBe(2)
+  expect(
+    await prisma.qualityJourneyExecutionEvidenceReceipt.count({ where: { executionCycleId: next.id, testRunId: id } }),
+  ).toBe(1)
+  const discovery = await prisma.qualityJourneyArtifact.findFirstOrThrow({
+    where: { targetProjectId, cycleId: next.cycleId, kind: 'RERUN_DISCOVERY' },
+  })
+  expect(JSON.parse(discovery.artifactJson)).toMatchObject({ executionCycleId: next.id, status: 'COMPLETED' })
+  expect(
+    await prisma.journeyVerification.count({ where: { runId: next.id, targetProjectId, status: 'VERIFIED' } }),
+  ).toBe(1)
+  await checkRunSteps(id, targetProjectId, count, false)
+  await checkRunSteps(first, targetProjectId, count, true)
+  await closeAndCheckDecision(page, false)
+  const reader = await page.context().newPage()
+  await reader.goto('/reports?project=' + targetProjectId)
+  await reader.getByRole('region', { name: 'Journey Reports' }).getByRole('link').click()
+  await expect(reader.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
+  await reader.reload()
+  const history = reader.getByRole('region', { name: 'Execution history' })
+  const links = history.getByRole('link', { name: 'Open Test Run Report' })
+  await expect(links).toHaveCount(2)
+  await expect(history).toContainText('#1047')
+  await expect(history).toContainText('Passed')
+  await expect(history).toContainText('Retry of cycle 1')
+  await expect(reader.getByText(/2 runs started .*1 retry cycle started/)).toBeVisible()
+  await expect(reader.getByText(/Summed runner time · [0-9]/)).toBeVisible()
+  await expect(history.getByText(/Runner time [0-9]/)).toHaveCount(2)
+  for (const [index, run] of [first, id].entries()) {
+    const report = await prisma.report.findFirstOrThrow({ where: { testRunId: run, targetProjectId } })
+    await expect(links.nth(index)).toHaveAttribute('href', new RegExp(report.id))
+    await expect(history.getByRole('link', { name: 'Run details' }).nth(index)).toHaveAttribute('href', new RegExp(run))
+    const requirement = reader.locator('summary').filter({ hasText: 'Place order' }).first()
+    if (index === 1 && !(await reader.getByRole('link', { name: 'View assertion step' }).first().isVisible()))
+      await requirement.click()
+    const proof =
+      index === 0
+        ? history.getByRole('link', { name: /· failed$/ }).first()
+        : reader.getByRole('link', { name: 'View assertion step' }).first()
+    await expect(proof).toHaveAttribute('href', new RegExp(report.id))
+    await proof.click()
+    await expect(reader.getByRole('heading', { name: /Test Run Report/ })).toBeVisible()
+    await expect(reader.locator('#step-evidence')).toBeVisible()
+    await reader.goBack()
+  }
+  expect(await prisma.testRun.count({ where: { targetProjectId } })).toBe(2)
+  await reader.close()
+}
+
+function retryRequested(mismatch: boolean) {
+  return mismatch && process.env.APPRAISE_E2E_RETRY === '1'
+}
+
+function checkoutUrl(address: ReturnType<ReturnType<typeof createServer>['address']>) {
+  if (!address || typeof address === 'string') throw new Error('Expected an owned checkout listener.')
+  return 'http://127.0.0.1:' + address.port + '/demo'
 }

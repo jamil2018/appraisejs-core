@@ -22,6 +22,7 @@ import {
   reconcileQualityJourneyExecution,
   proposeQualityJourneyRerun,
   startQualityJourneyRerun,
+  rediscoverApprovedRerun,
   grantQualityJourneyExecutionConsent,
   revokeQualityJourneyExecutionConsent,
   approveQualityJourneyRerun,
@@ -34,6 +35,10 @@ const actions = {
   cancel: { schema: qualityJourneyExecutionCancelSchema, run: cancelQualityJourneyExecution },
   reconcile: { schema: qualityJourneyExecutionReconcileSchema, run: reconcileQualityJourneyExecution },
   propose: { schema: qualityJourneyRerunProposalSchema, run: proposeQualityJourneyRerun },
+  rediscover: {
+    schema: qualityJourneyExecutionReconcileSchema.extend({ expectedStateHash: z.string().min(1) }),
+    run: rediscoverApprovedRerun,
+  },
   rerun: { schema: qualityJourneyRerunStartSchema, run: startQualityJourneyRerun },
   consent: { schema: qualityJourneyExecutionConsentGrantSchema, run: grantQualityJourneyExecutionConsent },
   revokeConsent: { schema: qualityJourneyExecutionConsentRevokeSchema, run: revokeQualityJourneyExecutionConsent },
@@ -49,7 +54,17 @@ export async function qualityJourneyExecutionAction(
     const operation =
       actions[
         z
-          .enum(['start', 'cancel', 'reconcile', 'propose', 'rerun', 'consent', 'revokeConsent', 'approve'])
+          .enum([
+            'start',
+            'rediscover',
+            'cancel',
+            'reconcile',
+            'propose',
+            'rerun',
+            'consent',
+            'revokeConsent',
+            'approve',
+          ])
           .parse(action)
       ]
     const values = z.record(z.string(), z.unknown()).parse(input)

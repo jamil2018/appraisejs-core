@@ -37,6 +37,15 @@ type Reservation = Awaited<ReturnType<typeof designContext>> & {
   plan: DesignPlan
   recoveryIds?: string[]
   effectGrant?: { probeId: string; digest: string }
+  retry?: {
+    validate: (
+      tx: Db,
+      journey: import('@prisma/client').QualityJourney,
+      revision: QualityJourneyDiscoveryRevision,
+      run: RunScope,
+    ) => Promise<{ probes: DesignPlan['probes']; context: { scopeHash: string } }>
+    finish: (tx: Db, run: RunScope) => Promise<void>
+  }
   attemptOffset?: number
   expectedStateHash: string
   ownerId: string
@@ -69,6 +78,17 @@ export async function pendingInteraction(
   }
 }
 
+function invalidInspectionRevision(
+  r: Reservation,
+  revision: QualityJourneyDiscoveryRevision & { scoutWorkItem: { status: string; currentAttempt: number } },
+) {
+  return r.plan.recheck
+    ? revision.status !== 'COMPLETED'
+    : revision.status !== 'COLLECTING' ||
+        revision.scoutWorkItem.status !== 'ELIGIBLE' ||
+        revision.scoutWorkItem.currentAttempt !== 0
+}
+
 async function assertRun(tx: Db, r: Reservation, pendingOperation: string | null = null) {
   const { journeyId, targetProjectId, runId, discoveryRevisionId } = r.run
   const scope = { journeyId, targetProjectId }
@@ -93,19 +113,21 @@ async function assertRun(tx: Db, r: Reservation, pendingOperation: string | null
     !revision ||
     journey.status !== 'ACTIVE' ||
     (r.plan.recheck
-      ? journey.stage !== 'AUTOMATION' || journey.activeScenarioPortfolioRevisionId !== r.plan.recheck.portfolioId
+      ? journey.stage !== (r.retry ? 'EXECUTION' : 'AUTOMATION') ||
+        journey.activeScenarioPortfolioRevisionId !== r.plan.recheck.portfolioId
       : journey.stage !== 'DISCOVERY') ||
     journey.stateHash !== r.expectedStateHash ||
-    (r.plan.recheck
-      ? revision.status !== 'COMPLETED'
-      : revision.status !== 'COLLECTING' ||
-        revision.scoutWorkItem.status !== 'ELIGIBLE' ||
-        revision.scoutWorkItem.currentAttempt !== 0) ||
+    invalidInspectionRevision(r, revision) ||
     design.scopeHash !== r.scopeHash ||
     revision.analysisApprovalContentHash !== r.plan.approval ||
-    (await designContext(journey, revision, r.environmentId, tx)).scopeHash !== r.scopeHash
+    (!r.retry && (await designContext(journey, revision, r.environmentId, tx)).scopeHash !== r.scopeHash)
   )
     blocked()
+  if (r.retry) {
+    const checked = await r.retry.validate(tx, journey, revision, r.run)
+    if (json(checked.probes) !== json(r.plan.probes) || checked.context.scopeHash !== r.scopeHash) blocked()
+    return revision
+  }
   if (await pendingInteraction(tx, scope, journey, r.plan.approval, r.plan.probes))
     blocked('Review this action before continuing.')
   return revision
@@ -256,6 +278,7 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
               attempt + 1,
             )
             if (result.status === 'VERIFIED' || result.status === 'ACTION_OBSERVED') pins[probe.id] = result.id
+            if (r.retry) return
             await tx.journeyDesign.update({
               where: { journeyId },
               data: { planJson: json(plan), version: { increment: 1 } },
@@ -345,16 +368,19 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
       const revision = await assertRun(tx, r)
       const status = (await tx.journeyDesignQuestion.count({ where: { ...where, open: true } })) ? 'QUESTIONS' : 'READY'
       await tx.journeyDesign.update({ where: { journeyId }, data: { status, version: { increment: 1 } } })
+      if (r.retry) {
+        if (status !== 'READY') blocked()
+        return r.retry.finish(tx, run)
+      }
       if (status === 'READY' && !plan.recheck) await seal(tx, r, revision)
       if (status === 'READY' && plan.recheck) {
         const successorHash = await requestSuccessorReview(tx, r)
         if (successorHash) return successorHash
-      }
-      if (status === 'READY' && plan.recheck)
         await checkpoint(tx, run, 'preparation_recheck', 'VERIFIED', {
           portfolioId: plan.recheck.portfolioId,
           pinsHash: hash(plan.recheck.pins),
         })
+      }
       await checkpoint(tx, run, 'verify_scenario', status)
     })
   } catch (error) {

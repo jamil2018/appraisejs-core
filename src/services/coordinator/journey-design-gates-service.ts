@@ -30,7 +30,7 @@ import {
   type DesignPlan,
 } from './journey-design-gates'
 
-type Scope = { journeyId: string; targetProjectId: string; discoveryRevisionId: string }
+type Scope = Parameters<typeof readVerifiedDesign>[0]
 type Db = Prisma.TransactionClient
 type Scenario = ScenarioPortfolio['scenarios'][number]
 type Mapping = ReturnType<typeof designMapping>

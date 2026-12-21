@@ -185,7 +185,7 @@ function fixtureResponse(prompt: string) {
     const { testRunId, scenarioRevisionId, evidenceReceiptId, evidence } = value.assignment.runs[0]
     const { requirementId } = value.assignment.analysis.content.requirements[0]
     // Synthetic review notes describe the configured fixture. Never credit an unexpected result.
-    const failed = process.env.APPRAISE_E2E_ORDER_MISMATCH === '1'
+    const failed = checkoutMismatch(evidence.result)
     if (evidence.result !== (failed ? 'FAILED' : 'PASSED')) throw new Error('Unexpected checkout evidence')
     const observation = failed ? 'Checkout displayed order #1047.' : 'Checkout displayed order #1042.'
     return {
@@ -329,4 +329,10 @@ export async function bindChatGptJourneySender(
       return JSON.stringify(fixtureResponse(prompt))
     },
   }
+}
+
+function checkoutMismatch(result: string) {
+  return (
+    process.env.APPRAISE_E2E_ORDER_MISMATCH === '1' && (process.env.APPRAISE_E2E_RETRY !== '1' || result === 'FAILED')
+  )
 }

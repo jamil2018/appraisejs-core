@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ action: vi.fn(), refresh: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }))
 vi.mock('../quality-journey-execution-actions', () => ({ qualityJourneyExecutionAction: mocks.action }))
-import { JourneyExecutionStartForm } from './journey-execution-controls'
+import { JourneyExecutionStartForm, JourneyRunObservationControls } from './journey-execution-controls'
 afterEach(cleanup)
 beforeEach(() => {
   vi.clearAllMocks()
@@ -49,4 +49,24 @@ it('shows execution errors instead of claiming a run started', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Run tests' }))
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Approved materialization changed.'))
   expect(mocks.action).toHaveBeenCalledWith('start', expect.objectContaining({ preparedRuntimeCapsuleIds: ['a', 'b'] }))
+})
+
+it('waits for a deliberate discovery decision on a queued retry and never restarts on render', async () => {
+  const props = {
+    journeyId: 'journey',
+    stateHash: 'current',
+    cycle: { id: 'second', status: 'RESERVED', retryDiscovery: 'READY' },
+  }
+  const { rerender } = render(<JourneyRunObservationControls {...props} />)
+  rerender(<JourneyRunObservationControls {...props} />)
+  expect(mocks.action).not.toHaveBeenCalled()
+  const allow = screen.getByRole('button', { name: 'Allow discovery and run retry' })
+  await userEvent.click(allow)
+  expect(mocks.action).toHaveBeenCalledWith(
+    'rediscover',
+    expect.objectContaining({ cycleId: 'second', expectedStateHash: 'current', journeyId: 'journey' }),
+  )
+  rerender(<JourneyRunObservationControls {...props} cycle={{ ...props.cycle, retryDiscovery: 'RUNNING' }} />)
+  expect(screen.queryByRole('button', { name: 'Allow discovery and run retry' })).toBeNull()
+  expect(mocks.action).toHaveBeenCalledTimes(1)
 })

@@ -1,3 +1,4 @@
+import { completedRerunContext } from './journey-rerun-discovery'
 import { designProof, matchesDesignMapping } from './journey-design-gates'
 import { assertDesignMappings } from './journey-design-gates-service'
 import type { Prisma } from '@prisma/client'
@@ -328,7 +329,12 @@ export async function assertVerifiedPreparedIntent(scope: Scope, source: Selecti
       rows.some(row => row.portfolioRevision.discoveryRevisionId !== discoveryRevisionId)
     )
       throw conflict()
-    await assertDesignMappings({ ...scope, discoveryRevisionId }, approved, compiled, tx)
+    await assertDesignMappings(
+      { ...scope, discoveryRevisionId, verifyRetry: completedRerunContext },
+      approved,
+      compiled,
+      tx,
+    )
   }
 }
 

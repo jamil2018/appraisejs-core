@@ -37,6 +37,21 @@ Totals are unavailable when a run lacks consistent start and finish times.
 Use **Earlier approvals and evidence** to compare approval revisions and executions. A selective retry only credits the
 checks it ran. Independent manual, regression and CI runs stay in the ordinary run list.
 
+### Retrying a selected check
+
+Open **Run details and reruns** on a draft report. Choose **Propose a rerun**, select the scenarios,
+enter a reason and submit the proposal. Review the exact scope and approve it. Choose **Start approved rerun**,
+grant permission for those tests, then start the approved rerun.
+
+For browser-verified designs, the new run waits in **Activity**. Choose **Allow discovery and run retry**
+to repeat the selected browser actions for discovery before running the tests. The browser check can interact
+with the target. Reloading the page does not grant permission. The original discovery stays with the approved
+scenarios. The new cycle records its own checks and must match the reviewed actions and bindings.
+
+If the environment, approval or permission is stale, cancel the queued run and review the scope again.
+If discovery stopped during an action, check its outcome before repeating it. A queued run supplies no
+test outcome. Open the final Journey Report to compare the original failure and the retry.
+
 ## Report structure
 
 The run records the selection, environment, browser and overall outcome. Live progress can help you

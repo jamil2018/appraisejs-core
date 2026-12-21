@@ -19,6 +19,7 @@ vi.mock('@/services/coordinator/quality-journey-execution-service', () => ({
   reconcileQualityJourneyExecution: mocks.run,
   proposeQualityJourneyRerun: mocks.run,
   startQualityJourneyRerun: mocks.run,
+  rediscoverApprovedRerun: mocks.run,
   grantQualityJourneyExecutionConsent: mocks.run,
   revokeQualityJourneyExecutionConsent: mocks.run,
   approveQualityJourneyRerun: mocks.run,
