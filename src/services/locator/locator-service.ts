@@ -3,7 +3,8 @@ import prisma from '@/config/db-config'
 import { randomUUID } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
-import { readLocatorDependentCases } from '@/services/shared/locator-dependent-cases'
+import { collectLocatorCaseEffects, createLocatorReadBudget } from '@/services/shared/locator-dependent-cases'
+import { templateLocatorRefusalMessage } from '@/services/shared/template-locator-dependency'
 import { ServiceError } from '@/services/shared/errors'
 import { normalizeRoute } from '@/lib/locator-picker/suggestions'
 import { locatorPickerSessionManager } from '@/lib/locator-picker/session-manager'
@@ -29,10 +30,66 @@ const locatorSelect = {
 } as const
 type LocatorRow = Prisma.LocatorGetPayload<{ select: typeof locatorSelect }>
 const refuse: (reason: string) => never = reason => {
-  throw new ServiceError('Locator mutation requires exact bounded shared-resource effects.', 'CONFLICT', 409, {
-    protocol: 'M06_SHARED_LOCATOR_MUTATION_EFFECTS_V1',
-    reason,
-  })
+  throw new ServiceError(
+    templateLocatorRefusalMessage(reason) ?? 'Locator mutation requires exact bounded shared-resource effects.',
+    'CONFLICT',
+    409,
+    {
+      protocol: 'M06_SHARED_LOCATOR_MUTATION_EFFECTS_V1',
+      reason,
+    },
+  )
+}
+
+type LocatorReadBudget = {
+  take: () => number
+  rows: <T extends { id: string }>(values: T[]) => T[]
+  exact: (ids: readonly string[], found: readonly { id: string }[]) => void
+}
+
+function verifyAncestry(groups: { moduleId: string }[], modules: Map<string, { id: string; parentId: string | null }>) {
+  for (const group of groups) {
+    const chain = new Set<string>()
+    let id: string | null = group.moduleId
+    while (id !== null) {
+      if (chain.has(id)) refuse('MODULE_ANCESTRY_CYCLE')
+      chain.add(id)
+      const ancestorModule: { id: string; parentId: string | null } | undefined = modules.get(id)
+      if (!ancestorModule) return refuse('RELATION_ENDPOINT')
+      id = ancestorModule.parentId
+    }
+  }
+}
+
+async function verifyGroupModules(
+  tx: Tx,
+  targetProjectId: string,
+  groups: { moduleId: string }[],
+  { rows, take, exact }: LocatorReadBudget,
+) {
+  const modules = new Map<string, { id: string; parentId: string | null }>()
+  let frontier = [...new Set(groups.map(row => row.moduleId))].sort(compare)
+  while (frontier.length) {
+    if (modules.size + frontier.length > sharedResourceBounds.keys) refuse('MODULE_ANCESTRY_BOUNDS')
+    const found = rows(
+      await tx.module.findMany({
+        where: { id: { in: frontier } },
+        select: { id: true, targetProjectId: true, parentId: true },
+        orderBy: { id: 'asc' },
+        take: take(),
+      }),
+    )
+    exact(frontier, found)
+    for (const row of found) {
+      if (row.targetProjectId !== targetProjectId || (row.parentId !== null && !isSharedResourceId(row.parentId)))
+        refuse('RELATION_ENDPOINT')
+      modules.set(row.id, row)
+    }
+    frontier = [
+      ...new Set(found.flatMap(row => (row.parentId === null || modules.has(row.parentId) ? [] : [row.parentId]))),
+    ].sort(compare)
+  }
+  verifyAncestry(groups, modules)
 }
 
 /** Exact read-only endpoint/Case closure; Group/Module FK reads are not effects. */
@@ -43,22 +100,7 @@ async function collectLocatorEffects(
   selectedGroupId?: string,
 ) {
   const keys = new Map<string, SharedResourceMutationKey>()
-  let examined = 0
-  const take = () => 65_536 - examined + 1
-  const rows = <T extends { id: string }>(found: T[]) => {
-    if (found.length > 65_536 - examined) refuse('ROWS_UNBOUNDED')
-    examined += found.length
-    const seen = new Set<string>()
-    for (const row of found) {
-      if (!isSharedResourceId(row.id) || seen.has(row.id)) refuse('ROW_ID_OR_DUPLICATE')
-      seen.add(row.id)
-    }
-    return found
-  }
-  const exact = (ids: readonly string[], found: readonly { id: string }[]) => {
-    const expected = new Set(ids)
-    if (found.length !== expected.size || found.some(row => !expected.has(row.id))) refuse('RELATION_ENDPOINT')
-  }
+  const { take, rows, exact } = createLocatorReadBudget(refuse)
   const add = (kind: SharedResourceMutationKey['kind'], resourceId: string) => {
     const id = `${kind}\n${resourceId}`
     if (keys.has(id)) return
@@ -73,89 +115,11 @@ async function collectLocatorEffects(
       refuse('LOCATOR_SCOPE')
     add('LOCATOR', row.id)
   }
-  const groupIds = [
-    ...new Set([
-      ...locators.flatMap(row => (row.locatorGroupId === null ? [] : [row.locatorGroupId])),
-      ...(selectedGroupId === undefined ? [] : [selectedGroupId]),
-    ]),
-  ].sort(compare)
-  if (groupIds.length > sharedResourceBounds.keys || !groupIds.every(isSharedResourceId)) refuse('GROUP_SCOPE')
-  if (groupIds.length) {
-    const groups = rows(
-      await tx.locatorGroup.findMany({
-        where: { id: { in: groupIds } },
-        select: { id: true, targetProjectId: true, moduleId: true },
-        orderBy: { id: 'asc' },
-        take: take(),
-      }),
-    )
-    exact(groupIds, groups)
-    if (groups.some(row => row.targetProjectId !== targetProjectId || !isSharedResourceId(row.moduleId)))
-      refuse('GROUP_SCOPE')
-    const modules = new Map<string, { id: string; parentId: string | null }>()
-    let frontier = [...new Set(groups.map(row => row.moduleId))].sort(compare)
-    while (frontier.length) {
-      if (modules.size + frontier.length > sharedResourceBounds.keys) refuse('MODULE_ANCESTRY_BOUNDS')
-      const found = rows(
-        await tx.module.findMany({
-          where: { id: { in: frontier } },
-          select: { id: true, targetProjectId: true, parentId: true },
-          orderBy: { id: 'asc' },
-          take: take(),
-        }),
-      )
-      exact(frontier, found)
-      for (const row of found) {
-        if (row.targetProjectId !== targetProjectId || (row.parentId !== null && !isSharedResourceId(row.parentId)))
-          refuse('RELATION_ENDPOINT')
-        modules.set(row.id, row)
-      }
-      frontier = [
-        ...new Set(found.flatMap(row => (row.parentId === null || modules.has(row.parentId) ? [] : [row.parentId]))),
-      ].sort(compare)
-    }
-    for (const group of groups) {
-      const chain = new Set<string>()
-      let id: string | null = group.moduleId
-      while (id !== null) {
-        if (chain.has(id)) refuse('MODULE_ANCESTRY_CYCLE')
-        chain.add(id)
-        const ancestorModule: { id: string; parentId: string | null } | undefined = modules.get(id)
-        if (!ancestorModule) return refuse('RELATION_ENDPOINT')
-        id = ancestorModule.parentId
-      }
-    }
-  }
+  await verifyLocatorGroups(tx, targetProjectId, locators, selectedGroupId, { rows, take, exact })
   const locatorIds = locators.map(row => row.id).sort(compare)
-  if (locatorIds.length) {
-    const cases = await readLocatorDependentCases(tx, locatorIds, { take, rows, exact, refuse })
-    for (const row of cases) {
-      if (row.targetProjectId !== targetProjectId) refuse('RELATION_ENDPOINT')
-      add('TEST_CASE', row.id)
-    }
-    if (
-      rows(
-        await tx.templateTestCaseStepParameter.findMany({
-          where: { OR: [{ defaultLocatorId: { in: locatorIds } }, { locatorId: { in: locatorIds } }] },
-          select: { id: true },
-          orderBy: { id: 'asc' },
-          take: take(),
-        }),
-      ).length
-    )
-      refuse('TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED')
-    if (
-      rows(
-        await tx.conflictResolution.findMany({
-          where: { OR: [{ entityId: { in: locatorIds } }, { conflictingEntityId: { in: locatorIds } }] },
-          select: { id: true },
-          orderBy: { id: 'asc' },
-          take: take(),
-        }),
-      ).length
-    )
-      refuse('LOCATOR_CONFLICT_DEPENDENCY_UNSUPPORTED')
-  }
+  await collectLocatorCaseEffects(tx, targetProjectId, locatorIds, { take, rows, exact, refuse }, id =>
+    add('TEST_CASE', id),
+  )
   return [...keys.values()].sort((a, b) => compare(a.kind, b.kind) || compare(a.resourceId, b.resourceId))
 }
 
@@ -514,5 +478,35 @@ export async function savePickedLocatorFromRequest(
     })
   } finally {
     await locatorPickerSessionManager.markReadyAfterSave(value.sessionId, targetProjectId)
+  }
+}
+
+async function verifyLocatorGroups(
+  tx: Tx,
+  targetProjectId: string,
+  locators: readonly LocatorRow[],
+  selectedGroupId: string | undefined,
+  { rows, take, exact }: LocatorReadBudget,
+) {
+  const groupIds = [
+    ...new Set([
+      ...locators.flatMap(row => (row.locatorGroupId === null ? [] : [row.locatorGroupId])),
+      ...(selectedGroupId === undefined ? [] : [selectedGroupId]),
+    ]),
+  ].sort(compare)
+  if (groupIds.length > sharedResourceBounds.keys || !groupIds.every(isSharedResourceId)) refuse('GROUP_SCOPE')
+  if (groupIds.length) {
+    const groups = rows(
+      await tx.locatorGroup.findMany({
+        where: { id: { in: groupIds } },
+        select: { id: true, targetProjectId: true, moduleId: true },
+        orderBy: { id: 'asc' },
+        take: take(),
+      }),
+    )
+    exact(groupIds, groups)
+    if (groups.some(row => row.targetProjectId !== targetProjectId || !isSharedResourceId(row.moduleId)))
+      refuse('GROUP_SCOPE')
+    await verifyGroupModules(tx, targetProjectId, groups, { rows, take, exact })
   }
 }

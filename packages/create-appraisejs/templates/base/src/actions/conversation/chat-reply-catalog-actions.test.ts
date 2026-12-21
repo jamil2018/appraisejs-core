@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { redirect } from 'next/navigation'
 import { prepareChatReplySelection, readChatReplyCatalog } from './chat-reply-catalog-actions'
 const f = vi.hoisted(() => ({
   select: vi.fn(),
@@ -38,5 +39,34 @@ it('keeps setup requirements ahead of cached chat models', async () => {
   expect(await readChatReplyCatalog('project')).toMatchObject({
     CHATGPT: { state: 'sign_in', models: [] },
     CLAUDE_CODE: { state: 'install', models: [] },
+  })
+})
+
+it('returns the unavailable catalog when project or provider checks fail without exposing internal errors', async () => {
+  f.active.mockRejectedValueOnce(new Error('private-project-sentinel'))
+  expect(await readChatReplyCatalog('project')).toBeUndefined()
+  f.choices.mockRejectedValueOnce(new Error('private-provider-sentinel'))
+  expect(await readChatReplyCatalog('project')).toBeUndefined()
+})
+
+it('keeps reply preparation advisory when project or readiness checks fail', async () => {
+  const choice = { provider: 'CURSOR', model: 'default[]' }
+  f.active.mockRejectedValueOnce(new Error('private-project-sentinel'))
+  await expect(prepareChatReplySelection('project', choice)).resolves.toBeUndefined()
+  f.select.mockImplementationOnce(() => {
+    throw new Error('private-readiness-sentinel')
+  })
+  await expect(prepareChatReplySelection('project', choice)).resolves.toBeUndefined()
+  expect(f.select).toHaveBeenCalledOnce()
+})
+
+it('preserves Next redirect control flow from either action', async () => {
+  f.active.mockImplementationOnce(async () => redirect('/synthetic-catalog'))
+  await expect(readChatReplyCatalog('project')).rejects.toMatchObject({
+    digest: expect.stringContaining('NEXT_REDIRECT'),
+  })
+  f.active.mockImplementationOnce(async () => redirect('/synthetic-preparation'))
+  await expect(prepareChatReplySelection('project', { provider: 'CURSOR', model: 'default[]' })).rejects.toMatchObject({
+    digest: expect.stringContaining('NEXT_REDIRECT'),
   })
 })

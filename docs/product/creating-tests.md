@@ -32,7 +32,9 @@ unfinished runs, and projects with missing or inconsistent records. Retained Jou
 When you delete a module, suite, case, locator group or locator in an eligible local project,
 Appraise verifies the affected records before and after removal. A saved draft can protect its suite,
 and a referenced locator can block deletion of its parent group or module. If deletion is refused,
-check the linked drafts, steps and run history before trying again.
+check the linked drafts, steps and run history before trying again. For templates, check both the
+saved locator defaults and the locators selected in each step. Replace those references and save
+the template before removing the locator.
 Keep your draft if Appraise refuses a change. Re-registering a project cannot restore eligibility.
 Projects with verified coverage continue to use their normal checks.
 

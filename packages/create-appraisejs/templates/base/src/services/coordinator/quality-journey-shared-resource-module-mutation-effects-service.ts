@@ -1,7 +1,12 @@
 import type { Prisma } from '@prisma/client'
 
 import { isSharedResourceId, sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
-import { readLocatorDependentCases } from '@/services/shared/locator-dependent-cases'
+import {
+  assertLocatorDependenciesSupported,
+  createLocatorReadBudget,
+  readLocatorDependentCases,
+} from '@/services/shared/locator-dependent-cases'
+import { templateLocatorRefusalMessage } from '@/services/shared/template-locator-dependency'
 import { ServiceError } from '@/services/shared/errors'
 import type { SharedResourceMutationKey } from './quality-journey-shared-resource-guard-service'
 
@@ -26,18 +31,23 @@ type SharedModuleMutationEffectsRefusalReason =
   | 'RELATION_ENDPOINT'
   | 'MODULE_ANCESTRY_CYCLE'
   | 'TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED'
+  | 'TEMPLATE_INVOCATION_UNVERIFIABLE'
   | 'LOCATOR_CONFLICT_DEPENDENCY_UNSUPPORTED'
 
 const refuse: (reason: SharedModuleMutationEffectsRefusalReason) => never = reason => {
-  throw new ServiceError('Module mutation requires exact bounded shared-resource effects.', 'CONFLICT', 409, {
-    protocol: 'M06_SHARED_MODULE_MUTATION_EFFECTS_V1',
-    reason,
-  })
+  throw new ServiceError(
+    templateLocatorRefusalMessage(reason) ?? 'Module mutation requires exact bounded shared-resource effects.',
+    'CONFLICT',
+    409,
+    {
+      protocol: 'M06_SHARED_MODULE_MUTATION_EFFECTS_V1',
+      reason,
+    },
+  )
 }
 const compare = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0)
 const moduleSelect = { id: true, targetProjectId: true, parentId: true } as const
 const rootSelect = { id: true, targetProjectId: true } as const
-const rowLimit = 65_536
 
 /**
  * Read-only pre-mutation metadata, including archived descendants and incoming
@@ -56,18 +66,7 @@ export async function collectSharedModuleMutationEffectsInTransaction(
   const requested = Array.from(moduleIds)
   if (!requested.every(isSharedResourceId)) refuse('REQUEST_SCOPE_OR_BOUNDS')
   const seeds = [...new Set(requested)].sort(compare)
-  let examined = 0
-  const take = () => rowLimit - examined + 1
-  const rows = <T extends { id: string }>(found: T[]): T[] => {
-    if (found.length > rowLimit - examined) refuse('ROWS_UNBOUNDED')
-    examined += found.length
-    const seen = new Set<string>()
-    for (const row of found) {
-      if (!isSharedResourceId(row.id) || seen.has(row.id)) refuse('ROW_ID_OR_DUPLICATE')
-      seen.add(row.id)
-    }
-    return found
-  }
+  const { take, rows } = createLocatorReadBudget(refuse)
   const scope = (row: { id: string; targetProjectId: string }) => {
     if (!isSharedResourceId(row.targetProjectId) || row.targetProjectId !== targetProjectId)
       refuse('RESOURCE_MISSING_OR_FOREIGN')
@@ -245,28 +244,7 @@ export async function collectSharedModuleMutationEffectsInTransaction(
       cases.add(row.id)
       add('TEST_CASE', row.id)
     }
-    // Templates have no shared-resource guard kind. Both the FK and legacy
-    // scalar reference are explicit inputs; no arbitrary invocation JSON scan.
-    const templates = rows(
-      await tx.templateTestCaseStepParameter.findMany({
-        where: { OR: [{ defaultLocatorId: { in: locatorIds } }, { locatorId: { in: locatorIds } }] },
-        select: { id: true },
-        orderBy: { id: 'asc' },
-        take: take(),
-      }),
-    )
-    if (templates.length) refuse('TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED')
-    // Conflict rows cascade with Locator deletion; the optional counterpart is
-    // scalar metadata. Neither has an accepted mutable-root projection.
-    const conflicts = rows(
-      await tx.conflictResolution.findMany({
-        where: { OR: [{ entityId: { in: locatorIds } }, { conflictingEntityId: { in: locatorIds } }] },
-        select: { id: true },
-        orderBy: { id: 'asc' },
-        take: take(),
-      }),
-    )
-    if (conflicts.length) refuse('LOCATOR_CONFLICT_DEPENDENCY_UNSUPPORTED')
+    await assertLocatorDependenciesSupported(tx, locatorIds, { take, rows, refuse })
   }
   const existing = [...keys.values()].sort(
     (left, right) => compare(left.kind, right.kind) || compare(left.resourceId, right.resourceId),

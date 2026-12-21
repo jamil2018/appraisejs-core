@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { describe, expect, it, vi } from 'vitest'
+import { builtInStepDefinitions, computeStepReferenceHash } from '../../../packages/cucumber-runtime/src/step-definitions'
 
 import { collectSharedModuleMutationEffectsInTransaction } from './quality-journey-shared-resource-module-mutation-effects-service'
 
@@ -37,7 +38,9 @@ function setup(input: Partial<Data> = {}) {
       where.id.in.includes(row.id) : row.suites.some(id => where.TestSuite!.some.id.in.includes(id)))) },
     testCaseStepParameter: { findMany: vi.fn(async ({ where }: InQuery<'locatorId'>) => data.parameters.filter(row => row.locatorId !== null && where.locatorId.in.includes(row.locatorId))) },
     testCaseStep: { findMany: vi.fn(async ({ where }: InQuery<'id'>) => data.steps.filter(row => where.id.in.includes(row.id))) },
-    templateTestCaseStepParameter: { findMany: vi.fn<(query: { where: unknown }) => Promise<{ id: string }[]>>(async () => []) },
+    templateTestCaseStepParameter: { findMany: vi.fn<(query: { where: unknown }) => Promise<{ id: string; defaultLocatorId?: string }[]>>(async () => []) },
+    templateTestCaseStep: { findMany: vi.fn<() => Promise<{ id: string; invocationJson: string }[]>>(async () => []) },
+    stepDefinition: { findMany: vi.fn<() => Promise<{ id: string; version: string; definitionJson: string }[]>>(async () => []) },
     conflictResolution: { findMany: vi.fn<(query: { where: unknown }) => Promise<{ id: string }[]>>(async () => []) },
     qualityJourneySharedResourceCoverage: { updateMany: write },
     qualityJourneySharedResourceGuard: { updateMany: write, create: write },
@@ -183,11 +186,25 @@ describe('collectSharedModuleMutationEffectsInTransaction', () => {
 
   it('refuses an unsupported template dependency and examines both explicit locator fields', async () => {
     const { collect, tx } = setup(withLocator())
-    tx.templateTestCaseStepParameter.findMany.mockResolvedValueOnce([{ id: 'template-parameter' }])
+    tx.templateTestCaseStepParameter.findMany.mockResolvedValueOnce([{ id: 'template-parameter', defaultLocatorId: 'locator' }])
     await expect(collect()).rejects.toMatchObject({ details: { reason: 'TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED' } })
     expect(tx.templateTestCaseStepParameter.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { OR: [{ defaultLocatorId: { in: ['locator'] } }, { locatorId: { in: ['locator'] } }] },
+      where: { OR: [{ defaultLocatorId: { in: ['locator'] } }, { locatorId: { in: ['locator'] } },
+        { defaultValue: { in: ['locator'] } }] },
     }))
+  })
+
+  it('refuses a cascading module deletion for an invocation-only locator template', async () => {
+    const { collect, tx } = setup(withLocator())
+    const definition = builtInStepDefinitions.find(item => item.identity.id === 'browser.assertions.text')!
+    tx.templateTestCaseStep.findMany.mockResolvedValueOnce([{ id: 'template-step', invocationJson: JSON.stringify({
+      step: { id: definition.identity.id, version: definition.identity.version,
+        definitionHash: computeStepReferenceHash(definition) },
+      inputs: { target: 'locator', text: 'Welcome' },
+    }) }])
+    tx.stepDefinition.findMany.mockResolvedValueOnce([{ id: definition.identity.id,
+      version: definition.identity.version, definitionJson: JSON.stringify(definition) }])
+    await expect(collect()).rejects.toMatchObject({ details: { reason: 'TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED' } })
   })
 
   it('refuses unsupported incoming locator conflicts', async () => {

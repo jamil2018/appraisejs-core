@@ -9,10 +9,49 @@ import {
   defaultStepInputExampleValue,
   draftContractSource,
   reconcileNamedInputs,
+  resumeStepDefinitionDraft,
   stepDefinitionIdFromTitle,
 } from './step-definition-draft-helpers'
 
 describe('Step Definition draft helpers', () => {
+  it('fills absent editor fields without changing the saved incomplete definition', () => {
+    const saved = {
+      schemaVersion: '1',
+      identity: { id: 'custom.qa.incomplete', version: '1', status: 'draft' },
+      provenance: { creationMethod: 'human-form', createdBy: 'local-user', createdAt: '2026-01-01T00:00:00.000Z' },
+      intent: { title: 'Incomplete step' },
+    }
+
+    const resumed = resumeStepDefinitionDraft(saved)
+
+    expect(resumed?.recovered).toBe(true)
+    expect(resumed?.definition).toMatchObject({
+      identity: saved.identity,
+      provenance: saved.provenance,
+      intent: { title: 'Incomplete step', description: '' },
+      inputs: [],
+      outputs: [],
+      human: { signature: '' },
+      execution: { kind: 'reviewed-extension' },
+    })
+    expect(saved).toEqual({
+      schemaVersion: '1',
+      identity: { id: 'custom.qa.incomplete', version: '1', status: 'draft' },
+      provenance: { creationMethod: 'human-form', createdBy: 'local-user', createdAt: '2026-01-01T00:00:00.000Z' },
+      intent: { title: 'Incomplete step' },
+    })
+  })
+
+  it('leaves complete editor drafts intact and refuses malformed saved arrays', () => {
+    const complete = createHumanStepDraft()
+    const reordered = Object.fromEntries(Object.entries(complete).reverse())
+    expect(resumeStepDefinitionDraft(reordered)?.recovered).toBe(false)
+    expect(resumeStepDefinitionDraft({ ...complete, inputs: null })).toBeNull()
+    expect(resumeStepDefinitionDraft(complete)).toEqual({ definition: complete, recovered: false })
+    expect(resumeStepDefinitionDraft({ ...complete, outputs: 'missing' })).toBeNull()
+    expect(resumeStepDefinitionDraft({ ...complete, agent: { examples: null } })).toBeNull()
+  })
+
   it.each([
     ['draft helpers', './step-definition-draft-helpers.ts'],
     ['composition authoring', '../../../lib/step-definition/composition-authoring.ts'],

@@ -9,7 +9,8 @@ import {
   prepareSharedResourceMutationInTransaction,
   type SharedResourceMutationKey,
 } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
-import { readLocatorDependentCases } from '@/services/shared/locator-dependent-cases'
+import { collectLocatorCaseEffects, createLocatorReadBudget } from '@/services/shared/locator-dependent-cases'
+import { templateLocatorRefusalMessage } from '@/services/shared/template-locator-dependency'
 import { ServiceError } from '@/services/shared/errors'
 import type { LocatorGroup } from '@prisma/client'
 import { Prisma } from '@prisma/client'
@@ -37,10 +38,15 @@ const locatorSelect = { id: true, targetProjectId: true, locatorGroupId: true, a
 type GroupRow = Prisma.LocatorGroupGetPayload<{ select: typeof groupSelect }>
 type LocatorRow = Prisma.LocatorGetPayload<{ select: typeof locatorSelect }>
 const refuse: (reason: string) => never = reason => {
-  throw new ServiceError('Locator group mutation requires exact bounded shared-resource effects.', 'CONFLICT', 409, {
-    protocol: 'M06_SHARED_LOCATOR_GROUP_MUTATION_EFFECTS_V1',
-    reason,
-  })
+  throw new ServiceError(
+    templateLocatorRefusalMessage(reason) ?? 'Locator group mutation requires exact bounded shared-resource effects.',
+    'CONFLICT',
+    409,
+    {
+      protocol: 'M06_SHARED_LOCATOR_GROUP_MUTATION_EFFECTS_V1',
+      reason,
+    },
+  )
 }
 const relationships: () => never = () => {
   throw new ServiceError('Locator group relationships must belong to the active project', 'VALIDATION', 400)
@@ -120,22 +126,7 @@ async function collectEffects(
     if (keys.size >= sharedResourceBounds.keys) refuse('KEYS_UNBOUNDED')
     keys.set(identity, { kind, resourceId })
   }
-  let examined = 0
-  const take = () => 65_536 - examined + 1
-  const rows = <T extends { id: string }>(found: T[]) => {
-    if (found.length > 65_536 - examined) refuse('ROWS_UNBOUNDED')
-    examined += found.length
-    const seen = new Set<string>()
-    for (const row of found) {
-      if (!isSharedResourceId(row.id) || seen.has(row.id)) refuse('ROW_ID_OR_DUPLICATE')
-      seen.add(row.id)
-    }
-    return found
-  }
-  const exact = (ids: readonly string[], found: readonly { id: string }[]) => {
-    const expected = new Set(ids)
-    if (found.length !== expected.size || found.some(row => !expected.has(row.id))) refuse('RELATION_ENDPOINT')
-  }
+  const { take, rows, exact } = createLocatorReadBudget(refuse)
   const groupMap = new Map(groups.map(row => [row.id, row]))
   for (const row of rows([...groups])) {
     if (row.targetProjectId !== targetProjectId || !isSharedResourceId(row.moduleId)) refuse('GROUP_SCOPE')
@@ -206,35 +197,9 @@ async function collectEffects(
     if (modules.some(row => row.targetProjectId !== targetProjectId)) refuse('RELATION_ENDPOINT')
   }
   const locatorIds = [...locators.keys()].sort(compare)
-  if (locatorIds.length) {
-    const cases = await readLocatorDependentCases(tx, locatorIds, { take, rows, exact, refuse })
-    for (const row of cases) {
-      if (row.targetProjectId !== targetProjectId) refuse('RELATION_ENDPOINT')
-      add('TEST_CASE', row.id)
-    }
-    if (
-      rows(
-        await tx.templateTestCaseStepParameter.findMany({
-          where: { OR: [{ defaultLocatorId: { in: locatorIds } }, { locatorId: { in: locatorIds } }] },
-          select: { id: true },
-          orderBy: { id: 'asc' },
-          take: take(),
-        }),
-      ).length
-    )
-      refuse('TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED')
-    if (
-      rows(
-        await tx.conflictResolution.findMany({
-          where: { OR: [{ entityId: { in: locatorIds } }, { conflictingEntityId: { in: locatorIds } }] },
-          select: { id: true },
-          orderBy: { id: 'asc' },
-          take: take(),
-        }),
-      ).length
-    )
-      refuse('LOCATOR_CONFLICT_DEPENDENCY_UNSUPPORTED')
-  }
+  await collectLocatorCaseEffects(tx, targetProjectId, locatorIds, { take, rows, exact, refuse }, id =>
+    add('TEST_CASE', id),
+  )
   return {
     existing: [...keys.values()].sort((a, b) => compare(a.kind, b.kind) || compare(a.resourceId, b.resourceId)),
     locatorIds,

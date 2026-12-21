@@ -21,6 +21,11 @@ shared library view. Business rules remain in `StepDefinitionRegistryService`. T
 Step Definition draft editor; incomplete definitions are saved under a resumable draft URL and only exact reviewed,
 conformant drafts become immutable ready versions.
 
+When you resume an incomplete draft, the editor fills missing fields with starting values and shows
+a notice. Check these fields before saving. Opening the draft leaves its saved revision unchanged.
+If the editor cannot safely interpret a field, use **View saved definition** to inspect the original
+data without changing it.
+
 The shared library lists human-authored drafts separately from immutable published versions. A draft can be resumed or
 deleted with its exact optimistic revision. A human-authored published version can be modified only by creating a new
 version draft; source-owned definitions remain versioned through source registration. Deprecation removes a ready

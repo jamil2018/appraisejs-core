@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createHumanStepDraft } from './step-definition-draft-helpers'
+import { createHumanStepDraft, resumeStepDefinitionDraft } from './step-definition-draft-helpers'
 import { StepDefinitionDraftEditor } from './step-definition-draft-editor'
 
 const mocks = vi.hoisted(() => ({
@@ -86,6 +86,35 @@ beforeEach(() => {
 })
 
 describe('StepDefinitionDraftEditor', () => {
+  it('resumes an accepted partial draft and revises it after missing fields are completed', async () => {
+    const saved = {
+      schemaVersion: '1',
+      identity: { id: 'custom.qa.incomplete', version: '1', status: 'draft' },
+      provenance: { creationMethod: 'human-form', createdBy: 'local-user', createdAt: '2026-01-01T00:00:00.000Z' },
+      intent: { title: 'Incomplete step' },
+    }
+    const resumed = resumeStepDefinitionDraft(saved)
+    if (!resumed) throw new Error('Expected partial draft to be resumable.')
+
+    render(<StepDefinitionDraftEditor initialDraft={{ id: 'draft-1', revision: 1, definition: resumed.definition }} />)
+
+    expect(screen.getByLabelText('Title')).toHaveValue('Incomplete step')
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'Complete the saved intent.' } })
+    fireEvent.change(screen.getByLabelText('Readable Gherkin sentence'), {
+      target: { value: 'I complete the saved intent' },
+    })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(mocks.revise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        draftId: 'draft-1',
+        expectedRevision: 1,
+        definition: expect.objectContaining({ intent: expect.objectContaining({ title: 'Incomplete step' }) }),
+      }),
+    )
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
   async function completeRequiredDefinition(user?: ReturnType<typeof userEvent.setup>) {
     const fields = [
       ['Title', 'Send Account Notification'],

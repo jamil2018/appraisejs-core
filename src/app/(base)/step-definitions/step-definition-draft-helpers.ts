@@ -185,6 +185,129 @@ export function createHumanStepDraft(now = new Date().toISOString()): DraftDefin
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function hasStrings(value: Record<string, unknown>, keys: string[]) {
+  return keys.every(key => typeof value[key] === 'string')
+}
+
+function validEditorSections(
+  intent: Record<string, unknown>,
+  human: Record<string, unknown>,
+  agent: Record<string, unknown>,
+) {
+  if (!hasStrings(intent, ['title', 'description'])) return false
+  if (!Array.isArray(intent.capabilities) || !Array.isArray(intent.searchTerms) || !Array.isArray(intent.examples))
+    return false
+  if (!hasStrings(human, ['signature', 'groupId'])) return false
+  if (!Array.isArray(human.keywordCompatibility) || !Array.isArray(human.parameterBindings)) return false
+  return validAgentExamples(agent)
+}
+
+function validAgentExamples(agent: Record<string, unknown>) {
+  if (!hasStrings(agent, ['summary', 'usageGuidance']) || !Array.isArray(agent.examples)) return false
+  return agent.examples.every(
+    example => isRecord(example) && typeof example.intent === 'string' && isRecord(example.inputs),
+  )
+}
+
+function validDraftFields(inputs: unknown, outputs: unknown) {
+  if (!Array.isArray(inputs) || !Array.isArray(outputs)) return false
+  return (
+    inputs.every(
+      input =>
+        isRecord(input) &&
+        hasStrings(input, ['name', 'label', 'description', 'type']) &&
+        typeof input.required === 'boolean' &&
+        Array.isArray(input.examples) &&
+        Array.isArray(input.aliases),
+    ) &&
+    outputs.every(
+      output =>
+        isRecord(output) && hasStrings(output, ['name', 'description', 'type']) && typeof output.storable === 'boolean',
+    )
+  )
+}
+
+function validDraftExecution(execution: unknown) {
+  if (!isRecord(execution)) return false
+  switch (execution.kind) {
+    case 'reviewed-extension':
+      return hasStrings(execution, [
+        'extensionId',
+        'extensionVersion',
+        'exportName',
+        'sourceHash',
+        'compiledHash',
+        'runtime',
+      ])
+    case 'operation':
+      return hasStrings(execution, ['handlerId', 'handlerVersion', 'runtime'])
+    case 'composition':
+      return (
+        Array.isArray(execution.steps) &&
+        execution.steps.every(
+          step =>
+            isRecord(step) &&
+            isRecord(step.step) &&
+            hasStrings(step.step, ['id', 'version', 'definitionHash']) &&
+            isRecord(step.inputs),
+        )
+      )
+    case 'unbound':
+      return true
+    default:
+      return false
+  }
+}
+
+function missingEditorFields(saved: unknown, defaults: object) {
+  return !isRecord(saved) || Object.keys(defaults).some(key => !Object.hasOwn(saved, key))
+}
+
+/** Fill only absent editor fields. Unexpected saved values stay on disk and are shown by the resume fallback. */
+export function resumeStepDefinitionDraft(value: unknown): { definition: DraftDefinition; recovered: boolean } | null {
+  if (!isRecord(value) || value.schemaVersion !== '1' || !isRecord(value.identity) || !isRecord(value.provenance))
+    return null
+  if (!hasStrings(value.identity, ['id', 'version', 'status'])) return null
+  if (!hasStrings(value.provenance, ['creationMethod', 'createdBy', 'createdAt'])) return null
+
+  const base = createHumanStepDraft(value.provenance.createdAt as string)
+  const sections = ['intent', 'human', 'agent', 'execution', 'lifecycle'] as const
+  if (sections.some(key => value[key] !== undefined && !isRecord(value[key]))) return null
+  const intent = { ...base.intent, ...(value.intent as Record<string, unknown> | undefined) }
+  const human = { ...base.human, ...(value.human as Record<string, unknown> | undefined) }
+  const agent = { ...base.agent, ...(value.agent as Record<string, unknown> | undefined) }
+  const execution = value.execution ?? base.execution
+  const lifecycle = value.lifecycle ?? base.lifecycle
+  const inputs = value.inputs === undefined ? base.inputs : value.inputs
+  const outputs = value.outputs === undefined ? base.outputs : value.outputs
+
+  if (!validEditorSections(intent, human, agent) || !validDraftFields(inputs, outputs)) return null
+  if (!validDraftExecution(execution) || !isRecord(lifecycle)) return null
+
+  const definition = {
+    ...base,
+    ...value,
+    intent,
+    human,
+    agent,
+    execution,
+    lifecycle,
+    inputs,
+    outputs,
+  } as DraftDefinition
+  // Storage sorts object keys. Only a filled-in field indicates recovery.
+  const recovered =
+    missingEditorFields(value, base) ||
+    missingEditorFields(value.intent, base.intent) ||
+    missingEditorFields(value.human, base.human) ||
+    missingEditorFields(value.agent, base.agent)
+  return { definition, recovered }
+}
+
 export function draftContractSource(definition: DraftDefinition) {
   return generateStepDefinitionContract(definition)
 }

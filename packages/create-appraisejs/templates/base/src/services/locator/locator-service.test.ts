@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { builtInStepDefinitions, computeStepReferenceHash } from '../../../packages/cucumber-runtime/src/step-definitions'
 import { ServiceError } from '@/services/shared/errors'
 import { sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import { createLocatorGroup } from '@/services/locator-group/locator-group-service'
@@ -11,7 +12,8 @@ const { root, tx, sessions } = vi.hoisted(() => {
   return {
     root: { locator: delegates(), conflictResolution: delegates(), $transaction: vi.fn() },
     tx: { locator: delegates(), locatorGroup: delegates(), module: delegates(), testCaseStepParameter: delegates(),
-      testCaseStep: delegates(), testCase: delegates(), templateTestCaseStepParameter: delegates(), conflictResolution: delegates() },
+      testCaseStep: delegates(), testCase: delegates(), templateTestCaseStepParameter: delegates(),
+      templateTestCaseStep: delegates(), stepDefinition: delegates(), conflictResolution: delegates() },
     sessions: { getSession: vi.fn(), markSaving: vi.fn(), markReadyAfterSave: vi.fn() },
   }
 })
@@ -107,6 +109,8 @@ beforeEach(() => {
   tx.testCaseStep.findMany.mockImplementation(async () => [{ id: 'step-1', testCaseId: 'case-1' }])
   tx.testCase.findMany.mockImplementation(async ({ select }) => [queryRow({ id: 'case-1', targetProjectId, archivedAt }, select)])
   tx.templateTestCaseStepParameter.findMany.mockImplementation(async () => [])
+  tx.templateTestCaseStep.findMany.mockImplementation(async () => [])
+  tx.stepDefinition.findMany.mockImplementation(async () => [])
   tx.conflictResolution.findMany.mockImplementation(async () => [])
   prepare.mockImplementation(async () => { events.push('prepare') })
   tx.locator.create.mockImplementation(async ({ data }) => { events.push('create'); return { ...data } })
@@ -185,11 +189,31 @@ describe('deleteLocators', () => {
     expect(tx.testCase.deleteMany).not.toHaveBeenCalled()
   })
   it('refuses unsupported template and ConflictResolution references before destruction', async () => {
-    tx.templateTestCaseStepParameter.findMany.mockResolvedValueOnce([{ id: 'template-ref' }])
+    tx.templateTestCaseStepParameter.findMany.mockResolvedValueOnce([{ id: 'template-ref', defaultLocatorId: 'loc-1' }])
     await expect(deleteLocators(['loc-1'], targetProjectId)).rejects.toMatchObject({ details: { reason: 'TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED' } })
     tx.conflictResolution.findMany.mockResolvedValueOnce([{ id: 'conflict-ref' }])
     await expect(deleteLocators(['loc-1'], targetProjectId)).rejects.toMatchObject({ details: { reason: 'LOCATOR_CONFLICT_DEPENDENCY_UNSUPPORTED' } })
     noMutation()
+  })
+  it('rejects a template default value equal to the locator ID regardless of parameter type', async () => {
+    const definition = builtInStepDefinitions.find(item => item.identity.id === 'browser.assertions.text')!
+    const invocationJson = JSON.stringify({ step: { id: definition.identity.id, version: definition.identity.version,
+      definitionHash: computeStepReferenceHash(definition) }, inputs: { target: 'loc-1', text: 'Welcome' } })
+    tx.stepDefinition.findMany.mockResolvedValueOnce([{ id: definition.identity.id,
+      version: definition.identity.version, definitionJson: JSON.stringify(definition) }])
+    tx.templateTestCaseStepParameter.findMany.mockImplementationOnce(async ({ where }) =>
+      where.OR.some((clause: { defaultValue?: { in: string[] } }) => clause.defaultValue?.in.includes('loc-1'))
+        ? [{ id: 'template-string-locator', name: 'target', defaultValue: 'loc-1',
+          defaultLocatorId: null, locatorId: null, templateTestCaseStep: { invocationJson } }] : [])
+    await expect(deleteLocators(['loc-1'], targetProjectId)).rejects.toMatchObject({
+      message: expect.stringContaining('template uses this locator'),
+      details: { reason: 'TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED' },
+    })
+    expect(tx.templateTestCaseStepParameter.findMany.mock.calls[0][0].where.OR).toContainEqual({ defaultValue: { in: ['loc-1'] } })
+    noMutation()
+  })
+  it('permits deletion when template text defaults do not equal the locator ID', async () => {
+    await expect(deleteLocators(['loc-1'], targetProjectId)).resolves.toEqual({ count: 1 })
   })
   it('refuses missing or foreign old Groups and Module ancestry endpoints without hiding them', async () => {
     groups.delete('group-1')

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { builtInStepDefinitions, computeStepReferenceHash } from '../../../packages/cucumber-runtime/src/step-definitions'
 import { sharedResourceBounds } from '@/lib/quality-journey/shared-resource-contract'
 import { prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
 import {
@@ -16,7 +17,8 @@ const { tx, root, KnownRequestError } = vi.hoisted(() => {
     tx: {
       locatorGroup: delegates(), locator: delegates(), module: delegates(),
       testCaseStepParameter: delegates(), testCaseStep: delegates(), testCase: delegates(),
-      templateTestCaseStepParameter: delegates(), conflictResolution: delegates(),
+      templateTestCaseStepParameter: delegates(), templateTestCaseStep: delegates(), stepDefinition: delegates(),
+      conflictResolution: delegates(),
     },
     root: { locatorGroup: delegates(), locator: delegates(), module: delegates(), $transaction: vi.fn() },
   }
@@ -122,6 +124,8 @@ beforeEach(() => {
   tx.testCaseStep.findMany.mockImplementation(async () => [{ id: 'step-1', testCaseId: 'case-1' }])
   tx.testCase.findMany.mockImplementation(async ({ select }) => [queryRow({ id: 'case-1', targetProjectId, archivedAt }, select)])
   tx.templateTestCaseStepParameter.findMany.mockImplementation(async () => [])
+  tx.templateTestCaseStep.findMany.mockImplementation(async () => [])
+  tx.stepDefinition.findMany.mockImplementation(async () => [])
   tx.conflictResolution.findMany.mockImplementation(async () => [])
   prepare.mockImplementation(async () => { events.push('prepare') })
   tx.locatorGroup.create.mockImplementation(async ({ data }) => { events.push('create'); return data })
@@ -334,7 +338,7 @@ describe('updateLocatorGroup', () => {
     noPreparationOrWrite()
   })
   it('refuses unsupported template and ConflictResolution Locator references before preparation', async () => {
-    tx.templateTestCaseStepParameter.findMany.mockResolvedValueOnce([{ id: 'template-ref' }])
+    tx.templateTestCaseStepParameter.findMany.mockResolvedValueOnce([{ id: 'template-ref', defaultLocatorId: 'loc-old' }])
     await expect(updateLocatorGroup('group-1', value(), targetProjectId)).rejects.toMatchObject({
       details: { reason: 'TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED' },
     })
@@ -354,6 +358,25 @@ describe('updateLocatorGroup', () => {
 })
 
 describe('deleteLocatorGroups', () => {
+  it('rejects a group delete when a template default value names one of its locators', async () => {
+    const definition = builtInStepDefinitions.find(item => item.identity.id === 'browser.assertions.text')!
+    const invocationJson = JSON.stringify({ step: { id: definition.identity.id, version: definition.identity.version,
+      definitionHash: computeStepReferenceHash(definition) }, inputs: { target: 'loc-old', text: 'Welcome' } })
+    tx.stepDefinition.findMany.mockResolvedValueOnce([{ id: definition.identity.id,
+      version: definition.identity.version, definitionJson: JSON.stringify(definition) }])
+    tx.templateTestCaseStepParameter.findMany.mockImplementationOnce(async ({ where }) =>
+      where.OR.some((clause: { defaultValue?: { in: string[] } }) => clause.defaultValue?.in.includes('loc-old'))
+        ? [{ id: 'template-string-locator', name: 'target', defaultValue: 'loc-old',
+          defaultLocatorId: null, locatorId: null, templateTestCaseStep: { invocationJson } }] : [])
+    await expect(deleteLocatorGroups(['group-1'], targetProjectId)).rejects.toMatchObject({
+      details: { reason: 'TEMPLATE_LOCATOR_DEPENDENCY_UNSUPPORTED' },
+    })
+    expect(tx.templateTestCaseStepParameter.findMany.mock.calls[0][0].where.OR).toContainEqual({ defaultValue: { in: ['loc-old'] } })
+    noPreparationOrWrite()
+  })
+  it('permits a group delete when template text defaults do not name its locators', async () => {
+    await expect(deleteLocatorGroups(['group-1'], targetProjectId)).resolves.toEqual(['group-1'])
+  })
   it('deletes database records without deleting target files', async () => {
     locators.set('loc-old', locator('loc-old', 'group-1', { archivedAt, collaborationManaged: true }))
     const ids = ['group-1', 'group-1'], gate = deferred()
