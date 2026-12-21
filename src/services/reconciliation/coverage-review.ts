@@ -291,6 +291,18 @@ export async function coverageDecisions(db: Db, targetProjectId: string, items: 
   }
   return { dismissed, superseded }
 }
+// Count dismissed matches too. Keeping a pair cannot make another candidate unique.
+function uniqueReplacement(older: Case, replacements: Case[], signals: RepositorySignal, notes: Notes) {
+  let match: { next: Case; evidence: NonNullable<ReturnType<typeof compare>> } | undefined
+  for (const next of replacements) {
+    const evidence = compare(older, next, signals, notes)
+    if (!evidence) continue
+    if (match) return
+    match = { next, evidence }
+  }
+  return match
+}
+
 async function suggestions(db: Db, targetProjectId: string, repo: Repo, items: Case[]) {
   const notes = await readCoverageNotes(db, targetProjectId)
   const { dismissed, superseded } = await coverageDecisions(db, targetProjectId, items)
@@ -304,13 +316,11 @@ async function suggestions(db: Db, targetProjectId: string, repo: Repo, items: C
     const replacements = explicit
       ? items.filter(item => item.id === explicit.id && item.module.id === older.module.id && !superseded.has(item.id))
       : group
-    for (const next of replacements) {
-      const evidence = compare(older, next, repo.signals(older.id), notes)
-      if (!evidence) continue
+    const match = uniqueReplacement(older, replacements, repo.signals(older.id), notes)
+    if (match) {
+      const { next, evidence } = match
       const snapshotHash = hash([targetProjectId, older.version, next.version, evidence])
-      if (dismissed.has(snapshotHash)) break
-      pairs.push(proposedPair(older, next, snapshotHash, evidence, repo))
-      break
+      if (!dismissed.has(snapshotHash)) pairs.push(proposedPair(older, next, snapshotHash, evidence, repo))
     }
     group.push(older)
   }

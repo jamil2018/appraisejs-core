@@ -91,8 +91,8 @@ it(
           data: {
             id,
             title,
-            targetProjectId,
             description: id,
+            targetProjectId,
             createdAt: new Date(day * 86400000),
             TestSuite: { connect: { id: 'suite-alpha' } },
           },
@@ -100,21 +100,27 @@ it(
       await add('one', 1)
       await add('two', 2)
       await add('three', 3)
+      await add('side-old', 1, 'Export ledger')
+      await add('side-new', 2, 'Export ledger')
       await completeCollaborationFixtureCoverage(
         db,
         targetProjectId,
         ['TEST_CASE'],
-        ['one', 'two', 'three'].map(resourceId => ({ kind: 'TEST_CASE', resourceId })),
+        ['one', 'two', 'three', 'side-old', 'side-new'].map(resourceId => ({ kind: 'TEST_CASE', resourceId })),
       )
       const read = () => readCoverageReview(projectId, {}, db)
       const review = await read()
       expect(review.pairs).toHaveLength(2)
-      expect(review.pairs.every(pair => pair.replacement.id === 'three' && !pair.blocked)).toBe(true)
-      const hash = review.pairs[0].hash
+      expect(review.pairs.map(pair => [pair.older.id, pair.replacement.id]).sort()).toEqual([
+        ['side-old', 'side-new'],
+        ['two', 'three'],
+      ])
+      const hash = review.pairs.find(pair => pair.older.id === 'two')!.hash
       await expect(decideCoverage({ projectId: 'beta', decision: 'ARCHIVE', hash }, db)).rejects.toThrow()
       await db.testCase.update({ where: { id: 'three' }, data: { description: 'Revised' } })
       await expect(decideCoverage({ projectId, decision: 'ARCHIVE', hash }, db)).rejects.toThrow()
       const pairs = (await read()).pairs
+      const keptPair = pairs.find(pair => pair.older.id === 'side-old')!
       const env = await db.environment.create({ data: { targetProjectId, name: 'Demo', baseUrl: 'http://localhost' } })
       const busy = await db.testRun.create({
         data: {
@@ -122,13 +128,16 @@ it(
           name: 'Temporarily busy',
           environmentId: env.id,
           status: 'RUNNING',
-          testCases: { create: { testCaseId: pairs[0].older.id } },
+          testCases: { create: { testCaseId: keptPair.older.id } },
         },
       })
-      await decideCoverage({ projectId, decision: 'KEEP', hash: (await read()).pairs[0].hash }, db)
+      const activeKeepPair = (await read()).pairs.find(pair => pair.older.id === keptPair.older.id)!
+      await decideCoverage({ projectId, decision: 'KEEP', hash: activeKeepPair.hash }, db)
       await db.testRun.update({ where: { id: busy.id }, data: { status: 'COMPLETED' } })
       expect((await read()).pairs).toHaveLength(1)
-      const older = pairs[1].older.id
+      const [archivePair] = (await read()).pairs
+      expect(archivePair).toMatchObject({ older: { id: 'two' }, replacement: { id: 'three' } })
+      const older = archivePair.older.id
       const run = await db.testRun.create({
         data: {
           targetProjectId,
@@ -138,17 +147,20 @@ it(
           testCases: { create: { testCaseId: older } },
         },
       })
-      const command = { projectId, decision: 'ARCHIVE' as const, hash: pairs[1].hash }
+      const command = { projectId, decision: 'ARCHIVE' as const, hash: archivePair.hash }
       await expect(decideCoverage(command, db)).rejects.toThrow()
       await db.testRun.update({ where: { id: run.id }, data: { status: 'COMPLETED' } })
       await decideCoverage(command, db)
       await decideCoverage(command, db)
       expect(await coverageSuccessors(db, targetProjectId, [older])).toMatchObject([{ id: 'three' }])
       expect(await db.coverageDecision.count()).toBe(2)
-      await expect(db.testCase.delete({ where: { id: pairs[0].older.id } })).rejects.toThrow()
+      await expect(db.testCase.delete({ where: { id: keptPair.older.id } })).rejects.toThrow()
       await expect(db.targetProject.delete({ where: { id: projectId } })).rejects.toThrow()
       expect(await db.testRunTestCase.count({ where: { testCaseId: older } })).toBe(1)
-      expect(await db.testCase.count({ where: { archivedAt: null } })).toBe(2)
+      expect(await db.testCase.count({ where: { archivedAt: null } })).toBe(4)
+      const [postArchivePair] = (await read()).pairs
+      expect(postArchivePair).toMatchObject({ older: { id: 'one' }, replacement: { id: 'three' } })
+      await decideCoverage({ projectId, decision: 'KEEP', hash: postArchivePair.hash }, db)
       expect((await read()).pairs).toHaveLength(0)
       await add('new', 4, 'Pay online')
       await add('old', 1, 'Pay with cash')
@@ -177,6 +189,109 @@ it(
       expect((await readCoverageNotes(db, projectId)).modules.get('payments')).toBe('module-alpha')
       expect((await readCoverageNotes(db, 'beta')).modules.size).toBe(0)
       expect((await read()).pairs).toMatchObject([{ older: { id: 'old' }, replacement: { id: 'new' } }])
+    }),
+  30000,
+)
+
+it(
+  'retains an exact saved replacement ID when a later duplicate title appears',
+  () =>
+    fixture(async (db, path) => {
+      const targetProjectId = 'explicit-note'
+      await createTargetProjectFixture(db, {
+        id: targetProjectId,
+        displayName: 'Explicit note',
+        kind: 'LOCAL_WORKSPACE',
+        canonicalPath: path,
+        canonicalIdentity: `path:${path}`,
+        fingerprint: 'explicit-note',
+      })
+      const moduleRow = await db.module.create({ data: { targetProjectId, name: 'Billing' } })
+      const suite = await db.testSuite.create({ data: { targetProjectId, name: 'Invoices', moduleId: moduleRow.id } })
+      const add = (id: string, title: string, day: number) =>
+        db.testCase.create({
+          data: {
+            id,
+            title,
+            description: id,
+            targetProjectId,
+            createdAt: new Date(day * 86400000),
+            TestSuite: { connect: { id: suite.id } },
+          },
+        })
+      await add('old-invoice', 'Download old invoice', 1)
+      await add('exact-new', 'Download new invoice', 3)
+      const text = '"Download new invoice" replaces "Download old invoice"'
+      const reply = await coverageReply(db, targetProjectId, text)
+      expect(reply?.records?.map(record => record.id)).toEqual(['old-invoice', 'exact-new'])
+      await db.projectConversation.create({
+        data: {
+          targetProjectId,
+          title: 'Chat',
+          messages: {
+            create: [
+              { ordinal: 1, role: 'USER', content: text, turnId: 'exact-note' },
+              {
+                ordinal: 2,
+                role: 'APPRAISE',
+                content: reply!.content,
+                turnId: 'exact-note',
+                recordsJson: JSON.stringify(reply!.records),
+              },
+            ],
+          },
+        },
+      })
+      await add('other-new', 'Download new invoice', 2)
+      const pairs = (await readCoverageReview(targetProjectId, {}, db)).pairs
+      expect(pairs.find(pair => pair.older.id === 'old-invoice')).toMatchObject({
+        older: { id: 'old-invoice' },
+        replacement: { id: 'exact-new' },
+        reason: 'A saved Chat note identifies this replacement.',
+      })
+      expect(await db.coverageDecision.count()).toBe(0)
+    }),
+  30000,
+)
+
+it(
+  'withholds ambiguous inferred successors even after Keep both',
+  () =>
+    fixture(async (db, path) => {
+      const targetProjectId = 'ambiguous'
+      await createTargetProjectFixture(db, {
+        id: targetProjectId,
+        displayName: 'Ambiguous',
+        kind: 'LOCAL_WORKSPACE',
+        canonicalPath: path,
+        canonicalIdentity: `path:${path}`,
+        fingerprint: 'ambiguous',
+      })
+      const moduleRow = await db.module.create({ data: { targetProjectId, name: 'Billing' } })
+      const suite = await db.testSuite.create({ data: { targetProjectId, name: 'Invoices', moduleId: moduleRow.id } })
+      for (const [id, day] of [
+        ['a-old', 1],
+        ['a-next', 2],
+        ['a-third', 3],
+      ] as const)
+        await db.testCase.create({
+          data: {
+            id,
+            title: 'Download invoice',
+            description: id,
+            targetProjectId,
+            createdAt: new Date(day * 86400000),
+            TestSuite: { connect: { id: suite.id } },
+          },
+        })
+      const read = () => readCoverageReview(targetProjectId, {}, db)
+      const [pair] = (await read()).pairs
+      expect(pair).toMatchObject({ older: { id: 'a-next' }, replacement: { id: 'a-third' } })
+      expect((await read()).pairs).toHaveLength(1)
+      expect(await db.coverageDecision.count()).toBe(0)
+      await decideCoverage({ projectId: targetProjectId, hash: pair.hash, decision: 'KEEP' }, db)
+      expect((await read()).pairs).toHaveLength(0)
+      expect(await db.testCase.count({ where: { targetProjectId, archivedAt: null } })).toBe(3)
     }),
   30000,
 )
