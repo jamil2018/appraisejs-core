@@ -79,6 +79,41 @@ it('searches older chats and Journey titles within one project, with stable page
       },
     })
 
+    await client.projectConversationMessage.createMany({
+      data: [
+        'older-a',
+        'older-b',
+        'journey-thread',
+        ...Array.from({ length: 35 }, (_, i) => 'recent-' + i.toString().padStart(2, '0')),
+      ].map((conversationId, i) => ({
+        conversationId,
+        ordinal: 1,
+        role: i === 0 ? 'USER' : 'APPRAISE',
+        turnId: 'turn-' + i,
+        content:
+          i === 1
+            ? 'Foreign only'
+            : i === 2
+              ? 'Cerulean journey note'
+              : i === 0
+                ? 'Cerulean literal %_ marker Ωμέγα'
+                : 'Repeated word',
+        contextJson: '{"private":"metadata only"}',
+      })),
+    })
+    expect((await listWorkspaceHistory(projectA, 'ωμέγα', 1, client)).items.map(row => row.id)).toEqual(['older-a'])
+    const bodies = await listWorkspaceHistory(projectA, 'CeRuLeAn', 1, client)
+    expect(bodies.items.map(row => row.id)).toEqual(['older-a', 'journey-a'])
+    expect(JSON.stringify(bodies)).not.toContain('literal')
+    expect((await listWorkspaceHistory(projectA, 'foreign only', 1, client)).items).toEqual([])
+    expect((await listWorkspaceHistory(projectA, 'metadata only', 1, client)).items).toEqual([])
+    expect((await listWorkspaceHistory(projectA, 'literal %_', 1, client)).items.map(row => row.id)).toEqual([
+      'older-a',
+    ])
+    expect((await listWorkspaceHistory(projectA, 'repeated word', 2, client)).items).toHaveLength(5)
+    expect((await listWorkspaceHistory(projectA, 'cerulean', 1, client, 'journeys')).items.map(row => row.id)).toEqual([
+      'journey-a',
+    ])
     const first = await listWorkspaceHistory(projectA, '', 1, client)
     const next = await listWorkspaceHistory(projectA, '', 2, client)
     expect(first.items).toHaveLength(workspaceHistoryPageSize)
