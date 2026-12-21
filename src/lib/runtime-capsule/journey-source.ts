@@ -1,3 +1,4 @@
+import { completedRerunContext } from '@/services/coordinator/journey-rerun-discovery'
 import type { VerifiedRun } from '../../../packages/cucumber-runtime/src/verified-run'
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from '@/services/coordinator/prepared-approved-intent'
 import { exactReviewedScenarioRevision } from '@/services/coordinator/prepared-scenario-approval'
@@ -175,6 +176,7 @@ async function verifyPreparedSource(
   )
     throw new Error('Journey run does not match its verified design.')
   const scope = {
+    verifyRetry: completedRerunContext,
     journeyId: cycle.journeyId,
     targetProjectId: cycle.targetProjectId,
     discoveryRevisionId: row.portfolioRevision.discoveryRevisionId,
