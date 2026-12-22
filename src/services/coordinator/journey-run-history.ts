@@ -11,7 +11,7 @@ type RunRecord = {
   runtimeCapsuleExecutionAttempt: { startedAt: Date | null; completedAt: Date | null; state: string } | null
 }
 
-export function testFiles(run: RunRecord, projectId: string) {
+function testFiles(run: RunRecord, projectId: string) {
   const capsule = run.runtimeCapsule
   if (!capsule || capsule.targetProjectId !== projectId) return null
   try {
