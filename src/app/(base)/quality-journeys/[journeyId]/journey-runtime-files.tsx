@@ -1,3 +1,4 @@
+import { ProjectExports } from './project-export-history'
 import Link from 'next/link'
 import { ChevronRight, FileCode2, Files } from 'lucide-react'
 import { withProjectScope } from '@/lib/project-scope'
@@ -104,9 +105,11 @@ export function RuntimeFiles({ data, projectId }: { data: Data; projectId: strin
         </h2>
         <span className="text-xs text-muted-foreground">
           {total ? total + ' runtime files across runs' : 'Runtime files unavailable'}
-          {total > 0 && data.summary.missingManifests > 0 ? ' · Partial' : ''} · Repository changes unavailable
+          {total > 0 && data.summary.missingManifests > 0 ? ' · Partial' : ''}
         </span>
       </header>
+      <ProjectExports data={data} />
+      <h3 className="px-5 py-3 text-sm font-medium">Runtime files</h3>
       {entries.map(({ entry, row }) =>
         row.files?.length ? (
           row.files.map(file => <FileRow key={row.testRunId + '/' + file.path} {...{ entry, row, file, projectId }} />)

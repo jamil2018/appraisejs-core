@@ -28,7 +28,7 @@ import { ServiceError } from '@/services/shared/errors'
 import { targetHashes } from '@/lib/quality-journey/automation-contracts'
 
 const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/)
-const request = z
+export const preparedSourceRequest = z
   .object({
     targetProjectId: id,
     journeyId: id,
@@ -87,7 +87,7 @@ export const preparedExportJourneyStates = [
 
 export async function readApprovedPreparedNativeSource(
   tx: Prisma.TransactionClient,
-  input: Pick<z.infer<typeof request>, 'targetProjectId' | 'journeyId' | 'capsuleId' | 'capsuleHash'>,
+  input: Pick<z.infer<typeof preparedSourceRequest>, 'targetProjectId' | 'journeyId' | 'capsuleId' | 'capsuleHash'>,
 ) {
   const journey = await tx.qualityJourney.findFirst({
     where: { id: input.journeyId, targetProjectId: input.targetProjectId, OR: preparedExportJourneyStates },
@@ -214,6 +214,15 @@ export async function readApprovedPreparedNativeSource(
     throw conflict('A frozen operation, step definition or locator has changed since preparation.')
   }
   return {
+    approval: {
+      decisionId: approval.decision.id,
+      decisionHash: m.decisionHash,
+      portfolioRevisionId: m.portfolioRevisionId,
+      revision: approval.portfolio.revision,
+      cycleId: row.cycleId,
+      scenarioRevisionId: m.scenarioRevisionId,
+      scenarioHash: m.scenarioContentHash,
+    },
     identity: {
       manifestJson: row.manifestJson,
       testCaseId: binding.testCase.id,
@@ -227,20 +236,28 @@ export async function readApprovedPreparedNativeSource(
 }
 
 export async function exportPreparedNativeSource(value: unknown, client: PrismaClient = prisma) {
-  const parsed = request.safeParse(value)
+  const parsed = preparedSourceRequest.safeParse(value)
   if (!parsed.success)
     throw new ServiceError('Choose one reviewed check, environment and framework.', 'VALIDATION', 400)
   const input = parsed.data
-  return client.$transaction(async tx => {
-    const env = await tx.environment.findFirst({
-      where: { ...activeEnvironment(input.targetProjectId), id: input.environmentId },
-      select: envSelect,
-    })
-    if (!env || !eligibleEnvironment(env.baseUrl) || environmentChoice(env).hash !== input.environmentHash)
-      throw conflict(
-        'The selected export environment has changed or is unavailable. Choose a current credential-free loopback URL.',
-      )
-    const source = await readApprovedPreparedNativeSource(tx, input)
-    return compileReviewedJourney({ ...source, baseUrl: env.baseUrl, target: input.target })
+  return client.$transaction(async tx => (await compilePreparedExport(tx, input)).compiled)
+}
+
+export async function compilePreparedExport(
+  tx: Prisma.TransactionClient,
+  input: z.infer<typeof preparedSourceRequest>,
+) {
+  const env = await tx.environment.findFirst({
+    where: { ...activeEnvironment(input.targetProjectId), id: input.environmentId },
+    select: envSelect,
   })
+  if (!env || !eligibleEnvironment(env.baseUrl) || environmentChoice(env).hash !== input.environmentHash)
+    throw conflict(
+      'The selected export environment has changed or is unavailable. Choose a current credential-free loopback URL.',
+    )
+  const source = await readApprovedPreparedNativeSource(tx, input)
+  return {
+    approval: source.approval,
+    compiled: compileReviewedJourney({ ...source, baseUrl: env.baseUrl, target: input.target }),
+  }
 }

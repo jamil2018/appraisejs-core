@@ -1,5 +1,6 @@
 'use client'
 
+import { ProjectExportControl } from './project-export-control'
 import { Network } from 'lucide-react'
 import { useState } from 'react'
 
@@ -67,22 +68,25 @@ function PreparedSourcePreview({ href }: { href: string }) {
   )
 }
 
+function exportSelection(scope: ExportScope, scenario: PreparedScenario, environmentId: string, target: string) {
+  const env = scope.environments.find(row => row.id === environmentId)
+  return env && scenario.capsuleHash && (target === 'playwright' || target === 'selenium')
+    ? {
+        project: scope.projectId,
+        capsuleId: scenario.capsuleId,
+        capsuleHash: scenario.capsuleHash,
+        environmentId: env.id,
+        environmentHash: env.hash,
+        target,
+      }
+    : null
+}
 function PreparedSourceExport({ scope, scenario }: { scope: ExportScope; scenario: PreparedScenario }) {
   const [environmentId, setEnvironment] = useState('')
   const [target, setTarget] = useState('')
-  const env = scope.environments.find(row => row.id === environmentId)
   if (!scope.environments.length) return <p>No credential-free loopback environment is available for native export.</p>
-  const query =
-    env && scenario.capsuleHash && (target === 'playwright' || target === 'selenium')
-      ? new URLSearchParams({
-          project: scope.projectId,
-          capsuleId: scenario.capsuleId,
-          capsuleHash: scenario.capsuleHash,
-          environmentId: env.id,
-          environmentHash: env.hash,
-          target,
-        })
-      : null
+  const source = exportSelection(scope, scenario, environmentId, target)
+  const query = source && new URLSearchParams(source)
   const href = query && '/api/quality-journeys/' + encodeURIComponent(scope.journeyId) + '/prepared-source?' + query
   return (
     <section aria-label="Prepared source export" className="mt-3 space-y-2">
@@ -122,6 +126,20 @@ function PreparedSourceExport({ scope, scenario }: { scope: ExportScope; scenari
         )}
       </div>
       {href && <PreparedSourcePreview key={href} href={href} />}
+      {source && (
+        <ProjectExportControl
+          key={href + '-project'}
+          selection={{
+            targetProjectId: source.project,
+            journeyId: scope.journeyId,
+            capsuleId: source.capsuleId,
+            capsuleHash: source.capsuleHash,
+            environmentId: source.environmentId,
+            environmentHash: source.environmentHash,
+            target,
+          }}
+        />
+      )}
     </section>
   )
 }

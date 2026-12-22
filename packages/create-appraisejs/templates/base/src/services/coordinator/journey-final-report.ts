@@ -1,3 +1,4 @@
+import { exportHistory } from './project-export'
 import { coverageCheckSchema } from '@/lib/quality-journey/scenario-contracts'
 import type { QualityJourneyClosure } from '@prisma/client'
 import { sequence } from './journey-run-history'
@@ -208,6 +209,10 @@ async function loadClosedJourney(scope: Scope) {
     where: { id: scope.journeyId, targetProjectId: scope.targetProjectId, stage: 'CLOSED' },
     select: {
       closure: true,
+      projectExports: {
+        where: { targetProjectId: scope.targetProjectId, journeyId: scope.journeyId },
+        orderBy: { createdAt: 'desc' },
+      },
       sourceDraft: {
         select: { targetProjectId: true, conversation: { select: { title: true, targetProjectId: true } } },
       },
@@ -402,6 +407,7 @@ export async function readJourneyFinalReport(scope: Scope) {
   const summary = sequence(attempts, scope.targetProjectId)
   return {
     ...identity(journey, scope),
+    exports: exportHistory(journey.projectExports ?? []),
     receipt,
     current,
     history: attempts.filter(a => !a.current),

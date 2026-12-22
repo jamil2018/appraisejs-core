@@ -732,6 +732,7 @@ model ProjectConversationRead {
 }
 
 model QualityJourney {
+  projectExports                    JourneyProjectExport[]
   designer                          JourneyDesign?
   extensionPins                     JourneyStagePin[]
   templateSelection                 JourneyTemplateSelection?
@@ -3852,4 +3853,19 @@ model CoverageDecision {
   @@index([targetProjectId, olderId, replacementId, snapshotHash])
   @@index([replacementId])
   @@index([olderId])
+}
+
+model JourneyProjectExport {
+  id              String         @id
+  journeyId       String
+  targetProjectId String
+  requestId       String
+  phase           String
+  evidenceJson    String
+  evidenceHash    String
+  createdAt       DateTime       @default(now())
+  journey         QualityJourney @relation(fields: [journeyId, targetProjectId], references: [id, targetProjectId], onDelete: Cascade)
+
+  @@unique([requestId, phase])
+  @@index([journeyId, targetProjectId, createdAt])
 }

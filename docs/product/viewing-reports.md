@@ -20,12 +20,27 @@ revisions and their own evidence. Passing one test alone cannot establish requir
 A failed assertion shows its own approved expectation when the recorded mapping identifies it.
 Review observations come from findings. Follow the failed step for runner evidence.
 
-**Changed files** counts runtime test files per run. Expand a generated feature or step binding to
+**Changed files** separates project exports from runtime files. In **Test preparation**, open
+**Inspect prepared actions** for an eligible, directly approved scenario. Select a credential-free loopback
+environment and a framework. **Download prepared source** saves through the browser. **Export to project**
+offers one of 20 named files per framework under `appraise-tests/` in the registered local project.
+Preview the exact relative path and changes, then choose **Create file**, **Confirm replacement** or
+**Record no changes**. Replacement requires acknowledging that all local edits to that file will be lost.
+Preview again if the reviewed source, destination or environment changes. Previews expire after ten minutes.
+
+Project export receipts bind each confirmation to its own scenario approval, prepared capsule and
+destination. Expand an entry for the actual line changes between the local file just before export
+and the verified file afterward. Custom text and literal values are withheld. The view retains at most
+60 changed lines per receipt, with original line numbers and total counts. It never compares against Git
+or refreshes a receipt from the checkout. **Unchanged** means no write was necessary. **Unverified**
+means completion could not be confirmed, so check the destination before retrying. Older Journeys and
+browser downloads may have no receipts. Export does not change the verdict, run a test or create a commit.
+
+**Runtime files** counts test files per run. Expand a generated feature or step binding to
 review the line numbers and generated text verified against the run's sealed files and reported steps.
 Plus signs identify generated excerpts. Binding bodies, selectors and invocation data are withheld.
 Native scripts link to the run's existing source viewer. Missing or ambiguous evidence has no preview.
-Each run can generate a separate file pair for the same test. AppraiseJS records no Journey-specific
-repository baseline, so the report cannot establish Git edits or compare temporary paths as revisions.
+Each run can generate a separate file pair for the same test. Their paths cannot establish repository edits.
 
 **Execution history** groups run records by cycle. A grouped run with several tests counts as one start.
 Only a recorded runner start counts as an invocation. A retry cycle needs a link to the previous cycle
