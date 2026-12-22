@@ -11,6 +11,10 @@ contents when a root/base source change should flow through template preparation
 Template preparation copies both `tsconfig.json` and `tsconfig.build.json` alongside `next.config.ts`.
 The production config extends the editor config and excludes test and mock files from Next.js type checking.
 
+The root and generated apps use Next.js 16.5.3 with React 19.2.7 in the lockfile. Keep the AppraiseJS Node.js
+minimum at 20.19 or later. When upgrading Next.js, regenerate the base manifest and lockfile together and verify
+a fresh Starter production build with the local startup script bound to loopback.
+
 ## Key Locations
 
 - Root app source: `src/`, `automation/`, `prisma/`, `public/`, `scripts/`, root config files
