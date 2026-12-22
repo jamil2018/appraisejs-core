@@ -103,6 +103,7 @@ import { ConversationViewport } from '../../conversations/conversation-viewport'
 import { readJourneyChatFocus } from './journey-chat-focus'
 import { PinnedStage } from './stages/pinned-stage'
 import { coverageCriteria, coverageGaps } from '@/lib/quality-journey/requirement-coverage'
+import { JourneyFinalReport } from './journey-final-report'
 import { JourneyResultsReport } from './journey-results-report'
 import { openJourneyConversationAction } from './journey-conversation-action'
 import { preparedExportEnvironments } from '@/services/coordinator/prepared-native-export'
@@ -111,7 +112,7 @@ import { readPreparedScenarioData } from './prepared-scenario-data'
 
 type PageProps = {
   params: Promise<{ journeyId: string }>
-  searchParams?: Promise<{ project?: string; before?: string }>
+  searchParams?: Promise<{ project?: string; before?: string; view?: string }>
 }
 
 function LinkedFollowUpAction({
@@ -215,10 +216,13 @@ async function loadRunStageContext(
   }
 }
 
-async function loadJourneyDetail(journeyId: string, projectId: string) {
+async function loadJourneyDetail(
+  journeyId: string,
+  projectId: string,
+  journey: Awaited<ReturnType<typeof getQualityJourney>>,
+) {
   // Avoid competing SQLite transactions during the transition to design.
   const scope = { journeyId, targetProjectId: projectId }
-  const journey = await getQualityJourney(scope)
   const analysis = await getQualityJourneyAnalysis(scope)
   const designer = await readJourneyDesigner(scope)
   const { revision, view: activeAnalysis } = currentJourneyAnalysis(journey, analysis)
@@ -755,6 +759,7 @@ function JourneyCurrentWork({
           }
           {stage === 'TRIAGE' ? null : (
             <ClosurePanel
+              projectId={projectId}
               key={closure.reportHash ?? journeyId}
               journeyId={journeyId}
               stateHash={stateHash}
@@ -866,9 +871,15 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const before = Number(parameters?.before)
   const beforeOrdinal = Number.isSafeInteger(before) && before > 0 ? before : undefined
   const scope = { journeyId, targetProjectId: project.id }
+  const record = await getQualityJourney(scope).catch(error => {
+    if (error instanceof ServiceError && error.code === 'NOT_FOUND') return notFound()
+    throw error
+  })
+  if (record.journey.stage === 'CLOSED' && parameters?.view !== 'timeline' && !beforeOrdinal)
+    return <JourneyFinalReport journeyId={journeyId} projectId={project.id} />
   const [[detail, closure, initialSnapshot], thread] = await Promise.all([
     (async () => {
-      const detail = await loadJourneyDetail(journeyId, project.id)
+      const detail = await loadJourneyDetail(journeyId, project.id, record)
       const closure = await getQualityJourneyClosure(scope)
       const snapshot = await getQualityJourneyStatusSnapshot(scope)
       return [detail, closure, snapshot] as const
@@ -1360,6 +1371,15 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
             />
           }
         >
+          {stage === 'CLOSED' && (
+            <Link
+              className="app-focus text-sm text-info underline"
+              href={withProjectScope('/quality-journeys/' + encodeURIComponent(journeyId), project.id)}
+            >
+              View Journey Report
+            </Link>
+          )}
+          {stage === 'REPORT_REVIEW' && <p className="text-sm text-warning">Draft results · Pending human review</p>}
           {firstOrdinal > 1 && (
             <Link
               className="app-focus w-fit rounded-lg text-sm text-selection hover:underline"

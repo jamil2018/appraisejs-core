@@ -28,6 +28,7 @@ it('resolves target scope and invalidates the closed journey views', async () =>
   )
   expect(mocks.revalidate).toHaveBeenCalledWith('/quality-journeys/journey-1')
   expect(mocks.revalidate).toHaveBeenCalledWith('/quality-journeys')
+  expect(mocks.revalidate).toHaveBeenCalledWith('/reports')
 })
 it.each(['actorId', 'actor', 'targetProjectId'])('rejects client authority %s', async field => {
   expect(await closeQualityJourneyAction({ ...input, [field]: 'forged' })).toMatchObject({

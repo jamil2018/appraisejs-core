@@ -62,11 +62,33 @@ export function JourneyRunObservationControls({
   stateHash,
 }: {
   journeyId: string
-  cycle: { id: string; status: string }
+  cycle: { id: string; status: string; retryDiscovery?: string }
   stateHash: string
 }) {
   return (
     <div className="flex flex-wrap gap-2">
+      {cycle.retryDiscovery && (
+        <div className="w-full space-y-2 text-sm" role="status">
+          {cycle.retryDiscovery === 'READY' ? (
+            <>
+              <p>
+                The retry is queued. Allow Appraise to revisit the approved pages and repeat the selected browser
+                actions once for discovery, then run the tests if the checks still match.
+              </p>
+              <JourneyExecutionCommand
+                action="rediscover"
+                input={{ journeyId, cycleId: cycle.id, expectedStateHash: stateHash }}
+              >
+                Allow discovery and run retry
+              </JourneyExecutionCommand>
+            </>
+          ) : cycle.retryDiscovery === 'RUNNING' ? (
+            'Checking the approved pages before the retry.'
+          ) : (
+            'Discovery stopped. Review the saved checkpoint and cancel the queued run before requesting new approval.'
+          )}
+        </div>
+      )}
       <JourneyExecutionCommand action="reconcile" input={{ journeyId, cycleId: cycle.id }}>
         Check for results
       </JourneyExecutionCommand>

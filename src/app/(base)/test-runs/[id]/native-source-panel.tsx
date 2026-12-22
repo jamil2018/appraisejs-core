@@ -21,7 +21,7 @@ export async function NativeSourcePanel({
   } catch (error) {
     if (!(error instanceof ServiceError)) throw error
     return (
-      <section aria-label="Native source" className="rounded-lg border p-4">
+      <section id="native-source" aria-label="Native source" className="rounded-lg border p-4">
         <h2 className="font-semibold">Native source</h2>
         <p className="mt-2 text-sm text-muted-foreground">The frozen source could not be verified for this run.</p>
       </section>
@@ -30,7 +30,7 @@ export async function NativeSourcePanel({
   if (!artifact) return null
   const query = new URLSearchParams({ targetProjectId: projectId, artifact: 'native-source' })
   return (
-    <section aria-label="Native source" className="space-y-3 rounded-lg border p-4">
+    <section id="native-source" aria-label="Native source" className="space-y-3 rounded-lg border p-4">
       <h2 className="font-semibold">Native source</h2>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm">

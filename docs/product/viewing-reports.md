@@ -1,5 +1,73 @@
 # Viewing reports
 
+## Journey Reports
+
+Open **Reports** in the project and select a closed Journey under **Journey Reports**. Closing or reopening
+the Journey also opens this report. Choose **View Journey timeline** to return to the conversation and approvals.
+Until a person approves closure, the results remain a draft.
+
+The **Original brief** shows the saved objective and context from brief revision 1. Follow **View full
+saved brief** for additional intake details. The approved requirements and their revision appear separately.
+If the original cannot be verified, the report marks it unavailable.
+
+The verdict band counts unique generated test cases in the closing scope. A scenario shared by two
+requirements counts once. Pass and failure totals use verified results for this attempt only. Missing
+mappings and unverified results are flagged separately. Accepting risk does not turn a failure into a pass.
+
+**Requirements and tests** groups each approved expectation with its generated cases, observations,
+assertion links and original **Test Run Report**. Expand **Approved scope and history** for earlier
+revisions and their own evidence. Passing one test alone cannot establish requirement coverage.
+A failed assertion shows its own approved expectation when the recorded mapping identifies it.
+Review observations come from findings. Follow the failed step for runner evidence.
+
+**Changed files** separates project exports from runtime files. In **Test preparation**, open
+**Inspect prepared actions** for an eligible, directly approved scenario. Select a credential-free loopback
+environment and a framework. **Download prepared source** saves through the browser. **Export to project**
+offers one of 20 named files per framework under `appraise-tests/` in the registered local project.
+Preview the exact relative path and changes, then choose **Create file**, **Confirm replacement** or
+**Record no changes**. Replacement requires acknowledging that all local edits to that file will be lost.
+Preview again if the reviewed source, destination or environment changes. Previews expire after ten minutes.
+
+Project export receipts bind each confirmation to its own scenario approval, prepared capsule and
+destination. Expand an entry for the actual line changes between the local file just before export
+and the verified file afterward. Custom text and literal values are withheld. The view retains at most
+60 changed lines per receipt, with original line numbers and total counts. It never compares against Git
+or refreshes a receipt from the checkout. **Unchanged** means no write was necessary. **Unverified**
+means completion could not be confirmed, so check the destination before retrying. Older Journeys and
+browser downloads may have no receipts. Export does not change the verdict, run a test or create a commit.
+
+**Runtime files** counts test files per run. Expand a generated feature or step binding to
+review the line numbers and generated text verified against the run's sealed files and reported steps.
+Plus signs identify generated excerpts. Binding bodies, selectors and invocation data are withheld.
+Native scripts link to the run's existing source viewer. Missing or ambiguous evidence has no preview.
+Each run can generate a separate file pair for the same test. Their paths cannot establish repository edits.
+
+**Execution history** groups run records by cycle. A grouped run with several tests counts as one start.
+Only a recorded runner start counts as an invocation. A retry cycle needs a link to the previous cycle
+and a recorded start. Open the failed step or original report to investigate each attempt.
+
+Summed runner time adds the durations of individual attempts. Elapsed time spans the first runner start
+to the last finish. Parallel runs overlap in elapsed time, and gaps between runs count toward elapsed time.
+Totals are unavailable when a run lacks consistent start and finish times.
+
+Use **Earlier approvals and evidence** to compare approval revisions and executions. A selective retry only credits the
+checks it ran. Independent manual, regression and CI runs stay in the ordinary run list.
+
+### Retrying a selected check
+
+Open **Run details and reruns** on a draft report. Choose **Propose a rerun**, select the scenarios,
+enter a reason and submit the proposal. Review the exact scope and approve it. Choose **Start approved rerun**,
+grant permission for those tests, then start the approved rerun.
+
+For browser-verified designs, the new run waits in **Activity**. Choose **Allow discovery and run retry**
+to repeat the selected browser actions for discovery before running the tests. The browser check can interact
+with the target. Reloading the page does not grant permission. The original discovery stays with the approved
+scenarios. The new cycle records its own checks and must match the reviewed actions and bindings.
+
+If the environment, approval or permission is stale, cancel the queued run and review the scope again.
+If discovery stopped during an action, check its outcome before repeating it. A queued run supplies no
+test outcome. Open the final Journey Report to compare the original failure and the retry.
+
 ## Report structure
 
 The run records the selection, environment, browser and overall outcome. Live progress can help you

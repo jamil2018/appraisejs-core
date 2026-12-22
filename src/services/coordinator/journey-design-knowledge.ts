@@ -62,6 +62,16 @@ export async function designContext(
   environmentId: string,
   tx: Db,
 ) {
+  if (revision.cycleId !== journey.activeCycleId) blocked()
+  return reviewedDesignContext(journey, revision, environmentId, tx)
+}
+
+export async function reviewedDesignContext(
+  journey: QualityJourney,
+  revision: QualityJourneyDiscoveryRevision,
+  environmentId: string,
+  tx: Db,
+) {
   const binding = frozenSchema
     .parse(JSON.parse(revision.scoutScopeJson))
     .environmentBindings.find(b => b.environmentId === environmentId)
@@ -79,7 +89,6 @@ export async function designContext(
     revision.journeyId !== journey.id ||
     revision.targetProjectId !== journey.targetProjectId ||
     revision.id !== journey.activeDiscoveryRevisionId ||
-    revision.cycleId !== journey.activeCycleId ||
     !['COLLECTING', 'COMPLETED'].includes(revision.status)
   )
     blocked()
@@ -742,14 +751,21 @@ async function readPinnedObservation(
 export async function validateRecheckGrant(input: DesignScope, tx: Db) {
   await loadDesignEvidence(input, tx, true)
 }
-export async function readVerifiedDesign(input: DesignScope, tx: Db) {
+type ExecutionDesign = DesignScope & {
+  verifyRetry?: (
+    tx: Db,
+    journey: QualityJourney,
+    revision: QualityJourneyDiscoveryRevision,
+  ) => ReturnType<typeof designContext>
+}
+export async function readVerifiedDesign(input: ExecutionDesign, tx: Db) {
   return loadDesignEvidence(input, tx, false)
 }
-async function loadDesignEvidence(input: DesignScope, tx: Db, historical: boolean) {
+async function loadDesignEvidence(input: ExecutionDesign, tx: Db, historical: boolean) {
   // Pins may come from several settled runs. Only the stored verification supplies its observation run.
   const { journeyId, targetProjectId, discoveryRevisionId } = input
   const scope = { journeyId, targetProjectId, discoveryRevisionId }
-  const source = await checkedDesignSource(scope, tx)
+  const source = await checkedDesignSource(input, tx)
   if (!source) return null
   const { plan, scopeHash, origin, environmentId } = source
   const rows = await tx.journeyVerification.findMany({
@@ -789,7 +805,21 @@ function readyForUse(
   )
 }
 
-async function checkedDesignSource(input: DesignScope, tx: Db) {
+function verifiedContext(
+  input: ExecutionDesign,
+  journey: QualityJourney,
+  revision: QualityJourneyDiscoveryRevision,
+  environmentId: string,
+  tx: Db,
+) {
+  // Only prepared execution supplies the successor verifier. All other reads
+  // continue to require discovery belonging directly to the active cycle.
+  return input.verifyRetry && revision.cycleId !== journey.activeCycleId
+    ? input.verifyRetry(tx, journey, revision)
+    : designContext(journey, revision, environmentId, tx)
+}
+
+async function checkedDesignSource(input: ExecutionDesign, tx: Db) {
   const { journeyId, targetProjectId, discoveryRevisionId } = input
   const scope = { journeyId, targetProjectId, discoveryRevisionId }
   const design = await tx.journeyDesign.findUnique({
@@ -806,7 +836,7 @@ async function checkedDesignSource(input: DesignScope, tx: Db) {
   )
     blocked()
   const plan = planSchema.parse(JSON.parse(design.planJson))
-  const { origin, scopeHash } = await designContext(design.journey, revision, design.environmentId, tx)
+  const { origin, scopeHash } = await verifiedContext(input, design.journey, revision, design.environmentId, tx)
   if (design.scopeHash !== scopeHash || plan.approval !== revision.analysisApprovalContentHash) blocked()
   return { origin, scopeHash, plan, environmentId: design.environmentId }
 }

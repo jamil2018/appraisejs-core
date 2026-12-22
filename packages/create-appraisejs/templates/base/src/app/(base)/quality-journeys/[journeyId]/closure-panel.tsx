@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { withProjectScope } from '@/lib/project-scope'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,18 +12,19 @@ import { closeQualityJourneyAction } from './closure-actions'
 
 type Props = {
   compact?: boolean
+  projectId: string
   journeyId: string
   stateHash: string
   closure: Awaited<ReturnType<typeof getQualityJourneyClosure>>
 }
 
-export function ClosurePanel({ journeyId, stateHash, closure, compact }: Props) {
+export function ClosurePanel({ projectId, journeyId, stateHash, closure, compact }: Props) {
   const [rationale, setRationale] = useState('')
   const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
   const key = useRef(crypto.randomUUID())
-  const { refresh } = useRouter()
+  const { replace } = useRouter()
   const risk = closure.unresolvedItems.length > 0
   function close() {
     setError(null)
@@ -40,7 +42,7 @@ export function ClosurePanel({ journeyId, stateHash, closure, compact }: Props) 
         setError(response.error ?? 'Unable to close this journey.')
         return
       }
-      refresh()
+      replace(withProjectScope('/quality-journeys/' + encodeURIComponent(journeyId), projectId))
     })
   }
   if (!closure.reportRevisionId && !closure.receipt) return null

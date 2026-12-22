@@ -960,6 +960,12 @@ export async function getQualityJourneyExecution(value: unknown, client: PrismaC
     },
     orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
   })
+  const discovery = cycles.some(c => c.predecessorExecutionCycleId && c.status === 'RESERVED')
+    ? await client.journeyDesign.findFirst({
+        where: { journeyId: input.journeyId, targetProjectId: input.targetProjectId },
+        select: { status: true },
+      })
+    : null
   const [consents, proposals] = await Promise.all([
     client.qualityJourneyExecutionConsent.findMany({
       where: { journeyId: input.journeyId },
@@ -974,6 +980,9 @@ export async function getQualityJourneyExecution(value: unknown, client: PrismaC
     cycles: cycles.map(cycle => ({
       id: cycle.id,
       status: cycle.status,
+      ...(discovery &&
+        cycle.predecessorExecutionCycleId &&
+        cycle.status === 'RESERVED' && { retryDiscovery: discovery.status }),
       environmentId: cycle.environmentId,
       browserEngine: cycle.browserEngine,
       testRuns: cycle.testRuns.map(binding => {
@@ -1491,11 +1500,27 @@ export async function startQualityJourneyRerun(
   )
   if ('consentRequired' in result) return result
   if (!result.executionCycleId) throw conflict('Rerun reservation did not produce a cycle identifier.')
-  if (!result.replayed) await runtimeAdapter.start({ executionCycleId: result.executionCycleId })
+  if (!result.replayed && !(await client.journeyDesign.findUnique({ where: { journeyId: input.journeyId } })))
+    await runtimeAdapter.start({ executionCycleId: result.executionCycleId })
   return getQualityJourneyExecution(
     { journeyId: input.journeyId, targetProjectId: input.targetProjectId, cycleId: result.executionCycleId },
     client,
   )
+}
+
+export async function rediscoverApprovedRerun(
+  value: unknown,
+  client: PrismaClient = prisma,
+  session?: CoordinatorSessionCredentials,
+) {
+  if (session !== trustedHumanCoordinatorSession)
+    throw new ServiceError('Browser permission requires a UI decision.', 'UNAUTHORIZED', 403)
+  const input = qualityJourneyExecutionReconcileSchema
+    .extend({ expectedStateHash: qualityJourneyExecutionStartSchema.shape.expectedStateHash })
+    .parse(value)
+  const { refreshRetryDiscovery } = await import('./journey-rerun-discovery')
+  await refreshRetryDiscovery(input, client)
+  await runtimeAdapter.start({ executionCycleId: input.cycleId })
 }
 
 async function currentRerunReportBinding(

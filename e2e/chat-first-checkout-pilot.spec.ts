@@ -1,3 +1,4 @@
+import { checkProjectExport, checkExportReport } from './helpers/project-export-check'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -94,6 +95,7 @@ async function continuePilot(
 
 test('a historical checkout retains its reviewed failure and rerun evidence', async ({ page, context, baseURL }) => {
   test.setTimeout(480_000)
+  const projectExport = process.env.APPRAISE_E2E_PROJECT_EXPORT === '1'
   const receiptPilot = process.env.APPRAISE_E2E_RECEIPT_PILOT
   const packagePath = process.env.APPRAISE_RECEIPT_RESTART_PACKAGE
   const boundary = process.env.APPRAISE_RECEIPT_RESTART_BOUNDARY as ReceiptBoundary | undefined
@@ -270,9 +272,9 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
         ],
       )
     }
-    await page.goto(`/conversations/new?project=${targetProjectId}`)
+    if (!projectExport) await page.goto(`/conversations/new?project=${targetProjectId}`)
     const composer = page.getByRole('textbox', { name: 'Message the assistant' })
-    if (receiptPilot) {
+    if (receiptPilot && !projectExport) {
       await composer.fill('Test the receipt or refunds')
       await composer.press('Enter')
       await expect(page.getByRole('list', { name: 'Messages' })).toContainText(
@@ -307,9 +309,11 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
     await prisma.environment.create({
       data: { id: 'm10-environment', name: 'M10 disposable', baseUrl, targetProjectId },
     })
-    const historical = historicalPilot
-      ? analysis({ targetProjectId, questions: [], historicalCheckout: true, orderNumberPilot: true })
-      : undefined
+    const historical = projectExport
+      ? analysis({ targetProjectId, questions: [], historicalCheckout: true, receiptOnly: true })
+      : historicalPilot
+        ? analysis({ targetProjectId, questions: [], historicalCheckout: true, orderNumberPilot: true })
+        : undefined
     if (!historical) {
       await composer.fill(receiptPilot ? receiptBrief : 'Test guest checkout')
       await composer.press('Enter')
@@ -344,10 +348,14 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
     expect(reviewedRevision.journey.journeyId).toBe(journeyId)
     await page.reload()
     const proposed = page.getByRole('article', { name: 'Proposed checks' })
-    const reviewCard = receiptPilot
-      ? proposed
-      : page.getByRole('region', { name: 'Analysis questions and review controls' })
-    if (receiptPilot) {
+    const reviewCard = projectExport
+      ? page.getByRole('main')
+      : receiptPilot
+        ? proposed
+        : page.getByRole('region', { name: 'Analysis questions and review controls' })
+    if (projectExport) {
+      await expect(reviewCard).toContainText('An order ID is shown')
+    } else if (receiptPilot) {
       await proposed.getByText('Scope and revision', { exact: true }).click()
       await expect(
         proposed.getByText('In scope Read an existing guest checkout receipt', { exact: true }),
@@ -422,7 +430,13 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
     const prepared = await continuePilot(workspace, baseUrl, journeyId, targetProjectId, async () => {
       await page.goto(chatUrl)
       await expect(page.getByText('Test scenarios', { exact: true })).toBeVisible()
-      if (receiptPilot) {
+      if (projectExport) {
+        await expect(page.getByRole('main')).toContainText('Order number: LOCAL-123')
+        await page.getByRole('button', { name: 'Approve pending scenarios', exact: true }).click()
+        await expect
+          .poll(() => prisma.qualityJourneyScenarioDecision.count({ where: { portfolioRevision: { journeyId } } }))
+          .toBe(1)
+      } else if (receiptPilot) {
         const review = await context.newPage()
         try {
           await review.goto(`/quality-journeys/${journeyId}?project=${targetProjectId}#scenarios`)
@@ -618,10 +632,35 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
           await test.info().attach(`prepared-${name}.cjs`, { body: bytes, contentType: 'text/javascript' })
         }
       }
+      if (projectExport) await checkProjectExport(page, workspace, preparedSource.get('playwright')!)
       expect(await effects()).toEqual(before)
       expect(checkoutVisits).toBe(visitsAfterDiscovery)
     }
     await page.goto(chatUrl)
+    if (projectExport) {
+      await page.getByRole('button', { name: 'Run tests', exact: true }).click()
+      await expect
+        .poll(() =>
+          prisma.testRun.count({
+            where: { targetProjectId, status: 'COMPLETED', result: 'PASSED', evidenceHealth: 'valid' },
+          }),
+        )
+        .toBe(1)
+      const run = await prisma.qualityJourneyExecutionCycle.findFirstOrThrow({
+        where: { journeyId },
+        include: { testRuns: true },
+      })
+      await expect
+        .poll(() =>
+          prisma.qualityJourneyExecutionEvidenceReceipt.count({
+            where: { executionCycleId: run.id, testRunId: run.testRuns[0].testRunId },
+          }),
+        )
+        .toBe(1)
+      fixture('e2e/helpers/chat-first-checkout-pilot-fixture.ts', 'triage', journeyId, targetProjectId, run.id)
+      await checkExportReport(page, targetProjectId)
+      return
+    }
     await page.getByRole('button', { name: 'Review run permission' }).click()
     const permission = page.getByRole('article', { name: 'Run permission' }).filter({
       has: page.getByRole('region', { name: 'Reviewed run scope' }),
@@ -1258,9 +1297,10 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
       } else {
         await closure.getByRole('button', { name: 'Approve report and close journey' }).click()
       }
-      await expect(closure).toContainText('Journey closed')
+      await expect(page.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
       await page.reload()
-      await expect(closure).toContainText('Journey closed')
+      await expect(page.getByRole('heading', { name: 'Journey Report', exact: true })).toBeVisible()
+      await page.getByRole('link', { name: 'View Journey timeline' }).click()
       await expect(resultCard).toContainText(variant === 'failed' ? 'Failed' : 'Passed')
       if (variant === 'failed') {
         const accepted = await prisma.qualityJourneyClosure.findUniqueOrThrow({ where: { journeyId } })

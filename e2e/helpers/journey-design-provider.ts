@@ -57,7 +57,7 @@ function fixtureCriteria(dynamic: boolean, baseline: boolean, inventory: boolean
 
 function fixturePlan(objective: string, followup: boolean) {
   if (objective === 'Check guest checkout and its order confirmation. Click Place order. Use no personal data.') {
-    const expected = followup ? 'Order confirmed for one pen. Order number LOCAL-123' : 'Order confirmed for one pen'
+    const expected = followup ? 'Order confirmed for one pen. Order number 1042' : 'Order confirmed for one pen'
     return {
       ask: false,
       dynamic: false,
@@ -172,12 +172,72 @@ function resources(value: unknown) {
   }
 }
 
-function proposal(prompt: string) {
-  const value = prompt
+function readPacket(prompt: string) {
+  return prompt
     .split('\n\n')
     .filter(line => line.startsWith('{'))
     .map(line => JSON.parse(line))
     .find(packet => packet.task || packet.role)
+}
+function fixtureResponse(prompt: string) {
+  const value = readPacket(prompt)
+  if (value.role === 'TRIAGER' && value.assignment.targetProjectId === '00000000-0000-4000-8000-000000000444') {
+    const { testRunId, scenarioRevisionId, evidenceReceiptId, evidence } = value.assignment.runs[0]
+    const { requirementId } = value.assignment.analysis.content.requirements[0]
+    // Synthetic review notes describe the configured fixture. Never credit an unexpected result.
+    const failed = checkoutMismatch(evidence.result)
+    if (evidence.result !== (failed ? 'FAILED' : 'PASSED')) throw new Error('Unexpected checkout evidence')
+    const observation = failed ? 'Checkout displayed order #1047.' : 'Checkout displayed order #1042.'
+    return {
+      toolName: 'quality_journey_triage_submit',
+      arguments: {
+        idempotencyKey: value.submissionIdempotencyKey,
+        report: {
+          summary: observation,
+          findings: failed
+            ? [
+                {
+                  findingId: 'checkout-mismatch',
+                  testRunId,
+                  scenarioRevisionId,
+                  evidenceReceiptId,
+                  requirementIds: [requirementId],
+                  kind: 'TARGET_DEFECT',
+                  targetOutcome: 'FAILED',
+                  confidence: 'HIGH',
+                  unresolved: false,
+                  rationale: observation,
+                  competingHypotheses: [],
+                  postmortem: {
+                    observation,
+                    expectedBehavior: 'Show order #1042.',
+                    causalAnalysis: 'The local order number differs.',
+                    nextAction: 'Correct the order number.',
+                  },
+                },
+              ]
+            : [],
+          coverage: [
+            {
+              requirementId,
+              testRunIds: [testRunId],
+              scenarioRevisionIds: [scenarioRevisionId],
+              outcome: failed ? 'FAILED' : 'PASSED',
+              rationale: observation,
+              ...(!failed && {
+                verifiedChecks: [{ criterionIndex: 0, reportStepIndex: 5, testRunId, scenarioRevisionId, observation }],
+              }),
+            },
+          ],
+          residualRisks: [],
+          recommendations: ['Check the order number.'],
+        },
+      },
+    }
+  }
+  return proposal(prompt, value)
+}
+function proposal(prompt: string, value: ReturnType<typeof readPacket>) {
   if (value.immutableRequirement?.data?.objective.includes('dynamic search')) {
     const evidence = JSON.parse(prompt.split('\n\n').at(-1)!)
     if (
@@ -190,6 +250,7 @@ function proposal(prompt: string) {
     )
       throw new Error('Expected rendered controls before analysis')
   }
+
   if (value.immutableRequirement) return charter(analysis.parse(value))
   if (value.role === 'RESOURCE_EXPLORER') return resources(value)
   if (value.role === 'SCOUT')
@@ -265,7 +326,13 @@ export async function bindChatGptJourneySender(
       signal.throwIfAborted()
       if (sent) throw new Error('Duplicate controlled send')
       sent = true
-      return JSON.stringify(proposal(prompt))
+      return JSON.stringify(fixtureResponse(prompt))
     },
   }
+}
+
+function checkoutMismatch(result: string) {
+  return (
+    process.env.APPRAISE_E2E_ORDER_MISMATCH === '1' && (process.env.APPRAISE_E2E_RETRY !== '1' || result === 'FAILED')
+  )
 }

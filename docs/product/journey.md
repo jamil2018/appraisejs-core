@@ -25,6 +25,8 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
    If a binding changed, request a fresh review. Consent only to the reviewed selection.
 5. In **Results**, expand each test and compare its [recorded evidence](viewing-reports.md) with the
    requirement. Review uncovered behavior and the assessment before deciding whether to close.
+6. After closure, check the [Journey Report](viewing-reports.md#journey-reports) for the decision,
+   generated tests, run history, timing and unresolved items by requirement. Choose **View Journey timeline** for the original reviews.
 
 ## If progress stops
 
