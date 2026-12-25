@@ -290,7 +290,7 @@ it('returns exact, isolated read evidence and offers a real suite editor before 
     })
     await expect(ensureTestSuiteIdentifierTags(['incomplete-suite'], 'tool-alpha')).rejects.toMatchObject({
       code: 'CONFLICT',
-      details: { protocol: 'M06_SHARED_RESOURCE_V1', reason: 'DOMAIN_COVERAGE_INCOMPLETE_OR_CORRUPT' },
+      details: { protocol: 'M06_SHARED_RESOURCE_V1', reason: 'RESOURCE_COVERAGE_INCOMPLETE_OR_CORRUPT' },
     })
     const projectSuites = await listTestSuites('tool-alpha')
     expect(projectSuites.map(suite => suite.name).sort()).toEqual(['Checkout reviewed', 'Imported suite'])
