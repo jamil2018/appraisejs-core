@@ -3,14 +3,11 @@
   "entry": [
     "src/app/(base)/**/*.{ts,tsx}",
     "scripts/**/*.{ts,tsx,js,mjs,cjs}",
-    "e2e/helpers/scaffold-installed-smoke.mjs",
-    "e2e/helpers/start-chat-journey-server.mjs",
     "src/lib/action-contracts.ts",
     "src/lib/action-catalog/index.ts",
     "src/lib/catalog-contracts/index.ts",
     "src/lib/locator-graph/index.ts",
-    "src/lib/validation-ast/index.ts",
-    "src/test/chat-first-collaboration-fixture.ts"
+    "src/lib/validation-ast/index.ts"
   ],
   "ignorePatterns": [
     ".next/**",
@@ -31,7 +28,12 @@
     "dotenv"
   ],
   "duplicates": {
-    "ignore": ["automation/**", "packages/**", "registry/**", "templates/**"]
+    "ignore": [
+      "automation/**",
+      "packages/**",
+      "registry/**",
+      "templates/**"
+    ]
   },
   "overrides": [
     {

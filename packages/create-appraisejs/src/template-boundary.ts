@@ -1,13 +1,16 @@
 const REPO_ONLY_TEMPLATE_PATHS = new Set([
+  'config/operation-architecture-certification.json',
+  'config/release-readiness.json',
+  'scripts/certify-operation-architecture.ts',
+  'scripts/check-environment-secrets.ts',
+  'scripts/lib/environment-secret-policy.ts',
+  'scripts/lib/validation-reporter.mjs',
+  'scripts/run-vitest.ts',
   'scripts/fixtures/ci-missing-harness.yml',
   'scripts/check-documentation-links.mjs',
   'scripts/generate-coordinator-reference.ts',
-  'scripts/lib/generate-coordinator-reference.test.ts',
   'scripts/lib/swarm-ledger-lock.mjs',
   'scripts/lib/toml-validator.mjs',
-  'scripts/lib/quality-journey-compatibility.sqlite.integration.test.ts',
-  'scripts/lib/quality-journey-host-sessions-backfill.test.ts',
-  'scripts/lib/quality-journey-provider-intent-backfill.test.ts',
 ])
 
 const REPO_ONLY_TEMPLATE_PREFIXES = [
@@ -40,7 +43,26 @@ export const REPO_ONLY_TEMPLATE_SCRIPT_NAMES = new Set([
   'swarm:evolve',
   'swarm:ledger',
   'test:swarm-harness',
+  'operation:certify',
+  'step-definition:certify',
+  'validate',
+  'validate:unit',
+  'validate:e2e',
+  'validate:e2e:smoke',
 ])
+
+/** Packages that only the repository's own test suites import. */
+export const REPO_ONLY_TEMPLATE_DEV_DEPENDENCIES = [
+  '@modelcontextprotocol/sdk',
+  '@testing-library/dom',
+  '@testing-library/jest-dom',
+  '@testing-library/react',
+  '@testing-library/user-event',
+  '@types/better-sqlite3',
+  '@vitest/expect',
+  'jsdom',
+  'vitest',
+] as const
 
 function toPosixPath(value: string): string {
   return value.replace(/\\/g, '/')

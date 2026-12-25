@@ -2,50 +2,41 @@ import { extractModulePathFromAutomationFile, shouldExcludeTemplatePath } from '
 import { describe, expect, it } from 'vitest'
 
 describe('shouldExcludeTemplatePath', () => {
-  it('keeps the offline Claude worker experiment out of generated apps', () => {
-    for (const prefix of ['', 'src/']) {
-      expect(shouldExcludeTemplatePath(prefix + 'services/provider-connection/claude-worker-prototype.test.ts')).toBe(
-        true,
-      )
-      expect(shouldExcludeTemplatePath(prefix + 'services/provider-connection/claude-executable-digest.ts')).toBe(false)
-    }
-  })
   it.each([
-    'src/lib/native-compiler/read-only-search-capsule.integration.test.ts',
-    'src/lib/native-compiler/read-only-search.integration.test.ts',
-    'src/services/coordinator/read-only-search-product-custody.sqlite.integration.test.ts',
-    'src/services/coordinator/read-only-search-product-restart.integration.test.ts',
-  ])('excludes repository search research case %s from the scaffold', file => {
+    'services/coordinator/quality-journey-service.test.ts',
+    'services/coordinator/quality-journey-service.sqlite.integration.test.ts',
+    'services/coordinator/quality-journey-outcome-source.sqlite.integration.test.ts.orig',
+    'components/diagram/flow-diagram.test.tsx',
+    'lib/native-compiler/checkout-click-v1.test-fixture.ts',
+    'lib/runtime-capsule/fixtures/native-v4-playwright.json.gz',
+    'test/m10-journey-fixture.ts',
+  ])('keeps the repository test file %s out of generated apps', file => {
     expect(shouldExcludeTemplatePath(file)).toBe(true)
-    expect(shouldExcludeTemplatePath(file.slice('src/'.length))).toBe(true)
+    expect(shouldExcludeTemplatePath(`src/${file}`)).toBe(true)
   })
 
-  it('keeps worker authority services portable while excluding cross-package fixtures', () => {
-    for (const prefix of ['', 'src/']) {
-      for (const name of [
-        'services/coordinator/quality-journey-internal-worker-authority.ts',
-        'services/coordinator/quality-journey-internal-triage-gateway.ts',
-        'services/coordinator/quality-journey-assignment-custody-service.ts',
-      ])
-        expect(shouldExcludeTemplatePath(prefix + name)).toBe(false)
-      for (const name of ['lib/quality-journey/managed-worker-gateway.test.ts', 'test/m10-journey-fixture.ts'])
-        expect(shouldExcludeTemplatePath(prefix + name)).toBe(true)
-    }
+  it('excludes script tests, browser suites and compiled test output', () => {
+    for (const file of [
+      'tests',
+      'scripts/tests/m12-packed-install.test.mjs',
+      'lib/dev-startup.test.ts',
+      'e2e',
+      'e2e/helpers/historical-checkout.ts',
+      'selector-observation.test.js',
+      'selector-observation.test.d.ts',
+    ])
+      expect(shouldExcludeTemplatePath(file)).toBe(true)
   })
 
-  it('excludes the producer-only M12 packed-install proof from generated apps', () => {
-    expect(shouldExcludeTemplatePath('scripts/tests/m12-packed-install.test.mjs')).toBe(true)
-  })
-
-  it('excludes the checkout pilot that imports producer-only M10 fixtures', () => {
-    for (const prefix of ['', 'e2e/']) {
-      expect(shouldExcludeTemplatePath(prefix + 'chat-first-checkout-pilot.spec.ts')).toBe(true)
-      expect(shouldExcludeTemplatePath(prefix + 'helpers/chat-first-checkout-pilot-fixture.ts')).toBe(true)
-      expect(shouldExcludeTemplatePath(prefix + 'helpers/packaged-receipt-server.ts')).toBe(true)
-      expect(shouldExcludeTemplatePath(prefix + 'helpers/packaged-receipt-recovery.ts')).toBe(true)
-      expect(shouldExcludeTemplatePath(prefix + 'chat-first-reports-collaboration.spec.ts')).toBe(true)
-      expect(shouldExcludeTemplatePath(prefix + 'quality-journey-chat-execution.spec.ts')).toBe(false)
-    }
+  it.each([
+    'services/coordinator/quality-journey-internal-worker-authority.ts',
+    'services/test-run/test-run-service.ts',
+    'app/(base)/test-suites/page.tsx',
+    'actions/test-case/test-case-actions.ts',
+    'lib/quality-journey/golden-fixtures.ts',
+  ])('ships the application file %s', file => {
+    expect(shouldExcludeTemplatePath(file)).toBe(false)
+    expect(shouldExcludeTemplatePath(`src/${file}`)).toBe(false)
   })
 
   it('excludes report artifacts, plan artifacts, Graphify output, database files, and OS artifacts', () => {
@@ -65,21 +56,6 @@ describe('shouldExcludeTemplatePath', () => {
     expect(shouldExcludeTemplatePath('src/services/coordinator/quality-journey-internal-discovery-gateway.ts')).toBe(
       false,
     )
-    expect(
-      shouldExcludeTemplatePath(
-        'services/coordinator/quality-journey-internal-discovery-gateway.sqlite.integration.test.ts',
-      ),
-    ).toBe(true)
-  })
-
-  it.each([
-    'lib/repository-collaboration/land-review.test.ts',
-    'services/coordinator/ci-setup-pr.test.ts',
-    'services/github-setup/github-setup.test.ts',
-  ])('excludes %s because it depends on repository-only fixtures', file => {
-    expect(shouldExcludeTemplatePath(file)).toBe(true)
-    expect(shouldExcludeTemplatePath(`src/${file}`)).toBe(true)
-    expect(shouldExcludeTemplatePath(file.replace('.test.ts', '.ts'))).toBe(false)
   })
 
   it('keeps normal source files and config files', () => {

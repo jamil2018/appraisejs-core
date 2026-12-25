@@ -25,9 +25,18 @@ a fresh Starter production build with the local startup script bound to loopback
 
 ## Repository-only files
 
-Repository release qualification targets under `scripts/fixtures/qualification-targets/` are excluded from the packed
-scaffold. They support the repository's qualification checks and have no installed runtime consumer. The GitHub setup, setup PR and Land review tests
-also stay in the repository because they import or execute fixtures under `scripts/tests/`.
+Generated apps contain no AppraiseJS tests. Template preparation leaves out unit and integration tests, `src/test/`,
+`e2e/`, `scripts/tests/`, compiled tests in internal package output and the runtime capsule test fixtures. It also
+leaves out the Vitest and Playwright suite configuration, the `validate*` and `operation:certify` commands, and the
+development dependencies that only those tests import. The rule is `shouldExcludeTemplatePath` in
+`src/lib/template-path-exclusions.ts`, so a new test file needs no entry of its own. Scripts, configuration and
+packages that only support tests are listed in `packages/create-appraisejs/src/template-boundary.ts`.
+
+`npm test` in a generated app runs the user's own Cucumber scenarios. To test AppraiseJS itself, work in this
+repository.
+
+Repository release qualification targets under `scripts/fixtures/qualification-targets/` are excluded as well. They
+have no installed runtime consumer.
 
 ## Sync Flow
 
@@ -43,7 +52,7 @@ database candidates absent when fresh migration and sync are required.
 `prepare-template` intentionally resets scaffold artifacts, including report output, the environment file, and the
 locator map starter shape. Preserve those reset rules unless the task explicitly changes scaffold seeding behavior.
 It also copies `.fallowrc.json` and `config/` so scaffolded release and quality scripts always ship with the ratchet
-baselines and release-readiness contract they reference. The bundled pre-commit command runs
+baselines they reference. The bundled pre-commit command runs
 `scripts/run-eslint-commit.mjs` against the Git index before the Fallow and React Doctor checks.
 Keep the script, ESLint configuration and package command in sync through template preparation.
 
@@ -51,28 +60,10 @@ Every `graphify-out/` directory is excluded from the prepared template. Locally 
 development and should not increase the installed scaffold or published `create-appraisejs` package size.
 Appraise's local managed-worker owner key directory is excluded from template preparation, including under `prisma/`.
 
-Repository-only parity harnesses that reach across package boundaries are also excluded from the prepared template.
-For example, the Scenario Portfolio MCP parity corpus compares root canonical source with the independently published
-MCP package; generated applications retain their self-contained tests and must not import the producer repository.
-That boundary also keeps the MCP agent capability test and the managed Analysis, Triager, and Discovery tests
-that import excluded M10 fixtures in the repository. Production builds type-check the bundled application code.
-The disabled native search research tests stay in the producer repository with their companion files under `review/`.
-Run `npx tsc --noEmit` in a generated app to check all bundled sources, including self-contained tests.
-The Quality OS certifier resolves repository-only suites only when their files exist, so generated apps never attempt
-to run excluded parity tests or record them in their certification receipt.
-
 The repository's swarm-routing configuration, agents, ledger utilities, development-harness catalogs, learning records,
 and harness-only commands are also excluded.
-M10 disposable lifecycle fixtures remain repository-only; canonical Triager readiness,
-acceptance and sealed-evidence validation are synchronized normally.
-The same-Journey checkout pilot uses the M10 fixture to qualify canonical preparation through the real local runner.
-Its browser spec and fixture bridge stay in the repository alongside the report and collaboration pilot, which
-uses a disposable Git remote. The self-contained chat execution spec still ships.
-Managed-Journey qualification scripts, fixtures and cross-package tests are likewise
-repository-only. Template preparation excludes those exact path families while retaining canonical Journey services,
-contracts, migrations, and product tests.
-A local `.orig` backup of the former custody integration test is also excluded, if one exists. Exclusions are checked
-through both repository-relative and copy-relative paths.
+Managed-Journey qualification scripts are repository-only. Canonical Journey services, contracts and migrations are
+synchronized normally.
 
 Generated projects retain their own bundled `check:harness` command, which verifies that this repository-only
 orchestration surface has not leaked into the scaffold.
@@ -99,8 +90,6 @@ assuming a file is template-only.
 Generated projects retain the guarded `npm run migrate-db` and startup scripts described in
 [Quality Journey compatibility](quality-journey-compatibility.md). Unknown storage is refused before readiness writes;
 the preparation workflow does not weaken that guard or reset a user database.
-The C3.2 producer-package reinstall/migration fixture is repository-only; generated apps retain the self-contained
-storage guard and its focused tests without importing the producer CLI source.
 
 Preparation refuses incomplete or changed migration inputs against the checked-in integrity inventory before
 copying root/base source; it never regenerates the inventory. Package validation compares the actual packed
@@ -125,8 +114,6 @@ to the generated project's README so first-setup and recovery instructions ship 
 - Do not preserve local report output in scaffold templates unless the task requires fixture changes.
 - Do not reintroduce duplicate full starter and blank app template trees.
 
-The M03 host-session backfill rehearsal is repository-only because it invokes `scripts/tests/` fixtures. Its Vitest wrapper is excluded alongside the historical compatibility rehearsal. Generated projects retain the canonical migration, session services and self-contained session service tests; no historical qualification runtime roots or fixtures are bundled.
-
 ## Chat control
 
-Generated projects inherit the shared agent control bus and ChatTurn migration. The offline Claude worker prototype and its repository-only test stay outside the scaffold. Production uses fresh Claude processes with executable verification.
+Generated projects inherit the shared agent control bus and ChatTurn migration. The offline Claude worker prototype stays outside the scaffold. Production uses fresh Claude processes with executable verification.

@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { shouldExcludePreparedConfigPath } from '../scripts/template-config-filter.js'
 import { isRepoOnlyTemplatePath, REPO_ONLY_TEMPLATE_SCRIPT_NAMES } from './template-boundary.js'
@@ -33,9 +36,30 @@ describe('isRepoOnlyTemplatePath', () => {
     expect(isRepoOnlyTemplatePath('scripts/sync-step-definitions.ts')).toBe(false)
     expect(isRepoOnlyTemplatePath('scripts/lib/database-compatibility.mjs')).toBe(false)
     expect(isRepoOnlyTemplatePath('scripts/migrate-compatible.mjs')).toBe(false)
-    expect(isRepoOnlyTemplatePath('scripts/lib/quality-journey-compatibility.sqlite.integration.test.ts')).toBe(true)
-    expect(isRepoOnlyTemplatePath('scripts/lib/quality-journey-host-sessions-backfill.test.ts')).toBe(true)
-    expect(isRepoOnlyTemplatePath('scripts/lib/quality-journey-provider-intent-backfill.test.ts')).toBe(true)
+  })
+})
+
+describe('prepared scaffold manifest', () => {
+  const readJson = (file: string) =>
+    JSON.parse(readFileSync(new URL(`../templates/base/${file}`, import.meta.url), 'utf8'))
+
+  it('has no command that runs a file or tool the scaffold does not contain', () => {
+    const { scripts, dependencies, devDependencies } = readJson('package.json')
+    const template = fileURLToPath(new URL('../templates/base/', import.meta.url))
+    const missing = Object.entries(scripts as Record<string, string>).filter(([, command]) =>
+      [...command.matchAll(/(?:^|\s)((?:\.\/)?(?:scripts|e2e)\/\S+)/g)].some(
+        ([, file]) => !existsSync(path.join(template, file)),
+      ),
+    )
+    expect(missing).toEqual([])
+    expect({ ...dependencies, ...devDependencies }).not.toHaveProperty('vitest')
+  })
+
+  it('keeps the lockfile in step with the manifest', () => {
+    const { dependencies, devDependencies } = readJson('package.json')
+    const root = readJson('package-lock.json').packages['']
+    expect(root.dependencies).toEqual(dependencies)
+    expect(root.devDependencies).toEqual(devDependencies)
   })
 })
 
