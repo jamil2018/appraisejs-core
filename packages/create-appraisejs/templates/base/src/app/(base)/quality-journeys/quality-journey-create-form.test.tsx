@@ -132,7 +132,8 @@ describe('QualityJourneyCreateForm', () => {
     )
     await userEvent.setup().click(screen.getByRole('button', { name: 'Start journey' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Offer changed')
-    expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled()
+    // The form shows the error just before the pending start settles.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled())
     expect(screen.queryByRole('link', { name: 'Open Journey chat' })).toBeNull()
     expect(mocks.confirmDraft).not.toHaveBeenCalled()
     expect(mocks.replace).not.toHaveBeenCalled()
