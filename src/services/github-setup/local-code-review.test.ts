@@ -79,7 +79,7 @@ it('names new files and unresolved conflicts, except sensitive ones', async () =
   git('checkout', '-q', 'main')
   await write('sample.txt', 'mine\n')
   git(...commit, 'Mine')
-  expect(() => git('merge', 'teammate')).toThrow()
+  expect(() => git(...commit.slice(0, 4), 'merge', 'teammate')).toThrow()
   expect(await readUnreviewablePaths(project)).toEqual({ untracked: [], conflicted: ['sample.txt'] })
 })
 

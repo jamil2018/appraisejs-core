@@ -32,6 +32,8 @@ Open **Collaboration**, then **Changes**.
 Receive before you publish. AppraiseJS refuses to publish over shared changes you have not received.
 Unpublished edits stay yours when you receive, and are published next time.
 
+Turning a permission on or off cancels nothing, but an exchange you prepared earlier must be prepared again.
+
 The first time you receive a shared environment, match it to one of your own. Only its name is shared.
 
 ## When both of you changed the same test
@@ -64,5 +66,12 @@ either side changed and whether it passed since. Two tests can expect different 
 - **The shared test files are not valid:** do not resolve conflicts in `appraise/collaboration/` by hand. Restore the
   folder from the last good commit.
 - **A step started and has not reported a result:** press **Check interrupted step**.
+
+## Limits to know
+
+- Once a project has its first Quality Journey, its existing tests are locked. You can add tests, but saving edits to
+  existing ones, or receiving changes to them, is refused and nothing changes.
+- This exchange shares tests, not generated code. Exported files in `appraise-tests/` are ordinary code: commit, merge and
+  resolve them with Git. **Local code review** names new and conflicted files that it cannot show.
 
 [Repository collaboration](../repository-collaboration.md) covers the exact limits.
