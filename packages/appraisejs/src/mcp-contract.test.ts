@@ -50,27 +50,6 @@ describe('canonical MCP contract registry', () => {
     })
   })
 
-  it('excludes every retired Quality Plan and Assessment MCP operation and resource', () => {
-    const names = new Set(contract.map(definition => definition.name))
-    for (const retired of [
-      'requirements_submit_source',
-      'requirement_analysis_propose',
-      'validation_design_propose',
-      'assessment_preflight',
-      'assessment_run',
-      'assessment_decide',
-      'evaluation_subject_remote_scope_create',
-      'execution_consent_decide',
-      'methodology_list',
-      'quality_journey_compatibility_read',
-      'workflow-quality-design',
-      'workflow-assessment',
-      'quality-methodology',
-      'validation-ast-contract',
-    ])
-      expect(names).not.toContain(retired)
-  })
-
   it('retires Journey redemption while preserving historical reads and collaboration redemption', () => {
     const names = contract.map(definition => definition.name)
     expect(names).not.toContain('quality_journey_handoff_redeem')

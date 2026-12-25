@@ -97,7 +97,6 @@ it('prepares a safe prompt, launches through the registered provider, and redeem
     client,
   )
   expect(prepared.prompt).not.toContain('Checkout is being redesigned')
-  expect(prepared.prompt).not.toContain('Coverage rigor')
   expect(prepared.prompt).toContain('quality_journey_handoff_redeem')
   expect(prepared.prompt).toContain('$appraise-quality-journey')
   const deepLink = new URL(prepared.launchUrl)

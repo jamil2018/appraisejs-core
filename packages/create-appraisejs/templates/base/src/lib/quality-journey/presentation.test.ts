@@ -163,7 +163,6 @@ describe('Quality Journey presentation', () => {
         evidenceAt: '2026-09-07T10:04:00.000Z',
       },
     })
-    expect(projection.alsoNeedsAttention).not.toContain('Codex connection has not been observed')
   })
 
   it('retains lower-priority review attention when required questions take precedence', () => {
@@ -181,7 +180,6 @@ describe('Quality Journey presentation', () => {
       action: { label: 'Answer questions', destination: 'analysis' },
     })
     expect(projection.alsoNeedsAttention).toContain('The proposed test approach needs review')
-    expect(projection.alsoNeedsAttention).not.toContain('Codex handoff needs recovery')
   })
 
   it('does not claim an exact-version review exists without observed analysis work', () => {

@@ -16,6 +16,8 @@ export default defineConfig({
   test: {
     // Leave CPU for the real browser, supervisor and SQLite work started by integration tests.
     maxWorkers: process.env.GITHUB_ACTIONS === 'true' ? 2 : undefined,
+    // Real browser and SQLite tests take 3 to 5 seconds on CI runners, so the default 5 second limit fails at random.
+    testTimeout: process.env.GITHUB_ACTIONS === 'true' ? 15_000 : undefined,
     environment: 'node',
     reporters: ['default', './scripts/lib/validation-reporter.mjs'],
     setupFiles: ['./vitest.setup.ts'],

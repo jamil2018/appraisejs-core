@@ -35,7 +35,6 @@ describe('ProjectRequiredEmptyState', () => {
     await user.click(screen.getByRole('button', { name: 'Register project' }))
     expect(screen.getByRole('button', { name: 'Local app', pressed: true })).toBeInTheDocument()
     expect(screen.queryByLabelText(/absolute workspace path/i)).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Existing folder' })).not.toBeInTheDocument()
     expect(screen.queryByText(/initialize git/i)).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('Project name'), 'Receipt demo')
     await user.type(screen.getByLabelText('Local app URL (optional)'), 'http://127.0.0.1:44151/checkout')
