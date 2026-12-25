@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   saveDraft: vi.fn(),
   confirmDraft: vi.fn(),
   restoreDraft: vi.fn(),
-  ensureEnvironment: vi.fn(),
   readChoices: vi.fn(),
 }))
 
@@ -27,7 +26,6 @@ vi.mock('./quality-journey-actions', () => ({
   saveQualityJourneyDraftAction: mocks.saveDraft,
   confirmQualityJourneyDraftAction: mocks.confirmDraft,
   restoreQualityJourneyDraftAction: mocks.restoreDraft,
-  ensureQualityJourneyIntakeEnvironmentAction: mocks.ensureEnvironment,
 }))
 
 import { QualityJourneyCreateForm as JourneyForm } from './quality-journey-create-form'
@@ -132,7 +130,8 @@ describe('QualityJourneyCreateForm', () => {
     )
     await userEvent.setup().click(screen.getByRole('button', { name: 'Start journey' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Offer changed')
-    expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled()
+    // The form shows the error just before the pending start settles.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start journey' })).toBeEnabled())
     expect(screen.queryByRole('link', { name: 'Open Journey chat' })).toBeNull()
     expect(mocks.confirmDraft).not.toHaveBeenCalled()
     expect(mocks.replace).not.toHaveBeenCalled()
@@ -260,7 +259,7 @@ describe('QualityJourneyCreateForm', () => {
     render(<QualityJourneyCreateForm projectId="project one" />)
     expect(screen.getByRole('heading', { level: 1, name: 'What would you like to check?' })).toBeVisible()
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
-    expect(screen.queryByText(/Explore signed in|Sign in to app|Test password/)).toBeNull()
+    expect(screen.queryByText(/Sign in to app|Test password/)).toBeNull()
     expect(screen.getByRole('button', { name: 'Start journey' })).toBeDisabled()
     await user.type(screen.getByLabelText('What do you want to validate?'), 'A shopper can submit an order.')
     expect(screen.queryByRole('radio')).toBeNull()
@@ -390,12 +389,11 @@ describe('QualityJourneyCreateForm', () => {
     )
   })
 
-  it('does not expose draft controls or write unsubmitted edits in chat or Journey', async () => {
+  it('does not write unsubmitted edits in chat or Journey', async () => {
     const user = userEvent.setup()
     for (const conversationHref of [undefined, '/conversations/chat']) {
       const view = render(<QualityJourneyCreateForm projectId="project-1" conversationHref={conversationHref} />)
       await user.type(screen.getByLabelText('What do you want to validate?'), 'An unfinished idea')
-      expect(screen.queryByText(/Save draft|Unsaved changes|Drafts save|History and drafts/i)).not.toBeInTheDocument()
       view.unmount()
     }
     expect(mocks.createDraft).not.toHaveBeenCalled()

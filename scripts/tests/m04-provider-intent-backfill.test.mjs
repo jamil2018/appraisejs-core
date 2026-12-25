@@ -31,6 +31,8 @@ const snapshot = projections =>
   )
 try {
   db.exec('PRAGMA foreign_keys=ON')
+  // The database is disposable. Flushing every migration to disk only made this test as slow as the runner's disk.
+  db.exec('PRAGMA synchronous=OFF')
   const migrations = verifiedDatabaseMigrations(process.cwd())
   const cut = migrations.findIndex(m => m.name === '20261019020000_add_provider_dispatch_wake_intents')
   assert.equal(cut, 89)

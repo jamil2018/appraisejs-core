@@ -9,9 +9,7 @@ const mocks = vi.hoisted(() => ({
   providerReadiness: vi.fn(),
   modelOptions: vi.fn(),
   requireActiveProjectForMutation: vi.fn(),
-  createAppManagedJourney: vi.fn(),
   getQualityJourney: vi.fn(),
-  submitDurableQualityJourneyCommand: vi.fn(),
   answerQualityJourneyAnalysisQuestion: vi.fn(),
   decideQualityJourneyAnalysis: vi.fn(),
   requestQualityJourneyAnalysisRevision: vi.fn(),
@@ -36,9 +34,7 @@ vi.mock('@/services/coordinator/app-managed-journey-models', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: mocks.requireActiveProjectForMutation }))
 vi.mock('@/services/coordinator/quality-journey-service', () => ({
-  createAppManagedJourney: mocks.createAppManagedJourney,
   getQualityJourney: mocks.getQualityJourney,
-  submitDurableQualityJourneyCommand: mocks.submitDurableQualityJourneyCommand,
 }))
 vi.mock('@/services/coordinator/quality-journey-scenario-service', () => ({
   requestQualityJourneyScenarioRevision: mocks.requestScenarioRevision,
@@ -55,7 +51,6 @@ vi.mock('@/services/coordinator/quality-journey-analysis-service', () => ({
 import {
   answerQualityJourneyAnalysisQuestionAction,
   approveQualityJourneyAnalysisAction,
-  createQualityJourneyAction,
   confirmQualityJourneyDraftAction,
   saveQualityJourneyDraftAction,
   restoreQualityJourneyDraftAction,
@@ -68,15 +63,6 @@ const digest = (character: string) => `sha256:${character.repeat(64)}`
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.requireActiveProjectForMutation.mockResolvedValue({ id: 'project-1' })
-  mocks.createAppManagedJourney.mockResolvedValue({
-    journey: {
-      journeyId: 'journey-1',
-      stage: 'INTAKE',
-      stateHash: digest('a'),
-      activeRevisionIds: { journey: 'journey-revision-1' },
-    },
-  })
-  mocks.submitDurableQualityJourneyCommand.mockResolvedValue({ outcome: 'COMMITTED' })
   mocks.getQualityJourney.mockResolvedValue({ journey: { journeyId: 'journey-1', stateHash: digest('b') } })
   mocks.confirmDraft.mockResolvedValue({ replayed: false, journeyId: 'journey-1' })
   mocks.getDraft.mockResolvedValue({
@@ -95,45 +81,30 @@ beforeEach(() => {
 })
 
 describe('Quality Journey route actions', () => {
-  it('rejects a selected model removed from the provider catalog before creating a Journey', async () => {
-    mocks.modelOptions.mockResolvedValue([{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }])
-    const result = await createQualityJourneyAction({
-      requirement: { objective: 'Check checkout.' },
-      idempotencyKey: 'journey-removed-model',
+  it('rejects a selected model removed from the provider catalog before confirming a draft', async () => {
+    mocks.getDraft.mockResolvedValueOnce({
+      status: 'ACTIVE',
+      version: 1,
+      draftHash: digest('a'),
       managedWorkerProvider: 'CODEX',
       managedWorkerModel: 'gpt-6.1-sol',
     })
-    expect(result).toMatchObject({ success: false })
-    expect(mocks.createAppManagedJourney).not.toHaveBeenCalled()
-  })
-
-  it('creates a target-scoped journey then submits the immutable requirement transition', async () => {
+    mocks.modelOptions.mockResolvedValue([{ value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }])
     await expect(
-      createQualityJourneyAction({
-        requirement: {
-          objective: 'A shopper can submit an order.',
-          context: 'Card payments only.',
+      confirmQualityJourneyDraftAction({
+        draftId: 'draft-1',
+        expectedVersion: 1,
+        expectedDraftHash: digest('a'),
+        browserGrant: {
+          environmentId: 'environment-1',
+          baseUrl: 'http://127.0.0.1:44081/',
+          scopeVersion: 1,
+          recheck: true,
         },
-        idempotencyKey: 'journey-create-1',
+        requirementHash: digest('c'),
       }),
-    ).resolves.toMatchObject({ success: true, data: { journeyId: 'journey-1' } })
-
-    expect(mocks.createAppManagedJourney).toHaveBeenCalledWith({
-      targetProjectId: 'project-1',
-      idempotencyKey: 'journey-create-1',
-      requirement: { objective: 'A shopper can submit an order.', context: 'Card payments only.' },
-    })
-    expect(mocks.submitDurableQualityJourneyCommand).toHaveBeenCalledWith(
-      expect.objectContaining({
-        journeyId: 'journey-1',
-        targetProjectId: 'project-1',
-        actor: 'USER',
-        command: 'SUBMIT_REQUIREMENT',
-        idempotencyKey: 'submit-requirement:journey-create-1',
-      }),
-      undefined,
-      trustedHumanCoordinatorSession,
-    )
+    ).resolves.toMatchObject({ success: false, error: expect.stringMatching(/no longer available/) })
+    expect(mocks.confirmDraft).not.toHaveBeenCalled()
   })
 
   it('rejects an active draft without browser scope before checking a provider', async () => {
@@ -230,7 +201,6 @@ describe('Quality Journey route actions', () => {
         requirementHash: digest('c'),
       }),
     ).resolves.toMatchObject({ success: true, status: 200, data: { journeyId: 'journey-1', replayed: true } })
-    expect(mocks.createAppManagedJourney).not.toHaveBeenCalled()
     expect(mocks.providerReadiness).not.toHaveBeenCalled()
   })
 

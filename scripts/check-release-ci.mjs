@@ -4,6 +4,7 @@ import YAML from 'yaml'
 
 const requiredJobs = [
   'root-app',
+  'unit-tests',
   'appraisejs-package',
   'create-appraisejs-package',
   'security-and-quality',
@@ -59,12 +60,6 @@ function validateRootCommands(workflow) {
     throw new Error('Root CI must fail on any ESLint warning.')
   }
   const commands = commandsFor(workflow, 'root-app')
-  requireBefore(
-    commands,
-    'npx playwright install --with-deps chromium',
-    'npm run validate:unit',
-    'Root CI must install Chromium before running browser-backed unit validation.',
-  )
   const harnessError =
     'Root CI must run the harness check after root/package dependency installation and before Prisma and validation gates.'
   requireBefore(commands, 'npm ci', 'npm run check:harness', harnessError)
@@ -75,6 +70,17 @@ function validateRootCommands(workflow) {
     'npm --prefix packages/appraisejs ci',
     'npm run build',
     'Root CI must install appraisejs package dependencies before the aggregate build.',
+  )
+}
+
+function validateUnitTestShards(workflow) {
+  const shards = String(workflow.jobs['unit-tests'].strategy?.matrix?.shard)
+  if (shards !== '1,2,3') throw new Error('Unit test CI must run shards 1, 2 and 3.')
+  requireBefore(
+    commandsFor(workflow, 'unit-tests'),
+    'npx playwright install --with-deps chromium',
+    'npm run validate:unit -- --shard=${{ matrix.shard }}/3',
+    'Unit test CI must install Chromium and then run every shard of the unit suite.',
   )
 }
 
@@ -126,6 +132,7 @@ export function validateReleaseCiWorkflow(workflow, dependabot) {
   }
   validateRequiredJobs(workflow)
   validateRootCommands(workflow)
+  validateUnitTestShards(workflow)
   validatePackageCommands(workflow)
   validateSecurityCommands(workflow)
   validateDependabot(dependabot)

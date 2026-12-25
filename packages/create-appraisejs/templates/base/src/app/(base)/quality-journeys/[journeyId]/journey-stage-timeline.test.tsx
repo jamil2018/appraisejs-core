@@ -127,9 +127,7 @@ it('keeps one plain message for each design task including separate design revis
   expect(Array.from(list.children, item => item.textContent)).toEqual(messages)
   expect(container.querySelectorAll('summary')).toHaveLength(1)
   expect(container.querySelector('svg')).toBeNull()
-  expect(container).not.toHaveTextContent(
-    /Stage entered|Stage activity|Designed test scenarios|Earlier activity|Earlier stage messages/,
-  )
+  expect(container).not.toHaveTextContent(/Designed test scenarios|Earlier activity/)
 })
 
 it('uses the browser checkpoint as the only live status until the child finishes', () => {

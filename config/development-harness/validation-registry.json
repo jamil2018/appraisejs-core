@@ -80,8 +80,8 @@
       "prerequisites": ["cucumber-runtime"],
       "timeoutMs": 300000,
       "retryLimit": 0,
-      "ciCommand": "npm run validate:unit",
-      "ciJob": "root-app",
+      "ciCommand": "npm run validate:unit -- --shard=${{ matrix.shard }}/3",
+      "ciJob": "unit-tests",
       "runner": "root-vitest"
     },
     {

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createGatewayFixture } from '../../../../scripts/tests/fixtures/codex-app-server-m02/gateway-fixture.mjs'
+import { createGatewayFixture } from './external-worker-gateway.fixture.mjs'
 import {
   externalWorkerTools,
   type ExternalWorkerRole,

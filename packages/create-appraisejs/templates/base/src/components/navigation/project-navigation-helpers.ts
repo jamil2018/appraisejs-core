@@ -22,7 +22,6 @@ export type AuthoringNavigationSeed = { projectId: string; pathname: string; mod
 
 export type ProjectNavigationProps = {
   authoringNavigation?: AuthoringNavigationSeed
-  providerRunsEnabled?: boolean
   projects?: Array<{
     id: string
     displayName: string
@@ -52,17 +51,13 @@ export function resolveNavigationProjectId(
   return candidate && projects?.some(project => project.id === candidate) ? candidate : undefined
 }
 
-export function useProjectNavigationState({
-  providerRunsEnabled = false,
-  projects,
-  cookieProjectId,
-}: ProjectNavigationProps) {
+export function useProjectNavigationState({ projects, cookieProjectId }: ProjectNavigationProps) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   return {
     pathname,
     searchParams,
     projectId: resolveNavigationProjectId(projects, searchParams.get('project'), cookieProjectId),
-    sections: getSidebarNavigationSections({ providerRunsEnabled }),
+    sections: getSidebarNavigationSections(),
   }
 }

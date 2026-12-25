@@ -30,13 +30,11 @@ const mobileLinkClass =
 
 export default function MobileNavigation({
   authoringNavigation,
-  providerRunsEnabled = false,
   projects = emptyNavigationProjects,
   cookieProjectId,
   recentItems = {},
 }: ProjectNavigationProps & { recentItems?: Record<string, RecentWorkspaceItem[]> }) {
   const { pathname, projectId, sections } = useProjectNavigationState({
-    providerRunsEnabled,
     projects,
     cookieProjectId,
   })
@@ -99,7 +97,6 @@ export default function MobileNavigation({
             variant="sidebar"
             label="Search"
             projectId={projectId}
-            providerRunsEnabled={providerRunsEnabled}
             className="h-11 w-full text-sm"
           />
         </div>

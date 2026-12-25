@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { moduleReportWhere } from '@/services/module/module-execution-scope'
 import prisma from '@/config/db-config'
+import { entityQuery } from '@/lib/entity-search'
+import {
+  appliedPageLimit,
+  decodePageCursor,
+  encodePageCursor,
+  pageFromItems,
+  type Page,
+  type PageRequest,
+} from '@/lib/pagination'
 import {
   parseCucumberReportText,
   getStepStatusEnum,
@@ -63,12 +72,58 @@ type ExecutedTestCaseSets = {
   legacyTestCaseIds: Set<string>
 }
 
-export async function listReports(targetProjectId: string, moduleId?: string): Promise<ReportWithRelations[]> {
-  return prisma.report.findMany({
-    where: moduleId ? moduleReportWhere(targetProjectId, moduleId) : { targetProjectId, testRun: { targetProjectId } },
+function reportScopeWhere(targetProjectId: string, moduleId?: string): Prisma.ReportWhereInput {
+  return moduleId ? moduleReportWhere(targetProjectId, moduleId) : { targetProjectId, testRun: { targetProjectId } }
+}
+
+/** Newest reports first, one page at a time, optionally filtered by report or run name. */
+export async function listReports(
+  targetProjectId: string,
+  page: PageRequest & { moduleId?: string; q?: string } = {},
+): Promise<Page<ReportWithRelations>> {
+  const query = entityQuery(page.q)
+  const scope = JSON.stringify(['reports', targetProjectId, page.moduleId ?? '', query])
+  const limit = appliedPageLimit(page.limit)
+  const cursor = decodePageCursor(page.cursor, scope)
+  const conditions: Prisma.ReportWhereInput[] = [reportScopeWhere(targetProjectId, page.moduleId)]
+  if (query) conditions.push({ OR: [{ name: { contains: query } }, { testRun: { name: { contains: query } } }] })
+  if (cursor)
+    conditions.push({
+      OR: [
+        { createdAt: { lt: new Date(cursor.sortValue) } },
+        { createdAt: new Date(cursor.sortValue), id: { lt: cursor.id } },
+      ],
+    })
+  const items = await prisma.report.findMany({
+    where: { AND: conditions },
     include: reportListInclude,
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: limit + 1,
   })
+  return pageFromItems({
+    items,
+    limit,
+    encodeCursor: last => encodePageCursor({ scope, id: last.id, sortValue: last.createdAt.toISOString() }),
+  })
+}
+
+/** Reports offered for comparison: the current page plus any already-chosen report outside it. */
+export async function listReportComparisonOptions(
+  targetProjectId: string,
+  input: { moduleId?: string; pageReports: ReportWithRelations[]; selectedIds: string[] },
+): Promise<Array<{ id: string; name: string }>> {
+  const onPage = new Set(input.pageReports.map(report => report.id))
+  const missing = input.selectedIds.filter(id => id && !onPage.has(id))
+  const extra = missing.length
+    ? await prisma.report.findMany({
+        where: { AND: [reportScopeWhere(targetProjectId, input.moduleId), { id: { in: missing } }] },
+        select: { id: true, testRun: { select: { name: true } } },
+      })
+    : []
+  return [
+    ...input.pageReports.map(report => ({ id: report.id, name: report.testRun.name })),
+    ...extra.map(report => ({ id: report.id, name: report.testRun.name })),
+  ]
 }
 
 export async function getReportByIdOrThrow(

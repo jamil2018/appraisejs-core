@@ -3,7 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { describe, expect, it } from 'vitest'
 
-import { createGatewayFixture } from '../../../../scripts/tests/fixtures/codex-app-server-m02/gateway-fixture.mjs'
+import { createGatewayFixture } from './external-worker-gateway.fixture.mjs'
 import { externalWorkerTools, type ExternalWorkerRole } from './external-worker-gateway.js'
 import { createExternalWorkerMcpServer } from './external-worker-server.js'
 import { NativeDescriptorCollector, type TrustedDescriptorContext } from './native-descriptor-capture.js'

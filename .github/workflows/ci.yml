@@ -19,7 +19,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: file:./e2e.db
-      DISPLAY: ':99'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,13 +37,39 @@ jobs:
       - run: npx prisma generate
       - run: node e2e/apply-migrations.mjs
       - run: npm run lint -- --max-warnings=0
-      - run: npx playwright install --with-deps chromium
-      - name: Start display for headed browser integration tests
-        run: Xvfb :99 -screen 0 1280x720x24 &
-      - run: npm run validate:unit
       - run: npm run build
         env:
           NODE_OPTIONS: --max-old-space-size=8192
+
+  unit-tests:
+    name: Unit tests (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      DATABASE_URL: file:./e2e.db
+      DISPLAY: ':99'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/appraisejs/package-lock.json
+      - run: npm ci
+      - run: npm --prefix packages/appraisejs ci
+      - run: npx prisma generate
+      - run: node e2e/apply-migrations.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Start display for headed browser integration tests
+        run: Xvfb :99 -screen 0 1280x720x24 &
+      - run: npm run validate:unit -- --shard=${{ matrix.shard }}/3
 
   appraisejs-package:
     name: appraisejs package
@@ -147,7 +172,14 @@ jobs:
     name: Release check
     if: always()
     needs:
-      [root-app, appraisejs-package, create-appraisejs-package, security-and-quality, dependency-and-package-content]
+      [
+        root-app,
+        unit-tests,
+        appraisejs-package,
+        create-appraisejs-package,
+        security-and-quality,
+        dependency-and-package-content,
+      ]
     runs-on: ubuntu-latest
     steps:
       - name: Require every release job

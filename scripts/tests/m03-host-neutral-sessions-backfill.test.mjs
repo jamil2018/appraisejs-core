@@ -32,6 +32,8 @@ try {
   const position = inventory.findIndex(entry => entry.name === migrationName)
   assert.ok(position > 0, 'M03 must be in the normal verified migration inventory')
   db.exec('PRAGMA foreign_keys=ON')
+  // The database is disposable. Flushing every migration to disk only made this test as slow as the runner's disk.
+  db.exec('PRAGMA synchronous=OFF')
   db.exec(`CREATE TABLE "_prisma_migrations" (
     id TEXT PRIMARY KEY NOT NULL, checksum TEXT NOT NULL, finished_at DATETIME,
     migration_name TEXT NOT NULL, logs TEXT, rolled_back_at DATETIME,

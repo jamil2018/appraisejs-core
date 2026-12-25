@@ -2,7 +2,7 @@ import prisma from '@/config/db-config'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { EntityCount, EntityHeader, EntitySearch, entityToolbarClass } from '@/components/data-state/entity-screen'
 import { EvidenceDisclosure } from '@/components/data-state/evidence-disclosure'
-import { entityQuery, matchesEntityQuery } from '@/lib/entity-search'
+import { entityQuery } from '@/lib/entity-search'
 import { getAllReportsAction } from '@/actions/reports/report-actions'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -13,6 +13,7 @@ import { requireActiveProject } from '@/lib/active-project'
 import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { requireExecutionModule } from '@/services/module/module-execution-scope'
 import { withProjectScope } from '@/lib/project-scope'
+import { listReportComparisonOptions } from '@/services/report/report-service'
 
 import { isValidReportList } from './report-detail-helpers'
 import { ReportComparison } from './report-comparison'
@@ -30,17 +31,27 @@ export default async function Reports({
     project?: string
     module?: string
     q?: string
+    cursor?: string
     baseline?: string | string[]
     candidate?: string | string[]
   }>
 }) {
-  const { project, module: moduleId, baseline, candidate, q } = await searchParams
+  const { project, module: moduleId, baseline, candidate, q, cursor } = await searchParams
   const activeProject = await requireActiveProject(project)
   const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
   const runsHref = moduleExecutionHref('/test-runs', activeProject.id, selectedModule?.id)
   const createHref = moduleExecutionHref('/test-runs/create', activeProject.id, selectedModule?.id)
-  const { data, error, success, message } = await getAllReportsAction(selectedModule?.id, activeProject.id)
-  const invalidData = !error && success !== false && !isValidReportList(data)
+  const query = entityQuery(q)
+  const { data, error, success, message } = await getAllReportsAction(
+    { moduleId: selectedModule?.id, cursor, q: query },
+    activeProject.id,
+  )
+  const pageItems = data && typeof data === 'object' && 'items' in data ? data.items : undefined
+  const nextCursor =
+    data && typeof data === 'object' && 'nextCursor' in data && typeof data.nextCursor === 'string'
+      ? data.nextCursor
+      : undefined
+  const invalidData = !error && success !== false && !isValidReportList(pageItems)
   const journeys = selectedModule
     ? []
     : await prisma.qualityJourney.findMany({
@@ -52,10 +63,17 @@ export default async function Reports({
         },
         orderBy: { closure: { closedAt: 'desc' } },
       })
-  const allReports = isValidReportList(data) ? data : []
+  const reports = isValidReportList(pageItems) ? pageItems : []
   const hasError = success === false || Boolean(error) || invalidData
-  const query = entityQuery(q)
-  const reports = allReports.filter(report => matchesEntityQuery(query, report.name, report.testRun.name))
+  const baselineId = typeof baseline === 'string' ? baseline : undefined
+  const candidateId = typeof candidate === 'string' ? candidate : undefined
+  const comparisonOptions = hasError
+    ? []
+    : await listReportComparisonOptions(activeProject.id, {
+        moduleId: selectedModule?.id,
+        pageReports: reports,
+        selectedIds: [baselineId ?? '', candidateId ?? ''],
+      })
   const clearHref = moduleExecutionHref('/reports', activeProject.id, selectedModule?.id)
   const search = (
     <div className={entityToolbarClass + ' flex-1'}>
@@ -66,11 +84,11 @@ export default async function Reports({
         params={{
           project: activeProject.id,
           module: selectedModule?.id,
-          baseline: typeof baseline === 'string' ? baseline : undefined,
-          candidate: typeof candidate === 'string' ? candidate : undefined,
+          baseline: baselineId,
+          candidate: candidateId,
         }}
       />
-      {!hasError && <EntityCount count={reports.length} singular="report" />}
+      {!hasError && <EntityCount count={reports.length} singular="report" pageOnly={Boolean(cursor || nextCursor)} />}
     </div>
   )
 
@@ -129,13 +147,13 @@ export default async function Reports({
         </Alert>
       ) : reports.length === 0 ? (
         <CollectionEmpty
-          title={query ? 'No matching reports' : 'No completed-run reports yet'}
+          title={query ? 'No matching reports' : cursor ? 'No older reports' : 'No completed-run reports yet'}
           description={query ? 'Try a different report or run name.' : 'Reports appear after a run completes.'}
         >
-          <Button nativeButton={false} render={<Link href={query ? clearHref : runsHref} />}>
-            {query ? 'Clear filters' : 'View runs'}
+          <Button nativeButton={false} render={<Link href={query || cursor ? clearHref : runsHref} />}>
+            {query ? 'Clear filters' : cursor ? 'Back to newest reports' : 'View runs'}
           </Button>
-          {!query && (
+          {!query && !cursor && (
             <Button variant="outline" nativeButton={false} render={<Link href={createHref} />}>
               Prepare an independent run
             </Button>
@@ -144,15 +162,39 @@ export default async function Reports({
       ) : (
         <ReportTable reports={reports} moduleId={selectedModule?.id} q={query} searchToolbar={search} />
       )}
-      {!hasError && allReports.length > 1 && (
+      {(cursor || nextCursor) && (
+        <nav aria-label="Report pages" className="flex gap-4 text-sm">
+          {cursor && (
+            <Link
+              className="app-focus text-info underline"
+              href={moduleExecutionHref('/reports', activeProject.id, selectedModule?.id, { q: query })}
+            >
+              Newest reports
+            </Link>
+          )}
+          {nextCursor && (
+            <Link
+              className="app-focus text-info underline"
+              href={moduleExecutionHref('/reports', activeProject.id, selectedModule?.id, {
+                q: query,
+                cursor: nextCursor,
+              })}
+            >
+              Older reports
+            </Link>
+          )}
+        </nav>
+      )}
+      {!hasError && comparisonOptions.length > 1 && (
         <EvidenceDisclosure title="Compare reports" defaultOpen={Boolean(baseline && candidate)}>
           <ReportComparison
             projectId={activeProject.id}
             moduleId={selectedModule?.id}
-            reports={allReports}
+            options={comparisonOptions}
             q={query}
-            baselineReportId={typeof baseline === 'string' ? baseline : undefined}
-            candidateReportId={typeof candidate === 'string' ? candidate : undefined}
+            cursor={cursor}
+            baselineReportId={baselineId}
+            candidateReportId={candidateId}
           />
         </EvidenceDisclosure>
       )}
