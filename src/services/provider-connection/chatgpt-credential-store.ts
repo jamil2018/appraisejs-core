@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process'
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { constants, type Stats } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { isDeepStrictEqual } from 'node:util'
@@ -242,12 +241,10 @@ type SqliteLock = { exec(statement: string): void; close(): void }
 type SqliteConstructor = new (filename: string, options?: { timeout: number }) => SqliteLock
 
 function nativeSqlite(): SqliteConstructor | undefined {
-  try {
-    const sqliteRuntime = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: SqliteConstructor }
-    return sqliteRuntime.DatabaseSync
-  } catch {
-    return undefined
-  }
+  // The production bundler rewrites every import or require of node:sqlite into a failure.
+  // Ask Node directly. It returns undefined where this Node version has no built-in SQLite.
+  const sqlite = process.getBuiltinModule('node:sqlite') as { DatabaseSync: SqliteConstructor } | undefined
+  return sqlite?.DatabaseSync
 }
 
 async function privateLockDatabase(directory: string) {
