@@ -1,11 +1,10 @@
 # Agent Graphify
 
 Graphify provides a repo graph that agents can query before broad source exploration. The Python package is
-`graphifyy`, the terminal command is `graphify`, and the default app graph lives in `src/graphify-out/`.
+`graphifyy`, the terminal command is `graphify`, and the default app graph is built into `src/graphify-out/`.
 
-Whole-repository output under the root `graphify-out/` is local-only. Do not commit it: the broad graph duplicates
-scoped graphs, while its caches, machine paths, per-node wiki, manifests, and analysis state are not portable review
-artifacts. Scaffold templates also exclude every `graphify-out/` directory so generated apps do not ship repository
+All Graphify output is local. Every `graphify-out/` directory is Git-ignored, and `npm run release:check:artifacts`
+rejects tracked graph files. A fresh clone has no graphs: build the scope you need before querying it. Scaffold templates also exclude every `graphify-out/` directory so generated apps do not ship repository
 development graphs.
 
 ## Prerequisites
@@ -31,7 +30,7 @@ pip install graphifyy
 
 Do not use the unrelated Node package `@sentropic/graphify`.
 
-The committed AppraiseJS graphs do not require a separate API key. Code and schema scopes extract deterministically.
+The AppraiseJS graph scopes do not require a separate API key. Code and schema scopes extract deterministically.
 When a scope contains docs, papers, or images and no Gemini/Google key is already configured, invoke the repo Graphify
 skill so Codex dispatches host-agent semantic extraction and merges it with the structural graph. A missing key is not
 a blocker and agents must not ask for one. An existing `GEMINI_API_KEY` or `GOOGLE_API_KEY` is an optional faster
@@ -62,16 +61,15 @@ Generate the default app graph:
 npm run graphify:build
 ```
 
-Agents should refresh committed graphs automatically when the changed files are in a known-safe graph scope:
+After source changes, refresh the affected local graphs before relying on them for navigation:
 
 ```bash
 npm run graphify:auto
 ```
 
-The auto-update command checks Git changes and runs only the affected committed graph builders for `src/`, `prisma/`,
-`scripts/`, and `packages/`. It skips uncertain or document-heavy changes instead of guessing. Use this before
-finishing work when source changes touch one of those scopes and Graphify is installed. To intentionally refresh every
-committed graph, run:
+The auto-update command checks Git changes and runs only the affected graph builders for `src/`, `prisma/`,
+`scripts/`, and `packages/`. It skips uncertain or document-heavy changes instead of guessing. Refreshing is optional
+and is not required to finish a change. To build every scope, run:
 
 ```bash
 npm run graphify:build:all
@@ -92,10 +90,8 @@ graphify scripts
 
 Good follow-up graph candidates:
 
-- `prisma/` has a schema-aware generator: run `npm run graphify:build:prisma` and commit
-  `prisma/graphify-out/graph.json`, `prisma/graphify-out/graph.html`, and `prisma/graphify-out/GRAPH_REPORT.md`.
-- `scripts/` can be refreshed with `npm run graphify:build:scripts`; commit `scripts/graphify-out/graph.json`,
-  `scripts/graphify-out/graph.html`, and `scripts/graphify-out/GRAPH_REPORT.md`. An existing graph supports
+- `prisma/` has a schema-aware generator: run `npm run graphify:build:prisma`.
+- `scripts/` can be refreshed with `npm run graphify:build:scripts`. An existing graph supports
   code-only refresh without a Gemini/Google key while retaining semantic nodes. Set
   `GRAPHIFY_VIZ_NODE_LIMIT` above the node count to refresh the HTML for this larger scope.
 - `packages/` can be refreshed with `npm run graphify:build:packages`; the graph excludes
@@ -121,12 +117,8 @@ Do not auto-generate graphs for `automation/`, `.agents/`, `docs/`, `codex/`, or
 asks for that graph. Those areas are generated, document-heavy, or lifecycle-owned enough that agent judgment should be
 explicit.
 
-Review `src/graphify-out/GRAPH_REPORT.md` before committing default app graph changes. Open
-`src/graphify-out/graph.html` for visual inspection, and commit only reviewed shared artifacts:
-`src/graphify-out/graph.json`, `src/graphify-out/graph.html`, and `src/graphify-out/GRAPH_REPORT.md`. Local cache and
-machine state under any `graphify-out/` directory stay ignored. The same three-file allowlist applies to the committed
-`prisma/graphify-out/`, `scripts/graphify-out/`, and `packages/graphify-out/` scopes; all other Graphify output is
-local-only and rejected by `npm run release:check:artifacts`.
+Read `src/graphify-out/GRAPH_REPORT.md` for a summary of the default app graph, or open `src/graphify-out/graph.html`
+for visual inspection.
 
 If the existing `src/graphify-out/graph.json` is still valid but the visual HTML needs to be regenerated, run:
 
@@ -147,7 +139,7 @@ npm run graphify:explain -- "PlanArtifactRepositoryOptions"
 
 The wrappers add `--graph src/graphify-out/graph.json` unless the caller supplies an explicit `--graph` path. Prefer
 them before broad raw-file exploration on unfamiliar AppraiseJS areas. Bare root-level `graphify query`, `path`, and
-`explain` commands are unsupported because the root whole-repository graph is intentionally local-only.
+`explain` commands are unsupported because no root whole-repository graph is built.
 
 ## Optional MCP Flow
 
