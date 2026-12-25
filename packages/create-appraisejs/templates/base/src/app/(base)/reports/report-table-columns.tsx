@@ -77,10 +77,10 @@ export const reportTableCols = (moduleId?: string, q?: string): ColumnDef<Report
   },
   {
     id: 'totalTestCases',
-    accessorFn: row => row.testCases.length,
+    accessorFn: row => row._count.testCases,
     header: ({ column }) => <DataTableColumnHeader column={column} title="Total Test Cases Executed" />,
     cell: ({ row }) => {
-      return <div>{row.original.testCases.length}</div>
+      return <div>{row.original._count.testCases}</div>
     },
   },
   {

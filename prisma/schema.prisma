@@ -2702,6 +2702,7 @@ model Report {
 
   @@index([targetProjectId])
   @@index([testRunId])
+  @@index([targetProjectId, createdAt, id])
 }
 
 model ReportFeature {
