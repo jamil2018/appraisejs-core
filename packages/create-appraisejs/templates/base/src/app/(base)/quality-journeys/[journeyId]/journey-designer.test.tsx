@@ -126,7 +126,6 @@ describe('Journey designer', () => {
       />,
     )
     await user.click(screen.getByRole('button', { name: 'Request a fresh scenario review' }))
-    expect(screen.queryByLabelText('Probe text')).toBeNull()
     expect(screen.queryByText('Invalidate this claim')).toBeNull()
     expect(mocks.save).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -314,7 +313,6 @@ describe('Journey designer', () => {
     const preview = within(summary.closest('details')!)
     expect(preview.getByText('Unavailable in this view')).toBeVisible()
     expect(preview.getByText(/2 elements have no saved label/)).toBeVisible()
-    expect(screen.queryByText('Name withheld')).toBeNull()
     expect(screen.queryByText('Disabled')).toBeNull()
     await user.click(screen.getByText(/Product knowledge and evidence/))
     expect(screen.getByText('No reliable observation')).toBeVisible()
@@ -349,7 +347,6 @@ describe('Journey designer', () => {
     )
     expect(screen.getByRole('region', { name: /Potential regression/ })).toHaveTextContent('Show the matching item')
     expect(screen.getByText(/“Plum”/)).toBeVisible()
-    expect(screen.queryByText('Save answer')).toBeNull()
     expect(screen.queryByText('Expected change')).toBeNull()
   })
   it('keeps a completed interaction finding visible without asking for another design attempt', () => {

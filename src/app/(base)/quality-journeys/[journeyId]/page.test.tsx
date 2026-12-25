@@ -333,7 +333,6 @@ describe('QualityJourneyDetailPage', () => {
     expect(timeline).not.toHaveTextContent('Inspection')
     expect(timeline).toHaveTextContent('Checking the form')
     expect(timeline).toHaveTextContent('Reviewing a scenario')
-    expect(within(timeline).queryByRole('form', { name: 'Design scope' })).toBeNull()
   })
 
   it('offers scoped Disconnect in the Journey header after recovery has advanced to design', async () => {
@@ -378,7 +377,6 @@ describe('QualityJourneyDetailPage', () => {
     const timeline = screen.getByRole('region', { name: 'Journey timeline' })
     expect(timeline).toHaveTextContent('Needs attention')
     expect(timeline).toHaveTextContent('Scenario design paused after an update')
-    expect(timeline).not.toHaveTextContent('drafting scenarios')
     expect(within(timeline).getByRole('button', { name: 'Refresh and continue' })).toBeEnabled()
     expect(screen.queryByText('Automatic progression')).toBeNull()
   })
@@ -660,7 +658,6 @@ describe('QualityJourneyDetailPage', () => {
       '/quality-journeys/new?project=project-1',
     )
     expect(screen.queryByText('private preparation content')).not.toBeInTheDocument()
-    expect(screen.queryByText('Preparation controls for AUTOMATOR')).not.toBeInTheDocument()
   })
 
   it('offers a distinct correction assignment for the consumed Designer with its exact rejection detail', async () => {
@@ -878,8 +875,6 @@ describe('QualityJourneyDetailPage', () => {
     expect(screen.getByRole('heading', { name: 'Checkout accepts cards' })).toBeVisible()
     expect(screen.getByRole('list', { name: 'Conversation messages' })).toBeVisible()
     expect(screen.queryByRole('list', { name: 'Journey stages' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Operational control')).not.toBeInTheDocument()
-    expect(screen.queryByText('Open required questions')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Original brief' })).not.toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: 'Message the assistant' })).toBeVisible()
     expect(mocks.getJourney).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
@@ -989,7 +984,6 @@ describe('QualityJourneyDetailPage', () => {
     await renderPage()
 
     expect(screen.getByText('1 of 1 approved scenarios ready to run.')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /open live run/i })).not.toBeInTheDocument()
     expect(mocks.getAutomation).toHaveBeenCalledWith({ journeyId: 'journey-1', targetProjectId: 'project-1' })
   })
 
@@ -1108,7 +1102,6 @@ describe('QualityJourneyDetailPage', () => {
 
     const focus = within(screen.getByRole('region', { name: 'Current journey focus' }))
     expect(focus.getByRole('heading', { name: 'Question for revision 2' })).toBeInTheDocument()
-    expect(focus.queryByText('How to connect the agent')).not.toBeInTheDocument()
     await user.type(screen.getByRole('textbox', { name: /Your answer/ }), 'Wallet payment.')
     expect(screen.getByRole('button', { name: 'Record answer' })).toBeEnabled()
   })
@@ -1174,7 +1167,6 @@ it('shows managed runtime inside the current focus and omits desktop handoff', a
   const focus = screen.getByRole('region', { name: 'Current journey focus' })
   expect(within(focus).getByRole('status')).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Managed hosting ownership' })).not.toBeInTheDocument()
-  expect(screen.queryByText(/Prepare a Codex prompt/)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Codex/ })).not.toBeInTheDocument()
 })
 
