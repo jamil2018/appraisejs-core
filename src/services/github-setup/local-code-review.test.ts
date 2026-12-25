@@ -8,7 +8,7 @@ import type { ActiveProjectContext } from '@/services/target-project/target-proj
 import { selectLocalReviewHunk } from '@/lib/repository-collaboration/review-text'
 
 import { inspectLocalCheckout, localCheckout } from './github-setup'
-import { readLocalCodeReview } from './local-code-review'
+import { readConflictedPaths, readLocalCodeReview } from './local-code-review'
 
 let directory: string
 let project: ActiveProjectContext
@@ -65,6 +65,39 @@ it('detects the local and upstream branch when a tag has the same name', async (
   await expect(inspectLocalCheckout(directory)).resolves.toMatchObject({ ok: true, repository: null })
 })
 
+it('shows new files with their contents and names what it leaves out, except sensitive names', async () => {
+  await write('.gitignore', 'ignored.txt\n')
+  await write('ignored.txt', 'ignored\n')
+  await write('case-1.playwright.cjs', 'exported\n')
+  await write('marked.txt', 'intent only\n')
+  git('add', '--intent-to-add', '--', 'marked.txt')
+  await write('large.txt', 'line\n'.repeat(401))
+  await write('.env.local', 'private\n')
+  const working = await readLocalCodeReview(project, 'working')
+  expect(working?.files).toEqual([
+    { path: 'case-1.playwright.cjs', state: 'New, untracked', hunks: ['@@ -0,0 +1,1 @@\n+exported'] },
+    { path: 'marked.txt', state: 'New, untracked', hunks: ['@@ -0,0 +1,1 @@\n+intent only'] },
+  ])
+  // .gitignore, .env.local and large.txt. The unchanged .env is not a change that was left out.
+  expect(working).toMatchObject({ omitted: 3, omittedPaths: ['large.txt'] })
+  expect(git('status', '--porcelain', '--', 'case-1.playwright.cjs')).toBe('?? case-1.playwright.cjs')
+})
+
+it('names files in an unresolved Git conflict', async () => {
+  await write('case-1.playwright.cjs', 'exported\n')
+  git('add', '--', 'case-1.playwright.cjs')
+  const commit = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qam']
+  git(...commit, 'Export')
+  git('checkout', '-qb', 'teammate')
+  await write('sample.txt', 'theirs\n')
+  git(...commit, 'Theirs')
+  git('checkout', '-q', 'main')
+  await write('sample.txt', 'mine\n')
+  git(...commit, 'Mine')
+  expect(() => git(...commit.slice(0, 4), 'merge', 'teammate')).toThrow()
+  expect(await readConflictedPaths(project)).toEqual(['sample.txt'])
+})
+
 it('keeps local diffs bounded and refuses foreign or stale hunk references', async () => {
   await write('sample.txt', 'second\n')
   git('add', '--', 'sample.txt')
@@ -86,8 +119,9 @@ it('keeps local diffs bounded and refuses foreign or stale hunk references', asy
   ])
   expect(working?.files).toEqual([
     { path: 'sample.txt', state: 'Modified', hunks: ['@@ -1,1 +1,1 @@\n-second\n+third'] },
+    { path: 'intent.txt', state: 'New, untracked', hunks: ['@@ -0,0 +1,1 @@\n+intent-only fixture bytes'] },
   ])
-  expect(working?.omitted).toBe(4)
+  expect(working?.omitted).toBe(5)
   if (!working) throw new Error('Fixture review must resolve.')
   const selection = { mode: 'working' as const, revision: working.revision, file: 0, hunk: 0 }
   expect(selectLocalReviewHunk(working, selection)?.path).toBe('sample.txt')

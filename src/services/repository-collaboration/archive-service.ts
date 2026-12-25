@@ -235,14 +235,10 @@ async function restorePreparation(input: PrepareCollaborationRestoreInput, clien
             portableId: record.portableId,
           },
         },
-        include: { baseline: true },
+        select: { archivedAt: true },
       })
-      if (!entityMap?.archivedAt || !entityMap.baseline) {
+      if (!entityMap?.archivedAt) {
         throw new ServiceError(`Restore requires an existing tombstone for ${recordKey(record)}.`, 'CONFLICT', 409)
-      }
-      const baseline = collaborationRecordSchema.parse(JSON.parse(entityMap.baseline.payloadJson) as unknown)
-      if (!baseline.archived) {
-        throw new ServiceError(`Restore baseline for ${recordKey(record)} is not a tombstone.`, 'CONFLICT', 409)
       }
     }
     return records

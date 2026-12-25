@@ -30,6 +30,24 @@ describe('three-way collaboration review', () => {
     expect(prepared.disposition).toBe(disposition)
   })
 
+  it('combines suite members but still asks about any other two-sided suite edit', () => {
+    const suite = (tests: string[], name = 'Shipping'): CollaborationRecord => ({
+      ...record(name),
+      kind: 'test-suite',
+      payload: { name, description: '', modulePortableId: 'm', testCasePortableIds: tests, tagPortableIds: [] },
+    })
+    const prepare = (local: CollaborationRecord, incoming: CollaborationRecord) =>
+      prepareThreeWayCollaboration({
+        incoming: [incoming],
+        localByKey: new Map([['test-suite:module-one', local]]),
+        baselineByKey: new Map([['test-suite:module-one', suite(['a', 'b'])]]),
+      })
+    const combined = prepare(suite(['a', 'b', 'mine']), suite(['b', 'theirs']))
+    expect(combined[0]).toMatchObject({ disposition: 'COMBINE', requiresDecision: false })
+    expect(resolvePreparedCollaboration(combined, new Map())).toEqual([suite(['b', 'mine', 'theirs'])])
+    expect(prepare(suite(['a', 'b', 'mine'], 'Mine'), suite(['b'], 'Theirs'))[0].disposition).toBe('CONFLICT')
+  })
+
   it('requires adoption review even when an unmapped same-identity record is equal', () => {
     const same = record('same')
     const [prepared] = prepareThreeWayCollaboration({

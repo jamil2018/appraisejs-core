@@ -351,6 +351,12 @@ export async function planCollaborationMaterialization(
       const mapping = await tx.collaborationEnvironmentMapping.findUnique({ where: {
         bindingId_portableId: { bindingId: binding.id, portableId: record.portableId } },
         select: { id: true, bindingId: true, portableId: true, localEnvironmentId: true, localScopeVersion: true } })
+      const ownId = byMapKey.get(`ENVIRONMENT_REFERENCE:${record.portableId}`)?.localEntityId
+      // The engineer who shared this environment already has the exact local one; only receivers must match it.
+      const own = !mapping && ownId ? await tx.environment.findFirst({
+        where: { id: ownId, targetProjectId: binding.targetProjectId, archivedAt: null },
+        select: { id: true, targetProjectId: true } }) : null
+      if (own) { scoped([own]); plan.environmentIdByKey.set(key, own.id); continue }
       if (!mapping) throw new ServiceError(`Environment ${record.portableId} requires an explicit local mapping.`, 'CONFLICT', 409)
       rows([mapping])
       if (mapping.bindingId !== binding.id || mapping.portableId !== record.portableId || !isSharedResourceId(mapping.localEnvironmentId))

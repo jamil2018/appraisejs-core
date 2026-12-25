@@ -26,8 +26,14 @@ export type SharedResourceMutationBatch = Readonly<{
   deleted: readonly SharedResourceMutationKey[]
 }>
 
-const refuse: (reason: string) => never = reason => {
-  throw new ServiceError('Shared resource mutation requires exact coverage and association proof.', 'CONFLICT', 409, {
+const lockedAfterFirstJourney =
+  'This project has a Quality Journey, so its existing test assets are locked. AppraiseJS cannot yet prove which of them a Journey relies on. Nothing was changed.'
+
+const refuse: (reason: string, message?: string) => never = (
+  reason,
+  message = 'Shared resource mutation requires exact coverage and association proof.',
+) => {
+  throw new ServiceError(message, 'CONFLICT', 409, {
     protocol: 'M06_SHARED_RESOURCE_V1',
     reason,
   })
@@ -218,6 +224,22 @@ async function inspectExistingResource(
   return guard
 }
 
+/**
+ * Until a project's first Journey nothing can hold a protected use, so its own authored resources stay editable
+ * without a coverage proof. This records no coverage: the first Journey, or any retained trace of one, ends it.
+ * A writer calls this after contending on its domains, which Journey creation also contends on.
+ */
+async function isBeforeFirstJourney(tx: Prisma.TransactionClient, targetProjectId: string) {
+  const where = { targetProjectId }
+  const traces = await Promise.all([
+    tx.qualityJourney.findFirst({ where, select: { id: true } }),
+    tx.qualityJourneySharedResourceUse.findFirst({ where, select: { id: true } }),
+    tx.qualityJourneySharedResourceClaim.findFirst({ where, select: { id: true } }),
+    tx.qualityJourneyLocatorEnsureReceipt.findFirst({ where, select: { id: true } }),
+  ])
+  return traces.every(trace => trace === null)
+}
+
 /** Observational check for a case editor. The writer still rechecks under transaction contention. */
 export async function hasTestCaseEditCoverage(
   db: Prisma.TransactionClient,
@@ -229,7 +251,8 @@ export async function hasTestCaseEditCoverage(
     const coverage = await db.qualityJourneySharedResourceCoverage.findUnique({
       where: { targetProjectId_kind_protocolVersion: { targetProjectId, kind, protocolVersion: 1 } },
     })
-    assertCompleteCoverage(coverage, targetProjectId, kind)
+    assertUnknownOrCompleteCoverage(coverage, targetProjectId, kind)
+    if (coverage!.state !== 'COMPLETE' && !(await isBeforeFirstJourney(db, targetProjectId))) return false
     await assertNoPreparingUse(db, targetProjectId)
     await inspectExistingResource(db, targetProjectId, { kind, resourceId: caseId })
     return true
@@ -256,15 +279,17 @@ export async function prepareSharedResourceMutationInTransaction(
   const target = await tx.targetProject.findUnique({ where: { id: targetProjectId }, select: { id: true } })
   if (!target || target.id !== targetProjectId) refuse('TARGET_MISSING')
 
+  let unprovenExisting = false
   // A domain is contended exactly once, before any guard/claim absence read.
   for (const kind of [...new Set(union.map(resource => resource.kind))].sort()) {
     const coverage = await tx.qualityJourneySharedResourceCoverage.findUnique({
       where: { targetProjectId_kind_protocolVersion: { targetProjectId, kind, protocolVersion: 1 } },
     })
-    if (union.some(resource => resource.kind === kind && existingIds.has(`${kind}\0${resource.resourceId}`)))
-      assertCompleteCoverage(coverage, targetProjectId, kind)
-    else assertUnknownOrCompleteCoverage(coverage, targetProjectId, kind)
+    assertUnknownOrCompleteCoverage(coverage, targetProjectId, kind)
     const row = coverage!
+    if (row.state !== 'COMPLETE' &&
+      union.some(resource => resource.kind === kind && existingIds.has(`${kind}\0${resource.resourceId}`)))
+      unprovenExisting = true
     const changed = await tx.qualityJourneySharedResourceCoverage.updateMany({
       where: { targetProjectId, kind, protocolVersion: 1, state: row.state, epoch: row.epoch,
         writerClosureDigest: row.writerClosureDigest, readerClosureDigest: row.readerClosureDigest,
@@ -274,6 +299,9 @@ export async function prepareSharedResourceMutationInTransaction(
     })
     if (changed.count !== 1) refuse('DOMAIN_COVERAGE_CAS_LOST')
   }
+
+  if (unprovenExisting && !(await isBeforeFirstJourney(tx, targetProjectId)))
+    refuse('DOMAIN_COVERAGE_INCOMPLETE_OR_CORRUPT', lockedAfterFirstJourney)
 
   // A genuinely fresh-only batch has no retained root whose association can
   // be hidden by an incomplete Use. Existing and mixed effects stay blocked.

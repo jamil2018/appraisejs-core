@@ -33,6 +33,24 @@ function requiredReferences(
   }
 }
 
+/**
+ * A kept local record can depend on records that exist only locally, such as a new test in a shared suite.
+ * They are not part of the incoming snapshot, so they are added here to keep the applied set complete.
+ */
+export function withLocalDependencies(records: CollaborationRecord[], local: CollaborationRecord[]) {
+  const localByKey = new Map(local.map(record => [recordKey(record), record]))
+  const complete = new Map(records.map(record => [recordKey(record), record]))
+  // A Map visits entries added while iterating, so dependencies of dependencies are followed too.
+  for (const record of complete.values()) {
+    for (const [kind, portableId] of requiredReferences(record)) {
+      const key = `${kind}:${portableId}`
+      const dependency = localByKey.get(key)
+      if (!complete.has(key) && dependency) complete.set(key, dependency)
+    }
+  }
+  return [...complete.values()]
+}
+
 export function validateCollaborationGraph(records: CollaborationRecord[]): CollaborationGraphValidation {
   const byKey = new Map(records.map(record => [recordKey(record), record]))
   if (byKey.size !== records.length) throw new Error('Duplicate collaboration record identity')

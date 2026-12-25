@@ -36,6 +36,7 @@ export type GitInvocation =
   | { kind: 'ci-review-blob'; object: string }
   | { kind: 'ci-review-merge-bases'; head: string; base: string }
   | { kind: 'ci-review-worktree-status' }
+  | { kind: 'ci-review-untracked' }
   | { kind: 'ci-review-shallow' }
   | { kind: 'ci-review-ancestor'; older: string; newer: string }
   | { kind: 'ci-review-history'; base: string; head: string; limit: number }
@@ -44,6 +45,7 @@ export type GitInvocation =
   | { kind: 'unmerged-paths' }
   | { kind: 'remote-url'; remote: string }
   | { kind: 'fetch'; remote: string; branch: string }
+  | { kind: 'fetch-tracking-ref'; remote: string; branch: string }
   | { kind: 'fetch-operation-ref'; remote: string; branch: string; destinationRef: string }
   | { kind: 'merge-fast-forward'; commit: string }
   | { kind: 'merge-no-commit'; commit: string }
@@ -53,6 +55,9 @@ export type GitInvocation =
   | { kind: 'commit-merge-collaboration'; message: string }
   | { kind: 'push-commit'; remote: string; branch: string; commit: string }
   | { kind: 'ls-remote'; remote: string; branch: string }
+  | { kind: 'collaboration-manifest-entry'; commit: string }
+  | { kind: 'collaboration-manifest'; commit: string }
+  | { kind: 'incoming-commits'; base: string; head: string; limit: number }
   | { kind: 'merge-base'; left: string; right: string }
   | { kind: 'merge-base-is-ancestor'; older: string; newer: string }
   | { kind: 'worktree-add-detached'; worktreePath: string; commit: string }
@@ -74,6 +79,7 @@ const argumentBuilders: ArgumentBuilders = {
   'ci-review-blob': input => ['cat-file', 'blob', input.object],
   'ci-review-merge-bases': input => ['merge-base', '--all', input.head, input.base],
   'ci-review-worktree-status': () => ['status', '--porcelain=v1', '-z', '--untracked-files=normal'],
+  'ci-review-untracked': () => ['ls-files', '--others', '--exclude-standard', '-z'],
   'ci-review-shallow': () => ['rev-parse', '--is-shallow-repository'],
   'ci-review-ancestor': input => ['merge-base', '--is-ancestor', input.older, input.newer],
   'ci-review-history': input => [
@@ -103,6 +109,14 @@ const argumentBuilders: ArgumentBuilders = {
   'unmerged-paths': () => ['diff', '--name-only', '-z', '--diff-filter=U'],
   'remote-url': input => ['remote', 'get-url', input.remote],
   fetch: input => ['fetch', '--no-tags', input.remote, `refs/heads/${input.branch}`],
+  // FETCH_HEAD belongs to the engineer's own Git commands, so a background check must not replace it.
+  'fetch-tracking-ref': input => [
+    'fetch',
+    '--no-tags',
+    '--no-write-fetch-head',
+    input.remote,
+    `+refs/heads/${input.branch}:refs/remotes/${input.remote}/${input.branch}`,
+  ],
   'fetch-operation-ref': input => [
     'fetch',
     '--no-tags',
@@ -117,6 +131,15 @@ const argumentBuilders: ArgumentBuilders = {
   'commit-merge-collaboration': input => ['commit', '-m', input.message],
   'push-commit': input => ['push', input.remote, `${input.commit}:refs/heads/${input.branch}`],
   'ls-remote': input => ['ls-remote', '--exit-code', input.remote, `refs/heads/${input.branch}`],
+  'collaboration-manifest-entry': input => ['ls-tree', input.commit, '--', 'appraise/collaboration/manifest.json'],
+  'collaboration-manifest': input => ['cat-file', 'blob', `${input.commit}:appraise/collaboration/manifest.json`],
+  'incoming-commits': input => [
+    'log',
+    '-z',
+    '--format=%H%x1f%an%x1f%aI%x1f%s',
+    `--max-count=${input.limit}`,
+    `${input.base}..${input.head}`,
+  ],
   'merge-base': input => ['merge-base', input.left, input.right],
   'merge-base-is-ancestor': input => ['merge-base', '--is-ancestor', input.older, input.newer],
   'worktree-add-detached': input => ['worktree', 'add', '--detach', input.worktreePath, input.commit],

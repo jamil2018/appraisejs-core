@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { GitCommandError, runGit, runGitAllowFailure } from './git-runner'
+import { collaborationManifestSchema, type CollaborationManifest } from './contracts'
 import { readCollaborationSnapshot } from './reader'
 
 const collaborationDirectory = 'appraise/collaboration'
@@ -29,12 +30,11 @@ export interface GitRepositoryIdentity extends GitRepositoryStatus {
 }
 
 /** The receive classification is derived from the operation-owned fetched ref,
- * never from a caller supplied revision.  `foreignPaths` is present only for a
- * true Git divergence so callers can distinguish a safe Appraise-only review
- * from a required external handoff. */
+ * never from a caller supplied revision. `foreignPaths` lets callers distinguish
+ * a safe Appraise-only review from changes the engineer must integrate with Git. */
 export type PinnedReceiveClassification =
   | { kind: 'EQUAL' }
-  | { kind: 'REMOTE_AHEAD' }
+  | { kind: 'REMOTE_AHEAD'; foreignPaths?: string[] }
   | { kind: 'LOCAL_AHEAD' }
   | { kind: 'UNRELATED' }
   | { kind: 'DIVERGED'; foreignPaths: string[] }
@@ -136,10 +136,18 @@ function isCollaborationPath(filePath: string): boolean {
   return filePath === collaborationDirectory || filePath.startsWith(`${collaborationDirectory}/`)
 }
 
+/** Registration writes this machine-local folder into the checkout; it is never the engineer's own work. */
+function isLocalMarkerPath(filePath: string): boolean {
+  return filePath === '.appraisejs/' || filePath === '.appraisejs/project.json'
+}
+
 function requireCleanForIntegration(status: GitRepositoryStatus): void {
   if (status.mergeOrRebaseInProgress) throw new Error('Git has a merge, rebase, or another pending operation.')
-  if (status.stagedPaths.length || status.worktreePaths.length || status.untrackedPaths.length) {
-    throw new Error('Fast-forward integration requires a clean index and worktree.')
+  const untracked = status.untrackedPaths.filter(filePath => !isLocalMarkerPath(filePath))
+  if (status.stagedPaths.length || status.worktreePaths.length || untracked.length) {
+    throw new Error(
+      'Fast-forward integration requires a clean index and worktree. Commit or stash your own Git changes, then try again.',
+    )
   }
 }
 
@@ -418,7 +426,12 @@ export async function classifyPinnedReceive(input: {
       newer: input.targetRevision,
     }),
   ])
-  if (targetAncestor.exitCode === 0) return { kind: 'REMOTE_AHEAD' }
+  if (targetAncestor.exitCode === 0) {
+    const foreignPaths = (
+      await commitRangePaths(identity.repositoryRoot, input.targetRevision, input.sourceRevision)
+    ).filter(filePath => !isCollaborationPath(filePath))
+    return { kind: 'REMOTE_AHEAD', ...(foreignPaths.length ? { foreignPaths } : {}) }
+  }
   if (sourceAncestor.exitCode === 0) return { kind: 'LOCAL_AHEAD' }
   const base = await runGitAllowFailure(identity.repositoryRoot, {
     kind: 'merge-base',
@@ -448,9 +461,11 @@ export async function fastForwardPinned(input: {
   assertCommit(input.expectedHead)
   assertCommit(input.pinnedCommit)
   const identity = await inspectRepository(input.repositoryRoot, input.remote)
-  requireCleanForIntegration(identity)
   if (identity.branch !== input.branch) throw new Error('Checked-out branch does not match the collaboration binding.')
   if (identity.head !== input.expectedHead) throw new Error('Local Git HEAD changed after preparation.')
+  // Nothing in the checkout changes, so the engineer's uncommitted work cannot be affected.
+  if (input.expectedHead === input.pinnedCommit) return { previousHead: input.expectedHead, head: input.pinnedCommit }
+  requireCleanForIntegration(identity)
   const changedPaths = await commitRangePaths(identity.repositoryRoot, input.expectedHead, input.pinnedCommit)
   if (changedPaths.some(filePath => !isCollaborationPath(filePath))) {
     throw new Error('Fast-forward integration includes changes outside appraise/collaboration.')
@@ -542,6 +557,87 @@ export async function readRemoteRef(input: {
   return commit
 }
 
+type TrackedBranch = { repositoryRoot: string; remote: string; branch: string }
+
+/** The tip this checkout last saw on the tracked branch. It never contacts the remote. */
+export async function readTrackingRef(input: TrackedBranch): Promise<string | null> {
+  assertRemote(input.remote)
+  assertBranch(input.branch)
+  const result = await runGitAllowFailure(input.repositoryRoot, {
+    kind: 'rev-parse',
+    args: ['-q', '--verify', `refs/remotes/${input.remote}/${input.branch}^{commit}`],
+  })
+  return result.exitCode === 0 ? result.stdout.trim() : null
+}
+
+/** Moves only the remote-tracking ref, as `git fetch` does. The branch, index and files stay as they are. */
+export async function refreshTrackingRef(input: TrackedBranch): Promise<void> {
+  assertRemote(input.remote)
+  assertBranch(input.branch)
+  await runGit(input.repositoryRoot, { kind: 'fetch-tracking-ref', remote: input.remote, branch: input.branch })
+}
+
+export type BranchRelation = 'equal' | 'behind' | 'ahead' | 'diverged'
+
+export async function compareWithTrackedTip(input: {
+  repositoryRoot: string
+  head: string
+  tip: string
+}): Promise<BranchRelation> {
+  if (input.head === input.tip) return 'equal'
+  const { repositoryRoot, head, tip } = input
+  const [behind, ahead] = await Promise.all([
+    isCommitAncestor({ repositoryRoot, ancestor: head, descendant: tip }),
+    isCommitAncestor({ repositoryRoot, ancestor: tip, descendant: head }),
+  ])
+  if (behind) return 'behind'
+  return ahead ? 'ahead' : 'diverged'
+}
+
+/** Reads the shared manifest from a commit, not from the working tree. Null means nothing is shared there yet. */
+export async function readCommittedManifest(
+  repositoryRoot: string,
+  commit: string,
+): Promise<CollaborationManifest | null> {
+  assertCommit(commit)
+  const entry = await runGit(repositoryRoot, { kind: 'collaboration-manifest-entry', commit })
+  if (!entry.stdout.trim()) return null
+  const manifest = await runGit(repositoryRoot, { kind: 'collaboration-manifest', commit })
+  return collaborationManifestSchema.parse(JSON.parse(manifest.stdout))
+}
+
+export interface IncomingCommit {
+  revision: string
+  /** The name written in the commit. Git does not verify it. */
+  recordedAuthor: string
+  recordedAt: string
+  subject: string
+}
+
+/** Commits the tracked branch has and the checkout did not, newest first. */
+export async function readIncomingCommits(input: {
+  repositoryRoot: string
+  base: string
+  head: string
+  limit: number
+}): Promise<IncomingCommit[]> {
+  assertCommit(input.base)
+  assertCommit(input.head)
+  const { stdout } = await runGit(input.repositoryRoot, {
+    kind: 'incoming-commits',
+    base: input.base,
+    head: input.head,
+    limit: input.limit,
+  })
+  return stdout
+    .split('\0')
+    .filter(Boolean)
+    .map(entry => {
+      const [revision = '', recordedAuthor = '', recordedAt = '', subject = ''] = entry.split('\x1f')
+      return { revision, recordedAuthor, recordedAt, subject }
+    })
+}
+
 export async function pushPinnedCommit(input: {
   repositoryRoot: string
   remote: string
@@ -574,7 +670,9 @@ export async function pushPinnedCommit(input: {
   })
   if (ancestry.exitCode !== 0) throw new Error('The operation commit does not descend from the pinned remote commit.')
   const pushedPaths = await commitRangePaths(identity.repositoryRoot, observed, input.commit)
-  if (!pushedPaths.length || pushedPaths.some(filePath => !isCollaborationPath(filePath))) {
+  // Only a merge may leave every file as it is on the remote, when each choice was the incoming version.
+  if (input.expectedParent && !pushedPaths.length) throw new Error('The operation commit changes no shared files.')
+  if (pushedPaths.some(filePath => !isCollaborationPath(filePath))) {
     throw new Error('The outgoing commit range includes paths outside appraise/collaboration.')
   }
   try {

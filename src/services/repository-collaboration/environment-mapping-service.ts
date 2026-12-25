@@ -23,6 +23,37 @@ export async function mapCollaborationEnvironment(
     if (environment.scopeVersion !== input.expectedScopeVersion) {
       throw new ServiceError('Environment changed before collaboration mapping.', 'CONFLICT', 409)
     }
+    // Preparing a review gives every local environment its own identity. Matching replaces that unshared one.
+    const own = await transaction.collaborationEntityMap.findFirst({
+      where: { bindingId: binding.id, kind: 'ENVIRONMENT_REFERENCE', localEntityId: environment.id },
+      select: { id: true, portableId: true, baseline: { select: { id: true } } },
+    })
+    if (own && own.portableId !== input.portableId) {
+      if (own.baseline) {
+        throw new ServiceError(
+          `${environment.name} already matches another shared environment. Choose a different one.`,
+          'CONFLICT',
+          409,
+        )
+      }
+      await transaction.collaborationEntityMap.delete({ where: { id: own.id } })
+    }
+    await transaction.collaborationEntityMap.upsert({
+      where: {
+        bindingId_kind_portableId: {
+          bindingId: binding.id,
+          kind: 'ENVIRONMENT_REFERENCE',
+          portableId: input.portableId,
+        },
+      },
+      create: {
+        bindingId: binding.id,
+        kind: 'ENVIRONMENT_REFERENCE',
+        portableId: input.portableId,
+        localEntityId: environment.id,
+      },
+      update: { localEntityId: environment.id },
+    })
     const mappingHash = collaborationHash({
       bindingId: binding.id,
       portableId: input.portableId,

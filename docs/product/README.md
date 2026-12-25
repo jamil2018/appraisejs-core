@@ -8,6 +8,7 @@ The npm default and [public site](https://appraisejs.dev/) can describe differen
 | Set up a local project            | [Installation](installation.md) · [Quick start](quick-start.md)                                                 |
 | Ask about my project              | [Chat and provider setup](chat.md)                                                                              |
 | Review work before authorizing it | [Quality Journey and approvals](journey.md)                                                                     |
+| Share tests with my team          | [Sharing tests through Git](collaboration.md)                                                                   |
 | Run my own test                   | [Creating tests](creating-tests.md) → [Running tests](running-tests.md) → [Viewing reports](viewing-reports.md) |
 
 These are the canonical user instructions. Linked operator references cover detailed limits and recovery.
