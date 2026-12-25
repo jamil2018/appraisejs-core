@@ -1,28 +1,16 @@
-import {
-  assertNativeQualificationLossGateway,
-  bindNativeQualificationAnalysisSource,
-  selectNativeQualificationAnalysis,
-  acceptNativeQualificationAnalysis,
-  type NativeQualificationLossControl,
-} from '@/lib/quality-journey/codex-app-server/native-qualification-loss'
 import { randomBytes } from 'node:crypto'
 import { createSubmissionPayloadCapture } from './quality-journey-submission-payload-observation'
 import type { PrismaClient } from '@prisma/client'
 import { z } from 'zod'
-import type { NativeRoleGatewayTrace } from '@/lib/quality-journey/codex-app-server/native-qualification-diagnostics'
-import { analysisCharterSchema, hashAnalysisCharter, qualityJourneyContractVersion } from '@/lib/quality-journey'
+import { analysisCharterSchema, qualityJourneyContractVersion } from '@/lib/quality-journey'
 import {
   createManagedWorkerRegistrationProfile,
   executeManagedWorkerGatewayCall,
   sealManagedWorkerRuntimeGrant,
   type CanonicalMcpDefinition,
 } from '@/lib/quality-journey/managed-worker-gateway'
-import {
-  offlineCompositionDigest,
-  captureOfflineProviderJson,
-  type OfflineProviderCall,
-  type OfflineRoleDeliveryReceipt,
-} from '@/lib/quality-journey/codex-app-server/provider-composition-contract'
+import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
+import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { readInternalWorkerAuthority } from './quality-journey-internal-worker-authority'
 import { createQualityJourneyInternalDiscoveryGateway } from './quality-journey-internal-discovery-gateway'
 import { createQualityJourneyInternalScenarioAutomationGateway } from './quality-journey-internal-scenario-automation-gateway'
@@ -96,13 +84,34 @@ const analysisArguments = z
   })
   .strict()
 
+type ManagedRoleCall = Readonly<{ callId: string; toolName: string; arguments: Record<string, unknown> }>
+type ManagedRoleDeliveryReceipt = Readonly<{
+  accepted: boolean
+  operation: string
+  idempotencyKey: string
+  acceptanceDigest: string | null
+}>
+
+function deepFreeze(value: unknown): void {
+  if (!value || typeof value !== 'object') return
+  for (const child of Object.values(value)) deepFreeze(child)
+  Object.freeze(value)
+}
+
+/** Copy and freeze bounded JSON before another capability can read or change it. */
+function captureJson<T>(value: T): T {
+  const encoded = canonicalContractJson(value)
+  if (Buffer.byteLength(encoded) > 1_048_576) throw new Error('Role delivery JSON exceeds bound')
+  const copy = JSON.parse(encoded) as T
+  deepFreeze(copy)
+  return copy
+}
+
 /** Closed role projection. Canonical services alone own mutations and durable acceptance. */
 export async function createManagedQualityJourneyRoleDelivery(options: {
   binding: ExternalQualityJourneySubmissionBinding
   canonicalDefinitions: readonly CanonicalMcpDefinition[]
   client: PrismaClient
-  qualificationLoss?: NativeQualificationLossControl
-  nativeEnvelopeDigest?: string
   /** Optional original caller adapter, e.g. the separately composed in-memory package bridge. */
   exchange?: (
     toolName: string,
@@ -112,11 +121,7 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
 }) {
   const binding = structuredClone(options.binding)
   const { client } = options
-  const loss = options.qualificationLoss
-  const selectionSource = Object.freeze({})
-  if (loss) bindNativeQualificationAnalysisSource(loss, selectionSource)
-  let selectedAnalysis: { charterHash: string; revisionId: string } | undefined
-  const canonicalDefinitions = captureOfflineProviderJson(options.canonicalDefinitions)
+  const canonicalDefinitions = captureJson(options.canonicalDefinitions)
   const exchange = options.exchange
   const entry = roleOperations[binding.role]
   if (!entry) throw new Error('Unsupported offline role')
@@ -148,7 +153,7 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
   }
   async function createAnalysisGateway() {
     const authority = await client.$transaction(tx => readInternalWorkerAuthority(binding, tx))
-    const frozen = offlineCompositionDigest({
+    const frozen = hashCanonical({
       inputHash: authority.item.inputHash,
       scope: authority.item.authorizationScopeJson,
       authorizationId: authority.authorizationId,
@@ -166,7 +171,7 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
         leaseId: binding.leaseId,
         authorizationId: authority.authorizationId,
         inputHash: authority.item.inputHash,
-        scopeHash: offlineCompositionDigest(JSON.parse(authority.item.authorizationScopeJson)),
+        scopeHash: hashCanonical(JSON.parse(authority.item.authorizationScopeJson)),
         profileDigest: profile.contractDigest,
         expiresAt: authority.expiresAt,
       },
@@ -197,7 +202,7 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
             else {
               const current = await client.$transaction(tx => readInternalWorkerAuthority(binding, tx))
               if (
-                offlineCompositionDigest({
+                hashCanonical({
                   inputHash: current.item.inputHash,
                   scope: current.item.authorizationScopeJson,
                   authorizationId: current.authorizationId,
@@ -206,7 +211,7 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
                 throw new Error('Changed offline Analysis scope')
             }
             return {
-              decisionDigest: offlineCompositionDigest({ stage, requestHash }),
+              decisionDigest: hashCanonical({ stage, requestHash }),
               ownerToken: binding.assignmentSecret,
             }
           },
@@ -216,29 +221,13 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
                 { journeyId: binding.journeyId, targetProjectId: binding.targetProjectId },
                 client,
               )
-            const parsed = loss
-              ? captureOfflineProviderJson(analysisArguments.parse(call.arguments))
-              : analysisArguments.parse(call.arguments)
-            const parsedCharter = analysisCharterSchema.parse({
+            const parsed = analysisArguments.parse(call.arguments)
+            const charter = analysisCharterSchema.parse({
               ...parsed.charter,
               schemaVersion: qualityJourneyContractVersion,
               journeyId: binding.journeyId,
               targetProjectId: binding.targetProjectId,
             })
-            const charter = loss ? captureOfflineProviderJson(parsedCharter) : parsedCharter
-            if (loss) {
-              const charterHash = hashAnalysisCharter(charter)
-              selectNativeQualificationAnalysis(loss, selectionSource, {
-                rawWorkerArgumentsDigest: offlineCompositionDigest(call.arguments),
-                normalizedArgumentsDigest: offlineCompositionDigest(parsed),
-                charterHash,
-                charterRevisionId: charter.analysisRevisionId,
-                workerInputDigest: authority.item.inputHash,
-                nativeEnvelopeDigest: options.nativeEnvelopeDigest!,
-                idempotencyKey: parsed.idempotencyKey,
-              })
-              selectedAnalysis = Object.freeze({ charterHash, revisionId: charter.analysisRevisionId })
-            }
             const result = await submitExternalQualityJourneyAnalysisSuccessor(
               {
                 ...parsed,
@@ -271,11 +260,10 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
       arguments: args,
     })
   }
-  function capture(call: OfflineProviderCall) {
-    const args = captureOfflineProviderJson(call.arguments)
+  function capture(call: ManagedRoleCall) {
+    const args = captureJson(call.arguments)
     if (!profile.tools.some(tool => tool.name === call.toolName) || Object.keys(args).some(key => forbidden.has(key)))
       throw new Error('Offline role call exceeds captured scope')
-    if (Buffer.byteLength(JSON.stringify(args)) > 1_048_576) throw new Error('Offline role call exceeds bound')
     return args
   }
   async function current() {
@@ -295,7 +283,7 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
       accepted: true,
       operation: entry.operation,
       idempotencyKey,
-      acceptanceDigest: offlineCompositionDigest(result.outcome),
+      acceptanceDigest: hashCanonical(result.outcome),
     })
   }
   function hasOriginal(key: string, argumentsDigest: string): boolean {
@@ -320,73 +308,23 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
     const capture = createSubmissionPayloadCapture({ ...binding, operation: entry.operation, idempotencyKey: key })
     originalCalls.set(key, { argumentsDigest, capture })
   }
-  function verifyAnalysisAcceptanceScope(analysis: {
-    journeyId: string
-    targetProjectId: string
-    submittedWorkItemId: string
-    submittedAttemptId: string
-  }) {
-    if (
-      analysis.journeyId !== binding.journeyId ||
-      analysis.targetProjectId !== binding.targetProjectId ||
-      analysis.submittedWorkItemId !== binding.workItemId ||
-      analysis.submittedAttemptId !== binding.attemptId
-    )
-      throw new Error('Original Analysis acceptance lineage refused')
-  }
-  function acceptSelectedAnalysis(originalResult: unknown, capture: ReturnType<typeof createSubmissionPayloadCapture>) {
-    if (!loss) return
-    const analysis = z
-      .object({
-        analysisRevision: z
-          .object({
-            id: z.string(),
-            journeyId: z.string(),
-            targetProjectId: z.string(),
-            contentHash: z.string(),
-            submittedWorkItemId: z.string(),
-            submittedAttemptId: z.string(),
-          })
-          .passthrough(),
-      })
-      .passthrough()
-      .parse(originalResult).analysisRevision
-    verifyAnalysisAcceptanceScope(analysis)
-    if (
-      !selectedAnalysis ||
-      analysis.id !== selectedAnalysis.revisionId ||
-      analysis.contentHash !== selectedAnalysis.charterHash ||
-      !capture.payloadHash()
-    )
-      throw new Error('Original Analysis acceptance lineage refused')
-    acceptNativeQualificationAnalysis(loss, selectionSource, {
-      id: analysis.id,
-      contentHash: analysis.contentHash,
-      resultDigest: offlineCompositionDigest(originalResult),
-      requestPayloadDigest: capture.payloadHash()!,
-    })
-  }
   function originalCanonical(
-    call: OfflineProviderCall,
+    call: ManagedRoleCall,
     args: Record<string, unknown>,
     key: string,
     argumentsDigest: string,
-    trace: NativeRoleGatewayTrace,
   ) {
     let entered = false,
       returned = false
     let originalResult: unknown
-    let originalReceipt: OfflineRoleDeliveryReceipt | undefined
     return {
       returned: () => returned,
       result: () => structuredClone(originalResult),
-      receipt: () => originalReceipt,
       async invoke() {
         assertAdmission()
         if (entered) throw new Error('Duplicate offline canonical call')
         entered = true
         const original = originalCalls.get(key)
-        trace.step = 'ROLE_GATEWAY_CANONICAL_CALL'
         const value = original
           ? await original.capture.run(() => invokeCanonical(call.toolName, args))
           : await invokeCanonical(call.toolName, args)
@@ -394,17 +332,15 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
         if (call.toolName === entry.submit) {
           originalResults.set(key, structuredClone(originalResult))
           if (!original) throw new Error('Original canonical submission capture is missing')
-          trace.step = 'ROLE_GATEWAY_DURABLE_WITNESS'
-          originalReceipt = await readWitness(key, original.capture)
+          await readWitness(key, original.capture)
           accepted.set(key, { argumentsDigest, capture: original.capture })
-          acceptSelectedAnalysis(originalResult, original.capture)
         } else await current()
         returned = true
         return value
       },
     }
   }
-  async function deliveryReceipt(toolName: string, key: string): Promise<OfflineRoleDeliveryReceipt> {
+  async function deliveryReceipt(toolName: string, key: string): Promise<ManagedRoleDeliveryReceipt> {
     if (toolName === entry.submit) {
       const original = originalCalls.get(key)
       if (!original) throw new Error('Original canonical submission capture is missing')
@@ -414,61 +350,46 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
   }
   function assertAdmission() {
     if (admissionClosed) throw new Error('Offline role delivery is fenced')
-    assertNativeQualificationLossGateway(loss)
   }
   type FulfilledDelivery = {
-    operation: Promise<{ result: unknown; receipt: OfflineRoleDeliveryReceipt }>
+    operation: Promise<{ result: unknown; receipt: ManagedRoleDeliveryReceipt }>
     argumentsDigest: string
     result: unknown
-    receipt: OfflineRoleDeliveryReceipt
+    receipt: ManagedRoleDeliveryReceipt
   }
   const fulfilledDeliveries = new Map<string, FulfilledDelivery>()
   async function invokeOriginal(
-    call: OfflineProviderCall,
+    call: ManagedRoleCall,
     pin: (key: string, argumentsDigest: string) => void,
-    trace: NativeRoleGatewayTrace,
-  ): Promise<{ result: unknown; receipt: OfflineRoleDeliveryReceipt }> {
-    assertNativeQualificationLossGateway(loss)
-    trace.step = 'ROLE_GATEWAY_INPUT'
+  ): Promise<{ result: unknown; receipt: ManagedRoleDeliveryReceipt }> {
     const args = capture(call)
     const key = typeof args.idempotencyKey === 'string' ? args.idempotencyKey : ''
-    const argumentsDigest = offlineCompositionDigest({ toolName: call.toolName, arguments: args })
+    const argumentsDigest = hashCanonical({ toolName: call.toolName, arguments: args })
     pin(key, argumentsDigest)
     const previous = accepted.get(key)
-    trace.step = 'ROLE_GATEWAY_ORIGINAL_BINDING'
     if (previous) {
       if (previous.argumentsDigest !== argumentsDigest) throw new Error('Changed offline replay payload')
       return { result: structuredClone(originalResults.get(key)), receipt: await readWitness(key, previous.capture) }
     }
-    trace.step = 'ROLE_GATEWAY_CURRENT_AUTHORITY'
     assertAdmission()
     await current()
     assertAdmission()
-    trace.step = 'ROLE_GATEWAY_ORIGINAL_BINDING'
     if (call.toolName === entry.submit) await rememberOriginal(key, argumentsDigest)
     assertAdmission()
-    const canonical = originalCanonical(call, args, key, argumentsDigest, trace)
+    const canonical = originalCanonical(call, args, key, argumentsDigest)
     if (exchange) await exchange(call.toolName, args, canonical.invoke)
     else await canonical.invoke()
     if (!canonical.returned()) throw new Error('Offline exchange omitted canonical delivery')
-    trace.step = 'ROLE_GATEWAY_FINAL_WITNESS'
     return {
       result: canonical.result(),
-      receipt: loss && canonical.receipt() ? canonical.receipt()! : await deliveryReceipt(call.toolName, key),
+      receipt: await deliveryReceipt(call.toolName, key),
     }
   }
-  function observeOriginalDelivery(
-    call: OfflineProviderCall,
-    trace: NativeRoleGatewayTrace = { step: 'ROLE_GATEWAY_ADMISSION' },
-  ) {
+  function observeOriginalDelivery(call: ManagedRoleCall) {
     let captured: { key: string; argumentsDigest: string } | undefined
-    const operation = invokeOriginal(
-      call,
-      (key, argumentsDigest) => {
-        captured = { key, argumentsDigest }
-      },
-      trace,
-    )
+    const operation = invokeOriginal(call, (key, argumentsDigest) => {
+      captured = { key, argumentsDigest }
+    })
     void operation.then(
       value => {
         if (
@@ -489,13 +410,12 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
     )
     return operation
   }
-  async function readAccepted(call: OfflineProviderCall) {
-    if (loss) throw new Error('Loss-controlled delivery requires canonical recovery read')
+  async function readAccepted(call: ManagedRoleCall) {
     const args = capture(call),
       key = typeof args.idempotencyKey === 'string' ? args.idempotencyKey : ''
     const original = fulfilledDeliveries.get(key),
       captured = accepted.get(key)
-    const argumentsDigest = offlineCompositionDigest({ toolName: call.toolName, arguments: args })
+    const argumentsDigest = hashCanonical({ toolName: call.toolName, arguments: args })
     if (!original || !captured || call.toolName !== entry.submit || original.argumentsDigest !== argumentsDigest)
       return null
     await original.operation
@@ -513,13 +433,12 @@ export async function createManagedQualityJourneyRoleDelivery(options: {
     invoke: observeOriginalDelivery,
     readAccepted,
     /** Only the exact original issued call can recover a correlated durable witness. */
-    async readCommitted(call: OfflineProviderCall): Promise<OfflineRoleDeliveryReceipt | null> {
-      if (loss) throw new Error('Loss-controlled delivery requires canonical recovery read')
+    async readCommitted(call: ManagedRoleCall): Promise<ManagedRoleDeliveryReceipt | null> {
       const args = capture(call)
       const key = typeof args.idempotencyKey === 'string' ? args.idempotencyKey : ''
       const previous = accepted.get(key)
       const original = originalCalls.get(key)
-      const expected = offlineCompositionDigest({ toolName: call.toolName, arguments: args })
+      const expected = hashCanonical({ toolName: call.toolName, arguments: args })
       const captured = previous?.argumentsDigest === expected ? previous : original
       if (!captured || captured.argumentsDigest !== expected || !captured.capture.payloadHash()) return null
       try {

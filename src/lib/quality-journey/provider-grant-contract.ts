@@ -3,21 +3,6 @@ import { createHash } from 'node:crypto'
 export const E2_ENVELOPE_VERSION = 'M06_E2_FINITE_V1' as const
 export const E2_ENVELOPE_DIGEST_DOMAIN = 'M06_E2_ENVELOPE_V1' as const
 const E2_PAYLOAD_RECEIVE_TIMEOUT_MS = 5000 as const
-export const e2Limits = Object.freeze({
-  operations: 32,
-  outboundBytes: 8_388_608,
-  outboundFrames: 512,
-  nativeStarts: 1,
-  setupAttempts: 4,
-  providerRequests: 5,
-  mcpCalls: 16,
-  recoveryControls: 0,
-  privateDataBytes: 16_384,
-  providerDataChunks: 16,
-  mcpDataChunks: 4,
-  providerControlBytes: 16_384,
-})
-
 export type E2GrantKind = 'NATIVE_START' | 'SETUP' | 'PROVIDER_REQUEST' | 'MCP_CALL'
 export type E2SetupStage = 'DNS' | 'TCP' | 'TLS' | 'UPGRADE'
 

@@ -20,20 +20,15 @@ describe('shouldExcludeTemplatePath', () => {
     expect(shouldExcludeTemplatePath(file.slice('src/'.length))).toBe(true)
   })
 
-  it('keeps offline composition dependencies portable while retaining cross-package harness exclusions', () => {
+  it('keeps worker authority services portable while excluding cross-package fixtures', () => {
     for (const prefix of ['', 'src/']) {
       for (const name of [
         'services/coordinator/quality-journey-internal-worker-authority.ts',
         'services/coordinator/quality-journey-internal-triage-gateway.ts',
-        'services/coordinator/quality-journey-offline-provider-composition.ts',
         'services/coordinator/quality-journey-assignment-custody-service.ts',
       ])
         expect(shouldExcludeTemplatePath(prefix + name)).toBe(false)
-      for (const name of [
-        'lib/quality-journey/managed-worker-gateway.test.ts',
-        'test/m10-journey-fixture.ts',
-        'services/coordinator/quality-journey-offline-role-lifecycle.sqlite.integration.test.ts',
-      ])
+      for (const name of ['lib/quality-journey/managed-worker-gateway.test.ts', 'test/m10-journey-fixture.ts'])
         expect(shouldExcludeTemplatePath(prefix + name)).toBe(true)
     }
   })
@@ -53,26 +48,6 @@ describe('shouldExcludeTemplatePath', () => {
     }
   })
 
-  it.each([
-    'scripts/m06-native-patch-10.mjs',
-    'm06-native-patch-10.mjs',
-    'scripts/tests/m06-native-patch-10.test.mjs',
-    'tests/m06-native-patch-10.test.mjs',
-    'src/lib/quality-journey/codex-app-server/native-owned-session.test.ts',
-    'src/lib/quality-journey/codex-app-server/native-mcp-session-bridge.test.ts',
-    'scripts/m06-native-patch-11.mjs',
-    'm06-native-patch-11.mjs',
-    'scripts/tests/m06-native-patch-11.test.mjs',
-    'tests/m06-native-patch-11.test.mjs',
-  ])('keeps the source-bound native patch preparer out of scaffolds: %s', file => {
-    expect(shouldExcludeTemplatePath(file)).toBe(true)
-  })
-
-  it('retains ordinary scripts beside the repository-only preparer', () => {
-    expect(shouldExcludeTemplatePath('scripts/migrate-compatible.mjs')).toBe(false)
-    expect(shouldExcludeTemplatePath('migrate-compatible.mjs')).toBe(false)
-  })
-
   it('excludes report artifacts, plan artifacts, Graphify output, database files, and OS artifacts', () => {
     expect(shouldExcludeTemplatePath('automation/reports/logs/run.log')).toBe(true)
     expect(shouldExcludeTemplatePath('src/graphify-out/graph.json')).toBe(true)
@@ -81,10 +56,7 @@ describe('shouldExcludeTemplatePath', () => {
     expect(shouldExcludeTemplatePath('prisma/dev.db')).toBe(true)
     expect(shouldExcludeTemplatePath('tsconfig.tsbuildinfo')).toBe(true)
     expect(shouldExcludeTemplatePath('automation/steps/.DS_Store')).toBe(true)
-    expect(shouldExcludeTemplatePath('scripts/qualify-p0-r2f-auth.mjs')).toBe(true)
     expect(shouldExcludeTemplatePath('scripts/lib/managed-journey-isolated-launch.mjs')).toBe(true)
-    expect(shouldExcludeTemplatePath('scripts/fixtures/p0-r2f-serializer/input.json')).toBe(true)
-    expect(shouldExcludeTemplatePath('lib/p0-r2d-canonical-bridge.ts')).toBe(true)
     expect(shouldExcludeTemplatePath('qualify-managed-journey-provider.mjs')).toBe(true)
     expect(shouldExcludeTemplatePath('src/lib/quality-journey/managed-worker-gateway.ts')).toBe(false)
     expect(

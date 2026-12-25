@@ -1,5 +1,9 @@
 # Internal Analysis delivery (M06)
 
+> Retired on 2026-12-25. Appraise removed the native Codex qualification code this record describes. The last
+> version is in Git history at commit `5681b6d1`. For current behavior see the
+> [operator guide](../../../docs/quality-journey-operator-guide.md).
+
 > M06 repository work merged in PR #307. The qualification STOP, spent attempts and unresolved physical evidence below
 > retain their original status. M07 is merged and [M08 internal Discovery](quality-journey-internal-discovery.md) is
 > implemented for disposable verification. `runtimeQualified=false`.

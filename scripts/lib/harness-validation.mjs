@@ -14,7 +14,6 @@ import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { spawnSync } from 'node:child_process'
 import YAML from 'yaml'
-import suites from './validation-suites.json' with { type: 'json' }
 import { cucumberRuntimeArtifactFingerprint, cucumberRuntimeInputFingerprint } from './cucumber-runtime-fingerprint.mjs'
 
 const CODE_ANALYSIS_COMMANDS = new Set(['lint-commit', 'fallow-commit', 'react-doctor-commit'])
@@ -176,12 +175,7 @@ export function createValidationPlan({ registry, changes, stage }) {
 }
 
 function isIsolated(file) {
-  return (
-    suites.ownedSuites.includes(file) ||
-    suites.sourceCustodySuites.includes(file) ||
-    /^src\/test\/m06-.*\.test\.ts$/.test(file) ||
-    /^e2e\/.*\.(browser|playwright\.config)\.ts$/.test(file)
-  )
+  return /^e2e\/.*\.(browser|playwright\.config)\.ts$/.test(file)
 }
 
 function focusCommands(commands, paths, changes, stage, isolated) {
@@ -402,10 +396,7 @@ function statusOutcome(status) {
 }
 
 function prepareRunner(command, session, env, args) {
-  if (command.runner === 'root-vitest') {
-    // Pinned custody replaces the entire default include list. It is always a separate invocation.
-    env.APPRAISE_PINNED_SOURCE_CUSTODY = '0'
-  } else if (command.runner === 'vitest') {
+  if (command.runner === 'vitest') {
     args.push(
       '--',
       '--reporter=default',

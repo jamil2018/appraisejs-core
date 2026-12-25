@@ -23,25 +23,8 @@ a fresh Starter production build with the local startup script bound to loopback
 - Published base template: `packages/create-appraisejs/templates/base`
 - Published flavor overlays: `packages/create-appraisejs/templates/flavors/starter`, `packages/create-appraisejs/templates/flavors/blank`
 
-## Offline provider composition dependencies
+## Repository-only files
 
-M13 offline provider composition and assignment custody retain the canonical managed-worker gateway, internal worker
-admission helper and Discovery/Scenario-Automation/Triager gateways in generated apps. Their self-contained source is
-now consumed by the offline composition; including it grants no native launch, production registration or runtime
-qualification. Existing cross-package MCP parity tests and M10 lifecycle fixtures stay repository-only. The actual
-packed proof supplies its separately frozen cross-package test harness against generated sources and the installed
-CLI; it does not make generated products import repository source. Custody tests use only explicit synthetic keys,
-fresh private roots and disposable migrated SQLite; prepared databases contain no credential or provider state.
-
-M13 native qualification's portable composition, protocol schemas, and self-contained tests also synchronize. Its
-SQLite integration proof imports the producer MCP package and remains repository-only. The task-owned native
-controllers are not scaffold inputs; including canonical source does not enroll a physical outcome source or enable
-production dispatch.
-
-The internal C1 diagnostic recorder and its portable inert-child tests synchronize from canonical source. The
-recorder exports only bounded phase/status/reason codes and cannot grant physical reconciliation authority. The real
-owned-supervisor fixture executes an inert Node child with synthetic credentials; its success is not installed-native
-or provider qualification. Host-specific genuine-profile probes and native case evidence remain outside the scaffold.
 Repository release qualification targets under `scripts/fixtures/qualification-targets/` are excluded from the packed
 scaffold. They support the repository's qualification checks and have no installed runtime consumer. The GitHub setup, setup PR and Land review tests
 also stay in the repository because they import or execute fixtures under `scripts/tests/`.
@@ -72,9 +55,9 @@ Repository-only parity harnesses that reach across package boundaries are also e
 For example, the Scenario Portfolio MCP parity corpus compares root canonical source with the independently published
 MCP package; generated applications retain their self-contained tests and must not import the producer repository.
 That boundary also keeps the MCP agent capability test and the managed Analysis, Triager, and Discovery tests
-that import excluded M06 or M10 fixtures in the repository. Production builds type-check the bundled application code.
+that import excluded M10 fixtures in the repository. Production builds type-check the bundled application code.
 The disabled native search research tests stay in the producer repository with their companion files under `review/`.
-Run `npx tsc --noEmit` in a generated app to check all bundled sources, including self-contained native tests.
+Run `npx tsc --noEmit` in a generated app to check all bundled sources, including self-contained tests.
 The Quality OS certifier resolves repository-only suites only when their files exist, so generated apps never attempt
 to run excluded parity tests or record them in their certification receipt.
 
@@ -85,12 +68,11 @@ acceptance and sealed-evidence validation are synchronized normally.
 The same-Journey checkout pilot uses the M10 fixture to qualify canonical preparation through the real local runner.
 Its browser spec and fixture bridge stay in the repository alongside the report and collaboration pilot, which
 uses a disposable Git remote. The self-contained chat execution spec still ships.
-Phase-0 and managed-Journey qualification scripts, fixtures and cross-package tests are likewise
+Managed-Journey qualification scripts, fixtures and cross-package tests are likewise
 repository-only. Template preparation excludes those exact path families while retaining canonical Journey services,
 contracts, migrations, and product tests.
-The M06 custody controllers under `scripts/test-harness/m06/` and their four repository SQLite test entrypoints
-are also excluded. Those fixtures depend on producer-owned generated clients, exact child-process tools and local
-evidence. The local `.orig` backup of the custody integration matrix is also excluded without removing or changing the backup. Canonical source custody services, contracts and migrations remain part of the generated app. Native patch preparers10–15, source-bound assembly tests, native session bridge factories and the cross-package CLI collaboration fixture are also repository-only; reusable native source owner/protocol and MCP acceptance modules remain included. These boundaries are checked through both repository-relative and copy-relative paths; package exclusion evidence still requires canonical template preparation and actual packed inventory checks.
+A local `.orig` backup of the former custody integration test is also excluded, if one exists. Exclusions are checked
+through both repository-relative and copy-relative paths.
 
 Generated projects retain their own bundled `check:harness` command, which verifies that this repository-only
 orchestration surface has not leaked into the scaffold.
@@ -144,10 +126,6 @@ to the generated project's README so first-setup and recovery instructions ship 
 - Do not reintroduce duplicate full starter and blank app template trees.
 
 The M03 host-session backfill rehearsal is repository-only because it invokes `scripts/tests/` fixtures. Its Vitest wrapper is excluded alongside the historical compatibility rehearsal. Generated projects retain the canonical migration, session services and self-contained session service tests; no historical qualification runtime roots or fixtures are bundled.
-
-M05 process smoke and its owned-child fixture are repository-only, as are the real-child tests that depend on it. Preparation retains the internal supervisor/transport runtime and self-contained transport tests, and does not seed process or provider state.
-
-M06 Analysis fixture delivery, its owned child and smoke remain repository-only. The internal canonical Analysis continuation observer is synchronized normally; it cannot dispatch or reconcile a provider. Fixture exclusion does not change the production dispatch refusal.
 
 ## Chat control
 

@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createProviderFixture } from '@/test/quality-journey-provider-fixture'
-import {
-  prepareQualityJourneyProviderRun,
-  claimQualityJourneyProviderIntent,
-  armQualityJourneyProviderIntent,
-} from './quality-journey-provider-run-service'
+import { seedHistoricalProviderRun } from '@/test/historical-provider-run-fixture'
 import {
   acknowledgeQualityJourneyWake as acknowledge,
   claimQualityJourneyWake as claim,
@@ -191,7 +187,7 @@ describe('durable Quality Journey wake intent (migrated SQLite)', () => {
 
   it('rediscovers the same unarmed prepared intent after every wake ACK and restart before intent claim', async () => {
     const f = await fixture()
-    const prepared = await prepareQualityJourneyProviderRun(f.prepareInput, f.client)
+    const prepared = await seedHistoricalProviderRun(f.client, f.binding.attemptId)
     for (const wake of (await discover(f.credentials, f.client)).pending) {
       const owned = await claim({ ...f.credentials, wakeId: wake.id, claimOwner: 'prepared-poller' }, f.client)
       const ack = await acknowledge(
@@ -230,13 +226,9 @@ describe('durable Quality Journey wake intent (migrated SQLite)', () => {
       where: { id: f.binding.attemptId },
       data: { leaseExpiresAt: new Date(Date.now() + 600_000) },
     })
-    const prepared = await prepareQualityJourneyProviderRun(f.prepareInput, f.client)
-    const owned = await claimQualityJourneyProviderIntent(
-      { ...f.binding, intentId: prepared.intent.id, claimOwner: 'original-provider-owner' },
-      f.client,
-    )
+    const prepared = await seedHistoricalProviderRun(f.client, f.binding.attemptId, 'CLAIMED')
     expect((await discover(f.credentials, f.client)).pendingProviderIntents).toEqual([])
-    const later = new Date(owned.intent.claimExpiresAt!.getTime() + 1)
+    const later = new Date(prepared.intent.claimExpiresAt!.getTime() + 1)
     expect((await discover(f.credentials, f.client, () => later)).pendingProviderIntents).toEqual([
       { intentId: prepared.intent.id, attemptId: f.binding.attemptId, workItemId: f.binding.workItemId },
     ])
@@ -257,11 +249,8 @@ describe('durable Quality Journey wake intent (migrated SQLite)', () => {
       where: { id: f.binding.attemptId },
       data: { leaseExpiresAt: new Date(Date.now() + 600_000) },
     })
-    const prepared = await prepareQualityJourneyProviderRun(f.prepareInput, f.client)
-    const input = { ...f.binding, intentId: prepared.intent.id, claimOwner: 'original-sender' }
-    const owned = await claimQualityJourneyProviderIntent(input, f.client)
-    await armQualityJourneyProviderIntent({ ...input, claimEpoch: owned.intent.claimEpoch }, f.client)
-    const later = new Date(owned.intent.claimExpiresAt!.getTime() + 1)
+    const prepared = await seedHistoricalProviderRun(f.client, f.binding.attemptId, 'ARMED')
+    const later = new Date(prepared.intent.claimExpiresAt!.getTime() + 1)
     expect((await discover(f.credentials, f.client, () => later)).pendingProviderIntents).toEqual([])
     const durable = await f.client.qualityJourneyProviderDispatchIntent.findUniqueOrThrow({
       where: { id: prepared.intent.id },

@@ -3,7 +3,6 @@ const REPO_ONLY_TEMPLATE_PATHS = new Set([
   'scripts/check-documentation-links.mjs',
   'scripts/generate-coordinator-reference.ts',
   'scripts/lib/generate-coordinator-reference.test.ts',
-  'scripts/m05-owned-process-smoke.ts',
   'scripts/lib/swarm-ledger-lock.mjs',
   'scripts/lib/toml-validator.mjs',
   'scripts/lib/quality-journey-compatibility.sqlite.integration.test.ts',

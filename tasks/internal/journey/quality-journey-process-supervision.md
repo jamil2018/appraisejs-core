@@ -6,6 +6,10 @@
 
 # Journey local process supervision
 
+> Retired on 2026-12-25. Appraise removed the native Codex qualification code this record describes. The last
+> version is in Git history at commit `5681b6d1`. For current behavior see the
+> [operator guide](../../../docs/quality-journey-operator-guide.md).
+
 M05 implements an internal owned-process supervision core and a local Node fixture adapter. Production app-server dispatch and the real provider launcher refuse unconditionally. No route, CLI, MCP registration, scheduler, role instruction loop or M06 behavior enables this sender. [M05 continuation](../../codex-app-server-journeys/M05-CURRENT-WORK-01.md) records evidence and limitations; [the bounded plan](../../codex-app-server-journeys/m05-supervision-plan-01.md) records acceptance criteria.
 
 ## Unregistered native qualification composition

@@ -8,7 +8,7 @@ import { z } from 'zod'
 
 import { describeNativeCredential, linkNativeCredential, unlinkNativeCredential } from './native-credential-topology'
 import { managedCodexExecArgs, stageManagedCodexExecutable } from './managed-codex-executable'
-import { nativeQualificationFeatures, nativeQualificationModel } from './native-qualification-configuration'
+import { managedCodexFeatures, managedCodexModel } from './managed-codex-configuration'
 import { managedWorkerModelOptions, type ManagedWorkerPreferences } from '../managed-worker-preferences'
 import type { ReportManagedProviderProgress } from '../managed-progress'
 
@@ -17,7 +17,6 @@ const maxBytes = 1_048_576
 const cleanupMs = 2_000
 const reconciliationMs = 60_000
 // Use the pinned model and its qualified Code Mode Host profile; actual tool items remain refused.
-const managedAnalysisModel = nativeQualificationModel
 const commentaryPrefix = 'Journey update: '
 const commentaryInstruction =
   'Before drafting the final response, send a brief user-facing update in the commentary channel. ' +
@@ -182,7 +181,7 @@ export async function inspectManagedCodexPrerequisites(): Promise<{
 
 function configuration(preferences: ManagedWorkerPreferences, liveCommentary: boolean) {
   return {
-    model: JSON.stringify(preferences.managedWorkerModel ?? managedAnalysisModel),
+    model: JSON.stringify(preferences.managedWorkerModel ?? managedCodexModel),
     model_provider: '"openai"',
     model_reasoning_effort: JSON.stringify(preferences.managedWorkerEffort ?? 'medium'),
     cli_auth_credentials_store: '"file"',
@@ -205,7 +204,7 @@ function configuration(preferences: ManagedWorkerPreferences, liveCommentary: bo
     // The CLI otherwise starts plugin marketplace Git processes outside the requested turn.
     'features.plugins': 'false',
     ...Object.fromEntries(
-      Object.entries(nativeQualificationFeatures(true)).map(([key, value]) => [`features.${key}`, String(value)]),
+      Object.entries(managedCodexFeatures).map(([key, value]) => [`features.${key}`, String(value)]),
     ),
   }
 }

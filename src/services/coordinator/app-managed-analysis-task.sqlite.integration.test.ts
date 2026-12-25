@@ -19,7 +19,7 @@ import {
 import { assertHistoricalHubQuiescent } from './quality-journey-provider-recovery'
 import { prepareAppManagedAnalysisTask } from './app-managed-analysis-task'
 import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
-import { prepareQualityJourneyProviderRun } from './quality-journey-provider-run-service'
+import { seedHistoricalProviderRun } from '@/test/historical-provider-run-fixture'
 import {
   activateQualityJourneyCoordinatorSession,
   registerQualityJourneyCoordinatorSession,
@@ -252,16 +252,7 @@ describe('initial app-managed Analysis task with canonical SQLite authority', ()
   it('requires recovery for an expired original lease or any already-prepared provider run', async () => {
     const f = await setup()
     const task = await f.prepare()
-    await prepareQualityJourneyProviderRun(
-      {
-        ...task.binding,
-        idempotencyKey: task.providerPreparationIdempotencyKey,
-        providerNamespace: 'app-managed:analysis',
-        configurationDigest: `sha256:${'c'.repeat(64)}`,
-        envelopeDigest: `sha256:${'e'.repeat(64)}`,
-      },
-      f.client,
-    )
+    await seedHistoricalProviderRun(f.client, task.binding.attemptId)
     await expect(f.prepare()).rejects.toThrow('provider history')
     expect(await f.client.qualityJourneyWorkAttempt.count()).toBe(1)
     const expired = await setup()

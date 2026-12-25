@@ -45,7 +45,6 @@ import {
 import {
   captureQualityJourneyDiscoveryBrowserReceipt,
   closeQualityJourneyDiscoveryBrowserSession,
-  getOwnedQualityJourneyDiscoveryBrowserCleanup,
   startQualityJourneyDiscoveryBrowserSession,
   type DiscoveryBrowserRuntime,
 } from '@/services/coordinator/quality-journey-discovery-browser-service'
@@ -91,7 +90,7 @@ export async function callM10WorkerMcp<T = unknown>(
 }
 
 /** Discovery metadata only; physical browser execution belongs to the runtime lane. */
-export function createM10DiscoveryMetadataRuntime(): DiscoveryBrowserRuntime {
+function createM10DiscoveryMetadataRuntime(): DiscoveryBrowserRuntime {
   let currentUrl = 'about:blank'
   const frame = { url: () => currentUrl }
   return {
@@ -301,11 +300,6 @@ async function prepareM10AutomationFixtureInternal(
   baseUrl = 'http://127.0.0.1:44081/checkout',
   offline?: {
     dispatch: M10OfflineDispatch
-    onFixtureOwned?: (owned: {
-      client: M10OfflineDispatchEvent['client']
-      workspace: string
-      databasePath: string
-    }) => void
     beforeDiscoveryBrowser?: (scope: {
       client: M10OfflineDispatchEvent['client']
       journeyId: string
@@ -315,24 +309,13 @@ async function prepareM10AutomationFixtureInternal(
       environmentId: string
       routeId: string
     }) => Promise<void>
-    discoveryRuntime?: DiscoveryBrowserRuntime
-    serialDiscoveryAdmissions?: boolean
-    preserveOnFailure?: boolean
-    requireObservedDiscoveryCleanup?: boolean
-    workspaceParent?: string
-    portableReview?: { title: string; expectedPageTitle: string }
-    qualificationLeaseSeconds?: 900
   },
   existing?: ExistingApprovedJourney,
 ) {
-  const qualificationLeaseSeconds = offline?.qualificationLeaseSeconds
-  const seeded = existing
-    ? null
-    : await createProviderFixture({ workspaceParent: offline?.workspaceParent, qualificationLeaseSeconds })
+  const seeded = existing ? null : await createProviderFixture()
   const f = seeded ?? (await existingApprovedJourney(existing!))
   try {
     if (seeded) await seedPreDesignerHistory(seeded.client, seeded.scope.journeyId)
-    offline?.onFixtureOwned?.({ client: f.client, workspace: f.workspace, databasePath: f.databasePath })
     const { client, scope, credentials, principal } = f
     const canonicalDefinitions = registerAppraiseOperations({
       server: { registerTool: () => ({}), registerResource: () => ({}) } as never,
@@ -369,9 +352,8 @@ async function prepareM10AutomationFixtureInternal(
         : invoke()
     }
 
-    const portable = offline?.portableReview
-    const receiptPilot = portable ? 'native' : existing?.receiptPilot
-    const expectedPageTitle = portable?.expectedPageTitle ?? existing?.expectedPageTitle
+    const receiptPilot = existing?.receiptPilot
+    const expectedPageTitle = existing?.expectedPageTitle
     const operations = m10Operations(Boolean(existing), existing?.includeRouteAssertion, receiptPilot)
     if (!existing) await publishM10FixtureDefinitions(client, false, receiptPilot)
     const environmentId = 'm10-environment'
@@ -507,7 +489,6 @@ async function prepareM10AutomationFixtureInternal(
           principal,
           assignmentSecret,
           idempotencyKey: `${key}-claim`,
-          ...(qualificationLeaseSeconds === undefined ? {} : { leaseSeconds: qualificationLeaseSeconds }),
         },
         client,
       )
@@ -545,7 +526,7 @@ async function prepareM10AutomationFixtureInternal(
         accessMode: 'ANONYMOUS',
       },
       client,
-      offline?.discoveryRuntime ?? createM10DiscoveryMetadataRuntime(),
+      createM10DiscoveryMetadataRuntime(),
     )
     let captured: Awaited<ReturnType<typeof captureQualityJourneyDiscoveryBrowserReceipt>>
     try {
@@ -555,17 +536,9 @@ async function prepareM10AutomationFixtureInternal(
       )
     } finally {
       await closeQualityJourneyDiscoveryBrowserSession({ ...browserScope, sessionId: session.id })
-      if (offline?.requireObservedDiscoveryCleanup) {
-        const cleanup = getOwnedQualityJourneyDiscoveryBrowserCleanup({
-          journeyId: scope.journeyId,
-          targetProjectId: scope.targetProjectId,
-        }).receipts.find(row => row.sessionId === session.id && row.processInstanceId === session.processInstanceId)
-        if (cleanup?.state !== 'RUNTIME_CLOSE_CONFIRMED')
-          throw new Error('Original discovery browser cleanup is unobserved')
-      }
     }
     const scout = await admit('SCOUT')
-    const earlyExplorer = offline?.serialDiscoveryAdmissions ? undefined : await admit('RESOURCE_EXPLORER')
+    const explorer = await admit('RESOURCE_EXPLORER')
     const scoutGateway = await createQualityJourneyInternalDiscoveryGateway(
       scout.workerBinding,
       canonicalDefinitions,
@@ -581,7 +554,7 @@ async function prepareM10AutomationFixtureInternal(
       gatewayBindings.set(gateway, explorer.workerBinding)
       return gateway
     }
-    const earlyExplorerGateway = earlyExplorer ? await createExplorerGateway(earlyExplorer) : undefined
+    const explorerGateway = await createExplorerGateway(explorer)
     const analysisRevision = {
       artifactId: discovery.analysisRevisionArtifactId,
       revisionId: discovery.analysisRevisionId,
@@ -653,8 +626,6 @@ async function prepareM10AutomationFixtureInternal(
         { resourceId: `operation:${operation.id}:${operation.version}`, resourceKind: 'OPERATION' },
       ]),
     ]
-    const explorer = earlyExplorer ?? (await admit('RESOURCE_EXPLORER'))
-    const explorerGateway = earlyExplorerGateway ?? (await createExplorerGateway(explorer))
     await callWorker(explorerGateway, 'quality_journey_resource_resolution_submit', {
       discoveryRevisionId: discovery.id,
       idempotencyKey: 'm10-resolution',
@@ -715,13 +686,11 @@ async function prepareM10AutomationFixtureInternal(
           stableScenarioId: 'm10-checkout',
           scenarioRevisionId,
           behavioralIntent: {
-            title:
-              portable?.title ??
-              (existing?.receiptPilot
-                ? 'Verify the preseeded guest checkout receipt'
-                : existing
-                  ? 'Verify checkout order number'
-                  : 'Verify checkout route'),
+            title: existing?.receiptPilot
+              ? 'Verify the preseeded guest checkout receipt'
+              : existing
+                ? 'Verify checkout order number'
+                : 'Verify checkout route',
             narrative: existing?.receiptPilot
               ? 'Read an existing receipt without submitting an order.'
               : 'A shopper opens checkout.',
@@ -887,8 +856,7 @@ async function prepareM10AutomationFixtureInternal(
     })
     return { ...f, admit, command, environmentId, scenarioRevisionId, prepared, canonicalDefinitions }
   } catch (error) {
-    // Actual qualification keeps its original database and UNKNOWN records for its owning parent.
-    if (!offline?.preserveOnFailure) await f.cleanup()
+    await f.cleanup()
     throw error
   }
 }

@@ -128,9 +128,6 @@ artifact I/O; changed or unsealed cycles cannot supply evidence. See [M10](../ta
 
 See [Quality Journey pause and recovery](quality-journey-recovery.md) for operational admission fences, durable lost-reply recovery, deferred terminal publication, and observed owned-process cleanup. Cancellation requests alone are nonterminal; external Codex activity remains outside Appraise process ownership.
 
-For repository-only reservation, synthetic outcome and replay checks, see the
-[execution fixture contracts](../tasks/internal/journey/m06-execution.md).
-
 ## Runs interrupted by a restart or crash
 
 The supervisor's process group is recorded on the execution attempt (`ownedProcessGroupId`, POSIX only). On

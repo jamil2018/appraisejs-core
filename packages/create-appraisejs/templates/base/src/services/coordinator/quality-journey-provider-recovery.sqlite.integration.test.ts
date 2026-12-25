@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createProviderFixture } from '@/test/quality-journey-provider-fixture'
-import {
-  prepareQualityJourneyProviderRun,
-  claimQualityJourneyProviderIntent,
-  armQualityJourneyProviderIntent,
-} from './quality-journey-provider-run-service'
+import { seedHistoricalProviderRun } from '@/test/historical-provider-run-fixture'
 import {
   cancelQualityJourneyWork,
   claimExternalQualityJourneyWork,
@@ -27,21 +23,13 @@ async function fixture() {
   fixtures.push(f)
   return f
 }
-async function prepared(f: Awaited<ReturnType<typeof fixture>>) {
-  const p = await prepareQualityJourneyProviderRun(f.prepareInput, f.client)
-  const c = await claimQualityJourneyProviderIntent(
-    { ...f.binding, intentId: p.intent.id, claimOwner: 'owner' },
-    f.client,
-  )
-  return { ...f.binding, intentId: p.intent.id, claimOwner: 'owner', claimEpoch: c.intent.claimEpoch }
-}
 
-describe('M04 provider effects across existing recovery and transfer', () => {
+describe('stored provider effects across existing recovery and transfer', () => {
   it.each(['work-retired', 'input-revised', 'authorization-revoked', 'attempt-completed', 'journey-revised'])(
     'transactionally invalidates an unsent intent across specialized retirement writes (%s)',
     async kind => {
       const f = await fixture()
-      const intent = await prepared(f)
+      const { intent } = await seedHistoricalProviderRun(f.client, f.binding.attemptId, 'CLAIMED')
       const retire = async (tx: import('@prisma/client').Prisma.TransactionClient) => {
         if (kind === 'work-retired')
           await tx.qualityJourneyWorkItem.update({
@@ -76,24 +64,22 @@ describe('M04 provider effects across existing recovery and transfer', () => {
         }),
       ).rejects.toThrow('rollback witness')
       expect(
-        (await f.client.qualityJourneyProviderDispatchIntent.findUniqueOrThrow({ where: { id: intent.intentId } }))
+        (await f.client.qualityJourneyProviderDispatchIntent.findUniqueOrThrow({ where: { id: intent.id } }))
           .invalidatedAt,
       ).toBeNull()
       await f.client.$transaction(retire)
       const invalidated = await f.client.qualityJourneyProviderDispatchIntent.findUniqueOrThrow({
-        where: { id: intent.intentId },
+        where: { id: intent.id },
       })
       expect(invalidated).toMatchObject({ status: 'INVALIDATED', armedAt: null })
       expect(invalidated.invalidatedAt).toBeInstanceOf(Date)
-      await expect(armQualityJourneyProviderIntent(intent, f.client)).rejects.toBeDefined()
       await expect(f.client.$transaction(tx => assertProviderEffectsQuiescent(f.scope, tx))).resolves.toBeUndefined()
     },
   )
 
   it('keeps armed effects and the hub slot after cancellation; terminal attempts cannot hide them', async () => {
     const f = await fixture()
-    const intent = await prepared(f)
-    await armQualityJourneyProviderIntent(intent, f.client)
+    const { intent } = await seedHistoricalProviderRun(f.client, f.binding.attemptId, 'ARMED')
     await cancelQualityJourneyWork(
       { ...f.credentials, workItemId: f.binding.workItemId, actor: 'USER', reason: 'stop' },
       f.client,
@@ -102,7 +88,7 @@ describe('M04 provider effects across existing recovery and transfer', () => {
       (await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: f.binding.attemptId } })).status,
     ).toBe('CANCELLED')
     expect((await f.client.qualityJourneyProviderSlot.findUniqueOrThrow({ where: { id: 'HUB' } })).intentId).toBe(
-      intent.intentId,
+      intent.id,
     )
     await expect(f.client.$transaction(tx => assertProviderEffectsQuiescent(f.scope, tx))).rejects.toMatchObject({
       code: 'CONFLICT',
@@ -120,16 +106,15 @@ describe('M04 provider effects across existing recovery and transfer', () => {
 
   it('invalidates unsent cancellation and permits an exact human quiescent transfer', async () => {
     const f = await fixture()
-    const intent = await prepared(f)
+    const { intent } = await seedHistoricalProviderRun(f.client, f.binding.attemptId, 'CLAIMED')
     await cancelQualityJourneyWork(
       { ...f.credentials, workItemId: f.binding.workItemId, actor: 'USER', reason: 'unsent stop' },
       f.client,
     )
     const row = await f.client.qualityJourneyProviderDispatchIntent.findUniqueOrThrow({
-      where: { id: intent.intentId },
+      where: { id: intent.id },
     })
     expect(row).toMatchObject({ status: 'INVALIDATED', armedAt: null })
-    await expect(armQualityJourneyProviderIntent(intent, f.client)).rejects.toMatchObject({ code: 'CONFLICT' })
     const successor = await registerQualityJourneyCoordinatorSession(
       {
         ...f.scope,
@@ -164,8 +149,7 @@ describe('M04 provider effects across existing recovery and transfer', () => {
 
   it('does not make an armed external attempt replaceable during operational pause or resume', async () => {
     const f = await fixture()
-    const intent = await prepared(f)
-    await armQualityJourneyProviderIntent(intent, f.client)
+    const { intent } = await seedHistoricalProviderRun(f.client, f.binding.attemptId, 'ARMED')
     const before = await f.client.qualityJourney.findUniqueOrThrow({ where: { id: f.scope.journeyId } })
     await pauseQualityJourneyOperational(
       {
@@ -188,15 +172,13 @@ describe('M04 provider effects across existing recovery and transfer', () => {
       ),
     ).rejects.toMatchObject({ code: 'CONFLICT' })
     expect(
-      (await f.client.qualityJourneyProviderDispatchIntent.findUniqueOrThrow({ where: { id: intent.intentId } }))
-        .status,
+      (await f.client.qualityJourneyProviderDispatchIntent.findUniqueOrThrow({ where: { id: intent.id } })).status,
     ).toBe('UNKNOWN')
   })
 
   it('treats expired armed attempts as unresolved instead of offering replacement', async () => {
     const f = await fixture()
-    const intent = await prepared(f)
-    await armQualityJourneyProviderIntent(intent, f.client)
+    const { intent } = await seedHistoricalProviderRun(f.client, f.binding.attemptId, 'ARMED')
     await f.client.qualityJourneyWorkAttempt.update({
       where: { id: f.binding.attemptId },
       data: { leaseExpiresAt: new Date(Date.now() - 1000) },
@@ -205,22 +187,7 @@ describe('M04 provider effects across existing recovery and transfer', () => {
     expect(
       (await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where: { id: f.binding.attemptId } })).status,
     ).toBe('DISPATCH_UNRESOLVED')
-    expect(await f.client.qualityJourneyProviderSlot.count({ where: { intentId: intent.intentId } })).toBe(1)
+    expect(await f.client.qualityJourneyProviderSlot.count({ where: { intentId: intent.id } })).toBe(1)
     expect(await f.client.qualityJourneyProviderRun.count()).toBe(1)
-  })
-
-  it('rejects a stale revision at arming without consuming the slot or another turn', async () => {
-    const f = await fixture()
-    const intent = await prepared(f)
-    await f.client.qualityJourney.update({
-      where: { id: f.scope.journeyId },
-      data: { activeRevisionIdsJson: JSON.stringify({ journey: 'changed-revision' }), version: { increment: 1 } },
-    })
-    await expect(armQualityJourneyProviderIntent(intent, f.client)).rejects.toMatchObject({ code: 'CONFLICT' })
-    expect((await f.client.qualityJourneyProviderSlot.findUniqueOrThrow({ where: { id: 'HUB' } })).intentId).toBeNull()
-    expect(
-      (await f.client.qualityJourneyProviderRun.findUniqueOrThrow({ where: { attemptId: f.binding.attemptId } }))
-        .turnsReserved,
-    ).toBe(0)
   })
 })

@@ -13,7 +13,7 @@ import {
   type AttemptTerminalInput,
   type QueueAttemptTerminal,
 } from './quality-journey-business-write-join'
-import { readAnalysisFollowupAttemptBudget } from './quality-journey-analysis-followup-budget'
+import { analysisMaxAttempts, readAnalysisFollowupAttemptBudget } from './quality-journey-analysis-followup-budget'
 import {
   compileAnalysisFollowupDescriptor,
   assertAnalysisFollowupAttemptBudget,
@@ -23,7 +23,6 @@ import {
   type AnalysisFollowupExpectedWork,
   type AnalysisFollowupIssuanceV1,
 } from './quality-journey-analysis-followup'
-import { providerIntentPolicy } from '@/lib/quality-journey/provider-intent-contract'
 import {
   parseManagedWorkerPreferences,
   type ManagedWorkerPreferences,
@@ -144,7 +143,7 @@ export type ExternalQualityJourneySubmissionBinding = CoordinatorSessionBinding 
   principal: ExternalAnalyzerProjectPrincipal
 }
 
-export async function authenticateExternalQualityJourneySubmission(
+async function authenticateExternalQualityJourneySubmission(
   input: ExternalQualityJourneySubmissionBinding,
   client: Db,
 ) {
@@ -1033,7 +1032,7 @@ async function issueAnalysisFollowupSnapshot(
   })
   if (claimed.count !== 1) throw new ServiceError('Analysis follow-up issuance changed concurrently.', 'CONFLICT')
   const reissued = await tx.qualityJourneyWorkItem.findUniqueOrThrow({ where: { id: item.id } })
-  await createWorkAuthorization(journey, reissued, tx, providerIntentPolicy.maxAttempts, authorization.id)
+  await createWorkAuthorization(journey, reissued, tx, analysisMaxAttempts, authorization.id)
   const successor = await currentWorkAuthorization(item.id, tx)
   if (!successor || successor.id === authorization.id)
     throw new ServiceError('Analysis follow-up authorization was not issued.', 'CONFLICT')
@@ -1156,7 +1155,7 @@ export async function ensureQualityJourneyAnalysisFollowupWithBusinessJoinInTran
   const budget = await readAnalysisFollowupAttemptBudget(item, authorization, tx)
   try {
     const answeredLocalRound =
-      authorization.maxAttempts === providerIntentPolicy.maxAttempts &&
+      authorization.maxAttempts === analysisMaxAttempts &&
       snapshot.predecessor.submittedAttempt.authorizationId === authorization.id &&
       budget.lastClarificationAttempt === item.currentAttempt &&
       item.currentAttempt > 0 &&
@@ -1167,7 +1166,7 @@ export async function ensureQualityJourneyAnalysisFollowupWithBusinessJoinInTran
       assertAnalysisFollowupAttemptBudget({
         ...budget,
         authorizationAttempts: 0,
-        authorizationMaxAttempts: providerIntentPolicy.maxAttempts,
+        authorizationMaxAttempts: analysisMaxAttempts,
       })
     } else assertAnalysisFollowupAttemptBudget(budget)
   } catch (error) {

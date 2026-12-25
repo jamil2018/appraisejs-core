@@ -76,12 +76,12 @@ function runVitest(vitestEntry: string, env: NodeJS.ProcessEnv): number {
   return result.status ?? 1
 }
 
-function isUtilityOnly(env: NodeJS.ProcessEnv): boolean {
+function isUtilityOnly(): boolean {
   // Only exact audited utility paths can omit runtime preparation. Broad filters,
   // options, custom configs and runtime suites retain the normal prerequisite.
   const utilities = new Set(['src/lib/pagination.test.ts', 'src/lib/test-run/log-tail-reader.test.ts'])
   const filters = process.argv.slice(2)
-  return filters.length > 0 && filters.every(file => utilities.has(file)) && env.APPRAISE_PINNED_SOURCE_CUSTODY !== '1'
+  return filters.length > 0 && filters.every(file => utilities.has(file))
 }
 
 function main(): void {
@@ -94,7 +94,7 @@ function main(): void {
     TEMP: tempDirectory,
   }
 
-  if (isUtilityOnly(env)) {
+  if (isUtilityOnly()) {
     console.log('Focused utility validation: no Cucumber prerequisite.')
   } else if (!hasFreshCucumberRuntimeReceipt(env)) {
     buildCucumberRuntime(env)
