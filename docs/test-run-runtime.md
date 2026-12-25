@@ -128,6 +128,17 @@ artifact I/O; changed or unsealed cycles cannot supply evidence. See [M10](../ta
 
 See [Quality Journey pause and recovery](quality-journey-recovery.md) for operational admission fences, durable lost-reply recovery, deferred terminal publication, and observed owned-process cleanup. Cancellation requests alone are nonterminal; external Codex activity remains outside Appraise process ownership.
 
+## Runs interrupted by a restart or crash
+
+The supervisor's process group is recorded on the execution attempt (`ownedProcessGroupId`, POSIX only). On
+startup, and when Cancel finds no live supervisor, an independent run whose attempt is still `STARTING` or `RUNNING`
+is recovered only when this app holds no supervisor for it and nothing it launched is alive: the recorded group is
+empty, or, without a recorded group, the attempt was last updated before this server process started. Recovery marks
+the attempt `INTERRUPTED` and the run Failed with infrastructure-failure evidence (or Cancelled if Cancel was
+pending), so it can be started again. Journey runs keep their own `OWNERSHIP_LOST` handling and are not touched. A
+browser that fails to launch reports closure on the private resource pipe, so the run fails instead of waiting for a
+close acknowledgement that cannot arrive.
+
 ## Exact Journey launch and retained scenario identity
 
 Journey launch captures the retained run, cycle, prepared capsule, binding, intent, target and resource-use identity

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { Worker } from 'node:worker_threads'
+import { spawn } from 'node:child_process'
 import ts from 'typescript'
 import { z } from 'zod'
 
@@ -21,6 +21,7 @@ const forbiddenGlobals = new Set([
   'Bun',
   'Deno',
   'eval',
+  'EventSource',
   'fetch',
   'Function',
   'global',
@@ -29,6 +30,7 @@ const forbiddenGlobals = new Set([
   'process',
   'require',
   'WebAssembly',
+  'WebSocket',
   'Worker',
   'XMLHttpRequest',
 ])
@@ -160,63 +162,99 @@ function matchesOutputType(value: unknown, type: StepDefinition['outputs'][numbe
   return typeof value === 'string'
 }
 
+// Node 20 names the permission model flag --experimental-permission; Node 22.13+ names it --permission.
+const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission')
+  ? '--permission'
+  : '--experimental-permission'
+const MAX_EXAMPLE_OUTPUT_BYTES = 262_144
+
+/** Trusted runner: reads one example from stdin, runs the handler, prints one JSON line. */
+const exampleRunnerSource = `
+  let raw = ''
+  process.stdin.setEncoding('utf8')
+  for await (const chunk of process.stdin) raw += chunk
+  const job = JSON.parse(raw)
+  const write = value => process.stdout.write(JSON.stringify(value) + '\\n')
+  try {
+    const loaded = await import('data:text/javascript;base64,' + Buffer.from(job.source).toString('base64'))
+    const handler = loaded.handler ?? loaded.default?.handler
+    if (typeof handler !== 'function') throw new Error('Compiled artifact does not export handler.')
+    const output = await handler(job.inputs, { runtime: job.runtime, signal: new AbortController().signal })
+    write({ ok: true, output })
+  } catch (error) {
+    write({ ok: false, error: error instanceof Error ? error.message : String(error) })
+  }
+`
+
+/**
+ * Runs one behavioral example in a separate Node process that cannot read or write files, start processes or
+ * workers, or compile code from strings (which blocks escapes such as constructor.constructor). It gets no
+ * environment variables. The static check stays as defence in depth, not as the boundary.
+ */
 async function runExample(
   compiledSource: string,
   definition: StepDefinition,
   example: { name: string; inputs: Record<string, unknown> },
   signal?: AbortSignal,
 ) {
-  const workerSource = `
-    const { parentPort, workerData } = require('node:worker_threads');
-    (async () => {
-      try {
-        const moduleUrl = 'data:text/javascript;base64,' + Buffer.from(workerData.source).toString('base64');
-        const loaded = await import(moduleUrl);
-        const controller = new AbortController();
-        const handler = loaded.handler ?? loaded.default?.handler;
-        if (typeof handler !== 'function') throw new Error('Compiled artifact does not export handler.');
-        const output = await handler(workerData.inputs, { runtime: workerData.runtime, signal: controller.signal });
-        parentPort.postMessage({ ok: true, output });
-      } catch (error) {
-        parentPort.postMessage({ ok: false, error: error instanceof Error ? error.message : String(error) });
-      }
-    })();
-  `
   return new Promise<{ name: string; passed: boolean; error?: string }>(resolve => {
-    const worker = new Worker(workerSource, {
-      eval: true,
-      workerData: {
-        source: compiledSource,
-        inputs: example.inputs,
-        runtime: definition.execution.kind === 'reviewed-extension' ? definition.execution.runtime : 'node',
-      },
-    })
+    if (signal?.aborted) return resolve({ name: example.name, passed: false, error: 'Conformance was cancelled.' })
+    const child = spawn(
+      process.execPath,
+      [permissionFlag, '--disallow-code-generation-from-strings', '--input-type=module', '--eval', exampleRunnerSource],
+      { env: {} as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true },
+    )
     let settled = false
+    let stdout = ''
     const finish = (result: { name: string; passed: boolean; error?: string }) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      void worker.terminate()
+      signal?.removeEventListener('abort', onAbort)
+      child.kill('SIGKILL')
       resolve(result)
     }
+    const onAbort = () => finish({ name: example.name, passed: false, error: 'Conformance was cancelled.' })
     const timer = setTimeout(
       () => finish({ name: example.name, passed: false, error: `Timed out after ${EXAMPLE_TIMEOUT_MS}ms.` }),
       EXAMPLE_TIMEOUT_MS,
     )
-    if (signal?.aborted) return finish({ name: example.name, passed: false, error: 'Conformance was cancelled.' })
-    signal?.addEventListener(
-      'abort',
-      () => finish({ name: example.name, passed: false, error: 'Conformance was cancelled.' }),
-      { once: true },
-    )
-    worker.once('error', error => finish({ name: example.name, passed: false, error: error.message }))
-    worker.once('message', result => {
+    signal?.addEventListener('abort', onAbort, { once: true })
+    child.once('error', error => finish({ name: example.name, passed: false, error: error.message }))
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk
+      if (stdout.length > MAX_EXAMPLE_OUTPUT_BYTES)
+        return finish({ name: example.name, passed: false, error: 'Example output is too large.' })
+      const line = stdout.indexOf('\n')
+      if (line < 0) return
+      let result: { ok: boolean; output?: unknown; error?: string }
+      try {
+        result = JSON.parse(stdout.slice(0, line))
+      } catch {
+        return finish({ name: example.name, passed: false, error: 'Example produced unreadable output.' })
+      }
       if (!result.ok) return finish({ name: example.name, passed: false, error: result.error })
       const output = result.output as Record<string, unknown> | null
       const valid =
         Boolean(output) && definition.outputs.every(item => matchesOutputType(output?.[item.name], item.type))
       finish({ name: example.name, passed: valid, error: valid ? undefined : 'Output does not match the contract.' })
     })
+    child.once('close', code =>
+      finish({
+        name: example.name,
+        passed: false,
+        error: `Example process exited (${code ?? 'signal'}) without a result.`,
+      }),
+    )
+    child.stdin.on('error', () => undefined)
+    child.stdin.end(
+      JSON.stringify({
+        source: compiledSource,
+        inputs: example.inputs,
+        runtime: definition.execution.kind === 'reviewed-extension' ? definition.execution.runtime : 'node',
+      }),
+    )
   })
 }
 

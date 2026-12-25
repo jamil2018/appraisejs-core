@@ -2095,6 +2095,9 @@ model RuntimeCapsuleExecutionAttempt {
   outputCompletedAt   DateTime?
   state               RuntimeCapsuleExecutionAttemptState @default(PREPARED)
   ownerToken          String
+  /// Process group of the owned supervisor (POSIX only). Lets a restarted app
+  /// prove an orphaned attempt's processes are gone before recovering it.
+  ownedProcessGroupId Int?
   version             Int                                 @default(1)
   startedAt           DateTime?
   completedAt         DateTime?
@@ -2699,6 +2702,7 @@ model Report {
 
   @@index([targetProjectId])
   @@index([testRunId])
+  @@index([targetProjectId, createdAt, id])
 }
 
 model ReportFeature {
