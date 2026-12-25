@@ -73,6 +73,10 @@ test outcome. Open the final Journey Report to compare the original failure and 
 The run records the selection, environment, browser and overall outcome. Live progress can help you
 locate a slow step. The linked saved report supplies recorded step results and failure messages.
 
+The **Test Run Reports** list shows the newest 50 reports. Use **Older reports** and **Newest reports** to move
+between pages. Search matches report and run names across every report, not only the current page. **Compare
+reports** offers the reports on the current page.
+
 ## Step by step procedure for reviewing reports
 
 1. Open the [run](running-tests.md) in **Test Runs**. Verify its identity, target and final status

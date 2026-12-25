@@ -13,14 +13,10 @@ const scenarioExecution = {
   hooks: true,
 } satisfies Prisma.ReportScenarioInclude
 
+/** Only what the Reports table renders; the deep case graph belongs to the report detail page. */
 export const reportListInclude = {
   testRun: { include: runRelations },
-  testCases: {
-    include: {
-      testRunTestCase: caseRun,
-      reportScenario: { include: { reportFeature: true } },
-    },
-  },
+  _count: { select: { testCases: true } },
 } satisfies Prisma.ReportInclude
 
 export const reportDetailInclude = {
