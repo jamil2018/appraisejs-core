@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   deprecateFromHumanUi: vi.fn(),
   readCoordinatorSearch: vi.fn(),
   recordSelectionRejected: vi.fn(),
-  recordSelectionSelected: vi.fn(),
   listAllReady: vi.fn(),
   read: vi.fn(),
   revalidatePath: vi.fn(),
@@ -26,7 +25,6 @@ vi.mock('@/services/coordinator/coordinator-step-definition-service', () => ({
   coordinatorStepDefinitionService: {
     read: mocks.readCoordinatorSearch,
     recordSelectionRejected: mocks.recordSelectionRejected,
-    recordSelectionSelected: mocks.recordSelectionSelected,
   },
 }))
 vi.mock('@/services/step-definition/step-definition-registry-service', async importOriginal => {
@@ -48,7 +46,6 @@ import {
   publishStepDefinitionDraftAction,
   readStepDefinitionDraftAction,
   rejectReadyStepDefinitionSelectionAction,
-  selectReadyStepDefinitionAction,
   reviewStepDefinitionDraftAction,
   reviseStepDefinitionDraftAction,
   searchReadyStepDefinitionContractsAction,
@@ -150,24 +147,6 @@ describe('Step Definition Server Actions', () => {
       surface: 'human',
       step: { id: 'browser.search', version: '1' },
       reason: 'overlap',
-    })
-  })
-
-  it('records a bounded deliberate human selection through the coordinator boundary', async () => {
-    mocks.recordSelectionSelected.mockResolvedValue({ recorded: true })
-
-    await expect(
-      selectReadyStepDefinitionAction({
-        step: { id: 'browser.search', version: '1' },
-        journeyId: 'journey-1',
-        correlationId: 'journey:journey-1',
-      }),
-    ).resolves.toMatchObject({ status: 200, success: true, data: { recorded: true } })
-    expect(mocks.recordSelectionSelected).toHaveBeenCalledWith({
-      surface: 'human',
-      step: { id: 'browser.search', version: '1' },
-      journeyId: 'journey-1',
-      correlationId: 'journey:journey-1',
     })
   })
 

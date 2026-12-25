@@ -15,8 +15,8 @@ enter the executable capsule pipeline.
 Generated human Step projections remain derived catalog assets. Their canonical sources are the operation definitions
 and handlers; generate them with `npm run operation:projections`. Do not hand-edit the generated wrappers.
 
-Repository export helpers produce a distribution-only layout described in `docs/repository-export-runtime.md`; the
-planned durable export job/endpoints are not currently implemented. These files are never read back into database
+The planned repository export is a distribution-only layout described in `docs/repository-export-runtime.md`; it is
+not currently implemented. Exported files are never read back into database
 authoring state or used as managed execution authority. The separate `appraise/collaboration/` exchange may be read
 only through its strict reviewed collaboration service.
 

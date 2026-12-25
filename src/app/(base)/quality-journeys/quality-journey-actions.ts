@@ -1,13 +1,11 @@
 'use server'
 
-import { currentRegressionScope } from '@/services/reconciliation/journey-regressions'
 import { revalidatePath } from 'next/cache'
 import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-journey-coordinator-session'
 import { z } from 'zod'
 
 import { analysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
-import { environmentSchema } from '@/constants/form-opts/environment-form-opts'
-import { hashQualityJourneyRequirement, qualityJourneyRequirementSchema } from '@/lib/quality-journey'
+import { qualityJourneyRequirementSchema } from '@/lib/quality-journey'
 import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
 import {
   managedWorkerEffortSchema,
@@ -34,22 +32,15 @@ import {
   disposeQualityJourneyScenarioComment,
   requestQualityJourneyScenarioRevision,
 } from '@/services/coordinator/quality-journey-scenario-service'
+import { getQualityJourney } from '@/services/coordinator/quality-journey-service'
 import {
-  createAppManagedJourney,
-  getQualityJourney,
-  submitDurableQualityJourneyCommand,
-} from '@/services/coordinator/quality-journey-service'
-import {
-  archiveQualityJourneyDraft,
   confirmQualityJourneyDraft,
-  copyQualityJourneyBriefToDraft,
   createQualityJourneyDraft,
   getQualityJourneyDraft,
   restoreQualityJourneyDraft,
   saveQualityJourneyDraft,
 } from '@/services/coordinator/quality-journey-draft-service'
 import { ServiceError, serviceErrorToActionResponse } from '@/services/shared/errors'
-import { ensureEnvironment } from '@/services/environment/environment-service'
 import type { ActionResponse } from '@/types/form/actionHandler'
 
 const id = z
@@ -58,17 +49,6 @@ const id = z
   .max(200)
   .regex(/^[A-Za-z0-9._:-]+$/)
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/)
-
-const createJourneySchema = z
-  .object({
-    requirement: qualityJourneyRequirementSchema,
-    predecessorJourneyId: id.optional(),
-    idempotencyKey: id,
-    managedWorkerProvider: managedWorkerProviderSchema.optional(),
-    managedWorkerModel: managedWorkerModelSchema.optional(),
-    managedWorkerEffort: managedWorkerEffortSchema.optional(),
-  })
-  .strict()
 
 const draftRequirementSchema = qualityJourneyRequirementSchema.partial().strict()
 const workerPreferencesSchema = {
@@ -107,7 +87,6 @@ const confirmDraftSchema = z
     browserGrant: analysisBrowserGrant.optional(),
   })
   .strict()
-const copyDraftSchema = z.object({ journeyId: id, idempotencyKey: id }).strict()
 
 const answerQuestionSchema = z
   .object({
@@ -249,70 +228,6 @@ async function checkJourneyProvider(projectId: string, provider: ManagedWorkerPr
   return {}
 }
 
-export async function createQualityJourneyAction(input: unknown): Promise<ActionResponse> {
-  try {
-    const value = createJourneySchema.parse(input)
-    const project = await requireActiveProjectForMutation()
-    if (!(await currentRegressionScope(project.id, value.requirement)))
-      throw new ServiceError('Regression coverage changed. Refresh the review before starting.', 'CONFLICT')
-    const connection = await checkJourneyProvider(
-      project.id,
-      value.managedWorkerProvider ?? 'CODEX',
-      value.managedWorkerModel,
-    )
-    const requirement = value.requirement
-    const created = await createAppManagedJourney({
-      targetProjectId: project.id,
-      idempotencyKey: value.idempotencyKey,
-      requirement,
-      ...connection,
-      ...(value.managedWorkerProvider ? { managedWorkerProvider: value.managedWorkerProvider } : {}),
-      ...(value.managedWorkerModel ? { managedWorkerModel: value.managedWorkerModel } : {}),
-      ...(value.managedWorkerEffort ? { managedWorkerEffort: value.managedWorkerEffort } : {}),
-      ...(value.predecessorJourneyId ? { predecessorJourneyId: value.predecessorJourneyId } : {}),
-    })
-    const journey = created.journey
-
-    if (journey.stage === 'INTAKE') {
-      const result = await submitDurableQualityJourneyCommand(
-        {
-          schemaVersion: 'appraise.quality-journey/v1',
-          commandId: `submit-requirement:${value.idempotencyKey}`,
-          journeyId: journey.journeyId,
-          targetProjectId: project.id,
-          actor: 'USER',
-          command: 'SUBMIT_REQUIREMENT',
-          expectedStateHash: journey.stateHash,
-          idempotencyKey: `submit-requirement:${value.idempotencyKey}`,
-          inputArtifactRefs: [],
-          payload: {
-            journeyRevisionId: journey.activeRevisionIds.journey,
-            requirementHash: hashQualityJourneyRequirement(requirement),
-          },
-        },
-        undefined,
-        trustedHumanCoordinatorSession,
-      )
-      if (result.outcome !== 'COMMITTED')
-        throw new ServiceError(
-          'Requirement submission did not commit. Refresh the journey and retry safely.',
-          'CONFLICT',
-        )
-    }
-
-    const continuationError = await scheduleStartedJourney(journey.journeyId, project.id)
-    revalidatePath('/quality-journeys')
-    revalidatePath(`/quality-journeys/${journey.journeyId}`)
-    return {
-      status: 201,
-      success: true,
-      data: { journeyId: journey.journeyId, ...(continuationError ? { continuationError } : {}) },
-    }
-  } catch (error) {
-    return qualityJourneyActionError(error)
-  }
-}
-
 export async function createQualityJourneyDraftAction(
   input: unknown,
   targetProjectId?: string,
@@ -323,16 +238,6 @@ export async function createQualityJourneyDraftAction(
     const result = await createQualityJourneyDraft({ ...value, targetProjectId: project.id })
     revalidatePath('/quality-journeys')
     return { status: result.replayed ? 200 : 201, success: true, data: result }
-  } catch (error) {
-    return qualityJourneyActionError(error)
-  }
-}
-
-export async function getQualityJourneyDraftAction(input: unknown): Promise<ActionResponse> {
-  try {
-    const value = z.object({ draftId: id }).strict().parse(input)
-    const project = await requireActiveProjectForMutation()
-    return { status: 200, success: true, data: await getQualityJourneyDraft({ ...value, targetProjectId: project.id }) }
   } catch (error) {
     return qualityJourneyActionError(error)
   }
@@ -350,10 +255,6 @@ export async function saveQualityJourneyDraftAction(
       saveQualityJourneyDraft({ ...value, ...(recoverCommittedSave === true ? { recoverCommittedSave: true } : {}) }),
     targetProjectId,
   )
-}
-
-export async function archiveQualityJourneyDraftAction(input: unknown): Promise<ActionResponse> {
-  return mutateQualityJourneyDraft(input, moveDraftSchema, archiveQualityJourneyDraft)
 }
 
 export async function restoreQualityJourneyDraftAction(
@@ -393,37 +294,6 @@ export async function confirmQualityJourneyDraftAction(
       status: result.replayed ? 200 : 201,
       success: true,
       data: { ...result, ...(continuationError ? { continuationError } : {}) },
-    }
-  } catch (error) {
-    return qualityJourneyActionError(error)
-  }
-}
-
-export async function copyQualityJourneyBriefToDraftAction(input: unknown): Promise<ActionResponse> {
-  try {
-    const value = copyDraftSchema.parse(input)
-    const project = await requireActiveProjectForMutation()
-    const result = await copyQualityJourneyBriefToDraft({ ...value, targetProjectId: project.id })
-    revalidatePath('/quality-journeys')
-    return { status: result.replayed ? 200 : 201, success: true, data: result }
-  } catch (error) {
-    return qualityJourneyActionError(error)
-  }
-}
-
-const ensureIntakeEnvironmentSchema = z.object({ allowCreate: z.literal(true), proposal: environmentSchema }).strict()
-
-export async function ensureQualityJourneyIntakeEnvironmentAction(input: unknown): Promise<ActionResponse> {
-  try {
-    const value = ensureIntakeEnvironmentSchema.parse(input)
-    const project = await requireActiveProjectForMutation()
-    const result = await ensureEnvironment(value, project.id)
-    revalidatePath('/quality-journeys')
-    revalidatePath('/environments')
-    return {
-      status: result.outcome === 'created' ? 201 : 200,
-      success: true,
-      data: { environment: result.environment, outcome: result.outcome },
     }
   } catch (error) {
     return qualityJourneyActionError(error)

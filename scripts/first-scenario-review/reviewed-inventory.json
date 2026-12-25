@@ -14,7 +14,6 @@
       "src/services/test-suite/test-suite-service.ts": "f8816c5ddde4cdc0154c14243adf4dfe2b2456b24d28770469ca260fb4a339d8",
       "src/services/module/module-service.ts": "ae38cf6010c83d2390e2404834525292c7555670321d716870e2bd802fa1fac9",
       "src/services/tag/tag-service.ts": "e6b7295652e8d30142876592135f26d1dd2caf5c899070e5f77b82f2f431c0f0",
-      "src/lib/module-hierarchy-builder.ts": "cb6a73822aa999ab5609fcc6931eb04c69824eadfbf5f2028cf734e613057265",
       "src/lib/test-suite-identifier-service.ts": "961552e0090b9fb61cb55edf088ab244fdaae7424bd2549fce0b32b54f6f40e5",
       "src/services/locator/locator-service.ts": "fea341c2126120ec00cccea2cf9f2085dfa9616a004d6d0b0a4c211d708d068a",
       "src/services/locator-group/locator-group-service.ts": "efcf8590e815dba888c3a39545aa87d3997a2add41fc24139984a6a3cdf054bc",

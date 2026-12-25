@@ -90,11 +90,6 @@ const commandModeLabels: Record<SearchCommandMode, string> = {
   'search-test-run': 'Search Test Run',
 }
 
-export type NavigationCommandGroupOptions = {
-  /** Retained until the provider configuration prop is removed from the layout shell. */
-  providerRunsEnabled?: boolean
-}
-
 export type NavigationSection = {
   label: string
   items: NavigationCommandItem[]
@@ -157,13 +152,11 @@ function getSystemSection(): NavigationSection {
   }
 }
 
-export function getSidebarNavigationSections(_options: NavigationCommandGroupOptions = {}): NavigationSection[] {
-  void _options
+export function getSidebarNavigationSections(): NavigationSection[] {
   return [getControlSection(), getExecutionSection(), getLibrarySection(), getSystemSection()]
 }
 
-export function getNavigationCommandGroups(_options: NavigationCommandGroupOptions = {}): NavigationCommandGroup[] {
-  void _options
+export function getNavigationCommandGroups(): NavigationCommandGroup[] {
   const [control, execution, library, system] = getSidebarNavigationSections()
 
   return [

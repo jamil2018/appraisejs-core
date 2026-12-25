@@ -97,8 +97,7 @@ page/form/table under `src/app/(base)`.
 For database/schema work, read `prisma/schema.prisma` first and check affected services, actions, migrations, sync
 scripts, and tests before changing the model.
 
-For authored test structure or repository export behavior, follow `docs/automation-sync-rules.md`, then check
-`src/lib/repository-export/` and the explicit export service. Database-owned authored entities and runtime capsules
+For authored test structure or repository export behavior, follow `docs/automation-sync-rules.md`. Database-owned authored entities and runtime capsules
 never import from or synchronize bidirectionally with `automation/`.
 
 For test execution, reports, or logs, follow `docs/test-run-runtime.md`, then start with
