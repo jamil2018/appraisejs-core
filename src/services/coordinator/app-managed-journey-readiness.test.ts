@@ -48,6 +48,17 @@ it('makes a ready Codex available by default and only probes Claude Code when en
   expect(mocks.claudeStatus).not.toHaveBeenCalled()
 })
 
+it('does not offer setup for a provider this computer cannot run', async () => {
+  mocks.claudeStatus.mockResolvedValue({ state: 'unavailable', hostUnsupported: true, message: 'Not on Windows yet.' })
+  const result = await getManagedJourneyProviderReadiness(scope)
+  expect(result.CLAUDE_CODE).toMatchObject({
+    ready: false,
+    state: 'unavailable',
+    reason: 'Not on Windows yet.',
+    actionLabel: 'See options',
+  })
+})
+
 it('routes an observed Claude sign-in need to guided setup and keeps Codex availability separate', async () => {
   mocks.claudeStatus.mockResolvedValue({ state: 'disconnected' })
   const result = await getManagedJourneyProviderReadiness(scope)

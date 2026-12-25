@@ -30,12 +30,16 @@ Closing an external tab alone may leave the provider waiting for up to five minu
 the pending attempt and lets you reconnect. It does not clear a saved account.
 
 - **ChatGPT** — Choose **Connect ChatGPT** and authorize the intended account. If your browser blocks the new tab,
-  choose **Continue with ChatGPT**. Use macOS Keychain or a Linux
-  desktop with Secret Service and `secret-tool`. On Node 20 also provide the SQLite CLI.
+  choose **Continue with ChatGPT**. Use macOS Keychain, Windows Credential Manager or a Linux
+  desktop with Secret Service and `secret-tool`. On Node 20 also provide the SQLite CLI. On Windows use
+  Node 22.13 or later, and keep your user folder on an NTFS drive.
 - **Claude Code** — On macOS install the native CLI, use Keychain and start the server with
   `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. Connect Claude Code in Appraise.
 - **Grok Build** — On macOS connect from Appraise so it can stage and verify its CLI bundle.
   An existing desktop sign-in alone does not establish the Appraise connection.
+
+On Windows, connect ChatGPT for Chat and Journeys. Claude Code and Grok Build cannot connect there yet because
+Appraise cannot isolate their command-line tools or protect their saved sign-ins as it does on macOS.
 
 Select the lookup provider in Chat. Try asking “How many active scenarios are in this project?”
 Check the answer against the local command. If no models appear, check the account and host prerequisites,

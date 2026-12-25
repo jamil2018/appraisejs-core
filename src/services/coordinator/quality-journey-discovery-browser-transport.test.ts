@@ -42,7 +42,12 @@ async function flush() {
 let child: OwnedChild
 let groupAlive: boolean
 let kill: MockInstance<typeof process.kill>
+// These cases cover the POSIX process group. Windows jobs are covered by src/lib/windows/process-job.test.ts
+// and by the native production integration tests.
+const hostPlatform = process.platform
+const setPlatform = (value: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value })
 beforeEach(() => {
+  if (hostPlatform === 'win32') setPlatform('linux')
   vi.useFakeTimers()
   vi.clearAllMocks()
   child = new OwnedChild()
@@ -69,6 +74,7 @@ beforeEach(() => {
   kill = vi.spyOn(process, 'kill').mockReturnValue(true)
 })
 afterEach(() => {
+  setPlatform(hostPlatform)
   kill.mockRestore()
   vi.useRealTimers()
 })

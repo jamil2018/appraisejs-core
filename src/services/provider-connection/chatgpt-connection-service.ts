@@ -375,5 +375,5 @@ export function isChatGptReviewMode() {
 }
 
 export function isChatGptConnectionSupported() {
-  return !isChatGptReviewMode() && (platform() === 'darwin' || platform() === 'linux')
+  return !isChatGptReviewMode() && ['darwin', 'linux', 'win32'].includes(platform())
 }

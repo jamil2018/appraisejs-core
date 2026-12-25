@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process'
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
+
+import { createWindowsPrivateDirectory, isWindowsPrivate } from '@/lib/windows/private-storage'
 
 import type { ChatGptCredentials } from './chatgpt-identity'
 import { providerSecretVault, type ProviderSecretVault } from './provider-secret-vault'
@@ -31,9 +33,12 @@ function unavailable(): Error {
   return new Error('ChatGPT credential storage is unavailable on this host')
 }
 
-function requireUnix(): number {
-  if (process.platform === 'win32' || typeof process.getuid !== 'function') throw unavailable()
-  return process.getuid()
+const windows = process.platform === 'win32'
+
+/** Only the current user may own or open the entry: uid and mode on Unix, the access list on Windows. */
+function isPrivate(filename: string, stat: Stats, kind: 'directory' | 'file'): boolean {
+  if (windows) return isWindowsPrivate(filename, kind)
+  return typeof process.getuid === 'function' && stat.uid === process.getuid() && (stat.mode & 0o077) === 0
 }
 
 function validIdentity(value: string): boolean {
@@ -54,23 +59,25 @@ function registrationName(clientId: string, subject: string): string {
 }
 
 async function privateDirectory(directory: string, create: boolean): Promise<boolean> {
-  const uid = requireUnix()
   if (!path.isAbsolute(directory)) throw unavailable()
   // Check every existing component. A symlinked ancestor could otherwise redirect custody.
   const resolved = path.resolve(directory)
-  const components = resolved.split(path.sep).filter(Boolean)
   let current = path.parse(resolved).root
+  const components = resolved.slice(current.length).split(path.sep).filter(Boolean)
   for (const component of components) {
     current = path.join(current, component)
     try {
       const stat = await lstat(current)
       if (stat.isSymbolicLink() || !stat.isDirectory()) throw unavailable()
-      if (current === resolved && (stat.uid !== uid || (stat.mode & 0o077) !== 0)) {
-        throw unavailable()
-      }
+      if (current === resolved && !isPrivate(current, stat, 'directory')) throw unavailable()
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       if (!create) return false
+      if (windows && current === resolved) {
+        // The access list must exist from creation. chmod cannot add one on Windows.
+        createWindowsPrivateDirectory(current)
+        continue
+      }
       await mkdir(current, { mode: current === resolved ? PRIVATE_DIRECTORY_MODE : 0o700 }).catch(
         (mkdirError: NodeJS.ErrnoException) => {
           if (mkdirError.code !== 'EEXIST') throw mkdirError
@@ -79,45 +86,44 @@ async function privateDirectory(directory: string, create: boolean): Promise<boo
     }
   }
   const stat = await lstat(resolved)
-  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== uid || (stat.mode & 0o077) !== 0) {
-    throw unavailable()
-  }
+  if (!stat.isDirectory() || stat.isSymbolicLink() || !isPrivate(resolved, stat, 'directory')) throw unavailable()
   if ((await realpath(resolved)) !== resolved) throw unavailable()
   return true
 }
 
-async function inspectPrivateFile(filename: string, maxLinks = 1): Promise<boolean> {
-  const uid = requireUnix()
+async function inspectPrivateFile(filename: string, maxLinks = 1): Promise<Stats | undefined> {
   let stat
   try {
     stat = await lstat(filename)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
   if (
     !stat.isFile() ||
     stat.isSymbolicLink() ||
-    stat.uid !== uid ||
-    (stat.mode & 0o077) !== 0 ||
+    !isPrivate(filename, stat, 'file') ||
     stat.nlink < 1 ||
     stat.nlink > maxLinks ||
     stat.size > MAX_RECORD_BYTES
   ) {
     throw unavailable()
   }
-  return true
+  return stat
 }
 
 async function readPrivateFile(filename: string, maxLinks = 1): Promise<string | undefined> {
-  if (!(await inspectPrivateFile(filename, maxLinks))) return undefined
+  const inspected = await inspectPrivateFile(filename, maxLinks)
+  if (!inspected) return undefined
   const handle = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const stat = await handle.stat()
     if (
       !stat.isFile() ||
-      stat.uid !== requireUnix() ||
-      (stat.mode & 0o077) !== 0 ||
+      // Windows has no O_NOFOLLOW. Read only the exact file that was inspected.
+      stat.dev !== inspected.dev ||
+      stat.ino !== inspected.ino ||
+      !isPrivate(filename, stat, 'file') ||
       stat.nlink < 1 ||
       stat.nlink > maxLinks ||
       stat.size > MAX_RECORD_BYTES
@@ -148,12 +154,7 @@ async function atomicPrivateWrite(filename: string, content: string, onPublished
     await inspectPrivateFile(filename)
     await rename(temporary, filename)
     onPublished?.()
-    const directoryHandle = await open(path.dirname(filename), constants.O_RDONLY)
-    try {
-      await directoryHandle.sync()
-    } finally {
-      await directoryHandle.close()
-    }
+    await syncDirectory(path.dirname(filename))
   } finally {
     await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error
@@ -193,6 +194,8 @@ async function writeVerifiedAccount(account: CredentialFile, metadata: Credentia
 }
 
 async function syncDirectory(directory: string) {
+  // Windows cannot flush a directory handle. NTFS journals the rename itself.
+  if (windows) return
   const handle = await open(directory, constants.O_RDONLY)
   try {
     await handle.sync()

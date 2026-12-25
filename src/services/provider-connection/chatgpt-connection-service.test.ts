@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { createChatGptConnection } from './chatgpt-connection-service'
 import { createChatGptCredentialStore } from './chatgpt-credential-store'
+import { createWindowsPrivateDirectory } from '@/lib/windows/private-storage'
 import type { ProviderSecretVault } from './provider-secret-vault'
 
 const secrets = new Map<string, Buffer>()
@@ -48,13 +49,15 @@ function signedIdToken(nonce: string) {
 }
 
 async function setup(vault: ProviderSecretVault = fixtureVault) {
-  const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-oauth-test-'))
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-oauth-test-'))
+  const directory = process.platform === 'win32' ? path.join(root, 'owned') : root
+  if (directory !== root) createWindowsPrivateDirectory(directory)
   const store = createFixtureStore(directory, vault)
   const fetchProvider = vi.fn<typeof fetch>()
   const connection = createChatGptConnection(store, fetchProvider)
   const dispose = async () => {
     await connection.cancel()
-    await rm(directory, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true })
   }
   return { directory, store, connection, fetchProvider, dispose }
 }
@@ -88,7 +91,7 @@ function authorize(callback: URL) {
   return fetch(callback)
 }
 
-describe.skipIf(process.platform === 'win32')('ChatGPT loopback sign-in', () => {
+describe('ChatGPT loopback sign-in', () => {
   it('reports an inaccessible local profile before creating a vault key', async () => {
     const create = vi.fn(fixtureVault.create)
     const { connection, store, fetchProvider, dispose } = await setup({ ...fixtureVault, create })

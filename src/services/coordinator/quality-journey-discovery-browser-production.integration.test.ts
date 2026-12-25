@@ -354,7 +354,8 @@ describe.each([true, false])(
   'production discovery CDP adapter (headless=%s)',
   { timeout: nativeCaseTimeoutMs },
   headless => {
-    it(
+    // Delays POSIX signal delivery. A Windows job stops synchronously and has no signal to delay.
+    it.skipIf(process.platform === 'win32')(
       'retains the paused worker barrier until its owned group stops under delayed signal delivery',
       async () => {
         const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process')

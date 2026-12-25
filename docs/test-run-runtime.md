@@ -108,6 +108,12 @@ Its supervisor joins a private [Windows job object](https://learn.microsoft.com/
 before launch. Completion requires browser closure and a drained job. A forced cleanup without those
 acknowledgements remains unverified. Native execution still requires a POSIX host.
 
+The Discovery browser also runs in a job on Windows. The Appraise server holds the only job handle, so stopping the
+browser stops every process it started, and a server crash does the same. The browser profile, the ChatGPT
+sign-in folder and the local Analysis key are created with an access list that names only the current Windows
+user. Appraise refuses to use them if that list has changed.
+`src/lib/windows/` owns both checks.
+
 Credential-bearing scenarios suppress Playwright traces and failed-step screenshots. Human IdP
 credentials and MFA codes remain in the Appraise-owned headed Discovery browser. A distinct fixture automation
 identity must be reported separately from human Auth0/MFA; neither the Environment reference nor consent alone
