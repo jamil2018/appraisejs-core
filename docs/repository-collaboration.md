@@ -56,7 +56,9 @@ After an exact decision reaches `READY`, the local UI and receipt-protected publ
 the bounded, persisted operation plan. Each iteration reloads the durable operation version and executes only its next
 pending, permission-checked step; callers cannot select a Git action or skip a boundary. A running boundary, revoked
 permission, stale version, or error stops continuation conservatively for the existing recovery/status path. An exact
-lost response still replays only its recorded completed step.
+lost response still replays only its recorded completed step. Every permission that the remaining steps need is checked
+before the first one runs. An operation that was only prepared is never advanced in the background: the scheduler
+continues it only after a decision is recorded or its first step has started.
 
 While the Appraise process is active, a single process-local five-minute scheduler observes only persisted due remote
 checks and recovers expired leases. Transient remote failures use bounded backoff. Authentication failures instead

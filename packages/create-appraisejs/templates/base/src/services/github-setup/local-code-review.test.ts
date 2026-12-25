@@ -8,7 +8,7 @@ import type { ActiveProjectContext } from '@/services/target-project/target-proj
 import { selectLocalReviewHunk } from '@/lib/repository-collaboration/review-text'
 
 import { inspectLocalCheckout, localCheckout } from './github-setup'
-import { readLocalCodeReview } from './local-code-review'
+import { readLocalCodeReview, readUnreviewablePaths } from './local-code-review'
 
 let directory: string
 let project: ActiveProjectContext
@@ -63,6 +63,24 @@ it('detects the local and upstream branch when a tag has the same name', async (
   await expect(localCheckout(directory, 'fixture/project', 'a'.repeat(64))).resolves.toMatchObject({ ok: false })
   git('config', '--add', 'remote.origin.url', 'https://github.com/fixture/other.git')
   await expect(inspectLocalCheckout(directory)).resolves.toMatchObject({ ok: true, repository: null })
+})
+
+it('names new files and unresolved conflicts, except sensitive ones', async () => {
+  expect(await readUnreviewablePaths(project)).toEqual({ untracked: [], conflicted: [] })
+  await write('case-1.playwright.cjs', 'exported\n')
+  await write('.env.local', 'private\n')
+  expect(await readUnreviewablePaths(project)).toEqual({ untracked: ['case-1.playwright.cjs'], conflicted: [] })
+  git('add', '--', 'case-1.playwright.cjs')
+  const commit = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qam']
+  git(...commit, 'Export')
+  git('checkout', '-qb', 'teammate')
+  await write('sample.txt', 'theirs\n')
+  git(...commit, 'Theirs')
+  git('checkout', '-q', 'main')
+  await write('sample.txt', 'mine\n')
+  git(...commit, 'Mine')
+  expect(() => git('merge', 'teammate')).toThrow()
+  expect(await readUnreviewablePaths(project)).toEqual({ untracked: [], conflicted: ['sample.txt'] })
 })
 
 it('keeps local diffs bounded and refuses foreign or stale hunk references', async () => {

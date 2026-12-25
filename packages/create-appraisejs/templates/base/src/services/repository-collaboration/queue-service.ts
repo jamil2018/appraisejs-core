@@ -571,17 +571,15 @@ export async function runCollaborationSchedulerTick(
   const recovered = await recoverExpiredCollaborationLeases(now, client)
   // Decisions and their response continuation are intentionally separate
   // durable boundaries. A process crash after READY must therefore be picked
-  // up by the next scheduler process, without callers naming a step.
+  // up by the next scheduler process, without callers naming a step. READY
+  // alone is only a prepared review: nobody has accepted it until a decision
+  // is recorded or its first step has started.
   const readyOperations = await client.collaborationOperation.findMany({
     where: {
       state: 'READY',
       cancelledAt: null,
       binding: { enabled: true },
-      OR: [
-        { trigger: { not: 'local-ui-chat-preparation' } },
-        { decisions: { some: {} } },
-        { steps: { some: { state: { not: 'PENDING' } } } },
-      ],
+      OR: [{ decisions: { some: {} } }, { steps: { some: { state: { not: 'PENDING' } } } }],
     },
     select: { id: true },
     take: 50,

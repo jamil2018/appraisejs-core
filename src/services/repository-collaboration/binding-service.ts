@@ -170,11 +170,21 @@ export async function requireCollaborationPermission(
   if (!binding) throw new ServiceError('Collaboration binding was not found.', 'NOT_FOUND', 404)
   if (!binding.enabled) throw new ServiceError('Collaboration is disabled for this target.', 'UNAUTHORIZED', 403)
   if (expectedPolicyVersion !== undefined && binding.policyVersion !== expectedPolicyVersion) {
-    throw new ServiceError('Collaboration policy changed after preparation.', 'CONFLICT', 409)
+    throw new ServiceError(
+      'Repository permissions changed after this was prepared. Cancel it, then prepare it again.',
+      'CONFLICT',
+      409,
+    )
   }
   const grant = await transaction.collaborationPolicyGrant.findFirst({
     where: { bindingId, permission, policyVersion: binding.policyVersion, enabled: true, revokedAt: null },
   })
-  if (!grant) throw new ServiceError(`Collaboration permission ${permission} is not granted.`, 'UNAUTHORIZED', 403)
+  if (!grant) {
+    throw new ServiceError(
+      `The ${permission.toLowerCase().replaceAll('_', ' ')} permission is off. Turn it on in Repository under Advanced permissions, then prepare again.`,
+      'UNAUTHORIZED',
+      403,
+    )
+  }
   return { binding, grant }
 }

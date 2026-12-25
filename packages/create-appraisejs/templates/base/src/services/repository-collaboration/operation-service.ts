@@ -1949,6 +1949,26 @@ async function loadContinuableAcceptedOperation(operationId: string, client: Pri
   return operation
 }
 
+/** Checked before the first step, so a missing push permission cannot strand a finished commit. */
+async function requirePermissionsForWholePlan(operationId: string, client: PrismaClient) {
+  const operation = await loadContinuableAcceptedOperation(operationId, client)
+  await client.$transaction(async transaction => {
+    const pending = await transaction.collaborationOperationStep.findMany({
+      where: { operationId, state: 'PENDING' },
+      distinct: ['requiredPermission'],
+      select: { requiredPermission: true },
+    })
+    for (const { requiredPermission } of pending) {
+      await requireCollaborationPermission(
+        transaction,
+        operation.bindingId,
+        requiredPermission,
+        operation.policyVersion,
+      )
+    }
+  })
+}
+
 async function continueOneAcceptedOperationStep(
   operation: Awaited<ReturnType<typeof loadContinuableAcceptedOperation>>,
   client: PrismaClient,
@@ -1973,6 +1993,7 @@ export async function continueAcceptedCollaborationOperation(
   client: PrismaClient = prisma,
 ) {
   const maxSteps = continuationStepLimit(input)
+  await requirePermissionsForWholePlan(input.operationId, client)
   for (let executed = 0; executed < maxSteps; executed += 1) {
     const operation = await loadContinuableAcceptedOperation(input.operationId, client)
     if (operation.state === 'COMPLETED') return publicOperation(operation)

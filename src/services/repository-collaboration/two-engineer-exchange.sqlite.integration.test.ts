@@ -399,6 +399,29 @@ describe.concurrent('two engineers sharing one project', { timeout: 60_000 }, ()
     expect(await bob.modules()).toEqual(['Checkout'])
   })
 
+  it('commits nothing when a later step of the publication is not permitted', async () => {
+    const { alice } = await pair()
+    await alice.addModule('Checkout')
+    const { policyVersion } = await updateCollaborationPolicy(
+      { bindingId: alice.binding.id, changes: { PUSH: false }, ...alice.trusted },
+      alice.client,
+    )
+    const publication = await prepareCollaborationOperation(
+      {
+        bindingId: alice.binding.id,
+        intent: 'PUBLISH',
+        idempotencyKey: 'no-push',
+        expectedPolicyVersion: policyVersion,
+      },
+      alice.client,
+    )
+    await expect(alice.finish(publication.id)).rejects.toMatchObject({
+      message: expect.stringContaining('The push permission is off.'),
+    })
+    expect(await git(alice.store, 'log', '--format=%s')).toBe('seed')
+    expect(await git(alice.store, 'status', '--porcelain')).toBe('')
+  })
+
   it('explains an item both engineers created separately', async () => {
     const { alice, bob } = await pair()
     await alice.addModule('Checkout')
