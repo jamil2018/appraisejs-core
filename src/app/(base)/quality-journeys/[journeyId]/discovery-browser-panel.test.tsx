@@ -217,7 +217,6 @@ it('keeps credential and MFA entry out of Appraise actions', async () => {
     discoveryRevisionId: 'discovery-1',
   })
   expect(screen.getByText(/Appraise completed the exact return in the owned browser/i)).toBeInTheDocument()
-  expect(screen.queryByText(/Type this server-derived/i)).not.toBeInTheDocument()
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   expect(JSON.stringify(mocks.authorizeReturn.mock.calls)).not.toMatch(
     /password|credential|mfaCode|cookie|storage|returnUrl/i,

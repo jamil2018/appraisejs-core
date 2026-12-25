@@ -3,6 +3,7 @@ import { TestRunResult, TestRunStatus, type PrismaClient } from '@prisma/client'
 import { stopOwnedProcessGroup, type OwnedProcessStopObservation } from '@/lib/process/owned-process-stop'
 import { canonicalRuntimeCapsuleJson, hashRuntimeCapsuleValue } from '@/lib/runtime-capsule/contracts'
 import { processManager } from '@/lib/test-run/process-manager'
+import { recoverOrphanedCapsuleAttempt } from '@/services/test-run/orphaned-run-recovery-service'
 
 type StopObservation = OwnedProcessStopObservation | { kind: 'never_started'; observedAt: string }
 const terminalCallbacks = new Map<string, () => Promise<void>>()
@@ -234,6 +235,8 @@ async function stopActiveAttempt(
   input: { testRunId: string; runId: string; attemptId: string; ownerToken: string },
 ): Promise<boolean> {
   const ownedProcess = processManager.get(input.runId)
+  // A run orphaned by a restart has nothing left to stop: recover it instead of waiting forever.
+  if (!ownedProcess && (await recoverOrphanedCapsuleAttempt(client, input.testRunId))) return true
   if (!ownedProcess)
     throw new Error('Capsule process ownership is unavailable; cancellation remains pending until stop is observed.')
   const observation = await stopOwnedProcessGroup(ownedProcess)

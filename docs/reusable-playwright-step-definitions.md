@@ -33,6 +33,11 @@ TypeScript workspace. Monaco provides syntax highlighting, completion, and immed
 compilation, static policy, and conformance remain the authoritative readiness gates. Server compilation diagnostics
 are also attached to the editor and retained in the verification phase.
 
+Behavioral examples run each handler in a separate Node process started with the permission model and
+`--disallow-code-generation-from-strings`, with no environment variables. The handler cannot read or write files,
+start processes or workers, or build code from strings, even if it gets past the static policy. The Node permission
+model does not restrict network access, so the static policy's ban on network globals remains part of the defence.
+
 ## Selection Order
 
 Validation authors and agents should choose browser behavior in this order:

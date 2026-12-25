@@ -494,9 +494,12 @@ export function executeCommand(command, root, env = {}, runner = spawnSync) {
   }
 }
 
+const SHARDED_UNIT_SUITE = 'npm run validate:unit -- --shard=${{ matrix.shard }}/3'
+
 const CI_COMPOSITE_ALIASES = {
+  'npm run validate:unit': [SHARDED_UNIT_SUITE],
   'npm run release:check:architecture': ['npm run quality:fallow:release', 'npm run quality:react-doctor:ci'],
-  'npm run release:check:bounded-reads': ['npm run validate:unit', 'npm run benchmark:repository-queries'],
+  'npm run release:check:bounded-reads': [SHARDED_UNIT_SUITE, 'npm run benchmark:repository-queries'],
   'npm run release:check:mcp-contract': ['npm run release:check:mcp-http'],
 }
 

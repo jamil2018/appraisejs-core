@@ -140,7 +140,16 @@ function cancellationClient() {
   let status: TestRunStatus = TestRunStatus.RUNNING
   let attemptState = 'RUNNING'
   let stopReceiptJson: string | null = null
-  const attempt = { id: 'attempt', testRunId: 'run-db', ownerToken: 'owner', state: attemptState, version: 2 }
+  const attempt = {
+    id: 'attempt',
+    testRunId: 'run-db',
+    ownerToken: 'owner',
+    state: attemptState,
+    version: 2,
+    ownedProcessGroupId: null,
+    updatedAt: new Date(0),
+    testRun: { runId: 'run-public', status, intent: 'QUALITY_JOURNEY' },
+  }
   const binding = { executionCycleId: 'cycle' }
   const client = {
     testRun: {
