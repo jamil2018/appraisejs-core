@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
 import { createProviderFixture } from '@/test/quality-journey-provider-fixture'
+import { seedHistoricalProviderRun } from '@/test/historical-provider-run-fixture'
 import {
   assertCoordinatorMutationSession,
   assertCurrentCoordinatorSession,
@@ -27,11 +28,6 @@ import {
   resumeQualityJourneyOperational as resume,
 } from './quality-journey-recovery-service'
 import { readOwnedJourneyTurnDatabaseIdentity, registerOwnedQualityJourneyTurn } from './quality-journey-owned-turns'
-import {
-  prepareQualityJourneyProviderRun,
-  claimQualityJourneyProviderIntent,
-  armQualityJourneyProviderIntent,
-} from './quality-journey-provider-run-service'
 
 type HostingMode = 'APP_SERVER_LOCAL_V1' | 'EXTERNAL_LEGACY'
 type Scope = { journeyId: string; targetProjectId: string }
@@ -692,7 +688,7 @@ describe('M12 explicit hosting mode transfer', () => {
     async retained => {
       const f = await createProviderFixture()
       cleanups.push(f.cleanup)
-      await prepareQualityJourneyProviderRun(f.prepareInput, f.client)
+      await seedHistoricalProviderRun(f.client, f.binding.attemptId)
       const owned = {
         ...f.scope,
         attemptId: f.binding.attemptId,
@@ -726,7 +722,7 @@ describe('M12 explicit hosting mode transfer', () => {
     async kind => {
       const f = await createProviderFixture()
       cleanups.push(f.cleanup)
-      const prepared = await prepareQualityJourneyProviderRun(f.prepareInput, f.client)
+      const prepared = await seedHistoricalProviderRun(f.client, f.binding.attemptId)
       const owned = {
         ...f.scope,
         attemptId: f.binding.attemptId,
@@ -780,7 +776,7 @@ describe('M12 explicit hosting mode transfer', () => {
   it('resumes mixed external and provider captures using complete owned-provider receipts while external cleanup stays UNKNOWN', async () => {
     const f = await createProviderFixture()
     cleanups.push(f.cleanup)
-    await prepareQualityJourneyProviderRun(f.prepareInput, f.client)
+    await seedHistoricalProviderRun(f.client, f.binding.attemptId)
     const externalWork = await f.client.qualityJourneyWorkItem.create({
       data: {
         id: 'mixed-external-work',
@@ -848,17 +844,11 @@ describe('M12 explicit hosting mode transfer', () => {
       const f = await createProviderFixture()
       cleanups.push(f.cleanup)
       if (kind === 'pending' || kind === 'armed') {
-        const prepared = await prepareQualityJourneyProviderRun(f.prepareInput, f.client)
-        if (kind === 'armed') {
-          const claimed = await claimQualityJourneyProviderIntent(
-            { ...f.binding, intentId: prepared.intent.id, claimOwner: 'owner' },
-            f.client,
-          )
-          await armQualityJourneyProviderIntent(
-            { ...f.binding, intentId: prepared.intent.id, claimOwner: 'owner', claimEpoch: claimed.intent.claimEpoch },
-            f.client,
-          )
-        }
+        const prepared = await seedHistoricalProviderRun(
+          f.client,
+          f.binding.attemptId,
+          kind === 'armed' ? 'ARMED' : 'PREPARED',
+        )
         // This handle is a disposable supervisor fixture, not a reconstructed process identity.
         const owned = {
           ...f.scope,

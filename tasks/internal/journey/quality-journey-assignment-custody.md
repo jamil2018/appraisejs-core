@@ -1,5 +1,9 @@
 # Original assignment credential custody
 
+> Retired on 2026-12-25. Appraise removed the native Codex qualification code this record describes. The last
+> version is in Git history at commit `5681b6d1`. For current behavior see the
+> [operator guide](../../../docs/quality-journey-operator-guide.md).
+
 This internal offline-tested component preserves Appraise assignment credentials across claim, bind and admission reply
 loss. It does not handle provider-login credentials, discover an account, authorize a new attempt or activate dispatch.
 The [offline implementation plan](../../codex-app-server-journeys/M13-OFFLINE-IMPLEMENTATION-PLAN.md) records scope.

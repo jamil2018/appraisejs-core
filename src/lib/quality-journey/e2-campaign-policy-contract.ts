@@ -11,7 +11,7 @@ const e2CampaignPolicyImmutableFields = [
   'journeyMaxNativeStarts', 'journeyMaxTurnStarts', 'maxNativeStarts',
   'maxProviderRequests', 'maxOperations', 'maxBytes', 'maxFrames', 'maxSetup', 'maxMcpCalls',
 ] as const
-export const e2CampaignPolicyCounterCaps = [
+const e2CampaignPolicyCounterCaps = [
   ['nativeStartsReserved', 'maxNativeStarts', 6],
   ['providerRequestsReserved', 'maxProviderRequests', 5],
   ['operationsReserved', 'maxOperations', 192],

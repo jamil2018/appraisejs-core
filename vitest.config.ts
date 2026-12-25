@@ -1,10 +1,5 @@
 import path from 'path'
-import { configDefaults, defineConfig } from 'vitest/config'
-
-import suites from './scripts/lib/validation-suites.json'
-
-const { sourceCustodySuites } = suites
-const runPinnedSourceCustody = process.env.APPRAISE_PINNED_SOURCE_CUSTODY === '1'
+import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   resolve: {
@@ -19,24 +14,16 @@ export default defineConfig({
     environment: 'node',
     reporters: ['default', './scripts/lib/validation-reporter.mjs'],
     setupFiles: ['./vitest.setup.ts'],
-    exclude: [
-      ...configDefaults.exclude,
-      ...(runPinnedSourceCustody ? [] : sourceCustodySuites),
-      // These suites require a fresh owned case and run through the M06 harness configs.
-      ...suites.ownedSuites,
+    include: [
+      'packages/cucumber-runtime/src/**/*.test.ts',
+      'scripts/lib/**/*.test.ts',
+      'src/services/**/*.test.ts',
+      'src/app/**/*.test.ts',
+      'src/app/**/*.test.tsx',
+      'src/actions/**/*.test.ts',
+      'src/lib/**/*.test.ts',
+      'src/components/**/*.test.ts',
+      'src/components/**/*.test.tsx',
     ],
-    include: runPinnedSourceCustody
-      ? sourceCustodySuites
-      : [
-          'packages/cucumber-runtime/src/**/*.test.ts',
-          'scripts/lib/**/*.test.ts',
-          'src/services/**/*.test.ts',
-          'src/app/**/*.test.ts',
-          'src/app/**/*.test.tsx',
-          'src/actions/**/*.test.ts',
-          'src/lib/**/*.test.ts',
-          'src/components/**/*.test.ts',
-          'src/components/**/*.test.tsx',
-        ],
   },
 })

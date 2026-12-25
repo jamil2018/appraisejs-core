@@ -1,5 +1,9 @@
 # Synthetic provider outcome custody
 
+> Retired on 2026-12-25. Appraise removed the native Codex qualification code this record describes. The last
+> version is in Git history at commit `5681b6d1`. For current behavior see the
+> [operator guide](../../../docs/quality-journey-operator-guide.md).
+
 The internal M06 synthetic lane binds an original hard-discard sender to the canonical provider intent. It can establish only fixture `NONSTART`: the original owned sink discarded every charged byte and the original sender cannot issue a delayed send. It supplies no provider, MCP or native `TERMINAL` authority and does not enable production dispatch. Full M06 and real-provider qualification remain separate from this repository repair.
 
 ## One canonical writer

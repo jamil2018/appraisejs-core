@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { nativeQualificationFeatures } from './native-qualification-configuration'
+import { managedCodexFeatures } from './managed-codex-configuration'
 import {
   classifyManagedAnalysisFailure,
   observeManagedAnalysisCleanup,
@@ -140,7 +140,7 @@ describe('managed native Analysis sender without model execution', () => {
     expect(configPath).toBe(`${root}/codex/config.toml`)
     expect(config).toContain('send a brief user-facing update in the commentary channel')
     expect(writeOptions).toEqual({ mode: 0o600, flag: 'wx' })
-    for (const [key, value] of Object.entries(nativeQualificationFeatures(true)))
+    for (const [key, value] of Object.entries(managedCodexFeatures))
       expect(config).toContain(`features.${key} = ${value}\n`)
     expect(config).toContain('web_search = "disabled"\n')
     expect(config).toContain('mcp_servers = {}\n')

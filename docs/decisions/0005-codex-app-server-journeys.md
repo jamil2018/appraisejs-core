@@ -17,6 +17,10 @@ Status: accepted direction; M00-r3 detailed design contract explicitly approved 
 Date: 2026-10-13. Authority: user explicitly retired the old plan in favor of the Codex CLI-driven mechanism.
 Supersedes: [ADR-0004](0004-stock-codex-journey-handoff.md).
 
+> 2026-12-25: the native qualification code from M05 to M13 (process supervisor, dispatch intents, outcome custody and
+> its test harnesses) was removed. Appraise runs Codex through its managed worker connection instead. The removed
+> code is in Git history at commit `5681b6d1`; stored provider rows are still honored by recovery and transfer.
+
 ## Decision
 
 Use Codex CLI's `codex app-server` as a supervised backend behind AppraiseJS, with role-scoped MCP tools. Keep human interaction inside AppraiseJS through state-driven forms, reviews, consent, recovery and results. The normal flow has no direct user-agent chat, manual prompt sending or Codex desktop switching. Provider sign-in and target-site authentication remain separately controlled.

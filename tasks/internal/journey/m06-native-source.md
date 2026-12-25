@@ -1,5 +1,9 @@
 # M06 native source assembly
 
+> Retired on 2026-12-25. Appraise removed the native Codex qualification code this record describes. The last
+> version is in Git history at commit `5681b6d1`. For current behavior see the
+> [operator guide](../../../docs/quality-journey-operator-guide.md).
+
 The [completion receipt](../../codex-app-server-journeys/m06-evidence/repository-completion-2026-10-23.json)
 closes repository work only. Overall M06, runtime and provider qualification and release authorization remained
 open. For detailed checks and stop outcomes see the [continuation record](../../codex-app-server-journeys/m06-evidence/repository-continuation-2026-10-23.json).

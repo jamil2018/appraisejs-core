@@ -1,5 +1,9 @@
 # Unregistered native Journey qualification composition
 
+> Retired on 2026-12-25. Appraise removed the native Codex qualification code this record describes. The last
+> version is in Git history at commit `5681b6d1`. For current behavior see the
+> [operator guide](../../../docs/quality-journey-operator-guide.md).
+
 C0 implements an internal native composition for a separately reviewed task packet. It is not registered with a CLI,
 route, public MCP server, scheduler or default mode. The original production supervisor and provider-child refusal
 functions remain unconditional. Implementing this source and passing offline tests allocates no native process,

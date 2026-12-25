@@ -1,16 +1,4 @@
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readSync,
-  readlinkSync,
-  realpathSync,
-  statSync,
-  symlinkSync,
-  unlinkSync,
-} from 'node:fs'
+import { lstatSync, readlinkSync, realpathSync, symlinkSync, unlinkSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 
 function requireMetadata(condition: unknown): asserts condition {
@@ -48,47 +36,9 @@ export function describeNativeCredential(path: string) {
     mode: '384'
   }>
 }
-export type NativeCredentialDescriptor = ReturnType<typeof describeNativeCredential>
-export function verifyNativeCredential(expected: NativeCredentialDescriptor) {
+type NativeCredentialDescriptor = ReturnType<typeof describeNativeCredential>
+function verifyNativeCredential(expected: NativeCredentialDescriptor) {
   requireMetadata(isDeepStrictEqual(describeNativeCredential(expected.path), expected))
-}
-export function assertNativePublicInput(path: string, source: NativeCredentialDescriptor) {
-  const metadata = statSync(path, { bigint: true })
-  requireMetadata(
-    metadata.isFile() &&
-      realpathSync(path) !== source.canonicalPath &&
-      !(String(metadata.dev) === source.dev && String(metadata.ino) === source.ino),
-  )
-}
-/** One original descriptor: guard the opened object before bytes, and bound growth as well as initial size. */
-export function readNativePublicBytes(path: string, source: NativeCredentialDescriptor, maxBytes = 512 * 1024 * 1024) {
-  requireMetadata(Number.isSafeInteger(maxBytes) && maxBytes > 0 && maxBytes <= 512 * 1024 * 1024)
-  verifyNativeCredential(source)
-  assertNativePublicInput(path, source)
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-  try {
-    const original = fstatSync(fd, { bigint: true })
-    requireMetadata(original.isFile() && original.size <= BigInt(maxBytes))
-    requireMetadata(!(String(original.dev) === source.dev && String(original.ino) === source.ino))
-    const chunks: Buffer[] = []
-    let count = 0
-    while (true) {
-      const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, maxBytes - count + 1))
-      const bytes = readSync(fd, chunk, 0, chunk.length, null)
-      if (!bytes) break
-      count += bytes
-      requireMetadata(count <= maxBytes)
-      chunks.push(chunk.subarray(0, bytes))
-    }
-    const final = fstatSync(fd, { bigint: true })
-    requireMetadata(final.size === BigInt(count))
-    for (const key of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'nlink'] as const)
-      requireMetadata(final[key] === original[key])
-    verifyNativeCredential(source)
-    return Buffer.concat(chunks, count)
-  } finally {
-    closeSync(fd)
-  }
 }
 function describeLink(path: string) {
   const metadata = lstatSync(path, { bigint: true })

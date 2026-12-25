@@ -8,6 +8,10 @@
 
 # Journey provider dispatch and wake intent
 
+> Retired on 2026-12-25. Appraise removed the native Codex qualification code this record describes. The last
+> version is in Git history at commit `5681b6d1`. For current behavior see the
+> [operator guide](../../../docs/quality-journey-operator-guide.md).
+
 M04 adds SQLite-backed internal persistence and deterministic service verification. Production app-server dispatch remains blocked. No provider process, authentication, model inference, background supervisor, automatic retry or public managed opt-in is supplied by this slice. See [hosting and sessions](../../../docs/quality-journey-host-sessions.md) and the [approved M04 plan](../../codex-app-server-journeys/m04-provider-dispatch-wake-intent-plan-01.md).
 
 ## Identity and transaction ownership

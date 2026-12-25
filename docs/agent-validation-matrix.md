@@ -54,9 +54,7 @@ the real-host probe protocol and preserve or explicitly disclaim each receipt.
 
 `npm run validate:unit -- src/lib/pagination.test.ts` and exact log-tail utility filters skip Cucumber setup.
 Other filters and full runs keep runtime preparation. Native parity requires `APPRAISE_NATIVE_PARITY=1`.
-The four custody suites use a separate `APPRAISE_PINNED_SOURCE_CUSTODY=1` selection. Keep the seven M06
-owned-case exclusions in `vitest.config.ts` isolated. Report skipped tests separately. Do not infer that
-browser specs ran from a unit result or that declared CI commands ran from the registry check.
+Report skipped tests separately. Do not infer that browser specs ran from a unit result or that declared CI commands ran from the registry check.
 
 ## Development validation registry
 

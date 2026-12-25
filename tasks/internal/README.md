@@ -33,5 +33,6 @@ The [retired desktop register](qualification/desktop/stock-codex/TASK_REGISTER.m
 GC3 decision. Treat its instructions as historical. Original manifest paths under
 `codex/development plan/appraise-0.5/product direction/managed-quality-journey-coordinator/` now map to
 [the desktop evidence tree](qualification/desktop/stock-codex/). Keep hashes and recorded paths as issued.
-For the P0.R2f reproduction script use [the repository copy](../../scripts/qualify-p0-r2f-serializer.py).
+The P0.R2f reproduction script, the M05 to M13 native Codex code and their test harnesses were removed on
+2026-12-25. Read them in Git history at commit `5681b6d1`.
 The frozen patch 11 README references an unavailable correction plan. Use the M06 source record above for assembly requirements.

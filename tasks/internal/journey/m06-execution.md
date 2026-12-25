@@ -1,5 +1,9 @@
 # M06 execution fixtures and custody
 
+> Retired on 2026-12-25. Appraise removed the native Codex qualification code this record describes. The last
+> version is in Git history at commit `5681b6d1`. For current behavior see the
+> [operator guide](../../../docs/quality-journey-operator-guide.md).
+
 ## M06 execution resource reservation
 
 The E2 reservation implementation remains behind `UNSUPPORTED_E2_INVALIDATION`. Within its owning transaction,

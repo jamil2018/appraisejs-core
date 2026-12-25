@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient, QualityJourneyWorkItem, QualityJourneyWorkAuthorization } from '@prisma/client'
-import { providerIntentPolicy } from '@/lib/quality-journey/provider-intent-contract'
+
+/** Attempts one authorization and one clarification round may use. */
+export const analysisMaxAttempts = 3
 
 /** Successful local clarification rounds keep their audit ordinals but consume no retry capacity.
  * Start the next retry budget after the most recent answered charter, including any earlier failures. */
@@ -27,6 +29,6 @@ export async function readAnalysisFollowupAttemptBudget(
     lifetimeAttempts,
     lastClarificationAttempt: lastClarification?.submittedAttempt.attempt ?? 0,
     currentAttempt: item.currentAttempt,
-    maxAttempts: providerIntentPolicy.maxAttempts,
+    maxAttempts: analysisMaxAttempts,
   }
 }
