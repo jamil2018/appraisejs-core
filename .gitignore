@@ -73,23 +73,5 @@ packages/locator-picker-companion/dist/*
 .appraise/
 **/.appraisejs-local-analysis/
 
-# Graphify local-only cache and machine state
-/graphify-out/
-packages/create-appraisejs/templates/**/graphify-out/
-codex/**/graphify-out/
-graphify-out/cache/
-graphify-out/memory/
-graphify-out/.graphify_*
-graphify-out/cost.json
-graphify-out/manifest.json
-**/graphify-out/cache/
-**/graphify-out/memory/
-**/graphify-out/.graphify_*
-**/graphify-out/cost.json
-**/graphify-out/manifest.json
-**/graphify-out/.graphify_labels.json
-**/graphify-out/.graphify_analysis.json
-# Graphify pre-rebuild safety snapshots (canonical outputs are versioned above)
-**/graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
-
-**/graphify-out/.harness-freshness.json
+# Graphify graphs are generated locally and never committed
+**/graphify-out/

@@ -47,7 +47,7 @@ baselines and release-readiness contract they reference. The bundled pre-commit 
 `scripts/run-eslint-commit.mjs` against the Git index before the Fallow and React Doctor checks.
 Keep the script, ESLint configuration and package command in sync through template preparation.
 
-Every `graphify-out/` directory is excluded from the prepared template. Repository graphs support AppraiseJS
+Every `graphify-out/` directory is excluded from the prepared template. Locally built graphs support AppraiseJS
 development and should not increase the installed scaffold or published `create-appraisejs` package size.
 Appraise's local managed-worker owner key directory is excluded from template preparation, including under `prisma/`.
 

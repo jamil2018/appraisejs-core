@@ -38,12 +38,6 @@ const selectionRejectionSchema = z.object({
   correlationId: correlationIdSchema.optional(),
   journeyId: z.string().min(1).max(200).optional(),
 })
-const selectionAcceptedSchema = z.object({
-  surface: telemetrySurfaceSchema,
-  step: telemetryStepSchema,
-  correlationId: correlationIdSchema.optional(),
-  journeyId: z.string().min(1).max(200).optional(),
-})
 
 type ReadOperationHandler = (
   services: StepDefinitionServices,
@@ -345,21 +339,6 @@ function createCoordinatorStepDefinitionService() {
         ...(event.correlationId ? { correlationId: event.correlationId } : {}),
         ...(event.journeyId ? { journeyId: event.journeyId } : {}),
         payload: { reason: event.reason },
-      })
-      return { recorded: true }
-    },
-
-    async recordSelectionSelected(input: unknown) {
-      const event = selectionAcceptedSchema.parse(input)
-      await recordStepDefinitionTelemetry(prisma, {
-        surface: event.surface,
-        outcome: 'selection_selected',
-        step: event.step,
-        ...(event.correlationId || event.journeyId
-          ? { correlationId: event.correlationId ?? `journey:${event.journeyId}` }
-          : {}),
-        ...(event.journeyId ? { journeyId: event.journeyId } : {}),
-        payload: {},
       })
       return { recorded: true }
     },

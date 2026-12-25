@@ -118,29 +118,6 @@ export async function rejectReadyStepDefinitionSelectionAction(input: {
   )
 }
 
-// Records a deliberate human selection without retaining the search text or UI input.
-export async function selectReadyStepDefinitionAction(input: {
-  step: { id: string; version: string }
-  journeyId?: string
-  correlationId?: string
-}): Promise<ActionResponse> {
-  return respond(() =>
-    coordinatorStepDefinitionService.recordSelectionSelected({
-      surface: 'human',
-      step: readyStepReferenceSchema.parse(input.step),
-      ...(input.journeyId ? { journeyId: z.string().min(1).max(200).parse(input.journeyId) } : {}),
-      ...(input.correlationId
-        ? {
-            correlationId: z
-              .string()
-              .regex(/^[a-zA-Z0-9._:-]{1,100}$/)
-              .parse(input.correlationId),
-          }
-        : {}),
-    }),
-  )
-}
-
 export async function listReadyStepDefinitionOptionsAction(): Promise<ActionResponse> {
   return respond(async () => {
     const rows = await registry.listAllReady()

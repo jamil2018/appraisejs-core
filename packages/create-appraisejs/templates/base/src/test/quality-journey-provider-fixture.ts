@@ -16,7 +16,7 @@ import {
 } from '@/services/coordinator/quality-journey-service'
 
 /** Real canonical claim/admission fixture. It supplies no provider transport. */
-export async function addManagedProviderAssignment(client: PrismaClient, targetProjectId: string, key = 'primary') {
+async function addManagedProviderAssignment(client: PrismaClient, targetProjectId: string, key = 'primary') {
   const principalId = `project:m04-${key}`
   const principal = { principalId, assurance: 'PROJECT_CREDENTIAL_ONLY' as const }
   const assignmentSecret = `synthetic-m04-${key}-${'s'.repeat(32)}`

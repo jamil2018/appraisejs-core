@@ -143,7 +143,7 @@ export type ExternalQualityJourneySubmissionBinding = CoordinatorSessionBinding 
   principal: ExternalAnalyzerProjectPrincipal
 }
 
-export async function authenticateExternalQualityJourneySubmission(
+async function authenticateExternalQualityJourneySubmission(
   input: ExternalQualityJourneySubmissionBinding,
   client: Db,
 ) {

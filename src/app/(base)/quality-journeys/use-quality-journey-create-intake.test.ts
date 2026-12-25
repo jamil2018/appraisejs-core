@@ -10,17 +10,14 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   push: vi.fn(),
   toast: vi.fn(),
-  ensureEnvironment: vi.fn(),
   fetch: vi.fn(),
 }))
 
 vi.mock('@/lib/quality-journey/requirement-browser', () => ({ hashQualityJourneyRequirementForBrowser: mocks.hash }))
 vi.mock('@/hooks/use-toast', () => ({ toast: mocks.toast }))
 vi.mock('./quality-journey-actions', () => ({
-  archiveQualityJourneyDraftAction: vi.fn(),
   confirmQualityJourneyDraftAction: mocks.confirm,
   createQualityJourneyDraftAction: mocks.create,
-  ensureQualityJourneyIntakeEnvironmentAction: mocks.ensureEnvironment,
   restoreQualityJourneyDraftAction: vi.fn(),
   saveQualityJourneyDraftAction: mocks.save,
 }))

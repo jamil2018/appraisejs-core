@@ -7,7 +7,6 @@ import { ThemeProvider } from '@/components/theme/theme-provider'
 import { Toaster } from '@/components/ui/toaster'
 import AppSidebar, { type RecentWorkspaceItem } from '@/components/navigation/app-sidebar'
 import MobileNavigation from '@/components/navigation/mobile-navigation'
-import { isProviderNativeRunsEnabled } from '@/lib/feature-flags'
 import { listProjectNavigationOptions, readActiveProjectCookie } from '@/lib/active-project'
 import { listRecentProjectConversations } from '@/services/conversation/conversation-service'
 import { listRecentJourneyNavigation } from '@/services/coordinator/quality-journey-query-service'
@@ -108,7 +107,6 @@ export default async function RootLayout({
     )
   }
 
-  const providerRunsEnabled = isProviderNativeRunsEnabled()
   const [projectOptions, cookieProjectId] = await Promise.all([
     listProjectNavigationOptions(),
     readActiveProjectCookie(),
@@ -155,7 +153,6 @@ export default async function RootLayout({
             </a>
             <AppSidebar
               authoringNavigation={authoringNavigation}
-              providerRunsEnabled={providerRunsEnabled}
               projects={projectOptions}
               cookieProjectId={cookieProjectId}
               recentItems={recentItems}
@@ -164,7 +161,6 @@ export default async function RootLayout({
               <MobileNavigation
                 recentItems={recentItems}
                 authoringNavigation={authoringNavigation}
-                providerRunsEnabled={providerRunsEnabled}
                 projects={projectOptions}
                 cookieProjectId={cookieProjectId}
               />

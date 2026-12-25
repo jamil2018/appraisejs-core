@@ -97,8 +97,7 @@ page/form/table under `src/app/(base)`.
 For database/schema work, read `prisma/schema.prisma` first and check affected services, actions, migrations, sync
 scripts, and tests before changing the model.
 
-For authored test structure or repository export behavior, follow `docs/automation-sync-rules.md`, then check
-`src/lib/repository-export/` and the explicit export service. Database-owned authored entities and runtime capsules
+For authored test structure or repository export behavior, follow `docs/automation-sync-rules.md`. Database-owned authored entities and runtime capsules
 never import from or synchronize bidirectionally with `automation/`.
 
 For test execution, reports, or logs, follow `docs/test-run-runtime.md`, then start with
@@ -126,10 +125,9 @@ repeated state/error behavior. Do not introduce catch-all CRUD frameworks or pas
 boundaries and any Server Action behavior that parses, scopes, invalidates caches, or maps error envelopes.
 
 For Graphify setup or repo graph work, follow `docs/agent-graphify.md`. Use the Python package `graphifyy` and CLI
-`graphify`; do not add the unrelated Node package `@sentropic/graphify`. When safe source changes touch committed
-graph scopes, run `npm run graphify:auto` before finishing. When changing Graphify behavior or graph-update logic,
-load and follow the `graphify` skill for any required `graphify-out/` output updates instead of hand-editing those
-outputs. For existing-graph navigation, use `npm run graphify:query -- "<question>"`,
+`graphify`; do not add the unrelated Node package `@sentropic/graphify`. Graphs are local, Git-ignored output: build one
+with `npm run graphify:build` when navigation needs it, and never commit `graphify-out/` files. When changing Graphify
+behavior or graph-update logic, load and follow the `graphify` skill. For navigation with a built graph, use `npm run graphify:query -- "<question>"`,
 `npm run graphify:path -- "<source>" "<target>"`, or `npm run graphify:explain -- "<node>"`; these wrappers select
 the canonical `src/graphify-out/graph.json`. Do not run bare root-level `graphify query`, `path`, or `explain` commands.
 
