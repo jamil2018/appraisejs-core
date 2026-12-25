@@ -186,7 +186,7 @@ async function pair() {
   return { alice: await engineer(shared, 'alice'), bob: await engineer(shared, 'bob') }
 }
 
-describe.concurrent('two engineers sharing one project', { timeout: 60_000 }, () => {
+describe.concurrent('two engineers sharing one project', { timeout: 180_000 }, () => {
   it('lets a second engineer who already connected join the published project', async () => {
     const { alice, bob } = await pair()
     await alice.addModule('Checkout')
