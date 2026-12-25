@@ -37,12 +37,22 @@ export type ClaudeCodeConnectionStatus = {
   attemptId?: string
   message?: string
   requiresDisconnect?: true
+  hostUnsupported?: true
 }
 
-const unavailable: ClaudeCodeConnectionStatus = {
-  state: 'unavailable',
-  message: 'Set up a verified Claude Code installation on the Appraise macOS host to connect.',
-}
+// Claude Code keeps its sign-in in a plain file on Windows and has no sandbox there, so Appraise
+// cannot protect the connection the way it does with Keychain and sandbox-exec.
+const unavailable: ClaudeCodeConnectionStatus =
+  process.platform === 'win32'
+    ? {
+        state: 'unavailable',
+        hostUnsupported: true,
+        message: 'Claude Code cannot connect on Windows yet. Connect ChatGPT instead.',
+      }
+    : {
+        state: 'unavailable',
+        message: 'Set up a verified Claude Code installation on the Appraise macOS host to connect.',
+      }
 
 const authStatus = z.object({
   loggedIn: z.boolean(),

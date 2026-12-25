@@ -17,14 +17,14 @@ your client and call `project_diagnostic` against the intended workspace to veri
 ## Provider setup and Journey operation
 
 Open **Settings → Agent setup** in the running app to connect a provider for reviewed project-chat lookups. ChatGPT
-uses browser consent and private OS credential storage on macOS or Linux; Linux needs desktop Secret Service and
+uses browser consent and private OS credential storage on macOS, Windows or Linux; Windows needs Node 22.13 or later, and Linux needs desktop Secret Service and
 `secret-tool`. Claude Code requires a verified, digest-pinned official executable and its own sign-in on a supported
 Mac. Grok Build requires a pinned official CLI bundle and its own sign-in on a supported Mac. Settings reports unavailable
 providers and connection failures without making another provider a prerequisite. A saved lookup still needs its own
 review before sending it to the selected provider. Native Codex lookups require a configured, verified macOS
 app-server executable and a connected ChatGPT account.
 
-For a managed Quality Journey on a supported Mac, choose the installed **Managed worker** on the Journey brief.
+For a managed Quality Journey, use ChatGPT on Windows or Linux, or any provider on a supported Mac. Choose the installed **Managed worker** on the Journey brief.
 The saved worker choice is separate from the project-chat lookup provider. Appraise manages eligible role work and
 waits at its own review and execution-consent gates; installing a CLI or opening its sign-in screen does not start a
 Journey. Read the current Journey stage and blockers before acting.

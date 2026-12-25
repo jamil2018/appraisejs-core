@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client'
 import { spawnSync } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { assertDatabaseCompatibility, databaseCompatibilityUrl } from './lib/database-compatibility.mjs'
 
 try {
@@ -18,7 +19,9 @@ try {
     // before deploy rather than adopting or overwriting that storage.
     readiness = await assertDatabaseCompatibility({ allowPending: true })
   }
-  const result = spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['prisma', 'migrate', 'deploy'], {
+  // Run the CLI through Node. Windows refuses to spawn npx.cmd without a shell.
+  const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js')
+  const result = spawnSync(process.execPath, [prismaCli, 'migrate', 'deploy'], {
     stdio: 'inherit',
     env: process.env,
   })

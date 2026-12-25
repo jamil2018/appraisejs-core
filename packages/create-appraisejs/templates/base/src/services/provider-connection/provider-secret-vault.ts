@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { timingSafeEqual } from 'node:crypto'
+import { Entry } from '@napi-rs/keyring'
 
 export type ProviderSecretVault = {
   checkDefaultKeychain?(): Promise<void>
@@ -41,12 +42,33 @@ function invoke(tool: string, args: string[], input?: string) {
   })
 }
 
+// Windows Credential Manager encrypts each entry for the signed-in Windows account.
+// The key goes straight to the system API, so no child process ever sees it.
+function windowsEntry<T>(id: string, run: (entry: Entry) => T): T {
+  try {
+    return run(new Entry(service, id))
+  } catch {
+    throw unavailable()
+  }
+}
+
 function validateId(id: string) {
   if (!identifierPattern.test(id)) throw unavailable()
 }
 
+function readWindows(id: string) {
+  const stored = windowsEntry(id, entry => entry.getPassword())
+  if (stored === null) return undefined
+  if (!secretPattern.test(stored)) throw unavailable()
+  return Buffer.from(stored, 'hex')
+}
+
 async function read(id: string) {
   validateId(id)
+  return process.platform === 'win32' ? readWindows(id) : readUnix(id)
+}
+
+async function readUnix(id: string) {
   const mac = process.platform === 'darwin'
   if (!mac && process.platform !== 'linux') throw unavailable()
   const reply = mac
@@ -67,17 +89,20 @@ async function create(id: string, secret: Buffer) {
     throw unavailable()
   }
   const encoded = secret.toString('hex')
-  // security's interactive command mode reads its arguments from stdin.
-  // The key never appears in the child process arguments or environment.
-  const reply =
-    process.platform === 'darwin'
-      ? await invoke(macSecurity, ['-q', '-i'], `add-generic-password -s ${service} -a ${id} -w ${encoded}\n`)
-      : await invoke(
-          linuxSecretTool,
-          ['store', '--label=AppraiseJS provider key', 'service', service, 'account', id],
-          encoded,
-        )
-  if (reply.code !== 0) throw unavailable()
+  if (process.platform === 'win32') windowsEntry(id, entry => entry.setPassword(encoded))
+  else {
+    // security's interactive command mode reads its arguments from stdin.
+    // The key never appears in the child process arguments or environment.
+    const reply =
+      process.platform === 'darwin'
+        ? await invoke(macSecurity, ['-q', '-i'], `add-generic-password -s ${service} -a ${id} -w ${encoded}\n`)
+        : await invoke(
+            linuxSecretTool,
+            ['store', '--label=AppraiseJS provider key', 'service', service, 'account', id],
+            encoded,
+          )
+    if (reply.code !== 0) throw unavailable()
+  }
   const stored = await read(id)
   if (!stored) throw unavailable()
   try {
@@ -89,6 +114,10 @@ async function create(id: string, secret: Buffer) {
 
 async function remove(id: string) {
   validateId(id)
+  if (process.platform === 'win32') {
+    windowsEntry(id, entry => entry.getPassword() !== null && entry.deletePassword())
+    return
+  }
   const mac = process.platform === 'darwin'
   if (!mac && process.platform !== 'linux') throw unavailable()
   const reply = mac

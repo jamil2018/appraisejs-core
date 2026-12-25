@@ -1,10 +1,18 @@
-import { constants } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 import { mkdir, open, lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { createHmac, randomBytes } from 'node:crypto'
 import type { PrismaClient } from '@prisma/client'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
+import { createWindowsPrivateDirectory, isWindowsPrivate } from '@/lib/windows/private-storage'
 import { ServiceError } from '@/services/shared/errors'
+
+const windows = process.platform === 'win32'
+
+function isPrivate(filename: string, stat: Stats, kind: 'directory' | 'file') {
+  if (windows) return isWindowsPrivate(filename, kind)
+  return stat.uid === process.getuid?.() && (stat.mode & 0o777) === (kind === 'directory' ? 0o700 : 0o600)
+}
 
 /** Original caller credential survives a pre-send retry; no attempt/session credential is exposed to the browser. */
 export async function appManagedAnalysisCredential(binding: object, client: PrismaClient) {
@@ -15,16 +23,13 @@ export async function appManagedAnalysisCredential(binding: object, client: Pris
   const filename = await realpath(database)
   const physical = await lstat(filename)
   const root = path.join(path.dirname(filename), '.appraisejs-local-analysis')
-  await mkdir(root, { mode: 0o700 }).catch(error => {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-  })
+  if (windows) createWindowsPrivateDirectory(root)
+  else
+    await mkdir(root, { mode: 0o700 }).catch(error => {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    })
   const metadata = await lstat(root)
-  if (
-    metadata.isSymbolicLink() ||
-    !metadata.isDirectory() ||
-    metadata.uid !== process.getuid?.() ||
-    (metadata.mode & 0o777) !== 0o700
-  )
+  if (metadata.isSymbolicLink() || !metadata.isDirectory() || !isPrivate(root, metadata, 'directory'))
     throw new ServiceError('The local Analysis credential store is not private.', 'CONFLICT')
   const keyPath = path.join(root, 'owner.key')
   try {
@@ -42,14 +47,18 @@ export async function appManagedAnalysisCredential(binding: object, client: Pris
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
   }
+  const inspected = await lstat(keyPath)
   const handle = await open(keyPath, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const stat = await handle.stat()
     if (
       !stat.isFile() ||
       stat.nlink !== 1 ||
-      stat.uid !== metadata.uid ||
-      (stat.mode & 0o777) !== 0o600 ||
+      // Windows has no O_NOFOLLOW. Accept only the exact file found at this path.
+      inspected.isSymbolicLink() ||
+      stat.dev !== inspected.dev ||
+      stat.ino !== inspected.ino ||
+      !isPrivate(keyPath, stat, 'file') ||
       stat.size !== 32
     )
       throw new ServiceError('The local Analysis owner credential is unavailable.', 'CONFLICT')
