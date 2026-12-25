@@ -38,6 +38,19 @@ for (const [name, change] of [
   })
 }
 
+for (const [name, shard] of [
+  ['a missing shard', [1, 2]],
+  ['a skipped shard number', [1, 3, 4]],
+  ['no shards', []],
+]) {
+  test(`release CI rejects unit tests with ${name}`, () => {
+    const workflow = fixture('ci-missing-harness.yml')
+    workflow.jobs['root-app'].steps.splice(2, 0, { run: 'npm run check:harness' })
+    workflow.jobs['unit-tests'].strategy.matrix.shard = shard
+    assert.throws(() => validateReleaseCiWorkflow(workflow, dependabot), /Unit test CI must/)
+  })
+}
+
 test('release CI rejects a workflow without the capsule-only cutover gate', () => {
   const workflow = fixture('ci-missing-harness.yml')
   workflow.jobs['root-app'].steps.splice(2, 0, { run: 'npm run check:harness' })
