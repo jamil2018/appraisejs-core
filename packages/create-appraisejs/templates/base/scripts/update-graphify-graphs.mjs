@@ -51,7 +51,7 @@ const changedFiles = runAll ? [] : listChangedFiles()
 const selectedScopes = runAll ? graphScopes : graphScopes.filter(scope => changedFiles.some(scope.matches))
 
 if (selectedScopes.length === 0) {
-  console.log('Graphify auto-update: no safe committed graph scopes changed.')
+  console.log('Graphify auto-update: no safe graph scopes changed.')
   printUnmatchedFiles(changedFiles)
   process.exit(0)
 }
