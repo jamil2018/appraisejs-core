@@ -286,7 +286,7 @@ describe.concurrent('two engineers sharing one project', { timeout: 60_000 }, ()
     await alice.addModule('Second')
     await alice.publish()
     await fs.writeFile(path.join(bob.store, 'notes.txt'), 'draft')
-    await expect(bob.receive()).rejects.toThrow('clean index and worktree')
+    await expect(bob.receive()).rejects.toThrow('Commit or stash it')
     expect(await fs.readFile(path.join(bob.store, 'notes.txt'), 'utf8')).toBe('draft')
   })
 
