@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { withProjectScope } from '@/lib/project-scope'
 import { firstReferenceKey, type ScenarioReference } from '@/lib/repository-collaboration/scenario-thread'
-import { readLocalReviewWithExport } from '@/services/github-setup/local-code-review'
+import { readConflictedPaths, readLocalReviewWithExport } from '@/services/github-setup/local-code-review'
 import { readHelperScenarioReview, type HelperReview } from '@/services/github-setup/scenario-helper-review'
 import { scenarioReferences, type ScenarioReview } from '@/services/github-setup/scenario-review'
 import { readPullCodeReview, readPullReviewScope } from '@/services/github-setup/pull-code-review'
@@ -50,7 +50,7 @@ function DiffNavigation({ projectId, view }: { projectId: string; view: 'staged'
       </div>
       <p className="text-sm text-muted-foreground">
         {view === 'working'
-          ? 'Tracked working-tree changes against the Git index.'
+          ? 'Unstaged and new files against the Git index.'
           : 'Staged changes against the current commit.'}
       </p>
     </>
@@ -215,8 +215,27 @@ export async function LocalCodeReview({
         showing={Boolean(walkthrough)}
         matched={Boolean(focus)}
       />
+      {view === 'working' && <ConflictedFiles project={project} />}
       {walkthrough ?? <RawLocalDiff projectId={project.id} view={view} snapshot={snapshot} focus={focus} />}
     </section>
+  )
+}
+
+const maximumListedPaths = 5
+
+function pathList(paths: string[]) {
+  const more = paths.length - maximumListedPaths
+  return paths.slice(0, maximumListedPaths).join(', ') + (more > 0 ? ` and ${more} more` : '')
+}
+
+async function ConflictedFiles({ project }: { project: ActiveProjectContext }) {
+  const conflicted = await readConflictedPaths(project)
+  if (!conflicted.length) return null
+  return (
+    <p role="alert" className="text-sm [overflow-wrap:anywhere]">
+      Git has an unresolved conflict in {pathList(conflicted)}. AppraiseJS does not merge application code. Resolve it
+      in your editor, stage the result with git add, then refresh changes.
+    </p>
   )
 }
 

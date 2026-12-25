@@ -9,6 +9,7 @@ import { copyMigratedTestDatabase } from '@/test/migrated-test-database'
 
 import { connectCollaboration } from './binding-service'
 import { missingManifestGuidance } from '@/lib/repository-collaboration/reader'
+import { readCollaborationExchangeReview } from './exchange-review-service'
 import { getCollaborationStatus, readCollaborationChanges, readCollaborationOperation } from './query-service'
 
 const fixtures: Array<{ client: PrismaClient; workspace: string }> = []
@@ -141,9 +142,10 @@ describe('passive collaboration reads', () => {
         }),
       },
     })
-    const active = (await readCollaborationChanges(target.id, client))?.active
-    expect(active?.guidance).toBe(missingManifestGuidance)
-    expect(JSON.stringify(active)).not.toContain('PRIVATE_CHECKOUT_DIAGNOSTIC')
+    expect((await readCollaborationChanges(target.id, client))?.active?.id).toBe(blocked.id)
+    const review = await readCollaborationExchangeReview(target.id, blocked.id, client)
+    expect(review?.guidance).toBe(missingManifestGuidance)
+    expect(JSON.stringify(review)).not.toContain('PRIVATE_CHECKOUT_DIAGNOSTIC')
     await client.collaborationOperation.update({
       where: { id: blocked.id },
       data: {
@@ -153,7 +155,10 @@ describe('passive collaboration reads', () => {
         }),
       },
     })
-    expect((await readCollaborationOperation(target.id, blocked.id, client))?.guidance).toBeNull()
+    const invalid = await readCollaborationExchangeReview(target.id, blocked.id, client)
+    expect(invalid?.guidance).toContain('are not valid')
+    expect(JSON.stringify(invalid)).not.toContain('PRIVATE_CHECKOUT_DIAGNOSTIC')
+    await expect(readCollaborationExchangeReview(foreign.id, blocked.id, client)).resolves.toBeNull()
     await expect(readCollaborationOperation(target.id, other.id, client)).resolves.toBeNull()
     await expect(readCollaborationOperation(foreign.id, aged.id, client)).resolves.toBeNull()
     await expect(readCollaborationOperation(target.id, 'missing-op', client)).resolves.toBeNull()

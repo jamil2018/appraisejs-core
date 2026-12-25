@@ -3,7 +3,15 @@ import type { CollaborationRecord } from './contracts'
 import { recordKey } from './graph'
 
 export type CollaborationChangeDisposition =
-  'CREATE' | 'ADOPT_REVIEW' | 'USE_INCOMING' | 'KEEP_LOCAL' | 'REBASE' | 'UNCHANGED' | 'CONFLICT' | 'TOMBSTONE_ONLY'
+  | 'CREATE'
+  | 'ADOPT_REVIEW'
+  | 'USE_INCOMING'
+  | 'KEEP_LOCAL'
+  | 'REBASE'
+  | 'UNCHANGED'
+  | 'COMBINE'
+  | 'CONFLICT'
+  | 'TOMBSTONE_ONLY'
 
 export interface PreparedCollaborationRecord {
   recordKey: string
@@ -15,24 +23,74 @@ export interface PreparedCollaborationRecord {
   incomingHash: string
   baselineHash: string | null
   requiresDecision: boolean
+  /** Set only for COMBINE. */
+  combined?: CollaborationRecord
+}
+
+function combineMembers(baseline: string[], local: string[], incoming: string[]) {
+  const [before, mine, theirs] = [new Set(baseline), new Set(local), new Set(incoming)]
+  return [...new Set([...local, ...incoming])]
+    .filter(id => (mine.has(id) && theirs.has(id)) || !before.has(id))
+    .sort((left, right) => left.localeCompare(right))
+}
+
+/**
+ * A suite lists its tests and tags. Both engineers adding a test to it is not a disagreement, so each addition and
+ * removal is kept. Any other two-sided edit of a suite is still a conflict.
+ */
+function combineSuiteMembership(
+  baseline: CollaborationRecord | null,
+  local: CollaborationRecord | null,
+  incoming: CollaborationRecord,
+): CollaborationRecord | null {
+  if (baseline?.kind !== 'test-suite' || local?.kind !== 'test-suite' || incoming.kind !== 'test-suite') return null
+  const combined = {
+    ...incoming,
+    payload: {
+      ...incoming.payload,
+      testCasePortableIds: combineMembers(
+        baseline.payload.testCasePortableIds,
+        local.payload.testCasePortableIds,
+        incoming.payload.testCasePortableIds,
+      ),
+      tagPortableIds: combineMembers(
+        baseline.payload.tagPortableIds,
+        local.payload.tagPortableIds,
+        incoming.payload.tagPortableIds,
+      ),
+    },
+  }
+  const withoutMembers = (record: typeof combined) => ({
+    ...record,
+    payload: { ...record.payload, testCasePortableIds: [], tagPortableIds: [] },
+  })
+  return collaborationHash(withoutMembers(local)) === collaborationHash(withoutMembers(incoming)) ? combined : null
 }
 
 function recordHash(record: CollaborationRecord | null): string | null {
   return record ? collaborationHash(record) : null
 }
 
+function classifyFirstExchange(input: {
+  hasLocal: boolean
+  environment: boolean
+  incomingArchived: boolean
+}): CollaborationChangeDisposition {
+  if (!input.hasLocal) return input.incomingArchived ? 'TOMBSTONE_ONLY' : 'CREATE'
+  // An environment record is only a shared name, and matching it to a local one was the engineer's review.
+  return input.environment ? 'USE_INCOMING' : 'ADOPT_REVIEW'
+}
+
 function classifyDisposition(input: {
   hasLocal: boolean
   hasBaseline: boolean
+  environment: boolean
   incomingArchived: boolean
   localHash: string | null
   incomingHash: string
   baselineHash: string | null
 }): CollaborationChangeDisposition {
-  if (!input.hasBaseline) {
-    if (!input.hasLocal) return input.incomingArchived ? 'TOMBSTONE_ONLY' : 'CREATE'
-    return 'ADOPT_REVIEW'
-  }
+  if (!input.hasBaseline) return classifyFirstExchange(input)
   if (!input.hasLocal) return 'CONFLICT'
   if (input.localHash === input.incomingHash) {
     return input.localHash === input.baselineHash ? 'UNCHANGED' : 'REBASE'
@@ -54,14 +112,17 @@ export function prepareThreeWayCollaboration(input: {
     const localHash = recordHash(local)
     const incomingHash = recordHash(incoming)!
     const baselineHash = recordHash(baseline)
-    const disposition = classifyDisposition({
+    const classified = classifyDisposition({
       hasLocal: local !== null,
       hasBaseline: baseline !== null,
+      environment: incoming.kind === 'environment-reference',
       incomingArchived: incoming.archived,
       localHash,
       incomingHash,
       baselineHash,
     })
+    const combined = classified === 'CONFLICT' ? combineSuiteMembership(baseline, local, incoming) : null
+    const disposition = combined ? 'COMBINE' : classified
 
     return {
       recordKey: key,
@@ -73,6 +134,7 @@ export function prepareThreeWayCollaboration(input: {
       incomingHash,
       baselineHash,
       requiresDecision: disposition === 'ADOPT_REVIEW' || disposition === 'CONFLICT',
+      ...(combined ? { combined } : {}),
     }
   })
 }
@@ -90,7 +152,8 @@ function resolvePreparedRecord(
 ): CollaborationRecord[] {
   if (!decision) {
     if (item.requiresDecision) throw new Error(`Missing decision for ${item.recordKey}`)
-    return item.disposition === 'KEEP_LOCAL' ? localRecord(item) : [item.incoming]
+    if (item.disposition === 'KEEP_LOCAL') return localRecord(item)
+    return [item.combined ?? item.incoming]
   }
   if (decision.decision === 'KEEP_LOCAL') return localRecord(item)
   if (decision.decision === 'EDIT') return editedRecord(item, decision.editedRecord)

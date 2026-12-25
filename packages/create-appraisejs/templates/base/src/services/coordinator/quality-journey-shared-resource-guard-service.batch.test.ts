@@ -29,6 +29,7 @@ function fixture(options: {
   failGuardKey?: SharedResourceMutationKey
   domainEpoch?: number
   guardEpoch?: number
+  journeyFree?: boolean
 } = {}) {
   const existing = options.existing ?? [moduleKey, suiteKey]
   const domains = new Set<SharedResourceKind>(options.domainKinds ?? ['MODULE', 'TEST_CASE', 'TEST_SUITE'])
@@ -103,6 +104,8 @@ function fixture(options: {
       where: SharedResourceMutationKey & { OR?: unknown }
     }) =>
       options.protectedKey && identity(where) === identity(options.protectedKey) ? { id: 'protected-toy' } : null) },
+    qualityJourney: { findFirst: vi.fn(async () => options.journeyFree ? null : { id: 'journey-toy' }) },
+    qualityJourneyLocatorEnsureReceipt: { findFirst: vi.fn(async () => null) },
     module: root('MODULE'), locatorGroup: root('LOCATOR_GROUP'), locator: root('LOCATOR'),
     testSuite: root('TEST_SUITE'), testCase: root('TEST_CASE'),
   }
@@ -173,7 +176,27 @@ describe('shared resource mutation batch preparation', () => {
     const existing = fixture({ existing: [caseKey], unknownKinds: ['TEST_CASE'] })
     await expect(prepareSharedResourceMutationInTransaction(existing.tx, targetProjectId,
       { existing: [caseKey], newRoots: [], deleted: [] })).rejects.toThrow()
-    expect(existing.models.qualityJourneySharedResourceCoverage.updateMany).not.toHaveBeenCalled()
+    expect(existing.models.qualityJourneySharedResourceGuard.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('edits and deletes existing roots until the first Journey without recording coverage', async () => {
+    const options = { existing: [caseKey], unknownKinds: ['TEST_CASE' as const] }
+    const batch = { existing: [caseKey], newRoots: [], deleted: [caseKey] }
+    const free = fixture({ ...options, journeyFree: true })
+    expect(await hasTestCaseEditCoverage(free.tx, targetProjectId, caseKey.resourceId)).toBe(true)
+    await prepareSharedResourceMutationInTransaction(free.tx, targetProjectId, batch)
+    expect(free.coverage.get('TEST_CASE')).toMatchObject({ state: 'UNKNOWN', proofKind: null })
+    expect(free.guards.get(identity(caseKey))).toMatchObject({ epoch: 1, resourceState: 'DELETED' })
+    // Contending first makes a concurrent first Journey either visible to the check or wait for this write.
+    const check = free.models.qualityJourney.findFirst.mock.invocationCallOrder.at(-1)!
+    expect(free.models.qualityJourneySharedResourceCoverage.updateMany.mock.invocationCallOrder[0]).toBeLessThan(check)
+
+    for (const trace of [{ journeyFree: false }, { journeyFree: true, preparingUse: true }]) {
+      const locked = fixture({ ...options, ...trace })
+      expect(await hasTestCaseEditCoverage(locked.tx, targetProjectId, caseKey.resourceId)).toBe(false)
+      await expect(prepareSharedResourceMutationInTransaction(locked.tx, targetProjectId, batch))
+        .rejects.toThrow('existing test assets are locked')
+    }
   })
 
   it('uses one owner deletion sample for every tombstone in the batch', async () => {

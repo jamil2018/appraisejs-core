@@ -3,6 +3,7 @@ import type { CollaborationEntityKind, Prisma } from '@prisma/client'
 import {
   buildCollaborationSnapshotFiles,
   newPortableId,
+  replaceStepReferences,
   type CollaborationRecord,
   type CollaborationSnapshotFiles,
 } from '@/lib/repository-collaboration'
@@ -194,6 +195,7 @@ async function projectScenarioContent(
     blockPrefix: string
     parameterValue: (parameter: ProjectableParameter) => ScenarioParameterPayload['value']
     parameterLocatorId: (parameter: ProjectableParameter) => string | null
+    locatorIds: ReadonlyMap<string, string>
   },
 ) {
   const steps: ScenarioStepPayload[] = []
@@ -207,7 +209,7 @@ async function projectScenarioContent(
       config.stepPrefix,
     )
     if (step.flowNodeId) flowPortableByLocal.set(step.flowNodeId, portableId)
-    steps.push({
+    const projected: ScenarioStepPayload = {
       portableId,
       flowNodeId: step.flowNodeId ? portableId : null,
       order: step.order,
@@ -225,7 +227,8 @@ async function projectScenarioContent(
           ? portable('locator', config.parameterLocatorId(parameter)!)
           : null,
       })),
-    })
+    }
+    steps.push(replaceStepReferences(projected, config.locatorIds))
   }
   const blockPortableIds = new Map<string, string>()
   for (const block of blocksInput) {
@@ -255,6 +258,10 @@ async function projectScenarioContent(
   return { steps, flowBlocks }
 }
 
+function portableLocatorIds(entities: Awaited<ReturnType<typeof loadProjectionEntities>>, portable: Portable) {
+  return new Map(entities.locators.map(item => [item.id, portable('locator', item.id)]))
+}
+
 async function projectTestCases(
   transaction: Transaction,
   entities: Awaited<ReturnType<typeof loadProjectionEntities>>,
@@ -270,6 +277,7 @@ async function projectTestCases(
       blockPrefix: 'case-flow',
       parameterValue: parameter => parameter.value!,
       parameterLocatorId: parameter => parameter.locatorId!,
+      locatorIds: portableLocatorIds(entities, portable),
     })
     records.push({
       ...commonRecord(portableProjectId, portable('test-case', item.id), item.archivedAt),
@@ -300,6 +308,7 @@ async function projectTemplates(
       blockPrefix: 'template-flow',
       parameterValue: parameter => parameter.defaultValue!,
       parameterLocatorId: parameter => parameter.defaultLocatorId ?? parameter.locatorId ?? null,
+      locatorIds: portableLocatorIds(entities, portable),
     })
     records.push({
       ...commonRecord(portableProjectId, portable('template', item.id), item.archivedAt),
@@ -378,15 +387,30 @@ function projectSuiteRecords(
   return records
 }
 
+/** Each engineer may name their own environment differently, so the first shared name stays the shared one. */
+async function sharedEnvironmentNames(transaction: Transaction, bindingId: string) {
+  const maps = await transaction.collaborationEntityMap.findMany({
+    where: { bindingId, kind: 'ENVIRONMENT_REFERENCE', baseline: { isNot: null } },
+    select: { portableId: true, baseline: { select: { payloadJson: true } } },
+  })
+  return new Map(
+    maps.map(map => {
+      const record = JSON.parse(map.baseline!.payloadJson) as { payload: { name: string } }
+      return [map.portableId, record.payload.name]
+    }),
+  )
+}
+
 function projectEnvironmentRecords(
   entities: Awaited<ReturnType<typeof loadProjectionEntities>>,
   portableProjectId: string,
   portable: Portable,
+  sharedNames: ReadonlyMap<string, string>,
 ) {
   return entities.environments.map(item => ({
     ...commonRecord(portableProjectId, portable('environment-reference', item.id), item.archivedAt),
     kind: 'environment-reference' as const,
-    payload: { name: item.name },
+    payload: { name: sharedNames.get(portable('environment-reference', item.id)) ?? item.name },
   }))
 }
 
@@ -394,11 +418,12 @@ function projectReferenceRecords(
   entities: Awaited<ReturnType<typeof loadProjectionEntities>>,
   portableProjectId: string,
   portable: Portable,
+  environmentNames: ReadonlyMap<string, string>,
 ) {
   return [
     ...projectBaseReferenceRecords(entities, portableProjectId, portable),
     ...projectSuiteRecords(entities, portableProjectId, portable),
-    ...projectEnvironmentRecords(entities, portableProjectId, portable),
+    ...projectEnvironmentRecords(entities, portableProjectId, portable, environmentNames),
   ]
 }
 
@@ -410,7 +435,8 @@ export async function projectSnapshotInTransaction(
   if (!binding) throw new ServiceError('Collaboration binding was not found.', 'NOT_FOUND', 404)
   const entities = await loadProjectionEntities(transaction, binding.targetProjectId)
   const portable = await assignPortableIds(transaction, binding.id, entities)
-  const records = projectReferenceRecords(entities, binding.portableProjectId, portable)
+  const environmentNames = await sharedEnvironmentNames(transaction, binding.id)
+  const records = projectReferenceRecords(entities, binding.portableProjectId, portable, environmentNames)
   records.push(...(await projectTestCases(transaction, entities, binding.portableProjectId, portable)))
   records.push(...(await projectTemplates(transaction, entities, binding.portableProjectId, portable)))
   return buildCollaborationSnapshotFiles(records, binding.portableProjectId)

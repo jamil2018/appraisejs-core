@@ -513,6 +513,16 @@ describe('repository collaboration queue and workers', () => {
         client,
       )
       expect(accepted.state).toBe('READY')
+      await client.collaborationDecision.create({
+        data: {
+          operationId: accepted.id,
+          recordKey: 'module:restart-module',
+          kind: 'USE_INCOMING',
+          resolutionDigest: 'accepted',
+          trustedPrincipalId: 'local-user',
+          provenance: 'local-ui',
+        },
+      })
 
       const tick = await runCollaborationSchedulerTick(
         { now: new Date(beginning.getTime() + 10_000), observeRemote: async () => undefined },
@@ -528,7 +538,7 @@ describe('repository collaboration queue and workers', () => {
     }
   })
 
-  it('leaves a chat-only READY preparation idle until a canonical step explicitly starts', async () => {
+  it('leaves a READY preparation idle until the engineer starts its first step', async () => {
     const { client, binding } = await fixture()
     try {
       const policy = await updateCollaborationPolicy(
@@ -544,18 +554,17 @@ describe('repository collaboration queue and workers', () => {
         {
           bindingId: binding.id,
           intent: 'RECEIVE',
-          idempotencyKey: 'chat-ready-no-conflict',
+          idempotencyKey: 'ready-no-conflict',
           expectedPolicyVersion: policy.policyVersion,
-          trigger: 'local-ui-chat-preparation',
           incomingRecords: [
             {
               format: 'appraise.repository-collaboration/v1',
               portableProjectId: 'queue-project',
-              portableId: 'chat-module',
+              portableId: 'prepared-module',
               version: 1,
               archived: false,
               kind: 'module',
-              payload: { name: 'Chat module', parentPortableId: null },
+              payload: { name: 'Prepared module', parentPortableId: null },
             },
           ],
         },
@@ -564,7 +573,7 @@ describe('repository collaboration queue and workers', () => {
       expect(prepared.state).toBe('READY')
       const idle = await runCollaborationSchedulerTick({ observeRemote: async () => undefined }, client)
       expect(idle.continuations).not.toContainEqual(expect.objectContaining({ operationId: prepared.id }))
-      expect(await client.module.findFirst({ where: { name: 'Chat module' } })).toBeNull()
+      expect(await client.module.findFirst({ where: { name: 'Prepared module' } })).toBeNull()
       expect(await client.collaborationOperation.findUnique({ where: { id: prepared.id } })).toMatchObject({
         state: 'READY',
       })
@@ -580,7 +589,7 @@ describe('repository collaboration queue and workers', () => {
       )
       const resumed = await runCollaborationSchedulerTick({ observeRemote: async () => undefined }, client)
       expect(resumed.continuations).toContainEqual({ operationId: prepared.id, outcome: 'completed' })
-      expect(await client.module.findFirst({ where: { name: 'Chat module' } })).toBeTruthy()
+      expect(await client.module.findFirst({ where: { name: 'Prepared module' } })).toBeTruthy()
     } finally {
       await client.$disconnect()
     }

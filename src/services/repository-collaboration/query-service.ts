@@ -2,7 +2,6 @@ import type { CollaborationOperationState, Prisma, PrismaClient } from '@prisma/
 
 import prisma from '@/config/db-config'
 import { collaborationHash } from '@/lib/repository-collaboration/canonical'
-import { missingManifestGuidance } from '@/lib/repository-collaboration/reader'
 import { ServiceError } from '@/services/shared/errors'
 
 import { runCollaborationSchedulerTick } from './queue-service'
@@ -204,7 +203,6 @@ export async function readCollaborationBinding(targetProjectId: string, client: 
 }
 
 const operationReviewFields = {
-  blockerJson: true,
   id: true,
   intent: true,
   state: true,
@@ -265,15 +263,6 @@ function reviewItemsForUi(summary: ReturnType<typeof preparedSummary>) {
     : []
 }
 
-// Never expose raw Git diagnostics, checkout paths or other blocker details.
-function receiveGuidance(row: OperationReviewRow) {
-  if (row.intent !== 'RECEIVE' || row.state !== 'BLOCKED') return null
-  const blocker = parseJson(row.blockerJson) as { kind?: unknown; message?: unknown } | null
-  return blocker?.kind === 'RECEIVE_POST_FETCH_VALIDATION_FAILED' && blocker.message === missingManifestGuidance
-    ? missingManifestGuidance
-    : null
-}
-
 function operationReview(row: OperationReviewRow) {
   const summary = preparedSummary(row.preparedJson)
   return {
@@ -283,7 +272,6 @@ function operationReview(row: OperationReviewRow) {
     version: row.version,
     preparedDigest: collaborationPublicDigest(row.preparedDigest),
     acceptedDigest: collaborationPublicDigest(row.acceptedDigest),
-    guidance: receiveGuidance(row),
     proposal: readProposal(row.artifacts[0]),
     ...summary,
     reviewItems: reviewItemsForUi(summary),
@@ -328,9 +316,19 @@ export async function readCollaborationChanges(targetProjectId: string, client: 
     { createdAt: 'desc' },
     { id: 'desc' },
   ] satisfies Prisma.CollaborationOperationOrderByWithRelationInput[]
+  const lastCompleted = await client.collaborationOperation.findFirst({
+    where: { ...where, state: 'COMPLETED' },
+    orderBy: { completedAt: 'desc' },
+    select: { ...operationReviewFields, createdAt: true },
+  })
   const [active, history] = await Promise.all([
     client.collaborationOperation.findFirst({
-      where: { ...where, state: { in: activeOperationStates } },
+      // An unfinished operation from before the last completed one was overtaken. It stays in the history.
+      where: {
+        ...where,
+        state: { in: activeOperationStates },
+        ...(lastCompleted ? { createdAt: { gt: lastCompleted.createdAt } } : {}),
+      },
       orderBy,
       select: operationReviewFields,
     }),
@@ -341,5 +339,10 @@ export async function readCollaborationChanges(targetProjectId: string, client: 
       select: { id: true, intent: true, state: true, updatedAt: true },
     }),
   ])
-  return { active: active ? operationReview(active) : null, history, needsRepair: binding.remoteAuthRepairRequired }
+  return {
+    active: active ? operationReview(active) : null,
+    lastCompleted: lastCompleted ? operationReview(lastCompleted) : null,
+    history,
+    needsRepair: binding.remoteAuthRepairRequired,
+  }
 }
