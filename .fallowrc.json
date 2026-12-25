@@ -23,13 +23,11 @@
     "templates/**"
   ],
   "ignoreDependencies": [
-    "@codemirror/lang-jinja",
     "@faker-js/faker",
     "@locator-picker-companion/launcher",
     "@locator-picker-companion/session-file",
     "@locator-picker-companion/types",
     "chai",
-    "chai-as-promised",
     "dotenv"
   ],
   "duplicates": {

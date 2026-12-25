@@ -5,9 +5,9 @@ or implementation execution; those continue to use immutable runtime capsules.
 
 ## Current contract
 
-The repository contains bounded projection and filesystem-storage helpers for the `automation/appraise/` distribution
-layout. It does not currently expose a `RepositoryExportJob`/`RepositoryExportReceipt` service or coordinator HTTP
-endpoints. Treat those names as a future durable-outbox design, not an available API.
+Repository export is a design, not an available feature. The repository contains no export helpers, no
+`RepositoryExportJob`/`RepositoryExportReceipt` service and no coordinator HTTP endpoints. The safety and output rules
+below apply to any future implementation of the `automation/appraise/` distribution layout.
 
 Repository collaboration is a separate reviewed exchange under `appraise/collaboration/`; see
 [`repository-collaboration.md`](./repository-collaboration.md). It does not make `automation/appraise/` an import
