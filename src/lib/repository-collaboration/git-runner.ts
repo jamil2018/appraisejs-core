@@ -1,5 +1,6 @@
 import { execFile as execFileCallback } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { sanitizeGitDiagnostic } from './git-diagnostics'
@@ -191,7 +192,9 @@ export async function runGit(repositoryRoot: string, invocation: GitInvocation):
         encoding: 'utf8',
       },
     )
-    return { stdout: String(result.stdout), stderr: String(result.stderr), exitCode: 0 }
+    // Git prints forward slashes on Windows. Callers compare this root with a native path.
+    const stdout = invocation.kind === 'ci-review-root' ? path.normalize(String(result.stdout)) : String(result.stdout)
+    return { stdout, stderr: String(result.stderr), exitCode: 0 }
   } catch (error) {
     const failure = error as NodeJS.ErrnoException & { code?: number | string; stdout?: string; stderr?: string }
     const diagnostic = sanitizeGitDiagnostic(

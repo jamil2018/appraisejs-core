@@ -113,12 +113,9 @@ function mcpCommand() {
   const localCli = path.join(process.cwd(), 'packages', 'appraisejs', 'src', 'cli.ts')
   if (fs.existsSync(localCli)) {
     return {
-      command: npmCommand,
+      command: process.execPath,
       args: [
-        '--prefix',
-        'packages/appraisejs',
-        'exec',
-        '--',
+        '--import',
         'tsx',
         localCli,
         'mcp-http',
@@ -167,6 +164,6 @@ ensureBuiltInStepDefinitionReadiness(npmCommand)
 if (mode === '--mcp-only') {
   startProcess('mcp', mcp.command, mcp.args)
 } else {
-  startProcess('web', npmCommand, ['run', 'dev:web', '--', ...webArgs])
+  startProcess('web', process.execPath, ['scripts/start-local.mjs', 'dev', ...webArgs])
   startProcess('mcp', mcp.command, mcp.args)
 }

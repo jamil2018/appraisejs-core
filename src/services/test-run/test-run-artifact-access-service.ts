@@ -258,7 +258,8 @@ export class TestRunArtifactAccessService {
     const relative = path.relative(root, absolute)
     if (!relative || relative.startsWith('..') || path.isAbsolute(relative))
       throw new ServiceError('Capsule artifact path is corrupt.', 'CONFLICT', 409)
-    return relative
+    // Capsule paths use forward slashes. path.relative returns backslashes on Windows.
+    return relative.split(path.sep).join('/')
   }
 
   private async verifyAnchored(root: string, relativePath: string, maxBytes: number) {
