@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   saveDraft: vi.fn(),
   confirmDraft: vi.fn(),
   restoreDraft: vi.fn(),
-  ensureEnvironment: vi.fn(),
   readChoices: vi.fn(),
 }))
 
@@ -27,7 +26,6 @@ vi.mock('./quality-journey-actions', () => ({
   saveQualityJourneyDraftAction: mocks.saveDraft,
   confirmQualityJourneyDraftAction: mocks.confirmDraft,
   restoreQualityJourneyDraftAction: mocks.restoreDraft,
-  ensureQualityJourneyIntakeEnvironmentAction: mocks.ensureEnvironment,
 }))
 
 import { QualityJourneyCreateForm as JourneyForm } from './quality-journey-create-form'

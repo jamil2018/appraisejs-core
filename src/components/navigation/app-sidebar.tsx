@@ -578,13 +578,11 @@ function SidebarRail({
   area,
   projectId,
   collapsed,
-  providerRunsEnabled,
   onToggle,
 }: {
   area: SidebarArea
   projectId?: string
   collapsed: boolean
-  providerRunsEnabled: boolean
   onToggle: () => void
 }) {
   return (
@@ -625,12 +623,7 @@ function SidebarRail({
             />
           )}
           {collapsed && (
-            <NavCommand
-              variant="icon"
-              projectId={projectId}
-              className="size-8 text-muted-foreground [&_svg]:size-4"
-              providerRunsEnabled={providerRunsEnabled}
-            />
+            <NavCommand variant="icon" projectId={projectId} className="size-8 text-muted-foreground [&_svg]:size-4" />
           )}
           <SidebarRailLink
             item={areas[areas.length - 1]}
@@ -757,13 +750,11 @@ function SidebarPane({
 
 export default function AppSidebar({
   authoringNavigation,
-  providerRunsEnabled = false,
   projects = emptyNavigationProjects,
   cookieProjectId,
   recentItems = emptyRecentItems,
 }: AppSidebarProps) {
   const { pathname, projectId, sections } = useProjectNavigationState({
-    providerRunsEnabled,
     projects,
     cookieProjectId,
   })
@@ -784,13 +775,7 @@ export default function AppSidebar({
 
   return (
     <aside className="sticky top-0 z-40 hidden h-dvh shrink-0 lg:flex" data-persistent-navigation>
-      <SidebarRail
-        area={area}
-        projectId={projectId}
-        collapsed={collapsed}
-        providerRunsEnabled={providerRunsEnabled}
-        onToggle={toggleNavigation}
-      />
+      <SidebarRail area={area} projectId={projectId} collapsed={collapsed} onToggle={toggleNavigation} />
       <SidebarPane
         collapsed={collapsed}
         navigationWidth={navigationWidth}
@@ -845,7 +830,7 @@ export default function AppSidebar({
                   )}
                 </>
               )}
-              {!chats && <NavCommand variant="icon" projectId={projectId} providerRunsEnabled={providerRunsEnabled} />}
+              {!chats && <NavCommand variant="icon" projectId={projectId} />}
               <SidebarToggle onToggle={toggleNavigation} />
             </div>
           </div>

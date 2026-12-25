@@ -23,7 +23,6 @@ import { useNavCommand } from './use-nav-command'
 export type NavCommandProps = {
   className?: string
   label?: string
-  providerRunsEnabled?: boolean
   projectId?: string
   onNavigate?: () => void
   variant?: 'default' | 'sidebar' | 'icon'
@@ -53,7 +52,6 @@ function CommandShortcut({ isMac }: { isMac: boolean }) {
 export default function NavCommand({
   className,
   label = 'Open Command Palette',
-  providerRunsEnabled = false,
   projectId,
   variant = 'default',
   onNavigate,
@@ -71,7 +69,7 @@ export default function NavCommand({
     clearSearchMode,
     selectSearchMode,
   } = useNavCommand()
-  const navigationCommandGroups = getNavigationCommandGroups({ providerRunsEnabled })
+  const navigationCommandGroups = getNavigationCommandGroups()
 
   const handleNavigate = (href: string) => {
     const destination = new URL(href, 'http://appraise.local')
