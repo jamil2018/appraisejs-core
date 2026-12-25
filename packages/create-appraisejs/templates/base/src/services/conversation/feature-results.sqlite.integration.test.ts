@@ -17,7 +17,7 @@ it('groups a Journey cycle, scopes failures to the feature and follows later pen
   const workspace = await mkdtemp(join(tmpdir(), 'chat-results-'))
   const file = join(workspace, 'fixture.db')
   await copyMigratedTestDatabase(file)
-  const client = new PrismaClient({ datasources: { db: { url: 'file:' + file } } })
+  const client = new PrismaClient({ datasources: { db: { url: 'file:' + file + '?connection_limit=1' } } })
   try {
     const target = await seedPreparedJourneyExecution(client, workspace, {
       label: 'Saved filters',
