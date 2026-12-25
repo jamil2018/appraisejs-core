@@ -30,11 +30,14 @@ import {
   setSeededTemplateFilesTracked,
 } from '../src/scaffold-gitignore.js'
 import { getTemplateDefinition, getTemplateDefinitions, type TemplateId } from '../src/template-catalog.js'
-import { isRepoOnlyTemplatePath, REPO_ONLY_TEMPLATE_SCRIPT_NAMES } from '../src/template-boundary.js'
+import {
+  isRepoOnlyTemplatePath,
+  REPO_ONLY_TEMPLATE_DEV_DEPENDENCIES,
+  REPO_ONLY_TEMPLATE_SCRIPT_NAMES,
+} from '../src/template-boundary.js'
 import { shouldExcludePreparedConfigPath } from './template-config-filter.js'
 import { shouldExcludeBundledTemplatePath } from '../src/sync-templates-utils.js'
 import { shouldBackfillLegacyEnvironmentConfig, shouldExcludeTemplatePath } from '../../../src/lib/template-sync-utils'
-import { canonicalContractJson } from '../../../src/lib/catalog-contracts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const packageRoot = path.join(__dirname, '..')
@@ -51,7 +54,6 @@ const RELEASE_ONLY_SCRIPTS = new Set([
   'check-release-ci.mjs',
   'check-release-readiness.mjs',
   'lib/release-readiness.mjs',
-  'lib/release-readiness.test.ts',
 ])
 
 type InternalPackageSyncConfig = {
@@ -309,10 +311,8 @@ function syncInternalPackage({ name, directories }: InternalPackageSyncConfig): 
   copyFile(path.join(internalPackageRoot, 'tsconfig.json'), path.join(packageTarget, 'tsconfig.json'))
 
   const shouldExcludeInternalPackagePath = (relativePath: string): boolean => {
-    if (relativePath === 'dist' || relativePath.startsWith('dist/')) {
-      return false
-    }
-
+    if (relativePath === 'dist') return false
+    if (relativePath.startsWith('dist/')) return shouldExcludeTemplatePath(relativePath.slice('dist/'.length))
     return shouldExcludeTemplatePath(relativePath)
   }
 
@@ -327,6 +327,7 @@ function syncInternalPackage({ name, directories }: InternalPackageSyncConfig): 
 function writeTemplatePackageJson(): void {
   const rootPkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
     scripts: Record<string, string>
+    devDependencies: Record<string, string>
     [key: string]: unknown
   }
   rootPkg.scripts = {
@@ -356,10 +357,33 @@ function writeTemplatePackageJson(): void {
   for (const scriptName of REPO_ONLY_TEMPLATE_SCRIPT_NAMES) {
     delete rootPkg.scripts[scriptName]
   }
+  for (const name of REPO_ONLY_TEMPLATE_DEV_DEPENDENCIES) {
+    delete rootPkg.devDependencies[name]
+  }
   rootPkg.scripts['check:harness'] = 'node scripts/check-agent-harness.mjs'
   delete rootPkg.scripts['build:appraisejs']
   delete rootPkg.scripts['build-step-registry']
   writeFileSync(path.join(baseTemplateDir, 'package.json'), JSON.stringify(rootPkg, null, 2) + '\n')
+}
+
+/** Keep the lockfile's root entry equal to the scaffold manifest. npm prunes the packages it no longer needs. */
+function writeTemplatePackageLock(): void {
+  const lockPath = path.join(baseTemplateDir, 'package-lock.json')
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8')) as {
+    packages: Record<string, { devDependencies?: Record<string, string> }>
+  }
+  for (const name of REPO_ONLY_TEMPLATE_DEV_DEPENDENCIES) {
+    delete lock.packages['']?.devDependencies?.[name]
+  }
+  writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n')
+}
+
+/** Drop entry points that name test files, because the scaffold does not contain them. */
+function writeTemplateFallowConfig(): void {
+  const configPath = path.join(baseTemplateDir, '.fallowrc.json')
+  const config = JSON.parse(readFileSync(configPath, 'utf8')) as { entry: string[] }
+  config.entry = config.entry.filter(entry => !shouldExcludeTemplatePath(entry))
+  writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n')
 }
 
 function writeTemplateHarnessCheck(): void {
@@ -367,31 +391,6 @@ function writeTemplateHarnessCheck(): void {
     path.join(packageRoot, 'scripts', 'template-check-agent-harness.mjs'),
     path.join(baseTemplateDir, 'scripts', 'check-agent-harness.mjs'),
   )
-}
-
-/** The root certification includes repository-only package and cross-package parity suites.
- * Generated apps retain only evidence for suites that are actually present in
- * the scaffold, then re-seal the receipt. */
-function writeTemplateQualityOsCertificationReceipt(): void {
-  const receiptPath = path.join(baseTemplateDir, 'config', 'quality-os-certification.json')
-  if (!existsSync(receiptPath)) return
-  const receipt = JSON.parse(readFileSync(receiptPath, 'utf8')) as {
-    suiteEvidence?: Array<{ file: string }>
-    receiptHash?: string
-    [key: string]: unknown
-  }
-  const content = { ...receipt }
-  delete content.receiptHash
-  content.suiteEvidence = (receipt.suiteEvidence ?? []).filter(
-    evidence =>
-      !evidence.file.startsWith('packages/appraisejs/') &&
-      evidence.file !== 'src/lib/quality-journey/scenario-contracts.mcp-parity.test.ts',
-  )
-  const templateReceipt = {
-    ...content,
-    receiptHash: `sha256:${crypto.createHash('sha256').update(canonicalContractJson(content)).digest('hex')}`,
-  }
-  writeFileSync(receiptPath, `${JSON.stringify(JSON.parse(canonicalContractJson(templateReceipt)), null, 2)}\n`)
 }
 
 function preparePackagedGitignore(): void {
@@ -440,9 +439,6 @@ function createBaseTemplate(): void {
       RELEASE_ONLY_SCRIPTS.has(relativePath.replace(/\\/g, '/')) ||
       isRepoOnlyTemplatePath(path.posix.join('scripts', relativePath.replace(/\\/g, '/'))),
   })
-  rmSync(path.join(baseTemplateDir, 'scripts', 'tests'), { recursive: true, force: true })
-  console.log('Copying e2e/...')
-  copyDirWithFilter(path.join(repoRoot, 'e2e'), path.join(baseTemplateDir, 'e2e'))
   console.log('Copying config/...')
   copyDirWithFilter(path.join(repoRoot, 'config'), path.join(baseTemplateDir, 'config'), {
     shouldExcludePath: shouldExcludePreparedConfigPath,
@@ -470,9 +466,6 @@ function createBaseTemplate(): void {
     'postcss.config.mjs',
     'next.config.ts',
     'next-env.d.ts',
-    'playwright.config.ts',
-    'vitest.config.ts',
-    'vitest.setup.ts',
     '.env.example',
     'package-lock.json',
     'yarn.lock',
@@ -499,7 +492,8 @@ function createBaseTemplate(): void {
   writeTemplatePackageJson()
   copyFile(path.join(packageRoot, 'scaffold-README.md'), path.join(baseTemplateDir, 'README.md'))
   writeTemplateHarnessCheck()
-  writeTemplateQualityOsCertificationReceipt()
+  writeTemplatePackageLock()
+  writeTemplateFallowConfig()
   preparePackagedGitignore()
   rmSync(path.join(baseTemplateDir, '.env'), { force: true })
   rmSync(path.join(baseTemplateDir, 'prisma', 'dev.db'), { force: true })

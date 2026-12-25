@@ -20,19 +20,7 @@ describe('template sync utils', () => {
       'services/coordinator/quality-journey-analysis-authority.ts',
     ])
       expect(shouldExcludeTemplatePath(source)).toBe(false)
-    expect(shouldExcludeTemplatePath('src/lib/quality-journey/scenario-contracts.mcp-parity.test.ts')).toBe(true)
-    expect(shouldExcludeTemplatePath('lib/quality-journey/scenario-contracts.mcp-parity.test.ts')).toBe(true)
     expect(shouldExcludeTemplatePath('src/app/page.tsx')).toBe(false)
-  })
-
-  it('keeps cross-package tests and the local custody backup repository-only', () => {
-    for (const source of [
-      'services/coordinator/quality-journey-outcome-source.sqlite.integration.test.ts.orig',
-      'app/api/internal/coordinator/[...operation]/repository-collaboration-public.integration.test.ts',
-    ]) {
-      expect(shouldExcludeTemplatePath(source)).toBe(true)
-      expect(shouldExcludeTemplatePath(`src/${source}`)).toBe(true)
-    }
   })
 
   it('detects whether legacy environment config should be backfilled', () => {

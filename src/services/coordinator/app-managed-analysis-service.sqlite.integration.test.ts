@@ -41,6 +41,9 @@ import { ServiceError } from '@/services/shared/errors'
 import { getQualityJourneyAnalysisDiscoverySetup } from './quality-journey-managed-discovery-setup'
 import { getQualityJourneyDiscovery, revalidateQualityJourneyDiscovery } from './quality-journey-discovery-service'
 
+// Each start does SQLite and browser work first, which can pass the 1 second default on a busy CI runner.
+const dispatchWait = { timeout: 10_000 }
+
 const entry = vi.hoisted(() => ({
   projectId: '',
   client: undefined as PrismaClient | undefined,
@@ -819,7 +822,7 @@ describe('local managed Analysis dispatch', () => {
     sender.holdSubmission = true
     const pending = startAppManagedAnalysis(f.input, f.client)
     try {
-      await vi.waitFor(() => expect(sender.submissionBlocked).toBe(true))
+      await vi.waitFor(() => expect(sender.submissionBlocked).toBe(true), dispatchWait)
       const attempt = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({
         where: { dispatchAdapterId: 'APP_SERVER_LOCAL_V1_ANALYSIS', workItem: f.scope },
       })
@@ -1726,7 +1729,7 @@ describe('local managed Analysis dispatch', () => {
         }),
     )
     const first = startAppManagedAnalysis(f.input, f.client)
-    await vi.waitFor(() => expect(sender.run).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(sender.run).toHaveBeenCalledTimes(1), dispatchWait)
     await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow()
     release('{"toolName":"quality_journey_approve","arguments":{}}')
     await expect(first).rejects.toThrow('UNKNOWN')
@@ -1798,7 +1801,7 @@ describe('local managed Analysis dispatch', () => {
     pending.resolve(output(sender.run.mock.calls[0]![0]))
     await vi.waitFor(async () => {
       expect(await f.client.qualityJourneyManagedWorkerSlot.count({ where: f.scope })).toBe(0)
-    })
+    }, dispatchWait)
     expect(cleanupWrite).toHaveBeenCalledTimes(2)
     expect(await f.client.qualityJourneyAnalysisRevision.count({ where: f.scope })).toBe(0)
     await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('reconciliation')
@@ -1850,7 +1853,7 @@ describe('local managed Analysis dispatch', () => {
         // Observe any early rejection without leaving the synthetic sender unresolved.
         void start.catch(() => undefined)
         starts.push(start)
-        await vi.waitFor(() => expect(pending).toHaveLength(starts.length))
+        await vi.waitFor(() => expect(pending).toHaveLength(starts.length), dispatchWait)
       }
       await expect(startAppManagedAnalysis(first.input, first.connect())).rejects.toThrow('already has')
       await expect(startAppManagedAnalysis(fourth.input, first.connect())).rejects.toThrow('workers are busy')
@@ -1864,7 +1867,7 @@ describe('local managed Analysis dispatch', () => {
       pending[0]!()
       await starts[0]
       await drainAppManagedWorkerQueue(first.connect())
-      await vi.waitFor(() => expect(pending).toHaveLength(4))
+      await vi.waitFor(() => expect(pending).toHaveLength(4), dispatchWait)
       expect(await first.client.qualityJourneyManagedWorkerSlot.count({ where: { attemptId: { not: null } } })).toBe(3)
     } finally {
       for (const release of pending) release()
@@ -1872,7 +1875,7 @@ describe('local managed Analysis dispatch', () => {
     }
     await vi.waitFor(async () => {
       expect(await first.client.qualityJourneyManagedWorkerWait.count({ where: fourth.scope })).toBe(0)
-    })
+    }, dispatchWait)
     expect(sender.run).toHaveBeenCalledTimes(4)
     expect(await first.client.qualityJourneyManagedWorkerSlot.count({ where: { reservationId: { not: null } } })).toBe(
       0,
