@@ -14,6 +14,10 @@ different identity is refused.
 
 The [product guide](product/collaboration.md) walks through the workflow.
 
+The Changes page can turn on exactly the permissions that a reviewed operation is missing. The operation then moves to
+the new policy version in the same transaction, provided it was current immediately before. Any other policy change
+still invalidates an operation that has not started.
+
 Observe and prepare permissions start enabled. Integrate, commit, push, resolve, and archive permissions start
 disabled. Every mutation rechecks the current versioned grant. The local UI records trusted grants and decisions;
 an authenticated host transport may do so only with a local UI-issued receipt. Repository files and worker proposals
@@ -52,6 +56,13 @@ collaboration-only divergence creates an internal RECONCILE operation with no ac
 persists its isolated proposal worktree first, then queues that same operation for a compatible worker or sanitized
 interactive handoff.
 
+The engineer can resolve that same operation without an agent by choosing a version for every overlapping record.
+Appraise takes it out of the worker queue, builds the complete record set from the choices, and sends it through the
+same proposal validation and exact acceptance. Its provenance is `local-ui`, and the merge commit names no proposer.
+
+Publication starts from a generated commit message that the engineer may edit. Appraise adds the operation trailer and
+refuses typed lines that imitate its own `Appraise-` trailers.
+
 After an exact decision reaches `READY`, the local UI and receipt-protected public coordinator automatically advance
 the bounded, persisted operation plan. Each iteration reloads the durable operation version and executes only its next
 pending, permission-checked step; callers cannot select a Git action or skip a boundary. A running boundary, revoked
@@ -59,6 +70,10 @@ permission, stale version, or error stops continuation conservatively for the ex
 lost response still replays only its recorded completed step. Every permission that the remaining steps need is checked
 before the first one runs. An operation that was only prepared is never advanced in the background: the scheduler
 continues it only after a decision is recorded or its first step has started.
+
+The Sync header compares local records, acknowledged baselines, the checkout and the remote-tracking ref. Opening the
+page never contacts the remote. **Check now** and the scheduled check fetch the tracked branch and move only its
+remote-tracking ref, never the checkout, index or branch. Counting local changes assigns no portable IDs.
 
 While the Appraise process is active, a single process-local five-minute scheduler observes only persisted due remote
 checks and recovers expired leases. Transient remote failures use bounded backoff. Authentication failures instead
@@ -89,6 +104,11 @@ snapshot complete; any other rename state blocks without deleting its artifacts.
 parent and installed snapshot hash before `git commit`, so recovery recognizes only that parent/snapshot/path set.
 Before SQLite apply after Git integration, Appraise
 rechecks the pinned HEAD and the strict snapshot hash from the accepted source or reviewed result.
+
+When a Git step fails, the journal stores a reason category such as authentication, unreachable or rejected, not the raw
+Git output. An operation whose commit exists but was not pushed can be finished even after it was cancelled or a
+permission changed, while HEAD is still exactly that commit. This needs an explicit local action, and the remaining
+steps still check their own permissions.
 
 Recovery of an APPLYING/RUNNING Git step first acquires a new fenced executor epoch, then classifies current Git
 observations as verified completed, safe no-effect retry, or ambiguous block. An uncertain push may complete when a

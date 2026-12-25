@@ -24,24 +24,48 @@ function RevisionDetails({ snapshot }: { snapshot: ReviewSnapshot }) {
   )
 }
 
-function OmittedPaths({ count }: { count: number }) {
+function OmittedNames({ paths, unnamed }: { paths: string[]; unnamed: number }) {
+  if (paths.length === 0) return null
+  return (
+    <>
+      <ul className="mt-2 list-disc pl-5">
+        {paths.map(path => (
+          <li className="[overflow-wrap:anywhere]" key={path}>
+            {path}
+          </li>
+        ))}
+      </ul>
+      {unnamed > 0 && <p className="mt-2 text-muted-foreground">And {unnamed} more.</p>}
+    </>
+  )
+}
+
+function OmittedPaths({ count, paths = [] }: { count: number; paths?: string[] }) {
   if (count === 0) return null
   return (
-    <p role="status" className="text-sm text-muted-foreground">
-      {count} {count === 1 ? 'path omitted' : 'paths omitted'} from the bounded preview.
-    </p>
+    <details className="text-sm">
+      <summary className="app-focus cursor-pointer rounded" role="status">
+        {count} changed {count === 1 ? 'file is' : 'files are'} not shown
+      </summary>
+      <p className="mt-2 text-muted-foreground">
+        This preview shows up to 24 text files, each up to 48 KB and 400 lines. It leaves out links, binary files and
+        files that may hold credentials. Review these with Git.
+      </p>
+      <OmittedNames paths={paths} unnamed={count - paths.length} />
+    </details>
   )
 }
 
 function PreviewAvailability({
   files,
   omitted,
+  omittedPaths,
   workingTree,
-}: Pick<ReviewSnapshot, 'files' | 'omitted'> & { workingTree: boolean }) {
+}: Pick<ReviewSnapshot, 'files' | 'omitted' | 'omittedPaths'> & { workingTree: boolean }) {
   const empty = omitted > 0 ? 'No reviewable file preview is available.' : 'No changed files in this view.'
   return (
     <>
-      <OmittedPaths count={omitted} />
+      <OmittedPaths count={omitted} paths={omittedPaths} />
       {files.length === 0 && (
         <p role="status" className="text-sm">
           {empty}
@@ -129,7 +153,12 @@ export function ReviewFiles({
           Revision changed. Earlier viewed marks and draft feedback are saved with their original snapshot.
         </p>
       )}
-      <PreviewAvailability files={snapshot.files} omitted={snapshot.omitted} workingTree={selection === 'working'} />
+      <PreviewAvailability
+        files={snapshot.files}
+        omitted={snapshot.omitted}
+        omittedPaths={snapshot.omittedPaths}
+        workingTree={selection === 'working'}
+      />
       <div className="min-w-0 divide-y rounded-lg border">
         {snapshot.files.map((file, index) => (
           <FilePreview

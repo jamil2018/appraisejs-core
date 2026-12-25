@@ -90,7 +90,7 @@ export async function updateCollaborationPolicy(
   return client.$transaction(transaction => updateCollaborationPolicyInTransaction(input, transaction))
 }
 
-async function updateCollaborationPolicyInTransaction(
+export async function updateCollaborationPolicyInTransaction(
   input: {
     bindingId: string
     changes: Partial<Record<CollaborationPermission, boolean>>

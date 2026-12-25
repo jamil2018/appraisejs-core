@@ -10,6 +10,7 @@ import {
   recordKey,
   sharedRecordLabel,
   sharedRecordName,
+  type CollaborationManifest,
   type CollaborationRecord,
 } from '@/lib/repository-collaboration'
 import { ServiceError } from '@/services/shared/errors'
@@ -122,7 +123,7 @@ export async function assertSharedChangesReceived(input: {
   binding: CollaborationBinding
   head: string
   baselines: CollaborationRecord[]
-}) {
+}): Promise<CollaborationManifest | null> {
   const remoteHead = await readRemoteRef({
     repositoryRoot: input.binding.repositoryRoot,
     remote: input.binding.remoteName,
@@ -136,7 +137,7 @@ export async function assertSharedChangesReceived(input: {
     )
   }
   const manifest = await readCommittedManifest(input.binding.repositoryRoot, input.head)
-  if (!manifest) return
+  if (!manifest) return null
   const acknowledged = new Map(input.baselines.map(record => [recordKey(record), collaborationHash(record)]))
   if (
     manifest.portableProjectId !== input.binding.portableProjectId ||
@@ -144,6 +145,7 @@ export async function assertSharedChangesReceived(input: {
   ) {
     throw new ServiceError(receiveFirst, 'CONFLICT', 409)
   }
+  return manifest
 }
 
 export class SharedNameCollisionError extends ServiceError {}

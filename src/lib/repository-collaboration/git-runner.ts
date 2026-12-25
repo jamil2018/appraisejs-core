@@ -36,6 +36,7 @@ export type GitInvocation =
   | { kind: 'ci-review-blob'; object: string }
   | { kind: 'ci-review-merge-bases'; head: string; base: string }
   | { kind: 'ci-review-worktree-status' }
+  | { kind: 'ci-review-untracked' }
   | { kind: 'ci-review-shallow' }
   | { kind: 'ci-review-ancestor'; older: string; newer: string }
   | { kind: 'ci-review-history'; base: string; head: string; limit: number }
@@ -44,6 +45,7 @@ export type GitInvocation =
   | { kind: 'unmerged-paths' }
   | { kind: 'remote-url'; remote: string }
   | { kind: 'fetch'; remote: string; branch: string }
+  | { kind: 'fetch-tracking-ref'; remote: string; branch: string }
   | { kind: 'fetch-operation-ref'; remote: string; branch: string; destinationRef: string }
   | { kind: 'merge-fast-forward'; commit: string }
   | { kind: 'merge-no-commit'; commit: string }
@@ -77,6 +79,7 @@ const argumentBuilders: ArgumentBuilders = {
   'ci-review-blob': input => ['cat-file', 'blob', input.object],
   'ci-review-merge-bases': input => ['merge-base', '--all', input.head, input.base],
   'ci-review-worktree-status': () => ['status', '--porcelain=v1', '-z', '--untracked-files=normal'],
+  'ci-review-untracked': () => ['ls-files', '--others', '--exclude-standard', '-z'],
   'ci-review-shallow': () => ['rev-parse', '--is-shallow-repository'],
   'ci-review-ancestor': input => ['merge-base', '--is-ancestor', input.older, input.newer],
   'ci-review-history': input => [
@@ -106,6 +109,14 @@ const argumentBuilders: ArgumentBuilders = {
   'unmerged-paths': () => ['diff', '--name-only', '-z', '--diff-filter=U'],
   'remote-url': input => ['remote', 'get-url', input.remote],
   fetch: input => ['fetch', '--no-tags', input.remote, `refs/heads/${input.branch}`],
+  // FETCH_HEAD belongs to the engineer's own Git commands, so a background check must not replace it.
+  'fetch-tracking-ref': input => [
+    'fetch',
+    '--no-tags',
+    '--no-write-fetch-head',
+    input.remote,
+    `+refs/heads/${input.branch}:refs/remotes/${input.remote}/${input.branch}`,
+  ],
   'fetch-operation-ref': input => [
     'fetch',
     '--no-tags',

@@ -15,6 +15,8 @@ import {
   inspectRepository,
   pushPinnedCommit,
   readRemoteRef,
+  readTrackingRef,
+  refreshTrackingRef,
   restoreCollaborationIndex,
   sharedChanges,
   sharedCommitMessage,
@@ -31,6 +33,8 @@ import {
   withCollaborationGitMutationLeaseHeartbeat,
   type CollaborationMutationLease,
 } from './git-mutation-lock-service'
+import { describeInterruptedStep, gitFailureReason, stepFailureBoundary } from './interrupted-step'
+import { readPublicationMessage } from './publication-message-service'
 import { acknowledgePublication, preparedExchange } from './shared-exchange-service'
 
 type CollaborationGitStep =
@@ -57,6 +61,22 @@ function assertStepInput(
     throw new ServiceError('The operation idempotency key does not match.', 'CONFLICT', 409)
   if (!['READY', 'COMPLETED'].includes(operation.state))
     throw new ServiceError('The collaboration operation is not ready for execution.', 'CONFLICT', 409)
+}
+
+function readMergeArtifact(client: PrismaClient, operationId: string) {
+  return client.collaborationOperationArtifact.findFirst({
+    where: { operationId, kind: 'STEP_CREATE_MERGE_COMMIT' },
+    orderBy: { revision: 'desc' },
+  })
+}
+
+/** The remote tip a push replaces. A merge records it as its first parent, because the branch has moved to the merge. */
+function remoteTipBeforePush(
+  operation: { targetRevision: string | null },
+  merge: { payloadJson: string } | null,
+): string | null {
+  if (!merge) return operation.targetRevision
+  return (JSON.parse(merge.payloadJson) as { parents?: [string, string] }).parents?.[0] ?? null
 }
 
 type StartedGitStep = {
@@ -375,14 +395,12 @@ function operationTrailer(operation: Pick<CollaborationOperation, 'id'>) {
   return `Appraise-Operation: ${operation.id}`
 }
 
-function publicationCommitMessage(operation: Pick<CollaborationOperation, 'id' | 'preparedJson'>) {
-  const { baselines, incoming } = preparedExchange(operation.preparedJson)
-  const changes = sharedChanges(baselines, incoming)
-  return sharedCommitMessage(
-    `Publish ${changes.length} shared test ${changes.length === 1 ? 'change' : 'changes'} from AppraiseJS`,
-    changes,
-    [operationTrailer(operation)],
-  )
+async function publicationCommitMessage(
+  client: PrismaClient,
+  operation: Pick<CollaborationOperation, 'id' | 'preparedJson'>,
+) {
+  const message = await readPublicationMessage(client, operation)
+  return `${message}\n\n${operationTrailer(operation)}`
 }
 
 /** Git records only the committer, so the message also says who proposed the merge and how it was accepted. */
@@ -446,7 +464,7 @@ async function executeStartedGitStep(
         branch: binding.trackedBranch,
         expectedHead: commitIntent.expectedParent,
         expectedSnapshotHash: commitIntent.expectedSnapshotHash,
-        message: publicationCommitMessage(started.operation),
+        message: await publicationCommitMessage(client, started.operation),
         beforeCommit,
       })
       const verified = await verifyExactCollaborationCommit({
@@ -491,10 +509,7 @@ async function executeStartedGitStep(
     case 'PUSH_REMOTE': {
       if (!started.operation.sourceRevision)
         throw new ServiceError('A collaboration commit is required before push.', 'CONFLICT', 409)
-      const merge = await client.collaborationOperationArtifact.findFirst({
-        where: { operationId: started.operation.id, kind: 'STEP_CREATE_MERGE_COMMIT' },
-        orderBy: { revision: 'desc' },
-      })
+      const merge = await readMergeArtifact(client, started.operation.id)
       if (!merge) {
         const installation = await client.collaborationOperationArtifact.findFirst({
           where: { operationId: started.operation.id, kind: 'STEP_INSTALL_SNAPSHOT' },
@@ -526,9 +541,7 @@ async function executeStartedGitStep(
         if (!verified.matched)
           throw new ServiceError('The first publication push contains an unauthorized commit range.', 'CONFLICT', 409)
       }
-      const expectedRemoteCommit = merge
-        ? ((JSON.parse(merge.payloadJson) as { parents?: [string, string] }).parents?.[0] ?? null)
-        : started.operation.targetRevision
+      const expectedRemoteCommit = remoteTipBeforePush(started.operation, merge)
       const pushed = await pushPinnedCommit({
         repositoryRoot: binding.repositoryRoot,
         remote: binding.remoteName,
@@ -545,10 +558,7 @@ async function executeStartedGitStep(
       )
     }
     case 'CLEANUP_WORKTREE': {
-      const merge = await client.collaborationOperationArtifact.findFirst({
-        where: { operationId: started.operation.id, kind: 'STEP_CREATE_MERGE_COMMIT' },
-        orderBy: { revision: 'desc' },
-      })
+      const merge = await readMergeArtifact(client, started.operation.id)
       if (!merge) throw new ServiceError('No merge worktree cleanup artifact exists.', 'CONFLICT', 409)
       const evidence = JSON.parse(merge.payloadJson) as {
         preparation?: Parameters<typeof cleanupDivergentReconciliationWorktree>[0]
@@ -606,11 +616,14 @@ export async function getCollaborationGitStatus(bindingId: string, client: Prism
   const binding = await client.collaborationBinding.findUnique({ where: { id: bindingId } })
   if (!binding) throw new ServiceError('Collaboration binding was not found.', 'NOT_FOUND', 404)
   const status = await inspectRepository(binding.repositoryRoot, binding.remoteName)
-  const remoteRevision = await readRemoteRef({
+  const tracked = {
     repositoryRoot: binding.repositoryRoot,
     remote: binding.remoteName,
     branch: binding.trackedBranch,
-  })
+  }
+  const remoteRevision = await readRemoteRef(tracked)
+  // Incoming changes can only be counted once their commits are here.
+  if (remoteRevision && remoteRevision !== (await readTrackingRef(tracked))) await refreshTrackingRef(tracked)
   await client.collaborationBinding.update({ where: { id: binding.id }, data: { lastObservedAt: new Date() } })
   return { ...status, remoteRevision }
 }
@@ -629,6 +642,28 @@ async function observeOperationRepository(binding: {
     }),
   ])
   return { status, remoteRevision }
+}
+
+/** Keeps why a step stopped. The raw diagnostic can hold paths or addresses, so only its category is stored. */
+async function recordStepFailure(client: PrismaClient, started: StartedGitStep, error: unknown) {
+  const reason = gitFailureReason(started.step.kind, error instanceof Error ? error.message : '')
+  await client.$transaction(transaction =>
+    appendCollaborationJournalEntry(
+      transaction,
+      started.operation.id,
+      stepFailureBoundary,
+      { kind: started.step.kind, reason },
+      'BLOCKED',
+    ),
+  )
+}
+
+/** A recognised reason reads as the sentence the review shows. Anything else keeps the diagnostic Git gave. */
+function stepError(step: string, error: unknown) {
+  if (error instanceof ServiceError) return error
+  const diagnostic = error instanceof Error ? error.message : 'Git collaboration step failed.'
+  const reason = gitFailureReason(step, diagnostic)
+  return new ServiceError(reason === 'UNKNOWN' ? diagnostic : describeInterruptedStep(step, reason), 'CONFLICT', 409)
 }
 
 /** Executes only the derived next persisted Git step; terminal exact replay is immutable. */
@@ -665,8 +700,8 @@ export async function executeCollaborationGitStep(
     // A Git command can fail after the external effect has become durable but
     // before its response reaches us. Keep the fenced step APPLYING/RUNNING so
     // recovery can inspect the exact intent and classify the outcome safely.
-    if (error instanceof ServiceError) throw error
-    throw new ServiceError(error instanceof Error ? error.message : 'Git collaboration step failed.', 'CONFLICT', 409)
+    await recordStepFailure(client, started, error).catch(() => undefined)
+    throw stepError(started.step.kind, error)
   } finally {
     await client.$transaction(transaction => releaseCollaborationGitMutationLock(transaction, started.lease))
   }
@@ -794,7 +829,11 @@ export async function recoverCollaborationGitOperation(operationId: string, clie
               recoveredRevisions = { targetRevision: recoveredRemote.fetchedCommit }
               return 'VERIFIED_COMPLETED' as const
             }
-            if (recoveredRemote?.fetchedCommit === operation.targetRevision) return 'SAFE_NO_EFFECT_RETRY' as const
+            if (
+              recoveredRemote?.fetchedCommit ===
+              remoteTipBeforePush(operation, await readMergeArtifact(client, operation.id))
+            )
+              return 'SAFE_NO_EFFECT_RETRY' as const
             return 'AMBIGUOUS_BLOCK' as const
           // A merge path is intentionally prepared before review, but a crash
           // during the fresh merge worktree creation leaves no safe commit ID.

@@ -557,6 +557,43 @@ export async function readRemoteRef(input: {
   return commit
 }
 
+type TrackedBranch = { repositoryRoot: string; remote: string; branch: string }
+
+/** The tip this checkout last saw on the tracked branch. It never contacts the remote. */
+export async function readTrackingRef(input: TrackedBranch): Promise<string | null> {
+  assertRemote(input.remote)
+  assertBranch(input.branch)
+  const result = await runGitAllowFailure(input.repositoryRoot, {
+    kind: 'rev-parse',
+    args: ['-q', '--verify', `refs/remotes/${input.remote}/${input.branch}^{commit}`],
+  })
+  return result.exitCode === 0 ? result.stdout.trim() : null
+}
+
+/** Moves only the remote-tracking ref, as `git fetch` does. The branch, index and files stay as they are. */
+export async function refreshTrackingRef(input: TrackedBranch): Promise<void> {
+  assertRemote(input.remote)
+  assertBranch(input.branch)
+  await runGit(input.repositoryRoot, { kind: 'fetch-tracking-ref', remote: input.remote, branch: input.branch })
+}
+
+export type BranchRelation = 'equal' | 'behind' | 'ahead' | 'diverged'
+
+export async function compareWithTrackedTip(input: {
+  repositoryRoot: string
+  head: string
+  tip: string
+}): Promise<BranchRelation> {
+  if (input.head === input.tip) return 'equal'
+  const { repositoryRoot, head, tip } = input
+  const [behind, ahead] = await Promise.all([
+    isCommitAncestor({ repositoryRoot, ancestor: head, descendant: tip }),
+    isCommitAncestor({ repositoryRoot, ancestor: tip, descendant: head }),
+  ])
+  if (behind) return 'behind'
+  return ahead ? 'ahead' : 'diverged'
+}
+
 /** Reads the shared manifest from a commit, not from the working tree. Null means nothing is shared there yet. */
 export async function readCommittedManifest(
   repositoryRoot: string,
@@ -633,7 +670,9 @@ export async function pushPinnedCommit(input: {
   })
   if (ancestry.exitCode !== 0) throw new Error('The operation commit does not descend from the pinned remote commit.')
   const pushedPaths = await commitRangePaths(identity.repositoryRoot, observed, input.commit)
-  if (!pushedPaths.length || pushedPaths.some(filePath => !isCollaborationPath(filePath))) {
+  // Only a merge may leave every file as it is on the remote, when each choice was the incoming version.
+  if (input.expectedParent && !pushedPaths.length) throw new Error('The operation commit changes no shared files.')
+  if (pushedPaths.some(filePath => !isCollaborationPath(filePath))) {
     throw new Error('The outgoing commit range includes paths outside appraise/collaboration.')
   }
   try {

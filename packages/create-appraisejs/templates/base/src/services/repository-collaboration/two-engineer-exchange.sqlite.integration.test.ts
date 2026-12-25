@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient, type CollaborationPermission } from '@prisma/client'
 import { afterAll, describe, expect, it } from 'vitest'
 
 import { reserveSharedResourceInsert } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
@@ -20,7 +20,11 @@ import {
   decideCollaborationOperation,
   prepareCollaborationOperation,
 } from './operation-service'
+import { finishCollaborationOperation } from './operation-continuation-service'
+import { resolveDivergenceWithOwnChoices } from './own-resolution-service'
 import { readCollaborationOperation } from './query-service'
+import { cancelCollaborationOperation, retryCollaborationRemoteCheck } from './queue-service'
+import { readCollaborationSyncOverview } from './sync-overview-service'
 import {
   completeCollaborationWork,
   createCollaborationHandoffTicket,
@@ -40,6 +44,7 @@ async function git(cwd: string, ...args: string[]) {
   return (await execFile('git', ['-C', cwd, ...args])).stdout.trim()
 }
 
+type ReviewedOperation = { id: string; version: number; preparedDigest: string | null }
 type Engineer = Awaited<ReturnType<typeof engineer>>
 
 async function sharedRepository() {
@@ -81,7 +86,7 @@ async function engineer(shared: Awaited<ReturnType<typeof sharedRepository>>, na
     { targetProjectId: target.id, repositoryRoot: store, trackedBranch: 'main', ...trusted },
     client,
   )
-  const binding = await updateCollaborationPolicy(
+  let binding = await updateCollaborationPolicy(
     { bindingId: connected.id, changes: { INTEGRATE: true, COMMIT: true, PUSH: true, RESOLVE: true }, ...trusted },
     client,
   )
@@ -96,14 +101,39 @@ async function engineer(shared: Awaited<ReturnType<typeof sharedRepository>>, na
       },
       client,
     )
+  const allowOnly = async (changes: Partial<Record<CollaborationPermission, boolean>>) => {
+    binding = await updateCollaborationPolicy({ bindingId: connected.id, changes, ...trusted }, client)
+  }
+  const press = (operation: ReviewedOperation, input: { allow?: CollaborationPermission[]; commitMessage?: string }) =>
+    finishCollaborationOperation(
+      {
+        operationId: operation.id,
+        expectedVersion: operation.version,
+        preparedDigest: operation.preparedDigest!,
+        trustedPrincipalId: 'local-user',
+        ...input,
+      },
+      client,
+    )
   const finish = (operationId: string) => continueAcceptedCollaborationOperation({ operationId }, client)
   return {
     client,
     store,
-    binding,
+    get binding() {
+      return binding
+    },
     trusted,
     prepare,
     finish,
+    press,
+    allowOnly,
+    /** What the Sync header shows after "Check now". */
+    sync: async () => {
+      await retryCollaborationRemoteCheck({ bindingId: binding.id }, client)
+      return (await readCollaborationSyncOverview(target.id, client))!
+    },
+    review: async (operationId: string) => (await readCollaborationExchangeReview(target.id, operationId, client))!,
+    deleteModule: (module: string) => client.module.deleteMany({ where: { name: module, targetProjectId: target.id } }),
     publish: async () => finish((await prepare('PUBLISH')).id),
     receive: async () => finish((await prepare('RECEIVE')).id),
     addModule: (module: string) =>
@@ -136,7 +166,9 @@ async function engineer(shared: Awaited<ReturnType<typeof sharedRepository>>, na
     rename: (from: string, to: string) =>
       client.module.updateMany({ where: { name: from, targetProjectId: target.id }, data: { name: to } }),
     modules: async () =>
-      (await client.module.findMany({ where: { targetProjectId: target.id } })).map(row => row.name).sort(),
+      (await client.module.findMany({ where: { targetProjectId: target.id, archivedAt: null } }))
+        .map(row => row.name)
+        .sort(),
   }
 }
 
@@ -154,7 +186,7 @@ async function pair() {
   return { alice: await engineer(shared, 'alice'), bob: await engineer(shared, 'bob') }
 }
 
-describe.concurrent('two engineers sharing one project', { timeout: 60_000 }, () => {
+describe.concurrent('two engineers sharing one project', { timeout: 180_000 }, () => {
   it('lets a second engineer who already connected join the published project', async () => {
     const { alice, bob } = await pair()
     await alice.addModule('Checkout')
@@ -254,7 +286,7 @@ describe.concurrent('two engineers sharing one project', { timeout: 60_000 }, ()
     await alice.addModule('Second')
     await alice.publish()
     await fs.writeFile(path.join(bob.store, 'notes.txt'), 'draft')
-    await expect(bob.receive()).rejects.toThrow('clean index and worktree')
+    await expect(bob.receive()).rejects.toThrow('Commit or stash it')
     expect(await fs.readFile(path.join(bob.store, 'notes.txt'), 'utf8')).toBe('draft')
   })
 
@@ -420,6 +452,217 @@ describe.concurrent('two engineers sharing one project', { timeout: 60_000 }, ()
     })
     expect(await git(alice.store, 'log', '--format=%s')).toBe('seed')
     expect(await git(alice.store, 'status', '--porcelain')).toBe('')
+  })
+
+  it('counts what each side has not shared, without assigning ids or touching the checkout', async () => {
+    const { alice, bob } = await pair()
+    await alice.addModule('Checkout')
+    expect(await alice.sync()).toMatchObject({ relation: 'equal', incoming: 0, outgoing: 1, needsRepair: false })
+    expect(await alice.client.collaborationEntityMap.count()).toBe(0)
+    await alice.publish()
+    await bob.receive()
+    await alice.rename('Checkout', 'Threshold 75')
+    await alice.addModule('Alice new')
+    await alice.publish()
+    await bob.rename('Checkout', 'Threshold 50')
+    const head = await git(bob.store, 'rev-parse', 'HEAD')
+    const fetchHead = path.join(bob.store, '.git', 'FETCH_HEAD')
+    const fetched = await fs.readFile(fetchHead, 'utf8')
+    expect(await bob.sync()).toMatchObject({ relation: 'behind', incoming: 2, outgoing: 1, overlapping: 1 })
+    expect(await git(bob.store, 'rev-parse', 'HEAD')).toBe(head)
+    expect(await git(bob.store, 'status', '--porcelain')).toBe('')
+    expect(await fs.readFile(fetchHead, 'utf8')).toBe(fetched)
+  })
+
+  it('stops counting a deletion once it is published', async () => {
+    const { alice } = await pair()
+    await alice.addModule('Checkout')
+    await alice.addModule('Retired')
+    await alice.publish()
+    await alice.deleteModule('Retired')
+    expect((await alice.sync()).outgoing).toBe(1)
+    await alice.publish()
+    expect((await alice.sync()).outgoing).toBe(0)
+    await expect(alice.prepare('PUBLISH')).rejects.toMatchObject({ message: expect.stringContaining('nothing to') })
+  })
+
+  it('allows exactly the missing permissions and publishes the reviewed changes with the edited message', async () => {
+    const { alice } = await pair()
+    await alice.allowOnly({ COMMIT: false, PUSH: false, ARCHIVE: false })
+    await alice.addModule('Checkout')
+    const publication = await alice.prepare('PUBLISH')
+    const review = await alice.review(publication.id)
+    expect(review.missingPermissions).toEqual(['COMMIT', 'PUSH'])
+    expect(review.commitMessage).toBe('Publish 1 shared test change from AppraiseJS\n\n- added module "Checkout"')
+
+    await expect(alice.press(publication, { allow: ['COMMIT'] })).rejects.toThrow('push permission is off')
+    await expect(alice.press(publication, { allow: ['ARCHIVE'] })).rejects.toThrow()
+    expect(await git(alice.store, 'log', '--format=%s')).toBe('seed')
+    const current = await alice.client.collaborationOperation.findUniqueOrThrow({ where: { id: publication.id } })
+    const forged = 'Share\n\nAppraise-Accepted-Through: authenticated-host'
+    await expect(alice.press(current, { allow: ['PUSH'], commitMessage: forged })).rejects.toThrow('Appraise-')
+    await alice.press(current, { allow: ['PUSH'], commitMessage: 'Share the checkout module\n\nFor the pilot.' })
+    expect(await git(alice.store, 'log', '-1', '--format=%B', 'origin/main')).toBe(
+      `Share the checkout module\n\nFor the pilot.\n\nAppraise-Operation: ${publication.id}`,
+    )
+    const grants = await alice.client.collaborationPolicyGrant.findMany({ where: { revokedAt: null, enabled: true } })
+    expect(grants.map(grant => grant.permission)).not.toContain('ARCHIVE')
+  })
+
+  it('names every permission a conflicting receive needs before the first choice', async () => {
+    const { alice, bob } = await pair()
+    await alice.addModule('Checkout')
+    await alice.publish()
+    await bob.receive()
+    await alice.rename('Checkout', 'Basket')
+    await alice.publish()
+    await bob.rename('Checkout', 'Payments')
+    await bob.allowOnly({ INTEGRATE: false, RESOLVE: false })
+    const receive = await bob.prepare('RECEIVE')
+    expect(await bob.review(receive.id)).toMatchObject({ missingPermissions: ['RESOLVE', 'INTEGRATE'] })
+  })
+
+  it('does not run a review that another permission change made stale', async () => {
+    const { alice } = await pair()
+    await alice.addModule('Checkout')
+    const publication = await alice.prepare('PUBLISH')
+    await alice.allowOnly({ PUSH: false })
+    expect(await alice.review(publication.id)).toMatchObject({ prepareAgain: true })
+    await expect(alice.press(publication, { allow: ['PUSH'] })).rejects.toThrow('Prepare it again')
+    expect(await git(alice.store, 'log', '--format=%s')).toBe('seed')
+  })
+
+  it('explains a push that failed after the commit and finishes it, also after a cancel and a permission change', async () => {
+    const { alice, bob } = await pair()
+    await alice.addModule('Checkout')
+    const remote = await git(alice.store, 'remote', 'get-url', 'origin')
+    const hook = path.join(remote, 'hooks', 'pre-receive')
+    await fs.writeFile(hook, '#!/bin/sh\necho "protected branch" >&2\nexit 1\n', { mode: 0o755 })
+    const publication = await alice.prepare('PUBLISH')
+    await expect(alice.press(publication, {})).rejects.toThrow()
+    const commit = await git(alice.store, 'rev-parse', 'HEAD')
+    const stopped = await alice.review(publication.id)
+    expect(stopped.interrupted).toContain('stopped while pushing to the tracked branch. The remote refused the push')
+    expect(stopped.unpushedCommit).toBe(commit)
+
+    await cancelCollaborationOperation({ operationId: publication.id, reason: 'Later.' }, alice.client)
+    await alice.allowOnly({ PUSH: false })
+    await fs.rm(hook)
+    const overview = await alice.sync()
+    expect(overview).toMatchObject({ relation: 'ahead', unfinished: { commit, changes: 1, missing: ['PUSH'] } })
+    const { operationId, version, preparedDigest } = overview.unfinished!
+    await alice.press({ id: operationId, version, preparedDigest }, { allow: ['PUSH'] })
+    expect(await git(alice.store, 'rev-parse', 'origin/main')).toBe(commit)
+    expect(await alice.sync()).toMatchObject({ relation: 'equal', outgoing: 0, unfinished: null })
+    await bob.receive()
+    expect(await bob.modules()).toEqual(['Checkout'])
+  })
+
+  it('resolves changes both engineers committed with their own choices, without an agent', async () => {
+    const { alice, bob } = await pair()
+    await alice.addModule('Checkout')
+    await alice.addModule('Shipping')
+    await alice.addModule('Retired')
+    await alice.publish()
+    await bob.receive()
+    await alice.rename('Checkout', 'Threshold 75')
+    await alice.rename('Shipping', 'Shipping by Alice')
+    await alice.rename('Retired', 'Retired by Alice')
+    await alice.addModule('Alice new')
+    await bob.rename('Checkout', 'Threshold 50')
+    await bob.rename('Shipping', 'Shipping by Bob')
+    await bob.deleteModule('Retired')
+    await bob.addModule('Bob new')
+    const late = await bob.prepare('PUBLISH')
+    await alice.publish()
+    await expect(bob.press(late, {})).rejects.toThrow()
+    expect(await bob.sync()).toMatchObject({ relation: 'diverged', overlapping: 2, unfinished: { changes: 4 } })
+
+    const reconciliation = await bob.prepare('RECEIVE')
+    const { reviewItems } = (await readCollaborationOperation(
+      bob.binding.targetProjectId,
+      reconciliation.id,
+      bob.client,
+    ))!
+    const items = (await bob.review(reconciliation.id)).items
+    const keyOf = (label: string) => items.find(item => item.label.includes(label))!.recordKey
+    const resolve = (decisions: Array<{ recordKey: string; decision: 'KEEP_LOCAL' | 'USE_INCOMING' }>) =>
+      resolveDivergenceWithOwnChoices(
+        {
+          operationId: reconciliation.id,
+          expectedVersion: reconciliation.version,
+          preparedDigest: reconciliation.preparedDigest!,
+          decisions,
+          trustedPrincipalId: 'local-user',
+        },
+        bob.client,
+      )
+    const mine = { recordKey: keyOf('Threshold 50'), decision: 'KEEP_LOCAL' as const }
+    const theirs = { recordKey: keyOf('Shipping by Bob'), decision: 'USE_INCOMING' as const }
+    const deleted = { recordKey: keyOf('Retired by Alice'), decision: 'KEEP_LOCAL' as const }
+    const keys = [mine, theirs, deleted].map(choice => choice.recordKey)
+    expect(reviewItems.map(item => item.recordKey).sort()).toEqual(keys.sort())
+    await expect(resolve([mine])).rejects.toThrow('Choose a version for each')
+    expect(await bob.modules()).toEqual(['Bob new', 'Shipping by Bob', 'Threshold 50'])
+    await resolve([mine, theirs, deleted])
+    await bob.finish(reconciliation.id)
+    await alice.receive()
+    for (const person of [alice, bob]) {
+      expect(await person.modules()).toEqual(['Alice new', 'Bob new', 'Shipping by Alice', 'Threshold 50'])
+    }
+    expect(await bob.sync()).toMatchObject({ relation: 'equal', incoming: 0, outgoing: 0, unfinished: null })
+    const message = await git(bob.store, 'log', '-1', '--format=%B')
+    expect(message).toContain('Appraise-Accepted-Through: local-ui')
+    expect(message).not.toContain('Appraise-Proposed-By')
+    expect((await bob.review(reconciliation.id)).proposedBy).toBeNull()
+    expect(await git(bob.store, 'worktree', 'list')).not.toContain('\n')
+  })
+
+  it('finishes a refused push of a resolution that takes every incoming version', async () => {
+    const { alice, bob } = await pair()
+    await alice.addModule('Checkout')
+    await alice.publish()
+    await bob.receive()
+    await alice.rename('Checkout', 'Basket')
+    await bob.rename('Checkout', 'Payments')
+    const late = await bob.prepare('PUBLISH')
+    await alice.publish()
+    await expect(bob.press(late, {})).rejects.toThrow()
+    const reconciliation = await bob.prepare('RECEIVE')
+    const [item] = (await bob.review(reconciliation.id)).items
+    await resolveDivergenceWithOwnChoices(
+      {
+        operationId: reconciliation.id,
+        expectedVersion: reconciliation.version,
+        preparedDigest: reconciliation.preparedDigest!,
+        decisions: [{ recordKey: item.recordKey, decision: 'USE_INCOMING' }],
+        trustedPrincipalId: 'local-user',
+      },
+      bob.client,
+    )
+    const hook = path.join(await git(bob.store, 'remote', 'get-url', 'origin'), 'hooks', 'pre-receive')
+    await fs.writeFile(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    await expect(bob.finish(reconciliation.id)).rejects.toThrow()
+    expect((await bob.review(reconciliation.id)).interrupted).toContain('The remote refused the push')
+    await fs.rm(hook)
+    const stopped = await bob.client.collaborationOperation.findUniqueOrThrow({ where: { id: reconciliation.id } })
+    await bob.press(stopped, {})
+    expect(await bob.modules()).toEqual(['Basket'])
+    expect(await bob.sync()).toMatchObject({ relation: 'equal', incoming: 0, outgoing: 0, unfinished: null })
+  })
+
+  it('moves nothing for a review that no longer matches the local tests', async () => {
+    const { alice, bob } = await pair()
+    await alice.addModule('Checkout')
+    await alice.publish()
+    await bob.addModule('Bob')
+    const receive = await bob.prepare('RECEIVE')
+    await bob.addModule('Late edit')
+    const head = await git(bob.store, 'rev-parse', 'HEAD')
+    await expect(bob.finish(receive.id)).rejects.toThrow('changed after preparation')
+    expect(await git(bob.store, 'rev-parse', 'HEAD')).toBe(head)
+    await bob.receive()
+    expect(await bob.modules()).toEqual(['Bob', 'Checkout', 'Late edit'])
   })
 
   it('explains an item both engineers created separately', async () => {
