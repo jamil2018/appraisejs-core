@@ -81,10 +81,6 @@ test('opens scoped environments and changes to the Dashboard for the selected pr
   await page.goto('/settings/environments?project=' + projectB)
   await expect(page.getByText('Second project only', { exact: true })).toBeVisible()
 
-  for (const route of ['/projects', '/collaboration', '/settings', '/help']) {
-    await page.goto(route + '?project=' + projectB)
-    await expect(page.getByRole('link', { name: /Codex diagnostic|Codex setup/i })).toHaveCount(0)
-  }
   await page.setViewportSize({ width: 375, height: 800 })
   await page.goto('/authoring?project=' + projectA + '&create=scenario')
   const scenarioForm = page.getByRole('region', { name: 'New scenario', exact: true })

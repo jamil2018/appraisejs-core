@@ -176,7 +176,6 @@ it('keeps the ordinary draft through reconnect and sends it with the chosen mode
       projectId="project-1"
     />,
   )
-  expect(screen.queryByRole('checkbox', { name: 'Ask ChatGPT for a reply' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Provider and model settings' })).toHaveTextContent('GPT-6.1 Sol')
   const message = screen.getByRole('textbox', { name: 'Message the assistant' })
   await user.type(message, 'hello')

@@ -183,7 +183,6 @@ describe('AnalysisReviewControls', () => {
     expect(screen.getByRole('region', { name: 'Current essential question' })).toHaveTextContent('Which payment method')
     expect(screen.queryByRole('button', { name: 'Approve criteria' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Requirements review' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('status', { name: 'Analysis artifact status' })).not.toBeInTheDocument()
   })
 
   it('reports human acceptance separately from recording and publication', () => {

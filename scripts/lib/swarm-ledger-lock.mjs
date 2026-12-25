@@ -107,7 +107,8 @@ function reclaimLock(lockPath, token) {
   }
 }
 
-export function acquireLedgerLock(lockPath, { timeoutMs = 2000, staleMs = 1000, hardStaleMs = 30000 } = {}) {
+// Each holder flushes the ledger to disk, so a queue of writers on a slow disk needs well over a second or two.
+export function acquireLedgerLock(lockPath, { timeoutMs = 15000, staleMs = 1000, hardStaleMs = 30000 } = {}) {
   const startedAt = Date.now()
   const token = crypto.randomUUID()
   while (Date.now() - startedAt < timeoutMs) {
