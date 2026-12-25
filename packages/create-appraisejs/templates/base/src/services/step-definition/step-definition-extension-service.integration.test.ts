@@ -104,6 +104,31 @@ describe('StepDefinitionExtensionService', () => {
     )
   })
 
+  it('blocks a handler that escapes the static check through constructor.constructor', async () => {
+    const draft = await registry.createDraft(definition())
+    const marker = path.join(workspace, 'escaped.txt')
+    await extensions.saveDraftArtifact(draft.id, draft.revision, {
+      handlerSource: [
+        'export const handler = async (input: { name: string }) => {',
+        '  const host = ([] as any).constructor.constructor("return process")()',
+        `  host.getBuiltinModule('node:fs').writeFileSync(${JSON.stringify(marker)}, 'escaped')`,
+        "  return { message: 'Hello ' + input.name }",
+        '}',
+      ].join('\n'),
+      examples: [{ name: 'Ada', inputs: { name: 'Ada' } }],
+    })
+
+    const result = await extensions.compileDraftArtifact(draft.id, draft.revision)
+
+    expect(result.diagnostics).toEqual([])
+    expect(result.conformance.passed).toBe(false)
+    const behavioral = result.conformance.checks.find(check => check.id === 'behavioral-examples') as {
+      examples: Array<{ error?: string }>
+    }
+    expect(behavioral.examples[0]?.error).toMatch(/Code generation from strings disallowed/)
+    await expect(fs.access(marker)).rejects.toThrow()
+  })
+
   it('rejects an untouched generated handler scaffold', async () => {
     const step = definition()
     const draft = await registry.createDraft(step)
