@@ -22,6 +22,7 @@ import {
   installCollaborationSnapshot,
   observeCollaborationSnapshot,
   validateCollaborationGraph,
+  withLocalDependencies,
   fetchOperationSourceRef,
   classifyPinnedReceive,
   inspectRepository,
@@ -48,6 +49,12 @@ import {
   type CollaborationGitIdentityInspector,
 } from './git-mutation-lock-service'
 import { consumeCollaborationAuthorityReceipt } from './authority-receipt-service'
+import {
+  adoptSharedProjectIdentity,
+  assertNoSharedNameCollision,
+  assertSharedChangesReceived,
+  SharedNameCollisionError,
+} from './shared-exchange-service'
 import { prepareDivergentCollaborationReconciliation } from './divergent-reconciliation-service'
 
 type Transaction = Prisma.TransactionClient
@@ -962,11 +969,12 @@ async function fetchAndObserveReceiveSource(
 
 async function blockReceiveAfterObservedFetch(operationId: string, client: PrismaClient, error: unknown) {
   const message = error instanceof Error ? error.message : 'Receive validation failed after remote fetch.'
-  await blockPreparingReceiveOperation(operationId, client, { kind: 'RECEIVE_POST_FETCH_VALIDATION_FAILED', message })
+  const kind = error instanceof SharedNameCollisionError ? 'NAME_COLLISION' : 'RECEIVE_POST_FETCH_VALIDATION_FAILED'
+  await blockPreparingReceiveOperation(operationId, client, { kind, message })
 }
 
 function blockedReceiveDisposition(
-  kind: 'LOCAL_AHEAD' | 'UNRELATED_HISTORY' | 'FOREIGN_PATH_DIVERGENCE',
+  kind: 'LOCAL_AHEAD' | 'UNRELATED_HISTORY' | 'FOREIGN_PATH_DIVERGENCE' | 'FOREIGN_PATHS_AHEAD',
   classification: ReceiveClassification,
 ): ReceiveMaterializationDisposition {
   return {
@@ -986,6 +994,9 @@ function receiveMaterializationDisposition(
       return { intent: 'RECONCILE', state: 'PREPARING', accepted: false, blockerJson: null }
     }
     return blockedReceiveDisposition('FOREIGN_PATH_DIVERGENCE', classification)
+  }
+  if (classification.kind === 'REMOTE_AHEAD' && classification.foreignPaths?.length) {
+    return blockedReceiveDisposition('FOREIGN_PATHS_AHEAD', classification)
   }
   if (classification.kind === 'LOCAL_AHEAD') return blockedReceiveDisposition('LOCAL_AHEAD', classification)
   if (classification.kind === 'UNRELATED') return blockedReceiveDisposition('UNRELATED_HISTORY', classification)
@@ -1184,7 +1195,7 @@ async function materializeObservedReceive(
 ) {
   const sourceSnapshot = await readReceiveMaterializationSnapshot(reserved, input, observed, client, hooks)
   const received = dependencyClosed(sourceSnapshot.records)
-  assertMatchingPortableProject(received, reserved.binding.portableProjectId)
+  assertMatchingPortableProject(received, await adoptSharedProjectIdentity(reserved.binding, received, client))
   const classification = await classifyPinnedReceive({
     repositoryRoot: reserved.binding.repositoryRoot,
     sourceRevision: observed.sourceRevision,
@@ -1192,6 +1203,7 @@ async function materializeObservedReceive(
   })
   const materialized = await client.$transaction(async transaction => {
     const materialization = await readReceiveMaterializationInputs(transaction, reserved, input)
+    assertNoSharedNameCollision(received, materialization.local)
     const payload = buildPreparedPayload(received, materialization.local, materialization.baselines)
     const preparedDigest = collaborationHash(payload)
     const disposition = receiveMaterializationDisposition(classification, requiredDecisionKeys(payload).size > 0)
@@ -1260,7 +1272,27 @@ async function publicationPreparationFor(input: PrepareCollaborationOperationInp
     observeCollaborationSnapshot({ repositoryRoot: binding.binding.repositoryRoot }),
     inspectRepository(binding.binding.repositoryRoot, binding.binding.remoteName),
   ])
+  await assertSharedChangesReceived({
+    binding: binding.binding,
+    head: identity.head,
+    baselines: await client.$transaction(transaction => baselineRecords(transaction, input.bindingId)),
+  })
   return { expectedPreviousSnapshotHash: snapshot.snapshotHash, targetRevision: identity.head }
+}
+
+function assertChangesToPublish(
+  snapshot: Awaited<ReturnType<typeof projectSnapshotInTransaction>>,
+  baselines: CollaborationRecord[],
+  installedSnapshotHash: string | null | undefined,
+) {
+  const shared = new Map(baselines.map(record => [recordKey(record), collaborationHash(record)]))
+  const unchanged =
+    installedSnapshotHash === snapshot.snapshotHash &&
+    shared.size === snapshot.manifest.records.length &&
+    snapshot.manifest.records.every(entry => shared.get(recordKey(entry)) === entry.hash)
+  if (unchanged) {
+    throw new ServiceError('There is nothing to publish. The tracked branch already has your changes.', 'CONFLICT', 409)
+  }
 }
 
 export async function prepareCollaborationOperation(
@@ -1290,8 +1322,15 @@ export async function prepareCollaborationOperation(
     const existing = await findIdempotentOperation(transaction, binding.id, persistedInput, requestDigest)
     if (existing) return publicOperation(existing)
     const local = dependencyClosed(snapshotRecords(localSnapshot))
-    const baselines = input.intent === 'PUBLISH' ? local : await baselineRecords(transaction, binding.id)
-    const payload = buildPreparedPayload(incoming, local, baselines)
+    const baselines = await baselineRecords(transaction, binding.id)
+    if (input.intent === 'PUBLISH') {
+      assertChangesToPublish(localSnapshot, baselines, persistedInput.expectedPreviousSnapshotHash)
+    }
+    // A publication has nothing incoming to review; its baselines record what this publication changes.
+    const payload =
+      input.intent === 'PUBLISH'
+        ? { ...buildPreparedPayload(incoming, local, local), baselines }
+        : buildPreparedPayload(incoming, local, baselines)
     return publicOperation(await createPreparedOperation(transaction, persistedInput, binding, payload, requestDigest))
   })
 }
@@ -1557,6 +1596,19 @@ async function completeOperation(
   return completed
 }
 
+/**
+ * Keeping or editing a local record during a receive leaves it as an unpublished change, so only the
+ * received version is acknowledged. Local archive, restore and undo reviews change nothing that is shared.
+ */
+function sharedRecordsAfterApply(
+  operation: CollaborationOperation,
+  prepared: PreparedOperationPayload,
+  resolved: CollaborationRecord[],
+): CollaborationRecord[] {
+  if (operation.intent === 'RECEIVE') return prepared.incoming
+  return isDivergentReconciliationOperation(operation) ? resolved : []
+}
+
 async function executeDatabaseOperation(input: ExecuteCollaborationOperationInput, client: PrismaClient) {
   return client.$transaction(async transaction => {
     const { operation, step } = await loadExecution(transaction, input, ['APPLY_DATABASE'])
@@ -1572,13 +1624,14 @@ async function executeDatabaseOperation(input: ExecuteCollaborationOperationInpu
     const resolved =
       operation.intent === 'RECONCILE' && operation.sourceRevision && operation.targetRevision
         ? await persistedDivergentRecords(transaction, operation.id)
-        : dependencyClosed(resolveForExecution(prepared, decisions))
+        : dependencyClosed(withLocalDependencies(resolveForExecution(prepared, decisions), prepared.local))
     await appendJournal(transaction, operation.id, 'DATABASE_BEFORE_IMAGE', { records: current })
     await applyCollaborationRecordsInTransaction(transaction, {
       bindingId: operation.bindingId,
       records: resolved,
       expectedPolicyVersion: operation.policyVersion,
       repositoryRevision: operation.sourceRevision ?? undefined,
+      acknowledgedRecords: sharedRecordsAfterApply(operation, prepared, resolved),
     })
     const receipt = {
       operationId: operation.id,

@@ -1,7 +1,6 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
 
 import {
   cancelCollaborationAction,
@@ -12,7 +11,7 @@ import {
   issueCollaborationAuthorityReceiptAction,
   executeCollaborationAction,
   prepareCollaborationAction,
-  recoverCollaborationFilesystemAction,
+  recoverCollaborationAction,
   retryCollaborationRemoteCheckAction,
   updateCollaborationPolicyAction,
 } from '@/actions/repository-collaboration/collaboration-actions'
@@ -21,39 +20,25 @@ import { CollaborationReviewCard } from '@/components/collaboration/collaboratio
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import type {
   CollaborationOperationReview,
   readCollaborationBinding,
 } from '@/services/repository-collaboration/query-service'
-import type { ActionResponse } from '@/types/form/actionHandler'
+import type { CollaborationExchangeReview } from '@/services/repository-collaboration/exchange-review-service'
+
+import { MutationMessage, useCollaborationMutation, type CollaborationMutation } from './collaboration-mutation'
+import {
+  AffectedTests,
+  EnvironmentMatching,
+  ExchangeChanges,
+  ExchangeProvenance,
+  type RecordDecision,
+} from './exchange-review'
 
 type Status = NonNullable<Awaited<ReturnType<typeof readCollaborationBinding>>>
 type ActiveOperation = CollaborationOperationReview
-type Mutation = ReturnType<typeof useCollaborationMutation>
-
-function useCollaborationMutation() {
-  const router = useRouter()
-  const [message, setMessage] = useState<string>()
-  const [pending, startTransition] = useTransition()
-  const run = (operation: () => Promise<ActionResponse>, onSuccess?: (data: ActionResponse['data']) => void) => {
-    startTransition(async () => {
-      const response = await operation()
-      setMessage(response.success ? 'Saved.' : (response.error ?? 'The operation failed.'))
-      if (response.success) onSuccess?.(response.data)
-      // A blocked preparation can still have persisted an operation.
-      router.refresh()
-    })
-  }
-  return { message, pending, run }
-}
-
-function MutationMessage({ message }: { message?: string }) {
-  return message ? (
-    <p role="status" className="text-sm text-muted-foreground">
-      {message}
-    </p>
-  ) : null
-}
+type Mutation = CollaborationMutation
 
 type RepositoryDefaults = { branch: string; remote: string }
 
@@ -250,8 +235,8 @@ function PreparationPanel({ projectId, mutation }: { projectId: string; mutation
           Prepare synchronization
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Publishing stages the current local snapshot. Receiving fetches and pins the configured tracked branch before
-          preparing a review.
+          Receive brings in your team&apos;s shared tests. Publish sends yours. Each prepares a review first and changes
+          nothing until you accept it.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -266,91 +251,100 @@ function PreparationPanel({ projectId, mutation }: { projectId: string; mutation
   )
 }
 
-function DecisionButtons({
+type Receipt = { token: string; request: unknown; expiresAt: string }
+
+function ReceiptPanel({ receipt }: { receipt: Receipt }) {
+  return (
+    <div className="mt-2 rounded-md border p-3 text-sm" aria-live="polite">
+      <p>
+        One-action receipt; copy it directly to the CLI header before{' '}
+        <time dateTime={receipt.expiresAt}>{receipt.expiresAt}</time>.
+      </p>
+      <code className="mt-2 block break-all" data-testid="authority-receipt-token">
+        {receipt.token}
+      </code>
+      <Button
+        className="mt-2"
+        size="sm"
+        type="button"
+        variant="outline"
+        onClick={() => void navigator.clipboard.writeText(receipt.token)}
+      >
+        Copy receipt
+      </Button>
+      <pre className="mt-2 overflow-x-auto text-xs">{JSON.stringify(receipt.request, null, 2)}</pre>
+    </div>
+  )
+}
+
+/** One explicit choice for each record that both sides changed. Nothing is preselected. */
+function RecordDecisions({
   projectId,
   operation,
+  items,
   mutation,
 }: {
   projectId: string
   operation: ActiveOperation
+  items: CollaborationExchangeReview['items']
   mutation: Mutation
 }) {
-  const [receipt, setReceipt] = useState<{ token: string; request: unknown; expiresAt: string }>()
-  if (operation.state !== 'WAITING_FOR_DECISION' || !operation.preparedDigest || !operation.reviewItems.length)
-    return null
-  const review = {
-    kind: 'RECORDS' as const,
+  const [chosen, setChosen] = useState<Record<string, RecordDecision>>({})
+  const [confirmed, setConfirmed] = useState(false)
+  const [receipt, setReceipt] = useState<Receipt>()
+  const required = operation.reviewItems.map(item => item.recordKey)
+  const complete = required.every(key => chosen[key])
+  const request = {
     targetProjectId: projectId,
     operationId: operation.id,
-    intent: operation.intent,
     expectedVersion: operation.version,
     preparedDigest: operation.preparedDigest,
-    reviewItems: operation.reviewItems,
+    decisions: required.map(recordKey => ({ recordKey, decision: chosen[recordKey] })),
   }
-  const issue = (decision: 'KEEP_LOCAL' | 'USE_INCOMING') =>
-    mutation.run(
-      () =>
-        issueCollaborationAuthorityReceiptAction({
-          action: 'DECIDE',
-          targetProjectId: projectId,
-          operationId: operation.id,
-          expectedVersion: operation.version,
-          preparedDigest: operation.preparedDigest,
-          decisions: operation.reviewItems.map(item => ({ recordKey: item.recordKey, decision })),
-        }),
-      data => setReceipt(data as { token: string; request: unknown; expiresAt: string }),
-    )
+  const choose = (recordKey: string, decision: RecordDecision) => {
+    setChosen(current => ({ ...current, [recordKey]: decision }))
+    setReceipt(undefined)
+  }
   return (
-    <div className="space-y-2">
-      <CollaborationReviewCard
-        pending={mutation.pending}
-        review={review}
-        onDecision={decision => {
-          if (decision !== 'KEEP_LOCAL' && decision !== 'USE_INCOMING') return
-          mutation.run(() =>
-            decideCollaborationAction({
-              targetProjectId: projectId,
-              operationId: operation.id,
-              expectedVersion: operation.version,
-              preparedDigest: operation.preparedDigest,
-              decisions: operation.reviewItems.map(item => ({ recordKey: item.recordKey, decision })),
-            }),
-          )
-        }}
-      />
-      <div className="flex flex-wrap gap-2">
-        {(['KEEP_LOCAL', 'USE_INCOMING'] as const).map(decision => (
-          <Button
-            key={`receipt-${decision}`}
-            disabled={mutation.pending}
-            variant="secondary"
-            onClick={() => issue(decision)}
-          >
-            Create CLI receipt: {decision === 'KEEP_LOCAL' ? 'keep local' : 'use incoming'}
-          </Button>
-        ))}
-      </div>
-      {receipt ? (
-        <div className="rounded-md border p-3 text-sm" aria-live="polite">
-          <p>
-            One-action receipt; copy it directly to the CLI header before{' '}
-            <time dateTime={receipt.expiresAt}>{receipt.expiresAt}</time>.
-          </p>
-          <code className="mt-2 block break-all" data-testid="authority-receipt-token">
-            {receipt.token}
-          </code>
-          <Button
-            className="mt-2"
-            size="sm"
-            type="button"
-            variant="outline"
-            onClick={() => void navigator.clipboard.writeText(receipt.token)}
-          >
-            Copy receipt
-          </Button>
-          <pre className="mt-2 overflow-x-auto text-xs">{JSON.stringify(receipt.request, null, 2)}</pre>
-        </div>
-      ) : null}
+    <div className="space-y-3">
+      <p className="text-sm">
+        {required.length === 1 ? 'One change needs' : `${required.length} changes need`} your choice. Nothing is applied
+        until you make {required.length === 1 ? 'it' : 'them'}. To combine both versions, keep yours, edit it, then
+        publish.
+      </p>
+      <ExchangeChanges items={items} decisions={{ required, chosen, disabled: mutation.pending, onChoose: choose }} />
+      <label className="flex items-start gap-2 text-sm">
+        <Checkbox
+          checked={confirmed}
+          disabled={mutation.pending}
+          onCheckedChange={checked => setConfirmed(checked === true)}
+        />
+        <span>I reviewed these changes.</span>
+      </label>
+      <Button
+        disabled={!complete || !confirmed || mutation.pending}
+        onClick={() => mutation.run(() => decideCollaborationAction(request))}
+      >
+        Apply choices
+      </Button>
+      <details>
+        <summary className="app-focus cursor-pointer rounded text-sm">Decide from the CLI instead</summary>
+        <Button
+          className="mt-2"
+          size="sm"
+          disabled={!complete || mutation.pending}
+          variant="secondary"
+          onClick={() =>
+            mutation.run(
+              () => issueCollaborationAuthorityReceiptAction({ action: 'DECIDE', ...request }),
+              data => setReceipt(data as Receipt),
+            )
+          }
+        >
+          Create CLI receipt for these choices
+        </Button>
+        {receipt ? <ReceiptPanel receipt={receipt} /> : null}
+      </details>
     </div>
   )
 }
@@ -386,8 +380,8 @@ function DivergentProposalDecisionButtons({
   return (
     <div className="space-y-2" aria-label="Divergent proposal decision">
       <p className="text-sm text-muted-foreground">
-        A worker proposed a resolution for the tracked changes. To request another proposal, reject this one and prepare
-        a fresh receive from Changes.
+        An agent proposed a resolution. Compare the Proposed column with both sides before you accept it. To ask for
+        another one, reject this and prepare receive again.
       </p>
       <details>
         <summary className="app-focus cursor-pointer rounded text-sm">Verified proposal details</summary>
@@ -426,6 +420,13 @@ function DivergentProposalDecisionButtons({
   )
 }
 
+const executionLabel: Record<ActiveOperation['intent'], string> = {
+  PUBLISH: 'Publish changes',
+  RECEIVE: 'Apply received changes',
+  RECONCILE: 'Apply accepted changes',
+  UNDO: 'Undo changes',
+}
+
 function ExecutionButton({
   projectId,
   operation,
@@ -450,12 +451,12 @@ function ExecutionButton({
         )
       }
     >
-      Execute accepted operation
+      {executionLabel[operation.intent]}
     </Button>
   )
 }
 
-function RecoveryButton({
+function InterruptedStep({
   projectId,
   operation,
   mutation,
@@ -464,19 +465,25 @@ function RecoveryButton({
   operation: ActiveOperation
   mutation: Mutation
 }) {
-  if (operation.state !== 'BLOCKED') return null
   return (
-    <Button
-      disabled={mutation.pending}
-      variant="outline"
-      onClick={() =>
-        mutation.run(() =>
-          recoverCollaborationFilesystemAction({ targetProjectId: projectId, operationId: operation.id }),
-        )
-      }
-    >
-      Recover filesystem boundary
-    </Button>
+    <div className="space-y-2 rounded-lg border p-3 text-sm">
+      <p>
+        A step started and has not reported a result. If nothing is running any more, check what it finished. The check
+        never repeats a commit or push that already happened.
+        {operation.intent === 'PUBLISH'
+          ? ' If a teammate pushed first, your commit is still in your checkout. Prepare receive to reconcile it.'
+          : null}
+      </p>
+      <Button
+        disabled={mutation.pending}
+        variant="outline"
+        onClick={() =>
+          mutation.run(() => recoverCollaborationAction({ targetProjectId: projectId, operationId: operation.id }))
+        }
+      >
+        Check interrupted step
+      </Button>
+    </div>
   )
 }
 
@@ -484,24 +491,47 @@ function HandoffPanel({
   projectId,
   operation,
   mutation,
+  savedDirection,
 }: {
   projectId: string
   operation: ActiveOperation
   mutation: Mutation
+  savedDirection?: string | null
 }) {
   const [handoff, setHandoff] = useState<{ token: string; bootstrap: string; expiresAt: string }>()
+  const [direction, setDirection] = useState(savedDirection ?? '')
   const copy = async () => {
     if (!handoff) return
     await navigator.clipboard.writeText(handoff.bootstrap)
   }
   return (
-    <div className="space-y-2 border-t pt-3">
+    <div className="space-y-3">
+      <div className="space-y-2">
+        <Label htmlFor="agent-direction">Direction for the agent</Label>
+        <Textarea
+          id="agent-direction"
+          value={direction}
+          maxLength={2000}
+          disabled={mutation.pending || Boolean(handoff)}
+          onChange={event => setDirection(event.target.value)}
+          aria-describedby="agent-direction-help"
+        />
+        <p className="text-sm text-muted-foreground" id="agent-direction-help">
+          Say which requirement is correct and what to keep from each side. The agent only proposes a resolution. You
+          review it here before anything changes.
+        </p>
+      </div>
       {!handoff ? (
         <Button
           disabled={mutation.pending}
           onClick={() =>
             mutation.run(
-              () => createCollaborationHandoffAction({ targetProjectId: projectId, operationId: operation.id }),
+              () =>
+                createCollaborationHandoffAction({
+                  targetProjectId: projectId,
+                  operationId: operation.id,
+                  ...(direction.trim() ? { direction } : {}),
+                }),
               data => {
                 const value = data as Partial<{ token: string; bootstrap: string; expiresAt: string }> | undefined
                 if (value?.token && value.bootstrap && value.expiresAt) {
@@ -530,6 +560,10 @@ function HandoffPanel({
   )
 }
 
+function isTerminal(operation: ActiveOperation) {
+  return ['COMPLETED', 'CANCELLED', 'SUPERSEDED', 'FAILED'].includes(operation.state)
+}
+
 function CancelButton({
   projectId,
   operation,
@@ -539,7 +573,7 @@ function CancelButton({
   operation: ActiveOperation
   mutation: Mutation
 }) {
-  if (['COMPLETED', 'CANCELLED', 'SUPERSEDED'].includes(operation.state)) return null
+  if (isTerminal(operation)) return null
   return (
     <Button
       disabled={mutation.pending}
@@ -554,52 +588,99 @@ function CancelButton({
   )
 }
 
+const intentLabel: Record<ActiveOperation['intent'], string> = {
+  PUBLISH: 'Publish',
+  RECEIVE: 'Receive',
+  RECONCILE: 'Reconcile',
+  UNDO: 'Undo',
+}
+
+function operationSummary(operation: ActiveOperation, review: CollaborationExchangeReview | null) {
+  const count = review?.items.length ?? operation.changeCount
+  const state = operation.state.toLowerCase().replaceAll('_', ' ')
+  return `${intentLabel[operation.intent]} · ${state} · ${count} ${count === 1 ? 'change' : 'changes'}`
+}
+
+type PanelProps = { projectId: string; operation: ActiveOperation; mutation: Mutation }
+
+function ReconcileHandoff({ review, ...props }: PanelProps & { review: CollaborationExchangeReview | null }) {
+  if (props.operation.intent !== 'RECONCILE' || !['QUEUED', 'PREPARING'].includes(props.operation.state)) return null
+  return (
+    <div className="space-y-3 rounded-lg border p-3">
+      <p className="text-sm">
+        You and the tracked branch both committed new shared tests, so Git cannot fast-forward. Compare the versions,
+        then ask an agent for a resolution that keeps what is right from each side.
+      </p>
+      <HandoffPanel {...props} savedDirection={review?.direction} />
+    </div>
+  )
+}
+
+/** The comparison, plus the one decision or action this operation is waiting for. */
+function OperationReview({ review, ...props }: PanelProps & { review: CollaborationExchangeReview | null }) {
+  const { projectId, operation, mutation } = props
+  if (review?.environments) {
+    return (
+      <EnvironmentMatching
+        projectId={projectId}
+        operationId={operation.id}
+        environments={review.environments}
+        mutation={mutation}
+      />
+    )
+  }
+  const items = review?.items ?? []
+  const decide =
+    operation.state === 'WAITING_FOR_DECISION' && Boolean(operation.preparedDigest) && operation.reviewItems.length > 0
+  if (decide && operation.intent !== 'RECONCILE') {
+    return <RecordDecisions key={operation.version} {...props} items={items} />
+  }
+  return (
+    <>
+      <ExchangeChanges items={items} />
+      <ReconcileHandoff {...props} review={review} />
+      <DivergentProposalDecisionButtons {...props} />
+      <ExecutionButton {...props} />
+    </>
+  )
+}
+
+/** Why the operation stopped, what it needs, and which tests to run again. */
+function OperationNotices({ review, ...props }: PanelProps & { review: CollaborationExchangeReview }) {
+  return (
+    <>
+      {review.guidance ? (
+        <p role="status" className="text-sm">
+          {review.guidance}
+        </p>
+      ) : null}
+      {review.interrupted ? <InterruptedStep {...props} /> : null}
+      <AffectedTests projectId={props.projectId} tests={review.tests} />
+    </>
+  )
+}
+
 function ActiveOperationPanel({
   projectId,
   operation,
+  review,
   mutation,
   exact,
-}: {
-  projectId: string
-  operation: ActiveOperation
-  mutation: Mutation
-  exact: boolean
-}) {
-  const terminal = ['COMPLETED', 'CANCELLED', 'SUPERSEDED', 'FAILED'].includes(operation.state)
+}: PanelProps & { review: CollaborationExchangeReview | null; exact: boolean }) {
+  const props = { projectId, operation, mutation }
   return (
-    <section className="app-surface min-w-0 space-y-3 rounded-xl p-4" aria-labelledby="active-operation-heading">
+    <section className="app-surface min-w-0 space-y-4 rounded-xl p-4" aria-labelledby="active-operation-heading">
       <div>
         <h2 className="font-semibold" id="active-operation-heading">
-          {exact ? 'Selected operation' : 'Active operation'}
+          {exact ? 'Selected operation' : isTerminal(operation) ? 'Last operation' : 'Active operation'}
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {operation.intent.toLowerCase()} · {operation.state.toLowerCase().replaceAll('_', ' ')} ·{' '}
-          {operation.changeCount} reviewed records
-        </p>
-        {operation.guidance ? (
-          <p role="status" className="mt-2 text-sm">
-            {operation.guidance}
-          </p>
-        ) : null}
+        <p className="mt-1 text-sm text-muted-foreground">{operationSummary(operation, review)}</p>
         {exact ? <p className="wrap-anywhere font-mono text-xs text-muted-foreground">{operation.id}</p> : null}
       </div>
-      {operation.reviewItems.length ? (
-        <DecisionButtons projectId={projectId} operation={operation} mutation={mutation} />
-      ) : null}
-      <DivergentProposalDecisionButtons projectId={projectId} operation={operation} mutation={mutation} />
-      <ExecutionButton projectId={projectId} operation={operation} mutation={mutation} />
-      <RecoveryButton projectId={projectId} operation={operation} mutation={mutation} />
-      {!terminal ? (
-        <details>
-          <summary className="app-focus cursor-pointer rounded text-sm">Operation recovery and agent handoff</summary>
-          <div className="space-y-3 pt-2">
-            {operation.intent === 'RECONCILE' && ['QUEUED', 'PREPARING'].includes(operation.state) ? (
-              <HandoffPanel projectId={projectId} operation={operation} mutation={mutation} />
-            ) : null}
-            <CancelButton projectId={projectId} operation={operation} mutation={mutation} />
-          </div>
-        </details>
-      ) : null}
+      {review ? <OperationNotices {...props} review={review} /> : null}
+      <OperationReview {...props} review={review} />
+      {review ? <ExchangeProvenance review={review} /> : null}
+      <CancelButton {...props} />
     </section>
   )
 }
@@ -636,20 +717,29 @@ export function RepositoryControls({
 export function ChangesControls({
   projectId,
   operation,
+  review = null,
   exact = false,
 }: {
   projectId: string
   operation: ActiveOperation | null
+  review?: CollaborationExchangeReview | null
   exact?: boolean
 }) {
   const mutation = useCollaborationMutation()
+  const settled = operation?.state === 'COMPLETED'
   return (
     <div className="space-y-4">
       {operation ? (
-        <ActiveOperationPanel projectId={projectId} operation={operation} mutation={mutation} exact={exact} />
+        <ActiveOperationPanel
+          projectId={projectId}
+          operation={operation}
+          review={review}
+          mutation={mutation}
+          exact={exact}
+        />
       ) : null}
       {!exact ? (
-        operation ? (
+        operation && !settled ? (
           <details>
             <summary className="app-focus cursor-pointer rounded px-2 py-1 text-sm">Prepare another operation</summary>
             <div className="mt-2">

@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(),
   issueReceipt: vi.fn(),
   retryRemote: vi.fn(),
+  decide: vi.fn(),
+  match: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }))
@@ -18,11 +20,13 @@ vi.mock('@/actions/repository-collaboration/collaboration-actions', () => ({
   cancelCollaborationAction: mocks.cancel,
   connectCollaborationAction: vi.fn(),
   createCollaborationHandoffAction: mocks.handoff,
-  decideCollaborationAction: vi.fn(),
+  decideCollaborationAction: mocks.decide,
+  decideDivergentCollaborationProposalAction: vi.fn(),
   executeCollaborationAction: vi.fn(),
   issueCollaborationAuthorityReceiptAction: mocks.issueReceipt,
   prepareCollaborationAction: mocks.prepare,
-  recoverCollaborationFilesystemAction: vi.fn(),
+  matchCollaborationEnvironmentsAction: mocks.match,
+  recoverCollaborationAction: vi.fn(),
   retryCollaborationRemoteCheckAction: mocks.retryRemote,
   updateCollaborationPolicyAction: vi.fn(),
 }))
@@ -75,6 +79,18 @@ const status = {
   ],
 }
 
+const review = {
+  guidance: null,
+  interrupted: false,
+  items: [],
+  environments: null,
+  tests: [],
+  commits: [],
+  direction: null,
+  proposedBy: null,
+  decision: null,
+}
+
 describe('CollaborationControls', () => {
   it('shows the durable authentication repair state and offers an explicit retry', async () => {
     mocks.retryRemote.mockResolvedValue({ success: true, data: { id: 'binding-1' } })
@@ -99,46 +115,91 @@ describe('CollaborationControls', () => {
     render(<ChangesControls projectId="project-1" operation={operation as never} exact />)
     expect(screen.getByRole('heading', { name: 'Selected operation' })).toBeVisible()
     expect(screen.queryByText(/Prepare synchronization/i)).not.toBeInTheDocument()
-    await user.click(screen.getByText('Operation recovery and agent handoff'))
+    await user.type(screen.getByLabelText('Direction for the agent'), 'The threshold is $75.')
     await user.click(screen.getByRole('button', { name: 'Continue with agent' }))
     expect(await screen.findByText('one-time-token')).toBeInTheDocument()
     expect(screen.getByText(/does not wake or launch an agent/i)).toBeInTheDocument()
-    expect(mocks.handoff).toHaveBeenCalledWith({ targetProjectId: 'project-1', operationId: 'operation-1' })
+    expect(mocks.handoff).toHaveBeenCalledWith({
+      targetProjectId: 'project-1',
+      operationId: 'operation-1',
+      direction: 'The threshold is $75.',
+    })
   })
 
-  it('issues and visibly exposes an exact decision receipt for explicit CLI copy', async () => {
+  it('shows both versions and applies one explicit choice per conflicting change', async () => {
     mocks.issueReceipt.mockResolvedValue({
       success: true,
-      data: {
-        token: 'a'.repeat(43),
-        expiresAt: '2026-09-09T01:00:00.000Z',
-        request: { target: 'project-1', operationId: 'operation-1', decisions: [{ recordKey: 'module:module-1' }] },
-      },
+      data: { token: 'a'.repeat(43), expiresAt: '2026-09-09T01:00:00.000Z', request: {} },
     })
+    mocks.decide.mockResolvedValue({ success: true, data: {} })
     const user = userEvent.setup()
-    const decisionStatus = {
-      ...status,
-      operations: [
-        {
-          ...status.operations[0],
-          state: 'WAITING_FOR_DECISION',
-          preparedDigest: `sha256:${'a'.repeat(64)}`,
-          reviewItems: [{ recordKey: 'module:module-1', disposition: 'CONFLICT' }],
-        },
+    const conflict = (key: string, yours: string, incoming: string) => ({
+      recordKey: key,
+      label: `test "${key}"`,
+      changedBy: 'Changed on both sides',
+      versions: [
+        { version: 'Last shared', fields: [{ label: 'Steps', value: 'Threshold $50' }] },
+        { version: 'Yours', fields: [{ label: 'Steps', value: yours }] },
+        { version: 'Incoming', fields: [{ label: 'Steps', value: incoming }] },
       ],
+    })
+    const operation = {
+      ...status.operations[0],
+      state: 'WAITING_FOR_DECISION',
+      preparedDigest: `sha256:${'a'.repeat(64)}`,
+      reviewItems: [{ recordKey: 'one' }, { recordKey: 'two' }],
     }
-    render(<ChangesControls projectId="project-1" operation={decisionStatus.operations[0] as never} exact />)
-    await user.click(screen.getByRole('button', { name: /Create CLI receipt: keep local/i }))
+    const exchange = {
+      ...review,
+      items: [conflict('one', 'Exactly $50', 'Threshold $75'), conflict('two', 'Mine', 'Theirs')],
+    }
+    render(<ChangesControls projectId="project-1" operation={operation as never} review={exchange as never} />)
+    expect(screen.getByRole('cell', { name: 'Exactly $50' })).toBeVisible()
+    expect(screen.getByRole('cell', { name: 'Threshold $75' })).toBeVisible()
+    for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked()
+
+    await user.click(screen.getByRole('checkbox', { name: 'I reviewed these changes.' }))
+    await user.click(screen.getAllByRole('radio', { name: 'Keep yours' })[0]!)
+    expect(screen.getByRole('button', { name: 'Apply choices' })).toBeDisabled()
+    await user.click(screen.getAllByRole('radio', { name: 'Use incoming' })[1]!)
+
+    const decisions = [
+      { recordKey: 'one', decision: 'KEEP_LOCAL' },
+      { recordKey: 'two', decision: 'USE_INCOMING' },
+    ]
+    await user.click(screen.getByText('Decide from the CLI instead'))
+    await user.click(screen.getByRole('button', { name: 'Create CLI receipt for these choices' }))
     expect(await screen.findByTestId('authority-receipt-token')).toHaveTextContent('a'.repeat(43))
-    expect(screen.getByRole('button', { name: 'Copy receipt' })).toBeInTheDocument()
-    expect(mocks.issueReceipt).toHaveBeenCalledWith(
+    expect(mocks.issueReceipt).toHaveBeenCalledWith(expect.objectContaining({ action: 'DECIDE', decisions }))
+    await user.click(screen.getByRole('button', { name: 'Apply choices' }))
+    expect(mocks.decide).toHaveBeenCalledWith(expect.objectContaining({ operationId: 'operation-1', decisions }))
+  })
+
+  it('asks for environment matches before any decision', async () => {
+    mocks.match.mockResolvedValue({ success: true, data: {} })
+    const user = userEvent.setup()
+    const environments = {
+      shared: [{ portableId: 'environment-one', name: 'Staging' }],
+      local: [{ id: 'local-one', name: 'My staging', baseUrl: 'http://127.0.0.1:4200', scopeVersion: 3 }],
+    }
+    const operation = { ...status.operations[0], state: 'READY', preparedDigest: 'digest', acceptedDigest: 'digest' }
+    render(
+      <ChangesControls
+        projectId="project-1"
+        operation={operation as never}
+        review={{ ...review, environments } as never}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Apply received changes' })).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Staging'), 'local-one')
+    await user.click(screen.getByRole('button', { name: 'Match and prepare receive again' }))
+    expect(mocks.match).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: 'DECIDE',
-        operationId: 'operation-1',
-        decisions: [{ recordKey: 'module:module-1', decision: 'KEEP_LOCAL' }],
+        matches: [{ portableId: 'environment-one', localEnvironmentId: 'local-one', expectedScopeVersion: 3 }],
       }),
     )
   })
+
   it('allocates fresh preparation keys across reloads and refreshes blocked history', async () => {
     const user = userEvent.setup()
     mocks.prepare.mockResolvedValue({ success: false, error: 'Missing snapshot' })

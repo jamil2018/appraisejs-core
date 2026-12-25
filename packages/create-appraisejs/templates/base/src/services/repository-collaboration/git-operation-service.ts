@@ -1,10 +1,11 @@
-import type { CollaborationPermission, Prisma, PrismaClient } from '@prisma/client'
+import type { CollaborationOperation, CollaborationPermission, Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import {
   canonicalJson,
   collaborationGitLockKey,
   collaborationHash,
+  collaborationRecordSchema,
   commitExactCollaborationPaths,
   createDivergentMergeCommit,
   cleanupDivergentReconciliationWorktree,
@@ -15,6 +16,8 @@ import {
   pushPinnedCommit,
   readRemoteRef,
   restoreCollaborationIndex,
+  sharedChanges,
+  sharedCommitMessage,
   verifyExactCollaborationCommit,
 } from '@/lib/repository-collaboration'
 import { ServiceError } from '@/services/shared/errors'
@@ -28,6 +31,7 @@ import {
   withCollaborationGitMutationLeaseHeartbeat,
   type CollaborationMutationLease,
 } from './git-mutation-lock-service'
+import { acknowledgePublication, preparedExchange } from './shared-exchange-service'
 
 type CollaborationGitStep =
   'FAST_FORWARD_LOCAL' | 'CREATE_COMMIT' | 'CREATE_MERGE_COMMIT' | 'PUSH_REMOTE' | 'CLEANUP_WORKTREE' | 'FINALIZE'
@@ -58,6 +62,7 @@ function assertStepInput(
 type StartedGitStep = {
   operation: {
     id: string
+    preparedJson: string | null
     version: number
     intent: string
     preparedDigest: string | null
@@ -318,6 +323,7 @@ async function completeStep(
       details,
       'COMPLETED',
     )
+    await acknowledgePublication(transaction, operation, started.step.kind)
     const terminal = operation.steps.every(step => step.id === persisted.id || step.state === 'COMPLETED')
     return transaction.collaborationOperation.update({
       where: { id: operation.id },
@@ -365,6 +371,51 @@ function persistedCreateCommitIntent(started: StartedGitStep) {
   return parseCreateCommitIntent(started.step.intentJson)
 }
 
+function operationTrailer(operation: Pick<CollaborationOperation, 'id'>) {
+  return `Appraise-Operation: ${operation.id}`
+}
+
+function publicationCommitMessage(operation: Pick<CollaborationOperation, 'id' | 'preparedJson'>) {
+  const { baselines, incoming } = preparedExchange(operation.preparedJson)
+  const changes = sharedChanges(baselines, incoming)
+  return sharedCommitMessage(
+    `Publish ${changes.length} shared test ${changes.length === 1 ? 'change' : 'changes'} from AppraiseJS`,
+    changes,
+    [operationTrailer(operation)],
+  )
+}
+
+/** Git records only the committer, so the message also says who proposed the merge and how it was accepted. */
+async function reconciliationCommitMessage(
+  client: PrismaClient,
+  operation: Pick<CollaborationOperation, 'id' | 'preparedJson'>,
+  records: unknown[],
+) {
+  const [attempt, decision] = await Promise.all([
+    client.collaborationAttempt.findFirst({
+      where: { operationId: operation.id, state: 'PROPOSAL_SUBMITTED' },
+      select: { id: true },
+    }),
+    client.collaborationDecision.findFirst({
+      where: { operationId: operation.id, kind: 'ACCEPT' },
+      select: { provenance: true },
+    }),
+  ])
+  const { incoming } = preparedExchange(operation.preparedJson)
+  return sharedCommitMessage(
+    'Reconcile shared tests with AppraiseJS',
+    sharedChanges(
+      incoming,
+      records.map(record => collaborationRecordSchema.parse(record)),
+    ),
+    [
+      operationTrailer(operation),
+      ...(attempt ? ['Appraise-Proposed-By: agent'] : []),
+      ...(decision ? [`Appraise-Accepted-Through: ${decision.provenance}`] : []),
+    ],
+  )
+}
+
 async function executeStartedGitStep(
   started: StartedGitStep,
   client: PrismaClient,
@@ -395,7 +446,7 @@ async function executeStartedGitStep(
         branch: binding.trackedBranch,
         expectedHead: commitIntent.expectedParent,
         expectedSnapshotHash: commitIntent.expectedSnapshotHash,
-        message: `Appraise collaboration ${started.operation.intent.toLowerCase()} ${started.operation.id}`,
+        message: publicationCommitMessage(started.operation),
         beforeCommit,
       })
       const verified = await verifyExactCollaborationCommit({
@@ -433,6 +484,7 @@ async function executeStartedGitStep(
       const evidence = await createDivergentMergeCommit({
         review: payload.review as Parameters<typeof createDivergentMergeCommit>[0]['review'],
         records: payload.records as Parameters<typeof createDivergentMergeCommit>[0]['records'],
+        message: await reconciliationCommitMessage(client, started.operation, payload.records),
       })
       return completeStep(client, started, { ...evidence }, { sourceRevision: evidence.mergeCommit })
     }
@@ -820,6 +872,7 @@ export async function recoverCollaborationGitOperation(operationId: string, clie
           })
         }
         if (classification === 'VERIFIED_COMPLETED') {
+          await acknowledgePublication(transaction, current, currentStep.kind)
           const completedVersion = current.version + 1
           await transaction.collaborationOperationStep.update({
             where: { operationId_ordinal: { operationId: current.id, ordinal: currentStep.ordinal } },

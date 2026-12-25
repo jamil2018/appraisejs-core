@@ -15,6 +15,7 @@ import {
 import { landRehearsalEnabled, reviewLandRehearsal } from '@/services/github-setup/land-rehearsal'
 import { readGithubSetupPreference } from '@/services/github-setup/preferences'
 import { readPullReviewScope } from '@/services/github-setup/pull-code-review'
+import { readCollaborationExchangeReview } from '@/services/repository-collaboration/exchange-review-service'
 import { readCollaborationChanges, readCollaborationOperation } from '@/services/repository-collaboration/query-service'
 import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
 
@@ -96,21 +97,42 @@ async function GitHubBranchReview({ project }: { project: ActiveProjectContext }
 
 type Query = Record<string, string | string[] | undefined>
 
+type Overview = NonNullable<Awaited<ReturnType<typeof readCollaborationChanges>>>
+
+async function ReviewedOperation({
+  projectId,
+  operation,
+  exact = false,
+}: {
+  projectId: string
+  operation: Overview['active']
+  exact?: boolean
+}) {
+  const review = operation ? await readCollaborationExchangeReview(projectId, operation.id) : null
+  return (
+    <ChangesControls
+      key={projectId + ':' + operation?.id}
+      projectId={projectId}
+      operation={operation}
+      review={review}
+      exact={exact}
+    />
+  )
+}
+
 async function SelectedOperation({ query, projectId }: { query: Query; projectId: string }) {
   const selected =
     query.project === projectId && typeof query.operation === 'string'
       ? await readCollaborationOperation(projectId, query.operation)
       : null
   return selected ? (
-    <ChangesControls key={projectId + ':' + selected.id} projectId={projectId} operation={selected} exact />
+    <ReviewedOperation projectId={projectId} operation={selected} exact />
   ) : (
     <p role="status" className="app-surface rounded-xl p-4 text-sm">
       This operation is unavailable for the selected project.
     </p>
   )
 }
-
-type Overview = NonNullable<Awaited<ReturnType<typeof readCollaborationChanges>>>
 
 function OperationHistory({
   history,
@@ -175,11 +197,7 @@ async function LocalOperations({ projectId, openHistory }: { projectId: string; 
       </div>
       {overview && (
         <>
-          <ChangesControls
-            key={projectId + ':' + overview.active?.id}
-            projectId={projectId}
-            operation={overview.active}
-          />
+          <ReviewedOperation projectId={projectId} operation={overview.active ?? overview.lastCompleted} />
           <OperationHistory history={overview.history} projectId={projectId} open={openHistory} />
         </>
       )}

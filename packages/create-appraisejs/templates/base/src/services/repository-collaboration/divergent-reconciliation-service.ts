@@ -13,6 +13,7 @@ import {
   prepareThreeWayCollaboration,
   recordKey,
   restoreDivergentReconciliationSource,
+  sharedRecordLabel,
   validateDivergentReconciliationProposal,
   type CollaborationRecord,
   type DivergentReconciliationPreparation,
@@ -33,6 +34,7 @@ import {
   type CollaborationMutationLease,
   type CollaborationGitIdentityInspector,
 } from './git-mutation-lock-service'
+import { preparedExchange } from './shared-exchange-service'
 import { activeRedeemedHandoffTicket } from './handoff-ticket-session-service'
 
 type Transaction = Prisma.TransactionClient
@@ -606,6 +608,22 @@ async function validateDivergentProposalUnderMutationLease(input: {
   }
 }
 
+/** Leaving a record out would remove it without anyone seeing that in the review. Archiving it is visible. */
+function assertProposalKeepsEveryRecord(records: CollaborationRecord[], preparedJson: string | null) {
+  const { incoming, local } = preparedExchange(preparedJson)
+  const proposed = new Set(records.map(recordKey))
+  const missing = [...new Map([...incoming, ...local].map(record => [recordKey(record), record])).entries()]
+    .filter(([key]) => !proposed.has(key))
+    .map(([, record]) => sharedRecordLabel(record))
+  if (missing.length) {
+    throw new ServiceError(
+      `The proposal leaves out ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ' and more' : ''}. Include every local and incoming record, and archive a record to retire it.`,
+      'VALIDATION',
+      400,
+    )
+  }
+}
+
 /**
  * Agents submit complete record projections, never text patches or Git
  * commands. This validates both the strict snapshot and the normal three-way
@@ -634,6 +652,7 @@ export async function proposeDivergentCollaborationReconciliation(
     return current
   })
   const { preparation } = await storedDivergentPreparation(operation, client)
+  assertProposalKeepsEveryRecord(input.records, operation.preparedJson)
   try {
     const review = await validateDivergentProposalUnderMutationLease({
       client,

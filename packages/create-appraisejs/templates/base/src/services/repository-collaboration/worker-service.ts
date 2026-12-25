@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 
 import type { Prisma, PrismaClient } from '@prisma/client'
+import { z } from 'zod'
 
 import prisma from '@/config/db-config'
 import {
@@ -38,7 +39,14 @@ export type SanitizedCollaborationAssignment = {
   preparedDigest: string
   sourceRevision: string
   targetRevision: string
+  /** The incoming records from the tracked branch. */
   records: CollaborationRecord[]
+  /** The engineer's own records, including changes that are not shared yet. */
+  localRecords: CollaborationRecord[]
+  /** The version both sides last had in common. */
+  lastSharedRecords: CollaborationRecord[]
+  /** The engineer's written direction for this resolution. */
+  direction: string | null
   output: { schema: 'appraise.repository-collaboration.divergent-proposal/v1'; required: ['records'] }
   constraints: readonly ['COLLABORATION_RECORDS_ONLY', 'NO_GIT_OR_DATABASE_MUTATIONS', 'WHOLE_RECORD_PROPOSAL']
 }
@@ -189,14 +197,34 @@ function assertWorkerCanClaimProposal(worker: { capabilitiesJson: string }) {
   }
 }
 
-function sanitizedAssignment(operation: {
-  id: string
-  intent: string
-  preparedDigest: string | null
-  sourceRevision: string | null
-  targetRevision: string | null
-  preparedJson: string | null
-}): SanitizedCollaborationAssignment {
+function assignedRecords(preparedJson: string | null) {
+  let prepared: { incoming?: unknown[]; local?: unknown[]; baselines?: unknown[] }
+  try {
+    prepared = JSON.parse(preparedJson ?? '{}') as typeof prepared
+  } catch {
+    throw new ServiceError('Claimed work has invalid prepared records.', 'CONFLICT', 409)
+  }
+  if (!Array.isArray(prepared.incoming))
+    throw new ServiceError('Claimed work has no prepared records.', 'CONFLICT', 409)
+  const parse = (records: unknown[] = []) => records.map(record => collaborationRecordSchema.parse(record))
+  return {
+    records: parse(prepared.incoming),
+    localRecords: parse(prepared.local),
+    lastSharedRecords: parse(prepared.baselines),
+  }
+}
+
+function sanitizedAssignment(
+  operation: {
+    id: string
+    intent: string
+    preparedDigest: string | null
+    sourceRevision: string | null
+    targetRevision: string | null
+    preparedJson: string | null
+  },
+  direction: string | null,
+): SanitizedCollaborationAssignment {
   if (
     operation.intent !== 'RECONCILE' ||
     !operation.preparedDigest ||
@@ -204,14 +232,6 @@ function sanitizedAssignment(operation: {
     !operation.targetRevision
   )
     throw new ServiceError('Claimed work has no durable reconciliation assignment.', 'CONFLICT', 409)
-  let prepared: { incoming?: unknown[] }
-  try {
-    prepared = JSON.parse(operation.preparedJson ?? '{}') as typeof prepared
-  } catch {
-    throw new ServiceError('Claimed work has invalid prepared records.', 'CONFLICT', 409)
-  }
-  if (!Array.isArray(prepared.incoming))
-    throw new ServiceError('Claimed work has no prepared records.', 'CONFLICT', 409)
   return {
     schema: 'appraise.repository-collaboration.worker-assignment/v1',
     operationId: operation.id,
@@ -219,24 +239,67 @@ function sanitizedAssignment(operation: {
     preparedDigest: `sha256:${operation.preparedDigest}`,
     sourceRevision: operation.sourceRevision,
     targetRevision: operation.targetRevision,
-    records: prepared.incoming.map(record => collaborationRecordSchema.parse(record)),
+    ...assignedRecords(operation.preparedJson),
+    direction,
     output: { schema: 'appraise.repository-collaboration.divergent-proposal/v1', required: ['records'] },
     constraints: ['COLLABORATION_RECORDS_ONLY', 'NO_GIT_OR_DATABASE_MUTATIONS', 'WHOLE_RECORD_PROPOSAL'],
   }
 }
 
-function exactHandoffScope(operation: Parameters<typeof sanitizedAssignment>[0]) {
-  return { assignment: sanitizedAssignment(operation) }
+/** The engineer's latest written direction for this reconciliation. */
+async function collaborationDirection(client: Transaction | PrismaClient, operationId: string) {
+  const artifact = await client.collaborationOperationArtifact.findFirst({
+    where: { operationId, kind: 'ENGINEER_DIRECTION' },
+    orderBy: { revision: 'desc' },
+    select: { payloadJson: true },
+  })
+  return artifact ? directionSchema.parse(JSON.parse(artifact.payloadJson)).direction : null
 }
 
-function assertExactHandoffScope(scopeJson: string, operation: Parameters<typeof sanitizedAssignment>[0]) {
+const directionSchema = z.object({ direction: z.string().trim().min(1).max(2000) }).strict()
+
+/** Keeps what the engineer asked for with the operation, so the agent's proposal can be judged against it. */
+export async function recordCollaborationDirection(
+  input: { bindingId: string; operationId: string; direction: string },
+  client: PrismaClient = prisma,
+) {
+  const payload = directionSchema.parse({ direction: input.direction })
+  await client.$transaction(async transaction => {
+    const operation = await transaction.collaborationOperation.findFirst({
+      where: { id: input.operationId, bindingId: input.bindingId, intent: 'RECONCILE', state: 'QUEUED' },
+      select: { id: true },
+    })
+    if (!operation) throw new ServiceError('This reconciliation no longer accepts a direction.', 'CONFLICT', 409)
+    if ((await collaborationDirection(transaction, operation.id)) === payload.direction) return
+    const revision = await transaction.collaborationOperationArtifact.count({
+      where: { operationId: operation.id, kind: 'ENGINEER_DIRECTION' },
+    })
+    await transaction.collaborationOperationArtifact.create({
+      data: {
+        operationId: operation.id,
+        kind: 'ENGINEER_DIRECTION',
+        revision: revision + 1,
+        payloadJson: canonicalJson(payload),
+        payloadHash: collaborationHash(payload),
+      },
+    })
+  })
+}
+
+async function assertExactHandoffScope(
+  scopeJson: string,
+  operation: Parameters<typeof sanitizedAssignment>[0],
+  client: Transaction,
+) {
   let scope: unknown
   try {
     scope = JSON.parse(scopeJson)
   } catch {
     throw new ServiceError('Handoff ticket scope is invalid.', 'CONFLICT', 409)
   }
-  const expected = exactHandoffScope(operation)
+  const expected = {
+    assignment: sanitizedAssignment(operation, await collaborationDirection(client, operation.id)),
+  }
   if (canonicalJson(scope) !== canonicalJson(expected)) {
     throw new ServiceError('Handoff ticket scope does not match its exact prepared operation.', 'CONFLICT', 409)
   }
@@ -255,7 +318,7 @@ export async function getSanitizedCollaborationAssignment(
     where: { operationId: operation.id, kind: 'DIVERGENT_PREPARATION' },
   })
   if (!preparation) throw new ServiceError('The handoff operation is not durably prepared.', 'CONFLICT', 409)
-  return sanitizedAssignment(operation)
+  return sanitizedAssignment(operation, await collaborationDirection(client, operation.id))
 }
 
 export async function claimCollaborationWork(
@@ -295,7 +358,7 @@ export async function claimCollaborationWork(
   if (!operation) throw new ServiceError('Claimed work is unavailable.', 'CONFLICT', 409)
   return {
     ...claim,
-    assignment: sanitizedAssignment(operation),
+    assignment: sanitizedAssignment(operation, await collaborationDirection(client, operation.id)),
   }
 }
 
@@ -383,7 +446,7 @@ export async function createCollaborationHandoffTicket(
     })
     if (!preparation)
       throw new ServiceError('A handoff ticket requires a durably prepared reconciliation.', 'CONFLICT', 409)
-    assertExactHandoffScope(canonicalJson(input.scope), operation)
+    await assertExactHandoffScope(canonicalJson(input.scope), operation, transaction)
     await transaction.collaborationHandoffTicket.updateMany({
       where: { operationId: input.operationId, redeemedAt: null, invalidatedAt: null },
       data: { invalidatedAt: now, invalidationReason: 'REPLACED' },
@@ -425,7 +488,7 @@ async function redeemableHandoffOperation(
     where: { operationId: operation.id, kind: 'DIVERGENT_PREPARATION' },
   })
   if (!preparation) throw new ServiceError('Handoff ticket names work that is not durably prepared.', 'CONFLICT', 409)
-  assertExactHandoffScope(ticket.scopeJson, operation)
+  await assertExactHandoffScope(ticket.scopeJson, operation, transaction)
   return operation
 }
 
@@ -498,7 +561,7 @@ async function redeemCollaborationHandoffTicketInTransaction(
 ) {
   const ticket = await redeemableHandoffTicket(transaction, input.token, input.now)
   const operation = await redeemableHandoffOperation(transaction, ticket)
-  const scope = assertExactHandoffScope(ticket.scopeJson, operation)
+  const scope = await assertExactHandoffScope(ticket.scopeJson, operation, transaction)
   const lease = handoffWorkerLease(ticket, input.now)
   // The bearer is one-time bootstrap capability, not proposal authority. The
   // new bounded session immediately claims exactly this durable operation.
