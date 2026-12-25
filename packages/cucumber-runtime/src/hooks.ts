@@ -54,7 +54,9 @@ function reportBrowserState(state: 'launch-intent' | 'closed'): void {
 async function closeBrowser(): Promise<void> {
   if (!launchPromise) return
   closePromise ??= (async () => {
-    const launched = await launchPromise
+    // A failed launch already reported closure and has no browser to close.
+    const launched = await launchPromise!.catch(() => undefined)
+    if (!launched) return
     await launched.close()
     reportBrowserState('closed')
   })()
@@ -89,7 +91,12 @@ BeforeAll(async function () {
       default:
         throw new Error(`Invalid browser name: ${browserName}`)
     }
-  })()
+  })().catch(error => {
+    // A failed launch leaves no browser behind (Playwright reaps it), so tell the supervisor
+    // there is nothing left to close. It still verifies the process group is empty.
+    reportBrowserState('closed')
+    throw error
+  })
   browser = await launchPromise
 })
 

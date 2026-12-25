@@ -11,13 +11,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { compareProjectReports } from '@/services/report/report-comparison-service'
 import { ServiceError } from '@/services/shared/errors'
-import type { ReportWithRelations } from '@/types/report'
 
 type Props = {
   projectId: string
   moduleId?: string
   q?: string
-  reports: ReportWithRelations[]
+  cursor?: string
+  /** Reports in scope that can be compared: the current page plus any already-chosen report. */
+  options: Array<{ id: string; name: string }>
   baselineReportId?: string
   candidateReportId?: string
 }
@@ -40,7 +41,8 @@ export async function ReportComparison({
   projectId,
   moduleId,
   q,
-  reports,
+  cursor,
+  options,
   baselineReportId,
   candidateReportId,
 }: Props) {
@@ -48,7 +50,7 @@ export async function ReportComparison({
   let error: string | null = null
   if (baselineReportId && candidateReportId) {
     try {
-      if (moduleId && ![baselineReportId, candidateReportId].every(id => reports.some(report => report.id === id)))
+      if (moduleId && ![baselineReportId, candidateReportId].every(id => options.some(option => option.id === id)))
         throw new ServiceError('Choose two reports from this module.', 'VALIDATION', 400)
       comparison = await compareProjectReports({ targetProjectId: projectId, baselineReportId, candidateReportId })
     } catch (cause) {
@@ -56,7 +58,7 @@ export async function ReportComparison({
       error = cause.message
     }
   }
-  const reportOptions = reports.map(report => ({ value: report.id, label: report.testRun.name }))
+  const reportOptions = options.map(option => ({ value: option.id, label: option.name }))
 
   return (
     <section aria-labelledby="compare-reports-heading" className="app-subtle-surface space-y-4 rounded-xl border p-4">
@@ -75,6 +77,7 @@ export async function ReportComparison({
       >
         <input name="project" type="hidden" value={projectId} />
         {q && <input name="q" type="hidden" value={q} />}
+        {cursor && <input name="cursor" type="hidden" value={cursor} />}
         {moduleId && <input name="module" type="hidden" value={moduleId} />}
         {(
           [

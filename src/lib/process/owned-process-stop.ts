@@ -82,6 +82,12 @@ async function liveGroupMembers(groupId: number): Promise<number[]> {
   })).flatMap(row => (row.group === groupId && !row.state.startsWith('Z') ? [row.pid] : []))
 }
 
+/** True while any non-zombie process still belongs to the given POSIX process group. */
+export async function processGroupHasLiveMembers(groupId: number): Promise<boolean> {
+  if (process.platform === 'win32' || !Number.isSafeInteger(groupId) || groupId <= 1) return false
+  return (await liveGroupMembers(groupId)).length > 0
+}
+
 async function groupExited(groupId: number, timeoutMs: number): Promise<boolean> {
   const expiresAt = Date.now() + timeoutMs
   do {

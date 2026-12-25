@@ -325,7 +325,9 @@ it.each([
     expect(design.reason).not.toBe('UNAPPROVED_SUBMISSION')
     expect(design.status, design.reason).toBe('VERIFIED')
     expect(design.bindings.destination).toBe(destination)
-    expect((await verify(probe)).bindings).toEqual(design.bindings)
+    const recheck = await verify(probe)
+    expect(recheck.status, recheck.reason).toBe('VERIFIED')
+    expect(recheck.bindings).toEqual(design.bindings)
     await replay(probe, design.bindings)
     expect(hits.every(h => h.startsWith('GET '))).toBe(true)
   },

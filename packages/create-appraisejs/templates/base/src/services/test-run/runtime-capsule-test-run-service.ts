@@ -363,6 +363,8 @@ export class RuntimeCapsuleTestRunService {
         verifyRunStatus: input.verifyRunStatusAfterSpawn,
         journey: input.testRun.intent === 'QUALITY_JOURNEY',
         expectedExecutionIdentity: input.expectedExecutionIdentity,
+        // The detached supervisor leads its own process group on POSIX.
+        ownedProcessGroupId: process.platform === 'win32' ? null : (launched.process.pid ?? null),
       })
     } catch (error) {
       transitionError = error
@@ -389,11 +391,18 @@ export class RuntimeCapsuleTestRunService {
     verifyRunStatus: boolean
     journey: boolean
     expectedExecutionIdentity?: RetainedExecutionIdentity
+    ownedProcessGroupId?: number | null
   }) {
+    const runningData = {
+      state: 'RUNNING' as const,
+      startedAt: new Date(),
+      ownedProcessGroupId: input.ownedProcessGroupId ?? null,
+      version: { increment: 1 },
+    }
     if (!input.verifyRunStatus) {
       const running = await this.client.runtimeCapsuleExecutionAttempt.updateMany({
         where: { id: input.attempt.id, state: 'STARTING', ownerToken: input.attempt.ownerToken },
-        data: { state: 'RUNNING', startedAt: new Date(), version: { increment: 1 } },
+        data: runningData,
       })
       return running.count === 1
     }
@@ -401,7 +410,7 @@ export class RuntimeCapsuleTestRunService {
       if (input.journey) await this.assertJourneyLaunchAdmitted(tx, input.testRunId, input.expectedExecutionIdentity)
       const running = await tx.runtimeCapsuleExecutionAttempt.updateMany({
         where: { id: input.attempt.id, state: 'STARTING', ownerToken: input.attempt.ownerToken },
-        data: { state: 'RUNNING', startedAt: new Date(), version: { increment: 1 } },
+        data: runningData,
       })
       if (running.count !== 1) return false
       const run = await tx.testRun.findUnique({ where: { id: input.testRunId }, select: { status: true } })
