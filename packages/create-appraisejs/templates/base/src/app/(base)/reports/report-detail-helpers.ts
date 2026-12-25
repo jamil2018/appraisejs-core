@@ -102,8 +102,8 @@ export function isValidReportList(data: unknown): data is ReportWithRelations[] 
       typeof item === 'object' &&
       'id' in item &&
       'testRun' in item &&
-      'testCases' in item &&
-      Array.isArray(item.testCases),
+      '_count' in item &&
+      typeof item._count === 'object',
   )
 }
 
