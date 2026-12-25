@@ -1,6 +1,12 @@
 import type { CollaborationEntityKind, Prisma } from '@prisma/client'
 
-import { canonicalJson, collaborationHash, recordKey, type CollaborationRecord } from '@/lib/repository-collaboration'
+import {
+  canonicalJson,
+  collaborationHash,
+  recordKey,
+  replaceStepReferences,
+  type CollaborationRecord,
+} from '@/lib/repository-collaboration'
 import { ServiceError } from '@/services/shared/errors'
 import type { MaterializationPlan } from './materialization-plan'
 import {
@@ -252,8 +258,19 @@ async function materializeLocator(context: MaterializationContext, record: Recor
     })
 }
 
+function plannedLocatorIds(context: MaterializationContext) {
+  const prefix = 'locator:'
+  const ids = new Map<string, string>()
+  for (const [key, localId] of context.plan.localIdByKey) {
+    if (localId && key.startsWith(prefix)) ids.set(key.slice(prefix.length), localId)
+  }
+  return ids
+}
+
 function scenarioChildRows(context: MaterializationContext, record: RecordWithKind<'test-case' | 'template'>) {
-  const { steps, flowBlocks } = record.payload
+  const { flowBlocks } = record.payload
+  const locatorIds = plannedLocatorIds(context)
+  const steps = record.payload.steps.map(step => replaceStepReferences(step, locatorIds))
   const children = () => plannedChildren(context, record)
   return {
     steps: () =>
@@ -501,26 +518,16 @@ export async function materializeRecords(context: MaterializationContext, record
   }
 }
 
-export async function persistMaterializationBaselines(
+export async function recordMaterializedState(
   transaction: Transaction,
   records: CollaborationRecord[],
   entityMapIdByKey: Map<string, string>,
-  keyFor: (record: Pick<CollaborationRecord, 'kind' | 'portableId'>) => string,
   now: Date,
-  repositoryRevision?: string,
 ) {
   for (const record of records) {
-    const mapId = entityMapIdByKey.get(keyFor(record))!
-    const payloadJson = canonicalJson(record)
-    const payloadHash = collaborationHash(record)
     await transaction.collaborationEntityMap.update({
-      where: { id: mapId },
-      data: { currentHash: payloadHash, archivedAt: record.archived ? now : null },
-    })
-    await transaction.collaborationBaseline.upsert({
-      where: { entityMapId: mapId },
-      create: { entityMapId: mapId, payloadJson, payloadHash, repositoryRevision },
-      update: { payloadJson, payloadHash, repositoryRevision, acknowledgedAt: now },
+      where: { id: entityMapIdByKey.get(recordKey(record))! },
+      data: { currentHash: collaborationHash(record), archivedAt: record.archived ? now : null },
     })
   }
 }

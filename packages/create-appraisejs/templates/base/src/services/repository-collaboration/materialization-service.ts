@@ -1,21 +1,13 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
-import {
-  collaborationHash,
-  recordKey,
-  validateCollaborationGraph,
-  type CollaborationRecord,
-} from '@/lib/repository-collaboration'
+import { collaborationHash, validateCollaborationGraph, type CollaborationRecord } from '@/lib/repository-collaboration'
 import { requireCollaborationPermission } from '@/services/repository-collaboration/binding-service'
 import { ServiceError } from '@/services/shared/errors'
 import { prepareSharedResourceMutationInTransaction } from '@/services/coordinator/quality-journey-shared-resource-guard-service'
+import { acknowledgeSharedRecords } from './shared-exchange-service'
 import { planCollaborationMaterialization } from './materialization-plan'
-import {
-  materializeRecords,
-  persistMaterializationBaselines,
-  validateExactSteps,
-} from './materialization-helpers'
+import { materializeRecords, recordMaterializedState, validateExactSteps } from './materialization-helpers'
 
 export interface ApplyCollaborationRecordsInput {
   bindingId: string
@@ -23,12 +15,19 @@ export interface ApplyCollaborationRecordsInput {
   expectedPolicyVersion: number
   repositoryRevision?: string
   adoptedLocalIds?: Map<string, string>
+  /** What the shared branch holds. Differs from `records` when the engineer kept or edited a local version. */
+  acknowledgedRecords?: CollaborationRecord[]
 }
 
 function snapshotInput(input: ApplyCollaborationRecordsInput): ApplyCollaborationRecordsInput {
-  return { bindingId: input.bindingId, expectedPolicyVersion: input.expectedPolicyVersion,
-    records: structuredClone(input.records), repositoryRevision: input.repositoryRevision,
-    adoptedLocalIds: input.adoptedLocalIds ? new Map(input.adoptedLocalIds) : undefined }
+  return {
+    bindingId: input.bindingId,
+    expectedPolicyVersion: input.expectedPolicyVersion,
+    records: structuredClone(input.records),
+    repositoryRevision: input.repositoryRevision,
+    acknowledgedRecords: structuredClone(input.acknowledgedRecords),
+    adoptedLocalIds: input.adoptedLocalIds ? new Map(input.adoptedLocalIds) : undefined,
+  }
 }
 
 export async function applyCollaborationRecordsInTransaction(
@@ -53,9 +52,11 @@ export async function applyCollaborationRecordsInTransaction(
   await prepareSharedResourceMutationInTransaction(transaction, binding.targetProjectId, plan.batch)
   // Mapping identities and every semantic branch/child ID were fixed before this first mapping writer.
   for (const data of plan.mapCreates) await transaction.collaborationEntityMap.create({ data })
-  for (const mapping of plan.mapUpdates) await transaction.collaborationEntityMap.update({
-    where: { id: mapping.id }, data: { localEntityId: mapping.localEntityId, archivedAt: null },
-  })
+  for (const mapping of plan.mapUpdates)
+    await transaction.collaborationEntityMap.update({
+      where: { id: mapping.id },
+      data: { localEntityId: mapping.localEntityId, archivedAt: null },
+    })
   await materializeRecords(
     {
       transaction,
@@ -66,12 +67,11 @@ export async function applyCollaborationRecordsInTransaction(
     },
     ordered,
   )
-  await persistMaterializationBaselines(
+  await recordMaterializedState(transaction, ordered, plan.entityMapIdByKey, now)
+  await acknowledgeSharedRecords(
     transaction,
-    ordered,
-    plan.entityMapIdByKey,
-    recordKey,
-    now,
+    binding.id,
+    input.acknowledgedRecords ?? ordered,
     input.repositoryRevision,
   )
   return { applied: ordered.length, snapshotHash }

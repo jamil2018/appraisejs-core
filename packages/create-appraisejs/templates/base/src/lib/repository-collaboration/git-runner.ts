@@ -53,6 +53,9 @@ export type GitInvocation =
   | { kind: 'commit-merge-collaboration'; message: string }
   | { kind: 'push-commit'; remote: string; branch: string; commit: string }
   | { kind: 'ls-remote'; remote: string; branch: string }
+  | { kind: 'collaboration-manifest-entry'; commit: string }
+  | { kind: 'collaboration-manifest'; commit: string }
+  | { kind: 'incoming-commits'; base: string; head: string; limit: number }
   | { kind: 'merge-base'; left: string; right: string }
   | { kind: 'merge-base-is-ancestor'; older: string; newer: string }
   | { kind: 'worktree-add-detached'; worktreePath: string; commit: string }
@@ -117,6 +120,15 @@ const argumentBuilders: ArgumentBuilders = {
   'commit-merge-collaboration': input => ['commit', '-m', input.message],
   'push-commit': input => ['push', input.remote, `${input.commit}:refs/heads/${input.branch}`],
   'ls-remote': input => ['ls-remote', '--exit-code', input.remote, `refs/heads/${input.branch}`],
+  'collaboration-manifest-entry': input => ['ls-tree', input.commit, '--', 'appraise/collaboration/manifest.json'],
+  'collaboration-manifest': input => ['cat-file', 'blob', `${input.commit}:appraise/collaboration/manifest.json`],
+  'incoming-commits': input => [
+    'log',
+    '-z',
+    '--format=%H%x1f%an%x1f%aI%x1f%s',
+    `--max-count=${input.limit}`,
+    `${input.base}..${input.head}`,
+  ],
   'merge-base': input => ['merge-base', input.left, input.right],
   'merge-base-is-ancestor': input => ['merge-base', '--is-ancestor', input.older, input.newer],
   'worktree-add-detached': input => ['worktree', 'add', '--detach', input.worktreePath, input.commit],

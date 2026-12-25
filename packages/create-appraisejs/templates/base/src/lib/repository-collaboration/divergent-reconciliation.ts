@@ -410,6 +410,7 @@ async function replaceWorktreeSnapshot(
 export async function createDivergentMergeCommit(input: {
   review: DivergentReconciliationReview
   records: CollaborationRecord[]
+  message?: string
 }): Promise<DivergentMergeCommitEvidence> {
   await assertDivergentReconciliationReview(input.review)
   const preparation = await prepareDivergentReconciliation({
@@ -447,7 +448,8 @@ export async function createDivergentMergeCommit(input: {
   await assertCollaborationOnlyWorktree(preparation.worktreePath, 'The merge worktree contains foreign changes')
   await runGit(preparation.worktreePath, {
     kind: 'commit-merge-collaboration',
-    message: `Appraise collaboration reconcile ${preparation.operationId}`,
+    message:
+      input.message ?? `Reconcile shared tests with AppraiseJS\n\nAppraise-Operation: ${preparation.operationId}`,
   })
   const [mergeCommit, firstParent, secondParent, mergeTree] = await Promise.all([
     commitFor(preparation.worktreePath, 'HEAD'),

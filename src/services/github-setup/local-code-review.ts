@@ -386,6 +386,29 @@ async function readCheckoutReview(
   }
 }
 
+const unmergedStatus = /^(?:DD|AU|UD|UA|DU|AA|UU) /
+
+/** Names of nonsensitive files that the comparison cannot show: untracked, or in an unresolved Git conflict. */
+export async function readUnreviewablePaths(project: ActiveProjectContext) {
+  const none = { untracked: [] as string[], conflicted: [] as string[] }
+  if (project.kind !== 'LOCAL_WORKSPACE' || !project.canonicalPath) return none
+  try {
+    const { stdout } = await runGit(project.canonicalPath, { kind: 'ci-review-worktree-status' })
+    const status = stdout.split('\0')
+    const named = (matches: (entry: string) => boolean) =>
+      status
+        .filter(matches)
+        .map(entry => entry.slice(3))
+        .filter(path => reviewablePath(path.replace(/\/$/, '')))
+    return {
+      untracked: named(entry => entry.startsWith('?? ')),
+      conflicted: named(entry => unmergedStatus.test(entry)),
+    }
+  } catch {
+    return none
+  }
+}
+
 export async function readLocalCodeReview(project: ActiveProjectContext, scope: DiffScope) {
   return (await readCheckoutReview(project, scope, false))?.snapshot ?? null
 }

@@ -83,6 +83,11 @@ async function executeToCompletion(client: PrismaClient, input: Parameters<typeo
   )
 }
 
+function archivedRecord(operation: { preparedJson: string | null }, portableId: string) {
+  const { incoming } = JSON.parse(operation.preparedJson!) as { incoming: CollaborationRecord[] }
+  return incoming.find(record => record.portableId === portableId)!
+}
+
 describe('collaboration archive and recovery', () => {
   it('archives and restores a managed module through explicit durable tombstones', async () => {
     const { client, binding, target } = await fixture()
@@ -133,9 +138,9 @@ describe('collaboration archive and recovery', () => {
       expect(await client.module.findUnique({ where: { id: localModule.id } })).toMatchObject({
         archivedAt: expect.any(Date),
       })
-      const tombstone = JSON.parse(
-        (await client.collaborationBaseline.findFirst({ where: { entityMapId: published!.id } }))!.payloadJson,
-      ) as CollaborationRecord
+      // Nobody else has the archive until it is published, so the shared baseline must not move.
+      expect(await client.collaborationBaseline.count({ where: { entityMapId: published!.id } })).toBe(0)
+      const tombstone = archivedRecord(archive, published!.portableId)
       expect(tombstone.archived).toBe(true)
 
       const restore = await prepareCollaborationRestore(
@@ -267,9 +272,9 @@ describe('collaboration archive and recovery', () => {
         preparedDigest: decided.preparedDigest!,
         idempotencyKey: 'archive-locator-group',
       })
-      const tombstone = JSON.parse(
-        (await client.collaborationBaseline.findFirst({ where: { entityMapId: groupMap!.id } }))!.payloadJson,
-      ) as CollaborationRecord
+      // Nobody else has the archive until it is published, so the shared baseline must not move.
+      expect(await client.collaborationBaseline.count({ where: { entityMapId: groupMap!.id } })).toBe(0)
+      const tombstone = archivedRecord(archive, groupMap!.portableId)
       const restore = await prepareCollaborationRestore(
         {
           bindingId: binding.id,

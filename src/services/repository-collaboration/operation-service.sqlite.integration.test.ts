@@ -816,9 +816,11 @@ describe('durable collaboration operations', () => {
     }
   })
 
-  it('blocks a receive when post-fetch source validation is known-invalid', async () => {
+  it('blocks a receive when post-fetch source belongs to a different project than earlier exchanges', async () => {
     const { client, binding } = await fixture({ git: true })
     try {
+      const earlier = await prepareReceive(client, binding, 'earlier-exchange', [moduleRecord('module-one', 'One')])
+      await continueAcceptedCollaborationOperation({ operationId: earlier.id }, client)
       await writeSnapshot(binding.repositoryRoot, [moduleRecord('remote-invalid-module', 'Remote invalid')])
       await commitSnapshot(binding.repositoryRoot, 'remote invalid receive snapshot')
       await git(binding.repositoryRoot, 'push', 'origin', 'appraise-0.5')

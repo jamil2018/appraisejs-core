@@ -10,11 +10,14 @@ import {
   cancelCollaborationOperation,
   createCollaborationHandoffTicket,
   decideCollaborationOperation,
+  collaborationPublicDigest,
   continueAcceptedCollaborationOperation,
   decideDivergentCollaborationProposal,
-  executeCollaborationOperation,
+  mapCollaborationEnvironment,
   getCollaborationStatus,
   prepareCollaborationOperation,
+  recordCollaborationDirection,
+  recoverCollaborationGitOperation,
   recoverCollaborationOperationFilesystem,
   requireCollaborationOperationForProject,
   issueCollaborationAuthorityReceipt,
@@ -61,13 +64,37 @@ const executeSchema = projectSchema
     operationId: z.string().trim().min(1).max(200),
     expectedVersion: z.number().int().positive(),
     preparedDigest: collaborationDigestSchema,
-    idempotencyKey: z.string().min(1).optional(),
-    expectedFilesystemSnapshotHash: z.string().nullable().optional(),
   })
   .strict()
 const recoverSchema = projectSchema.extend({ operationId: z.string().trim().min(1).max(200) }).strict()
 const cancelSchema = projectSchema.extend({ operationId: z.string().trim().min(1).max(200) }).strict()
-const handoffSchema = projectSchema.extend({ operationId: z.string().trim().min(1).max(200) }).strict()
+const handoffSchema = projectSchema
+  .extend({
+    operationId: z.string().trim().min(1).max(200),
+    direction: z.string().trim().min(1).max(2000).optional(),
+  })
+  .strict()
+const matchEnvironmentsSchema = projectSchema
+  .extend({
+    operationId: z.string().trim().min(1).max(200),
+    idempotencyKey: z.string().trim().min(1).max(255),
+    matches: z
+      .array(
+        z
+          .object({
+            portableId: z.string().min(1).max(255),
+            localEnvironmentId: z.string().min(1).max(255),
+            expectedScopeVersion: z.number().int(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(50)
+      .refine(matches => new Set(matches.map(match => match.localEnvironmentId)).size === matches.length, {
+        message: 'Choose a different local environment for each shared one.',
+      }),
+  })
+  .strict()
 const divergentDecisionSchema = projectSchema
   .extend({
     operationId: z.string().trim().min(1).max(200),
@@ -235,17 +262,19 @@ export async function decideDivergentCollaborationProposalAction(input: unknown)
   }
 }
 
+/** Runs the rest of an accepted plan. It stops at the first step that fails, and the same press resumes it. */
 export async function executeCollaborationAction(input: unknown): Promise<ActionResponse> {
   try {
     const value = executeSchema.parse(input)
     const project = await requireActiveProjectForMutation(value.targetProjectId)
     const operation = await requireCollaborationOperationForProject(value.operationId, project.id)
-    return result(
-      await executeCollaborationOperation({
-        ...value,
-        idempotencyKey: value.idempotencyKey ?? operation.idempotencyKey,
-      }),
-    )
+    if (
+      operation.version !== value.expectedVersion ||
+      collaborationPublicDigest(operation.preparedDigest) !== value.preparedDigest
+    ) {
+      throw new ServiceError('This operation changed since you opened it. Review it again.', 'CONFLICT', 409)
+    }
+    return result(await continueAcceptedCollaborationOperation({ operationId: operation.id }))
   } catch (error) {
     return failure(error)
   }
@@ -262,12 +291,18 @@ export async function retryCollaborationRemoteCheckAction(input: unknown): Promi
   }
 }
 
-export async function recoverCollaborationFilesystemAction(input: unknown): Promise<ActionResponse> {
+/** Observes what an interrupted step actually finished, so the plan can continue without repeating it. */
+export async function recoverCollaborationAction(input: unknown): Promise<ActionResponse> {
   try {
     const value = recoverSchema.parse(input)
     const project = await requireActiveProjectForMutation(value.targetProjectId)
-    await requireCollaborationOperationForProject(value.operationId, project.id)
-    return result(await recoverCollaborationOperationFilesystem(value.operationId))
+    const operation = await requireCollaborationOperationForProject(value.operationId, project.id)
+    const interrupted = operation.steps.find(step => step.state === 'RUNNING')
+    return result(
+      interrupted?.kind === 'INSTALL_SNAPSHOT'
+        ? await recoverCollaborationOperationFilesystem(value.operationId)
+        : await recoverCollaborationGitOperation(value.operationId),
+    )
   } catch (error) {
     return failure(error)
   }
@@ -286,12 +321,41 @@ export async function cancelCollaborationAction(input: unknown): Promise<ActionR
   }
 }
 
+/** Matching changes the local records a review was prepared against, so the receive is prepared again. */
+export async function matchCollaborationEnvironmentsAction(input: unknown): Promise<ActionResponse> {
+  try {
+    const value = matchEnvironmentsSchema.parse(input)
+    const { project, status } = await scopedBinding(value.targetProjectId)
+    await requireCollaborationOperationForProject(value.operationId, project.id)
+    for (const match of value.matches) await mapCollaborationEnvironment({ ...match, bindingId: status.id })
+    await cancelCollaborationOperation({ operationId: value.operationId, reason: 'Environments were matched.' })
+    return result(
+      await prepareCollaborationOperation({
+        bindingId: status.id,
+        intent: 'RECEIVE',
+        idempotencyKey: value.idempotencyKey,
+        expectedPolicyVersion: status.policyVersion,
+        trigger: 'local-ui',
+      }),
+    )
+  } catch (error) {
+    return failure(error)
+  }
+}
+
 /** Creates one short-lived token for the visible operation; this never starts or wakes a desktop agent. */
 export async function createCollaborationHandoffAction(input: unknown): Promise<ActionResponse> {
   try {
     const value = handoffSchema.parse(input)
     const { project, status } = await scopedBinding(value.targetProjectId)
     const operation = await requireCollaborationOperationForProject(value.operationId, project.id)
+    if (value.direction) {
+      await recordCollaborationDirection({
+        bindingId: status.id,
+        operationId: operation.id,
+        direction: value.direction,
+      })
+    }
     const assignment = await getSanitizedCollaborationAssignment({ bindingId: status.id, operationId: operation.id })
     const issued = await createCollaborationHandoffTicket({
       bindingId: status.id,

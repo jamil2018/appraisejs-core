@@ -29,6 +29,8 @@ vi.mock('@/lib/repository-collaboration', async () => ({
   ...await import('../../lib/repository-collaboration/contracts'),
   ...await import('../../lib/repository-collaboration/graph'),
   ...await import('../../lib/repository-collaboration/reconciliation'),
+  ...await import('../../lib/repository-collaboration/shared-changes'),
+  ...await import('../../lib/repository-collaboration/step-references'),
   buildCollaborationSnapshotFiles: vi.fn(() => { throw new Error('Unexpected filesystem path') }),
   recoverCollaborationSnapshot: vi.fn(() => { throw new Error('Unexpected filesystem path') }),
   installCollaborationSnapshot: vi.fn(() => { throw new Error('Unexpected filesystem path') }),
