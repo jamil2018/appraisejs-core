@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createGatewayFixture } from '../../../../scripts/tests/fixtures/codex-app-server-m02/gateway-fixture.mjs'
+import { createGatewayFixture } from './external-worker-gateway.fixture.mjs'
 import { describe, expect, it } from 'vitest'
 import { externalWorkerTools, type ExternalWorkerRole } from './external-worker-gateway.js'
 import { prepareExternalWorkerNativeMapping } from './external-worker-native-mapping.js'
