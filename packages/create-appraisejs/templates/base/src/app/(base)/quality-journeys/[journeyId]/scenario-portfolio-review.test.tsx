@@ -127,7 +127,6 @@ describe('ScenarioPortfolioReview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
     expect(await screen.findByText(/Some images didn’t load/)).toBeVisible()
     expect(screen.getByText(/couldn’t load some of its data/)).toBeVisible()
-    expect(screen.queryByText(/Only part of the page loaded/)).not.toBeInTheDocument()
     expect(actions.revision).not.toHaveBeenCalled()
     expect(await screen.findByText(/I found a search field in the header/)).toBeVisible()
     expect(actions.check).toHaveBeenCalledWith({

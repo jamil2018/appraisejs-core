@@ -17,7 +17,7 @@ import { observeJourney } from '@/services/coordinator/journey-observer'
 import { generateExecutableBindings } from './binding-generator'
 import { generateSupportFiles } from './file-generator'
 
-it.each([
+it.concurrent.each([
   ['detail', false],
   ['empty', false],
   ['empty', true],
@@ -227,7 +227,7 @@ it.each([
   110000,
 )
 
-it.each(['MATCH', 'NO_MATCH', 'PREFIX', 'CASE_VARIANT', 'LIVE_TYPO'] as const)(
+it.concurrent.each(['MATCH', 'NO_MATCH', 'PREFIX', 'CASE_VARIANT', 'LIVE_TYPO'] as const)(
   'reuses one prepared %s search when the visible article changes and fails closed on absent or wrong results',
   async variant => {
     const live = variant === 'LIVE_TYPO'

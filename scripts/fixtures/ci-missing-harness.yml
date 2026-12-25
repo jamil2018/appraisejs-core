@@ -16,9 +16,15 @@ jobs:
       - run: npm --prefix packages/appraisejs ci
       - run: npx prisma generate
       - run: npm run lint -- --max-warnings=0
-      - run: npx playwright install --with-deps chromium
-      - run: npm run validate:unit
       - run: npm run build
+  unit-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - run: npx playwright install --with-deps chromium
+      - run: npm run validate:unit -- --shard=${{ matrix.shard }}/3
   appraisejs-package: {}
   create-appraisejs-package:
     steps:
@@ -34,4 +40,11 @@ jobs:
   dependency-and-package-content: {}
   release-check:
     needs:
-      [root-app, appraisejs-package, create-appraisejs-package, security-and-quality, dependency-and-package-content]
+      [
+        root-app,
+        unit-tests,
+        appraisejs-package,
+        create-appraisejs-package,
+        security-and-quality,
+        dependency-and-package-content,
+      ]

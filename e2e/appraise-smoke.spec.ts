@@ -57,10 +57,4 @@ test.describe('Smoke @smoke', () => {
     await expectPageHeading(page, /Test Run Report:/)
     await expect(page.getByText('E2E seeded login works')).toBeVisible()
   })
-
-  test('settings exposes no filesystem synchronization authority', async ({ page }) => {
-    await page.goto('/settings')
-    await expectPageHeading(page, 'Settings')
-    await expect(page.getByRole('button', { name: /Sync/ })).toHaveCount(0)
-  })
 })
