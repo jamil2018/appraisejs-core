@@ -6,20 +6,20 @@ import { z } from 'zod'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { collaborationRecordSchema } from '@/lib/repository-collaboration'
 import {
+  authorizeCollaborationOperation,
   connectCollaboration,
   cancelCollaborationOperation,
   createCollaborationHandoffTicket,
   decideCollaborationOperation,
-  collaborationPublicDigest,
   continueAcceptedCollaborationOperation,
   decideDivergentCollaborationProposal,
   mapCollaborationEnvironment,
+  finishCollaborationOperation,
   getCollaborationStatus,
   prepareCollaborationOperation,
   recordCollaborationDirection,
-  recoverCollaborationGitOperation,
-  recoverCollaborationOperationFilesystem,
   requireCollaborationOperationForProject,
+  resolveDivergenceWithOwnChoices,
   issueCollaborationAuthorityReceipt,
   getSanitizedCollaborationAssignment,
   updateCollaborationPolicyFromLocalUi,
@@ -43,11 +43,14 @@ const prepareSchema = projectSchema
     idempotencyKey: z.string().trim().min(1).max(255),
   })
   .strict()
-const decisionSchema = projectSchema
+/** The exact review the engineer had open. */
+const reviewedOperationSchema = projectSchema.extend({
+  operationId: z.string().trim().min(1).max(200),
+  expectedVersion: z.number().int().positive(),
+  preparedDigest: collaborationDigestSchema,
+})
+const decisionSchema = reviewedOperationSchema
   .extend({
-    operationId: z.string().trim().min(1).max(200),
-    expectedVersion: z.number().int().positive(),
-    preparedDigest: collaborationDigestSchema,
     decisions: z.array(
       z
         .object({
@@ -59,14 +62,27 @@ const decisionSchema = projectSchema
     ),
   })
   .strict()
-const executeSchema = projectSchema
+const permissionSchema = z.enum(['OBSERVE', 'PREPARE', 'INTEGRATE', 'COMMIT', 'PUSH', 'RESOLVE', 'ARCHIVE'])
+const allowedPermissionsSchema = z.array(permissionSchema).max(7)
+const executeSchema = reviewedOperationSchema
   .extend({
-    operationId: z.string().trim().min(1).max(200),
-    expectedVersion: z.number().int().positive(),
-    preparedDigest: collaborationDigestSchema,
+    /** Permissions the engineer was shown on the button they pressed. */
+    allow: allowedPermissionsSchema.optional(),
+    commitMessage: z.string().max(10_000).optional(),
   })
   .strict()
-const recoverSchema = projectSchema.extend({ operationId: z.string().trim().min(1).max(200) }).strict()
+const allowSchema = reviewedOperationSchema
+  .extend({
+    allow: allowedPermissionsSchema.min(1),
+  })
+  .strict()
+const ownResolutionSchema = reviewedOperationSchema
+  .extend({
+    decisions: z.array(
+      z.object({ recordKey: z.string().min(1), decision: z.enum(['KEEP_LOCAL', 'USE_INCOMING']) }).strict(),
+    ),
+  })
+  .strict()
 const cancelSchema = projectSchema.extend({ operationId: z.string().trim().min(1).max(200) }).strict()
 const handoffSchema = projectSchema
   .extend({
@@ -95,21 +111,15 @@ const matchEnvironmentsSchema = projectSchema
       }),
   })
   .strict()
-const divergentDecisionSchema = projectSchema
+const divergentDecisionSchema = reviewedOperationSchema
   .extend({
-    operationId: z.string().trim().min(1).max(200),
-    expectedVersion: z.number().int().positive(),
-    preparedDigest: collaborationDigestSchema,
     reviewDigest: collaborationDigestSchema,
     decision: z.enum(['ACCEPT', 'REJECT']),
   })
   .strict()
 const policySchema = projectSchema
   .extend({
-    changes: z.partialRecord(
-      z.enum(['OBSERVE', 'PREPARE', 'INTEGRATE', 'COMMIT', 'PUSH', 'RESOLVE', 'ARCHIVE']),
-      z.boolean(),
-    ),
+    changes: z.partialRecord(permissionSchema, z.boolean()),
   })
   .strict()
 const remoteRetrySchema = projectSchema.strict()
@@ -262,47 +272,59 @@ export async function decideDivergentCollaborationProposalAction(input: unknown)
   }
 }
 
-/** Runs the rest of an accepted plan. It stops at the first step that fails, and the same press resumes it. */
+/** Runs the rest of an accepted plan from wherever it stopped. The same press resumes it after a failure. */
 export async function executeCollaborationAction(input: unknown): Promise<ActionResponse> {
   try {
-    const value = executeSchema.parse(input)
-    const project = await requireActiveProjectForMutation(value.targetProjectId)
-    const operation = await requireCollaborationOperationForProject(value.operationId, project.id)
-    if (
-      operation.version !== value.expectedVersion ||
-      collaborationPublicDigest(operation.preparedDigest) !== value.preparedDigest
-    ) {
-      throw new ServiceError('This operation changed since you opened it. Review it again.', 'CONFLICT', 409)
-    }
-    return result(await continueAcceptedCollaborationOperation({ operationId: operation.id }))
+    const { targetProjectId, ...value } = executeSchema.parse(input)
+    const project = await requireActiveProjectForMutation(targetProjectId)
+    await requireCollaborationOperationForProject(value.operationId, project.id)
+    return result(await finishCollaborationOperation({ ...value, trustedPrincipalId: 'local-user' }))
   } catch (error) {
     return failure(error)
   }
 }
 
-/** Explicit local-only retry for a durable authentication-repair pause. */
+/** Turns on the permissions one operation was shown to need, without preparing it again. */
+export async function allowCollaborationPermissionsAction(input: unknown): Promise<ActionResponse> {
+  try {
+    const { targetProjectId, ...value } = allowSchema.parse(input)
+    const project = await requireActiveProjectForMutation(targetProjectId)
+    await requireCollaborationOperationForProject(value.operationId, project.id)
+    return result(await authorizeCollaborationOperation({ ...value, trustedPrincipalId: 'local-user' }))
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+/** Resolves changes that both engineers committed with the person's own choices, without an agent. */
+export async function resolveDivergentCollaborationAction(input: unknown): Promise<ActionResponse> {
+  try {
+    const { targetProjectId, ...value } = ownResolutionSchema.parse(input)
+    const project = await requireActiveProjectForMutation(targetProjectId)
+    await requireCollaborationOperationForProject(value.operationId, project.id)
+    const resolved = await resolveDivergenceWithOwnChoices({ ...value, trustedPrincipalId: 'local-user' })
+    return result(await continueAcceptedCollaborationOperation({ operationId: resolved.id }))
+  } catch (error) {
+    return failure(error)
+  }
+}
+
+/** Checks the tracked branch now. This is also the only way out of an authentication-repair pause. */
 export async function retryCollaborationRemoteCheckAction(input: unknown): Promise<ActionResponse> {
   try {
     const value = remoteRetrySchema.parse(input)
     const { status } = await scopedBinding(value.targetProjectId)
-    return result(await retryCollaborationRemoteCheck({ bindingId: status.id }))
-  } catch (error) {
-    return failure(error)
-  }
-}
-
-/** Observes what an interrupted step actually finished, so the plan can continue without repeating it. */
-export async function recoverCollaborationAction(input: unknown): Promise<ActionResponse> {
-  try {
-    const value = recoverSchema.parse(input)
-    const project = await requireActiveProjectForMutation(value.targetProjectId)
-    const operation = await requireCollaborationOperationForProject(value.operationId, project.id)
-    const interrupted = operation.steps.find(step => step.state === 'RUNNING')
-    return result(
-      interrupted?.kind === 'INSTALL_SNAPSHOT'
-        ? await recoverCollaborationOperationFilesystem(value.operationId)
-        : await recoverCollaborationGitOperation(value.operationId),
-    )
+    const checked = await retryCollaborationRemoteCheck({ bindingId: status.id })
+    if (checked.connectionState === 'STALE') {
+      throw new ServiceError(
+        checked.remoteAuthRepairRequired
+          ? 'Git could not sign in to the remote. Repair your Git credentials, then check again.'
+          : 'The remote could not be reached. Check your connection, then check again.',
+        'CONFLICT',
+        409,
+      )
+    }
+    return result(checked)
   } catch (error) {
     return failure(error)
   }

@@ -58,7 +58,7 @@ import {
 import { prepareDivergentCollaborationReconciliation } from './divergent-reconciliation-service'
 
 type Transaction = Prisma.TransactionClient
-type Resolution = { decision: 'KEEP_LOCAL' | 'USE_INCOMING' | 'EDIT'; editedRecord?: CollaborationRecord }
+export type Resolution = { decision: 'KEEP_LOCAL' | 'USE_INCOMING' | 'EDIT'; editedRecord?: CollaborationRecord }
 
 const bareDigestPattern = /^[a-f0-9]{64}$/
 const publicDigestPattern = /^sha256:([a-f0-9]{64})$/
@@ -253,7 +253,7 @@ function parseRecordArray(value: unknown): CollaborationRecord[] {
   return value.map(record => collaborationRecordSchema.parse(record))
 }
 
-function parsePreparedOperation(value: string | null): PreparedOperationPayload {
+export function parsePreparedOperation(value: string | null): PreparedOperationPayload {
   if (!value) throw new ServiceError('The operation has not been prepared.', 'CONFLICT', 409)
   const parsed = JSON.parse(value) as Partial<PreparedOperationPayload>
   if (parsed.schema !== 'appraise.repository-collaboration.operation/v1' || !Array.isArray(parsed.prepared)) {
@@ -269,7 +269,7 @@ function parsePreparedOperation(value: string | null): PreparedOperationPayload 
   }
 }
 
-function dependencyClosed(records: CollaborationRecord[]): CollaborationRecord[] {
+export function dependencyClosed(records: CollaborationRecord[]): CollaborationRecord[] {
   try {
     return validateCollaborationGraph(records).ordered
   } catch (error) {
@@ -452,7 +452,7 @@ async function createPreparedOperation(
   return operation
 }
 
-async function baselineRecords(transaction: Transaction, bindingId: string): Promise<CollaborationRecord[]> {
+export async function baselineRecords(transaction: Transaction, bindingId: string): Promise<CollaborationRecord[]> {
   const maps = await transaction.collaborationEntityMap.findMany({
     where: { bindingId, baseline: { isNot: null } },
     include: { baseline: true },
@@ -460,7 +460,7 @@ async function baselineRecords(transaction: Transaction, bindingId: string): Pro
   return maps.map(map => collaborationRecordSchema.parse(JSON.parse(map.baseline!.payloadJson) as unknown))
 }
 
-function requiredDecisionKeys(prepared: PreparedOperationPayload): Set<string> {
+export function requiredDecisionKeys(prepared: PreparedOperationPayload): Set<string> {
   return new Set(prepared.prepared.filter(record => record.requiresDecision).map(record => record.recordKey))
 }
 
@@ -1272,12 +1272,13 @@ async function publicationPreparationFor(input: PrepareCollaborationOperationInp
     observeCollaborationSnapshot({ repositoryRoot: binding.binding.repositoryRoot }),
     inspectRepository(binding.binding.repositoryRoot, binding.binding.remoteName),
   ])
-  await assertSharedChangesReceived({
-    binding: binding.binding,
-    head: identity.head,
-    baselines: await client.$transaction(transaction => baselineRecords(transaction, input.bindingId)),
-  })
-  return { expectedPreviousSnapshotHash: snapshot.snapshotHash, targetRevision: identity.head }
+  const baselines = await client.$transaction(transaction => baselineRecords(transaction, input.bindingId))
+  const manifest = await assertSharedChangesReceived({ binding: binding.binding, head: identity.head, baselines })
+  return {
+    expectedPreviousSnapshotHash: snapshot.snapshotHash,
+    targetRevision: identity.head,
+    sharedKeys: new Set(manifest?.records.map(recordKey)),
+  }
 }
 
 function assertChangesToPublish(
@@ -1322,7 +1323,10 @@ export async function prepareCollaborationOperation(
     const existing = await findIdempotentOperation(transaction, binding.id, persistedInput, requestDigest)
     if (existing) return publicOperation(existing)
     const local = dependencyClosed(snapshotRecords(localSnapshot))
-    const baselines = await baselineRecords(transaction, binding.id)
+    // A baseline outlives a record that was deleted and published, so it is compared only while it is still shared.
+    const baselines = (await baselineRecords(transaction, binding.id)).filter(
+      record => !publicationPreparation || publicationPreparation.sharedKeys.has(recordKey(record)),
+    )
     if (input.intent === 'PUBLISH') {
       assertChangesToPublish(localSnapshot, baselines, persistedInput.expectedPreviousSnapshotHash)
     }
@@ -1450,7 +1454,7 @@ async function assertPinnedGitSnapshotBeforeDatabaseApply(
   }
 }
 
-function resolveForExecution(prepared: PreparedOperationPayload, decisions: Map<string, Resolution>) {
+export function resolveForExecution(prepared: PreparedOperationPayload, decisions: Map<string, Resolution>) {
   try {
     return resolvePreparedCollaboration(prepared.prepared, decisions)
   } catch (error) {
@@ -1949,8 +1953,24 @@ async function loadContinuableAcceptedOperation(operationId: string, client: Pri
   return operation
 }
 
-/** Checked before the first step, so a missing push permission cannot strand a finished commit. */
-async function requirePermissionsForWholePlan(operationId: string, client: PrismaClient) {
+/** The review describes the tests as they were. A Git step must not run for a review that no longer matches them. */
+export async function assertReviewedRecordsAreCurrent(
+  transaction: Transaction,
+  operation: Pick<CollaborationOperation, 'bindingId' | 'localReadSetHash'>,
+) {
+  if (!operation.localReadSetHash) return
+  const current = await currentSnapshotRecords(transaction, operation.bindingId)
+  if (collaborationHash(current) !== operation.localReadSetHash) {
+    throw new ServiceError(
+      'Local authored data changed after preparation. Nothing was changed. Prepare it again.',
+      'CONFLICT',
+      409,
+    )
+  }
+}
+
+/** Checked before the first step, so a missing push permission or a later edit cannot strand a finished commit. */
+async function assertWholePlanCanRun(operationId: string, client: PrismaClient) {
   const operation = await loadContinuableAcceptedOperation(operationId, client)
   await client.$transaction(async transaction => {
     const pending = await transaction.collaborationOperationStep.findMany({
@@ -1966,6 +1986,10 @@ async function requirePermissionsForWholePlan(operationId: string, client: Prism
         operation.policyVersion,
       )
     }
+    const started = await transaction.collaborationOperationStep.count({
+      where: { operationId, state: { not: 'PENDING' } },
+    })
+    if (!started) await assertReviewedRecordsAreCurrent(transaction, operation)
   })
 }
 
@@ -1993,7 +2017,7 @@ export async function continueAcceptedCollaborationOperation(
   client: PrismaClient = prisma,
 ) {
   const maxSteps = continuationStepLimit(input)
-  await requirePermissionsForWholePlan(input.operationId, client)
+  await assertWholePlanCanRun(input.operationId, client)
   for (let executed = 0; executed < maxSteps; executed += 1) {
     const operation = await loadContinuableAcceptedOperation(input.operationId, client)
     if (operation.state === 'COMPLETED') return publicOperation(operation)

@@ -37,6 +37,8 @@ export type ReviewSnapshot = {
   branch: string | null
   files: ReviewFile[]
   omitted: number
+  /** Names of the omitted files, where the name itself can be shown. */
+  omittedPaths?: string[]
 }
 
 export const localReviewSelection = z

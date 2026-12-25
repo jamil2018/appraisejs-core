@@ -16,12 +16,12 @@ import type { ActiveProjectContext } from '@/services/target-project/target-proj
 
 import { inspectLocalCheckout } from './github-setup'
 
-const limits = { entries: 8000, bytes: 48_000, lines: 400, files: 24, patchBytes: 160_000 }
+const limits = { entries: 8000, bytes: 48_000, lines: 400, files: 24, patchBytes: 160_000, namedOmissions: 20 }
 const regularMode = /^(?:100644|100755)$/
 type Entry = { mode: string; object: string }
 type Checkout = Extract<Awaited<ReturnType<typeof inspectLocalCheckout>>, { ok: true }>
 type FileVersion = Entry & { bytes?: string }
-type Candidate = { path: string; before?: Entry; after?: FileVersion }
+type Candidate = { path: string; before?: Entry; after?: FileVersion; untracked?: boolean }
 type DiffScope = 'staged' | 'working'
 
 function entries(value: string, source: 'tree' | 'index') {
@@ -208,6 +208,26 @@ function stagedCandidate(path: string, before?: Entry, after?: Entry) {
   return canPreview(path, before) ? { path, before, after } : false
 }
 
+/**
+ * New files that Git neither tracks nor ignores, including those marked with `git add --intent-to-add`, and every
+ * path Git reports as changed. An unchanged file that cannot be previewed is then not counted as left out.
+ */
+async function readWorkingPaths(root: string, index: Map<string, Entry>) {
+  const [others, { stdout }] = await Promise.all([
+    runGit(root, { kind: 'ci-review-untracked' }),
+    runGit(root, { kind: 'ci-review-worktree-status' }),
+  ])
+  const status = stdout.split('\0')
+  const marked = status.filter(entry => entry.startsWith(' A ')).map(entry => entry.slice(3))
+  const untracked = [...others.stdout.split('\0').filter(Boolean), ...marked].filter(path => !index.has(path))
+  return { untracked, changed: new Set(status.map(entry => entry.slice(3))) }
+}
+
+async function untrackedCandidate(root: string, path: string) {
+  const candidate = await workingCandidate(root, path, undefined, () => undefined)
+  return candidate && { ...candidate, untracked: true }
+}
+
 async function reviewPaths(
   root: string,
   index: Map<string, Entry>,
@@ -215,11 +235,15 @@ async function reviewPaths(
   head: string,
   observe: ExportSourceObserver,
 ) {
-  if (scope === 'working')
-    return {
-      names: [...index.keys()],
-      read: (path: string) => workingCandidate(root, path, index.get(path), observe),
+  if (scope === 'working') {
+    const { untracked, changed } = await readWorkingPaths(root, index)
+    const read = async (path: string) => {
+      if (!index.has(path)) return untrackedCandidate(root, path)
+      const candidate = await workingCandidate(root, path, index.get(path), observe)
+      return candidate === false && !changed.has(path) ? null : candidate
     }
+    return { names: [...index.keys(), ...untracked], read }
+  }
   const base = entries((await runGit(root, { kind: 'ci-review-full-tree', commit: head })).stdout, 'tree')
   return {
     names: [...new Set([...base.keys(), ...index.keys()])],
@@ -233,6 +257,7 @@ async function reviewPaths(
 }
 
 function fileState(file: Candidate) {
+  if (file.untracked) return 'New, untracked'
   if (!file.before) return 'Added'
   return file.after ? 'Modified' : 'Deleted'
 }
@@ -252,17 +277,17 @@ function objectIdentity(entry?: Entry) {
 async function collectFiles(root: string, paths: Awaited<ReturnType<typeof reviewPaths>>) {
   const files: ReviewFile[] = []
   const sources: (Entry | undefined)[][] = []
-  let omitted = 0
+  const left: string[] = []
   let remaining = limits.patchBytes
-  async function add(candidate: Candidate | false | null) {
+  async function add(path: string, candidate: Candidate | false | null) {
     if (candidate === null) return
     if (candidate === false || files.length >= limits.files) {
-      omitted++
+      left.push(path)
       return
     }
     const preview = await renderFile(root, candidate, remaining)
     if (!preview) {
-      omitted++
+      left.push(path)
       return
     }
     files.push(preview.file)
@@ -273,9 +298,11 @@ async function collectFiles(root: string, paths: Awaited<ReturnType<typeof revie
   for (let offset = 0; offset < paths.names.length; offset += 16) {
     const names = paths.names.slice(offset, offset + 16)
     const batch = await Promise.all(names.map(path => paths.read(path)))
-    for (const candidate of batch) await add(candidate)
+    for (const [index, candidate] of batch.entries()) await add(names[index], candidate)
   }
-  return { files, omitted, sources }
+  // A name that could itself reveal something private is counted but not written out.
+  const omittedPaths = left.filter(reviewablePath).slice(0, limits.namedOmissions)
+  return { files, omitted: left.length, omittedPaths, sources }
 }
 
 async function readIndex(root: string) {
@@ -388,24 +415,18 @@ async function readCheckoutReview(
 
 const unmergedStatus = /^(?:DD|AU|UD|UA|DU|AA|UU) /
 
-/** Names of nonsensitive files that the comparison cannot show: untracked, or in an unresolved Git conflict. */
-export async function readUnreviewablePaths(project: ActiveProjectContext) {
-  const none = { untracked: [] as string[], conflicted: [] as string[] }
-  if (project.kind !== 'LOCAL_WORKSPACE' || !project.canonicalPath) return none
+/** Names of nonsensitive files in an unresolved Git conflict, which has no single working version to compare. */
+export async function readConflictedPaths(project: ActiveProjectContext): Promise<string[]> {
+  if (project.kind !== 'LOCAL_WORKSPACE' || !project.canonicalPath) return []
   try {
     const { stdout } = await runGit(project.canonicalPath, { kind: 'ci-review-worktree-status' })
-    const status = stdout.split('\0')
-    const named = (matches: (entry: string) => boolean) =>
-      status
-        .filter(matches)
-        .map(entry => entry.slice(3))
-        .filter(path => reviewablePath(path.replace(/\/$/, '')))
-    return {
-      untracked: named(entry => entry.startsWith('?? ')),
-      conflicted: named(entry => unmergedStatus.test(entry)),
-    }
+    return stdout
+      .split('\0')
+      .filter(entry => unmergedStatus.test(entry))
+      .map(entry => entry.slice(3))
+      .filter(reviewablePath)
   } catch {
-    return none
+    return []
   }
 }
 

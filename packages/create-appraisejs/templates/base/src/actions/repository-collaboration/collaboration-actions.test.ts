@@ -16,8 +16,7 @@ const mocks = vi.hoisted(() => ({
   prepareCollaborationOperation: vi.fn(),
   mapCollaborationEnvironment: vi.fn(),
   recordCollaborationDirection: vi.fn(),
-  recoverCollaborationGitOperation: vi.fn(),
-  recoverCollaborationOperationFilesystem: vi.fn(),
+  finishCollaborationOperation: vi.fn(),
   retryCollaborationRemoteCheck: vi.fn(),
   requireCollaborationOperationForProject: vi.fn(),
 }))
@@ -34,12 +33,11 @@ vi.mock('@/services/repository-collaboration', () => ({
   continueAcceptedCollaborationOperation: mocks.continueAcceptedCollaborationOperation,
   mapCollaborationEnvironment: mocks.mapCollaborationEnvironment,
   recordCollaborationDirection: mocks.recordCollaborationDirection,
-  recoverCollaborationGitOperation: mocks.recoverCollaborationGitOperation,
+  finishCollaborationOperation: mocks.finishCollaborationOperation,
   getCollaborationStatus: mocks.getCollaborationStatus,
   getSanitizedCollaborationAssignment: mocks.getSanitizedCollaborationAssignment,
   prepareCollaborationOperation: mocks.prepareCollaborationOperation,
   requireCollaborationOperationForProject: mocks.requireCollaborationOperationForProject,
-  recoverCollaborationOperationFilesystem: mocks.recoverCollaborationOperationFilesystem,
   retryCollaborationRemoteCheck: mocks.retryCollaborationRemoteCheck,
   updateCollaborationPolicy: vi.fn(),
   updateCollaborationPolicyFromLocalUi: vi.fn(),
@@ -53,7 +51,6 @@ import {
   issueCollaborationAuthorityReceiptAction,
   prepareCollaborationAction,
   matchCollaborationEnvironmentsAction,
-  recoverCollaborationAction,
   decideCollaborationAction,
   decideDivergentCollaborationProposalAction,
   executeCollaborationAction,
@@ -72,7 +69,7 @@ beforeEach(() => {
   mocks.connectCollaboration.mockResolvedValue({ id: 'binding-1' })
   mocks.getCollaborationStatus.mockResolvedValue({ id: 'binding-1', policyVersion: 3 })
   mocks.prepareCollaborationOperation.mockResolvedValue({ id: 'operation-1' })
-  mocks.recoverCollaborationOperationFilesystem.mockResolvedValue({ status: 'recovered' })
+  mocks.finishCollaborationOperation.mockResolvedValue({ id: 'operation-1', state: 'COMPLETED' })
   mocks.decideCollaborationOperation.mockResolvedValue({ id: 'operation-1', state: 'READY' })
   mocks.decideDivergentCollaborationProposal.mockResolvedValue({ id: 'operation-1', state: 'READY' })
   mocks.continueAcceptedCollaborationOperation.mockResolvedValue({ id: 'operation-1', state: 'COMPLETED' })
@@ -147,11 +144,16 @@ describe('collaboration actions', () => {
     expect(mocks.continueAcceptedCollaborationOperation).toHaveBeenNthCalledWith(1, { operationId: 'operation-1' })
   })
 
-  it('offers only a local binding-scoped retry for an authentication repair pause', async () => {
+  it('checks the remote now and reports a check that did not reach it', async () => {
     await expect(retryCollaborationRemoteCheckAction({ targetProjectId: projectId })).resolves.toMatchObject({
       success: true,
     })
     expect(mocks.retryCollaborationRemoteCheck).toHaveBeenCalledWith({ bindingId: 'binding-1' })
+    mocks.retryCollaborationRemoteCheck.mockResolvedValueOnce({ id: 'binding-1', connectionState: 'STALE' })
+    await expect(retryCollaborationRemoteCheckAction({ targetProjectId: projectId })).resolves.toMatchObject({
+      success: false,
+      error: expect.stringContaining('could not be reached'),
+    })
   })
 
   it('issues a CLI handoff for the canonical full policy request without accepting a caller target', async () => {
@@ -182,26 +184,6 @@ describe('collaboration actions', () => {
     ).resolves.toMatchObject({ success: false })
 
     expect(mocks.prepareCollaborationOperation).not.toHaveBeenCalled()
-  })
-
-  it('recovers the exact interrupted step of an operation the active project owns', async () => {
-    const operation = { targetProjectId: projectId, operationId: 'operation-1' }
-    mocks.requireCollaborationOperationForProject.mockResolvedValueOnce({
-      steps: [{ kind: 'INSTALL_SNAPSHOT', state: 'RUNNING' }],
-    })
-    await expect(recoverCollaborationAction(operation)).resolves.toMatchObject({ success: true })
-    expect(mocks.requireCollaborationOperationForProject).toHaveBeenCalledWith('operation-1', projectId)
-    expect(mocks.recoverCollaborationOperationFilesystem).toHaveBeenCalledWith('operation-1')
-    expect(mocks.recoverCollaborationGitOperation).not.toHaveBeenCalled()
-
-    mocks.requireCollaborationOperationForProject.mockResolvedValueOnce({
-      steps: [
-        { kind: 'INSTALL_SNAPSHOT', state: 'COMPLETED' },
-        { kind: 'PUSH_REMOTE', state: 'RUNNING' },
-      ],
-    })
-    await expect(recoverCollaborationAction(operation)).resolves.toMatchObject({ success: true })
-    expect(mocks.recoverCollaborationGitOperation).toHaveBeenCalledWith('operation-1')
   })
 
   it('prepares a fresh receive after matching environments, and never matches two shared ones to one local', async () => {
@@ -260,22 +242,20 @@ describe('collaboration actions', () => {
   })
 })
 
-it('continues an accepted plan only for the exact reviewed version of an owned operation', async () => {
-  const payload = {
-    targetProjectId: projectId,
+it('finishes only an owned operation, with the permissions and message from the pressed button', async () => {
+  const request = {
     operationId: 'operation-1',
     expectedVersion: 2,
     preparedDigest: `sha256:${'a'.repeat(64)}`,
+    allow: ['PUSH'],
+    commitMessage: 'Share the checkout tests',
   }
-  const owned = { id: 'operation-1', version: 2, preparedDigest: 'a'.repeat(64) }
-  mocks.requireCollaborationOperationForProject.mockResolvedValueOnce(owned)
+  const payload = { targetProjectId: projectId, ...request }
   await expect(executeCollaborationAction(payload)).resolves.toMatchObject({ success: true })
-  expect(mocks.continueAcceptedCollaborationOperation).toHaveBeenCalledWith({ operationId: 'operation-1' })
+  expect(mocks.finishCollaborationOperation).toHaveBeenCalledWith({ ...request, trustedPrincipalId: 'local-user' })
 
-  mocks.continueAcceptedCollaborationOperation.mockClear()
-  mocks.requireCollaborationOperationForProject.mockResolvedValueOnce({ ...owned, version: 3 })
-  await expect(executeCollaborationAction(payload)).resolves.toMatchObject({ success: false })
+  mocks.finishCollaborationOperation.mockClear()
   mocks.requireCollaborationOperationForProject.mockRejectedValueOnce(new Error('No owned operation'))
   await expect(executeCollaborationAction(payload)).resolves.toMatchObject({ success: false })
-  expect(mocks.continueAcceptedCollaborationOperation).not.toHaveBeenCalled()
+  expect(mocks.finishCollaborationOperation).not.toHaveBeenCalled()
 })

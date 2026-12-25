@@ -18,6 +18,9 @@ import {
 } from '@/lib/repository-collaboration'
 import { missingManifestGuidance } from '@/lib/repository-collaboration/reader'
 
+import { describeInterruptedStep, stepFailureBoundary } from './interrupted-step'
+import { hasStarted, missingPermissions } from './operation-continuation-service'
+import { readPublicationMessage } from './publication-message-service'
 import { preparedExchange } from './shared-exchange-service'
 
 type VersionName = 'Last shared' | 'Yours' | 'Incoming' | 'Proposed'
@@ -31,8 +34,25 @@ const reviewFields = {
   blockerJson: true,
   preparedJson: true,
   completedAt: true,
-  binding: { select: { targetProjectId: true, repositoryRoot: true, remoteName: true, trackedBranch: true } },
-  steps: { orderBy: { ordinal: 'asc' }, select: { kind: true, state: true } },
+  policyVersion: true,
+  sourceRevision: true,
+  binding: {
+    select: {
+      targetProjectId: true,
+      repositoryRoot: true,
+      remoteName: true,
+      trackedBranch: true,
+      policyVersion: true,
+      policyGrants: { where: { revokedAt: null, enabled: true }, select: { permission: true, policyVersion: true } },
+    },
+  },
+  steps: { orderBy: { ordinal: 'asc' }, select: { kind: true, state: true, requiredPermission: true } },
+  journalEntries: {
+    where: { boundary: stepFailureBoundary },
+    orderBy: { sequence: 'desc' },
+    take: 1,
+    select: { detailsJson: true },
+  },
   decisions: { select: { recordKey: true, kind: true, provenance: true, createdAt: true } },
   attempts: {
     where: { state: 'PROPOSAL_SUBMITTED' },
@@ -71,7 +91,7 @@ const blockerGuidance: Partial<Record<string, (branch: string, message?: string)
   NAME_COLLISION: (_branch, message) => message ?? unknownBlocker(),
   RECEIVE_POST_FETCH_VALIDATION_FAILED: invalidSharedFiles,
   LOCAL_AHEAD: branch =>
-    `Nothing new to receive. Your checkout has commits that are not on ${branch}. Push them with Git, or publish your test changes.`,
+    `Nothing new to receive. Your checkout has commits that are not on ${branch}. Push them with Git, unless Sync offers to finish publishing them.`,
   UNRELATED_HISTORY: branch =>
     `Your checkout and ${branch} have no commit in common. Check that this project tracks the right remote and branch.`,
   FOREIGN_PATH_DIVERGENCE: branch =>
@@ -104,8 +124,47 @@ function readBlocker(row: ReviewRow): z.infer<typeof blockerSchema> {
 function guidanceFor(row: ReviewRow): string | null {
   if (row.state !== 'BLOCKED') return null
   const { kind = '', message } = readBlocker(row)
+  if (!kind && stepCompleted(row, 'CREATE_COMMIT')) return teammatePushedFirst
   const explain = blockerGuidance[kind] ?? unknownBlocker
   return explain(`${row.binding.remoteName}/${row.binding.trackedBranch}`, message)
+}
+
+const teammatePushedFirst =
+  'The tracked branch moved before your commit reached it. Your commit is safe in your checkout. Receive to combine both.'
+
+function stepCompleted(row: ReviewRow, kind: string) {
+  return row.steps.some(step => step.kind === kind && step.state === 'COMPLETED')
+}
+
+/** The step that started without a result, with the reason Git gave if there was one. */
+function interruptedStep(row: ReviewRow): string | null {
+  const running = row.steps.find(step => step.state === 'RUNNING')
+  if (row.state !== 'APPLYING' || !running) return null
+  const [failure] = row.journalEntries
+  const details = failure ? (JSON.parse(failure.detailsJson) as { kind?: unknown; reason?: unknown }) : {}
+  return describeInterruptedStep(running.kind, details.kind === running.kind ? details.reason : null)
+}
+
+/** Work that is already in the checkout but has not reached the tracked branch. */
+function unpushedCommit(row: ReviewRow): string | null {
+  const pushPending = row.steps.some(step => step.kind === 'PUSH_REMOTE' && step.state !== 'COMPLETED')
+  const committed = stepCompleted(row, 'CREATE_COMMIT') || stepCompleted(row, 'CREATE_MERGE_COMMIT')
+  return pushPending && committed ? row.sourceRevision : null
+}
+
+function permissionReview(row: ReviewRow) {
+  const open = ['QUEUED', 'WAITING_FOR_DECISION', 'READY', 'APPLYING'].includes(row.state)
+  const started = hasStarted(row.steps)
+  return {
+    missingPermissions: open ? missingPermissions(row) : [],
+    /** A permission changed after this was prepared, and nothing has run yet. */
+    prepareAgain: open && !started && row.policyVersion !== row.binding.policyVersion,
+  }
+}
+
+function editableCommitMessage(row: ReviewRow, client: PrismaClient) {
+  const pending = row.steps.some(step => step.kind === 'CREATE_COMMIT' && step.state === 'PENDING')
+  return row.intent === 'PUBLISH' && row.state === 'READY' && pending ? readPublicationMessage(client, row) : null
 }
 
 function keyed(records: CollaborationRecord[]) {
@@ -273,14 +332,18 @@ export async function readCollaborationExchangeReview(
     z.object({ records: z.array(collaborationRecordSchema) }).loose(),
   )
   const exchange: Exchange = { ...preparedExchange(row.preparedJson), proposed: proposal?.records ?? null }
-  const [environments, tests, commits] = await Promise.all([
+  const [environments, tests, commits, commitMessage] = await Promise.all([
     unmatchedEnvironments(row, exchange, client),
     affectedTests(row, exchange, client),
     incomingCommits(row),
+    editableCommitMessage(row, client),
   ])
   return {
     guidance: guidanceFor(row) ?? readyGuidance(row, exchange),
-    interrupted: row.state === 'APPLYING' && row.steps.some(step => step.state === 'RUNNING'),
+    interrupted: interruptedStep(row),
+    unpushedCommit: unpushedCommit(row),
+    commitMessage,
+    ...permissionReview(row),
     items: reviewItems(row, exchange),
     environments,
     tests,

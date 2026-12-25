@@ -3,7 +3,6 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import PageHeader from '@/components/typography/page-header'
-import { Button } from '@/components/ui/button'
 import { requireActiveProject, requireActiveProjectForMutation } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 import { verifyLandCheckout } from '@/lib/repository-collaboration/land-review'
@@ -17,9 +16,11 @@ import { readGithubSetupPreference } from '@/services/github-setup/preferences'
 import { readPullReviewScope } from '@/services/github-setup/pull-code-review'
 import { readCollaborationExchangeReview } from '@/services/repository-collaboration/exchange-review-service'
 import { readCollaborationChanges, readCollaborationOperation } from '@/services/repository-collaboration/query-service'
+import { readCollaborationSyncOverview } from '@/services/repository-collaboration/sync-overview-service'
 import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
 
 import { ChangesControls } from '../collaboration-controls'
+import { SyncHeader } from '../sync-header'
 import { LandReviewCard } from '../export-ci/land-review-card'
 import { SavedProposalLinks } from './saved-proposal-links'
 import { BranchChanges } from './branch-changes'
@@ -144,7 +145,7 @@ function OperationHistory({
   projectId: string
 }) {
   return (
-    <details id="operation-history" open={open || undefined} className="app-surface min-w-0 rounded-xl p-4">
+    <details id="operation-history" open={open || undefined} className="min-w-0 rounded-lg border p-3">
       <summary className="app-focus cursor-pointer rounded text-sm font-medium">Recent operations</summary>
       {history.length ? (
         <ul className="mt-2 divide-y">
@@ -172,34 +173,32 @@ function OperationHistory({
   )
 }
 
-async function LocalOperations({ projectId, openHistory }: { projectId: string; openHistory: boolean }) {
-  const overview = await readCollaborationChanges(projectId)
-  const repository = withProjectScope(repositoryPath, projectId)
+async function SyncSection({ projectId, openHistory }: { projectId: string; openHistory: boolean }) {
+  const [overview, sync] = await Promise.all([
+    readCollaborationChanges(projectId),
+    readCollaborationSyncOverview(projectId),
+  ])
   return (
-    <section className={surface} aria-labelledby="repository-collaboration">
-      <h2 id="repository-collaboration" className="flex items-center gap-2 font-semibold">
-        <GitMerge className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        Repository collaboration
-      </h2>
-      <div className="flex flex-wrap items-center gap-3">
-        <p role="status" className="text-sm text-muted-foreground">
-          {!overview
-            ? 'Connect a local checkout and tracked branch to prepare an operation.'
-            : overview.needsRepair
-              ? 'Repository authentication needs attention.'
-              : overview.active
-                ? 'A repository operation is available to review.'
-                : 'The repository is configured. No operation is in progress.'}
-        </p>
-        <Button variant="outline" size="sm" nativeButton={false} render={<Link href={repository} />}>
-          Open Repository
-        </Button>
+    <section className={surface} aria-labelledby="repository-sync">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="repository-sync" className="flex items-center gap-2 font-semibold">
+          <GitMerge className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          Sync
+        </h2>
+        <Link className={link} prefetch={false} href={withProjectScope(repositoryPath, projectId)}>
+          Repository settings
+        </Link>
       </div>
-      {overview && (
+      {overview && sync ? (
         <>
+          <SyncHeader projectId={projectId} overview={sync} operation={overview.active} />
           <ReviewedOperation projectId={projectId} operation={overview.active ?? overview.lastCompleted} />
           <OperationHistory history={overview.history} projectId={projectId} open={openHistory} />
         </>
+      ) : (
+        <p role="status" className="text-sm text-muted-foreground">
+          Connect a local checkout and tracked branch in Repository settings to share tests with your team.
+        </p>
       )}
     </section>
   )
@@ -240,13 +239,16 @@ async function ReviewWorkspace({ project, query }: { project: ActiveProjectConte
     <>
       {!hosted && (
         <>
+          <SyncSection projectId={project.id} openHistory={query.history === 'recent'} />
           <SavedProposalLinks project={project.id} />
           <LocalReview project={project} query={query} />
         </>
       )}
-      <LocalOperations projectId={project.id} openHistory={query.history === 'recent'} />
       {hosted ? (
-        <GitHubBranchReview key={project.id} project={project} />
+        <>
+          <SyncSection projectId={project.id} openHistory={query.history === 'recent'} />
+          <GitHubBranchReview key={project.id} project={project} />
+        </>
       ) : branchReviewAvailable ? (
         <Link className={link} prefetch={false} href={withProjectScope(changesPath + '?review=github', project.id)}>
           Review GitHub branch

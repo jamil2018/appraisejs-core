@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   retryRemote: vi.fn(),
   decide: vi.fn(),
   match: vi.fn(),
+  allow: vi.fn(),
+  execute: vi.fn(),
+  resolve: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }))
@@ -22,16 +25,18 @@ vi.mock('@/actions/repository-collaboration/collaboration-actions', () => ({
   createCollaborationHandoffAction: mocks.handoff,
   decideCollaborationAction: mocks.decide,
   decideDivergentCollaborationProposalAction: vi.fn(),
-  executeCollaborationAction: vi.fn(),
+  allowCollaborationPermissionsAction: mocks.allow,
+  executeCollaborationAction: mocks.execute,
+  resolveDivergentCollaborationAction: mocks.resolve,
   issueCollaborationAuthorityReceiptAction: mocks.issueReceipt,
   prepareCollaborationAction: mocks.prepare,
   matchCollaborationEnvironmentsAction: mocks.match,
-  recoverCollaborationAction: vi.fn(),
   retryCollaborationRemoteCheckAction: mocks.retryRemote,
   updateCollaborationPolicyAction: vi.fn(),
 }))
 
 import { ChangesControls, RepositoryControls } from './collaboration-controls'
+import { nextSyncStep, SyncHeader } from './sync-header'
 
 const status = {
   id: 'binding-1',
@@ -81,7 +86,11 @@ const status = {
 
 const review = {
   guidance: null,
-  interrupted: false,
+  interrupted: null,
+  unpushedCommit: null,
+  commitMessage: null,
+  missingPermissions: [],
+  prepareAgain: false,
   items: [],
   environments: null,
   tests: [],
@@ -112,9 +121,9 @@ describe('CollaborationControls', () => {
     })
     const user = userEvent.setup()
     const operation = { ...status.operations[0], state: 'QUEUED', intent: 'RECONCILE', proposal: null } as const
-    render(<ChangesControls projectId="project-1" operation={operation as never} exact />)
+    render(<ChangesControls projectId="project-1" operation={operation as never} review={review as never} exact />)
     expect(screen.getByRole('heading', { name: 'Selected operation' })).toBeVisible()
-    expect(screen.queryByText(/Prepare synchronization/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('Prepare manually')).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('Direction for the agent'), 'The threshold is $75.')
     await user.click(screen.getByRole('button', { name: 'Continue with agent' }))
     expect(await screen.findByText('one-time-token')).toBeInTheDocument()
@@ -213,5 +222,141 @@ describe('CollaborationControls', () => {
     const keys = mocks.prepare.mock.calls.map(([input]) => input.idempotencyKey)
     expect(new Set(keys).size).toBe(3)
     expect(mocks.refresh).toHaveBeenCalledTimes(3)
+  })
+
+  it('publishes with the edited message and the permissions named on the button', async () => {
+    mocks.execute.mockResolvedValue({ success: true, data: {} })
+    const user = userEvent.setup()
+    const operation = {
+      ...status.operations[0],
+      intent: 'PUBLISH',
+      state: 'READY',
+      preparedDigest: 'digest',
+      acceptedDigest: 'digest',
+    }
+    const ready = { ...review, commitMessage: 'Publish 1 change', missingPermissions: ['COMMIT', 'PUSH'] }
+    render(<ChangesControls projectId="project-1" operation={operation as never} review={ready as never} />)
+    expect(screen.getByText(/they stay on until you turn them off/)).toBeVisible()
+    const message = screen.getByLabelText('Commit message')
+    expect(message).toHaveValue('Publish 1 change')
+    await user.clear(message)
+    const publish = screen.getByRole('button', { name: 'Allow commit and push, then publish changes' })
+    expect(publish).toBeDisabled()
+    await user.type(message, 'Share the checkout tests')
+    await user.click(publish)
+    expect(mocks.execute).toHaveBeenCalledWith({
+      targetProjectId: 'project-1',
+      operationId: 'operation-1',
+      expectedVersion: 1,
+      preparedDigest: 'digest',
+      allow: ['COMMIT', 'PUSH'],
+      commitMessage: 'Share the checkout tests',
+    })
+  })
+
+  it('resolves committed changes from explicit choices, after the permissions it needs', async () => {
+    mocks.resolve.mockResolvedValue({ success: true, data: {} })
+    const user = userEvent.setup()
+    const operation = {
+      ...status.operations[0],
+      intent: 'RECONCILE',
+      state: 'QUEUED',
+      preparedDigest: 'digest',
+      reviewItems: [{ recordKey: 'one' }],
+      proposal: null,
+    }
+    const item = {
+      recordKey: 'one',
+      label: 'test "Free shipping"',
+      changedBy: 'Changed on both sides',
+      versions: [
+        { version: 'Yours', fields: [{ label: 'Steps', value: 'Mine' }] },
+        { version: 'Incoming', fields: [{ label: 'Steps', value: 'Theirs' }] },
+      ],
+    }
+    const diverged = { ...review, items: [item] }
+    const view = render(
+      <ChangesControls
+        projectId="project-1"
+        operation={operation as never}
+        review={{ ...diverged, missingPermissions: ['RESOLVE'] } as never}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Allow resolve' })).toBeEnabled()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+    view.rerender(<ChangesControls projectId="project-1" operation={operation as never} review={diverged as never} />)
+    await user.click(screen.getByRole('checkbox', { name: 'I reviewed these changes.' }))
+    expect(screen.getByRole('button', { name: 'Resolve and publish' })).toBeDisabled()
+    await user.click(screen.getByRole('radio', { name: 'Keep yours' }))
+    await user.click(screen.getByRole('button', { name: 'Resolve and publish' }))
+    expect(mocks.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ decisions: [{ recordKey: 'one', decision: 'KEEP_LOCAL' }] }),
+    )
+  })
+})
+
+describe('Sync header', () => {
+  const overview = {
+    tracked: 'origin/main',
+    trackedBranch: 'main',
+    checkedOutBranch: 'main',
+    relation: 'equal' as const,
+    incoming: 0,
+    outgoing: 3,
+    overlapping: 0,
+    unfinished: null,
+    lastCheckedAt: new Date('2026-12-25T12:00:00.000Z'),
+    lastCheckFailed: false,
+    needsRepair: false,
+  }
+  const push = {
+    operationId: 'operation-1',
+    version: 4,
+    preparedDigest: 'digest',
+    commit: 'a'.repeat(40),
+    changes: 3,
+    missing: [],
+  }
+
+  it.each([
+    ['publishes local changes', {}, null, 'Publish 3'],
+    ['receives before publishing', { relation: 'behind' as const, incoming: 2 }, null, 'Receive 2'],
+    [
+      'opens a waiting conflict first',
+      { relation: 'behind' as const, incoming: 2 },
+      { intent: 'RECEIVE' as const, state: 'WAITING_FOR_DECISION' as const, decisionCount: 1 },
+      'Resolve 1 conflict',
+    ],
+    [
+      'is not held up by a blocked operation',
+      {},
+      { intent: 'RECEIVE' as const, state: 'BLOCKED' as const, decisionCount: 0 },
+      'Publish 3',
+    ],
+    [
+      'finishes a commit that was not pushed',
+      { relation: 'ahead' as const, unfinished: push },
+      null,
+      'Finish publishing',
+    ],
+    [
+      'combines first when a teammate pushed before that commit',
+      { relation: 'diverged' as const, incoming: 1, unfinished: push },
+      null,
+      'Receive 1',
+    ],
+  ])('%s', (_name, change, operation, label) => {
+    expect(nextSyncStep({ ...overview, ...change }, operation)).toMatchObject({ label })
+  })
+
+  it.each([
+    ['another branch', { checkedOutBranch: 'feature' }, /Switch to main/],
+    ['commits made with Git', { relation: 'ahead' as const }, /Push them with Git/],
+    ['nothing to exchange', { outgoing: 0 }, /up to date/],
+    ['a branch never checked', { relation: null, incoming: null }, /to compare your checkout/],
+  ])('offers no main button for %s', (_name, change, note) => {
+    render(<SyncHeader projectId="project-1" overview={{ ...overview, ...change }} operation={null} />)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByText(note)).toBeVisible()
   })
 })
