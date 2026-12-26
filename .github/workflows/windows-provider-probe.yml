@@ -56,6 +56,7 @@ jobs:
           APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED: 'true'
         run: |
           export CLAUDE_SOURCE="$APPRAISE_CLAUDE_CODE_EXECUTABLE"; unset APPRAISE_CLAUDE_CODE_EXECUTABLE
+          for i in 1 2 3; do s=$(date +%s%N); env -i SystemRoot='C:\Windows' WINDIR='C:\Windows' /c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoLogo -NoProfile -NonInteractive -Command '$a = (Get-Item C:/Windows).GetAccessControl(); ConvertFrom-Json "{}"; [Console]::Write("ok")' < /dev/null; echo " POWERSHELL $(( ($(date +%s%N)-s)/1000000 )) ms"; done
           npx tsx .github/probe/seed.mts
           sed 's/^function fixtureResponse/export function fixtureResponse/' e2e/helpers/journey-design-provider.ts > .github/probe/fixture.ts
           npx tsx .github/probe/fake-anthropic.mjs 443 "$PWD/.github/probe/fixture.ts" .github/probe/tls/s.crt .github/probe/tls/s.key .github/probe/api.log > .github/probe/api.out 2>&1 &
