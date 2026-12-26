@@ -104,9 +104,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     expect(await prisma.qualityJourneyAnalysisDecision.findMany({ where: { journeyId } })).toMatchObject([
       { analysisRevisionId: revisions[1].id, decision: 'APPROVED' },
     ])
-    await expect(permission).toContainText('Place order')
     expect(await prisma.qualityJourneyPreparedRuntimeCapsule.count({ where })).toBe(0)
-    await permission.getByRole('button', { name: 'Allow this action' }).click()
     const review = page.getByRole('button', { name: 'Approve pending scenarios', exact: true })
     await expect(review).toBeVisible()
     const portfolio = await prisma.qualityJourneyScenarioPortfolioRevision.findFirstOrThrow({

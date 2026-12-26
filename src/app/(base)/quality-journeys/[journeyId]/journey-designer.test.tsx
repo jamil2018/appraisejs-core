@@ -199,22 +199,6 @@ describe('Journey designer', () => {
     }
   })
 
-  it('asks once for an unexpected request without granting general access', async () => {
-    const permission = {
-      page: 'https://example.test/',
-      action: 'Click “Popular”',
-      once: 'POST https://example.test/vote',
-      fingerprint: 'sha256:' + 'a'.repeat(64),
-    }
-    render(<JourneyDesigner {...scope} view={{ ...disputed, permission, retryInspection: true }} />)
-    expect(screen.getByText(permission.once)).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Retry design' })).toBeNull()
-    expect(mocks.save).not.toHaveBeenCalled()
-    await userEvent.click(screen.getByRole('button', { name: 'Allow once' }))
-    expect(mocks.save).toHaveBeenCalledWith(
-      expect.objectContaining({ command: { type: 'allowEffect', fingerprint: permission.fingerprint } }),
-    )
-  })
   it('allows pausing a sensitive page and only submits the exact server permission on consent', async () => {
     const user = userEvent.setup()
     const permission = { page: 'https://example.test/billing', fingerprint: 'sha256:' + 'a'.repeat(64) }

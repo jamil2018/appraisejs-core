@@ -83,71 +83,6 @@ async function load(scope: Scope, tx: Db) {
 }
 
 type Current = NonNullable<Awaited<ReturnType<typeof load>>>
-// Keep request consent out of the plan, browser access grant and replay bindings.
-// The only way to use it is to consume this open finding in the reservation transaction.
-async function pendingEffect(tx: Db, scope: Scope, current: Current) {
-  const { design, journey, plan, revision } = current
-  if (
-    !plan ||
-    !revision ||
-    !design.environmentId ||
-    design.status !== 'QUESTIONS' ||
-    design.pendingOperation ||
-    plan.approval !== revision.analysisApprovalContentHash ||
-    revision.cycleId !== journey.activeCycleId
-  )
-    return
-  const where = { ...scope, discoveryRevisionId: revision.id }
-  const question = await tx.journeyDesignQuestion.findFirst({
-    where: { ...where, open: true, reason: 'ACTION_PERMISSION_REQUIRED' },
-    orderBy: { id: 'asc' },
-  })
-  if (!question) return
-  const probe = plan.probes.find(p => p.id === question.probeId)
-  if (!probe || !probe.fieldName || !['activate', 'type'].includes(probe.kind)) return
-  const row = await tx.journeyVerification.findFirst({
-    where: {
-      ...where,
-      id: question.verificationId,
-      probeId: probe.id,
-      probeHash: hash(probe),
-      scopeHash: design.scopeHash!,
-      status: 'PERMISSION',
-      reason: question.reason,
-    },
-  })
-  if (!row) return
-  const check: ObserverCheck = JSON.parse(row.resultJson)
-  const effect = check.effect
-  if (!effect || check.probeId !== probe.id || check.status !== row.status || check.reason !== row.reason) return
-  const { origin, scopeHash } = await designContext(journey, revision, design.environmentId, tx)
-  if (scopeHash !== design.scopeHash) blocked()
-  const label =
-    probe.kind === 'activate'
-      ? 'Click “' + probe.fieldName + '”'
-      : 'Type “' + probe.query + '” in “' + probe.fieldName + '”'
-  const binding = hash({
-    kind: 'single-request-v1',
-    scope,
-    scopeHash,
-    revision: revision.id,
-    version: design.version,
-    verification: row.id,
-    approval: plan.approval,
-    probe,
-    effect,
-  })
-  const request = await pendingBrowserPage(tx, scope, journey, probe.route, { label, binding })
-  if (!request || request.page !== origin + probe.route) blocked()
-  return {
-    permission: {
-      ...request,
-      once: effect.method + ' ' + origin + effect.path + (effect.includesInput ? ' with the text above' : ''),
-    },
-    grant: { probeId: probe.id, digest: effect.digest },
-  }
-}
-
 // A corrected assignment after a local runtime upgrade needs new operation
 // bindings. Reuse only the approved inputs. Observations stay on their original revision.
 export async function refreshRejectedSearchDesign(
@@ -284,7 +219,7 @@ async function designAccess(
   else if (journey.stage === 'DISCOVERY')
     for (const page of routes) pagePermission ??= await pendingBrowserPage(tx, scope, journey, page)
   const saved = plan && ['QUESTIONS', 'PAUSED'].includes(current.design.status) ? plan : undefined
-  const interactionPermission =
+  const permission =
     pagePermission ??
     ((automatic || search || saved) && current.revision
       ? await pendingInteraction(
@@ -295,8 +230,6 @@ async function designAccess(
           automatic?.probes ?? search?.interactions ?? saved?.probes ?? [],
         )
       : undefined)
-  const effect = !interactionPermission ? await pendingEffect(tx, scope, current) : undefined
-  const permission = interactionPermission ?? effect?.permission
   const targetChoice =
     candidates &&
     choices &&
@@ -349,7 +282,6 @@ async function designAccess(
     automatic,
     targetChoice,
     choices: targetChoice ? choices : undefined,
-    effect,
     permission,
     search,
     autoExamples,
@@ -721,7 +653,7 @@ export async function readJourneyDesigner(scope: Scope, client: PrismaClient = p
     const check = checks.find(row => row.id === pinned)
     if (check?.status !== 'ACTION_OBSERVED' || issues.some(item => item.probeId === probe.id)) continue
     const result: ObserverCheck = JSON.parse(check.resultJson)
-    if (result.status === 'VERIFIED') continue
+    if (result.status === 'VERIFIED' || result.reason === 'ASKS_DURING_RUN') continue
     const criterion = criteria.find(c => probe.criterionIndices?.includes(c.criterionIndex))
     issues.push({
       id: check.id,
@@ -793,6 +725,7 @@ export async function readJourneyDesigner(scope: Scope, client: PrismaClient = p
         claimRevisionId: row.claimRevisionId ?? '',
         subject: result.subject,
         signal: result.signal,
+        ...(result.effect && { asksBefore: result.effect.method + ' ' + result.effect.path }),
         status: row.status,
         observationIds: JSON.parse(row.observationIdsJson),
         reused: row.status === 'VERIFIED' && row.claim?.journeyId !== scope.journeyId,
@@ -906,15 +839,7 @@ async function reserve(
     current,
     current.plan ? undefined : await currentBrowserPreview(tx, scope),
   )
-  let effectGrant: { probeId: string; digest: string } | undefined
-  if (command.type === 'allowEffect') {
-    if (!access.effect || access.effect.permission.fingerprint !== command.fingerprint) blocked()
-    effectGrant = access.effect.grant
-    recoveryIds = [effectGrant.probeId]
-    command = { type: 'retryInspection' }
-  }
   if (command.type === 'allowPage') {
-    if (access.effect) blocked()
     if (
       !access.permission ||
       access.permission.fingerprint !== command.fingerprint ||
@@ -942,7 +867,7 @@ async function reserve(
     )
     return null
   }
-  if (access.permission && !effectGrant) blocked('Confirm page access and sharing first.')
+  if (access.permission) blocked('Confirm page access and sharing first.')
   if (command.type === 'chooseTarget') {
     const { fingerprint } = command
     const selected = access.choices?.find(c => c.fingerprint === fingerprint)
@@ -1214,11 +1139,6 @@ async function reserve(
       }
       const open = await tx.journeyDesignQuestion.findMany({ where })
       if (design.status !== 'QUESTIONS' || !mayRetry(plan, open)) blocked()
-      if (effectGrant)
-        await checkpoint(tx, run, 'allow_effect', 'ONCE', {
-          verification: open[0].verificationId,
-          probeId: effectGrant.probeId,
-        })
       await tx.journeyDesignQuestion.updateMany({ where, data: { open: false } })
       await checkpoint(tx, run, 'retry_inspection', 'RECHECK', { questions: open.map(q => q.id) })
     } else if (command.type === 'answer') {
@@ -1293,7 +1213,6 @@ async function reserve(
     environmentId,
     plan,
     recoveryIds,
-    effectGrant,
     attemptOffset: automaticRestart ? interrupted.attempts : recoveryIds && !interrupted ? 1 : 0,
     expectedStateHash,
     ownerId: owner.id,

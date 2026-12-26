@@ -113,7 +113,6 @@ export const designerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('automatic') }).strict(),
   z.object({ type: z.literal('refreshDiscovery') }).strict(),
   z.object({ type: z.literal('retryInspection') }).strict(),
-  z.object({ type: z.literal('allowEffect'), fingerprint: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict(),
   z.object({ type: z.literal('allowPage'), fingerprint: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict(),
   z.object({ type: z.literal('resume') }).strict(),
   z.object({ type: z.literal('invalidate'), claimRevisionId: id }).strict(),
@@ -124,7 +123,7 @@ export type CriteriaCheck = { pages?: string[]; unsupported: { key?: string; sta
 export type DesignerView = {
   criteriaCheck?: CriteriaCheck
   canReviseCriteria?: boolean
-  permission?: { fingerprint: string; page: string; action?: string; once?: string }
+  permission?: { fingerprint: string; page: string; action?: string }
   automatic?: boolean
   searchRequest?: {
     known?: { title?: string; emptyMessage?: string; emptyQuery?: string }
@@ -188,6 +187,8 @@ export type DesignerView = {
     claimRevisionId: string
     subject: string
     signal: string
+    /** The change this action sends. The run asks a person before sending it. */
+    asksBefore?: string
     status: string
     observationIds: string[]
     reused: boolean

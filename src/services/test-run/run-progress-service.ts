@@ -1,7 +1,9 @@
 import prisma from '@/config/db-config'
 import { processManager } from '@/lib/test-run/process-manager'
+import { answeredRunPermission } from './run-permission-service'
 import {
   readLiveRunProgress,
+  readRunPermission,
   runProgressCaseKey,
   type LiveRunProgressCase,
   type RunCaseState,
@@ -81,7 +83,19 @@ export async function readTestRunProgress(
     cases.find(item => item.state === 'FAILED') ??
     cases[0]
   const selected = target ? await readSelectedCase(run, target, liveByCase.get(target.id), targetProjectId) : null
-  return { name: run.name, status: run.status, result: run.result, cases, selected }
+  const permission = run.status === 'RUNNING' ? readRunPermission(lines) : undefined
+  return {
+    name: run.name,
+    status: run.status,
+    result: run.result,
+    cases,
+    selected,
+    ...(permission &&
+      !answeredRunPermission(run.runId, permission.requestId) && {
+        permission,
+        permissionTest: run.testCases.find(item => item.testCaseId === permission.caseId)?.testCase.title,
+      }),
+  }
 }
 
 async function readSelectedCase(

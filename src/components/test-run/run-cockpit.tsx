@@ -10,6 +10,7 @@ import { StatusBadge } from '@/components/ui/status-badge'
 import type { RunCaseState, RunProgress, RunStepState } from '@/lib/test-run/run-progress'
 import { cn } from '@/lib/utils'
 
+import { RunPermissionRequestCard } from './run-permission-request'
 import { useRunProgress } from './use-run-progress'
 
 const testStates = {
@@ -31,6 +32,8 @@ const stepStates = {
 } as const satisfies Record<RunStepState, { label: string; tone: string; icon: typeof CircleDot; color: string }>
 
 const caseOrder: RunCaseState[] = ['PASSED', 'FAILED', 'RUNNING', 'QUEUED', 'CANCELLED', 'NO_RESULT']
+
+const needsPermission = { label: 'Needs permission', tone: 'warning' } as const
 
 function runOutcome(progress: RunProgress) {
   switch (progress.status) {
@@ -273,7 +276,7 @@ export function RunCockpit({
           {ownershipUnconfirmed ? (
             <StatusBadge label="Termination unverified" tone="warning" />
           ) : (
-            progress && <StatusBadge {...runOutcome(progress)} />
+            progress && <StatusBadge {...(progress.permission ? needsPermission : runOutcome(progress))} />
           )}
           {actions}
         </div>
@@ -301,6 +304,17 @@ export function RunCockpit({
       ) : null}
       {progress && (
         <>
+          <div aria-live="polite">
+            {progress.permission && !ownershipUnconfirmed && (
+              <RunPermissionRequestCard
+                key={progress.permission.requestId}
+                runId={runId}
+                testTitle={progress.permissionTest}
+                request={progress.permission}
+                onAnswered={refresh}
+              />
+            )}
+          </div>
           <TestProgressBar cases={progress.cases} />
           {!ownershipUnconfirmed && (!stepsInStage || progress.cases.length > 1) && (
             <ActiveTests cases={progress.cases} onSelect={setCaseId} />

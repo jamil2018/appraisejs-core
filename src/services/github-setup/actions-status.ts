@@ -169,15 +169,16 @@ export async function readActionsStatus(
         workflowFile,
         'stale-workflow',
       )
-      const canonical = githubActionsWorkflow()
       const content = file.content.replace(/[\r\n]/g, '')
-      const expected = Buffer.from(canonical)
+      const expected = [githubActionsWorkflow(), githubActionsWorkflow(true)]
+        .map(source => Buffer.from(source))
+        .find(source => source.toString('base64') === content)
+      if (!expected) throw new ReadError('stale-workflow')
       const blob = createHash('sha1')
         .update('blob ' + expected.length + '\0')
         .update(expected)
         .digest('hex')
-      if (content !== expected.toString('base64') || file.size !== expected.length || file.sha !== blob)
-        throw new ReadError('stale-workflow')
+      if (file.size !== expected.length || file.sha !== blob) throw new ReadError('stale-workflow')
     }
 
     await checkActor()

@@ -201,6 +201,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
             planHash,
             sourceHash,
             source: bytes,
+            changesData: source.changesData,
           })
           const { testCase } = source.selection[0]
           scenarios.push({

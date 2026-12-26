@@ -6,6 +6,7 @@ import {
   publicTerm,
   publicReadPath,
   publicControlDestination,
+  changeResultPage,
   guardVerifiedPage,
   requiredForVisibility,
 } from './verified-navigation.ts'
@@ -19,6 +20,7 @@ import {
   policyLimitedVisibility,
   type Sample,
 } from './verified-document.ts'
+import { hardToUndo, seriousControl, type PermissionAnswer, type PermissionRequest } from './sensitive-actions.ts'
 
 /** Supplied by the hashed support module after the preparation and target bindings are checked. */
 // A design can establish the input and transition before the required
@@ -70,7 +72,24 @@ class MissingPublicData extends Error {
   }
 }
 
-export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
+/** These explain a stop that is not a defect in the tested site, so their exact words reach the report. */
+class RunPermissionError extends Error {}
+const permissionMessages: Record<string, string> = {
+  PERMISSION_REFUSED: 'Permission refused. Appraise did not send the change, so this test stopped.',
+  PERMISSION_EXPIRED: 'Permission not given in time. Appraise did not send the change, so this test stopped.',
+  PERMISSION_TOO_LATE:
+    'The page stopped waiting before permission was given. Appraise did not send the change, so this test stopped.',
+}
+
+export async function guardVerifiedRun(
+  page: Page,
+  reviewed: VerifiedRun,
+  ask?: (
+    request: PermissionRequest & { caseId: string; control: string; hardToUndo: boolean },
+  ) => Promise<PermissionAnswer>,
+) {
+  const mayChange = reviewed.bindings.permission === 'ask'
+  if (mayChange && (!ask || !['activate', 'type'].includes(reviewed.kind) || !reviewed.fieldName)) refuse()
   const { origin, detailRoute, operations, region = 'main', searchSetup } = reviewed
   if (
     reviewed.live &&
@@ -114,6 +133,14 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
     routes,
     loadResources: policy.loadResources,
     allowSearch: policy.kind !== 'inspect',
+    ...(mayChange && {
+      ask: (request: PermissionRequest) => {
+        const control = reviewed.fieldName!
+        const { pathname, search } = new URL(request.url)
+        const serious = hardToUndo(control, { ...request, path: pathname + search })
+        return ask!({ ...request, caseId: reviewed.caseId, control, hardToUndo: serious })
+      },
+    }),
   }
   const passive =
     policy.kind === 'inspect' &&
@@ -165,8 +192,14 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
     return value
   }
 
+  function refuseBlocked(): never {
+    const message = permissionMessages[network.blocked ?? '']
+    if (message) throw new RunPermissionError(message)
+    refuse()
+  }
+
   async function sample() {
-    if (!network.ready) refuse()
+    if (!network.ready) refuseBlocked()
     const state = await doc.read()
     if (
       !network.ready ||
@@ -337,7 +370,8 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
         !policy.fieldName ||
         !bindings.field ||
         intent.node.locator !== bindings.field ||
-        (needsInteractionPermission(policy.fieldName) && bindings.permission !== 'approved') ||
+        // Typing personal details needs its earlier approval. A click asks about the request it sends.
+        (policy.kind === 'type' && needsInteractionPermission(policy.fieldName) && !bindings.permission) ||
         (policy.kind === 'activate') !== (action === 'browser.mouse.click') ||
         (policy.kind === 'type' && (!query || policy.targetRole !== 'textbox')) ||
         (intent.destination &&
@@ -352,6 +386,10 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
         destination: intent.destination,
         replayUrl: bindings.destination ?? route,
         discoverNavigation: policy.kind === 'activate',
+        ...(mayChange && {
+          control: intent.node.locator!,
+          sensitive: needsInteractionPermission(policy.fieldName) || seriousControl(policy.fieldName),
+        }),
         ...(policy.kind === 'type' && { query }),
       })
       return
@@ -449,7 +487,7 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
     if (keyboardMode() && operations[index] === 'browser.forms.fill')
       await new Promise(resolve => setTimeout(resolve, 300))
     await network.settle()
-    if (index !== next - 1 || !network.ready) refuse()
+    if (index !== next - 1 || !network.ready) refuseBlocked()
     if (policy.live) {
       if (page.url() !== origin + route || network.suppressed || network.blocked) refuse()
       if (index === operations.length - 1) {
@@ -483,8 +521,10 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
       (detailRoute && !opened) ||
       (bindings.destination
         ? url.pathname + url.search + url.hash !== bindings.destination
-        : url.pathname !== (detailRoute ?? route) ||
-          ((local || bindings.mode === 'keyboard') && (url.search || url.hash)))
+        : mayChange
+          ? !changeResultPage(url)
+          : url.pathname !== (detailRoute ?? route) ||
+            ((local || bindings.mode === 'keyboard') && (url.search || url.hash)))
     )
       refuse()
     if (network.suppressed && ((policy.kind === 'empty' && !network.confirmedEmpty) || !bindings.destination)) refuse()
@@ -531,10 +571,14 @@ export async function guardVerifiedRun(page: Page, reviewed: VerifiedRun) {
   return {
     before: (index: number) =>
       before(index).catch(error => {
-        if (error instanceof MissingPublicData) throw error
+        if (error instanceof MissingPublicData || error instanceof RunPermissionError) throw error
         refuse()
       }),
-    after: (index: number) => after(index).catch(refuse),
+    after: (index: number) =>
+      after(index).catch(error => {
+        if (error instanceof RunPermissionError) throw error
+        refuse()
+      }),
     complete: () => {
       if (network.blocked || next !== operations.length || policy !== resolvedReview) refuse()
     },
