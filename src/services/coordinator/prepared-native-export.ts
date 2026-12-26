@@ -11,11 +11,7 @@ import {
   preparedRuntimeCapsuleSchema,
 } from '@/lib/quality-journey/automation-contracts'
 import { reconstructMaterializationSource } from '@/lib/quality-journey/materialization-source-contract'
-import {
-  assessNativeJourneyCompatibility,
-  compileReviewedJourney,
-  isNativePilotEnvironment,
-} from '@/lib/runtime-capsule/journey-native-plan'
+import { assessJourneyExport, exportReviewedJourney } from '@/lib/runtime-capsule/journey-export-plan'
 import {
   reviewedJourneySelection,
   reviewedResourceHashes,
@@ -63,12 +59,12 @@ const activeEnvironment = (targetProjectId: string) => ({
   passwordEnvironmentVariable: null,
   credentialState: 'NONE' as const,
 })
-function eligibleEnvironment(url: string) {
-  try {
-    return isNativePilotEnvironment(url, 'CHROMIUM', false)
-  } catch {
-    return false
-  }
+/** The generated code runs outside AppraiseJS, so any site address without credentials, a query or a fragment works. */
+function eligibleEnvironment(value: string) {
+  const url = URL.parse(value)
+  return (
+    !!url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash
+  )
 }
 export async function preparedExportEnvironments(targetProjectId: string, client: PrismaClient = prisma) {
   const rows = await client.environment.findMany({
@@ -80,10 +76,13 @@ export async function preparedExportEnvironments(targetProjectId: string, client
 }
 
 // Export reads the current approved package. A completed run does not invalidate its preparation.
+const exportStages = { ACTIVE: ['AUTOMATION', 'TRIAGE', 'REPORT_REVIEW'], CLOSED: ['CLOSED'] } as const
 export const preparedExportJourneyStates = [
-  { status: 'ACTIVE', stage: { in: ['AUTOMATION', 'TRIAGE', 'REPORT_REVIEW'] } },
-  { status: 'CLOSED', stage: 'CLOSED' },
+  { status: 'ACTIVE', stage: { in: [...exportStages.ACTIVE] } },
+  { status: 'CLOSED', stage: { in: [...exportStages.CLOSED] } },
 ] satisfies Prisma.QualityJourneyWhereInput[]
+export const allowsPreparedExport = ({ status, stage }: { status: string; stage: string }) =>
+  (status === 'ACTIVE' || status === 'CLOSED') && exportStages[status].some(value => value === stage)
 
 export async function readApprovedPreparedNativeSource(
   tx: Prisma.TransactionClient,
@@ -137,7 +136,7 @@ export async function readApprovedPreparedNativeSource(
     m.portfolioRecordId !== journey.activeScenarioPortfolioRevisionId
   )
     throw conflict('The prepared identity does not match the active approved portfolio.')
-  const compatibility = assessNativeJourneyCompatibility(row.manifestJson)
+  const compatibility = assessJourneyExport(row.manifestJson)
   if (!compatibility.eligible) throw conflict(compatibility.reason)
   const manifest = JSON.parse(row.manifestJson)
   if (hashCanonical(manifest) !== row.manifestHash) throw conflict('The prepared manifest has changed.')
@@ -196,8 +195,6 @@ export async function readApprovedPreparedNativeSource(
   const locatorIds = [
     ...new Set(resourceHashes.filter(item => item.id.startsWith('locator:')).map(item => item.id.slice(8))),
   ]
-  if (compatibility.supplementalLocators && locatorIds.length)
-    throw conflict('A mixed locator inventory requires the legacy runner.')
   const saved = await verifyCurrentPreparedSavedLocators(tx, row.targetProjectId, row.manifestJson, resourceHashes)
   for (const locator of saved ?? []) resolved.locatorIds.delete(locator.id)
   const locators = saved
@@ -253,11 +250,11 @@ export async function compilePreparedExport(
   })
   if (!env || !eligibleEnvironment(env.baseUrl) || environmentChoice(env).hash !== input.environmentHash)
     throw conflict(
-      'The selected export environment has changed or is unavailable. Choose a current credential-free loopback URL.',
+      'The selected export environment has changed or is unavailable. Choose a current environment without credentials.',
     )
   const source = await readApprovedPreparedNativeSource(tx, input)
   return {
     approval: source.approval,
-    compiled: compileReviewedJourney({ ...source, baseUrl: env.baseUrl, target: input.target }),
+    compiled: exportReviewedJourney({ ...source, baseUrl: env.baseUrl, target: input.target }),
   }
 }

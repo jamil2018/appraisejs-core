@@ -8,13 +8,7 @@ import { nativeContracts, nativeCssSelector } from '@/lib/native-compiler/capabi
 import { defaultOperationDefinitions } from '@/lib/operation-catalog/default-operation-registry'
 import { computeStepReferenceHash } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
-import {
-  compileNativePlan,
-  compilePortablePlaywrightPlan,
-  nativeOperation,
-  type NativePlan,
-  type NativeTarget,
-} from '@/lib/native-compiler/compiler'
+import { compileNativePlan, nativeOperation, type NativePlan, type NativeTarget } from '@/lib/native-compiler/compiler'
 import {
   automationScenarioMaterializationSchema,
   operatorLocatorRequirementId,
@@ -23,7 +17,7 @@ import type { JourneyCapsuleSource, FrozenSource } from './journey-source'
 import type { SealedRuntimeStepDefinition } from './step-definition-closure'
 
 const mapped = automationScenarioMaterializationSchema.shape.steps.element
-const preparedManifest = z.object({
+export const preparedManifest = z.object({
   kind: z.literal('PREPARED_RUNTIME_CAPSULE'),
   sourceScenarioRevisionId: z.string(),
   sourceScenarioContentHash: z.string(),
@@ -41,10 +35,19 @@ const preparedManifest = z.object({
   ),
 })
 
-type PreparedManifest = z.infer<typeof preparedManifest>
-type PreparedStep = PreparedManifest['steps'][number]
+export type PreparedManifest = z.infer<typeof preparedManifest>
+export type PreparedStep = PreparedManifest['steps'][number]
 
-function nativeStepInputs(manifest: PreparedManifest, step: PreparedStep) {
+function approvedSelector(manifest: PreparedManifest, binding: PreparedStep['locatorRequirements'][number]) {
+  const { locatorId, reviewedSelector } = binding
+  if (locatorId && !reviewedSelector) return manifest.savedLocators?.find(row => row.id === locatorId)?.value
+  if (!binding.runtimeParameter || locatorId || !reviewedSelector || reviewedSelector.evidenceHash) return
+  return binding.requirementId === operatorLocatorRequirementId(manifest.sourceScenarioRevisionId, reviewedSelector)
+    ? reviewedSelector.selector
+    : undefined
+}
+
+export function nativeStepInputs(manifest: PreparedManifest, step: PreparedStep) {
   const contract = nativeContracts.get(step.operation.id)
   if (!contract || step.testData.length) return
   const inputs = Object.fromEntries(step.parameters.map(p => [p.name, p.value]))
@@ -63,23 +66,8 @@ function nativeStepInputs(manifest: PreparedManifest, step: PreparedStep) {
     )
   )
     return
-  let value: string
-  if (binding.locatorId && !binding.reviewedSelector) {
-    const saved = manifest.savedLocators?.find(row => row.id === binding.locatorId)
-    if (!saved) return
-    value = saved.value
-  } else {
-    if (
-      !binding.runtimeParameter ||
-      binding.locatorId ||
-      !binding.reviewedSelector ||
-      binding.reviewedSelector.evidenceHash ||
-      binding.requirementId !==
-        operatorLocatorRequirementId(manifest.sourceScenarioRevisionId, binding.reviewedSelector)
-    )
-      return
-    value = binding.reviewedSelector.selector
-  }
+  const value = approvedSelector(manifest, binding)
+  if (value === undefined) return
   const selector = nativeCssSelector.safeParse(value.startsWith('css=') ? value.slice('css='.length) : value)
   if (!selector.success) return
   return { ...inputs, [binding.parameterName]: selector.data }
@@ -241,14 +229,14 @@ export function nativePilotTarget(input: {
   return target
 }
 
-type ReviewedNativeSource = {
+export type ReviewedNativeSource = {
   identity: Pick<FrozenSource, 'manifestJson' | 'testCaseId' | 'scenarioRevisionId' | 'scenarioContentHash'>
   selection: JourneyCapsuleSource['selection']
   definitions: Array<Pick<SealedRuntimeStepDefinition, 'step' | 'definition'>>
   locators: Array<{ id: string; value: string; name?: string }>
 }
 
-type ReviewedCompilation = ReviewedNativeSource & { baseUrl: string; target: NativeTarget }
+export type ReviewedCompilation = ReviewedNativeSource & { baseUrl: string; target: NativeTarget }
 
 export function compileFrozenJourney(
   input: Omit<ReviewedCompilation, 'identity' | 'selection'> & { source: JourneyCapsuleSource },
@@ -267,29 +255,28 @@ export function compileReviewedJourney(input: ReviewedCompilation) {
   }
 }
 
-export function compileReviewedPortablePlaywright(input: ReviewedNativeSource) {
-  const { steps, approvedStepIds } = normalizeReviewedJourney(input)
-  const asserts = new Set<string>([nativeOperation.title, nativeOperation.urlContains])
-  if (
-    steps.length < 2 ||
-    steps.length > 3 ||
-    steps[0].operationId !== nativeOperation.navigate ||
-    !steps.some(step => step.operationId === nativeOperation.title) ||
-    steps.slice(1).some(step => !asserts.has(step.operationId)) ||
-    new Set(steps.map(step => step.operationId)).size !== steps.length ||
-    steps.some(
-      step =>
-        step.operationId === nativeOperation.urlContains &&
-        (typeof step.inputs.expected !== 'string' || !/^\/(?!\/)[a-z0-9/_-]+$/i.test(step.inputs.expected)),
-    )
-  )
-    throw new Error(
-      'Use base navigation and an exact title assertion. An optional URL assertion must be a path literal.',
-    )
-  return { ...compilePortablePlaywrightPlan(steps), approvedStepIds, steps }
+type PlanReader = {
+  assess: (manifestJson: string) => { eligible: true } | { eligible: false; reason: string }
+  read: (
+    manifest: PreparedManifest,
+    step: PreparedStep,
+  ) => Pick<NativePlan['steps'][number], 'inputs' | 'locatorMode'> | undefined
 }
 
-function normalizeReviewedJourney(input: ReviewedNativeSource) {
+const managedPlan: PlanReader = {
+  assess: assessNativeJourneyCompatibility,
+  read(manifest, step) {
+    const inputs = nativeStepInputs(manifest, step)
+    return (
+      inputs && {
+        ...(step.locatorRequirements.length ? { locatorMode: 'strict' as const } : {}),
+        inputs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).parse(inputs),
+      }
+    )
+  },
+}
+
+export function normalizeReviewedJourney(input: ReviewedNativeSource, reader = managedPlan) {
   const { identity, selection } = input
   const manifest = preparedManifest.parse(JSON.parse(identity.manifestJson))
   const selected = selection[0]?.testCase
@@ -302,7 +289,7 @@ function normalizeReviewedJourney(input: ReviewedNativeSource) {
     manifest.steps.length !== selected.steps.length
   )
     throw new Error('Native plan differs from its approved Journey source.')
-  const compatibility = assessNativeJourneyCompatibility(identity.manifestJson)
+  const compatibility = reader.assess(identity.manifestJson)
   if (!compatibility.eligible)
     throw new Error('Native operation differs from its frozen definition or binding: ' + compatibility.reason)
   const definitions = new Map(input.definitions.map(item => [canonicalContractJson(item.step), item.definition]))
@@ -339,7 +326,7 @@ function normalizeReviewedJourney(input: ReviewedNativeSource) {
     )
       throw new Error('Native inputs differ from the approved invocation.')
     if ('store' in selectedStep.invocation) throw new Error('Stored outputs require the legacy runner.')
-    const normalized = nativeStepInputs(manifest, row)
+    const normalized = reader.read(manifest, row)
     if (!normalized) throw new Error('Native plan lacks its qualified frozen inputs.')
     const locator = row.locatorRequirements[0]
     if (locator) {
@@ -359,8 +346,7 @@ function normalizeReviewedJourney(input: ReviewedNativeSource) {
       stepId: selectedStep.id,
       operationId: execution.handlerId,
       version: '1',
-      ...(locator ? { locatorMode: 'strict' as const } : {}),
-      inputs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).parse(normalized),
+      ...normalized,
     }
   })
   return { steps, approvedStepIds: manifest.steps.map(step => step.stepId) }

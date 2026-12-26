@@ -7,6 +7,14 @@ import { chromiumOriginGuard } from './chromium-origin-guard'
 import { nativeContracts, nativeOperation, type CompilerVersion } from './capabilities'
 import { emitStorageStep } from './storage'
 import { emitStrictLocatorStep, strictLocatorRuntime } from './strict-locator'
+import {
+  emitJourneyStep,
+  expectedChange,
+  journeyContract,
+  journeyOperation,
+  journeyRuntime,
+  journeyTimeoutMs,
+} from './journey-steps'
 import { emitPageStep, pageCapabilities, seleniumPageViewportSetup } from './page-capabilities'
 
 export { nativeOperation }
@@ -19,8 +27,11 @@ const stepSchema = z
     stepId: identifier,
     operationId: identifier,
     version: z.literal('1'),
-    locatorMode: z.literal('strict').optional(),
-    inputs: z.record(z.string(), z.union([z.string().max(2000), z.number().finite(), z.boolean()])),
+    locatorMode: z.enum(['strict', 'journey']).optional(),
+    inputs: z.record(
+      z.string(),
+      z.union([z.string().max(2000), z.number().finite(), z.boolean(), z.array(z.string().max(2000)).max(200)]),
+    ),
   })
   .strict()
 const planSchema = z
@@ -34,7 +45,7 @@ export type NativePlan = z.infer<typeof planSchema>
 type Step = NativePlan['steps'][number]
 
 const digest = (value: string) => 'sha256:' + createHash('sha256').update(value, 'utf8').digest('hex')
-const literal = (value: string | number | boolean) => JSON.stringify(value)
+const literal = (value: Step['inputs'][string]) => JSON.stringify(value)
 
 function emitStep(step: Step, target: NativeTarget) {
   if (step.locatorMode === 'strict') {
@@ -92,17 +103,19 @@ function emitStep(step: Step, target: NativeTarget) {
   }
 }
 
-const playwrightLaunch = (options: string) => `const { chromium } = runtimeRequire('playwright')
+const playwrightLaunch = (options: string, page = '') => `const { chromium } = runtimeRequire('playwright')
   observeBrowser('launch-intent')
   const browser = await chromium.launch({ ${options} })
   close = () => browser.close()
-  const page = await browser.newPage()
+  const page = await browser.newPage(${page})
   const currentUrl = () => page.url()`
+// Match the context in which AppraiseJS ran the approved Journey.
+const journeyPage = "{ locale: 'en-US', serviceWorkers: 'block' }"
 
+const localBrowser =
+  "headless: true, args: proxy.args, chromiumSandbox: process.env.APPRAISE_QA_NO_SANDBOX !== '1', executablePath: process.env.CHROME_BIN || undefined"
 const launch = {
-  playwright: playwrightLaunch(
-    "headless: true, args: proxy.args, chromiumSandbox: process.env.APPRAISE_QA_NO_SANDBOX !== '1', executablePath: process.env.CHROME_BIN || undefined",
-  ),
+  playwright: playwrightLaunch(localBrowser),
   selenium: `const { Builder } = runtimeRequire('selenium-webdriver')
   const chrome = runtimeRequire('selenium-webdriver/chrome')
   const options = new chrome.Options().addArguments('--headless=new', '--disable-dev-shm-usage', ...proxy.args)
@@ -173,6 +186,46 @@ function recordStepLines(plan: NativePlan, rendered: string[], prefix: string, o
   }
 }
 
+function launchBrowser(target: NativeTarget, portable: boolean, journey: boolean) {
+  const page = journey ? journeyPage : ''
+  if (portable) return playwrightLaunch('headless: true, args: proxy.args', page)
+  if (target === 'playwright') return playwrightLaunch(localBrowser, page)
+  return journey ? launch.selenium.replace("'--headless=new'", "'--headless=new', '--lang=en-US'") : launch.selenium
+}
+
+type Rendered = { version: CompilerVersion; strict?: CompilerVersion; code: string[] }
+
+/** Each step uses either its original sealed emitter or the Journey emitter. Existing exports keep their exact bytes. */
+function renderSteps(plan: NativePlan, target: NativeTarget): Rendered {
+  const result: Rendered = { version: '1', code: [] }
+  for (const [index, step] of plan.steps.entries()) {
+    const journey = step.locatorMode === 'journey'
+    const version = journey ? '11' : sealedStepVersion(step)
+    if (journey) journeyContract(step.operationId)?.inputs.parse(step.inputs)
+    if (Number(version) > Number(result.version)) result.version = version
+    if (step.locatorMode === 'strict' && Number(version) > Number(result.strict ?? 0)) result.strict = version
+    const code = journey ? emitJourneyStep(step, target, expectedChange(plan.steps, index)) : emitStep(step, target)
+    result.code.push(`  await step(${index}, async () => {
+    ${code}
+  })`)
+  }
+  return result
+}
+
+function sealedStepVersion(step: Step): CompilerVersion {
+  const contract = nativeContracts.get(step.operationId)
+  if (!contract)
+    throw new Error(`Unsupported native operation ${step.operationId}@${step.version} in step ${step.stepId}.`)
+  contract.inputs.parse(step.inputs)
+  const legacyText = step.operationId === nativeOperation.text && !step.locatorMode
+  if (!legacyText && Boolean(step.locatorMode) !== Boolean(contract.locator))
+    throw new Error('The operation requires its qualified locator mode.')
+  return legacyText ? '1' : contract.compilerVersion
+}
+
+const opensTarget = ({ operationId, locatorMode }: Step) =>
+  operationId === nativeOperation.navigate || (locatorMode === 'journey' && operationId === journeyOperation.goto)
+
 function compile(
   input: unknown,
   target: NativeTarget,
@@ -187,8 +240,7 @@ function compile(
     throw new Error('Native plan requires an HTTP(S) target without credentials, query or fragment.')
   if (new Set(plan.steps.map(step => step.stepId)).size !== plan.steps.length)
     throw new Error('Native plan step IDs must be unique.')
-  if (plan.steps[0].operationId !== nativeOperation.navigate)
-    throw new Error('The first step must open the frozen target.')
+  if (!opensTarget(plan.steps[0])) throw new Error('The first step must open the frozen target.')
   if (portable && (target !== 'playwright' || plan.baseUrl !== portableBaseUrl))
     throw new Error('Portable compilation requires Playwright and a named deployment input.')
   const planHash = digest(canonicalContractJson(portable ? { ...plan, deploymentInput: portableTargetVariable } : plan))
@@ -196,39 +248,26 @@ function compile(
     ? 'const runtimeRequire = require'
     : "const runtimeRequire = process.argv[2] ? require('node:module').createRequire(process.argv[2]) : require"
   const targetSource = portable ? `process.env.${portableTargetVariable}` : literal(plan.baseUrl)
-  const launchSource = portable ? playwrightLaunch('headless: true, args: proxy.args') : launch[target]
+  const { version, strict, code: rendered } = renderSteps(plan, target)
+  const journey = version === '11'
+  const launchSource = launchBrowser(target, portable, journey)
   const deploymentCheck = portable
     ? `  const url = new URL(baseUrl)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
     throw new Error('Invalid deployment target.')
 `
     : ''
-  let version: CompilerVersion = '1'
-  const rendered = plan.steps.map((step, index) => {
-    const contract = nativeContracts.get(step.operationId)
-    if (!contract)
-      throw new Error(`Unsupported native operation ${step.operationId}@${step.version} in step ${step.stepId}.`)
-    contract.inputs.parse(step.inputs)
-    const legacyText = step.operationId === nativeOperation.text && !step.locatorMode
-    if (!legacyText && Boolean(step.locatorMode) !== Boolean(contract.locator))
-      throw new Error('The operation requires its qualified locator mode.')
-    const requiredVersion = legacyText ? '1' : contract.compilerVersion
-    if (Number(requiredVersion) > Number(version)) version = requiredVersion
-    const code = emitStep(step, target)
-    return `  await step(${index}, async () => {
-    ${code}
-  })`
-  })
   const hasText = plan.steps.some(step => step.operationId === nativeOperation.text && !step.locatorMode)
-  const strictRuntime = plan.steps.some(step => step.locatorMode) ? strictLocatorRuntime(target, version) + '\n  ' : ''
+  const strictRuntime = strict ? strictLocatorRuntime(target, strict) + '\n  ' : ''
+  const interactions = journey ? journeyRuntime(target) : ''
   const viewportSetup =
-    target === 'selenium' && plan.steps.some(step => step.operationId === pageCapabilities[0].id)
+    target === 'selenium' && (journey || plan.steps.some(step => step.operationId === pageCapabilities[0].id))
       ? '\n  ' + seleniumPageViewportSetup
       : ''
   const prefix = `'use strict'
 // Generated from a reviewed AppraiseJS plan. Run with Node 22 and ${target === 'selenium' ? 'selenium-webdriver' : 'playwright'}.
 ${getRuntime}
-const timeoutMs = 5000
+const timeoutMs = ${journey ? journeyTimeoutMs : 5000}
 const baseUrl = ${targetSource}
 const report = { version: 1, target: ${literal(target)}, planHash: ${literal(planHash)}, status: 'PASSED',
   steps: ${JSON.stringify(plan.steps.map(step => ({ stepId: step.stepId, status: 'SKIPPED' })))} }
@@ -269,7 +308,7 @@ ${deploymentCheck}  proxy = await startOriginProxy(baseUrl)
   ${launchSource}${viewportSetup}
   if (interrupted) return
   ${hasText ? textReader(target) : ''}
-  ${strictRuntime}async function step(index, execute) {
+  ${strictRuntime}${interactions}async function step(index, execute) {
     if (report.status !== 'PASSED') return
     const row = report.steps[index]
     try {

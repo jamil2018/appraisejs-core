@@ -20,9 +20,11 @@ revisions and their own evidence. Passing one test alone cannot establish requir
 A failed assertion shows its own approved expectation when the recorded mapping identifies it.
 Review observations come from findings. Follow the failed step for runner evidence.
 
-**Changed files** separates project exports from runtime files. In **Test preparation**, open
-**Inspect prepared actions** for an eligible, directly approved scenario. Select a credential-free loopback
-environment and a framework. **Download prepared source** saves through the browser. **Export to project**
+**Changed files** separates project exports from runtime files. In **Test preparation**, or later from the
+results page, open **Inspect prepared actions** for a scenario you approved directly. Select an environment without
+credentials and a framework. If a step cannot be exported, the page names it and says why. Selenium is
+unavailable when it cannot find one of the test's elements in the same way.
+**Download prepared source** saves through the browser. **Export to project**
 offers one of 20 named files per framework under `appraise-tests/` in the registered local project.
 Preview the exact relative path and changes, then choose **Create file**, **Confirm replacement** or
 **Record no changes**. Replacement requires acknowledging that all local edits to that file will be lost.

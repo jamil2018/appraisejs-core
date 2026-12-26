@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
+import type { JourneyExportCompatibility } from '@/lib/runtime-capsule/journey-export-plan'
 import type { assessNativeJourneyCompatibility } from '@/lib/runtime-capsule/journey-native-plan'
 import { ScenarioFlow, type ScenarioFlowStep, type ScenarioOperation } from './scenario-flow'
 
@@ -18,6 +19,7 @@ export type PreparedScenario = {
   steps: ScenarioFlowStep[]
   operations: ScenarioOperation[]
   compatibility?: ReturnType<typeof assessNativeJourneyCompatibility>
+  sourceExport?: JourneyExportCompatibility
 }
 
 type ExportScope = {
@@ -81,10 +83,39 @@ function exportSelection(scope: ExportScope, scenario: PreparedScenario, environ
       }
     : null
 }
+function FrameworkSelect({
+  selenium,
+  target,
+  onChange,
+}: {
+  selenium: boolean
+  target: string
+  onChange: (target: string) => void
+}) {
+  return (
+    <label className="grid gap-1">
+      Export framework
+      <select
+        className="app-field app-focus rounded border px-2 py-1"
+        value={target}
+        onChange={event => onChange(event.target.value)}
+      >
+        <option value="">Choose framework</option>
+        <option value="playwright">Playwright</option>
+        <option value="selenium" disabled={!selenium}>
+          Selenium{!selenium && ' (not available for this test’s elements)'}
+        </option>
+      </select>
+    </label>
+  )
+}
+
 function PreparedSourceExport({ scope, scenario }: { scope: ExportScope; scenario: PreparedScenario }) {
   const [environmentId, setEnvironment] = useState('')
   const [target, setTarget] = useState('')
-  if (!scope.environments.length) return <p>No credential-free loopback environment is available for native export.</p>
+  if (!scope.environments.length)
+    return <p>Add an environment without credentials to this project to export this test.</p>
+  const selenium = Boolean(scenario.sourceExport?.eligible && scenario.sourceExport.selenium)
   const source = exportSelection(scope, scenario, environmentId, target)
   const query = source && new URLSearchParams(source)
   const href = query && '/api/quality-journeys/' + encodeURIComponent(scope.journeyId) + '/prepared-source?' + query
@@ -107,18 +138,7 @@ function PreparedSourceExport({ scope, scenario }: { scope: ExportScope; scenari
             ))}
           </select>
         </label>
-        <label className="grid gap-1">
-          Export framework
-          <select
-            className="app-field app-focus rounded border px-2 py-1"
-            value={target}
-            onChange={event => setTarget(event.target.value)}
-          >
-            <option value="">Choose framework</option>
-            <option value="playwright">Playwright</option>
-            <option value="selenium">Selenium</option>
-          </select>
-        </label>
+        <FrameworkSelect selenium={selenium} target={target} onChange={setTarget} />
         {href && (
           <a className="app-focus rounded underline" download href={href}>
             Download prepared source
@@ -143,6 +163,33 @@ function PreparedSourceExport({ scope, scenario }: { scope: ExportScope; scenari
     </section>
   )
 }
+
+function SourceExport({
+  scope,
+  scenario,
+  result,
+}: {
+  scope: ExportScope
+  scenario: PreparedScenario
+  result: JourneyExportCompatibility
+}) {
+  if (!result.eligible)
+    return (
+      <p>
+        This test can’t be exported as code. {result.reason}
+        {result.operationId && (
+          <>
+            {' '}
+            Operation <code>{result.operationId}</code>.
+          </>
+        )}
+      </p>
+    )
+  if (!scenario.directApproval)
+    return <p>Source export requires a direct human approval of this exact scenario revision.</p>
+  return scenario.capsuleHash ? <PreparedSourceExport scope={scope} scenario={scenario} /> : null
+}
+
 export function PreparedScenarioFlow({
   scenarios,
   exportScope,
@@ -205,13 +252,17 @@ export function PreparedScenarioFlow({
                 )}
               </p>
             )}
-            {exportScope && scenario.compatibility.eligible && !scenario.directApproval && (
-              <p>Source export requires a direct human approval of this exact scenario revision.</p>
-            )}
-            {exportScope && scenario.compatibility.eligible && scenario.capsuleHash && scenario.directApproval && (
-              <PreparedSourceExport key={scenario.capsuleId} scope={exportScope} scenario={scenario} />
-            )}
           </section>
+        )}
+        {exportScope && scenario.sourceExport && (
+          <div className="text-sm">
+            <SourceExport
+              key={scenario.capsuleId}
+              scope={exportScope}
+              scenario={scenario}
+              result={scenario.sourceExport}
+            />
+          </div>
         )}
         <ScenarioFlow key={scenario.capsuleId} operations={scenario.operations} steps={scenario.steps} />
       </CardContent>

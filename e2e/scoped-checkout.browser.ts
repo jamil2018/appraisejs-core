@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rename, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -8,6 +8,7 @@ import { expect, test, type Page } from '@playwright/test'
 import prisma from '../src/config/db-config'
 import { hashQualityJourneyExecutionValue as hash } from '../src/lib/quality-journey'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
+import { openSourceExport } from './helpers/source-export'
 
 function requireDisposableDatabase() {
   const database = process.env.APPRAISE_E2E_CHAT_JOURNEY_DB
@@ -210,6 +211,7 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       await retryCheckout(page, cycles[0].id, targetProjectId, testRunId, steps.length)
       return
     }
+    await runExportedCheckout(page, workspace, mismatch)
     await closeAndCheckDecision(page, mismatch)
     await readFromReports(page, targetProjectId, mismatch)
     await page.goto(chatUrl)
@@ -231,6 +233,21 @@ async function checkRunSteps(testRunId: string, targetProjectId: string, stepCou
     expect(results.filter(step => step.status === 'FAILED')).toMatchObject([
       { name: expect.stringContaining('assert element equals text') },
     ])
+}
+
+/** Downloads the finished Journey's order test from its results and runs it as a separate program. */
+async function runExportedCheckout(page: Page, workspace: string, mismatch: boolean) {
+  await page.locator('summary').filter({ hasText: 'Test preparation' }).click()
+  const panel = await openSourceExport(page)
+  await panel.getByRole('combobox', { name: 'Export framework' }).selectOption('playwright')
+  const downloading = page.waitForEvent('download')
+  await panel.getByRole('link', { name: 'Download prepared source' }).click()
+  const file = path.join(workspace, 'order.cjs')
+  await (await downloading).saveAs(file)
+  const output = await new Promise<string>(done =>
+    execFile(process.execPath, [file, path.resolve('package.json')], { timeout: 60_000 }, (_, stdout) => done(stdout)),
+  )
+  expect(JSON.parse(output).status).toBe(mismatch ? 'FAILED' : 'PASSED')
 }
 
 async function closeAndCheckDecision(page: Page, mismatch: boolean) {

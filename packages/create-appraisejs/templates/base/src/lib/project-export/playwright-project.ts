@@ -32,7 +32,7 @@ module.exports = defineConfig({
   workers: 1,
   retries: 0,
   forbidOnly: true,
-  timeout: 45000,
+  timeout: 130000,
   outputDir: 'test-results',
   reporter: [['list'], ['json', { outputFile: 'test-results/report.json' }]],
 })
@@ -50,7 +50,7 @@ ${playwrightRegistrationLine}
         process.execPath,
         [join(__dirname, '..', scenario.source)],
         {
-          timeout: 40000,
+          timeout: 120000,
           maxBuffer: 1024 * 1024,
           env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' },
         },
@@ -65,7 +65,11 @@ ${playwrightRegistrationLine}
     }
     await testInfo.attach('scenario-result', { body: JSON.stringify(report), contentType: 'application/json' })
     expect(report.planHash).toBe(scenario.planHash)
-    expect(result.code, 'The scenario runner must pass').toBe(0)
+    const failed = report.steps.find(step => step.status !== 'PASSED')
+    const reason = failed
+      ? [failed.stepId, failed.expected && 'expected: ' + failed.expected, failed.observed].filter(Boolean).join(' | ')
+      : 'The scenario runner must pass'
+    expect(result.code, reason).toBe(0)
     expect(report.status).toBe('PASSED')
     expect(report.steps.map(step => step.status)).toEqual(scenario.approvedStepIds.map(() => 'PASSED'))
   })
@@ -147,12 +151,17 @@ export function playwrightProjectFiles(projectId: string, cases: ExportedCase[])
 
 Use Node 22. From this directory run \`npm ci\`, then \`npx --no-install playwright install chromium\`.
 Set \`${portableTargetVariable}\` to the intended credential-free HTTP(S) page URL, without a query or fragment.
+Tests that open a specific page use its path on the same site.
 Run \`npm test\`. The JSON report is at \`test-results/report.json\`. A failing assertion gives a nonzero exit code.
 
 The GitHub Actions workflow uses the same folder and command. Set the repository variable \`${portableTargetVariable}\`
 and start the workflow manually in GitHub. Review the destination paths before copying the package and workflow into a
 repository. If either path already exists, review the conflict before replacing any files. No credentials are required
 by this profile.
+
+The tests act as a visitor would. A test that submits a form or places an order sends that request to the site you
+chose, so point it at a test deployment. Tests use the example values you approved. If the site's data changes, prepare
+and export the test again.
 `,
   )
   files.set(playwrightWorkflowPath, githubActionsWorkflow())

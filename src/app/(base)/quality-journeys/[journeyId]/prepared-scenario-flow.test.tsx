@@ -135,7 +135,9 @@ it.each([true, false])('separates operation compatibility from direct approval f
     steps: [],
     operations: [],
     directApproval,
-    compatibility: { eligible: true as const, operations: 1 },
+    // Most real Journeys run in the legacy runner. That must not hide their export.
+    compatibility: { eligible: false as const, reason: 'Not qualified for native execution.' },
+    sourceExport: { eligible: true as const, operations: 1, selenium: true },
   }
   const scope = {
     projectId: 'p',
@@ -149,6 +151,36 @@ it.each([true, false])('separates operation compatibility from direct approval f
     expect(screen.getByText(/requires a direct human approval/)).toBeVisible()
     expect(screen.queryByLabelText('Export environment')).not.toBeInTheDocument()
   }
+})
+
+it('names the step that blocks an export and offers only the frameworks that can select its elements', () => {
+  const scope = {
+    projectId: 'p',
+    journeyId: 'j',
+    environments: [{ id: 'e', name: 'Shop', baseUrl: 'https://shop.example/', hash: 'hash' }],
+  }
+  const scenario = {
+    capsuleId: 'c',
+    capsuleHash: 'hash',
+    title: 'Upload',
+    steps: [],
+    operations: [],
+    directApproval: true,
+  }
+  const blocked = {
+    eligible: false as const,
+    reason: 'Export does not support this step.',
+    operationId: 'browser.upload',
+  }
+  const { rerender } = render(
+    <PreparedScenarioFlow scenarios={[{ ...scenario, sourceExport: blocked }]} exportScope={scope} />,
+  )
+  expect(screen.getByText(/can’t be exported as code/)).toHaveTextContent('Operation browser.upload.')
+  expect(screen.queryByLabelText('Export environment')).not.toBeInTheDocument()
+  const playwrightOnly = { eligible: true as const, operations: 1, selenium: false }
+  rerender(<PreparedScenarioFlow scenarios={[{ ...scenario, sourceExport: playwrightOnly }]} exportScope={scope} />)
+  expect(screen.getByRole('option', { name: 'Playwright' })).toBeEnabled()
+  expect(screen.getByRole('option', { name: /Selenium/ })).toBeDisabled()
 })
 
 it('loads the preview from the scoped download and clears it when the framework changes', async () => {
@@ -169,7 +201,7 @@ it('loads the preview from the scoped download and clears it when the framework 
             steps: [],
             operations: [],
             directApproval: true,
-            compatibility: { eligible: true, operations: 1 },
+            sourceExport: { eligible: true, operations: 1, selenium: true },
           },
         ]}
         exportScope={{

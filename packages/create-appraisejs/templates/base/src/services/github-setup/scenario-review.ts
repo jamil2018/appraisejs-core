@@ -8,6 +8,7 @@ import {
   playwrightRunnerPath,
 } from '@/lib/project-export/playwright-project'
 import { nativeOperation } from '@/lib/native-compiler/compiler'
+import { journeyOperation } from '@/lib/native-compiler/journey-steps'
 import { readReviewHunk, type ReviewLineAnchor } from '@/lib/repository-collaboration/review-lines'
 import { reviewableText, type ReviewSnapshot } from '@/lib/repository-collaboration/review-text'
 import { previewPlaywrightProject } from '@/services/coordinator/playwright-project-export'
@@ -35,6 +36,19 @@ const descriptions = new Map<string, [string, string]>([
   [nativeOperation.navigate, ['Open the target page', 'Navigate to the configured test URL.']],
   [nativeOperation.urlContains, ['Verify the route', 'Check that the current URL contains the approved path.']],
   [nativeOperation.title, ['Verify the page title', 'Read the page title and compare it with the approved value.']],
+  [journeyOperation.goto, ['Open the page', 'Open the approved path on the configured test site.']],
+  [journeyOperation.route, ['Verify the page address', 'Check that the page has the approved path.']],
+  [journeyOperation.fill, ['Fill the field', 'Enter the approved value.']],
+  [journeyOperation.clear, ['Clear the field', 'Remove any existing value.']],
+  [journeyOperation.click, ['Click the control', 'Click the approved element.']],
+  [journeyOperation.press, ['Press a key', 'Send the approved key to the element.']],
+  [journeyOperation.wait, ['Wait for the element', 'Wait until the element reaches the approved state.']],
+  [journeyOperation.visible, ['Verify visibility', 'Check that the approved element is visible.']],
+  [journeyOperation.equals, ['Verify the text', 'Compare the element text with the approved value.']],
+  [journeyOperation.value, ['Verify the field value', 'Compare the field value with the approved value.']],
+  [journeyOperation.enabled, ['Verify the control state', 'Check whether the control is enabled.']],
+  [journeyOperation.count, ['Count the elements', 'Compare the number of matching elements with the approved number.']],
+  [journeyOperation.orderedTexts, ['Verify the list', 'Compare the list text and order with the approved values.']],
 ])
 
 function showText(text: string) {

@@ -1,8 +1,9 @@
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
@@ -10,6 +11,7 @@ import prisma from '../src/config/db-config'
 import { hashQualityJourneyExecutionValue } from '../src/lib/quality-journey'
 import { designPinSchema } from '../src/lib/quality-journey/designer-pin'
 import { createTargetProjectFixture } from '../src/test/migrated-test-database'
+import { openSourceExport } from './helpers/source-export'
 
 const blog = '00000000-0000-4000-8000-000000000111'
 const shop = '00000000-0000-4000-8000-000000000222'
@@ -80,11 +82,11 @@ async function project(id: string, canonicalPath = join(tmpdir(), id)) {
   })
 }
 
-async function start(page: Page, baseURL: string, id: string, objective: string) {
+async function start(page: Page, baseURL: string, id: string, objective: string, search = id === blog) {
   await page.context().addCookies([{ name: 'appraise-active-project', value: id, url: baseURL }])
   await page.goto('/conversations/new?project=' + id)
   const composer = page.getByRole('textbox', { name: 'Message the assistant' })
-  await composer.fill(id === shop ? 'Test inventory' : id === blog ? 'Test Blogen search' : 'Test Explore route')
+  await composer.fill(id === shop ? 'Test inventory' : search ? 'Test Blogen search' : 'Test Explore route')
   await composer.press('Enter')
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   await brief.fill(objective)
@@ -93,10 +95,10 @@ async function start(page: Page, baseURL: string, id: string, objective: string)
   await page.getByRole('button', { name: 'Start journey', exact: true }).click()
   await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
   const journeyId = new URL(page.url()).pathname.split('/').at(-1)!
-  if (id === blog) await page.getByRole('button', { name: /All posts, recommended/ }).click()
+  if (search) await page.getByRole('button', { name: /All posts, recommended/ }).click()
   // Preserve coverage of existing, explicitly granted interactive Journeys.
   // New checks are passive and cannot grant search or submission authority.
-  if (id === blog) await prisma.journeyDesign.update({ where: { journeyId }, data: { status: 'PAUSED' } })
+  if (search) await prisma.journeyDesign.update({ where: { journeyId }, data: { status: 'PAUSED' } })
   await page.getByRole('button', { name: 'Approve criteria' }).click()
   return journeyId
 }
@@ -148,16 +150,16 @@ test('a fresh project uses verified design without a project switch', async ({ p
   }
 })
 
-async function restoreApprovedSearch(page: Page, journeyId: string) {
+async function restoreApprovedSearch(page: Page, journeyId: string, targetProjectId = blog) {
   const { saveJourneyDesigner } = await import('../src/services/coordinator/journey-design-service')
   await expect
     .poll(async () => (await prisma.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })).stage)
     .toBe('DISCOVERY')
   const journey = await prisma.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })
-  const environment = await prisma.environment.findFirstOrThrow({ where: { targetProjectId: blog } })
+  const environment = await prisma.environment.findFirstOrThrow({ where: { targetProjectId } })
   await saveJourneyDesigner({
     journeyId,
-    targetProjectId: blog,
+    targetProjectId,
     expectedStateHash: journey.stateHash,
     version: 0,
     command: {
@@ -246,6 +248,81 @@ async function verifyFresh(journeyId: string, targetProjectId: string, n: number
   expect(await prisma.qualityJourneyExecutionConsent.count({ where: { journeyId } })).toBe(0)
   return verifications.map(check => check.claimRevisionId).sort()
 }
+
+// Runs a program the way someone outside Appraise would, without this process's module settings.
+function runOutside(file: string, args: string[], cwd: string, env: Record<string, string> = {}) {
+  return new Promise<{ code: number; output: string }>(done =>
+    execFile(
+      file,
+      args,
+      { cwd, timeout: 180_000, env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '', ...env } },
+      (error, stdout) => done({ code: error ? Number(error.code ?? 1) : 0, output: stdout }),
+    ),
+  )
+}
+
+async function exportedResults(directory: string, origin: string) {
+  const { code, output } = await runOutside(
+    process.execPath,
+    ['node_modules/@playwright/test/cli.js', 'test', '--config=playwright.config.cjs'],
+    directory,
+    { APPRAISE_BASE_URL: origin },
+  )
+  const report = JSON.parse(await readFile(join(directory, 'test-results/report.json'), 'utf8'))
+  return { code, output, stats: report.stats as { expected: number; unexpected: number } }
+}
+
+test('an approved search Journey exports tests that run without Appraise and catch a missing header', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(420_000)
+  const site = await product()
+  const workspace = await mkdtemp(join(tmpdir(), 'journey-export-'))
+  const id = randomUUID()
+  try {
+    await project(id, workspace)
+    await prisma.environment.create({ data: { targetProjectId: id, baseUrl: site.origin, name: 'Public' } })
+    const objective =
+      'Test Blogen search at ' +
+      site.origin +
+      '/explore anonymously. Allow read-only header probe Plum, finding Apricot Jam by Apricot, opening /posts/apricot, checking Kumquat for No posts found and a blank query.'
+    const journeyId = await start(page, baseURL!, id, objective, true)
+    await restoreApprovedSearch(page, journeyId, id)
+    await prepare(page, journeyId, 4)
+
+    const panel = await openSourceExport(page)
+    for (const framework of ['playwright', 'selenium']) {
+      await panel.getByRole('combobox', { name: 'Export framework' }).selectOption(framework)
+      await panel.getByRole('button', { name: 'Preview prepared source' }).click()
+      await expect(panel.getByLabel('Prepared native source code')).toContainText(framework)
+    }
+
+    await page.goto('/collaboration/export-ci?project=' + id)
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('region', { name: 'Download tests' }).getByRole('link', { name: 'Download tests' }).click()
+    const zip = join(workspace, 'export.zip')
+    await (await downloading).saveAs(zip)
+    expect(await runOutside('unzip', ['-q', zip, '-d', workspace], workspace)).toMatchObject({ code: 0 })
+    const directory = join(workspace, 'appraise-playwright')
+    await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir')
+
+    expect(await exportedResults(directory, site.origin)).toMatchObject({
+      code: 0,
+      stats: { expected: 4, unexpected: 0 },
+    })
+    site.removeHeader()
+    expect(await exportedResults(directory, site.origin)).toMatchObject({
+      code: 1,
+      output: expect.stringContaining('The element did not match the approved expectation.'),
+      stats: { expected: 3, unexpected: 1 },
+    })
+    expect(site.counts.denied).toBe(0)
+  } finally {
+    site.close()
+    await rm(workspace, { recursive: true, force: true })
+  }
+})
 
 test('Blogen uses fresh evidence twice and asks about a missing header', async ({ page, baseURL }) => {
   test.setTimeout(420_000)

@@ -106,7 +106,7 @@ import { coverageCriteria, coverageGaps } from '@/lib/quality-journey/requiremen
 import { JourneyFinalReport } from './journey-final-report'
 import { JourneyResultsReport } from './journey-results-report'
 import { openJourneyConversationAction } from './journey-conversation-action'
-import { preparedExportEnvironments } from '@/services/coordinator/prepared-native-export'
+import { allowsPreparedExport, preparedExportEnvironments } from '@/services/coordinator/prepared-native-export'
 import { PreparedScenarioFlow } from './prepared-scenario-flow'
 import { readPreparedScenarioData } from './prepared-scenario-data'
 
@@ -991,9 +991,8 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     detail.automation?.materializations.filter(item => capsuleIds.has(item.preparedCapsule?.id ?? '')) ?? [],
   )
   const exportScope =
-    detail.journey.journey.stage === 'AUTOMATION' &&
-    detail.journey.journey.status === 'ACTIVE' &&
-    prepared.some(item => item.compatibility?.eligible && item.capsuleHash)
+    allowsPreparedExport(detail.journey.journey) &&
+    prepared.some(item => item.sourceExport?.eligible && item.capsuleHash)
       ? { journeyId, projectId: project.id, environments: await preparedExportEnvironments(project.id) }
       : undefined
   const stageMessages = thread?.stageMessages ?? []
