@@ -3,6 +3,7 @@ import { listJourneyTemplates } from '@/services/coordinator/journey-template-se
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import ProjectSelector from '@/components/navigation/project-selector'
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import { listProjectNavigationOptions, requireActiveProject } from '@/lib/active-project'
 import { managedWorkerProviderSchema } from '@/lib/quality-journey/managed-worker-preferences'
 import { journeyRecordReferenceSchema } from '@/lib/quality-journey/record-context'
@@ -74,7 +75,18 @@ export default async function NewQualityJourneyPage({ searchParams }: { searchPa
       initialProviderChoices={initialProviderChoices}
       providerScope={providerScope}
       recordContext={context}
-      headerAction={context ? undefined : <BriefAttention projectId={project.id} />}
+      headerAction={briefActions(project.id, Boolean(context))}
     />
+  )
+}
+
+function briefActions(projectId: string, hasContext: boolean) {
+  const attention = hasContext ? undefined : <BriefAttention projectId={projectId} />
+  if (process.env.APPRAISE_PROJECT_MEMORY_PILOT !== '1') return attention
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <ProjectMemory projectId={projectId} />
+      {attention}
+    </div>
   )
 }

@@ -1,5 +1,15 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, join } from 'node:path'
 
 // Keep the provider double inside a disposable app. The shipped app has no fixture switch.
@@ -40,6 +50,33 @@ if (controlled) {
 // Project chat and the explicit Journey form both offer ChatGPT.
 // Keep its account lookup and dispatch inside this disposable fixture too.
 copyFileSync('e2e/helpers/journey-design-provider.ts', join(app, 'src/services/coordinator/chatgpt-journey-sender.ts'))
+
+if (process.argv[4] === '--intelligence') {
+  if (!controlled) throw Error('Expected controlled design')
+  const connection = join(app, 'src/services/provider-connection/chatgpt-connection-service.ts')
+  copyFileSync('e2e/helpers/intelligence-chat.ts', connection)
+  const journey = join(app, 'src/services/coordinator/chatgpt-journey-sender.ts')
+  const fixture = readFileSync(journey, 'utf8')
+  const dispatch = 'return JSON.stringify(fixtureResponse(prompt))'
+  if (!fixture.includes(dispatch)) throw Error('Check the disposable Journey transport')
+  writeFileSync(
+    journey,
+    "import { auditRequest } from '../provider-connection/chatgpt-connection-service'\n" +
+      fixture.replace(dispatch, "auditRequest('journey', prompt)\n      " + dispatch),
+  )
+  const sender = join(app, 'src/services/conversation/chatgpt-reply-provider.ts')
+  const source = readFileSync(sender, 'utf8')
+  const session = "import { openResponseTurn } from '../provider-connection/chatgpt-session'"
+  if (!source.includes(session) || !source.includes('transport = fetch'))
+    throw Error('Check the disposable Chat transport')
+  writeFileSync(
+    sender,
+    source.replace(
+      session,
+      "import { openResponseTurn, transport as fetch } from '../provider-connection/chatgpt-connection-service'",
+    ),
+  )
+}
 
 const server = spawn(
   process.execPath,

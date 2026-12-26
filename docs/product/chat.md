@@ -81,3 +81,22 @@ ChatGPT, Claude Code and Grok Build share this local review. Appraise rechecks s
 The panel shows a changed line or an import path for each source match. File names and commit subjects provide additional clues. Check **Other changes in this range** for indirect effects the analysis could not trace. The links are inferred from module, suite, test, step and locator names. A suggested retest indicates possible impact. It cannot establish that a test is obsolete or that a regression occurred.
 
 Appraise checks committed history locally, including merged branches, intermediate edits and reverts. Older runs without a recorded revision may show a clearly labeled estimate from the test time. Estimates cannot support replacement suggestions. Missing evidence, unreachable revisions and oversized comparisons are reported as gaps. This check reads committed source locally, skips sensitive and unsupported files, and never executes project code or contacts a remote. It excludes uncommitted changes. Computed imports, runtime wiring and unsupported languages can leave gaps. See [Journey decisions](journey.md#reconcile-changes-across-journeys).
+
+## Experimental project memory
+
+On the pilot branch, set `APPRAISE_PROJECT_MEMORY_PILOT=1` on the local server to try **Project memory**.
+It is off by default. Use the button in Chat, a Journey or the test case editor. Open a source to
+check the original record. **Refresh** reads the current project again and **Show history** reveals
+superseded statements in the current window. Nothing in this view edits a brief, approves criteria,
+authorizes execution or sends context to a model.
+
+Try a disposable project with one active environment and a module named **Free shipping**. In a
+completed ordinary ChatGPT conversation, state “Our free shipping threshold is $50.” Open a new
+Journey and check **Project memory**. In another Chat, say “Correction, free shipping threshold is
+$75.” The current assertion should now say $75. Its source is still a user statement. Confirm the
+intended rule in your brief and review the criteria.
+
+The trial recognizes a narrow set of monetary statements associated with one active module. It
+uses saved case titles as test intent and shows approved criteria separately from browser evidence.
+**Reverify** means you need confirmation or a new check. The panel cannot establish that an earlier
+observation is still true. See [pilot scope and limits](../../e2e/project-memory.md).

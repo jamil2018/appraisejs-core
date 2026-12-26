@@ -1,5 +1,6 @@
 import AuthoringLoadError from '@/components/data-state/authoring-load-error'
 import PageHeader from '@/components/typography/page-header'
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import React from 'react'
 import Link from 'next/link'
 import { scenarioDraftHref } from '@/lib/authoring-location'
@@ -43,7 +44,14 @@ const CreateTestCase = async () => {
   return (
     <div>
       <div className="mb-3">
-        <PageHeader>Create New Test Case</PageHeader>
+        {process.env.APPRAISE_PROJECT_MEMORY_PILOT === '1' ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <PageHeader>Create New Test Case</PageHeader>
+            <ProjectMemory projectId={project.id} />
+          </div>
+        ) : (
+          <PageHeader>Create New Test Case</PageHeader>
+        )}
         <Link className="app-focus text-sm text-info underline" href={scenarioDraftHref(project.id, 'new')}>
           New guided draft
         </Link>

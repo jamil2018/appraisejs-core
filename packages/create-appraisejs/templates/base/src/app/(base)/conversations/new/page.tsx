@@ -2,6 +2,7 @@ import { History } from 'lucide-react'
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import { WorkspaceHistorySearch } from '@/components/navigation/workspace-history-search'
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 
 import ProjectSelector from '@/components/navigation/project-selector'
 import { withProjectScope } from '@/lib/project-scope'
@@ -48,6 +49,7 @@ export default async function NewConversationPage({
       )}
     >
       <ProjectSelector projects={projects} cookieProjectId={project.id} composer className="h-8" />
+      <ProjectMemory projectId={project.id} />
       <WorkspaceHistorySearch
         key={JSON.stringify([project.id, params.history, params.q, params.page])}
         projectId={project.id}

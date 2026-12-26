@@ -1,4 +1,5 @@
 import { ProjectCoverage } from '@/components/quality-journey/project-coverage'
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
@@ -176,6 +177,7 @@ export default async function ConversationPage({
             title={conversation.title}
             projectName={scope.displayName}
           >
+            <ProjectMemory projectId={scope.id} />
             <details className="max-w-[55%] shrink-0 text-xs open:max-h-[35dvh] open:space-y-2 open:overflow-y-auto open:px-1 open:pb-3">
               <summary className="app-focus cursor-pointer rounded-md py-1.5 text-muted-foreground hover:text-foreground">
                 Lookup settings

@@ -1,5 +1,6 @@
 import { getAllTestCasesAction } from '@/actions/test-case/test-case-actions'
 import { CollectionEmpty, CollectionHeader } from '@/components/data-state/collection-layout'
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { CircleAlert } from 'lucide-react'
 import type { Metadata } from 'next'
@@ -22,6 +23,7 @@ export default async function TestCases() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <CollectionHeader title="Test scenarios">
+        <ProjectMemory projectId={project.id} />
         <NewTestCaseMenu projectId={project.id} />
       </CollectionHeader>
       <TestCaseResults rows={rows} error={success ? undefined : error || message || 'Try refreshing this page.'} />
