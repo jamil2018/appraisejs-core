@@ -271,6 +271,7 @@ export async function restoreQualityJourneyDraftAction(
 export async function confirmQualityJourneyDraftAction(
   input: unknown,
   targetProjectId?: string,
+  memoryToken?: string,
 ): Promise<ActionResponse> {
   try {
     const value = confirmDraftSchema.parse(input)
@@ -289,7 +290,12 @@ export async function confirmQualityJourneyDraftAction(
         : draft.managedWorkerProvider === 'CHATGPT'
           ? { managedChatGptAccountKey: (await readChatGptJourneyConnection())?.key }
           : {}
-    const result = await confirmQualityJourneyDraft({ ...value, targetProjectId: project.id, ...connection })
+    const result = await confirmQualityJourneyDraft({
+      ...value,
+      targetProjectId: project.id,
+      ...connection,
+      ...(memoryToken ? { memoryToken } : {}),
+    })
     const continuationError = await scheduleStartedJourney(result.journeyId, project.id)
     revalidatePath('/quality-journeys')
     revalidatePath(`/quality-journeys/drafts/${value.draftId}`)

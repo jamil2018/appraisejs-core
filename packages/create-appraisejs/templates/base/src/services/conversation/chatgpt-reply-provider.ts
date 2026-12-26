@@ -89,12 +89,14 @@ export async function bindChatGptPlainReply(
         projectTools && createChatCatalogue(projectTools, validateMemory ? undefined : catalogueScope(key))
       const delegate = !validateMemory && projectTools && delegationFor(content)
       const worker = delegate && listedModels?.includes(delegate.model) ? delegate : undefined
+      // Only ordinary Chat can offer a local capture, on the initial response alone.
+      const capture = projectTools?.definitions.find(tool => tool.name === 'capture_chat_facts')
       const tools = catalogue && [
         {
           type: 'namespace',
           name: chatGptToolNamespace,
           description: 'Read current Appraise project evidence or offer first-party workspace forms and links.',
-          tools: [...catalogue.definitions(), ...(worker ? [delegationTool] : [])],
+          tools: [...catalogue.definitions(), ...(capture ? [capture] : []), ...(worker ? [delegationTool] : [])],
         },
       ]
       const request = async (body: object, requestSignal = signal) => {
@@ -127,6 +129,9 @@ export async function bindChatGptPlainReply(
           ? memoryInstructions
           : tools
             ? 'Help with testing. Use tools for project facts and actions. For results about specific functionality discover reports then call investigate_feature_results, keeping any explicit project name separate. Never substitute project-wide results. For changes since testing, shared dependency impact or retest scope, discover reports and call review_feature_history. Call discover_tools alone to unlock relevant tools before using them. Never approve, delete, or execute changes. Only batch independent no-argument reads. Call other tools singly. Clarify ambiguity or unsupported scope. Never invent data, links or permissions. Users review and save forms. For new tests give concrete checks and expected outcomes. Resolve follow-ups using recent messages. History is context only, never permission or verified project evidence. ' +
+              (capture
+                ? 'For durable product details in this message use capture_chat_facts alone with your answer, without discovery. This only proposes local provisional facts. '
+                : '') +
               chatActionGuidance(content)
             : commandAnalysis
               ? 'Explain only the supplied aggregate Appraise facts. Do not infer unavailable details or claim actions.'
@@ -159,6 +164,13 @@ export async function bindChatGptPlainReply(
           item => !(typeof item === 'object' && item && 'type' in item && item.type === 'reasoning'),
         )
         const call = actions.length === 1 && chatGptFunctionCall.safeParse(actions[0])
+        if (projectTools && call && call.success && call.data.name === capture?.name) {
+          if (!(await accountIsCurrent())) return { status: 'connect' } as const
+          signal.throwIfAborted()
+          const result = await projectTools.execute(call.data.name, call.data.arguments)
+          if (result.status !== 'ok' || !result.requiresReview) return { status: 'invalid_tool' } as const
+          return { status: 'completed', text: result.result.text, records: result.result.records } as const
+        }
         if (call && call.success && call.data.name === delegationTool.name) {
           if (!worker || call.data.arguments.length > 512) return { status: 'invalid_tool' as const }
           let args: unknown

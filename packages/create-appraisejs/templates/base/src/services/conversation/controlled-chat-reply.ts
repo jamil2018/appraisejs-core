@@ -1,4 +1,4 @@
-import { historyScope, recentChatContext } from './chat-history'
+import { captureScope, historyScope, recentChatContext } from './chat-history'
 import { chatTurnPolicy, replyPrefix } from './chat-turn-policy'
 import { createHash } from 'node:crypto'
 import prisma from '@/config/db-config'
@@ -7,7 +7,7 @@ import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { runChatTurn } from '../provider-connection/chat-control'
 import { asChatGptRequestError, chatGptRequestError } from '../provider-connection/chatgpt-request-error'
 import { ChatLeases, type TextAgent } from '../provider-connection/chat-leases'
-import { chatJournal } from './chat-journal'
+import { chatJournal, type CaptureCommit } from './chat-journal'
 import { chatReplyCancellation, chatReplyProgress, markChat } from './chat-reply-progress'
 
 const leases = new ChatLeases()
@@ -25,6 +25,7 @@ type Reply =
       records?: readonly ConversationRecord[]
       analysis?: boolean
       localOutput?: boolean
+      commitCapture?: CaptureCommit
     }
   | { status: keyof typeof rejectedReplies | 'connect' | 'unconfirmed' }
 type Bound = ((content: string, signal: AbortSignal, onDelta: (text: string) => void) => Promise<Reply>) & {
@@ -82,6 +83,7 @@ export async function controlledChatReply(
     journeyId ? JSON.stringify([identity.accountFingerprint, journeyId]) : identity.accountFingerprint,
   )
   let reusable = false
+  let commitCapture: CaptureCommit | undefined
   let records: readonly ConversationRecord[] = []
   let grounded = false
   let local = false
@@ -102,7 +104,12 @@ export async function controlledChatReply(
       policy: 'project-catalogue-v1',
     },
     generation: owner.generation,
-    journal: chatJournal(prisma, owner, () => (reusable ? scope : 'excluded')),
+    journal: chatJournal(
+      prisma,
+      owner,
+      () => (commitCapture ? captureScope(scope) : reusable ? scope : 'excluded'),
+      () => commitCapture,
+    ),
     prompt,
     get prefix() {
       return local ? '' : replyPrefix(name)
@@ -148,6 +155,7 @@ export async function controlledChatReply(
       const receive = (result: Reply) => {
         if ('text' in result) {
           records = result.records ?? []
+          commitCapture = result.commitCapture
           reusable =
             result.status === 'completed' &&
             !result.localOutput &&

@@ -43,7 +43,13 @@ async function finish(
   return true
 }
 
-export function chatJournal(client: PrismaClient, owner: Owner, scope?: () => string) {
+export type CaptureCommit = (tx: Prisma.TransactionClient, replyId: string) => Promise<void>
+export function chatJournal(
+  client: PrismaClient,
+  owner: Owner,
+  scope?: () => string,
+  capture?: () => CaptureCommit | undefined,
+) {
   const transition = async (from: Pending, state: Pending, stop = false) => {
     const updated = await client.chatTurn.updateMany({
       where: { ...where(owner), state: from, expiresAt: { gt: new Date() } },
@@ -57,9 +63,22 @@ export function chatJournal(client: PrismaClient, owner: Owner, scope?: () => st
     unsent: (stopRequested: boolean) =>
       client.$transaction(tx => finish(tx, owner, 'reserved', 'unsent', messages.unsent, undefined, stopRequested)),
     complete: (content: string, records?: readonly ConversationRecord[]) =>
-      client.$transaction(tx =>
-        finish(tx, owner, 'dispatched', 'completed', content, undefined, undefined, records, scope?.()),
-      ),
+      client.$transaction(async tx => {
+        const won = await finish(
+          tx,
+          owner,
+          'dispatched',
+          'completed',
+          content,
+          undefined,
+          undefined,
+          records,
+          scope?.(),
+        )
+        const commit = won && capture?.()
+        if (commit) await commit(tx, owner.messageId)
+        return won
+      }),
     lost: (reason?: string) =>
       client.$transaction(tx => finish(tx, owner, 'dispatched', 'unknown', reason ?? messages.unknown)),
     stopped: (ack: 'confirmed' | 'unknown', reason?: string) =>

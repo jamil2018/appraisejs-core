@@ -20,7 +20,9 @@ export async function readChatGptJourneyModelOptions() {
 
 const analysis = z.object({
   submissionIdempotencyKey: z.string(),
-  immutableRequirement: z.object({ data: z.object({ objective: z.string() }).passthrough() }),
+  immutableRequirement: z.object({
+    data: z.object({ objective: z.string(), includedScope: z.array(z.string()).optional() }).passthrough(),
+  }),
   cycleId: z.string(),
   requirementRevisionId: z.string(),
   followup: z.object({ predecessorAnalysisRevisionId: z.string() }).optional(),
@@ -145,13 +147,30 @@ function planFor(objective: string, followup: boolean) {
   return objective.startsWith('Check shopping') ? shopPlan : fixturePlan(objective, followup)
 }
 
+function traceChecks(task: z.infer<typeof analysis>, criteria: string[][]) {
+  const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
+  const checks = (task.immutableRequirement.data.includedScope ?? []).flatMap(line => {
+    const match = /^Memory \[(memory\.[a-f0-9]{64}\.\d)\] (.+)$/.exec(line)
+    return match ? [{ ref: match[1], statement: match[2] }] : []
+  })
+  const requirements = criteria.map(([requirementId, statement]) => ({
+    requirementId,
+    statement,
+    sourceRefs: sourceRefs.filter(ref => !checks.length || ref !== 'intake.includedScope'),
+  }))
+  for (const [index, { ref, statement }] of checks.entries()) {
+    const requirementId = 'boundary-' + index
+    requirements.push({ requirementId, statement, sourceRefs: ['intake.includedScope', ref] })
+    criteria.push([requirementId, statement])
+  }
+  return requirements
+}
 function charter(task: z.infer<typeof analysis>) {
   const objective = task.immutableRequirement.data.objective
   const followup = Boolean(task.followup)
   const cart = objective.startsWith('Check the cart')
   const { ask, dynamic, criteria, included, constraints } = planFor(objective, followup)
-  const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
-  const requirements = criteria.map(([requirementId, statement]) => ({ requirementId, statement, sourceRefs }))
+  const requirements = traceChecks(task, criteria)
   return {
     toolName: 'quality_journey_analysis_submit',
     arguments: {

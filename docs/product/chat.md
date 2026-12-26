@@ -13,6 +13,25 @@ Select the project, then ask “Check the latest test results for password reset
 
 ## Project memory
 
+In a normal ChatGPT conversation, a reply can save short product details from your latest
+message as provisional facts. There's no extra extraction request. Choose **Review captured
+facts** below the reply to see what was recorded. You can forget an entry or confirm an
+assertion. A model's inference always needs verification. Keep secrets and personal data out
+of your messages. Captured exchanges stay out of automatic Chat history sent to the provider.
+
+To use earlier evidence, type your question and choose **Use project evidence** in the composer.
+Check the account and model, select the fields to send, then choose **Authorize once** and
+**Send** in the evidence section. The answer appears there. Ordinary Send does not share
+your selection. Close the section or edit the question to discard the authorization.
+
+For a new ChatGPT Journey, choose **Ask at each step** and include a single full page URL from
+the selected environment in the objective. The planning question shows the path without the
+site origin. Select a directly approved criterion for that page. If the provider suggests checks,
+compare them with **View approved source**, then choose **Add checks to brief**. You can remove
+them before starting. Starting saves the checks and citation IDs as Journey input for later
+stages. The normal criteria review still applies. Start within five minutes or review again.
+Reopened drafts need a fresh selection.
+
 Open **Project memory** in a Chat, Journey or test case. **Browse** and **Record** work locally.
 Expand **Provenance** for the source, revision and evidence group. Matching groups share an origin.
 A saved case describes test intent. A browser observation describes what happened on a particular
@@ -32,8 +51,8 @@ page. Either can prompt investigation. Neither defines the expected outcome.
 4. Choose **Authorize once**, then **Send**. Edits cancel the grant. Use **Revoke** before sending
    to prevent dispatch. During a request cancellation is best effort. Already transmitted data
    cannot be recalled. Another question needs a new decision.
-5. Review any proposal before saving it. Compare suggested checks with current evidence, then
-   transfer the checks you want into the Journey brief for ordinary review. Observations,
+5. Review any proposal in this dialog before saving it. To include checks in a new Journey,
+   use the Journey composer described above. Observations,
    inferences and delegated decisions require verification. Resolve disputed values before reuse.
 
 For example, select the approved shipping criterion and recent quotes and ask which carts to

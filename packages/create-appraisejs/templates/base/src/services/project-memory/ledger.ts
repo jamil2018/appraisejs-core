@@ -1,4 +1,6 @@
-import type { Prisma, ProjectMemoryRevision as Revision } from '@prisma/client'
+import type { ChatCapture } from './chat-capture'
+import type { CaptureCommit } from '@/services/conversation/chat-journal'
+import type { Prisma, PrismaClient, ProjectMemoryRevision as Revision } from '@prisma/client'
 import { caseSources, runSources, chatSources } from './sources'
 import { journeySources } from './journeys'
 import { digest, identity, normalize, publicText, routeSchema } from './contracts'
@@ -73,7 +75,44 @@ async function current(db: DB, scope: Scope, versions: Versions) {
   }
 }
 
-// Lazy local index. Only metadata for derived rows is persisted. Provider reads never index or mutate.
+// An index miss is recoverable on the next local read. Index only the saved artifact,
+// after its own transaction commits, without consulting credentials or sending data.
+export async function indexSavedEvidence(
+  client: PrismaClient,
+  projectId: string,
+  target: { caseId: string } | { journeyId: string },
+) {
+  try {
+    await client.$transaction(async db => {
+      if ('caseId' in target) {
+        const rows = await caseSources(db, projectId, target.caseId)
+        return indexSources(
+          db,
+          rows.filter(safe).map(row => sourcePointer({ projectId }, row, new Map())),
+        )
+      }
+      const journey = await db.qualityJourney.findFirst({
+        where: { targetProjectId: projectId, id: target.journeyId, managedWorkerProvider: 'CHATGPT' },
+        select: { managedChatGptAccountKey: true },
+      })
+      if (!journey?.managedChatGptAccountKey) return
+      const scope = { projectId, accountKey: journey.managedChatGptAccountKey }
+      const rows = await journeySources(db, scope, undefined, target.journeyId)
+      const environments = await db.environment.findMany({
+        where: { targetProjectId: projectId, archivedAt: null },
+        select: { id: true, scopeVersion: true },
+      })
+      const versions = new Map(environments.map(e => [e.id, e.scopeVersion]))
+      await indexSources(
+        db,
+        rows.filter(safe).map(row => sourcePointer(scope, row, versions)),
+      )
+    })
+  } catch {
+    console.warn('Project memory will refresh on the next local read.')
+  }
+}
+// Local index. Only metadata for derived rows is persisted. Provider reads never index or mutate.
 async function indexSources(db: DB, rows: ReturnType<typeof sourcePointer>[]) {
   if (!rows.length) return
   const existing = await db.projectMemoryRevision.findMany({
@@ -275,7 +314,7 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
   }
 }
 
-type Snapshot = Awaited<ReturnType<typeof snapshot>>
+type Snapshot = Pick<Awaited<ReturnType<typeof snapshot>>, 'messages' | 'entries' | 'versions' | 'limited'>
 function origin(view: Snapshot, d: Decision) {
   const source = view.entries.find(e => e.id === d.sourceId && e.fresh)
   const message = view.messages.find(m => m.id === d.sourceId)
@@ -371,4 +410,34 @@ export async function record(db: DB, scope: Scope, d: Decision, view: Snapshot) 
       route: d.route,
     },
   })
+}
+
+// The completed pair is visible inside the journal transaction. Bind it to
+// the exact reply, eligible source, account and revision before writing. No
+// unrelated Journey, message or test contents are needed for this write.
+export function commitChatCapture(projectId: string, capture: ChatCapture): CaptureCommit {
+  return async (db, replyId) => {
+    const { accountKey, sourceId, revision, facts } = capture
+    const messages = await chatSources(db, projectId, accountKey, [sourceId], replyId)
+    const [message] = messages
+    if (message?.id !== sourceId || digest(message.text) !== revision) return
+    const scope = { projectId, accountKey }
+    const used = await db.projectMemoryRevision.count({
+      where: {
+        targetProjectId: projectId,
+        entitlement: { in: [local, partition(scope)] },
+        kind: { in: ['ASSERTION', 'INFERENCE'] },
+      },
+    })
+    if (used + facts.length > 400) return
+    const view: Snapshot = { messages, entries: [], versions: new Map(), limited: false }
+    for (const fact of facts) {
+      await record(
+        db,
+        scope,
+        { ...fact, sourceId, confirm: false, environmentId: '', predecessor: '', binding: revision },
+        view,
+      )
+    }
+  }
 }

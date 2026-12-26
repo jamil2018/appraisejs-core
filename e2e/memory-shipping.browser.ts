@@ -3,16 +3,18 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { workspace, inspect, plan, fresh, observe } from './helpers/project-memory'
+import { PrismaClient } from '@prisma/client'
+import { workspace, plan, fresh, observe } from './helpers/project-memory'
 
 const question = 'Which boundary checks should we design for delivery?'
 async function request(page: Page, info: TestInfo, name: string, rule: boolean, observed: string[]) {
-  const panel = await inspect(page)
-  await panel.getByRole('button', { name: 'Ask', exact: true }).click()
-  await panel.getByRole('combobox', { name: 'Environment' }).click()
-  await page.getByRole('option', { name: 'Public', exact: true }).click()
-  await panel.getByRole('textbox', { name: 'Route' }).fill('/shipping')
-  await panel.getByRole('textbox', { name: 'Question' }).fill(question)
+  await page.getByRole('button', { name: 'Use project evidence' }).click()
+  const panel = page.getByRole('region', { name: 'Plan with project evidence' })
+  if (name !== 'plan') {
+    await panel.getByRole('combobox', { name: 'Environment' }).click()
+    await page.getByRole('option', { name: 'Public', exact: true }).click()
+    await panel.getByRole('textbox', { name: 'Route' }).fill('/shipping')
+  }
   const fields = panel.locator('li[data-memory-id]')
   const citations = []
   for (const label of observed) {
@@ -29,13 +31,13 @@ async function request(page: Page, info: TestInfo, name: string, rule: boolean, 
   }
   await panel.getByRole('button', { name: 'Authorize once' }).click()
   await panel.getByRole('button', { name: 'Send', exact: true }).click()
-  const advice = panel.getByRole('region', { name: 'Design advice' })
+  const advice = panel.getByRole('region', { name: 'Planning advice' })
   await expect(advice).toBeVisible()
   const text = await advice.innerText()
   for (const id of citations) expect(text).toContain(id)
   console.log('Shipping lookup', JSON.stringify({ name, citations, text }))
   await advice.screenshot({ path: info.outputPath(name + '.png') })
-  await page.keyboard.press('Escape')
+
   return { text, citations }
 }
 
@@ -65,6 +67,9 @@ test('hold the quotes constant, change approval, recheck the proposed carts', as
       brief + ' Verify the Explore heading at ' + origin + '/shipping',
       review,
     )
+    // Wait for source publication to finish before binding the next request.
+    // Do not approve the generated scenarios or retry a declined grant.
+    await expect(page.getByRole('button', { name: 'Approve pending scenarios' })).toBeVisible({ timeout: 240000 })
     expect(visits.slice(before)).toContainEqual(totals)
     return result
   }
@@ -72,6 +77,7 @@ test('hold the quotes constant, change approval, recheck the proposed carts', as
     const original = await visit('Inspect free shipping quotes.')
     const quotes = ['Cart 59 USD shipping paid', 'Cart 60 USD shipping free']
     await page.goto(fresh(id))
+    await page.getByRole('textbox', { name: 'Message the assistant' }).fill(question)
     const held = await request(page, info, 'no-rule', false, quotes)
     expect(held.text).toContain('Clarify')
     expect(held.text).not.toMatch(/Suggested checks|\$74|\$75/)
@@ -79,33 +85,69 @@ test('hold the quotes constant, change approval, recheck the proposed carts', as
     const statement = 'Free shipping starts at $75.'
     await visit(statement, statement)
     await page.goto(fresh(id))
+    await page.getByRole('textbox', { name: 'Message the assistant' }).fill(question)
     const approved = await request(page, info, 'approved', true, quotes)
     expect(approved.citations.slice(0, 2)).toEqual(held.citations)
     expect(approved.text).toContain('Expect paid shipping at $74')
     expect(approved.text).toContain('Expect free shipping at $75')
     await page.goto(plan(id))
+    const objective = question + ' Check ' + origin + '/shipping'
+    await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill(objective)
     const repeat = await request(page, info, 'plan', true, quotes)
-    expect(repeat).toEqual(approved)
+    expect(repeat.citations).toEqual(approved.citations)
     const checks = repeat.text.split('\n').filter(line => line.startsWith('Expect '))
     totals = checks.map(line => Number(line.split('$')[1]))
     expect(totals).toEqual([74, 75])
-    const brief = checks.join(' and ') + '.'
-    const revisited = await visit(brief, brief)
-    expect(revisited.journeyId).not.toEqual(original.journeyId)
-    await page.goto(fresh(id))
-    const current = await request(page, info, 'recheck', true, ['Cart 74 USD', 'Cart 75 USD'])
-    const results = totals.map((n, index) => {
-      const expected = checks[index].split(' ')[1]
-      const actual = current.text.match(new RegExp('Cart ' + n + ' USD shipping (paid|free)'))?.[1]
-      expect(actual).toBeDefined()
-      return {
-        cart: n,
-        expected,
-        actual,
-        result: actual === expected ? 'MATCH' : 'FAIL',
-        citation: current.citations[index],
+    await page.getByRole('button', { name: 'Add checks to brief' }).click()
+    await expect(page.getByRole('textbox', { name: 'What do you want to validate?' })).toHaveValue(objective)
+    await page.screenshot({ path: info.outputPath('reviewed.png') })
+    await page.getByRole('button', { name: 'Start journey', exact: true }).click()
+    await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/, { timeout: 240_000 })
+    const journeyId = new URL(page.url()).pathname.split('/').at(-1)!
+    expect(journeyId).not.toEqual(original.journeyId)
+    const review = page.getByRole('region', { name: 'Requirements review' })
+    for (const check of checks) await expect(review).toContainText(check, { timeout: 240000 })
+    await review.screenshot({ path: info.outputPath('analysis.png') })
+    const db = new PrismaClient()
+    try {
+      const artifact = await db.qualityJourneyArtifact.findFirstOrThrow({
+        where: { targetProjectId: id, journeyId, kind: 'ANALYSIS_CHARTER_REVISION' },
+      })
+      const charter = JSON.parse(artifact.artifactJson)
+      console.log(
+        'Saved analysis',
+        JSON.stringify({
+          journeyId,
+          id: artifact.id,
+          hash: artifact.contentHash,
+          requirements: charter.requirements,
+          obligations: charter.obligations,
+        }),
+      )
+      for (const [i, check] of checks.entries()) {
+        const ref = 'memory.' + approved.citations[2] + '.' + i
+        const req = charter.requirements.find((row: { sourceRefs: string[] }) => row.sourceRefs.includes(ref))
+        expect(req.statement).toContain(check)
+        expect(charter.obligations).toContainEqual(
+          expect.objectContaining({ requirementId: req.requirementId, statement: expect.stringContaining(check) }),
+        )
       }
-    })
+      expect(artifact.artifactJson).not.toContain(quotes[1])
+    } finally {
+      await db.$disconnect()
+    }
+    // Stop at review. This independent browser comparison is not an Appraise execution.
+    const target = await page.context().newPage()
+    await target.goto(origin + '/shipping')
+    const results = await Promise.all(
+      totals.map(async (n, index) => {
+        const expected = checks[index].split(' ')[1]
+        const signal = await target.getByRole('button', { name: new RegExp('Cart ' + n + ' USD') }).innerText()
+        const actual = signal.split(' ').at(-1)
+        return { cart: n, expected, actual, result: actual === expected ? 'MATCH' : 'FAIL', signal }
+      }),
+    )
+    await target.close()
     console.log('Independent browser assertions', JSON.stringify(results))
     expect(results.map(r => r.result)).toEqual(['FAIL', 'MATCH'])
   } catch (error) {

@@ -30,6 +30,7 @@ export type Entry = Claim & {
   recordedAt: string
 }
 export type View = {
+  sourceVersion?: string
   canAsk: boolean
   model?: string
   entries: Entry[]
@@ -48,6 +49,8 @@ export type RequestScope = {
   ids: string[]
   question: string
   messageId?: string
+  model?: string
+  planning?: { objective: string; browserGrant: import('@/lib/quality-journey/analysis-browser').AnalysisBrowserGrant }
 }
 export type Proposal = Claim & { sourceId: string; predecessor: string; kind: 'ASSERTION' | 'INFERENCE' }
 export type Decision = Proposal & { confirm: boolean; binding: string }

@@ -1,50 +1,68 @@
 import type { Prisma } from '@prisma/client'
-import { historyScope } from '@/services/conversation/chat-history'
+import { chatCaptureMarker } from '@/lib/conversation/chat-capture-marker'
+import { captureScope, historyScope } from '@/services/conversation/chat-history'
 import { createHash } from 'node:crypto'
 import { digest, publicText, routeSchema } from './contracts'
 import type { Source } from './types'
 
 type DB = Prisma.TransactionClient
-export async function chatSources(db: DB, projectId: string, accountKey?: string, linkedIds?: string[]) {
+export async function chatSources(
+  db: DB,
+  projectId: string,
+  accountKey?: string,
+  linkedIds?: string[],
+  replyId?: string,
+) {
   if (!accountKey) return []
   const scope = historyScope('CHATGPT', createHash('sha256').update(accountKey).digest('hex'))
   const filter = {
     conversation: { targetProjectId: projectId },
     contextJson: null,
-    recordsJson: null,
     caseDeletionReviewJson: null,
   }
+  const user = { ...filter, role: 'USER' as const, recordsJson: null }
   // A picker limit must never retire a confirmed claim or hide an older conflict.
   const linked =
     linkedIds &&
     (await db.projectConversationMessage.findMany({
-      where: { ...filter, role: 'USER', id: { in: linkedIds } },
+      where: { ...user, id: { in: linkedIds } },
       select: { conversationId: true, turnId: true, ordinal: true },
     }))
   if (linked && !linked.length) return []
   const completed = await db.projectConversationMessage.findMany({
     where: {
       ...filter,
+      id: replyId,
       role: 'APPRAISE',
       OR: linked?.map(({ conversationId, turnId, ordinal }) => ({ conversationId, turnId, ordinal: ordinal + 1 })),
-      chatTurn: { state: 'completed', historyScope: scope },
+      AND: [
+        {
+          OR: [
+            { recordsJson: null, chatTurn: { state: 'completed', historyScope: scope } },
+            { recordsJson: { not: null }, chatTurn: { state: 'completed', historyScope: captureScope(scope) } },
+          ],
+        },
+      ],
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { conversationId: true, turnId: true, ordinal: true },
+    select: { conversationId: true, turnId: true, ordinal: true, recordsJson: true },
     take: linked?.length ?? 40,
   })
   if (!completed.length) return []
   const rows = await db.projectConversationMessage.findMany({
     where: {
-      ...filter,
-      role: 'USER',
+      ...user,
       OR: completed.map(({ conversationId, turnId, ordinal }) => ({ conversationId, turnId, ordinal: ordinal - 1 })),
     },
-    select: { id: true, content: true, conversationId: true },
+    select: { id: true, content: true, conversationId: true, ordinal: true },
     orderBy: { createdAt: 'desc' },
     take: linked?.length ?? 40,
   })
   return rows
+    .filter(r => {
+      const reply = completed.find(c => c.conversationId === r.conversationId && c.ordinal === r.ordinal + 1)
+      return reply?.recordsJson === null || reply?.recordsJson === JSON.stringify([chatCaptureMarker(r.id)])
+    })
     .filter(r => publicText(r.content) && r.content.length <= 800 && !r.content.startsWith('/'))
     .map(r => ({ id: r.id, text: r.content, conversation: r.conversationId }))
 }
@@ -63,9 +81,9 @@ function caseRoute(steps: { invocationJson: string }[]) {
   }
 }
 
-export async function caseSources(db: DB, targetProjectId: string): Promise<Source[]> {
+export async function caseSources(db: DB, targetProjectId: string, caseId?: string): Promise<Source[]> {
   const rows = await db.testCase.findMany({
-    where: { targetProjectId, archivedAt: null },
+    where: { targetProjectId, archivedAt: null, ...(caseId ? { id: caseId } : {}) },
     orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
     take: 61,
     select: {

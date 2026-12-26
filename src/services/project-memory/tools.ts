@@ -106,7 +106,7 @@ function proposed(input: unknown, entries: Entry[], request: RequestScope): Prop
   }
   return result
 }
-function proposedChecks(input: unknown, items: Entry[]) {
+function proposedChecks(input: unknown, items: Entry[], accept: (checks: z.infer<typeof design>) => void) {
   const parsed = design.safeParse(input)
   if (!parsed.success) return
   const rules = items.filter(
@@ -114,6 +114,7 @@ function proposedChecks(input: unknown, items: Entry[]) {
   )
   if (!rules.length || items.some(e => e.status === 'DISPUTED')) return
   if (!parsed.data.basis.every(id => rules.some(r => r.id === id))) return
+  accept(parsed.data)
   return receipt(
     'Suggested checks · verify against the target\n' +
       parsed.data.checks.join('\n') +
@@ -136,6 +137,7 @@ function parsedArguments(raw: string) {
 export function memoryTools(selected: Entry[], request: RequestScope) {
   let items: Entry[] | undefined
   let draft: Proposal | undefined
+  let checks: z.infer<typeof design> | undefined
   let finished = false
   function lookupSelection(args: unknown) {
     const result = lookup.safeParse(args)
@@ -163,9 +165,14 @@ export function memoryTools(selected: Entry[], request: RequestScope) {
       if (!items) return invalid
       finished = true
       if (name === 'propose_project_memory') return reviewDraft(args, items)
-      if (name === 'draft_memory_checks') return proposedChecks(args, items) ?? invalid
+      if (name === 'draft_memory_checks')
+        return (
+          proposedChecks(args, items, value => {
+            checks = value
+          }) ?? invalid
+        )
       return invalid
     },
   }
-  return { registry, proposal: () => draft, read: () => items }
+  return { registry, checks: () => checks, proposal: () => draft, read: () => items }
 }

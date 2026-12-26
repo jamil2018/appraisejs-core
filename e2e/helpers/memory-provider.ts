@@ -65,8 +65,30 @@ function requestedTools(discovery: string) {
   if (!available.includes('read_project_memory') || available.length !== 3) throw Error('Unexpected tool grant')
   return available
 }
+function ordinary(items: Item[], instructions: string) {
+  const content = items.at(-1)?.content ?? ''
+  if (instructions.includes('capture_chat_facts') && content.startsWith('Atlas supports')) {
+    const fact = (property: string, value: string, kind = 'ASSERTION') => ({
+      kind,
+      subject: 'Authentication',
+      property,
+      value,
+      route: '',
+    })
+    return call('capture_chat_facts', {
+      reply: 'Atlas sign-in details received.',
+      facts: [
+        fact('Local sign-in', 'email and password'),
+        fact('Federation', 'OAuth'),
+        fact('SSO eligibility', 'organization-approved users only'),
+        fact('Invitation', 'Invitations may expire', 'INFERENCE'),
+      ],
+    })
+  }
+  return text('Message received.')
+}
 function response(items: Item[], instructions: string) {
-  if (!instructions.includes('read_project_memory')) return text('Message received.')
+  if (!instructions.includes('read_project_memory')) return ordinary(items, instructions)
   const output = (name: string) => items.find(i => i.call_id === name && i.output)?.output
   const discovery = output('discover_tools')
   if (!discovery) return call('discover_tools', { categories: ['workspace'] })
@@ -85,6 +107,8 @@ export async function transport(url: string, init?: RequestInit) {
   if (!url.endsWith('/responses')) throw Error('Unexpected transport')
   const body = JSON.parse(String(init?.body))
   const output = [response(body.input, body.instructions)]
+  if (!body.instructions.includes('read_project_memory'))
+    console.info('Ordinary Chat fixture', JSON.stringify({ input: body.input, output }))
   return new Response(
     'data: ' +
       JSON.stringify({ type: 'response.completed', response: { id: 'trial', status: 'completed', output } }) +

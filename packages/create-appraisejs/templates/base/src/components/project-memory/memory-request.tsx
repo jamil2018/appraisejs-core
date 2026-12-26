@@ -14,7 +14,7 @@ import {
 import { Choice, ScopeFields } from './memory-fields'
 
 type Props = { context: Context; view: View; onReview: (proposal: Proposal) => void }
-type Advice = { answer: string; proposal?: Proposal }
+type Advice = { plan?: import('@/lib/quality-journey/memory-scope').ReviewedPlan; answer: string; proposal?: Proposal }
 type RowProps = { entry: Entry; checked: boolean; disabled: boolean; onToggle: () => void }
 
 function RequestRow({ entry, checked, disabled, onToggle }: RowProps) {
@@ -43,7 +43,7 @@ function RequestRow({ entry, checked, disabled, onToggle }: RowProps) {
   )
 }
 
-function useMemoryRequest(initialContext: Context, binding: string) {
+export function useMemoryRequest(initialContext: Context, binding: string, initial?: Partial<RequestScope>) {
   // The dialog remounts on project, conversation or Journey change.
   const [context] = useState(initialContext)
   const [request, setRequest] = useState<RequestScope>({
@@ -52,6 +52,7 @@ function useMemoryRequest(initialContext: Context, binding: string) {
     route: '',
     ids: [],
     question: '',
+    ...initial,
   })
   const [advice, setAdvice] = useState<Advice>()
   const [authorized, setAuthorized] = useState(false)
@@ -132,15 +133,16 @@ type SharedFieldsProps = {
   busy: boolean
   edit: (changes: Partial<RequestScope>) => void
 }
-function SharedFields({ entries, request, busy, edit }: SharedFieldsProps) {
+export function SharedFields({ entries, request, busy, edit }: SharedFieldsProps) {
   const { environmentId, route, ids } = request
   const rows = entries.filter(entry => eligibleForScope(entry, environmentId, route))
   return (
     <div className="space-y-2">
       <h3 className="text-xs font-medium">Share structured fields ({ids.length} of 6)</h3>
       <p className="text-xs text-muted-foreground">
-        Leave everything unchecked for a question only. Enter an exact path such as /login to include page-specific
-        entries.
+        {request.planning
+          ? 'Only eligible entries for this page and project are shown. Select an approved requirement to suggest checks.'
+          : 'Leave everything unchecked for a question only. Enter an exact path such as /login to include page-specific entries.'}
       </p>
       {rows.length > 0 ? (
         <ul aria-label="Eligible fields" className="max-h-[30dvh] space-y-2 overflow-y-auto">
@@ -167,7 +169,7 @@ type ConsentProps = Pick<
   ReturnType<typeof useMemoryRequest>,
   'authorized' | 'authorize' | 'revoke' | 'send' | 'busy'
 > & { question: string }
-function ConsentActions({ busy, authorized, authorize, revoke, send, question }: ConsentProps) {
+export function ConsentActions({ busy, authorized, authorize, revoke, send, question }: ConsentProps) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {busy && !authorized && (

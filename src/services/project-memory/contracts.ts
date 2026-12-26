@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto'
+import { isChatGptReplyModel } from '@/lib/conversation/reply-selection-models'
+import { analysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
+import { managedWorkerModelSchema } from '@/lib/quality-journey/managed-worker-preferences'
 import { z } from 'zod'
 import type { Claim } from './types'
 
@@ -50,6 +53,11 @@ export const requestSchema = z
     ...scope,
     question: brief(800),
     messageId: id.optional(),
+    model: managedWorkerModelSchema.refine(isChatGptReplyModel).optional(),
+    planning: z
+      .object({ objective: z.string().trim().max(1200), browserGrant: analysisBrowserGrant })
+      .strict()
+      .optional(),
     binding: id,
     ids: z
       .array(id)

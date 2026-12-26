@@ -1,3 +1,5 @@
+import { reviewedPlan, validatePlanningPage } from './planning'
+import prisma from '@/config/db-config'
 import { randomUUID } from 'node:crypto'
 import { bindChatGptPlainReply } from '@/services/conversation/chatgpt-reply-provider'
 import { chatGptConnection } from '@/services/provider-connection/chatgpt-connection-service'
@@ -19,9 +21,23 @@ function assertGrant(token: string, fingerprint: string) {
   if (!g || g.expires <= Date.now() || g.fingerprint !== fingerprint) throw Error('Expired authorization')
   return g
 }
+async function validateComposer(context: Context, request: RequestScope, model?: string) {
+  validatePlanningPage(request)
+  if (request.model && model && request.model !== model) throw Error('Model changed')
+  if (request.planning) {
+    if (!request.model) throw Error('Select a planning model')
+    const { environmentId: id, scopeVersion, baseUrl } = request.planning.browserGrant
+    const env = await prisma.environment.findFirstOrThrow({
+      where: { id, scopeVersion, targetProjectId: context.projectId, archivedAt: null },
+      select: { baseUrl: true },
+    })
+    if (new URL(env.baseUrl).href !== baseUrl) throw Error('Environment changed')
+  }
+}
 async function resolve(context: Context, input: RequestScope) {
   const request = requestSchema.parse(input)
   const a = await access(context)
+  await validateComposer(context, request, a.model)
   const view = await viewFor(a)
   if (!view.canAsk || view.binding !== request.binding || !a.scope.accountKey) throw Error('Binding changed')
   if (request.environmentId && !view.environments.some(e => e.id === request.environmentId))
@@ -33,7 +49,14 @@ async function resolve(context: Context, input: RequestScope) {
     if (!e || !eligibleForScope(e, request.environmentId, request.route)) throw Error('Ineligible source')
     return e
   })
-  return { a, accountKey: a.scope.accountKey, request, selected, fingerprint: digest(a.stamp, request) }
+  return {
+    a,
+    accountKey: a.scope.accountKey,
+    request,
+    selected,
+    sourceVersion: view.sourceVersion,
+    fingerprint: digest(a.stamp, request),
+  }
 }
 export async function authorize(context: Context, request: RequestScope) {
   const { fingerprint } = await resolve(context, request)
@@ -44,7 +67,7 @@ export async function authorize(context: Context, request: RequestScope) {
   return { token }
 }
 export async function ask(context: Context, input: RequestScope, token: string) {
-  const { a, accountKey, request, selected, fingerprint } = await resolve(context, input)
+  const { a, accountKey, request, selected, sourceVersion, fingerprint } = await resolve(context, input)
   const grant = assertGrant(token, fingerprint)
   if (grant.used) throw Error('Already sent')
   grant.used = true
@@ -53,6 +76,7 @@ export async function ask(context: Context, input: RequestScope, token: string) 
     const validateMemory = async () => {
       assertGrant(token, fingerprint)
       const scope = await access(context)
+      await validateComposer(context, request, scope.model)
       if (scope.stamp !== a.stamp || (await viewFor(scope)).binding !== request.binding) throw Error('Evidence changed')
       assertGrant(token, fingerprint)
     }
@@ -62,7 +86,7 @@ export async function ask(context: Context, input: RequestScope, token: string) 
       assertGrant(token, fingerprint)
       return credential
     }
-    const bound = await bindChatGptPlainReply(credentialForTurn, signal, a.model)
+    const bound = await bindChatGptPlainReply(credentialForTurn, signal, request.model ?? a.model)
     if (bound.status !== 'ready') throw Error('Model unavailable')
     const tools = memoryTools(selected, request)
     const result = await bound.send(
@@ -82,6 +106,14 @@ export async function ask(context: Context, input: RequestScope, token: string) 
     return {
       answer: result.text + (missing ? '\nClarify the expectation before proposing checks.' : ''),
       proposal,
+      plan: request.planning
+        ? reviewedPlan(
+            { ...request.planning, accountKey, projectId: context.projectId, model: request.model ?? a.model },
+            tools.read() ?? [],
+            tools.checks(),
+            sourceVersion,
+          )
+        : undefined,
     }
   } finally {
     revoke(token)

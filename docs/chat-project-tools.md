@@ -150,7 +150,16 @@ The reports and execution catalogues expose `review_feature_history` for provide
 
 ## Project memory requests
 
-The [Project memory dialog](product/chat.md#project-memory) offers an isolated request on Chat and
+An eligible plain ChatGPT reply may use the terminal tool `capture_chat_facts` as its only
+action on the initial response. It takes a reply and up to six assertion or inference proposals
+with short labels, a value excerpt and an optional exact route. The local validator requires
+a single-line message of at most 800 characters, an unambiguous path, bounded word matches
+and sensitive-data filters. It cannot establish the truth of labels, interpretations or excerpts.
+Only the winning completed journal transition can persist provisional claims, scoped to the
+source message, account and project. Captured pairs are excluded from automatic history.
+No extra model call or access to the ledger is granted by capture.
+
+The [composers and memory dialog](product/chat.md#project-memory) offer an isolated request on Chat and
 Journey pages. Ordinary Send, background Journey workers, title generation and native CLI calls have no
 new data grant. The ChatGPT integration uses the signed-in Responses transport, workspace discovery and
 the existing four-call budget. Existing Journey discussion and Chat context remain separate. Memory
@@ -164,11 +173,23 @@ and tool definitions. A valid `read_project_memory` call may then retrieve the s
 property, preview, route, kind, status, approval mode, citation and group. IDs are for correlation.
 Project and account IDs, unrelated turns, raw reports, selectors and private browser sessions are
 excluded. `propose_project_memory` and `draft_memory_checks` return local suggestions. Only the user
-can save a proposal. The account's supported lookup model is used on new pages. Existing discussions
-use a compatible bound ChatGPT model. Native tool-result transfer requires separate review.
+can save a proposal from the dialog. Composer requests use the selected model. Existing discussions
+require a compatible bound ChatGPT model. Native tool-result transfer requires separate review.
+
+A Journey with one explicit environment page and interactive approval can adopt typed checks
+citing a single direct, fresh, established Journey requirement on that page. The user reviews
+the displayed lines separately from the one-use lookup. Starting the Journey persists those
+checks with versioned source references as part of its normal immutable brief. This is durable
+input for later stages. Raw lookup results and the authorization are excluded. Confirmation
+rechecks the account, model, objective, page, environment version, current source set, approval,
+and exact lines in the draft transaction. A five-minute in-process receipt binds one draft and
+cannot dispatch a request. Editing or reopening requires fresh review. The analyzer must cite
+each selected line with a separate requirement and obligation. Reusing a check does not create
+independent confirmation. The usual approval and execution gates still apply.
 
 SQLite stores explicit claims and pointers to derived evidence. Commands that delete source messages
-or cases cascade to their linked entries. The index refreshes when opened or refreshed. It reads
+or cases cascade to their linked entries. Manual case saves and managed design inspections
+index eligible evidence locally after commit. Local reads reconcile missed updates. Each view reads
 up to 40 completed eligible message pairs, 60 active case candidates, 20 healthy completed run links,
 12 public Journey candidates, 96 Journey fields and 100 older evidence pointers per view. Linked
 Chat sources are revalidated separately from the picker. A single typed navigation can bind test

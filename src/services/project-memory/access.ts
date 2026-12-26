@@ -75,6 +75,7 @@ function present(a: Access, state: Awaited<ReturnType<typeof snapshot>>): View {
   const binding = digest(a.stamp, state.sourceVersion, entries, environments, messages, limited)
   return {
     binding,
+    sourceVersion: state.sourceVersion,
     entries,
     messages: messages.map(({ id, text }) => ({ id, text })),
     environments: environments.map(({ id, name }) => ({ id, name })),

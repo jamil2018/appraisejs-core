@@ -14,6 +14,8 @@ import {
 import { withProjectScope } from '@/lib/project-scope'
 import type { ConversationMessage } from '@/services/conversation/conversation-service'
 
+import { capturedSource } from '@/lib/conversation/chat-capture-marker'
+import { ChatCapturedFacts } from './chat-captured-facts'
 import { ChatReplyMarkdown } from './chat-reply-markdown'
 import { ChatHistoricalRerunCard } from './chat-historical-rerun-card'
 import { ChatSuiteOffer } from './chat-suite-offer'
@@ -38,6 +40,8 @@ function MessageRecord({
   record: ConversationRecord
   autonomy?: JourneyAutonomy
 }) {
+  const sourceId = capturedSource(record)
+  if (sourceId) return <ChatCapturedFacts context={{ projectId, conversationId }} sourceId={sourceId} />
   if (record.kind === 'TEST_SUITE' && record.destination === 'create' && record.suitePrefill) {
     return <ChatSuiteOffer scope={{ targetProjectId: projectId, conversationId, messageId }} />
   }

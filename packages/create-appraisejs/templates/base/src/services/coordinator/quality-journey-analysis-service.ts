@@ -1,3 +1,4 @@
+import { memoryRef } from '@/lib/quality-journey/memory-scope'
 import { regressionRef } from '@/lib/quality-journey/regression-scope'
 import { readAppManagedAnalysisCorrectionIssuanceInTransaction } from './app-managed-analysis-correction'
 import { parseAnalysisCriteriaFeedback } from '@/lib/quality-journey/analysis-feedback'
@@ -316,10 +317,11 @@ export function assertStructuredRequirementTraceability(requirementInput: unknow
     'risks',
     'desiredEvidenceSignals',
   ].filter(field => requirement[field as keyof typeof requirement] !== undefined)
-  const selected = new Set(requirement.includedScope?.map(regressionRef).filter((ref): ref is string => !!ref))
+  const refsForLine = (line: string) => regressionRef(line) ?? memoryRef(line)
+  const selected = new Set(requirement.includedScope?.map(refsForLine).filter((ref): ref is string => !!ref))
   const seen = new Set<string>()
   for (const item of charter.requirements) {
-    const refs = item.sourceRefs.filter(ref => /^regression\.[a-f0-9]{24}$/.test(ref))
+    const refs = item.sourceRefs.filter(ref => /^(?:regression\.[a-f0-9]{24}$|memory\.)/.test(ref))
     if (!refs.length) continue
     const ref = refs[0]
     if (
@@ -330,10 +332,11 @@ export function assertStructuredRequirementTraceability(requirementInput: unknow
       item.sourceRefs.includes('intake.objective') ||
       !charter.obligations.some(row => row.requirementId === item.requirementId)
     )
-      throw new ServiceError('Each selected regression needs its own requirement and check.', 'CONFLICT')
+      throw new ServiceError('Each selected regression or memory item needs its own requirement and check.', 'CONFLICT')
     seen.add(ref)
   }
-  if (seen.size !== selected.size) throw new ServiceError('Analysis omitted a selected regression check.', 'CONFLICT')
+  if (seen.size !== selected.size)
+    throw new ServiceError('Analysis omitted a selected regression check or memory item.', 'CONFLICT')
   const isStructured = requirement.schemaVersion !== undefined || suppliedFields.length > 0
   if (!isStructured) return
   const sourceRefs = new Set(charter.requirements.flatMap(item => item.sourceRefs))

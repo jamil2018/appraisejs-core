@@ -168,30 +168,34 @@ async function requirements(
     '?project=' +
     encodeURIComponent(targetProjectId)
   if (charter.requirements.length > requirementLimit) onLimit?.()
-  return charter.requirements.slice(0, requirementLimit).map((req): Source => {
-    // A multi-page charter may have a shared high-level requirement. Never assign it the first page by default.
-    const pages = charter.obligations
-      .filter(o => o.requirementId === req.requirementId)
-      .map(o => criterionPage({ behavior: o.statement }))
-    const named = criterionPage({ behavior: req.statement })
-    const page = named ?? pages[0] ?? (groups.length === 1 ? groups[0].route : '')
-    const consistent = pages.every(path => path === page || (!path && (named || groups.length === 1)))
-    const route = groups.some(group => group.route === page) && consistent ? page : ''
-    return {
-      kind: 'REQUIREMENT',
-      sourceId: 'requirement:' + journey.id + ':' + req.requirementId,
-      revision,
-      subject,
-      property: 'Requirement ' + req.requirementId,
-      value: req.statement,
-      environmentId,
-      route,
-      mode,
-      href,
-      group: decision.artifact.id,
-      recordedAt: decision.createdAt,
-    }
-  })
+  // Reusing a cited check is not independent corroboration of its source.
+  return charter.requirements
+    .slice(0, requirementLimit)
+    .filter(req => !req.sourceRefs.some(ref => ref.startsWith('memory.')))
+    .map((req): Source => {
+      // A multi-page charter may have a shared high-level requirement. Never assign it the first page by default.
+      const pages = charter.obligations
+        .filter(o => o.requirementId === req.requirementId)
+        .map(o => criterionPage({ behavior: o.statement }))
+      const named = criterionPage({ behavior: req.statement })
+      const page = named ?? pages[0] ?? (groups.length === 1 ? groups[0].route : '')
+      const consistent = pages.every(path => path === page || (!path && (named || groups.length === 1)))
+      const route = groups.some(group => group.route === page) && consistent ? page : ''
+      return {
+        kind: 'REQUIREMENT',
+        sourceId: 'requirement:' + journey.id + ':' + req.requirementId,
+        revision,
+        subject,
+        property: 'Requirement ' + req.requirementId,
+        value: req.statement,
+        environmentId,
+        route,
+        mode,
+        href,
+        group: decision.artifact.id,
+        recordedAt: decision.createdAt,
+      }
+    })
 }
 
 function publicPage(preview: Preview, page: Preview['pages'][number]) {
@@ -293,11 +297,13 @@ export async function journeySources(
   db: Db,
   { projectId: targetProjectId, accountKey }: { projectId: string; accountKey?: string },
   onLimit?: () => void,
+  journeyId?: string,
 ): Promise<Source[]> {
   if (!accountKey) return []
   const journeys = await db.qualityJourney.findMany({
     where: {
       targetProjectId,
+      ...(journeyId ? { id: journeyId } : {}),
       managedWorkerProvider: 'CHATGPT',
       managedChatGptAccountKey: accountKey,
       hostingMode: 'APP_SERVER_LOCAL_V1',
