@@ -1,0 +1,83 @@
+{
+  "beforeFirstMemoryLoad": {
+    "manual": [
+      {
+        "id": "589ffb8ab6b3a4bbff1cdc499275135ef6ecee4f696609253fcf66f93cd76b28",
+        "sourceId": "cdea1813-4950-4a34-8f7a-9e798bef570d",
+        "revision": "82b99ba493c5ece00ed502cfc1fab93062d06cef96d8260cf77a994f867c02dd",
+        "kind": "TEST",
+        "targetProjectId": "fb8d1621-ca1b-4292-a7b7-08b4bcd9af3c",
+        "route": "/organizations",
+        "authority": "UNKNOWN"
+      }
+    ],
+    "managedInspection": [
+      {
+        "id": "3c709653d773fb46913ae744c5195a95d95be7b527555fb17232c7ae84ecd610",
+        "sourceId": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c:0:0",
+        "revision": "sha256:23e810b3696f5d9e434f0d1295707fe993751aa8e1f2842ca3eecacf6419ecc5",
+        "kind": "OBSERVATION",
+        "targetProjectId": "7ec09629-cc86-4179-9c1a-2dec779bad93",
+        "route": "/shipping",
+        "authority": "UNKNOWN"
+      },
+      {
+        "id": "9ae1f59605cad67cd7fbbc96d548546f4fc0ab2cc45f373fac3877a11ee539cc",
+        "sourceId": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c:0:2",
+        "revision": "sha256:23e810b3696f5d9e434f0d1295707fe993751aa8e1f2842ca3eecacf6419ecc5",
+        "kind": "OBSERVATION",
+        "targetProjectId": "7ec09629-cc86-4179-9c1a-2dec779bad93",
+        "route": "/shipping",
+        "authority": "UNKNOWN"
+      },
+      {
+        "id": "68471ad6c56e7a0ffd28d066ab4bcd7cb5112c1e0e17851e6ea9d47e6ce34788",
+        "sourceId": "requirement:qjy_d607a5c0-f852-4d55-a93b-858b504ba405:heading",
+        "revision": "sha256:8bb4cb9d49992b645313a4da04e8779c744176f2de1ebf464a419169a2959b6f",
+        "kind": "REQUIREMENT",
+        "targetProjectId": "7ec09629-cc86-4179-9c1a-2dec779bad93",
+        "route": "/shipping",
+        "authority": "DIRECT"
+      },
+      {
+        "id": "9666690557c3a4d573a57500365bbd827d7731a5d000432b9fc500c951554665",
+        "sourceId": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c:0:1",
+        "revision": "sha256:23e810b3696f5d9e434f0d1295707fe993751aa8e1f2842ca3eecacf6419ecc5",
+        "kind": "OBSERVATION",
+        "targetProjectId": "7ec09629-cc86-4179-9c1a-2dec779bad93",
+        "route": "/shipping",
+        "authority": "UNKNOWN"
+      }
+    ]
+  },
+  "manualRevisionsAfterEdit": [
+    {
+      "id": "589ffb8ab6b3a4bbff1cdc499275135ef6ecee4f696609253fcf66f93cd76b28",
+      "kind": "TEST",
+      "sourceId": "cdea1813-4950-4a34-8f7a-9e798bef570d",
+      "revision": "82b99ba493c5ece00ed502cfc1fab93062d06cef96d8260cf77a994f867c02dd",
+      "sourceGroup": "cdea1813-4950-4a34-8f7a-9e798bef570d",
+      "environmentId": "",
+      "route": "/organizations",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "e1a090e308d70ba48ea4fa4a23fbdb1df6684338a2c4b1b9176c2e1180405c07",
+      "kind": "TEST",
+      "sourceId": "cdea1813-4950-4a34-8f7a-9e798bef570d",
+      "revision": "8b37714e50a7e9654a4048848b8fe0d2105f48ca7552e66ed46486e4d0fbf3be",
+      "sourceGroup": "cdea1813-4950-4a34-8f7a-9e798bef570d",
+      "environmentId": "",
+      "route": "/organizations",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": null,
+      "property": null,
+      "value": null
+    }
+  ]
+}

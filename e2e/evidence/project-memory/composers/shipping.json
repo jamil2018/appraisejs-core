@@ -1,0 +1,816 @@
+[
+  {
+    "project": "c9671757-5279-42bf-b5e1-201aef973410",
+    "ledger": [
+      {
+        "id": "5d056da3c8b55799715c541109c884a9e7c5f85d264a80fc1f3c12a150bd4d39",
+        "kind": "OBSERVATION",
+        "sourceId": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d:0:1",
+        "revision": "sha256:f1c114ddaa8939f1f2467bfe5d5a95985cd44ec9b42b3001f36d4bf873955f5b",
+        "sourceGroup": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d",
+        "environmentId": "33b4624f-d72b-4c02-a461-5f13b4ca6a27",
+        "route": "/shipping",
+        "authority": "UNKNOWN",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "72872e1958ba057c673baead6fb76e43c9d2345625d5cf6cf718baff7498272e",
+        "kind": "OBSERVATION",
+        "sourceId": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d:0:2",
+        "revision": "sha256:f1c114ddaa8939f1f2467bfe5d5a95985cd44ec9b42b3001f36d4bf873955f5b",
+        "sourceGroup": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d",
+        "environmentId": "33b4624f-d72b-4c02-a461-5f13b4ca6a27",
+        "route": "/shipping",
+        "authority": "UNKNOWN",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "79ac5b408b88983c2d870922aea61991011a9d93eadef02735a028e00870387d",
+        "kind": "OBSERVATION",
+        "sourceId": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d:0:0",
+        "revision": "sha256:f1c114ddaa8939f1f2467bfe5d5a95985cd44ec9b42b3001f36d4bf873955f5b",
+        "sourceGroup": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d",
+        "environmentId": "33b4624f-d72b-4c02-a461-5f13b4ca6a27",
+        "route": "/shipping",
+        "authority": "UNKNOWN",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "a99b84c092ba993099dcdde0721905ac1c35653e8742d94ea5b3867c8f21ea6a",
+        "kind": "REQUIREMENT",
+        "sourceId": "requirement:qjy_c6a45640-79b2-4981-99cf-89717dcad290:heading",
+        "revision": "sha256:67154ca4c999d4019b08fc514d173702b1cb493da8be219781df2650dfb0604a",
+        "sourceGroup": "qja_3a104adfdc372d1e416a4554",
+        "environmentId": "33b4624f-d72b-4c02-a461-5f13b4ca6a27",
+        "route": "/shipping",
+        "authority": "DIRECT",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "51be367f77cf82aa69f4fbbcce8fd2303e89a8628d53c6225b573f81245f377d",
+        "kind": "OBSERVATION",
+        "sourceId": "qjb_b5931ee5-2e5a-44a0-a676-4da8e8e2a678:0:0",
+        "revision": "sha256:69dcf853017a3acb5c8fd4eb869ef8fe3844754a356ac8f0596512734962c7fa",
+        "sourceGroup": "qjb_b5931ee5-2e5a-44a0-a676-4da8e8e2a678",
+        "environmentId": "33b4624f-d72b-4c02-a461-5f13b4ca6a27",
+        "route": "/shipping",
+        "authority": "UNKNOWN",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "86da5cf28f3b471e19dc6260e57a7a46d094d28f1498f673e22a4d7aa6758a74",
+        "kind": "REQUIREMENT",
+        "sourceId": "requirement:qjy_e5f91b68-9f46-4c5e-acb3-77f7b828f1b9:minimum",
+        "revision": "sha256:2d75114afce3148dde057c8b4454ddbe7bd8ca00cee32360b5cba91f9b351007",
+        "sourceGroup": "qja_630c440cf5f46827e008854a",
+        "environmentId": "33b4624f-d72b-4c02-a461-5f13b4ca6a27",
+        "route": "/shipping",
+        "authority": "DIRECT",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      }
+    ],
+    "reviewDecisions": [
+      {
+        "journeyId": "qjy_c6a45640-79b2-4981-99cf-89717dcad290",
+        "analysisRevisionId": "2e5f2a08-9ba7-40e1-983d-b494bb57711a",
+        "artifactRecordId": "qja_3a104adfdc372d1e416a4554",
+        "contentHash": "sha256:083281dbb1d921b20ba8b1d3435225ce4960b36c7d0603c51da53fe45ee8a4e1",
+        "decision": "APPROVED",
+        "actor": "USER",
+        "approvalMode": "DIRECT"
+      },
+      {
+        "journeyId": "qjy_e5f91b68-9f46-4c5e-acb3-77f7b828f1b9",
+        "analysisRevisionId": "3995d43a-d273-4e9e-8618-c9053804be71",
+        "artifactRecordId": "qja_630c440cf5f46827e008854a",
+        "contentHash": "sha256:baeee6014bed7df6b6e87423e67e84dd5072168e73877ca75b2d96a73edf1b51",
+        "decision": "APPROVED",
+        "actor": "USER",
+        "approvalMode": "DIRECT"
+      }
+    ],
+    "ownedBrowser": [
+      {
+        "journeyId": "qjy_c6a45640-79b2-4981-99cf-89717dcad290",
+        "contentHash": "sha256:f1c114ddaa8939f1f2467bfe5d5a95985cd44ec9b42b3001f36d4bf873955f5b",
+        "pages": [
+          {
+            "controls": [
+              {
+                "enabled": true,
+                "name": "Explore",
+                "region": "main",
+                "role": "heading"
+              },
+              {
+                "enabled": true,
+                "name": "Cart 59 USD shipping paid",
+                "region": "main",
+                "role": "button"
+              },
+              {
+                "enabled": true,
+                "name": "Cart 60 USD shipping free",
+                "region": "main",
+                "role": "button"
+              }
+            ],
+            "observed": true,
+            "path": "/shipping"
+          }
+        ]
+      },
+      {
+        "journeyId": "qjy_e5f91b68-9f46-4c5e-acb3-77f7b828f1b9",
+        "contentHash": "sha256:69dcf853017a3acb5c8fd4eb869ef8fe3844754a356ac8f0596512734962c7fa",
+        "pages": [
+          {
+            "controls": [
+              {
+                "enabled": true,
+                "name": "Explore",
+                "region": "main",
+                "role": "heading"
+              }
+            ],
+            "observed": true,
+            "path": "/shipping"
+          }
+        ]
+      },
+      {
+        "journeyId": "qjy_21c70592-1e1f-4336-ae54-fabf717dbb05",
+        "contentHash": "sha256:752120f645d966df1ded35f1e296e53f437efe7fde20c70fa3c0724c402d2669",
+        "pages": [
+          {
+            "controls": [
+              {
+                "enabled": true,
+                "name": "Explore",
+                "region": "main",
+                "role": "heading"
+              },
+              {
+                "enabled": true,
+                "name": "Cart 74 USD shipping free",
+                "region": "main",
+                "role": "button"
+              },
+              {
+                "enabled": true,
+                "name": "Cart 75 USD shipping free",
+                "region": "main",
+                "role": "button"
+              }
+            ],
+            "observed": true,
+            "path": "/shipping"
+          }
+        ]
+      }
+    ],
+    "receivedByDouble": [
+      {
+        "question": "Which boundary checks should we design for delivery?",
+        "available": [
+          "read_project_memory",
+          "propose_project_memory",
+          "draft_memory_checks"
+        ],
+        "entries": [
+          {
+            "id": "5d056da3c8b55799715c541109c884a9e7c5f85d264a80fc1f3c12a150bd4d39",
+            "group": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d",
+            "subject": "Cart 59 USD shipping paid",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "72872e1958ba057c673baead6fb76e43c9d2345625d5cf6cf718baff7498272e",
+            "group": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d",
+            "subject": "Cart 60 USD shipping free",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          }
+        ],
+        "next": {
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "Ask for a reviewed expectation."
+            }
+          ]
+        }
+      },
+      {
+        "question": "Which boundary checks should we design for delivery?",
+        "available": [
+          "read_project_memory",
+          "propose_project_memory",
+          "draft_memory_checks"
+        ],
+        "entries": [
+          {
+            "id": "5d056da3c8b55799715c541109c884a9e7c5f85d264a80fc1f3c12a150bd4d39",
+            "group": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d",
+            "subject": "Cart 59 USD shipping paid",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "72872e1958ba057c673baead6fb76e43c9d2345625d5cf6cf718baff7498272e",
+            "group": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d",
+            "subject": "Cart 60 USD shipping free",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "86da5cf28f3b471e19dc6260e57a7a46d094d28f1498f673e22a4d7aa6758a74",
+            "group": "qja_630c440cf5f46827e008854a",
+            "subject": "Free shipping",
+            "property": "Requirement minimum",
+            "value": "Free shipping starts at $75. The Explore heading is visible to visitors.",
+            "route": "/shipping",
+            "kind": "REQUIREMENT",
+            "status": "ESTABLISHED",
+            "mode": "DIRECT"
+          }
+        ],
+        "next": {
+          "type": "function_call",
+          "name": "draft_memory_checks",
+          "arguments": "{\"basis\":[\"86da5cf28f3b471e19dc6260e57a7a46d094d28f1498f673e22a4d7aa6758a74\"],\"checks\":[\"Expect paid shipping at $74\",\"Expect free shipping at $75\"]}",
+          "call_id": "draft_memory_checks"
+        }
+      },
+      {
+        "question": "Which boundary checks should we design for delivery? Check /shipping",
+        "available": [
+          "read_project_memory",
+          "propose_project_memory",
+          "draft_memory_checks"
+        ],
+        "entries": [
+          {
+            "id": "5d056da3c8b55799715c541109c884a9e7c5f85d264a80fc1f3c12a150bd4d39",
+            "group": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d",
+            "subject": "Cart 59 USD shipping paid",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "72872e1958ba057c673baead6fb76e43c9d2345625d5cf6cf718baff7498272e",
+            "group": "qjb_47239bb6-27f8-4f19-8413-85bd4ea68b7d",
+            "subject": "Cart 60 USD shipping free",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "86da5cf28f3b471e19dc6260e57a7a46d094d28f1498f673e22a4d7aa6758a74",
+            "group": "qja_630c440cf5f46827e008854a",
+            "subject": "Free shipping",
+            "property": "Requirement minimum",
+            "value": "Free shipping starts at $75. The Explore heading is visible to visitors.",
+            "route": "/shipping",
+            "kind": "REQUIREMENT",
+            "status": "ESTABLISHED",
+            "mode": "DIRECT"
+          }
+        ],
+        "next": {
+          "type": "function_call",
+          "name": "draft_memory_checks",
+          "arguments": "{\"basis\":[\"86da5cf28f3b471e19dc6260e57a7a46d094d28f1498f673e22a4d7aa6758a74\"],\"checks\":[\"Expect paid shipping at $74\",\"Expect free shipping at $75\"]}",
+          "call_id": "draft_memory_checks"
+        }
+      }
+    ],
+    "analysis": {
+      "journeyId": "qjy_21c70592-1e1f-4336-ae54-fabf717dbb05",
+      "id": "qja_9f6b9c48b0417e81fe1d4b3d",
+      "hash": "sha256:058bfc6ac29efae94ba790c021d55c08c7fcefc279891b66bf240a3c2acd659a",
+      "requirements": [
+        {
+          "requirementId": "heading",
+          "sourceRefs": [
+            "intake.objective",
+            "intake.environmentIds"
+          ],
+          "statement": "The Explore heading is visible to visitors."
+        },
+        {
+          "requirementId": "boundary-0",
+          "sourceRefs": [
+            "intake.includedScope",
+            "memory.86da5cf28f3b471e19dc6260e57a7a46d094d28f1498f673e22a4d7aa6758a74.0"
+          ],
+          "statement": "/shipping — Expect paid shipping at $74"
+        },
+        {
+          "requirementId": "boundary-1",
+          "sourceRefs": [
+            "intake.includedScope",
+            "memory.86da5cf28f3b471e19dc6260e57a7a46d094d28f1498f673e22a4d7aa6758a74.1"
+          ],
+          "statement": "/shipping — Expect free shipping at $75"
+        }
+      ],
+      "obligations": [
+        {
+          "acceptanceSignals": [
+            "The Explore heading is visible to visitors."
+          ],
+          "obligationId": "check-heading",
+          "requirementId": "heading",
+          "statement": "The Explore heading is visible to visitors."
+        },
+        {
+          "acceptanceSignals": [
+            "/shipping — Expect paid shipping at $74"
+          ],
+          "obligationId": "check-boundary-0",
+          "requirementId": "boundary-0",
+          "statement": "/shipping — Expect paid shipping at $74"
+        },
+        {
+          "acceptanceSignals": [
+            "/shipping — Expect free shipping at $75"
+          ],
+          "obligationId": "check-boundary-1",
+          "requirementId": "boundary-1",
+          "statement": "/shipping — Expect free shipping at $75"
+        }
+      ],
+      "objectives": [
+        "Which boundary checks should we design for delivery? Check http://127.0.0.1:46417/shipping"
+      ]
+    },
+    "independentBrowserAssertions": [
+      {
+        "cart": 74,
+        "expected": "paid",
+        "actual": "free",
+        "result": "FAIL",
+        "signal": "Cart 74 USD shipping free"
+      },
+      {
+        "cart": 75,
+        "expected": "free",
+        "actual": "free",
+        "result": "MATCH",
+        "signal": "Cart 75 USD shipping free"
+      }
+    ]
+  },
+  {
+    "project": "7ec09629-cc86-4179-9c1a-2dec779bad93",
+    "ledger": [
+      {
+        "id": "3c709653d773fb46913ae744c5195a95d95be7b527555fb17232c7ae84ecd610",
+        "kind": "OBSERVATION",
+        "sourceId": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c:0:0",
+        "revision": "sha256:23e810b3696f5d9e434f0d1295707fe993751aa8e1f2842ca3eecacf6419ecc5",
+        "sourceGroup": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c",
+        "environmentId": "666d5d43-cc84-4fe0-849f-e5505213594a",
+        "route": "/shipping",
+        "authority": "UNKNOWN",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "9666690557c3a4d573a57500365bbd827d7731a5d000432b9fc500c951554665",
+        "kind": "OBSERVATION",
+        "sourceId": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c:0:1",
+        "revision": "sha256:23e810b3696f5d9e434f0d1295707fe993751aa8e1f2842ca3eecacf6419ecc5",
+        "sourceGroup": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c",
+        "environmentId": "666d5d43-cc84-4fe0-849f-e5505213594a",
+        "route": "/shipping",
+        "authority": "UNKNOWN",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "9ae1f59605cad67cd7fbbc96d548546f4fc0ab2cc45f373fac3877a11ee539cc",
+        "kind": "OBSERVATION",
+        "sourceId": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c:0:2",
+        "revision": "sha256:23e810b3696f5d9e434f0d1295707fe993751aa8e1f2842ca3eecacf6419ecc5",
+        "sourceGroup": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c",
+        "environmentId": "666d5d43-cc84-4fe0-849f-e5505213594a",
+        "route": "/shipping",
+        "authority": "UNKNOWN",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "68471ad6c56e7a0ffd28d066ab4bcd7cb5112c1e0e17851e6ea9d47e6ce34788",
+        "kind": "REQUIREMENT",
+        "sourceId": "requirement:qjy_d607a5c0-f852-4d55-a93b-858b504ba405:heading",
+        "revision": "sha256:8bb4cb9d49992b645313a4da04e8779c744176f2de1ebf464a419169a2959b6f",
+        "sourceGroup": "qja_ca148187d842d36bba9d9961",
+        "environmentId": "666d5d43-cc84-4fe0-849f-e5505213594a",
+        "route": "/shipping",
+        "authority": "DIRECT",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "c3d2e01834c179bbe9ccdcc03860a2234da54030ba33771208d1bbcffcffb050",
+        "kind": "OBSERVATION",
+        "sourceId": "qjb_8202d42d-1887-4959-911e-c17451d16ccb:0:0",
+        "revision": "sha256:05ad3930b44f8a026653b63ce0e00e1cf448da0bc1e818b2c97c4aeb9aa0be04",
+        "sourceGroup": "qjb_8202d42d-1887-4959-911e-c17451d16ccb",
+        "environmentId": "666d5d43-cc84-4fe0-849f-e5505213594a",
+        "route": "/shipping",
+        "authority": "UNKNOWN",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      },
+      {
+        "id": "cd69fc17c0ab05563203da95d1ae9eae34d587fd568bcf21b755d65cb18bef4f",
+        "kind": "REQUIREMENT",
+        "sourceId": "requirement:qjy_30f8a79f-5b6f-47c6-97e6-a5829927276c:minimum",
+        "revision": "sha256:47c3cf1ca6be9f1b9cbba79ad2457a85997faf2e0ae31a3870ccc88d11171691",
+        "sourceGroup": "qja_0f6b7137dac04be096b6dc49",
+        "environmentId": "666d5d43-cc84-4fe0-849f-e5505213594a",
+        "route": "/shipping",
+        "authority": "DIRECT",
+        "predecessor": null,
+        "subject": null,
+        "property": null,
+        "value": null
+      }
+    ],
+    "reviewDecisions": [
+      {
+        "journeyId": "qjy_d607a5c0-f852-4d55-a93b-858b504ba405",
+        "analysisRevisionId": "f82616a3-c911-415c-bda6-92faca410853",
+        "artifactRecordId": "qja_ca148187d842d36bba9d9961",
+        "contentHash": "sha256:54e469895cf700c49ff30c31199ee4a7e4ce03baf86c86fc4c52746466208fed",
+        "decision": "APPROVED",
+        "actor": "USER",
+        "approvalMode": "DIRECT"
+      },
+      {
+        "journeyId": "qjy_30f8a79f-5b6f-47c6-97e6-a5829927276c",
+        "analysisRevisionId": "abda2fd5-0e29-4501-ab9d-dd36d8efb88e",
+        "artifactRecordId": "qja_0f6b7137dac04be096b6dc49",
+        "contentHash": "sha256:fb5e50263dbd21559eca63a071915be21031a77e6e8e05149112950a23cae096",
+        "decision": "APPROVED",
+        "actor": "USER",
+        "approvalMode": "DIRECT"
+      }
+    ],
+    "ownedBrowser": [
+      {
+        "journeyId": "qjy_d607a5c0-f852-4d55-a93b-858b504ba405",
+        "contentHash": "sha256:23e810b3696f5d9e434f0d1295707fe993751aa8e1f2842ca3eecacf6419ecc5",
+        "pages": [
+          {
+            "controls": [
+              {
+                "enabled": true,
+                "name": "Explore",
+                "region": "main",
+                "role": "heading"
+              },
+              {
+                "enabled": true,
+                "name": "Cart 59 USD shipping paid",
+                "region": "main",
+                "role": "button"
+              },
+              {
+                "enabled": true,
+                "name": "Cart 60 USD shipping free",
+                "region": "main",
+                "role": "button"
+              }
+            ],
+            "observed": true,
+            "path": "/shipping"
+          }
+        ]
+      },
+      {
+        "journeyId": "qjy_30f8a79f-5b6f-47c6-97e6-a5829927276c",
+        "contentHash": "sha256:05ad3930b44f8a026653b63ce0e00e1cf448da0bc1e818b2c97c4aeb9aa0be04",
+        "pages": [
+          {
+            "controls": [
+              {
+                "enabled": true,
+                "name": "Explore",
+                "region": "main",
+                "role": "heading"
+              }
+            ],
+            "observed": true,
+            "path": "/shipping"
+          }
+        ]
+      },
+      {
+        "journeyId": "qjy_28d99181-f295-4533-9144-4fe29533728c",
+        "contentHash": "sha256:8856be4a3f67ef60db9398ebd62fa9833bf7d04f4945532ce8e55c5ad6f42886",
+        "pages": [
+          {
+            "controls": [
+              {
+                "enabled": true,
+                "name": "Explore",
+                "region": "main",
+                "role": "heading"
+              },
+              {
+                "enabled": true,
+                "name": "Cart 74 USD shipping free",
+                "region": "main",
+                "role": "button"
+              },
+              {
+                "enabled": true,
+                "name": "Cart 75 USD shipping free",
+                "region": "main",
+                "role": "button"
+              }
+            ],
+            "observed": true,
+            "path": "/shipping"
+          }
+        ]
+      }
+    ],
+    "receivedByDouble": [
+      {
+        "question": "Which boundary checks should we design for delivery?",
+        "available": [
+          "read_project_memory",
+          "propose_project_memory",
+          "draft_memory_checks"
+        ],
+        "entries": [
+          {
+            "id": "9666690557c3a4d573a57500365bbd827d7731a5d000432b9fc500c951554665",
+            "group": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c",
+            "subject": "Cart 59 USD shipping paid",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "9ae1f59605cad67cd7fbbc96d548546f4fc0ab2cc45f373fac3877a11ee539cc",
+            "group": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c",
+            "subject": "Cart 60 USD shipping free",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          }
+        ],
+        "next": {
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "Ask for a reviewed expectation."
+            }
+          ]
+        }
+      },
+      {
+        "question": "Which boundary checks should we design for delivery?",
+        "available": [
+          "read_project_memory",
+          "propose_project_memory",
+          "draft_memory_checks"
+        ],
+        "entries": [
+          {
+            "id": "9666690557c3a4d573a57500365bbd827d7731a5d000432b9fc500c951554665",
+            "group": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c",
+            "subject": "Cart 59 USD shipping paid",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "9ae1f59605cad67cd7fbbc96d548546f4fc0ab2cc45f373fac3877a11ee539cc",
+            "group": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c",
+            "subject": "Cart 60 USD shipping free",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "cd69fc17c0ab05563203da95d1ae9eae34d587fd568bcf21b755d65cb18bef4f",
+            "group": "qja_0f6b7137dac04be096b6dc49",
+            "subject": "Free shipping",
+            "property": "Requirement minimum",
+            "value": "Free shipping starts at $75. The Explore heading is visible to visitors.",
+            "route": "/shipping",
+            "kind": "REQUIREMENT",
+            "status": "ESTABLISHED",
+            "mode": "DIRECT"
+          }
+        ],
+        "next": {
+          "type": "function_call",
+          "name": "draft_memory_checks",
+          "arguments": "{\"basis\":[\"cd69fc17c0ab05563203da95d1ae9eae34d587fd568bcf21b755d65cb18bef4f\"],\"checks\":[\"Expect paid shipping at $74\",\"Expect free shipping at $75\"]}",
+          "call_id": "draft_memory_checks"
+        }
+      },
+      {
+        "question": "Which boundary checks should we design for delivery? Check /shipping",
+        "available": [
+          "read_project_memory",
+          "propose_project_memory",
+          "draft_memory_checks"
+        ],
+        "entries": [
+          {
+            "id": "9666690557c3a4d573a57500365bbd827d7731a5d000432b9fc500c951554665",
+            "group": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c",
+            "subject": "Cart 59 USD shipping paid",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "9ae1f59605cad67cd7fbbc96d548546f4fc0ab2cc45f373fac3877a11ee539cc",
+            "group": "qjb_6c720a9e-63e1-4036-ab2b-32648480402c",
+            "subject": "Cart 60 USD shipping free",
+            "property": "main button",
+            "value": "Visible and enabled",
+            "route": "/shipping",
+            "kind": "OBSERVATION",
+            "status": "PROVISIONAL",
+            "mode": "UNKNOWN"
+          },
+          {
+            "id": "cd69fc17c0ab05563203da95d1ae9eae34d587fd568bcf21b755d65cb18bef4f",
+            "group": "qja_0f6b7137dac04be096b6dc49",
+            "subject": "Free shipping",
+            "property": "Requirement minimum",
+            "value": "Free shipping starts at $75. The Explore heading is visible to visitors.",
+            "route": "/shipping",
+            "kind": "REQUIREMENT",
+            "status": "ESTABLISHED",
+            "mode": "DIRECT"
+          }
+        ],
+        "next": {
+          "type": "function_call",
+          "name": "draft_memory_checks",
+          "arguments": "{\"basis\":[\"cd69fc17c0ab05563203da95d1ae9eae34d587fd568bcf21b755d65cb18bef4f\"],\"checks\":[\"Expect paid shipping at $74\",\"Expect free shipping at $75\"]}",
+          "call_id": "draft_memory_checks"
+        }
+      }
+    ],
+    "analysis": {
+      "journeyId": "qjy_28d99181-f295-4533-9144-4fe29533728c",
+      "id": "qja_a2bc3fa8b358d5a09c9e5cad",
+      "hash": "sha256:d567d5c657bf9254a72711b76a6768dc7e466a7cdc4774ec2115f22d5495c82e",
+      "requirements": [
+        {
+          "requirementId": "heading",
+          "sourceRefs": [
+            "intake.objective",
+            "intake.environmentIds"
+          ],
+          "statement": "The Explore heading is visible to visitors."
+        },
+        {
+          "requirementId": "boundary-0",
+          "sourceRefs": [
+            "intake.includedScope",
+            "memory.cd69fc17c0ab05563203da95d1ae9eae34d587fd568bcf21b755d65cb18bef4f.0"
+          ],
+          "statement": "/shipping — Expect paid shipping at $74"
+        },
+        {
+          "requirementId": "boundary-1",
+          "sourceRefs": [
+            "intake.includedScope",
+            "memory.cd69fc17c0ab05563203da95d1ae9eae34d587fd568bcf21b755d65cb18bef4f.1"
+          ],
+          "statement": "/shipping — Expect free shipping at $75"
+        }
+      ],
+      "obligations": [
+        {
+          "acceptanceSignals": [
+            "The Explore heading is visible to visitors."
+          ],
+          "obligationId": "check-heading",
+          "requirementId": "heading",
+          "statement": "The Explore heading is visible to visitors."
+        },
+        {
+          "acceptanceSignals": [
+            "/shipping — Expect paid shipping at $74"
+          ],
+          "obligationId": "check-boundary-0",
+          "requirementId": "boundary-0",
+          "statement": "/shipping — Expect paid shipping at $74"
+        },
+        {
+          "acceptanceSignals": [
+            "/shipping — Expect free shipping at $75"
+          ],
+          "obligationId": "check-boundary-1",
+          "requirementId": "boundary-1",
+          "statement": "/shipping — Expect free shipping at $75"
+        }
+      ],
+      "objectives": [
+        "Which boundary checks should we design for delivery? Check http://127.0.0.1:41351/shipping"
+      ]
+    },
+    "independentBrowserAssertions": [
+      {
+        "cart": 74,
+        "expected": "paid",
+        "actual": "free",
+        "result": "FAIL",
+        "signal": "Cart 74 USD shipping free"
+      },
+      {
+        "cart": 75,
+        "expected": "free",
+        "actual": "free",
+        "result": "MATCH",
+        "signal": "Cart 75 USD shipping free"
+      }
+    ]
+  }
+]
