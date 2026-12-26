@@ -1,5 +1,7 @@
 # Project memory qualification
 
+The [retrieval, freshness and capacity report](memory-retrieval.md) covers the latest controlled qualification, SQLite measurements and remaining limits.
+
 See the [correction trial and retest matrix](memory-corrections.md) for the subsequent Windows findings, ordinary Chat capture changes and scoped Journey quarantine.
 
 The initial ledger implementation commit was `fdb51ef3f59eeaa07fdf7e047e0a839503d29b0a`. The release base is `4cb0a02ff103dc278bd284e3a61bd2a58ceb7462`. Neither pilot code nor a test flag is needed to use the [local interface](../docs/product/chat.md#project-memory). [The request contract](../docs/chat-project-tools.md#project-memory-requests) describes the supported provider and limits. Live behavior still needs qualification.

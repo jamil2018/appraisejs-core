@@ -58,6 +58,12 @@ can affect both arms. No write-speed guarantee, production latency target or 100
 capacity is inferred. The additive migration preserves existing rows. No embeddings required
 for the measured lookup improvements.
 
+The [repeat on implementation head](evidence/project-memory/scale/repeat.json) ran alongside
+browser and unit checks, still with a single writer per benchmark database. At 100k the unindexed
+and indexed medians were 176 and 106 ms for reads, 204 and 88 ms for replacements. Index size
+was unchanged. The final insertion batch was slower with the index (9.77 s versus 5.10 s).
+The timings vary substantially across runs. Treat the extra index as a read and storage tradeoff.
+
 ## Reviewed identity in ordinary work
 
 After the human accepted a renamed Chat correction, [local search](evidence/project-memory/scale/alias.png)
@@ -119,3 +125,47 @@ timed out opening Review immediately after reload. The button was visible, and t
 received no subsequent review request. The cause is consistent with an early click before client
 initialization. Both review entry points now stay disabled until the UI is ready. No test retry
 or sleep was added to bypass the failure.
+
+The fresh replay with the same Playwright steps passed. At the [full budget](evidence/project-memory/scale/full.png)
+the new source was visible for review, with no replacement action. The engineer forgot one
+unrelated synthetic entry, reloaded, verified the old rule was still disputed and explicitly
+[confirmed the new seven-day assertion](evidence/project-memory/scale/restored.png). That revision
+used the freed slot. The warning is still appropriate at 400.
+
+## Reproduction and gates
+
+Code tested on `codex/unified-project-memory-engine`, starting at
+`e2f3d6137e46c8b884222c455cdaf3d8a2d0c348`. Successive implementation commits are
+`51cca716` for capture, `397ff3de` for retrieval and the additive SQLite migration,
+`919488a6` for evidence changes and `80a98fde75ece44327b89ccdfb111247d10379df` for
+capacity, older-message confirmation and validation fixes. Subsequent receipt commits
+contain documentation and synthetic evidence only. Reconcile the newer release separately.
+
+Use installed repository dependencies, a throwaway local database and the repository's
+controlled web server with Playwright Chromium. Never point this at an existing user workspace.
+The runs here used the same provider doubles in a reusable isolated server with current sources
+copied in and a new project for each test.
+
+```sh
+npx playwright test -c e2e/project-memory.playwright.config.ts --workers=1
+npx vitest run --maxWorkers=1 src/services/project-memory src/components/project-memory
+npx tsx e2e/memory-scale.ts
+```
+
+| Check | Result |
+| --- | --- |
+| Real Chromium, scripted transport | Seven earlier scenarios green together on the recovery slice. Later shipping and both Topology checks passed together. The correction and ordinary Chat run passed four cases but failed capacity after reload. Capacity passed separately after the UI fix. A further fresh three-case replay on the implementation head passed capacity, C/D recovery and ordinary Chat to Journey including refusal to dispatch after Forget. No single eight-case run is claimed. |
+| SQLite, provider, consent, coordinator and UI checks | 196/196 in 18 files during this iteration. After final fixes, 54/54 in 10 focused files. One earlier combined run missed the CURSOR form action under load. The repeat passed all 25 form tests. |
+| Production build | PASS. Repeated `npm run build` against the exact implementation head. |
+| Scaffold and migration | PASS. Refreshed create-appraisejs, checked changed production copies, validated Prisma schema and all 132 inventory entries. Both trial databases were migrated from scratch. |
+| Local gates | PASS. Staged ESLint, Fallow and React Doctor hooks, agent harness, docs links, generated artifacts, coordinator reference, operation drift and projections, release CI structure. React Doctor reported nonblocking suggestions. Hosted CI was not run. |
+| Standalone `tsc --noEmit` | FAIL. After correcting memory code types, six diagnostics remain outside this diff. The coordinator analysis SQLite test passes two arguments at line 260 where one is expected. The coordinator project-export test widens action literals to string at lines 60, 64, 67, 68 and 70. Production typechecking excludes test files. |
+| Local process journal | BLOCKED. The independent review surfaced alias collisions, tied observations, browser and suite scope and post-capacity recovery issues. The scoring command requires host evidence of the reviewer's effective context boundary. That attestation is unavailable. No bypass or fabricated evidence. |
+| Live provider | BLOCKED in cloud. No requests used. Preserve the [Windows handoff](memory-corrections.md#independent-follow-up). |
+
+Independent next work should prioritize the live correction replay, then sample non-English
+wording and true synonyms, particularly for divergent labels with no approved link. Measure
+whether pagination of superseded user claims is worth the extra conflict and deletion checks
+before changing the 400-revision boundary. Historical run results still lack an immutable
+case revision binding. Keep them out of expected outcomes. No shared organizational store,
+scheduled inference or hosted embeddings are implied.
