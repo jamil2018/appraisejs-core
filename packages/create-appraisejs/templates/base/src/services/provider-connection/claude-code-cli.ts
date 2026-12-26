@@ -168,11 +168,20 @@ export const modelListRequest =
     request: { subtype: 'initialize' },
   }) + '\n'
 
+// Windows limits a whole command line to 32,767 characters, and quoting doubles each quote and backslash.
+const maxWindowsSchemaCharacters = 30_000
+
+function schemaFitsCommandLine(schema: object) {
+  const text = JSON.stringify(schema)
+  if (process.platform === 'win32') return text.replace(/["\\]/g, '$&$&').length <= maxWindowsSchemaCharacters
+  return Buffer.byteLength(text) <= 64 * 1024
+}
+
 export function assertClaudeCodeJourneyRequest(input: string | undefined, schema?: object) {
   if (!input?.trim() || Buffer.byteLength(input) > journeyInputBytes) {
     throw new Error('Claude Code Journey input is invalid.')
   }
-  if (schema && Buffer.byteLength(JSON.stringify(schema)) > 64 * 1024) {
+  if (schema && !schemaFitsCommandLine(schema)) {
     throw new Error('Claude Code Journey schema is too large.')
   }
 }

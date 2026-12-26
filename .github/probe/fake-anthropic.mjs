@@ -7,18 +7,33 @@ import { pathToFileURL } from 'node:url'
 const [, , port, fixture, cert, key, logFile] = process.argv
 const { fixtureResponse } = fixture && fixture !== '-' ? await import(pathToFileURL(fixture).href) : { fixtureResponse: () => ({ ok: true }) }
 const log = line => { console.log(line); if (logFile) appendFileSync(logFile, line + '\n') }
-const textOf = content => (typeof content === 'string' ? content : content.filter(b => b.type === 'text').map(b => b.text).join('\n\n'))
 const other = { account: { uuid: randomUUID(), email: 'simulated@example.test', has_claude_max: true }, organization: { uuid: randomUUID(), organization_type: 'claude_max' } }
+// Claude Code adds its own environment message, so look for the one that holds the Appraise request.
+const attempt = text => {
+  try {
+    return fixtureResponse(text)
+  } catch (error) {
+    log(`not scripted: ${error.message} :: ${text.length} ${text.slice(0, 120)}`)
+  }
+}
+const scripted = ({ messages }) => {
+  const blocks = messages.flatMap(({ content }) => (typeof content === 'string' ? [{ text: content }] : content))
+  const texts = blocks.flatMap(block => block.text ?? [])
+  for (const text of texts.reverse()) {
+    const reply = attempt(text)
+    if (reply) return reply
+  }
+  throw new Error('No scripted reply.')
+}
 function plainText(request) {
   if (!JSON.stringify(request.system).includes('Appraise Journey role')) return 'Simulated Claude reply on Windows.'
-  return JSON.stringify(fixtureResponse(textOf(request.messages.at(-1).content)))
+  return JSON.stringify(scripted(request))
 }
 function answer(request) {
-  const { content } = request.messages.at(-1)
   const tool = request.tools?.find(t => t.name === 'StructuredOutput')
-  if (Array.isArray(content) && content.some(b => b.type === 'tool_result')) return { type: 'text', text: 'Done.' }
+  if (JSON.stringify(request.messages.slice(-2)).includes('"type":"tool_result"')) return { type: 'text', text: 'Done.' }
   if (!tool) return { type: 'text', text: plainText(request) }
-  return { type: 'tool_use', id: 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24), name: tool.name, input: fixtureResponse(textOf(content)) }
+  return { type: 'tool_use', id: 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24), name: tool.name, input: scripted(request) }
 }
 function stream(res, request, block) {
   log(`  -> ${block.type} model=${request.model}`)
@@ -44,7 +59,7 @@ function reply(req, res, body) {
   try {
     stream(res, request, answer(request))
   } catch (error) {
-    log('FIXTURE ERROR ' + error.stack + '\nPROMPT ' + textOf(request.messages.at(-1).content).slice(0, 3000))
+    log('FIXTURE ERROR ' + error.stack + '\nPROMPT ' + JSON.stringify(request.messages).slice(0, 3000))
     json(res, 400, { type: 'error', error: { type: 'invalid_request_error', message: 'fixture' } })
   }
 }
