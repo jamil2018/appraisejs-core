@@ -16,6 +16,7 @@ import {
   chatGptConnection,
   isChatGptConnectionSupported,
 } from '@/services/provider-connection/chatgpt-connection-service'
+import { asChatGptRequestError } from '@/services/provider-connection/chatgpt-request-error'
 import { ServiceError } from '@/services/shared/errors'
 
 import { assertChatGptJourneySchema } from './chatgpt-journey-schema'
@@ -67,7 +68,10 @@ async function readAccountModels(key: string, scope?: JourneyRuntimeScope) {
     return { token, models: previous.models, generation, reused: true }
   }
   const listed = await readListedChatGptModels(transport, 'Bearer ' + token, AbortSignal.timeout(10_000)).catch(
-    () => undefined,
+    (error: unknown) => {
+      const failure = asChatGptRequestError(error)
+      if (failure) throw failure
+    },
   )
   if (!listed)
     throw new ServiceError(
@@ -192,6 +196,8 @@ export async function bindChatGptJourneySender(
         if (turn && !(await verify())) throw changed()
         eligible = true
         return proposal
+      } catch (error) {
+        throw asChatGptRequestError(error) ?? error
       } finally {
         turn?.finish(eligible)
       }

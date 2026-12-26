@@ -6,6 +6,7 @@ import {
   type ChatReplyProgress,
 } from '@/services/conversation/chat-reply-progress'
 
+import { chatGptEventError, chatGptRequestError } from '@/services/provider-connection/chatgpt-request-error'
 import { replyToPlainConversationMessage } from './conversation-reply-actions'
 
 const mocks = vi.hoisted(() => ({
@@ -147,6 +148,24 @@ it('preserves the draft when the selected model cannot be dispatched', async () 
   expect(mocks.ask).not.toHaveBeenCalled()
 })
 
+it('saves why ChatGPT refused a message, and explains a failed model check with the draft kept', async () => {
+  mocks.profile.mockResolvedValue({ key: 'fixture' })
+  mocks.append.mockResolvedValue(saved)
+  mocks.ask.mockRejectedValue(
+    chatGptEventError({ type: 'error', error: { code: 'subscription_sharing_usage_limit_exceeded' } }),
+  )
+  await replyToPlainConversationMessage(input, selection)
+  expect(mocks.lost).toHaveBeenCalledWith(
+    'ChatGPT’s usage limit for this account was reached. Check ChatGPT Settings → Usage. Your message is saved and will not be resent.',
+  )
+
+  mocks.bind.mockRejectedValue(chatGptRequestError('unreachable'))
+  await expect(replyToPlainConversationMessage(input, selection)).rejects.toThrow(
+    /couldn’t reach ChatGPT.*Your draft is still here/,
+  )
+  expect(mocks.append).toHaveBeenCalledOnce()
+})
+
 it('settles a disconnected ChatGPT turn without redispatching the saved key', async () => {
   mocks.profile.mockResolvedValue({ key: 'fixture' })
   mocks.append.mockResolvedValueOnce(saved).mockResolvedValueOnce({ ...saved, replayed: true })
@@ -217,7 +236,7 @@ it.each(['CHATGPT', 'CLAUDE_CODE', 'CURSOR'] as const)('discards partial and lat
     { kind: 'settled', failed: true },
   ])
   expect(mocks.ask.mock.calls[0][1].aborted).toBe(true)
-  expect(mocks.stopped).toHaveBeenCalledWith('unknown')
+  expect(mocks.stopped).toHaveBeenCalledWith('unknown', undefined)
   expect(mocks.complete).not.toHaveBeenCalled()
 })
 

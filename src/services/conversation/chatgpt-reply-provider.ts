@@ -136,20 +136,7 @@ export async function bindChatGptPlainReply(
       try {
         markChat('promptWritten')
         const response = turn ? turn.send(body) : await request(body)
-        if ([400, 401, 403, 429].includes(response.status)) {
-          if (response.status !== 429) catalog.clear()
-          await response.body?.cancel().catch(() => undefined)
-          switch (response.status) {
-            case 400:
-              return { status: 'rejected' } as const
-            case 401:
-              return { status: 'connect' } as const
-            case 403:
-              return { status: 'restricted' } as const
-            case 429:
-              return { status: 'rate_limit' } as const
-          }
-        }
+        if ([400, 401, 403, 404].includes(response.status)) catalog.clear()
         // Tool-enabled output can mix prose with a call. Keep preliminary prose
         // local until the terminal event establishes whether it can be shown.
         const output = terminalOutput(

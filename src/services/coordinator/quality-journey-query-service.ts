@@ -2,7 +2,7 @@ import { workspaceTitle } from '@/lib/conversation/workspace-title'
 import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
 import type { ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker-preferences'
 import { browserFailure, environmentRejection } from './app-managed-analysis-correction-contract'
-import { ZodError, type z } from 'zod'
+import { ZodError, z } from 'zod'
 import { readBrowserGrant } from './analysis-browser-grant'
 import { hasVerifiedPreparedIntent, preparedIntentRelations } from './prepared-approved-intent'
 import type { Prisma } from '@prisma/client'
@@ -160,6 +160,8 @@ export type QualityJourneyStatusSnapshot = {
     criteriaSubmissionRejection?: 'MISSING_INTAKE_TRACE' | 'CANONICAL_REJECTED'
     browserIssue?: z.infer<typeof browserFailure>['browserIssue']
     preparationFailure?: NonNullable<ReturnType<typeof readPreparationFailure>>
+    /** Why the provider request failed, worded by Appraise. */
+    providerFailure?: string
     needsRecovery: boolean
     running: boolean
     phase?: { kind: string; at: string; path?: string; retry?: 1 | 2 }
@@ -194,6 +196,7 @@ function statusSelection(targetProjectId: string | { in: string[] }) {
     id: true,
     targetProjectId: true,
     hostingMode: true,
+    managedWorkerProvider: true,
     currentCoordinatorSessionId: true,
     currentCoordinatorSession: { select: { generation: true } },
     activeWorkItemIdsJson: true,
@@ -363,6 +366,8 @@ function localAttemptActivity(attempt: WorkObservation['attempts'][number], now:
   return null
 }
 
+const nativeSendFailure = z.object({ stage: z.literal('NATIVE_SEND'), detail: z.string().max(400) })
+
 function currentManagedActivity(
   journey: RuntimeObservation,
   now: Date,
@@ -420,8 +425,13 @@ function currentManagedActivity(
       : undefined
   const preparationFailure =
     item.role === 'AUTOMATOR' && activity === 'RECOVERY' ? readPreparationFailure(attempt.failureJson) : null
+  const providerFailure =
+    journey.managedWorkerProvider === 'CHATGPT' && activity === 'RECOVERY' && attempt.failureJson
+      ? nativeSendFailure.safeParse(json(attempt.failureJson)).data?.detail
+      : undefined
   return {
     phase: confirmedPhase,
+    ...(providerFailure ? { providerFailure } : {}),
     ...(inspection && inspection.success && { browserIssue: inspection.data.browserIssue ?? 'INCOMPLETE' }),
     ...(preparationFailure ? { preparationFailure } : {}),
     ...(criteriaSubmissionRejection ? { criteriaSubmissionRejection } : {}),

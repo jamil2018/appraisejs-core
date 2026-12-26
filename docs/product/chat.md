@@ -53,6 +53,10 @@ from saved records. Those records determine approvals. If a reply is interrupted
 before retrying. An uncertain disconnect does not authorize replay. See [provider session details](../chat-project-tools.md#grok-build-connection-reuse)
 for connection and transcript handling.
 
+If a ChatGPT request fails, Chat and the Journey stage show the reason, such as a usage limit, a rejected sign-in,
+an unavailable model or a setting that OpenAI does not accept. Appraise writes this explanation itself. It never
+shows or saves OpenAI's original message, because that text can include account details.
+
 ## Next step
 
 Choose the provider and model separately for a [Journey](journey.md). Review the

@@ -5,6 +5,7 @@ import prisma from '@/config/db-config'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { runChatTurn } from '../provider-connection/chat-control'
+import { asChatGptRequestError, chatGptRequestError } from '../provider-connection/chatgpt-request-error'
 import { ChatLeases, type TextAgent } from '../provider-connection/chat-leases'
 import { chatJournal } from './chat-journal'
 import { chatReplyCancellation, chatReplyProgress, markChat } from './chat-reply-progress'
@@ -14,12 +15,8 @@ const rejectedReplies = {
   interrupted: 'Appraise stopped this reply before it could be confirmed. Your message is saved.',
   invalid_tool: 'Appraise could not verify the requested project tool or arguments. No tool was run.',
   scope_unavailable: 'The project is unavailable. Select a project and send again.',
-  rejected: 'ChatGPT rejected this request. This message is saved. Check the selected model and try a new message.',
-  restricted:
-    'ChatGPT plan usage is restricted for this request. This message is saved. Check the account’s permissions in Integrations → AI providers.',
-  rate_limit:
-    'ChatGPT is temporarily limiting requests. This message is saved. Check ChatGPT Settings → Usage or try a new message later.',
 }
+const saved = ' Your message is saved and will not be resent.'
 
 type Reply =
   | {
@@ -36,12 +33,17 @@ type Bound = ((content: string, signal: AbortSignal, onDelta: (text: string) => 
   )
 }
 
-function oneShot(ask: Bound, receive: (result: Reply) => void): TextAgent {
+function oneShot(ask: Bound, receive: (result: Reply) => void, refuse: (error: unknown) => void): TextAgent {
   const stop = new AbortController()
   let pending: Promise<unknown> | undefined
   return {
     async send(prompt, delta) {
-      const result = await (pending = ask(prompt, stop.signal, delta))
+      const request = ask(prompt, stop.signal, delta)
+      pending = request
+      const result = await request.catch((error: unknown) => {
+        refuse(error)
+        throw error
+      })
       receive(result)
       if (result.status !== 'completed' && result.status !== 'grounded') throw new Error('Unconfirmed agent reply')
       return result.text
@@ -84,6 +86,7 @@ export async function controlledChatReply(
   let grounded = false
   let local = false
   let failure: string | undefined
+  const chatGpt = selection.provider === 'CHATGPT'
   let remaining = 7900
   observe?.({ kind: 'waiting', conversationId: owner.conversation, messageId: owner.messageId })
   const text = await runChatTurn(leases, {
@@ -142,7 +145,7 @@ export async function controlledChatReply(
           }
         }
       }
-      return oneShot(ask, result => {
+      const receive = (result: Reply) => {
         if ('text' in result) {
           records = result.records ?? []
           reusable =
@@ -155,9 +158,16 @@ export async function controlledChatReply(
         } else if (result.status === 'connect') {
           failure = name + ' disconnected. Reconnect in Integrations → AI providers and send a new message.'
         } else if (result.status !== 'unconfirmed') failure = rejectedReplies[result.status]
+      }
+      return oneShot(ask, receive, error => {
+        const reason = chatGpt && asChatGptRequestError(error)
+        if (reason) failure = reason.message + saved
       })
     },
-    failure: () => failure,
+    failure: () => {
+      if (cancellation?.aborted) return
+      return chatGpt && timeout.aborted ? chatGptRequestError('timeout').message + saved : failure
+    },
     records: () => records,
     delta: chunk => {
       const text = chunk.slice(0, remaining)
