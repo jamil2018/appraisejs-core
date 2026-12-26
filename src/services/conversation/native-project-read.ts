@@ -19,13 +19,15 @@ const commandLine = /^[ \t]*(?=APPRAISE_)/m
 
 /**
  * Some models explain a command before or after giving it. Take the first command that starts a
- * line and drop everything else, so one reply still runs one command at most.
+ * line and drop everything else, so one reply still runs one command at most. Several direct reads
+ * stay whole, so they are refused: independent reads belong in one comma-separated command.
  */
 function firstCommand(answer: string) {
   const text = answer.trim()
   const start = text.search(commandLine)
   const command = start < 0 ? '' : text.slice(start).trimStart()
   if (!markers.some(marker => command.startsWith(marker))) return text
+  if (command.startsWith(readMarker) && command.split(/^[ \t]*APPRAISE_READ:/m).length > 2) return command
   const line = command.split(/\n|\sAPPRAISE_/, 1)[0].trim()
   // Keep indented JSON whole.
   return command.startsWith(toolMarker) && !line.endsWith('}') ? command : line

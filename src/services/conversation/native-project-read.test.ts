@@ -146,3 +146,10 @@ it('previews the words before a command without showing the command', () => {
   for (const part of ['One mo', 'ment.\nAPP', 'RAISE_DISC', 'OVER:workspace\nMore']) read.delta(part)
   expect(shown.join('')).toBe('One moment.\n')
 })
+
+it('refuses several direct reads instead of running the first', async () => {
+  const { read, execute } = setup()
+  const answer = 'Checking.\nAPPRAISE_READ:latest_saved_report\nAPPRAISE_READ:latest_saved_report'
+  expect(await read.resolve(answer, signal)).toContain('No lookup ran')
+  expect(execute).not.toHaveBeenCalled()
+})
