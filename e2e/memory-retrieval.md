@@ -93,3 +93,29 @@ uses the existing windows of 20 run records and 96 Journey fields from up to 12 
 A disappeared control, an unseen revision or a renamed label alone cannot prove changed behavior.
 Without overlapping evidence in the window an older observation may require manual rechecking.
 This mechanism does not infer that an approved requirement has changed.
+
+## Capacity and recovery
+
+The 400-claim budget counts assertions and inferences, including superseded revisions, in the
+local and connected account partitions together. A batch used to be dropped wholesale if it did
+not fit. A manual confirmation could create revision 401 and make the entire view incomplete.
+Only the remaining slots can now be filled. At capacity, new confirmations pause, unaffected
+eligible evidence remains usable, and a typed correction can still quarantine its prior assertion.
+A source-verified excerpt can be reviewed after freeing space. Without a safe excerpt, send the
+change again after making room and review the new link before dismissing the previous one.
+
+The [boundary test](../src/services/project-memory/chat-capture.sqlite.integration.test.ts)
+uses service writes to reach 399, admits only one of two proposals, rejects revision 401,
+withholds the implicated rule and preserves 397 unrelated eligible entries. The first expanded
+test expected establishment after replacing one of two matching claims from **different** Chat
+messages. It received DISPUTED. The corrected check preserves this conflict until explicitly
+forgetting the independent alternative. A different test advances 41 conversations and verifies
+a skipped correction remains reviewable until source deletion. Exact confirmation of an older
+proposal also revalidates the linked source, independently of the recent picker.
+
+The [browser case](memory-capacity.browser.ts) preloads 398 synthetic background claims through
+the recording service. All remaining actions use normal controls. The first run made room but
+timed out opening Review immediately after reload. The button was visible, and the server
+received no subsequent review request. The cause is consistent with an early click before client
+initialization. Both review entry points now stay disabled until the UI is ready. No test retry
+or sleep was added to bypass the failure.

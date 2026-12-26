@@ -45,6 +45,7 @@ export type View = {
   account: string
   binding: string
   limited: boolean
+  atCapacity?: boolean
   partial?: boolean
 }
 export type Context = { projectId: string; journeyId?: string; conversationId?: string }
@@ -66,4 +67,8 @@ export function eligibleForScope(entry: Entry, environmentId: string, route: str
   if (entry.environmentId && entry.environmentId !== environmentId) return false
   if (entry.route) return entry.route === route
   return !route || entry.kind === 'ASSERTION'
+}
+
+export function canRecord(view: View) {
+  return !view.atCapacity && !view.limited
 }

@@ -80,6 +80,7 @@ function present(a: Access, state: Awaited<ReturnType<typeof snapshot>>): View {
     messages: messages.map(({ id, text }) => ({ id, text })),
     environments: environments.map(({ id, name }) => ({ id, name })),
     limited,
+    atCapacity: state.atCapacity,
     partial: state.partial,
     account: a.account,
     model: a.model,

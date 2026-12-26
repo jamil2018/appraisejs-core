@@ -11,6 +11,7 @@ import type { Source, Entry, Decision, ReviewDecision } from './types'
 type DB = Prisma.TransactionClient
 export type Scope = { projectId: string; accountKey?: string }
 const local = 'project'
+const decisionLimit = 400
 const partition = (scope: Scope) => (scope.accountKey ? digest('CHATGPT', scope.accountKey) : local)
 type Versions = Map<string, number>
 
@@ -262,7 +263,7 @@ async function revisions(db: DB, scope: Scope, live: Map<string, Source>) {
   const decisions = await db.projectMemoryRevision.findMany({
     where: { ...where, kind: { in: ['ASSERTION', 'INFERENCE'] } },
     orderBy,
-    take: 401,
+    take: decisionLimit + 1,
   })
   const ids = Array.from(live.keys())
   const derived = await db.projectMemoryRevision.findMany({
@@ -291,8 +292,9 @@ async function revisions(db: DB, scope: Scope, live: Map<string, Source>) {
     select: { sourceId: true, revision: true },
   })
   return {
-    rows: [...decisions.slice(0, 400), ...derived, ...history.slice(0, 100)],
-    limited: decisions.length > 400,
+    rows: [...decisions.slice(0, decisionLimit), ...derived, ...history.slice(0, 100)],
+    limited: decisions.length > decisionLimit,
+    atCapacity: decisions.length >= decisionLimit,
     partial: history.length > 100,
     retired: retired.map(r => r.sourceId),
     aliases: reviewedLabels(decisions, retired),
@@ -353,11 +355,15 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
     versions,
     sourceVersion,
     limited: stored.limited,
+    atCapacity: stored.atCapacity,
     partial: partial || stored.partial,
   }
 }
 
-type Snapshot = Pick<Awaited<ReturnType<typeof snapshot>>, 'messages' | 'entries' | 'versions' | 'limited'>
+type Snapshot = Pick<
+  Awaited<ReturnType<typeof snapshot>>,
+  'messages' | 'entries' | 'versions' | 'limited' | 'atCapacity'
+>
 function origin(view: Snapshot, d: Decision) {
   const source = view.entries.find(e => e.id === d.sourceId && e.fresh)
   const message = view.messages.find(m => m.id === d.sourceId)
@@ -417,10 +423,31 @@ async function retire(
 export async function record(db: DB, scope: Scope, d: Decision, view: Snapshot) {
   const prior = view.entries.find(e => e.id === d.predecessor)
   if (prior?.reviews || prior?.pendingReview) throw Error('Review the correction first')
+  if (prior && confirmingOriginal(prior, d)) {
+    // A recent-message picker limit must not prevent an engineer from
+    // confirming the exact proposal on an older conversation.
+    const messages = await chatSources(db, scope.projectId, scope.accountKey, [d.sourceId])
+    if (!messages.length || digest(messages[0].text) !== prior.revision) throw Error('Source unavailable')
+    return save(db, scope, d, { ...view, messages })
+  }
   return save(db, scope, d, view)
 }
+function confirmingOriginal(prior: Entry, d: Decision) {
+  return (
+    d.confirm &&
+    d.kind === 'ASSERTION' &&
+    prior.status === 'PROVISIONAL' &&
+    prior.fresh &&
+    prior.mode === 'UNKNOWN' &&
+    !!prior.href &&
+    prior.sourceId === d.sourceId &&
+    prior.value === d.value &&
+    identity(prior) === identity(d)
+  )
+}
 function validateDecision(d: Decision, view: Snapshot) {
-  if (view.limited || (d.environmentId && !view.versions.has(d.environmentId))) throw Error('Review scope')
+  if (view.atCapacity || view.limited || (d.environmentId && !view.versions.has(d.environmentId)))
+    throw Error('Review scope')
   if (d.kind === 'INFERENCE' && d.confirm) throw Error('Inference cannot authorize a requirement')
 }
 async function save(db: DB, scope: Scope, d: Decision, view: Snapshot) {
@@ -489,7 +516,9 @@ export async function reconcile(db: DB, scope: Scope, input: ReviewDecision, vie
   if (!prior?.reviews?.some(r => r.candidateId === candidateId)) throw Error('No pending change')
   const entitlement = partition(scope)
   if (input.choice === 'keep') return dismiss(db, scope, view, prior, candidateId)
-  const proposed = prior.reviews.find(r => r.candidateId === candidateId && r.relation === 'RECHECK')?.recovery
+  const proposed = prior.reviews.find(
+    r => r.candidateId === candidateId && ['RECHECK', 'CAPACITY'].includes(r.relation),
+  )?.recovery
   if (proposed && prior.reviews.length === 1) {
     const messages = await chatSources(db, scope.projectId, scope.accountKey, [proposed.sourceId])
     await save(
@@ -560,11 +589,16 @@ export function commitChatCapture(projectId: string, capture: ChatCapture): Capt
         kind: { in: ['ASSERTION', 'INFERENCE'] },
       },
     })
-    const full = used + facts.length > 400
-    const view: Snapshot = { messages, entries: [], versions: new Map(), limited: false }
+    const view: Snapshot = {
+      messages,
+      entries: [],
+      versions: new Map(),
+      limited: false,
+      atCapacity: used >= decisionLimit,
+    }
     const answers = []
     for (const fact of facts) {
-      if (full) {
+      if (used + answers.length >= decisionLimit) {
         answers.push({ fact })
         continue
       }

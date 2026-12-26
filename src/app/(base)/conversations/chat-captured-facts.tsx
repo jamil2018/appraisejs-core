@@ -1,9 +1,11 @@
 'use client'
 
+import { useHydrated } from '@/hooks/use-hydrated'
 import { useState, useTransition } from 'react'
 import { CorrectionReview } from '@/components/project-memory/correction-review'
 import { reviewCorrection, decideMemory, forgetMemory, loadMemory } from '@/actions/project-memory'
 import { Button } from '@/components/ui/button'
+import { canRecord } from '@/services/project-memory/types'
 import type { Context, Entry, View } from '@/services/project-memory/types'
 
 type Props = { context: Context; sourceId: string }
@@ -13,7 +15,7 @@ function review(view: View, sourceId: string): Review {
     view,
     binding: view.binding,
     rows: view.entries.filter(row => row.sourceId === sourceId && ['ASSERTION', 'INFERENCE'].includes(row.kind)),
-    canConfirm: !view.limited && view.messages.some(message => message.id === sourceId),
+    canConfirm: canRecord(view),
   }
 }
 
@@ -49,6 +51,7 @@ function CapturedFact({ entry, canConfirm, busy, onForget, onConfirm }: RowProps
 }
 
 export function ChatCapturedFacts({ context, sourceId }: Props) {
+  const hydrated = useHydrated()
   const [current, setCurrent] = useState<Review>()
   const [error, setError] = useState('')
   const [busy, start] = useTransition()
@@ -93,7 +96,7 @@ export function ChatCapturedFacts({ context, sourceId }: Props) {
         size="sm"
         variant="ghost"
         aria-expanded={!!current}
-        disabled={busy}
+        disabled={!hydrated || busy}
         onClick={() => (current ? setCurrent(undefined) : update(() => loadMemory(context)))}
       >
         {current ? 'Hide captured facts' : 'Review captured facts'}
@@ -109,6 +112,12 @@ export function ChatCapturedFacts({ context, sourceId }: Props) {
             From your message above. New facts are provisional. Confirming an assertion does not approve a Journey
             requirement. Open Project memory to review conflicts or corrections.
           </p>
+          {current.view.atCapacity && (
+            <p className="text-xs text-warning">
+              Memory is full. Some proposals may have been skipped. Forget an unneeded entry in Project memory before
+              recording a change.
+            </p>
+          )}
           <CorrectionReview
             view={current.view}
             sourceId={sourceId}

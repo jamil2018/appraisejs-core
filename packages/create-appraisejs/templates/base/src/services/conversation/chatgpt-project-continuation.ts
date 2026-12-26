@@ -133,7 +133,12 @@ export async function settleProjectChat(
         if (observations.length) return settle()
         const text = replyText(output).slice(0, 7900)
         return text
-          ? ({ status: 'completed', text, ...(offerCapture ? { captureOmitted: true as const } : {}) } as const)
+          ? ({
+              status: 'completed',
+              text,
+              records: undefined,
+              ...(offerCapture ? { captureOmitted: true as const } : {}),
+            } as const)
           : ({ status: 'unconfirmed' } as const)
       }
       if (calls.size === projectChatToolLimit)

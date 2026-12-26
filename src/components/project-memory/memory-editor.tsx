@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { canRecord } from '@/services/project-memory/types'
 import type { Decision, Entry, Proposal, View } from '@/services/project-memory/types'
 import { Choice, ScopeFields } from './memory-fields'
 
@@ -162,7 +163,7 @@ export function MemoryEditor({ view, proposal, busy, onSave }: Props) {
   const sources = draftSources(view, draft, proposal)
   const { source, corrects, wrongSource } = sources
   const valid =
-    !wrongSource && !view.limited && Boolean(draft.value.trim() && draft.property.trim() && draft.subject.trim())
+    !wrongSource && canRecord(view) && Boolean(draft.value.trim() && draft.property.trim() && draft.subject.trim())
   const locked = busy || Boolean(corrects)
 
   function patch(fields: Partial<Proposal>) {

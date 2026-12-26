@@ -2,7 +2,7 @@ import { decisionSchema, digest, normalize } from './contracts'
 
 // A similarity hit only withholds trust for local review. It is not a claim,
 // an interpretation of polarity, or permission to send either message.
-function tokens(text: string) {
+function tokens(text: string): string[] {
   return (
     normalize(text)
       .replace(/\/\S*/gu, ' ')

@@ -1,5 +1,6 @@
 'use client'
 
+import { useHydrated } from '@/hooks/use-hydrated'
 import { useRef, useState } from 'react'
 import { BookOpen, RefreshCw } from 'lucide-react'
 import { CorrectionReview } from '@/components/project-memory/correction-review'
@@ -83,6 +84,12 @@ function MemoryStatus({ error, busy, view }: { error: string; busy: boolean; vie
           Updating project memory…
         </p>
       )}
+      {view?.atCapacity && (
+        <p className="text-xs text-warning">
+          Memory is full. Captures and confirmations pause at 400 claim revisions, including history. Forget an unneeded
+          entry to make room.
+        </p>
+      )}
       {(view?.limited || view?.partial) && (
         <p className="text-xs text-warning">Showing a limited selection of project sources.</p>
       )}
@@ -91,6 +98,7 @@ function MemoryStatus({ error, busy, view }: { error: string; busy: boolean; vie
 }
 
 function MemoryDialog({ context, compact, localOnly }: Props) {
+  const hydrated = useHydrated()
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<View>()
   const [mode, setMode] = useState<Mode>('Browse')
@@ -138,6 +146,7 @@ function MemoryDialog({ context, compact, localOnly }: Props) {
   return (
     <Dialog open={open} onOpenChange={toggle}>
       <DialogTrigger
+        disabled={!hydrated}
         render={
           <Button
             type="button"

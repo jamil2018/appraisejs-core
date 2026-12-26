@@ -3,13 +3,25 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { createRequire } from 'node:module'
 import { strict as assert } from 'node:assert'
 import { PrismaClient } from '@prisma/client'
 import { record, snapshot } from '../src/services/project-memory/ledger'
 import { digest } from '../src/services/project-memory/contracts'
 import { eligibleForScope } from '../src/services/project-memory/types'
 
+type DatabaseSync = {
+  prepare(sql: string): {
+    run(...values: unknown[]): void
+    get(): Record<string, unknown> | undefined
+    all(...values: unknown[]): Record<string, unknown>[]
+  }
+  exec(sql: string): void
+  close(): void
+}
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as {
+  DatabaseSync: new (path: string) => DatabaseSync
+}
 const index = 'memory_scope_kind_time'
 const file = mkdtempSync(join(tmpdir(), 'memory-scale-'))
 const projectId = 'scale'

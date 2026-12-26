@@ -37,6 +37,15 @@ Capture and matching can miss changes. If the expected review is missing, check 
 and use **Record** with **Corrects** to link the exact assertion and the new source. Check the
 route and account before relying on a rule. A confirmed Chat assertion never approves a Journey criterion.
 
+Browse can find related terms, initials and labels from a confirmed correction. Chat and Journey
+rank the available evidence as you type. You choose what to share. Changed observations move to
+history when newer, comparable evidence disagrees. Recheck the behavior before acting.
+
+At 400 saved claim revisions, including history, new captures and confirmations pause. A
+correction can still put a rule on hold. To make room, open **Browse**, check **Provenance**
+and forget only an unneeded entry. Reopen the correction and check the wording before confirming.
+Forgetting permanently removes that claim.
+
 To use earlier evidence, type your question and choose **Use project evidence** in the composer.
 Check the account and model, select the fields to send, then choose **Authorize once** and
 **Send** in the evidence section. The answer appears there. Ordinary Send does not share

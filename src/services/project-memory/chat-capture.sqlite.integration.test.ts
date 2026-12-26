@@ -310,3 +310,84 @@ it('rechecks clipped assertions against their source, without promoting uncertai
   expect((await active()).reviews![0].recovery).toBeUndefined()
   expect(await active()).toMatchObject({ status: 'DISPUTED', shareable: false })
 }, 90000)
+
+it('keeps confirmed evidence usable at the budget, holds a skipped correction and blocks revision 401', async () => {
+  const { db, send, project, accountKey } = await chatFixture()
+  const scope = { projectId: project, accountKey }
+  const read = () => db.$transaction(tx => snapshot(tx, scope))
+  const membership = 'On /staff, approved members need invitations. Contractors might need a passkey.'
+  const initial = await send(undefined, membership, [claim])
+  await initial.complete()
+  const [proposal] = (await read()).entries
+  const decision = {
+    ...claim,
+    kind: 'ASSERTION' as const,
+    sourceId: initial.user.id,
+    binding: 'fixture',
+    confirm: true,
+    predecessor: proposal.id,
+    environmentId: '',
+  }
+  // Simulate a valid source outside the recent picker. Re-fetch only the
+  // linked eligible message and verify its original revision before promotion.
+  await db.$transaction(async tx => record(tx, scope, decision, { ...(await snapshot(tx, scope)), messages: [] }))
+  const independent = { ...decision, sourceId: '', predecessor: '', route: '/settings' }
+  await db.$transaction(
+    async tx => {
+      const view = await snapshot(tx, scope)
+      for (let i = 0; i < 397; i++) await record(tx, scope, { ...independent, property: 'Field ' + i }, view)
+    },
+    { timeout: 60000 },
+  )
+  const nearly = await send(undefined, membership, [claim, { ...claim, kind: 'INFERENCE', value: 'passkey' }])
+  await nearly.complete()
+  const full = await read()
+  expect(full).toMatchObject({ limited: false, atCapacity: true })
+  expect(full.entries.filter(e => e.sourceId === nearly.user.id)).toHaveLength(1)
+  expect(full.entries.find(e => e.mode === 'DIRECT' && e.route === '/staff')).toMatchObject({
+    status: 'ESTABLISHED',
+    shareable: true,
+  })
+  await expect(
+    db.$transaction(async tx => record(tx, scope, { ...independent, property: 'overflow' }, await snapshot(tx, scope))),
+  ).rejects.toThrow()
+  const value = 'approved members now need a security key'
+  const mutation = await send(undefined, 'Now on /staff: ' + value + '.', [
+    { ...claim, value, relation: 'CORRECTION', anchor: 'approved members' },
+  ])
+  expect(await mutation.complete()).toBe(true)
+  const held = await read()
+  expect(held.entries).toHaveLength(400)
+  expect(held.entries.find(e => e.reviews)).toMatchObject({
+    status: 'DISPUTED',
+    shareable: false,
+    reviews: [{ relation: 'CAPACITY' }],
+  })
+  expect(held.entries.filter(e => e.route === '/settings' && e.shareable)).toHaveLength(397)
+  const previous = held.entries.find(e => e.reviews)!
+  const input = {
+    choice: 'replace' as const,
+    binding: 'fixture',
+    priorId: previous.id,
+    candidateId: previous.reviews![0].candidateId,
+  }
+  const replace = () => db.$transaction(async tx => reconcile(tx, scope, input, await snapshot(tx, scope)))
+  await expect(replace()).rejects.toThrow()
+  await db.projectMemoryRevision.delete({ where: { id: held.entries.find(e => e.route === '/settings')!.id } })
+  const reopened = await read()
+  expect(reopened.atCapacity).toBe(false)
+  expect(reopened.entries.find(e => e.id === previous.id)).toMatchObject({ status: 'DISPUTED', shareable: false })
+  await replace()
+  const replaced = await read()
+  expect(replaced.entries.find(e => e.predecessor === previous.id)).toMatchObject({
+    status: 'DISPUTED',
+    sourceId: mutation.user.id,
+  })
+  expect(replaced.entries.find(e => e.id === previous.id)?.status).toBe('SUPERSEDED')
+  // The independently supplied duplicate from the nearly full turn has no
+  // retirement link. Resolving one assertion cannot silently erase it too.
+  const duplicate = replaced.entries.find(e => e.sourceId === nearly.user.id)!
+  expect(duplicate.status).toBe('DISPUTED')
+  await db.projectMemoryRevision.delete({ where: { id: duplicate.id } })
+  expect((await read()).entries.find(e => e.predecessor === previous.id)?.status).toBe('ESTABLISHED')
+}, 90000)

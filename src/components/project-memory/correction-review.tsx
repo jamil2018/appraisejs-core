@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { canRecord } from '@/services/project-memory/types'
 import type { Entry, ReviewDecision, View } from '@/services/project-memory/types'
 
 type Props = {
@@ -33,7 +34,8 @@ function Evidence({ candidate, recovery }: { candidate?: Entry; recovery?: { sou
 }
 function reviewHint(relation: string) {
   if (relation === 'UNVERIFIED') return 'Verify this uncertain statement before recording a change.'
-  if (relation === 'CAPACITY') return 'Memory is full. Review existing entries before recording a change.'
+  if (relation === 'CAPACITY')
+    return 'No verified excerpt. After making room, send the correction again and review the new link before dismissing this one.'
   return 'Source unavailable'
 }
 function Change({
@@ -47,7 +49,7 @@ function Change({
 }: Props & { prior: Entry; candidateId: string; relation: string; recovery?: { sourceId: string; value: string } }) {
   const candidate = view.entries.find(e => e.id === candidateId && e.pendingReview)
   const input = { binding: view.binding, priorId: prior.id, candidateId }
-  const available = candidate || (recovery && relation === 'RECHECK')
+  const available = candidate || (recovery && ['RECHECK', 'CAPACITY'].includes(relation))
   const multiple = prior.reviews?.length !== 1
   return (
     <div className="space-y-1 border-t pt-2">
@@ -56,7 +58,7 @@ function Change({
       </p>
       <Evidence candidate={candidate} recovery={recovery} />
       <div className="flex flex-wrap gap-1">
-        {available && !multiple && !view.limited && (
+        {available && !multiple && canRecord(view) && (
           <Button
             type="button"
             size="sm"
