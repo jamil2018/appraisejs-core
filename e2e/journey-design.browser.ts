@@ -790,3 +790,116 @@ test('a cart brief says which page it cannot check, before and after approval', 
     server.close()
   }
 })
+
+/** Each visitor has a cart of their own, kept by a cookie as real shops do. */
+async function cartShop() {
+  const products: Record<string, string> = { '/jam': 'Apricot Jam', '/cake': 'Plum Cake', '/bread': 'Rye Bread' }
+  const changes: string[] = []
+  const carts = new Map<string, string>()
+  const server = createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    if (req.method === 'POST' && ['/api/items', '/api/orders'].includes(req.url!)) {
+      changes.push(req.url + ' ' + JSON.parse(body).product)
+      const visitor = randomUUID()
+      carts.set(visitor, products[JSON.parse(body).product])
+      return res
+        .writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': `visitor=${visitor}; Path=/; HttpOnly` })
+        .end('{"ok":true}')
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    if (req.method !== 'GET') return res.writeHead(403).end()
+    const item = carts.get(/visitor=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '')
+    if (req.url === '/cart')
+      return res.end(
+        `<title>Cart</title><main><h1>Your cart</h1><p>${item ? item + ' is in your cart' : 'Empty'}</p></main>`,
+      )
+    if (req.url === '/orders/confirmed')
+      return res.end(
+        `<title>Order</title><main><h1>Thank you</h1><p>${item ? item + ' is on its way' : 'No order'}</p></main>`,
+      )
+    if (!products[req.url!]) return res.writeHead(404).end()
+    const order = req.url === '/bread'
+    res.end(`<title>Shop</title><main><h1>${products[req.url!]}</h1><button type="button">${order ? 'Place order' : 'Add to cart'}</button></main>
+      <script>document.querySelector('button').onclick = async () => {
+        const response = await fetch('${order ? '/api/orders' : '/api/items'}', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ product: location.pathname, quantity: 1 }) })
+        if (response.ok) location.href = '${order ? '/orders/confirmed' : '/cart'}'
+      }</script>`)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    changes,
+    close: () => server.close(),
+  }
+}
+
+test('a run pauses before each change, sends only what a person allows, and the export skips changes', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(300_000)
+  const site = await cartShop()
+  const workspace = await mkdtemp(join(tmpdir(), 'journey-permission-'))
+  const id = randomUUID()
+  // Set only to keep pictures of this flow.
+  const pictures = process.env.APPRAISE_E2E_PICTURES
+  const picture = async (name: string) => {
+    if (pictures) await page.screenshot({ path: join(pictures, name + '.png') })
+  }
+  try {
+    await project(id, workspace)
+    await prisma.environment.create({ data: { targetProjectId: id, baseUrl: site.origin, name: 'Shop' } })
+    await start(page, baseURL!, id, `Check adding to the cart at ${site.origin}/jam, /cake and /bread.`)
+
+    const review = page.getByRole('button', { name: 'Approve pending scenarios' })
+    await expect(review).toBeVisible()
+    await expect(
+      page
+        .getByText(/The run pauses and asks you before it sends POST \/api\/(?:items|orders)\./)
+        .filter({ visible: true })
+        .first(),
+    ).toBeVisible()
+    await picture('1-scenario-review')
+    await review.click()
+    await page.getByRole('button', { name: 'Review run permission' }).click()
+    await page.getByRole('button', { name: 'Allow and run these tests' }).click()
+
+    const request = page.getByRole('group', { name: /Allow this test to change data on 127\.0\.0\.1/ })
+    // Refuse the cake. Allow the jam and the order. The run decides which test asks first.
+    const waiting = new Set(['/jam', '/cake', '/bread'])
+    const allowed: string[] = []
+    while (waiting.size) {
+      await expect(request).toContainText(new RegExp([...waiting].join('|')))
+      expect(site.changes).toEqual(allowed)
+      const text = await request.innerText()
+      const item = [...waiting].find(path => text.includes(path))!
+      const order = item === '/bread'
+      expect(text).toContain(order ? 'POST /api/orders' : 'POST /api/items')
+      expect(text.includes('It may be impossible to undo.')).toBe(order)
+      await request.scrollIntoViewIfNeeded()
+      await picture('2-permission-' + item.slice(1))
+      waiting.delete(item)
+      if (item !== '/cake') allowed.push((order ? '/api/orders ' : '/api/items ') + item)
+      await request.getByRole('button', { name: item === '/cake' ? 'Don’t allow' : 'Allow once' }).click()
+    }
+    await expect(request).toHaveCount(0)
+
+    const run = () => prisma.testRun.findFirstOrThrow({ where: { targetProjectId: id }, include: { testCases: true } })
+    await expect.poll(async () => (await run()).status).toBe('COMPLETED')
+    expect((await run()).testCases.map(item => item.result).sort()).toEqual(['FAILED', 'PASSED', 'PASSED'])
+    expect(site.changes).toEqual(allowed)
+    await page.goto(`/test-runs/${(await run()).id}?project=${id}`)
+    await expect(page.getByText(/Permission refused\. Appraise did not send the change/).first()).toBeVisible()
+    await picture('3-refused-result')
+
+    const directory = await downloadTests(page, id, workspace)
+    expect(await exportedResults(directory, site.origin)).toMatchObject({ code: 0, stats: { expected: 0, skipped: 3 } })
+    expect(site.changes).toEqual(allowed)
+  } finally {
+    site.close()
+    await rm(workspace, { recursive: true, force: true })
+  }
+})

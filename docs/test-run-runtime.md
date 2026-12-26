@@ -10,6 +10,12 @@ A failure outside the scenarios leaves their verdicts unknown if all steps and h
 conflicting shared resources and tag expression limits split the selection. Native plans keep one entry point
 per run. Earlier single-case runs retain their original evidence and links.
 
+A verified Journey test can pause before it sends a change. The runner writes an
+`appraise.runtime.permission/v1` event with the exact request and waits up to ten minutes for one answer on its
+standard input. Only the **Run cockpit** can answer, and the first answer stands. A closed input, an app restart or
+silence never counts as permission. The run log keeps the request and the answer. Independent runs have no verified
+design policy, so they do not pause.
+
 There are two execution intents:
 
 - `QUALITY_JOURNEY`: created by a Journey execution cycle and required to have the exact

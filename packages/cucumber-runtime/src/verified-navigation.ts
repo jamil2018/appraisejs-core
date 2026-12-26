@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { parse } from '@babel/parser'
 import { traverseFast } from '@babel/types'
-import { request as http, type Page, type Route } from 'playwright'
+import { request as http, type APIRequestContext, type Page, type Route } from 'playwright'
+import { type PermissionAnswer, type PermissionRequest } from './sensitive-actions.ts'
 
 const searchKey = /^(q|query|search|term|s|keyword|keywords|searchTerm|searchQuery|text|find)$/i
 const action =
@@ -120,11 +121,21 @@ function searchPayload(contentType: string, data: Buffer | null, query: string) 
   }
 }
 
-export type PendingEffect = { method: string; path: string; digest: string; includesInput: boolean }
+export type PendingEffect = { method: string; path: string; digest: string }
+
+/** Data formats a person can read in full before allowing a request. */
+const reviewableBody =
+  /^(?:application\/json|application\/x-www-form-urlencoded|text\/plain)(?:\s*;\s*charset=utf-8)?$/i
+const secretText =
+  /secret|token|passw|passcode|credential|oauth|session|api[-_]?key|card[-_ ]?num|\bcvv?\b|[\w-]{64}|\d{15}/i
 
 type Interaction = {
+  /** The control being used. A request that would change data is then held, or sent once a person allows it. */
   control?: string
-  allowOnce?: string
+  /** The control's name suggests a change, so even its reads need the same review. */
+  sensitive?: boolean
+  /** A person allowed a change, so the page may open its result, such as the cart. */
+  changed?: boolean
   route: string
   query?: string
   keyboardSearch?: true
@@ -183,6 +194,17 @@ function publicParameters(url: URL, resource: boolean) {
 function cartPage(url: URL) {
   const path = /^(.*)\/(?:(?:shopping|my|view)[-_]?)?(?:cart|basket)\/?$/i.exec(url.pathname)
   return !!path && !url.search && !url.hash && publicReadPath(path[1] || '/')
+}
+
+// Shops confirm an order on pages such as /checkout/success or /orders/1042.
+const confirmationPage =
+  /^(?:\/[\w-]{1,40})?\/(?:checkout|orders?|payments?|bookings?|purchase|thank[-_]?you|confirmation|receipts?)(?:\/[\w-]{1,64}){0,3}\/?$/i
+
+/** Where a page may go after a person allowed a change: a public page, the cart, or a page that confirms it. */
+export function changeResultPage(url: URL) {
+  if (url.hash || !url.pathname) return false
+  if (cartPage(url)) return true
+  return (publicReadPath(url.pathname) || confirmationPage.test(url.pathname)) && publicParameters(url, false)
 }
 
 export function publicControlDestination(value: string) {
@@ -338,7 +360,8 @@ function matchesInteraction(url: URL, input: Interaction) {
     return matchesSearchSegment(url, input)
   }
   if (url.pathname === input.route) return true
-  if (!input.query) return !!input.discoverNavigation && publicReadPath(url.pathname)
+  if (!input.query)
+    return !!input.discoverNavigation && (publicReadPath(url.pathname) || (!!input.changed && changeResultPage(url)))
   return publicReadPath(url.pathname) && terms.length === 1
 }
 
@@ -386,7 +409,14 @@ function flightHeaders(headers: Record<string, string>, from: string) {
  */
 export async function guardVerifiedPage(
   page: Page,
-  scope: { origin: string; routes: string[]; allowSearch: boolean; loadResources?: boolean },
+  scope: {
+    origin: string
+    routes: string[]
+    allowSearch: boolean
+    loadResources?: boolean
+    /** Asks a person about one exact request. Without it, a change is recorded and never sent. */
+    ask?: (request: PermissionRequest) => Promise<PermissionAnswer>
+  },
   // Passive reads can report partial renders. Interactive checks require scripts, styles and data.
   onPartialRender?: (reason: string) => void,
   readDocument?: (url: string) => Promise<import('playwright').APIResponse>,
@@ -411,8 +441,18 @@ export async function guardVerifiedPage(
   let followUpUrl: string | undefined
   let blocked: string | null = null
   let pendingEffect: PendingEffect | undefined
-  let consumed = false
+  const asked = new Set<string>()
+  let asking: Promise<PermissionAnswer> | undefined
   let effectUncertain = false
+  // A test that may change data needs the site to recognize its own visitor afterwards. The visitor starts
+  // signed out, belongs to this one page and is discarded with it. Every other check stays free of cookies.
+  const visitor = scope.ask && (await http.newContext({ extraHTTPHeaders: { 'accept-language': 'en-US' } }))
+  if (visitor) page.once('close', () => void visitor.dispose().catch(() => undefined))
+  const openClient = async () =>
+    visitor ?? (await http.newContext({ extraHTTPHeaders: { 'accept-language': 'en-US' } }))
+  const closeClient = async (client: APIRequestContext) => {
+    if (client !== visitor) await client.dispose()
+  }
   let pending: Promise<void> | undefined
   let uncertain = false
   const resources = new Set<Promise<void>>()
@@ -428,7 +468,7 @@ export async function guardVerifiedPage(
   ) {
     const request = route.request()
     const documentActions = actions
-    const client = await http.newContext()
+    const client = await openClient()
     try {
       const response = await client.fetch(request.url(), {
         method: request.method(),
@@ -508,7 +548,7 @@ export async function guardVerifiedPage(
         },
       })
     } finally {
-      await client.dispose()
+      await closeClient(client)
     }
   }
   const deny = (code: string) => {
@@ -535,68 +575,93 @@ export async function guardVerifiedPage(
       (!interaction.flight || interaction.flight === url.pathname + '?' + url.searchParams.toString())
     )
   }
-  // An unexpected operation behind a control has no implicit consent. Only
-  // the exact, reviewed anonymous request may run once on a fresh attempt.
+  // A person can only judge a request they can read, so its address and data must be short, plain and free of secrets.
+  function reviewable(route: Route, url: URL) {
+    const request = route.request()
+    const headers = request.headers()
+    const body = request.postDataBuffer()
+    return (
+      ['xhr', 'fetch'].includes(request.resourceType()) &&
+      request.frame() === page.mainFrame() &&
+      !request.redirectedFrom() &&
+      url.origin === scope.origin &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      /^\/[\w./-]{1,160}$/.test(url.pathname) &&
+      url.search.length <= 300 &&
+      !secretText.test(url.pathname + url.search) &&
+      !headers['next-action'] &&
+      !headers.authorization &&
+      ['POST', 'PUT', 'PATCH', 'DELETE', 'GET'].includes(request.method()) &&
+      (!body?.length ||
+        (body.length <= 2048 &&
+          reviewableBody.test(headers['content-type'] ?? '') &&
+          !secretText.test(body.toString('utf8')) &&
+          Buffer.from(body.toString('utf8')).equals(body)))
+    )
+  }
+  // An operation behind a control has no implicit consent. Scenario design records it without sending it.
+  // A run sends it once, after a person allows that exact request.
   async function effect(route: Route, active: NonNullable<typeof interaction>) {
     const request = route.request()
     const method = request.method()
     const url = new URL(request.url())
-    const body = request.postDataBuffer()
-    const headers = request.headers()
-    const type = headers['content-type'] ?? ''
-    if (
-      !active.control ||
-      consumed ||
-      Date.now() > active.until ||
-      !['xhr', 'fetch'].includes(request.resourceType()) ||
-      request.frame() !== page.mainFrame() ||
-      request.redirectedFrom() ||
-      url.origin !== scope.origin ||
-      url.username ||
-      url.password ||
-      (url.search &&
-        ![...url.searchParams].every(([k, v]) => /^(?:id|itemId|postId|entryId)$/i.test(k) && /^\d{1,10}$/.test(v))) ||
-      url.hash ||
-      !/^\/[\w./-]{1,160}$/.test(url.pathname) ||
-      /(?:secret|token|password|credential|oauth|session|api[-_]?key|[\w-]{32})/i.test(url.pathname) ||
-      headers['next-action'] ||
-      headers.authorization ||
-      !['POST', 'PUT', 'PATCH', 'DELETE', 'GET'].includes(method) ||
-      (method === 'GET' && !actionPath(url.pathname)) ||
-      (body?.length &&
-        (!active.query || !/^text\/plain(?:;charset=utf-8)?$/i.test(type) || !body.equals(Buffer.from(active.query))))
-    )
-      return false
-    const digest = createHash('sha256')
-      .update(JSON.stringify([active.control, loaded, method, url.href, type, body?.toString('hex')]))
-      .digest('hex')
-    if (digest !== active.allowOnce) {
-      pendingEffect = { method, path: url.pathname + url.search, digest, includesInput: !!body?.length }
-      deny('ACTION_PERMISSION_REQUIRED')
-      await route.abort()
+    if (Date.now() > active.until || !reviewable(route, url)) return false
+    const body = request.postDataBuffer()?.toString('utf8') ?? ''
+    const type = request.headers()['content-type'] ?? ''
+    const path = url.pathname + url.search
+    const stop = async (code?: string) => {
+      if (code) deny(code)
+      await route.abort().catch(() => undefined)
       return true
     }
-    consumed = true
-    effectUncertain = true
-    const client = await http.newContext()
+    const digest = createHash('sha256')
+      .update(JSON.stringify([active.control, loaded, method, url.href, type, body]))
+      .digest('hex')
+    if (!scope.ask) {
+      pendingEffect ??= { method, path, digest }
+      return stop()
+    }
+    // A page that repeats a request, or keeps sending new ones, is not what the person agreed to.
+    if (asking || asked.has(digest) || asked.size >= 3) return stop('UNAPPROVED_REQUEST')
+    asked.add(digest)
+    asking = scope.ask({ method, url: url.href, body })
+    let answer: PermissionAnswer
     try {
+      answer = await asking
+    } finally {
+      asking = undefined
+    }
+    if (answer !== 'ALLOWED') return stop(answer === 'REFUSED' ? 'PERMISSION_REFUSED' : 'PERMISSION_EXPIRED')
+    // The page can give up while it waits. Sending the request then would change data without a visible result.
+    if (blocked || page.isClosed() || request.failure()) return stop('PERMISSION_TOO_LATE')
+    active.until = Date.now() + 15_000
+    active.changed = true
+    delete active.replayUrl
+    const client = await openClient()
+    try {
+      effectUncertain = true
       const response = await client.fetch(url.href, {
         method,
-        ...(body?.length && { data: body, headers: { 'content-type': type } }),
+        headers: { origin: scope.origin, ...(body && { 'content-type': type }) },
+        ...(body && { data: body }),
         maxRedirects: 0,
         maxRetries: 0,
-        timeout: 5000,
+        timeout: 10_000,
       })
-      if (!response.ok() || response.url() !== url.href) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
       const content = await response.body()
+      effectUncertain = false
+      if (response.url() !== url.href || (response.status() >= 300 && response.status() < 400))
+        return stop('REDIRECT_BLOCKED')
+      // A refusal by the site is a result too. The page shows it and the test checks what appears.
       await route.fulfill({
         status: response.status(),
         body: content,
         headers: { 'content-type': response.headers()['content-type'] ?? 'application/octet-stream' },
       })
-      effectUncertain = false
     } finally {
-      await client.dispose()
+      await closeClient(client)
     }
     return true
   }
@@ -711,7 +776,9 @@ export async function guardVerifiedPage(
       !blocked &&
       loaded &&
       interaction?.control &&
-      (request.method() !== 'GET' || !readablePath(new URL(request.url()).pathname))
+      (request.method() !== 'GET' ||
+        !readablePath(new URL(request.url()).pathname) ||
+        (interaction.sensitive && !interaction.changed && ['xhr', 'fetch'].includes(request.resourceType())))
     ) {
       let handled = false
       const work = effect(route, interaction)
@@ -850,7 +917,7 @@ export async function guardVerifiedPage(
     // An isolated, one-request cookie jar also prevents a target's Set-Cookie response or page script
     // from granting access to a subsequent design observation.
     let signedResponse: import('playwright').APIResponse | undefined
-    const client = await http.newContext({ extraHTTPHeaders: { 'accept-language': 'en-US' } })
+    const client = await openClient()
     try {
       uncertain = true
       const response = readDocument
@@ -902,7 +969,7 @@ export async function guardVerifiedPage(
       })
     } finally {
       await signedResponse?.dispose()
-      await client.dispose()
+      await closeClient(client)
     }
   }
   await context.route('**/*', async route => {
@@ -920,7 +987,12 @@ export async function guardVerifiedPage(
     loaded = frame.url()
     interaction = undefined
   })
-  page.on('pageerror', () => (onPartialRender ? onPartialRender('render') : deny('PARTIAL_RENDER')))
+  page.on('pageerror', () => {
+    // A held request never answers, so the page may report its own failure.
+    if (pendingEffect) return
+    if (onPartialRender) onPartialRender('render')
+    else deny('PARTIAL_RENDER')
+  })
   function currentPage() {
     if (
       !scope.allowSearch ||
@@ -995,7 +1067,11 @@ export async function guardVerifiedPage(
       // reach the site, including a timer-based navigation from a same-document interaction.
       if (expected !== null && !blocked) await new Promise(resolve => setTimeout(resolve, 180))
       let until = Date.now() + 700
-      while (interaction && !blocked && Date.now() < interaction.until && (resources.size || Date.now() < until)) {
+      while (
+        interaction &&
+        !blocked &&
+        (asking || (Date.now() < interaction.until && (resources.size || Date.now() < until)))
+      ) {
         if (resources.size) until = Math.max(until, Date.now() + 180)
         await new Promise(resolve => setTimeout(resolve, 25))
       }
@@ -1006,6 +1082,9 @@ export async function guardVerifiedPage(
       const deadline = Date.now() + 5500
       while (!blocked && resources.size && Date.now() < deadline) await Promise.race(resources)
       if (resources.size) deny('RESOURCE_LIMIT')
+      // A page that opens after a change can be delivered just before the browser commits it.
+      while (!blocked && !page.isClosed() && loaded && page.url() !== loaded && Date.now() < deadline)
+        await new Promise(resolve => setTimeout(resolve, 25))
       if (uncertain || effectUncertain) throw new Error('OBSERVER_EFFECT_UNCERTAIN')
     },
     disarm() {

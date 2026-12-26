@@ -1,17 +1,54 @@
 // @vitest-environment jsdom
 
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { RunProgress } from '@/lib/test-run/run-progress'
 import { RunCockpit } from './run-cockpit'
 
+const answer = vi.hoisted(() => vi.fn())
+vi.mock('@/actions/test-run/run-permission-actions', () => ({ answerRunPermissionAction: answer }))
 const snapshot = vi.hoisted(() => ({ progress: null as RunProgress | null }))
 vi.mock('./use-run-progress', () => ({
   useRunProgress: () => ({ progress: snapshot.progress, unavailable: false, refresh: vi.fn() }),
 }))
 
 describe('RunCockpit', () => {
+  it('asks about the exact change a paused test wants to send and passes on the answer', async () => {
+    const check = { id: 'one', title: 'Fill the cart' }
+    const requestId = '4f8f3a52-5c0e-4a52-9d0b-0c9ad7a3c1de'
+    snapshot.progress = {
+      name: 'Cart',
+      status: 'RUNNING',
+      result: 'PENDING',
+      cases: [{ ...check, state: 'RUNNING' }],
+      selected: { ...check, source: null, totalSteps: 0, steps: [] },
+      permissionTest: check.title,
+      permission: {
+        state: 'WAITING',
+        requestId,
+        caseId: 'case',
+        control: 'Add to cart',
+        hardToUndo: true,
+        method: 'POST',
+        url: 'https://shop.test/api/items',
+        body: '{"product":"apricot"}',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      },
+    }
+    answer.mockResolvedValue({ success: false, error: 'This request was already answered.' })
+    render(<RunCockpit runId="run" projectId="store" logsHref="#test-run-logs" />)
+    const card = screen.getByRole('group', { name: 'Allow this test to change data on shop.test?' })
+    expect(card).toHaveTextContent('POST /api/items')
+    expect(card).toHaveTextContent('It may be impossible to undo.')
+    expect(card).toHaveTextContent('"product": "apricot"')
+    expect(screen.getByText('Needs permission')).toBeVisible()
+    await userEvent.click(within(card).getByRole('button', { name: 'Don’t allow' }))
+    expect(answer).toHaveBeenCalledWith({ runId: 'run', requestId, answer: 'REFUSED' })
+    expect(await within(card).findByRole('alert')).toHaveTextContent('already answered')
+  })
+
   it('does not claim a live runner when termination is unverified', () => {
     const check = { id: 'one', title: 'Check totals' }
     snapshot.progress = {

@@ -1,7 +1,7 @@
 import { zipBuffer } from '../zip-buffer'
 import { createHash } from 'node:crypto'
 
-import { portableTargetVariable } from '@/lib/native-compiler/compiler'
+import { allowChangesVariable, portableTargetVariable } from '@/lib/native-compiler/compiler'
 import dependencyLock from './playwright-lock.json'
 import packageManifest from './playwright-package.json'
 
@@ -20,6 +20,7 @@ type ExportedCase = {
   planHash: string
   sourceHash: string
   source: string
+  changesData?: boolean
 }
 
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n'
@@ -38,7 +39,10 @@ module.exports = defineConfig({
 })
 `
 
-const runner = `const { execFile } = require('node:child_process')
+const changesSkip = `    test.skip(report.status === 'SKIPPED' && !!report.reason, report.reason)
+`
+
+const runner = (changesData: boolean) => `const { execFile } = require('node:child_process')
 const { join } = require('node:path')
 const { test, expect } = require('@playwright/test')
 const { scenarios } = require('../appraise-project.json')
@@ -65,7 +69,7 @@ ${playwrightRegistrationLine}
     }
     await testInfo.attach('scenario-result', { body: JSON.stringify(report), contentType: 'application/json' })
     expect(report.planHash).toBe(scenario.planHash)
-    const failed = report.steps.find(step => step.status !== 'PASSED')
+${changesData ? changesSkip : ''}    const failed = report.steps.find(step => step.status !== 'PASSED')
     const reason = failed
       ? [failed.stepId, failed.expected && 'expected: ' + failed.expected, failed.observed].filter(Boolean).join(' | ')
       : 'The scenario runner must pass'
@@ -76,8 +80,11 @@ ${playwrightRegistrationLine}
 }
 `
 
-export function githubActionsWorkflow() {
+/** Only a project with a test that changes data has the setting that lets it run. */
+export function githubActionsWorkflow(changesData = false) {
   const d = playwrightExportDirectory
+  const allowance = `
+          ${allowChangesVariable}: \${{ vars.${allowChangesVariable} }}`
   return `name: Appraise Playwright
 on:
   ${playwrightWorkflowTrigger}:
@@ -103,7 +110,7 @@ jobs:
       - run: npx --no-install playwright install --with-deps chromium
       - run: npm test
         env:
-          ${portableTargetVariable}: \${{ vars.${portableTargetVariable} }}
+          ${portableTargetVariable}: \${{ vars.${portableTargetVariable} }}${changesData ? allowance : ''}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -115,6 +122,7 @@ jobs:
 export function playwrightProjectFiles(projectId: string, cases: ExportedCase[]) {
   if (!cases.length) throw new Error('An empty project cannot be exported.')
   const files = new Map<string, string>()
+  const changesData = cases.some(item => item.changesData)
   const add = (path: string, bytes: string) => files.set(playwrightExportDirectory + '/' + path, bytes)
   const ordered = [...cases].sort((left, right) =>
     left.scenarioRevisionId < right.scenarioRevisionId
@@ -123,11 +131,13 @@ export function playwrightProjectFiles(projectId: string, cases: ExportedCase[])
         ? 0
         : 1,
   )
-  const scenarios = ordered.map(({ source, ...scenario }, index) => {
-    const file = 'scenarios/' + String(index + 1).padStart(3, '0') + '.cjs'
-    add(file, source)
-    return { ...scenario, source: file }
-  })
+  const scenarios = ordered.map(
+    ({ source, journeyId, scenarioRevisionId, testCaseId, approvedStepIds, planHash, sourceHash }, index) => {
+      const file = 'scenarios/' + String(index + 1).padStart(3, '0') + '.cjs'
+      add(file, source)
+      return { journeyId, scenarioRevisionId, testCaseId, approvedStepIds, planHash, sourceHash, source: file }
+    },
+  )
   add(
     'appraise-project.json',
     json({
@@ -135,7 +145,7 @@ export function playwrightProjectFiles(projectId: string, cases: ExportedCase[])
       projectId,
       engine: 'playwright',
       browser: 'chromium',
-      environmentVariables: [portableTargetVariable],
+      environmentVariables: [portableTargetVariable, ...(changesData ? [allowChangesVariable] : [])],
       secretNames: [],
       scenarios,
     }),
@@ -143,7 +153,7 @@ export function playwrightProjectFiles(projectId: string, cases: ExportedCase[])
   add('package.json', json(packageManifest))
   add('package-lock.json', json(dependencyLock))
   add('playwright.config.cjs', config)
-  add('tests/project.spec.cjs', runner)
+  add('tests/project.spec.cjs', runner(changesData))
   add('.gitignore', 'node_modules/\ntest-results/\nplaywright-report/\n')
   add(
     'README.md',
@@ -162,9 +172,17 @@ by this profile.
 The tests act as a visitor would. A test that submits a form or places an order sends that request to the site you
 chose, so point it at a test deployment. Tests use the example values you approved. If the site's data changes, prepare
 and export the test again.
-`,
+${
+  changesData
+    ? `
+Some tests change data on the site, such as adding an item to a cart. In AppraiseJS, Journey runs ask a person first. Nobody
+can be asked here, so these tests are skipped until you set \`${allowChangesVariable}\` to \`true\`. For GitHub Actions, set it as a
+repository variable. Do this only for a site where the change is safe.
+`
+    : ''
+}`,
   )
-  files.set(playwrightWorkflowPath, githubActionsWorkflow())
+  files.set(playwrightWorkflowPath, githubActionsWorkflow(changesData))
   return files
 }
 

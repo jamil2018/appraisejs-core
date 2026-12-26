@@ -435,17 +435,21 @@ it('distinguishes reading and filtering from changing data', async () => {
   ])
     expect(needsInteractionPermission(label), label).toBe(true)
 })
-it('requires specific permission before a consequential click and never treats a blocked write as a success', async () => {
+it('holds a change, an order and a deletion for the run instead of sending them', async () => {
   hits.length = 0
-  html = tab.replace('Latest', 'Delete entry')
-  const risky = { ...activate, fieldName: 'Delete entry' }
-  expect(await verify(risky)).toMatchObject({ status: 'PERMISSION', reason: 'ACTION_PERMISSION_REQUIRED' })
-  expect(await verify({ ...risky, interactionApproved: true })).toMatchObject({
-    status: 'VERIFIED',
-    bindings: { permission: 'approved' },
-  })
   html = tab.replace('document.querySelector', "fetch('/write',{method:'POST'});document.querySelector")
-  expect((await verify(activate)).status).not.toBe('VERIFIED')
+  expect(await verify(activate)).toMatchObject({
+    reason: 'ASKS_DURING_RUN',
+    effect: { method: 'POST', path: '/write' },
+    bindings: { permission: 'ask' },
+  })
+  html = html.replace('Latest', 'Delete entry')
+  expect(await verify({ ...activate, fieldName: 'Delete entry' })).toMatchObject({ reason: 'ASKS_DURING_RUN' })
+  html = html.replace('Delete entry', 'Latest').replace('/write', '/api/orders')
+  expect(await verify(activate)).toMatchObject({
+    reason: 'ASKS_DURING_RUN',
+    effect: { method: 'POST', path: '/api/orders' },
+  })
   expect(hits.every(h => h === 'GET /')).toBe(true)
 }, 15000)
 it('refuses stale destinations and pre-existing outcomes', async () => {

@@ -68,8 +68,6 @@ const probes = {
     targetRole: 'button',
     fieldName: 'Place order',
     expected: order,
-    // The operator allowed this exact click.
-    interactionApproved: true,
   },
   filter: {
     id: 'filter',
@@ -95,11 +93,8 @@ const probes = {
   blank: { ...field, id: 'blank', kind: 'blank', expected: 'All posts' },
 } satisfies Record<Defect, ObserverProbe>
 
-type Probe = Omit<ObserverProbe, 'interactionApproved'> & { interactionApproved?: boolean }
 type Bindings = Awaited<ReturnType<typeof observeJourney>>[number]['bindings']
-function plan(origin: string, observed: Probe, bindings: Bindings) {
-  const probe = { ...observed }
-  delete probe.interactionApproved
+function plan(origin: string, probe: ObserverProbe, bindings: Bindings) {
   return {
     discoveryObservationId: 'observed',
     ...designPlan(origin, {
@@ -175,7 +170,11 @@ function prepared(design: Parameters<typeof designMapping>[0]) {
   }
 }
 
-type Report = { status: string; steps: Array<{ stepId: string; status: string; expected?: string; observed?: string }> }
+type Report = {
+  status: string
+  reason?: string
+  steps: Array<{ stepId: string; status: string; expected?: string; observed?: string }>
+}
 const parity = process.env.APPRAISE_NATIVE_PARITY === '1'
 
 describe.concurrent('exported Journey tests', { timeout: 60_000 }, () => {
@@ -202,7 +201,7 @@ describe.concurrent('exported Journey tests', { timeout: 60_000 }, () => {
     sites.push({ origin: address, close: () => server.close() })
     return address
   }
-  async function observed(probe: Probe) {
+  async function observed(probe: ObserverProbe) {
     const { page, close } = await startJourneyObserver()
     try {
       const scope = {
@@ -216,25 +215,32 @@ describe.concurrent('exported Journey tests', { timeout: 60_000 }, () => {
         loadResources: true as const,
       }
       const hooks = { before() {}, after() {}, observe() {}, check() {} }
-      const [check] = await observeJourney(page, scope, [probe as ObserverProbe], hooks)
+      const [check] = await observeJourney(page, scope, [probe], hooks)
       expect(check.status, check.reason).toBe('VERIFIED')
       return check.bindings
     } finally {
       await close()
     }
   }
-  async function run(source: string, base?: string) {
+  async function run(source: string, base?: string, allowChanges?: string) {
     const file = path.join(directory, crypto.randomUUID() + '.cjs')
     // These local pages answer within half a second. A shorter limit keeps the expected failures quick.
     await writeFile(file, source.replace('const timeoutMs = 15000', 'const timeoutMs = 5000'))
     // Chromium runs as a separate process with only the exported file and the browser library.
     const modules = [path.resolve('node_modules'), process.env.NODE_PATH].filter(Boolean).join(path.delimiter)
-    const env = { ...process.env, NODE_PATH: modules, ...(base && { APPRAISE_BASE_URL: base }) }
+    const env = {
+      ...process.env,
+      NODE_PATH: modules,
+      ...(base && { APPRAISE_BASE_URL: base }),
+      APPRAISE_ALLOW_CHANGES: allowChanges,
+    }
     return new Promise<Report>((resolve, reject) =>
       execFile(process.execPath, [file], { env }, (error, stdout) => {
         if (!stdout) return reject(error)
         const report: Report = JSON.parse(stdout)
-        expect(error ? error.code : 0).toBe(report.status === 'PASSED' ? 0 : report.status === 'FAILED' ? 1 : 2)
+        expect(error ? error.code : 0).toBe(
+          ['PASSED', 'SKIPPED'].includes(report.status) ? 0 : report.status === 'FAILED' ? 1 : 2,
+        )
         resolve(report)
       }),
     )
@@ -273,6 +279,16 @@ describe.concurrent('exported Journey tests', { timeout: 60_000 }, () => {
       expected: 'The approved element is visible',
       observed: 'The element did not match the approved expectation.',
     })
+  })
+
+  it('skips a test that changes data until the person running it allows changes', async () => {
+    const reviewed = prepared(plan(origin, probes.order, await observed(probes.order)))
+    const { source } = compileReviewedPortablePlaywright({ ...reviewed, changesData: true })
+    expect(await run(source, origin)).toMatchObject({
+      status: 'SKIPPED',
+      reason: expect.stringContaining('APPRAISE_ALLOW_CHANGES=true'),
+    })
+    expect(await run(source, origin, 'true')).toMatchObject({ status: 'PASSED' })
   })
 
   // Both posts are listed before the search, so their text alone proves nothing.

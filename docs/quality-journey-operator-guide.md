@@ -140,11 +140,16 @@ for evaluation. Live provider qualification is still pending.
    Design and preparation check the visible outcome. Seeing the original control alone cannot prove success.
    Browsing, public search, sort order, filters and pagination continue without a permission prompt.
    The site can trim the last space of a keyboard search while Appraise keeps the exact text entered.
-   If a control could change data or affect someone, review that action first. Approval covers that
-   control through preparation and execution. If a control unexpectedly requests a change, Appraise can
-   show its method and destination before sending it. **Allow once** repeats the interaction and permits
-   the exact signed-out request once during that check. It does not authorize a later test run.
-   Appraise cannot forward unrecognized payloads or credentials. An incomplete result stays unverified.
+   Typing personal details, such as an email address, needs approval first. That approval covers the
+   entry through preparation and execution. If a control sends a request that would change data, design
+   holds it and records its method and path. The scenario review then says that the run asks first.
+   During the run, the test pauses at that request. The **Run cockpit** shows the site, address and full
+   data. **Allow once** sends that one request as a signed-out visitor, and the test checks the result as
+   the same visitor. **Don’t allow**, or no answer within ten minutes, sends nothing, and the test fails
+   with that reason. A test can ask at most three times, and a repeated request is blocked.
+   Orders, payments and deletions ask in the same way, with a warning that they may be impossible to undo.
+   Form posts that load a new page, server actions, uploads, requests over 2 KB and requests that carry
+   credentials, tokens or card numbers cannot be sent, even with permission.
 
    Appraise recognizes public searches from the current page on each visit. It can send the exact approved
    query to a same-site search endpoint as JSON or form data, or to a named Next.js search action declared

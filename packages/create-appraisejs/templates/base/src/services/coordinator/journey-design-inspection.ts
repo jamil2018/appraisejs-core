@@ -37,7 +37,6 @@ type Reservation = Awaited<ReturnType<typeof designContext>> & {
   environmentId: string
   plan: DesignPlan
   recoveryIds?: string[]
-  effectGrant?: { probeId: string; digest: string }
   retry?: {
     validate: (
       tx: Db,
@@ -62,17 +61,10 @@ export async function pendingInteraction(
   probes: DesignPlan['probes'],
 ) {
   for (const probe of probes) {
-    if (
-      (probe.kind !== 'activate' && probe.kind !== 'type') ||
-      !probe.fieldName ||
-      !needsInteractionPermission(probe.fieldName)
-    )
-      continue
+    // Typing personal details needs approval here. A click that would change data is held, and the run asks about it.
+    if (probe.kind !== 'type' || !probe.fieldName || !needsInteractionPermission(probe.fieldName)) continue
     const request = await pendingBrowserPage(tx, scope, journey, probe.route, {
-      label:
-        probe.kind === 'activate'
-          ? 'Click “' + probe.fieldName + '”'
-          : 'Enter “' + probe.query + '” in “' + probe.fieldName + '”',
+      label: 'Enter “' + probe.query + '” in “' + probe.fieldName + '”',
       binding: hash({ approval, probe }),
     })
     if (request) return request
@@ -317,12 +309,11 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
             browser.page,
             batchScope,
             batch.map(p =>
-              p.fieldName && (p.kind === 'activate' || p.kind === 'type') && needsInteractionPermission(p.fieldName)
+              p.fieldName && p.kind === 'type' && needsInteractionPermission(p.fieldName)
                 ? { ...p, interactionApproved: true as const }
                 : p,
             ),
             {
-              effectGrant: attempt === (r.attemptOffset ?? 0) ? r.effectGrant : undefined,
               before: async event => {
                 if (event.action !== 'navigate') interacted.add(event.probeId)
                 await effect(event, 'RESERVED')
