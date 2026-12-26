@@ -2,10 +2,13 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { constants, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import type { Readable, Writable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { chromium, type BrowserServer } from 'playwright'
+import { createWindowsPrivateDirectory, isWindowsPrivate } from '@/lib/windows/private-storage'
+import { spawnInWindowsJob, type WindowsJob } from '@/lib/windows/process-job'
 import { boundedBrowserStartupStep, DiscoveryBrowserStartupFlight } from './quality-journey-discovery-browser-startup'
 
 export type DiscoveryBrowserProtocolEvent = {
@@ -168,6 +171,7 @@ class OwnedChromiumProcess {
   private constructor(
     readonly child: ChildProcess,
     readonly profileDirectory: string,
+    private readonly job?: WindowsJob,
   ) {
     this.input = child.stdio[3] as Writable
     this.output = child.stdio[4] as Readable
@@ -190,6 +194,10 @@ class OwnedChromiumProcess {
     const arguments_ = launch.arguments_.map(argument =>
       argument.startsWith('--user-data-dir=') ? `--user-data-dir=${profileDirectory}` : argument,
     )
+    if (process.platform === 'win32') {
+      const { child, job } = spawnInWindowsJob(launch.executable, arguments_)
+      return new OwnedChromiumProcess(child, profileDirectory, job)
+    }
     return new OwnedChromiumProcess(
       spawn(launch.executable, arguments_, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: true }),
       profileDirectory,
@@ -206,6 +214,8 @@ class OwnedChromiumProcess {
   }
 
   private signal(signal: NodeJS.Signals) {
+    // The job keeps authority over descendants even after the first process has gone.
+    if (this.job) return this.job.terminate()
     if (!this.child.pid || this.observedExit || this.child.exitCode !== null || this.child.signalCode !== null) return
     try {
       process.kill(-this.child.pid, signal)
@@ -228,9 +238,10 @@ class OwnedChromiumProcess {
     } finally {
       if (timeout) clearTimeout(timeout)
     }
-    if (this.child.pid && !(await ownedGroupExited(this.child.pid)))
+    if (this.child.pid && !(await (this.job ? this.job.drained(1_000) : ownedGroupExited(this.child.pid))))
       throw new Error('Discovery browser descendants did not exit; cleanup is unknown.')
-    await rm(this.profileDirectory, { recursive: true, force: true })
+    // Windows can hold a stopped browser's files for a moment, so retry there.
+    await rm(this.profileDirectory, { recursive: true, force: true, ...(this.job ? { maxRetries: 10 } : {}) })
   }
 }
 
@@ -392,6 +403,14 @@ function ownedTransport(owned: OwnedChromiumProcess): DiscoveryBrowserTransport 
   }
 }
 
+async function createProfileDirectory() {
+  if (process.platform !== 'win32') return mkdtemp(join(tmpdir(), 'appraise-quality-journey-'))
+  const directory = join(tmpdir(), `appraise-quality-journey-${randomUUID()}`)
+  if (createWindowsPrivateDirectory(directory) !== 'created' || !isWindowsPrivate(directory, 'directory'))
+    throw new Error('Discovery browser profile is not private.')
+  return directory
+}
+
 /** Launches an owned Chromium with its DevTools protocol on private stdio pipes. */
 export function launchDiscoveryBrowserTransport(
   headless = false,
@@ -401,16 +420,13 @@ export function launchDiscoveryBrowserTransport(
   let owned: OwnedChromiumProcess | undefined
   let transport: DiscoveryBrowserTransport | undefined
   return flight.run(async () => {
-    if (process.platform !== 'darwin' && process.platform !== 'linux')
-      throw new Error('Discovery browser pipe runtime supports macOS and Linux only.')
+    if (!['darwin', 'linux', 'win32'].includes(process.platform))
+      throw new Error('Discovery browser pipe runtime supports macOS, Linux and Windows only.')
     const launch = await pipeLaunchFromPlaywright(headless, flight)
     flight.mark('PROFILE_CREATE')
-    const profileDirectory = await flight.acquire(
-      () => mkdtemp(join(tmpdir(), 'appraise-quality-journey-')),
-      async directory => {
-        if (!owned) await rm(directory, { recursive: true, force: true })
-      },
-    )
+    const profileDirectory = await flight.acquire(createProfileDirectory, async directory => {
+      if (!owned) await rm(directory, { recursive: true, force: true })
+    })
     flight.mark('OWNED_SPAWN')
     await flight.acquire(
       () => {

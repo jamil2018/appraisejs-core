@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
-import { spawn } from 'node:child_process'
-import { chmod, lstat, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { execFileSync, spawn } from 'node:child_process'
+import { chmod, link, lstat, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { createChatGptCredentialStore } from './chatgpt-credential-store'
+import { createWindowsPrivateDirectory, isWindowsPrivate } from '@/lib/windows/private-storage'
 import type { ProviderSecretVault } from './provider-secret-vault'
 import type { ChatGptCredentials } from './chatgpt-identity'
 
@@ -37,12 +38,22 @@ function createFixtureStore(directory: string, vault: ProviderSecretVault = fixt
   return createChatGptCredentialStore(directory, vault)
 }
 
+const windows = process.platform === 'win32'
+
+async function expectPrivate(filename: string, kind: 'directory' | 'file') {
+  if (windows) expect(isWindowsPrivate(filename, kind)).toBe(true)
+  else expect((await lstat(filename)).mode & 0o777).toBe(kind === 'directory' ? 0o700 : 0o600)
+}
+
 const temporaryDirectories: string[] = []
 
 async function fixtureDirectory() {
   const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-chatgpt-test-'))
   temporaryDirectories.push(directory)
-  return directory
+  if (!windows) return directory
+  const owned = path.join(directory, 'owned')
+  createWindowsPrivateDirectory(owned)
+  return owned
 }
 
 afterEach(async () => {
@@ -76,7 +87,7 @@ describe('private ChatGPT credential custody', () => {
     const hostId = await store.getOrCreateHostId()
     expect(hostId).toMatch(/^urn:uuid:/)
     expect(await store.getOrCreateHostId()).toBe(hostId)
-    expect((await lstat(directory)).mode & 0o777).toBe(0o700)
+    await expectPrivate(directory, 'directory')
 
     const first = credential(hostId)
     await store.write(first)
@@ -85,7 +96,7 @@ describe('private ChatGPT credential custody', () => {
     expect(await store.listRegistrations()).toEqual([{ clientId: 'oaiapp_one', subject: 'subject-one' }])
     const files = await readdir(directory)
     expect(files).toHaveLength(6)
-    for (const file of files) expect((await lstat(path.join(directory, file))).mode & 0o777).toBe(0o600)
+    for (const file of files) await expectPrivate(path.join(directory, file), 'file')
 
     const rotated = credential(hostId, { access_token: 'new-access', refresh_token: 'new-refresh' })
     await store.write(rotated)
@@ -164,7 +175,7 @@ describe('private ChatGPT credential custody', () => {
     expect(content).not.toContain('synthetic-access')
     expect(content).not.toContain('synthetic-refresh')
     expect(content).not.toContain('synthetic-id')
-    expect((await lstat(file)).mode & 0o777).toBe(0o600)
+    await expectPrivate(file, 'file')
     await store.disconnect(record.client_id, record.subject)
     expect(await store.listRegistrations()).toHaveLength(1)
   })
@@ -178,16 +189,17 @@ describe('private ChatGPT credential custody', () => {
   it('rejects symlinked and permissive custody', async () => {
     const root = await fixtureDirectory()
     const privateDirectory = path.join(root, 'private')
-    await symlink(root, privateDirectory)
+    await symlink(root, privateDirectory, 'junction')
     await expect(createFixtureStore(privateDirectory).getOrCreateHostId()).rejects.toThrow(/unavailable/)
     await rm(privateDirectory)
     const store = createFixtureStore(privateDirectory)
     const hostId = await store.getOrCreateHostId()
-    await chmod(privateDirectory, 0o755)
+    if (windows) execFileSync('icacls.exe', [privateDirectory, '/grant', '*S-1-5-32-545:R'], { stdio: 'ignore' })
+    else await chmod(privateDirectory, 0o755)
     await expect(store.write(credential(hostId))).rejects.toThrow(/unavailable/)
   })
 
-  it('rejects a symlinked account file and does not follow it', async () => {
+  it('rejects a linked account file and does not follow it', async () => {
     const root = await fixtureDirectory()
     const directory = path.join(root, 'private')
     const store = createFixtureStore(directory)
@@ -199,7 +211,9 @@ describe('private ChatGPT credential custody', () => {
     const target = path.join(root, 'target')
     await writeFile(target, 'leave-me-alone')
     await rm(filename)
-    await symlink(target, filename)
+    // Windows needs extra rights for file symlinks. A hard link redirects the same way.
+    if (windows) await link(target, filename)
+    else await symlink(target, filename)
     await expect(store.read(record.client_id, record.subject)).rejects.toThrow(/unavailable/)
     await expect(store.write(record)).rejects.toThrow(/unavailable/)
     expect(await readFile(target, 'utf8')).toBe('leave-me-alone')

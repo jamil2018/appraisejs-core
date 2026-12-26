@@ -128,7 +128,7 @@ export async function openResponseTurn(
               bytes += Buffer.byteLength(event.data)
               if (bytes > (kind === 'chat' ? 256 * 1024 : 8_000_000)) return fail()
               const frame = JSON.parse(event.data)
-              if (frame.type === 'error' || (frame.stream_id && frame.stream_id !== 'main')) return fail()
+              if (frame.type === 'error') return fail()
               controller.enqueue(encoder.encode('data: ' + JSON.stringify(frame) + '\n\n'))
               if (['response.completed', 'response.failed', 'response.incomplete'].includes(frame.type)) {
                 detach()
@@ -149,7 +149,6 @@ export async function openResponseTurn(
               JSON.stringify({
                 ...body,
                 type: 'response.create',
-                stream_id: 'main',
                 model,
                 store: false,
                 ...(reuse && {

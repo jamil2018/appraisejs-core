@@ -6,6 +6,8 @@ export function ensureDevDatabaseReady(npmCommand, options = {}) {
     cwd: options.cwd ?? process.cwd(),
     env: options.env ?? process.env,
     stdio: options.stdio ?? 'inherit',
+    // Windows only runs npm.cmd through a shell. The arguments are fixed strings.
+    shell: process.platform === 'win32',
   })
 
   if (result.error) throw result.error

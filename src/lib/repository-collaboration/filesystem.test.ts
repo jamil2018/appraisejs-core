@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { CollaborationRecord } from './contracts'
 import { installCollaborationSnapshot, recoverCollaborationSnapshot } from './filesystem'
+import { readCollaborationSnapshot } from './reader'
 import { buildCollaborationSnapshotFiles } from './snapshot'
 
 function snapshot(name: string) {
@@ -48,6 +49,16 @@ describe('collaboration filesystem publication', () => {
       }),
     ).resolves.toMatchObject({ status: 'conflict', reason: 'UNSAFE_OR_CHANGED_DESTINATION' })
     expect(await readFile(recordPath, 'utf8')).toContain('external edit')
+  })
+
+  it('reads a snapshot that Git checked out with CRLF line endings', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'appraise-collaboration-crlf-'))
+    const expected = snapshot('First')
+    for (const [file, text] of expected.files) {
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true })
+      await writeFile(path.join(root, file), text.replaceAll('\n', '\r\n'))
+    }
+    await expect(readCollaborationSnapshot(root)).resolves.toMatchObject({ snapshotHash: expected.snapshotHash })
   })
 
   it('recovers the durable backup boundary without accepting arbitrary paths', async () => {

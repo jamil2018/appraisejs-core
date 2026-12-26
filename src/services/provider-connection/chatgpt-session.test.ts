@@ -86,6 +86,7 @@ it('continues only the exact completed Chat turn and restores full local history
     input: [{ role: 'user', content: 'continue' }],
   })
   expect(fixture.sent[1]).not.toHaveProperty('stream')
+  expect(fixture.sent[1]).not.toHaveProperty('stream_id')
   fixture.sockets[0].close()
   await chat('c', 'b')
   expect(fixture.sent[2].input).toEqual([...history, { role: 'user', content: 'continue' }])

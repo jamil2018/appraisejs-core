@@ -12,6 +12,7 @@ describe('dev database readiness', () => {
       cwd: '/appraise',
       env: {},
       stdio: 'pipe',
+      shell: process.platform === 'win32',
     })
   })
 

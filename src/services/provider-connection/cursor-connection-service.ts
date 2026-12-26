@@ -29,12 +29,21 @@ export type CursorConnectionStatus = {
   preparing?: true
   attemptId?: string
   message?: string
+  hostUnsupported?: true
 }
 
-const unavailable: CursorConnectionStatus = {
-  state: 'unavailable',
-  message: 'Set up a verified Grok Build CLI bundle on the Appraise macOS host to connect.',
-}
+// The Grok Build profile needs an encrypted volume and a process sandbox that Appraise only has on macOS.
+const unavailable: CursorConnectionStatus =
+  process.platform === 'win32'
+    ? {
+        state: 'unavailable',
+        hostUnsupported: true,
+        message: 'Grok Build cannot connect on Windows yet. Connect ChatGPT instead.',
+      }
+    : {
+        state: 'unavailable',
+        message: 'Set up a verified Grok Build CLI bundle on the Appraise macOS host to connect.',
+      }
 
 const accountStatus = z.object({
   status: z.enum(['authenticated', 'partially-authenticated', 'unauthenticated']),

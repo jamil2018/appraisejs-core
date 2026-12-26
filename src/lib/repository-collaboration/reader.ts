@@ -140,7 +140,9 @@ export async function readCollaborationSnapshot(root: string): Promise<ReadColla
     const bytes = await readBoundedFile(root, entry.path, MAX_COLLABORATION_RECORD_BYTES)
     totalBytes += bytes.length
     if (totalBytes > MAX_COLLABORATION_TOTAL_BYTES) throw new Error('Collaboration snapshot exceeds total byte limit')
-    if (collaborationHash(bytes.toString('utf8')) !== entry.hash) throw new Error(`Hash mismatch for ${entry.path}`)
+    // Git for Windows checks text out with CRLF by default. Canonical JSON escapes carriage returns
+    // inside values, so a CRLF here is only ever a checkout line ending.
+    if (collaborationHash(bytes.toString('utf8').replaceAll('\r\n', '\n')) !== entry.hash) throw new Error(`Hash mismatch for ${entry.path}`)
     const record = collaborationRecordSchema.parse(parseJson(bytes, entry.path))
     if (record.kind !== entry.kind || record.portableId !== entry.portableId) {
       throw new Error(`Manifest identity mismatch for ${entry.path}`)

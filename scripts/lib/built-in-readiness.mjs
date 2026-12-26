@@ -7,6 +7,8 @@ export function ensureBuiltInStepDefinitionReadiness(npmCommand) {
     cwd: process.cwd(),
     env: process.env,
     stdio: 'inherit',
+    // Windows only runs npm.cmd through a shell. The arguments are fixed strings.
+    shell: process.platform === 'win32',
   })
   if (readiness.error) throw readiness.error
   if (readiness.status !== 0)
