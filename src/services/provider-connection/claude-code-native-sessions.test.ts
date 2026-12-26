@@ -11,7 +11,7 @@ let home: string
 
 beforeEach(async () => {
   home = await mkdtemp(path.join(tmpdir(), 'claude-native-session-test-'))
-  vi.stubEnv('HOME', home)
+  vi.stubEnv(process.platform === 'win32' ? 'USERPROFILE' : 'HOME', home)
 })
 
 afterEach(async () => {
@@ -30,7 +30,7 @@ async function transcript(id: string) {
 it('uses a private cwd and exact native session flags, then resumes only the matching completed turn', async () => {
   const first = await prepareClaudeNativeSession({ key: 'chat:one', turn: 'first' }, identity, 'full first')
   expect(first.dispatch).toMatchObject({ resume: false, input: 'full first' })
-  expect(first.dispatch.cwd).toContain('.appraise-claude-code/native-sessions/')
+  expect(first.dispatch.cwd).toContain(path.join('.appraise-claude-code', 'native-sessions'))
   expect(journeyArguments(undefined, { nativeSession: first.dispatch })).toContain('--session-id')
   expect(journeyArguments(undefined, { nativeSession: first.dispatch })).not.toContain('--no-session-persistence')
   await transcript(first.dispatch.id)

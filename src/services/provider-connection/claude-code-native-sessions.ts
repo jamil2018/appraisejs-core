@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
 import path from 'node:path'
 
-import { profileDirectory } from './claude-code-cli'
+import { claudePrivateDirectory, isClaudePrivate, profileDirectory } from './claude-code-cli'
 
 const retentionMs = 24 * 60 * 60_000
 const maxScopes = 128
@@ -35,18 +36,10 @@ type Record = {
   expires: number
 }
 
-async function privateDirectory(directory: string) {
-  await mkdir(directory, { mode: 0o700, recursive: true })
-  const info = await lstat(directory)
-  if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== process.getuid?.() || info.mode & 0o077)
-    throw new Error('Claude Code session workspace must be private.')
-}
-
 async function readRecord(filename: string): Promise<Record | undefined> {
   try {
     const info = await lstat(filename)
-    if (!info.isFile() || info.isSymbolicLink() || info.uid !== process.getuid?.() || info.mode & 0o077)
-      throw new Error('Claude Code session state must be private.')
+    if (!isClaudePrivate(filename, info, 'file')) throw new Error('Claude Code session state must be private.')
     const data = JSON.parse(await readFile(filename, 'utf8')) as Record
     if (!data || !Number.isFinite(data.expires) || typeof data.pending !== 'string') return undefined
     return data
@@ -66,6 +59,11 @@ async function writeRecord(filename: string, value: Record) {
   }
 }
 
+// Windows has no uid. The transcript is always inside the profile, which only this user can open.
+function isOwnFile(info: Stats) {
+  return info.isFile() && (process.platform === 'win32' || info.uid === process.getuid?.())
+}
+
 async function findTranscript(profile: string, id: string) {
   const projects = path.join(profile, 'projects')
   const entries = await readdir(projects, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -80,7 +78,7 @@ async function findTranscript(profile: string, id: string) {
       if (error.code === 'ENOENT') return undefined
       throw error
     })
-    if (info?.isFile() && !info.isSymbolicLink() && info.uid === process.getuid?.()) return relative
+    if (info && isOwnFile(info)) return relative
   }
 }
 
@@ -142,15 +140,15 @@ export async function prepareClaudeNativeSession(
     throw new Error('Claude Code session scope is invalid.')
   const profile = await profileDirectory()
   const root = path.join(profile, 'native-sessions')
-  await privateDirectory(root)
+  await claudePrivateDirectory(root)
   await prune(root, profile)
   const directory = path.join(
     root,
     hex(JSON.stringify([request.key, identity.accountFingerprint, identity.executableSha256])),
   )
-  await privateDirectory(directory)
+  await claudePrivateDirectory(directory)
   const workspace = path.join(directory, 'workspace')
-  await privateDirectory(workspace)
+  await claudePrivateDirectory(workspace)
   const filename = path.join(directory, 'state.json')
   const lock = path.join(directory, 'dispatch.lock')
   try {
@@ -174,7 +172,7 @@ export async function prepareClaudeNativeSession(
     const transcript = prior && transcriptPath(profile, prior)
     const present = transcript
       ? await lstat(transcript)
-          .then(info => info.isFile() && !info.isSymbolicLink() && info.uid === process.getuid?.())
+          .then(isOwnFile)
           .catch(() => false)
       : false
     const resume = !!(
