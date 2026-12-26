@@ -179,6 +179,10 @@ function readPacket(prompt: string) {
     .map(line => JSON.parse(line))
     .find(packet => packet.task || packet.role)
 }
+function requireComparedText(step: { comparedWith?: string }) {
+  if (!step.comparedWith?.startsWith('Order confirmed'))
+    throw new Error('Expected the approved text that the assertion compared')
+}
 function fixtureResponse(prompt: string) {
   const value = readPacket(prompt)
   if (value.role === 'TRIAGER' && value.assignment.targetProjectId === '00000000-0000-4000-8000-000000000444') {
@@ -187,6 +191,7 @@ function fixtureResponse(prompt: string) {
     // Synthetic review notes describe the configured fixture. Never credit an unexpected result.
     const failed = checkoutMismatch(evidence.result)
     if (evidence.result !== (failed ? 'FAILED' : 'PASSED')) throw new Error('Unexpected checkout evidence')
+    requireComparedText(value.reportedSteps[0].steps[5])
     const observation = failed ? 'Checkout displayed order #1047.' : 'Checkout displayed order #1042.'
     return {
       toolName: 'quality_journey_triage_submit',
@@ -225,7 +230,14 @@ function fixtureResponse(prompt: string) {
               outcome: failed ? 'FAILED' : 'PASSED',
               rationale: observation,
               ...(!failed && {
-                verifiedChecks: [{ criterionIndex: 0, reportStepIndex: 5, testRunId, scenarioRevisionId, observation }],
+                // A reviewer can cite every assertion of the approved step.
+                verifiedChecks: [4, 5].map(reportStepIndex => ({
+                  criterionIndex: 0,
+                  reportStepIndex,
+                  testRunId,
+                  scenarioRevisionId,
+                  observation,
+                })),
               }),
             },
           ],
