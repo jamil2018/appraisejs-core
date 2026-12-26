@@ -25,7 +25,7 @@ function entryOption(entry: Entry) {
 
 function draftSources(view: View, draft: Proposal, proposal?: Proposal) {
   const active = view.entries.filter(entry => entry.fresh && entry.status !== 'SUPERSEDED')
-  const assertions = active.filter(entry => entry.kind === 'ASSERTION')
+  const assertions = active.filter(entry => entry.kind === 'ASSERTION' && !entry.reviews && !entry.pendingReview)
   const artifacts = active.filter(entry => entry.kind !== 'ASSERTION' && entry.kind !== 'INFERENCE')
   const source = artifacts.find(entry => entry.id === draft.sourceId)
   const inferred = Boolean(source) || proposal?.kind === 'INFERENCE'

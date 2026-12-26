@@ -1,0 +1,297 @@
+{
+  "project": "9ba0ec23-691d-4f47-9e43-7eb5415b4eae",
+  "confirmed": "c33bf9e80bd4cb6874cd1ec38013ccc1ad1d7965c739dfc90941454d15823de7",
+  "scriptedTurns": [
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "On /catalog, products remain hidden until a curator publishes them. Filters preserve selected categories when sorting changes. Archived collections never appear in browse results. Regional availability might control the preview badge, but we have not verified it."
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "capture_chat_facts",
+          "arguments": {
+            "reply": "Product details received.",
+            "facts": [
+              {
+                "subject": "products",
+                "property": "publication",
+                "value": "products remain hidden until a curator publishes them",
+                "kind": "ASSERTION",
+                "route": "/catalog"
+              },
+              {
+                "subject": "filters",
+                "property": "retention",
+                "value": "Filters preserve selected categories when sorting changes",
+                "kind": "ASSERTION",
+                "route": "/catalog"
+              },
+              {
+                "subject": "collections",
+                "property": "exclusion",
+                "value": "Archived collections never appear in browse results",
+                "kind": "ASSERTION",
+                "route": "/catalog"
+              },
+              {
+                "subject": "badge",
+                "property": "region",
+                "value": "Regional availability might control the preview badge",
+                "kind": "INFERENCE",
+                "route": "/catalog"
+              }
+            ]
+          },
+          "call_id": "capture_chat_facts"
+        }
+      ]
+    },
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "Correction for /catalog: archived collections now appear only to curators. Public visitors still cannot see archived collections. The preview badge may depend on region, but that remains uncertain."
+        }
+      ],
+      "output": [
+        {
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "Product details received."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "We changed the catalogue behavior for /catalog. Archived collections now appear only to curator accounts, while every public visitor still sees no archived collections. Our previous blanket exclusion rule is obsolete."
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "capture_chat_facts",
+          "arguments": {
+            "reply": "Product details received.",
+            "facts": [
+              {
+                "subject": "Archivedcollections",
+                "property": "Visibility",
+                "value": "Archived collections now appear only to curator accounts",
+                "kind": "ASSERTION",
+                "route": "/catalog"
+              },
+              {
+                "subject": "Publicvisitors",
+                "property": "Visibility",
+                "value": "every public visitor still sees no archived collections",
+                "kind": "ASSERTION",
+                "route": "/catalog"
+              },
+              {
+                "subject": "Blanketexclusion",
+                "property": "Status",
+                "value": "Our previous blanket exclusion rule is obsolete",
+                "kind": "ASSERTION",
+                "route": "/catalog"
+              }
+            ]
+          },
+          "call_id": "capture_chat_facts"
+        }
+      ]
+    }
+  ],
+  "endState": [
+    {
+      "id": "00b740840d3cb09289132688c4874700b89f32d7feba2a7fcac45ce196f3be31",
+      "kind": "ASSERTION",
+      "sourceId": "f319bfa7-c4bc-4cd6-8145-b74848e5ffac",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "products",
+      "property": "publication",
+      "value": "products remain hidden until a curator publishes them"
+    },
+    {
+      "id": "e55acc8536a320f90d2170cfda3cac6805d616694982989d476af92994359384",
+      "kind": "ASSERTION",
+      "sourceId": "f319bfa7-c4bc-4cd6-8145-b74848e5ffac",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "filters",
+      "property": "retention",
+      "value": "Filters preserve selected categories when sorting changes"
+    },
+    {
+      "id": "7e79f1625d8bf53fb0338b94c621391d975b2a2f55ac939e56dbe7c2f83f5e5d",
+      "kind": "ASSERTION",
+      "sourceId": "f319bfa7-c4bc-4cd6-8145-b74848e5ffac",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "collections",
+      "property": "exclusion",
+      "value": "Archived collections never appear in browse results"
+    },
+    {
+      "id": "b40c79b095779695fbafda4bb37fb516fbbeb21de8664dc4d5fbe5d73aef2cc5",
+      "kind": "INFERENCE",
+      "sourceId": "f319bfa7-c4bc-4cd6-8145-b74848e5ffac",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "badge",
+      "property": "region",
+      "value": "Regional availability might control the preview badge"
+    },
+    {
+      "id": "f43dd03b432d990c9eefc4e169409e4c463ff8392178bb5e61943599a166066b",
+      "kind": "RETIREMENT",
+      "sourceId": "7e79f1625d8bf53fb0338b94c621391d975b2a2f55ac939e56dbe7c2f83f5e5d",
+      "revision": "c33bf9e80bd4cb6874cd1ec38013ccc1ad1d7965c739dfc90941454d15823de7",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "c33bf9e80bd4cb6874cd1ec38013ccc1ad1d7965c739dfc90941454d15823de7",
+      "kind": "ASSERTION",
+      "sourceId": "f319bfa7-c4bc-4cd6-8145-b74848e5ffac",
+      "revision": "2bd242b866e820f9f4617141a3cb2e3dc09cc6633590156a981bd5716328bdd0",
+      "authority": "DIRECT",
+      "predecessor": "7e79f1625d8bf53fb0338b94c621391d975b2a2f55ac939e56dbe7c2f83f5e5d",
+      "route": "/catalog",
+      "subject": "collections",
+      "property": "exclusion",
+      "value": "Archived collections never appear in browse results"
+    },
+    {
+      "id": "4cc5023948a726eabdff80f5962c5b6c89dcdddb264da57badb00033d72b5536",
+      "kind": "ASSERTION",
+      "sourceId": "c318c84d-b7e7-4eea-ab76-18b9b84a9d40",
+      "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "Archivedcollections",
+      "property": "Visibility",
+      "value": "Archived collections now appear only to curator accounts"
+    },
+    {
+      "id": "86c5fa9bf53515312924076bb341fd6ccc9568867b338fd2e0c38eccd4fd8838",
+      "kind": "ASSERTION",
+      "sourceId": "c318c84d-b7e7-4eea-ab76-18b9b84a9d40",
+      "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "Publicvisitors",
+      "property": "Visibility",
+      "value": "every public visitor still sees no archived collections"
+    },
+    {
+      "id": "4b97ac57db516b2ccb51478bb514da2df2bf993d925625733d5c11d9e43e1656",
+      "kind": "ASSERTION",
+      "sourceId": "c318c84d-b7e7-4eea-ab76-18b9b84a9d40",
+      "revision": "71fdd5da419a371f33a0a8454bd40a415e83bf83613412d7610ae9765873d671",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/catalog",
+      "subject": "Blanketexclusion",
+      "property": "Status",
+      "value": "Our previous blanket exclusion rule is obsolete"
+    }
+  ],
+  "browser": [
+    "B capture controls 0",
+    "We changed the catalogue behavior for /catalog. Archived collections now appear only to curator accounts, while every public visitor still sees no archived collections. Our previous blanket exclusion rule is obsolete. ChatGPT",
+    "gpt-6.1-sol",
+    "",
+    "Product details received.",
+    "",
+    "Review captured facts",
+    "C captured From your message above. New facts are provisional. Confirming an assertion does not approve a Journey requirement. Open Project memory to review conflicts or corrections.",
+    "",
+    "Blanketexclusion · Status · Our previous blanket exclusion rule is obsolete",
+    "",
+    "/catalog · ASSERTION · PROVISIONAL · Unconfirmed assertion. Verify before reuse.",
+    "",
+    "Confirm assertion",
+    "Forget",
+    "",
+    "Publicvisitors · Visibility · every public visitor still sees no archived collections",
+    "",
+    "/catalog · ASSERTION · PROVISIONAL · Unconfirmed assertion. Verify before reuse.",
+    "",
+    "Confirm assertion",
+    "Forget",
+    "",
+    "Archivedcollections · Visibility · Archived collections now appear only to curator accounts",
+    "",
+    "/catalog · ASSERTION · PROVISIONAL · Unconfirmed assertion. Verify before reuse.",
+    "",
+    "Confirm assertion",
+    "Forget",
+    "Eligibility ChatGPT · Synthetic engineer · gpt-6.1-sol",
+    "",
+    "Send only this question and the checked fields for one planning request. No other Chat messages. Keep secrets out of the question.",
+    "",
+    "Which checks are justified at /catalog",
+    "",
+    "Environment",
+    "Public",
+    "Route",
+    "Share structured fields (0 of 6)",
+    "",
+    "Only eligible entries for this page and project are shown. Select an approved requirement to suggest checks.",
+    "",
+    "Blanketexclusion · Status",
+    "Our previous blanket exclusion rule is obsolete",
+    "/catalog · ASSERTION · PROVISIONAL · UNKNOWN",
+    "ID 4b97ac57db516b2ccb51478bb514da2df2bf993d925625733d5c11d9e43e1656 · Group c318c84d-b7e7-4eea-ab76-18b9b84a9d40",
+    "Publicvisitors · Visibility",
+    "every public visitor still sees no archived collections",
+    "/catalog · ASSERTION · PROVISIONAL · UNKNOWN",
+    "ID 86c5fa9bf53515312924076bb341fd6ccc9568867b338fd2e0c38eccd4fd8838 · Group c318c84d-b7e7-4eea-ab76-18b9b84a9d40",
+    "Archivedcollections · Visibility",
+    "Archived collections now appear only to curator accounts",
+    "/catalog · ASSERTION · PROVISIONAL · UNKNOWN",
+    "ID 4cc5023948a726eabdff80f5962c5b6c89dcdddb264da57badb00033d72b5536 · Group c318c84d-b7e7-4eea-ab76-18b9b84a9d40",
+    "collections · exclusion",
+    "Archived collections never appear in browse results",
+    "/catalog · ASSERTION · ESTABLISHED · DIRECT",
+    "ID c33bf9e80bd4cb6874cd1ec38013ccc1ad1d7965c739dfc90941454d15823de7 · Group f319bfa7-c4bc-4cd6-8145-b74848e5ffac",
+    "badge · region",
+    "Regional availability might control the preview badge",
+    "/catalog · INFERENCE · PROVISIONAL · UNKNOWN",
+    "ID b40c79b095779695fbafda4bb37fb516fbbeb21de8664dc4d5fbe5d73aef2cc5 · Group f319bfa7-c4bc-4cd6-8145-b74848e5ffac",
+    "filters · retention",
+    "Filters preserve selected categories when sorting changes",
+    "/catalog · ASSERTION · PROVISIONAL · UNKNOWN",
+    "ID e55acc8536a320f90d2170cfda3cac6805d616694982989d476af92994359384 · Group f319bfa7-c4bc-4cd6-8145-b74848e5ffac",
+    "products · publication",
+    "products remain hidden until a curator publishes them",
+    "/catalog · ASSERTION · PROVISIONAL · UNKNOWN",
+    "ID 00b740840d3cb09289132688c4874700b89f32d7feba2a7fcac45ce196f3be31 · Group f319bfa7-c4bc-4cd6-8145-b74848e5ffac"
+  ]
+}

@@ -65,12 +65,101 @@ function requestedTools(discovery: string) {
   if (!available.includes('read_project_memory') || available.length !== 3) throw Error('Unexpected tool grant')
   return available
 }
+// Synthetic outputs for the two correction scenarios. The transport cannot read the ledger.
+// Emit the optional relation fields only when the actual schema advertises them.
+function correctionExample(content: string, typed: boolean) {
+  const route = content.includes('/catalog') ? '/catalog' : '/exports'
+  const fact = (
+    subject: string,
+    property: string,
+    value: string,
+    relation = 'NEW',
+    anchor = '',
+    kind = 'ASSERTION',
+  ) => ({
+    subject,
+    property,
+    value,
+    kind,
+    route,
+    ...(typed ? { relation, anchor } : {}),
+  })
+  if (content.startsWith('On /catalog,'))
+    return [
+      fact('products', 'publication', 'products remain hidden until a curator publishes them'),
+      fact('filters', 'retention', 'Filters preserve selected categories when sorting changes'),
+      fact('collections', 'exclusion', 'Archived collections never appear in browse results'),
+      fact('badge', 'region', 'Regional availability might control the preview badge', 'NEW', '', 'INFERENCE'),
+    ]
+  if (content.startsWith('Correction for /catalog:'))
+    return [
+      fact(
+        'Archive',
+        'Curator access',
+        'archived collections now appear only to curators',
+        'EXCEPTION',
+        'archived collections',
+      ),
+      fact('Public visitors', 'Visibility', 'Public visitors still cannot see archived collections', 'COMPLEMENT'),
+      fact('Regional badge', 'Access', 'The preview badge may depend on region', 'NEW', '', 'INFERENCE'),
+    ]
+  if (content.startsWith('We changed the catalogue'))
+    return [
+      fact(
+        'Archivedcollections',
+        'Visibility',
+        'Archived collections now appear only to curator accounts',
+        'CORRECTION',
+        'Archived collections',
+      ),
+      fact('Publicvisitors', 'Visibility', 'every public visitor still sees no archived collections', 'COMPLEMENT'),
+      fact('Blanketexclusion', 'Status', 'Our previous blanket exclusion rule is obsolete', 'COMPLEMENT'),
+    ]
+  if (content.startsWith('On /exports,')) return [fact('reports', 'duration', 'expire after thirty days')]
+  if (content.startsWith('For /exports,'))
+    return [
+      fact(
+        'Scheduledreports',
+        'Duration',
+        'scheduled reports expire after seven days',
+        'CORRECTION',
+        'scheduled reports',
+      ),
+    ]
+  if (content.startsWith('Revised /exports:'))
+    return [fact('reports', 'duration', 'Scheduled reports expire after one day.', 'CORRECTION', 'Scheduled reports')]
+  if (content.startsWith('New on /exports'))
+    return [
+      fact('Scheduled reports', 'Format', 'scheduled reports can be downloaded as PDF', 'COMPLEMENT'),
+      fact('status', 'duration', 'Delivery reports expire after seven days', 'CORRECTION', 'Delivery reports'),
+    ]
+}
+function correct(body: {
+  input: Item[]
+  tools?: { tools: { name: string; parameters: { properties: { facts: { items: { properties: object } } } } }[] }[]
+}) {
+  const capture = body.tools?.flatMap(group => group.tools).find(t => t.name === 'capture_chat_facts')
+  const content = body.input.find(i => i.role === 'user')?.content ?? ''
+  const facts = correctionExample(
+    content,
+    !!capture && 'relation' in capture.parameters.properties.facts.items.properties,
+  )
+  if (!facts) return
+  if (content.startsWith('For /exports,') && !body.input.some(i => i.call_id === 'discover_tools'))
+    return call('discover_tools', { categories: ['workspace'] })
+  return capture
+    ? call('capture_chat_facts', { reply: 'Product details received.', facts })
+    : text('Product details received.')
+}
+
 function ordinary(items: Item[], instructions: string) {
   const content = items.at(-1)?.content ?? ''
   if (instructions.includes('capture_chat_facts') && content.startsWith('Atlas supports')) {
     const fact = (property: string, value: string, kind = 'ASSERTION') => ({
       kind,
       subject: 'Authentication',
+      relation: 'NEW',
+      anchor: '',
       property,
       value,
       route: '',
@@ -106,7 +195,7 @@ export async function transport(url: string, init?: RequestInit) {
   if (url.endsWith('/models')) return Response.json({ data: [{ id: 'gpt-6.1-sol' }] })
   if (!url.endsWith('/responses')) throw Error('Unexpected transport')
   const body = JSON.parse(String(init?.body))
-  const output = [response(body.input, body.instructions)]
+  const output = [correct(body) ?? response(body.input, body.instructions)]
   if (!body.instructions.includes('read_project_memory'))
     console.info('Ordinary Chat fixture', JSON.stringify({ input: body.input, output }))
   return new Response(

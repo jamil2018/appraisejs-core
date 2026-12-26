@@ -144,6 +144,11 @@ export function SharedFields({ entries, request, busy, edit }: SharedFieldsProps
           ? 'Only eligible entries for this page and project are shown. Select an approved requirement to suggest checks.'
           : 'Leave everything unchecked for a question only. Enter an exact path such as /login to include page-specific entries.'}
       </p>
+      {entries.some(entry => entry.reviews && entry.route === route && !entry.environmentId) && (
+        <p className="text-xs text-warning">
+          A confirmed assertion is withheld. Review the possible correction in Project memory.
+        </p>
+      )}
       {rows.length > 0 ? (
         <ul aria-label="Eligible fields" className="max-h-[30dvh] space-y-2 overflow-y-auto">
           {rows.map(entry => (

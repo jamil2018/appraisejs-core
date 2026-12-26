@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { access, viewFor, change } from '@/services/project-memory/access'
 import { decisionSchema } from '@/services/project-memory/contracts'
 import { authorize, ask, revoke } from '@/services/project-memory/consent'
-import type { Context, Decision, RequestScope } from '@/services/project-memory/types'
+import type { Context, Decision, ReviewDecision, RequestScope } from '@/services/project-memory/types'
 
 async function guarded<T>(work: () => Promise<T>) {
   try {
@@ -22,6 +22,11 @@ export async function loadMemory(context: Context) {
 }
 export async function decideMemory(context: Context, input: Decision) {
   return guarded(async () => change(await access(context), decisionSchema.parse(input)))
+}
+export async function reviewCorrection(context: Context, input: ReviewDecision) {
+  const id = z.string().length(64)
+  const schema = z.object({ binding: id, choice: z.enum(['keep', 'replace']), priorId: id, candidateId: id }).strict()
+  return guarded(async () => change(await access(context), schema.parse(input)))
 }
 export async function forgetMemory(context: Context, forget: string, binding: string) {
   return guarded(async () => change(await access(context), { forget, binding }))

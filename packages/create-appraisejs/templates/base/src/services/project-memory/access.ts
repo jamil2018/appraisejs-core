@@ -9,8 +9,8 @@ import {
   isChatGptReviewMode,
 } from '@/services/provider-connection/chatgpt-connection-service'
 import { contextSchema, digest } from './contracts'
-import type { Context, View, Decision } from './types'
-import { record, snapshot } from './ledger'
+import type { Context, View, Decision, ReviewDecision } from './types'
+import { reconcile, record, snapshot } from './ledger'
 
 async function connection() {
   if (!isChatGptConnectionSupported() || isChatGptReviewMode()) return
@@ -92,10 +92,11 @@ export async function viewFor(a: Access, index = false) {
   return present(a, state)
 }
 
-export async function change(a: Access, input: Decision | { forget: string; binding: string }) {
+export async function change(a: Access, input: Decision | ReviewDecision | { forget: string; binding: string }) {
   await prisma.$transaction(async tx => {
     const state = await snapshot(tx, a.scope)
     if (present(a, state).binding !== input.binding) throw Error('View changed')
+    if ('choice' in input) return reconcile(tx, a.scope, input, state)
     if ('forget' in input) {
       const row = state.entries.find(e => e.id === input.forget)
       if (!row || !['ASSERTION', 'INFERENCE'].includes(row.kind)) throw Error('Not editable')

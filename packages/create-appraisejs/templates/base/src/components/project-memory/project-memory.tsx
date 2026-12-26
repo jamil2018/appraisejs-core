@@ -2,7 +2,8 @@
 
 import { useRef, useState } from 'react'
 import { BookOpen, RefreshCw } from 'lucide-react'
-import { decideMemory, forgetMemory, loadMemory } from '@/actions/project-memory'
+import { CorrectionReview } from '@/components/project-memory/correction-review'
+import { reviewCorrection, decideMemory, forgetMemory, loadMemory } from '@/actions/project-memory'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -171,11 +172,18 @@ function MemoryDialog({ context, compact, localOnly }: Props) {
         {view && (
           <div key={mode} className="min-h-24 overflow-y-auto pr-1 text-sm [overflow-wrap:anywhere]">
             {mode === 'Browse' && (
-              <MemoryBrowser
-                view={view}
-                busy={busy}
-                onForget={id => void update(() => forgetMemory(context, id, view.binding))}
-              />
+              <>
+                <CorrectionReview
+                  view={view}
+                  busy={busy}
+                  decide={input => void update(() => reviewCorrection(context, input))}
+                />
+                <MemoryBrowser
+                  view={view}
+                  busy={busy}
+                  onForget={id => void update(() => forgetMemory(context, id, view.binding))}
+                />
+              </>
             )}
             {mode === 'Record' && (
               <MemoryEditor

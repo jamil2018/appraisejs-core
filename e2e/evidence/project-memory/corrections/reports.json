@@ -1,0 +1,338 @@
+{
+  "project": "cff8807a-7d21-45c8-889f-81345744fd05",
+  "scriptedTurns": [
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "On /exports, Scheduled reports expire after thirty days."
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "capture_chat_facts",
+          "arguments": {
+            "reply": "Product details received.",
+            "facts": [
+              {
+                "subject": "reports",
+                "property": "duration",
+                "value": "expire after thirty days",
+                "kind": "ASSERTION",
+                "route": "/exports",
+                "relation": "NEW",
+                "anchor": ""
+              }
+            ]
+          },
+          "call_id": "capture_chat_facts"
+        }
+      ]
+    },
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "New on /exports. scheduled reports can be downloaded as PDF. Delivery reports expire after seven days."
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "capture_chat_facts",
+          "arguments": {
+            "reply": "Product details received.",
+            "facts": [
+              {
+                "subject": "Scheduled reports",
+                "property": "Format",
+                "value": "scheduled reports can be downloaded as PDF",
+                "kind": "ASSERTION",
+                "route": "/exports",
+                "relation": "COMPLEMENT",
+                "anchor": ""
+              },
+              {
+                "subject": "status",
+                "property": "duration",
+                "value": "Delivery reports expire after seven days",
+                "kind": "ASSERTION",
+                "route": "/exports",
+                "relation": "CORRECTION",
+                "anchor": "Delivery reports"
+              }
+            ]
+          },
+          "call_id": "capture_chat_facts"
+        }
+      ]
+    },
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "For /exports, scheduled reports expire after seven days."
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "discover_tools",
+          "arguments": {
+            "categories": [
+              "workspace"
+            ]
+          },
+          "call_id": "discover_tools"
+        }
+      ]
+    },
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "For /exports, scheduled reports expire after seven days."
+        },
+        {
+          "type": "function_call",
+          "call_id": "discover_tools",
+          "name": "discover_tools",
+          "arguments": "{\"categories\":[\"workspace\"]}"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "discover_tools",
+          "output": "{\"available\":[\"open_workspace_collection\",\"open_new_record_editor\",\"find_saved_workspace_records\",\"find_editable_workspace_records\",\"review_saved_workspace_record\"]}"
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "capture_chat_facts",
+          "arguments": {
+            "reply": "Product details received.",
+            "facts": [
+              {
+                "subject": "Scheduledreports",
+                "property": "Duration",
+                "value": "scheduled reports expire after seven days",
+                "kind": "ASSERTION",
+                "route": "/exports",
+                "relation": "CORRECTION",
+                "anchor": "scheduled reports"
+              }
+            ]
+          },
+          "call_id": "capture_chat_facts"
+        }
+      ]
+    },
+    {
+      "input": [
+        {
+          "role": "user",
+          "content": "Revised /exports: Scheduled reports expire after one day."
+        }
+      ],
+      "output": [
+        {
+          "type": "function_call",
+          "name": "capture_chat_facts",
+          "arguments": {
+            "reply": "Product details received.",
+            "facts": [
+              {
+                "subject": "reports",
+                "property": "duration",
+                "value": "Scheduled reports expire after one day.",
+                "kind": "ASSERTION",
+                "route": "/exports",
+                "relation": "CORRECTION",
+                "anchor": "Scheduled reports"
+              }
+            ]
+          },
+          "call_id": "capture_chat_facts"
+        }
+      ]
+    }
+  ],
+  "endState": [
+    {
+      "id": "198fd45d52168380b05bf0d853a070a7060229ff11b9690dae32a418b9753679",
+      "kind": "ASSERTION",
+      "sourceId": "e82a46b8-57ca-4b43-a154-5a7d48e154f9",
+      "revision": "31105eded0ba1b7f90015f503e0074f08e376392a5ebacadc45ac7f4f69a334a",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/exports",
+      "subject": "reports",
+      "property": "duration",
+      "value": "expire after thirty days"
+    },
+    {
+      "id": "7dfd88f432d6b895d9f038fc39ee7af2b9a83b6e8bf69978a2778ce5242da22a",
+      "kind": "RETIREMENT",
+      "sourceId": "198fd45d52168380b05bf0d853a070a7060229ff11b9690dae32a418b9753679",
+      "revision": "118c76e4bf9617bffd1bd37e27368c625b4433554390379eeb8ee7852f40a6cd",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "118c76e4bf9617bffd1bd37e27368c625b4433554390379eeb8ee7852f40a6cd",
+      "kind": "ASSERTION",
+      "sourceId": "e82a46b8-57ca-4b43-a154-5a7d48e154f9",
+      "revision": "31105eded0ba1b7f90015f503e0074f08e376392a5ebacadc45ac7f4f69a334a",
+      "authority": "DIRECT",
+      "predecessor": "198fd45d52168380b05bf0d853a070a7060229ff11b9690dae32a418b9753679",
+      "route": "/exports",
+      "subject": "reports",
+      "property": "duration",
+      "value": "expire after thirty days"
+    },
+    {
+      "id": "2964bbecef1f35addaadae296dd11d45d87e8f8a2e5e1ed2fa05e781806be976",
+      "kind": "ASSERTION",
+      "sourceId": "0e1f3eb2-1b53-44dd-945a-64aa66a7c8ae",
+      "revision": "2985495b3aa8ca7e8d9e6e080d9ca4c4e66394da7b229dd8a0fb98171ee0b05a",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/exports",
+      "subject": "Scheduled reports",
+      "property": "Format",
+      "value": "scheduled reports can be downloaded as PDF"
+    },
+    {
+      "id": "9025525b758ae98edd518cca4506a056e6b5f0491c05e903c4ec729d4097ebd0",
+      "kind": "ASSERTION",
+      "sourceId": "0e1f3eb2-1b53-44dd-945a-64aa66a7c8ae",
+      "revision": "2985495b3aa8ca7e8d9e6e080d9ca4c4e66394da7b229dd8a0fb98171ee0b05a",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/exports",
+      "subject": "status",
+      "property": "duration",
+      "value": "Delivery reports expire after seven days"
+    },
+    {
+      "id": "b888b91a4deacedb962156ce9f3595d543e385982953c0654214043522e80f05",
+      "kind": "RETIREMENT",
+      "sourceId": "2964bbecef1f35addaadae296dd11d45d87e8f8a2e5e1ed2fa05e781806be976",
+      "revision": "60f5a9fdc8756a5e68f5544838858b884625bc348641c869057911a2e45de522",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "60f5a9fdc8756a5e68f5544838858b884625bc348641c869057911a2e45de522",
+      "kind": "ASSERTION",
+      "sourceId": "0e1f3eb2-1b53-44dd-945a-64aa66a7c8ae",
+      "revision": "2985495b3aa8ca7e8d9e6e080d9ca4c4e66394da7b229dd8a0fb98171ee0b05a",
+      "authority": "DIRECT",
+      "predecessor": "2964bbecef1f35addaadae296dd11d45d87e8f8a2e5e1ed2fa05e781806be976",
+      "route": "/exports",
+      "subject": "Scheduled reports",
+      "property": "Format",
+      "value": "scheduled reports can be downloaded as PDF"
+    },
+    {
+      "id": "58d63cfcff9a4b7102ea960b659fcd202e865cf0a23007c9c14719d52f4810ba",
+      "kind": "DISMISSED",
+      "sourceId": "118c76e4bf9617bffd1bd37e27368c625b4433554390379eeb8ee7852f40a6cd",
+      "revision": "652d0c496577b4b63a71b301fe7d675e3b6f2945e4b7ef264595b8bd7a994b99",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "f4323e75495d1dba726cbdd10958604bcbf9a5c6d42369b9a72595320f6a9e67",
+      "kind": "ASSERTION",
+      "sourceId": "3dc9d5e7-6daa-4a26-a87e-b3499d151923",
+      "revision": "94475cf817900871a34bf25e26d56b09e283da34b6da930f55ea543f74f951f2",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "/exports",
+      "subject": "reports",
+      "property": "duration",
+      "value": "Scheduled reports expire after one day."
+    },
+    {
+      "id": "8bb19bd581438f96cb8a8751b642be3e1ee3574174845a4e2cb46d4809a8915a",
+      "kind": "DISMISSED",
+      "sourceId": "118c76e4bf9617bffd1bd37e27368c625b4433554390379eeb8ee7852f40a6cd",
+      "revision": "f4323e75495d1dba726cbdd10958604bcbf9a5c6d42369b9a72595320f6a9e67",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    },
+    {
+      "id": "e5857b3257817417fdca6cef17a3546d89502d76d9a2f009a6e4cf7e7fc33b2b",
+      "kind": "RETIREMENT",
+      "sourceId": "f4323e75495d1dba726cbdd10958604bcbf9a5c6d42369b9a72595320f6a9e67",
+      "revision": "118c76e4bf9617bffd1bd37e27368c625b4433554390379eeb8ee7852f40a6cd",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "route": "",
+      "subject": null,
+      "property": null,
+      "value": null
+    }
+  ],
+  "browser": [
+    "Forgotten candidate /exports · DISPUTED",
+    "",
+    "reports · duration · expire after thirty days Source 118c76e4",
+    "",
+    "Possible correction. Withheld from planning until reviewed. Review the scope before replacing the entire assertion.",
+    "",
+    "CORRECTION · Source unavailable",
+    "",
+    "Keep original assertion",
+    "Revised /exports: Scheduled reports expire after one day. ChatGPT",
+    "gpt-6.1-sol",
+    "",
+    "Product details received.",
+    "",
+    "Review captured facts",
+    "Kept original ChatGPT · Synthetic engineer · gpt-6.1-sol",
+    "",
+    "Send only this question and the checked fields for one planning request. No other Chat messages. Keep secrets out of the question.",
+    "",
+    "Which checks are justified at /exports",
+    "",
+    "Environment",
+    "Public",
+    "Route",
+    "Share structured fields (0 of 6)",
+    "",
+    "Only eligible entries for this page and project are shown. Select an approved requirement to suggest checks.",
+    "",
+    "Scheduled reports · Format",
+    "scheduled reports can be downloaded as PDF",
+    "/exports · ASSERTION · ESTABLISHED · DIRECT",
+    "ID 60f5a9fdc8756a5e68f5544838858b884625bc348641c869057911a2e45de522 · Group 0e1f3eb2-1b53-44dd-945a-64aa66a7c8ae",
+    "status · duration",
+    "Delivery reports expire after seven days",
+    "/exports · ASSERTION · PROVISIONAL · UNKNOWN",
+    "ID 9025525b758ae98edd518cca4506a056e6b5f0491c05e903c4ec729d4097ebd0 · Group 0e1f3eb2-1b53-44dd-945a-64aa66a7c8ae",
+    "reports · duration",
+    "expire after thirty days",
+    "/exports · ASSERTION · ESTABLISHED · DIRECT",
+    "ID 118c76e4bf9617bffd1bd37e27368c625b4433554390379eeb8ee7852f40a6cd · Group e82a46b8-57ca-4b43-a154-5a7d48e154f9",
+    "Authorize once"
+  ]
+}

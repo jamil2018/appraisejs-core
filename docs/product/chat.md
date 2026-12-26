@@ -19,6 +19,18 @@ facts** below the reply to see what was recorded. You can forget an entry or con
 assertion. A model's inference always needs verification. Keep secrets and personal data out
 of your messages. Captured exchanges stay out of automatic Chat history sent to the provider.
 
+When you correct or narrow a rule, Appraise can flag a possible change to a confirmed Chat
+assertion. While disputed, the original is withheld from evidence sharing. The new claim is
+unconfirmed. In **Review captured facts** or **Project memory**, compare both sources. Choose
+**Confirm replacement** only if the proposed wording covers the whole rule. If several changes
+are listed, dismiss unrelated links first. **Keep original assertion** rejects a proposed change
+to the same field. A differently labeled claim stays provisional. Forgetting a proposal alone
+does not restore trust in the original.
+
+Capture and matching can miss changes. If the expected review is missing, check **Project memory**
+and use **Record** with **Corrects** to link the exact assertion and the new source. Check the
+route and account before relying on a rule. A confirmed Chat assertion never approves a Journey criterion.
+
 To use earlier evidence, type your question and choose **Use project evidence** in the composer.
 Check the account and model, select the fields to send, then choose **Authorize once** and
 **Send** in the evidence section. The answer appears there. Ordinary Send does not share

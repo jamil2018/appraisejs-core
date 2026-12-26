@@ -78,3 +78,37 @@ it('restricts discovery and projects approved fields only. Intent cannot establi
     await registry.execute('draft_memory_checks', JSON.stringify({ basis: [entry.id], checks: ['Assume SSO works'] })),
   ).toEqual({ status: 'invalid' })
 })
+
+it('anchors a renamed correction draft only to an exact, returned assertion in the same scope', async () => {
+  const source = { ...entry, kind: 'ASSERTION' as const, property: 'Eligibility' }
+  async function propose(predecessor: string, changes: Partial<Entry> = {}) {
+    const tools = memoryTools([{ ...source, ...changes }], request)
+    await tools.registry.execute('read_project_memory', JSON.stringify({ subject: '*', purpose: 'review' }))
+    await tools.registry.execute(
+      'propose_project_memory',
+      JSON.stringify({
+        subject: 'Revisedaccess',
+        property: 'Policy',
+        value: 'Staff only',
+        kind: 'ASSERTION',
+        sourceId: '',
+        predecessor,
+      }),
+    )
+    return tools.proposal()
+  }
+  expect(await propose(source.id)).toMatchObject({
+    predecessor: source.id,
+    subject: 'Access',
+    property: 'Eligibility',
+    value: 'Staff only',
+  })
+  expect(await propose('b'.repeat(64))).toBeUndefined()
+  for (const change of [
+    { route: '' },
+    { environmentId: '' },
+    { kind: 'REQUIREMENT' as const },
+    { pendingReview: true },
+  ])
+    expect(await propose(source.id, change)).toBeUndefined()
+})

@@ -11,6 +11,7 @@ import type { ProjectChatTools } from './project-chat-tools'
 
 export const projectChatToolLimit = 4
 export const projectChatDeadlineMs = 45_000
+export const localCaptureName = 'capture_chat_facts'
 const maxRecords = 8
 const maxObservationLength = 1_800
 
@@ -72,9 +73,10 @@ export async function settleProjectChat(
   projectTools: ProjectChatTools,
   accountIsCurrent: () => Promise<boolean>,
   signal: AbortSignal,
-  requestContinuation: (input: unknown[], allowTools: boolean) => Promise<unknown[] | undefined>,
+  requestContinuation: (input: unknown[], allowTools: boolean, offerCapture: boolean) => Promise<unknown[] | undefined>,
   onObserved?: (text: string) => void,
   catalogue?: ReturnType<typeof createChatCatalogue>,
+  captureEnabled = false,
 ) {
   const history: unknown[] = [...input]
   const observations: string[] = []
@@ -94,6 +96,7 @@ export async function settleProjectChat(
 
   type ToolExecution = Awaited<ReturnType<ProjectChatTools['execute']>>
   let output: unknown[] | undefined = firstOutput
+  let offerCapture = captureEnabled
   try {
     for (;;) {
       signal.throwIfAborted()
@@ -143,6 +146,17 @@ export async function settleProjectChat(
           ? settle('The ChatGPT connection changed. Send a new message after reconnecting.')
           : { status: 'connect' as const }
 
+      // Discovery returns names only. Once a registry operation runs, even a
+      // local-only receipt must prevent capture for the rest of this turn.
+      const capture = batch.data.find(call => call.name === localCaptureName)
+      if (capture) {
+        if (parallel || !offerCapture) return invalid()
+        const result = await untilAborted(signal, () => projectTools.execute(capture.name, capture.arguments))
+        signal.throwIfAborted()
+        if (result.status !== 'ok' || !result.requiresReview || result.projection.status !== 'local_only')
+          return invalid()
+        return { status: 'completed' as const, text: result.result.text, records: result.result.records }
+      }
       const discovery = batch.data.find(call => call.name === 'discover_tools')
       if (discovery) {
         if (!catalogue || parallel || calls.size >= projectChatToolLimit) return invalid()
@@ -161,10 +175,11 @@ export async function settleProjectChat(
           call_id: discovery.call_id,
           output: JSON.stringify({ available: selected.map(tool => tool.name) }),
         })
-        output = await untilAborted(signal, () => requestContinuation(history.slice(), true))
+        output = await untilAborted(signal, () => requestContinuation(history.slice(), true, offerCapture))
         continue
       }
       if (catalogue && batch.data.some(call => !catalogue.allowed(call.name))) return invalid()
+      offerCapture = false
       const executions = await untilAborted<ToolExecution[]>(signal, () =>
         Promise.all(batch.data.map(call => projectTools.execute(call.name, call.arguments))),
       )
@@ -210,7 +225,9 @@ export async function settleProjectChat(
       }
       const successful = executions.every(execution => execution.status === 'ok')
       const allowTools: boolean = successful && calls.size < projectChatToolLimit
-      output = await untilAborted<unknown[] | undefined>(signal, () => requestContinuation(history.slice(), allowTools))
+      output = await untilAborted<unknown[] | undefined>(signal, () =>
+        requestContinuation(history.slice(), allowTools, offerCapture),
+      )
       if (!successful) return settle()
     }
   } catch (error) {

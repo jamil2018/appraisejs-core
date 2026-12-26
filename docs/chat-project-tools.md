@@ -151,13 +151,32 @@ The reports and execution catalogues expose `review_feature_history` for provide
 ## Project memory requests
 
 An eligible plain ChatGPT reply may use the terminal tool `capture_chat_facts` as its only
-action on the initial response. It takes a reply and up to six assertion or inference proposals
-with short labels, a value excerpt and an optional exact route. The local validator requires
+action before or after names-only discovery. Project operations and mixed action batches
+exclude capture. It takes a reply and up to six assertion or inference proposals with short
+labels, a value excerpt, a route, a relation and an optional quoted anchor. The local validator requires
 a single-line message of at most 800 characters, an unambiguous path, bounded word matches
 and sensitive-data filters. It cannot establish the truth of labels, interpretations or excerpts.
 Only the winning completed journal transition can persist provisional claims, scoped to the
 source message, account and project. Captured pairs are excluded from automatic history.
-No extra model call or access to the ledger is granted by capture.
+Capture grants the provider no ledger access and schedules no extra model call.
+
+The provider classifies a current claim as NEW, COMPLEMENT, CORRECTION or EXCEPTION.
+Only the latter two on an assertion request local reconciliation. For cross-label matches
+the short anchor must occur in the same sentence as the excerpt. The local resolver checks
+direct Chat assertions in the same account, project, exact route and environment scope.
+It prefers an exact key, then a specific multiword anchor with a matching property, then
+other matches to that anchor. It can check words immediately before a previously clipped
+value in its unchanged linked message. Matching is conservative and can miss synonyms or
+flag independent rules. No prior ID or content returns through ordinary Chat.
+
+A pending link stores opaque revision IDs. The earlier assertion becomes disputed and
+unshareable, including under an older authorization. Alternative claims remain unconfirmed.
+The local user can keep the original or confirm a replacement with both sources still valid.
+Declining a same-key alternative retires that value. Other dismissed links leave independent
+claims intact. Replacing retains the original identity and links the new value to its own
+source. Forgetting a candidate leaves an opaque hold until review. Journey requirements
+and observation records are outside this process. Existing records without typed links
+are not retroactively classified.
 
 The [composers and memory dialog](product/chat.md#project-memory) offer an isolated request on Chat and
 Journey pages. Ordinary Send, background Journey workers, title generation and native CLI calls have no

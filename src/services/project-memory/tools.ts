@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { ProjectChatTools } from '@/services/conversation/project-chat-tools'
-import { decisionSchema, identity, normalize, publicText } from './contracts'
+import { decisionSchema, normalize, publicText } from './contracts'
 import type { Entry, Proposal, RequestScope } from './types'
 
 const lookup = z
@@ -33,7 +33,7 @@ const definitions = [
   ),
   definition(
     'propose_project_memory',
-    'Draft one atomic claim from this question for human review. Use empty sourceId for the question or a returned evidence ID for inference. Use empty predecessor unless correcting a returned assertion. Never saves or approves.',
+    'Draft one atomic claim from this question for human review. Use empty sourceId for the question or a returned evidence ID for inference. Only for corrections, give the exact returned assertion ID as predecessor. Its labels will be retained. Otherwise leave predecessor empty. Never saves or approves.',
     {
       subject: string,
       property: string,
@@ -89,8 +89,10 @@ function validInference(p: { kind: string }, origin: Entry | undefined, request:
     origin.route === request.route
   )
 }
-function acceptableCorrection(prior: Entry | undefined, proposal: Proposal) {
-  return prior?.kind === 'ASSERTION' && proposal.kind === prior.kind && identity(prior) === identity(proposal)
+function correctedDraft(prior: Entry | undefined, result: Proposal) {
+  if (prior?.kind !== 'ASSERTION' || result.kind !== 'ASSERTION' || prior.pendingReview) return
+  if (prior.route !== result.route || prior.environmentId !== result.environmentId) return
+  return { ...result, subject: prior.subject, property: prior.property }
 }
 
 function proposed(input: unknown, entries: Entry[], request: RequestScope): Proposal | undefined {
@@ -102,7 +104,7 @@ function proposed(input: unknown, entries: Entry[], request: RequestScope): Prop
   if (p.sourceId && !validInference(p, origin, request)) return
   if (p.predecessor) {
     const prior = entries.find(e => e.id === p.predecessor)
-    if (!acceptableCorrection(prior, result)) return
+    return correctedDraft(prior, result)
   }
   return result
 }

@@ -1,14 +1,16 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { decideMemory, forgetMemory, loadMemory } from '@/actions/project-memory'
+import { CorrectionReview } from '@/components/project-memory/correction-review'
+import { reviewCorrection, decideMemory, forgetMemory, loadMemory } from '@/actions/project-memory'
 import { Button } from '@/components/ui/button'
 import type { Context, Entry, View } from '@/services/project-memory/types'
 
 type Props = { context: Context; sourceId: string }
-type Review = { rows: Entry[]; binding: string; canConfirm: boolean }
+type Review = { view: View; rows: Entry[]; binding: string; canConfirm: boolean }
 function review(view: View, sourceId: string): Review {
   return {
+    view,
     binding: view.binding,
     rows: view.entries.filter(row => row.sourceId === sourceId && ['ASSERTION', 'INFERENCE'].includes(row.kind)),
     canConfirm: !view.limited && view.messages.some(message => message.id === sourceId),
@@ -19,6 +21,7 @@ type RowProps = { entry: Entry; canConfirm: boolean; busy: boolean; onForget: ()
 function CapturedFact({ entry, canConfirm, busy, onForget, onConfirm }: RowProps) {
   const confirmable =
     canConfirm &&
+    !entry.pendingReview &&
     entry.fresh &&
     entry.status === 'PROVISIONAL' &&
     entry.kind === 'ASSERTION' &&
@@ -106,6 +109,12 @@ export function ChatCapturedFacts({ context, sourceId }: Props) {
             From your message above. New facts are provisional. Confirming an assertion does not approve a Journey
             requirement. Open Project memory to review conflicts or corrections.
           </p>
+          <CorrectionReview
+            view={current.view}
+            sourceId={sourceId}
+            busy={busy}
+            decide={input => update(() => reviewCorrection(context, input))}
+          />
           {!current.rows.length && <p>No facts available for this account and message.</p>}
           {current.rows.map(entry => (
             <CapturedFact

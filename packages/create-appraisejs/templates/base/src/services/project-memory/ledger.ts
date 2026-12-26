@@ -4,7 +4,8 @@ import type { Prisma, PrismaClient, ProjectMemoryRevision as Revision } from '@p
 import { caseSources, runSources, chatSources } from './sources'
 import { journeySources } from './journeys'
 import { digest, identity, normalize, publicText, routeSchema } from './contracts'
-import type { Source, Entry, Decision } from './types'
+import { linkCorrections, applyReviews } from './reconciliation'
+import type { Source, Entry, Decision, ReviewDecision } from './types'
 type DB = Prisma.TransactionClient
 export type Scope = { projectId: string; accountKey?: string }
 const local = 'project'
@@ -291,6 +292,7 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
     stored.rows.map(r => resolve(r, live, linked, versions)),
     stored.retired,
   )
+  await applyReviews(db, scope.projectId, partition(scope), entries)
   for (const e of entries) {
     if (stored.limited || (incompleteRules && e.kind === 'REQUIREMENT')) {
       e.shareable = false
@@ -372,8 +374,16 @@ async function retire(
 }
 
 export async function record(db: DB, scope: Scope, d: Decision, view: Snapshot) {
+  const prior = view.entries.find(e => e.id === d.predecessor)
+  if (prior?.reviews || prior?.pendingReview) throw Error('Review the correction first')
+  return save(db, scope, d, view)
+}
+function validateDecision(d: Decision, view: Snapshot) {
   if (view.limited || (d.environmentId && !view.versions.has(d.environmentId))) throw Error('Review scope')
   if (d.kind === 'INFERENCE' && d.confirm) throw Error('Inference cannot authorize a requirement')
+}
+async function save(db: DB, scope: Scope, d: Decision, view: Snapshot) {
+  validateDecision(d, view)
   const { message, source } = origin(view, d)
   const entitlement = message || source ? partition(scope) : local
   const key = identity(d)
@@ -390,7 +400,7 @@ export async function record(db: DB, scope: Scope, d: Decision, view: Snapshot) 
     d.predecessor,
     authority,
   )
-  if (view.entries.some(e => e.id === id)) return
+  if (view.entries.some(e => e.id === id)) return id
   if (d.predecessor) await retire(db, view, d, { projectId: scope.projectId, entitlement, id })
   await db.projectMemoryRevision.create({
     data: {
@@ -410,11 +420,70 @@ export async function record(db: DB, scope: Scope, d: Decision, view: Snapshot) 
       route: d.route,
     },
   })
+  return id
+}
+
+async function dismiss(db: DB, scope: Scope, view: Snapshot, prior: Entry, candidateId: string) {
+  const entitlement = partition(scope)
+  const candidate = view.entries.find(e => e.id === candidateId)
+  // A rejected value for the very same key would otherwise keep the
+  // conflict open. Cross-label alternatives may be independent facts.
+  if (candidate?.pendingReview && identity(prior) === identity(candidate)) {
+    await retire(
+      db,
+      view,
+      { ...candidate, kind: 'ASSERTION', predecessor: candidateId, confirm: false, binding: '' },
+      { projectId: scope.projectId, entitlement, id: prior.id },
+    )
+  }
+  await db.projectMemoryRevision.update({
+    where: { id: digest('hold', prior.id, candidateId), targetProjectId: scope.projectId, entitlement },
+    data: { kind: 'DISMISSED' },
+  })
+}
+
+export async function reconcile(db: DB, scope: Scope, input: ReviewDecision, view: Snapshot) {
+  const { priorId, candidateId } = input
+  const prior = view.entries.find(e => e.id === priorId)
+  if (!prior?.reviews?.some(r => r.candidateId === candidateId)) throw Error('No pending change')
+  const entitlement = partition(scope)
+  if (input.choice === 'keep') return dismiss(db, scope, view, prior, candidateId)
+  const candidate = view.entries.find(e => e.id === candidateId)
+  if (
+    !candidate?.pendingReview ||
+    candidate.mode !== 'UNKNOWN' ||
+    candidate.route !== prior.route ||
+    candidate.environmentId !== prior.environmentId ||
+    prior.reviews.length !== 1
+  )
+    throw Error('Review other changes first')
+  const messages = await chatSources(db, scope.projectId, scope.accountKey, [candidate.sourceId])
+  // This is the one explicit human choice. Both input revisions must still
+  // be available and in scope, including outside the recent message picker.
+  const decision: Decision = {
+    subject: prior.subject,
+    property: prior.property,
+    kind: 'ASSERTION',
+    route: prior.route,
+    environmentId: prior.environmentId,
+    value: candidate.value,
+    sourceId: candidate.sourceId,
+    confirm: true,
+    predecessor: prior.id,
+    binding: input.binding,
+  }
+  const id = await save(db, scope, decision, { ...view, messages })
+  await retire(
+    db,
+    view,
+    { ...decision, subject: candidate.subject, property: candidate.property, predecessor: candidate.id },
+    { projectId: scope.projectId, entitlement, id },
+  )
 }
 
 // The completed pair is visible inside the journal transaction. Bind it to
-// the exact reply, eligible source, account and revision before writing. No
-// unrelated Journey, message or test contents are needed for this write.
+// the exact reply, eligible source, account and revision before writing. Reconciliation is local to
+// the confirmed assertions and their linked sources in this exact scope.
 export function commitChatCapture(projectId: string, capture: ChatCapture): CaptureCommit {
   return async (db, replyId) => {
     const { accountKey, sourceId, revision, facts } = capture
@@ -431,13 +500,16 @@ export function commitChatCapture(projectId: string, capture: ChatCapture): Capt
     })
     if (used + facts.length > 400) return
     const view: Snapshot = { messages, entries: [], versions: new Map(), limited: false }
+    const answers = []
     for (const fact of facts) {
-      await record(
+      const id = await record(
         db,
         scope,
         { ...fact, sourceId, confirm: false, environmentId: '', predecessor: '', binding: revision },
         view,
       )
+      answers.push({ fact, id })
     }
+    await linkCorrections(db, projectId, partition(scope), accountKey, answers)
   }
 }

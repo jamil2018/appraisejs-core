@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { chatCaptureTools } from '../project-memory/chat-capture'
 
 import { bindChatGptPlainReply, createChatGptReplyProvider } from './chatgpt-reply-provider'
 
@@ -215,6 +216,73 @@ it('only offers requested groups after validated discovery and never carries gra
     .slice(1)
     .map(([, init]) => JSON.parse(String(init?.body)).tools[0].tools.map((tool: { name: string }) => tool.name))
   expect(names).toEqual([['discover_tools'], ['discover_tools', draft.name], ['discover_tools']])
+})
+
+it('accepts a single local capture through names-only discovery, never after a project read', async () => {
+  const content = 'On /library, archived collections are now visible only to curators.'
+  const fact = {
+    subject: 'Collections',
+    property: 'Visibility',
+    value: 'visible only to curators',
+    route: '/library',
+    kind: 'ASSERTION',
+    relation: 'EXCEPTION',
+    anchor: 'archived collections',
+  }
+  const call = (name: string, args: object) => ({
+    type: 'function_call',
+    call_id: name,
+    name,
+    arguments: JSON.stringify(args),
+  })
+  const discover = call('discover_tools', { categories: ['workspace'] })
+  const read = call('find_saved_workspace_records', {})
+  const capture = call('capture_chat_facts', { reply: 'Check both roles.', facts: [fact] })
+  const execute = vi.fn().mockResolvedValue({
+    status: 'ok',
+    projection: { status: 'ok', data: { count: 2 } },
+    result: { text: 'Found two.', records: [] },
+  })
+  const run = async (...outputs: unknown[][]) => {
+    const local = chatCaptureTools(
+      {
+        capabilities: [{ name: read.name, kind: 'read', output: 'minimal eligible' }],
+        definitions: [{ type: 'function', name: read.name, description: 'Find records', strict: true, parameters: {} }],
+        execute,
+      },
+      content,
+      'private-source',
+      'private-account',
+    )
+    const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(catalog())
+    for (const output of outputs) transport.mockResolvedValueOnce(terminal(output))
+    const signal = new AbortController().signal
+    const bound = await bindChatGptPlainReply(async () => 'fixture', signal, 'gpt-6.2-sol', transport)
+    if (bound.status !== 'ready') throw Error('missing binding')
+    const delta = vi.fn()
+    const result = await bound.send(content, signal, delta, local.registry)
+    const requests = transport.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init?.body)))
+    expect(requests).toHaveLength(outputs.length)
+    expect(JSON.stringify(requests)).not.toMatch(/private-source|private-account|Fixture answer/)
+    expect(delta).not.toHaveBeenCalled()
+    return { requests, result, proposal: local.proposal() }
+  }
+  for (const outputs of [[[reply, capture]], [[discover], [reply, capture]]]) {
+    const { requests, result, proposal } = await run(...outputs)
+    for (const body of requests) {
+      expect(body.instructions).toContain(capture.name)
+      expect(body.tools[0].tools).toContainEqual(expect.objectContaining({ name: capture.name }))
+    }
+    expect(result).toMatchObject({ status: 'completed', text: 'Check both roles.', records: [{ kind: 'KNOWLEDGE' }] })
+    expect(proposal).toMatchObject({ sourceId: 'private-source', facts: [fact] })
+  }
+  expect(await run([discover, capture])).toMatchObject({ result: { status: 'invalid_tool' }, proposal: undefined })
+  expect(execute).not.toHaveBeenCalled()
+  const late = await run([discover], [read], [capture])
+  expect(JSON.stringify(late.requests.at(-1))).not.toContain(capture.name)
+  expect(late.result).toMatchObject({ status: 'grounded', text: expect.stringContaining('Found two.') })
+  expect(late.proposal).toBeUndefined()
+  expect(execute).toHaveBeenCalledOnce()
 })
 
 it('delegates once to a listed model with no tools and synthesizes on the primary', async () => {

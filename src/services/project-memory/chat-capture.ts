@@ -3,7 +3,14 @@ import type { ProjectChatTools } from '@/services/conversation/project-chat-tool
 import { decisionSchema, digest, identity, normalize, publicText, routeSchema } from './contracts'
 import { chatCaptureMarker } from '@/lib/conversation/chat-capture-marker'
 
-const fact = decisionSchema.pick({ subject: true, property: true, value: true, kind: true, route: true }).strict()
+const relations = z.enum(['NEW', 'COMPLEMENT', 'CORRECTION', 'EXCEPTION'])
+const fact = decisionSchema
+  .pick({ subject: true, property: true, value: true, kind: true, route: true })
+  .extend({
+    relation: relations.default('NEW'),
+    anchor: z.string().trim().max(64).default(''),
+  })
+  .strict()
 const capture = z.object({ reply: z.string().trim().min(1).max(1600), facts: z.array(fact).min(1).max(6) }).strict()
 
 export type ChatCapture = {
@@ -20,13 +27,15 @@ const fields = {
   value: text,
   kind: { ...text, enum: fact.shape.kind.options },
   route: text,
+  relation: { ...text, enum: relations.options },
+  anchor: text,
 }
 const definition = {
   name: 'capture_chat_facts',
   type: 'function' as const,
   strict: true,
   description:
-    'When this latest message supplies durable product details, answer the request in reply and propose 1–6 short atomic facts for local provisional memory. Use this call alone, without discovery. Never use history, secrets, personal data, commands or examples. Use short, alphabetic labels for subject and property and quote a short exact value fragment from this message. ASSERTION for explicit user statements, INFERENCE for uncertainty. Give the exact stated page path or empty route for project-wide facts. No approvals, actions or verdicts. Keep the entire call under 2048 characters.',
+    'When this latest message supplies durable product details, answer the request in reply and propose 1–6 short atomic facts for local provisional memory. Finish with this call alone, including for corrections. CORRECTION replaces a rule, EXCEPTION narrows it, COMPLEMENT adds an independent detail, NEW otherwise. For a correction or exception quote its specific noun phrase (prefer multiple words) in anchor, otherwise use empty anchor. Never use history, secrets, personal data, commands or examples. Use short, alphabetic labels for subject and property and quote a short exact value fragment including subject and negation from this message. ASSERTION for explicit user statements, INFERENCE for uncertainty. Give the exact stated page path or empty route for project-wide facts. No approvals, actions or verdicts. Keep the entire call under 2048 characters.',
   parameters: {
     type: 'object',
     properties: {
@@ -75,9 +84,15 @@ function sensitive(content: string) {
 
 function page(content: string) {
   if (content.length > 800 || content.trimStart().startsWith('/') || sensitive(content)) return
-  const paths = content.match(/(?<![\w/])\/[^\s,;)"'\x60\]]*/gu)?.map(path => path.replace(/\.$/, '')) ?? []
+  const paths = content.match(/(?<![\w/])\/[^\s,;)"'\x60\]]*/gu)?.map(path => path.replace(/[.:]$/, '')) ?? []
   if (new Set(paths).size > 1) return
   return routeSchema.safeParse(paths[0] ?? '').data
+}
+
+function sameClaim(message: string, item: z.output<typeof fact>) {
+  return message
+    .split(/(?<=[.!?;])\s+/u)
+    .some(clause => excerpt(clause, normalize(item.anchor)) && excerpt(clause, normalize(item.value)))
 }
 
 function grounded(content: string, route: string, item: z.output<typeof fact>) {
@@ -85,7 +100,8 @@ function grounded(content: string, route: string, item: z.output<typeof fact>) {
   const message = normalize(content)
   const label = /^[\p{L}\p{M}][\p{L}\p{M} /'-]*$/u
   if (![item.subject, item.property].every(field => label.test(field))) return false
-  const fields = [item.subject, item.property, item.value]
+  if (item.anchor && !sameClaim(message, item)) return false
+  const fields = [item.subject, item.property, item.value, item.anchor]
   if (fields.some(field => sensitive(field) || normalize(field) === message)) return false
   return excerpt(message, normalize(item.value))
 }
