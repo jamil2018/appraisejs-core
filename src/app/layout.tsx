@@ -59,7 +59,6 @@ export const metadata: Metadata = {
       { url: '/favicon.ico', sizes: 'any' },
     ],
     shortcut: ['/favicon.svg'],
-    other: [{ rel: 'mask-icon', url: '/favicon.svg', color: '#f2f2f2' }],
   },
 }
 
