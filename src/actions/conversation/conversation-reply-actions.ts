@@ -157,7 +157,7 @@ async function bindChatGptReply(model: string, targetProjectId: string, onAccoun
   if (!profile) throw new ServiceError(connect, 'CONFLICT')
   onAccount()
   const binding = bindChatGptPlainReply(
-    () => chatGptConnection.readLookupAccessToken(profile.key),
+    held => chatGptConnection.readLookupAccessToken(profile.key, held),
     AbortSignal.timeout(10_000),
     model,
   ).catch((error: unknown) => {

@@ -92,7 +92,7 @@ export async function selectConversationReadProvider(input: unknown) {
 export async function runConversationChatGptLookup(input: unknown) {
   return scopedReadAction(verify, input, async value => {
     if (value.engine === 'CODEX') requireNativeCodexConfiguration()
-    const readToken = () => chatGptConnection.readLookupAccessToken(value.profileKey)
+    const readToken = (held?: string) => chatGptConnection.readLookupAccessToken(value.profileKey, held)
     const token = isChatGptConnectionSupported() ? await readToken() : undefined
     if (!token)
       throw new ServiceError('The ChatGPT connection changed. Reload the chat and review the lookup.', 'CONFLICT')

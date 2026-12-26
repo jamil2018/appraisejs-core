@@ -116,6 +116,49 @@ function verifiedClaims(token: string, jwks: unknown): ObjectValue {
   return claims
 }
 
+function tokenFields(response: ObjectValue, rawScopes: string) {
+  const accessToken = bounded(response.access_token, 'access token', MAX_TOKEN_LENGTH)
+  const refreshToken = bounded(response.refresh_token, 'refresh token', MAX_TOKEN_LENGTH)
+  if (response.token_type !== 'Bearer') throw new Error('Invalid ChatGPT token type')
+  const expiresIn = response.expires_in
+  if (!Number.isSafeInteger(expiresIn) || (expiresIn as number) < 1 || (expiresIn as number) > 86_400) {
+    throw new Error('Invalid ChatGPT token lifetime')
+  }
+  const scopes = [...new Set(rawScopes.split(' ').filter(Boolean))]
+  if (!scopes.length || scopes.length > 64 || scopes.some(scope => !/^[\w.:-]{1,128}$/.test(scope))) {
+    throw new Error('Invalid ChatGPT granted scopes')
+  }
+  return {
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    token_type: 'Bearer' as const,
+    expires_in: expiresIn as number,
+    scopes,
+  }
+}
+
+function namesAudience({ aud, azp }: ObjectValue, clientId: string) {
+  if (aud === clientId) return true
+  return Array.isArray(aud) && aud.includes(clientId) && (aud.length === 1 || azp === clientId)
+}
+
+function isCurrent({ exp, iat, nbf }: ObjectValue, now: Date) {
+  const nowSeconds = now.getTime() / 1000
+  const started = (value: unknown) => Number.isSafeInteger(value) && (value as number) <= nowSeconds + 5
+  return (
+    Number.isSafeInteger(exp) && (exp as number) > nowSeconds - 5 && started(iat) && (nbf === undefined || started(nbf))
+  )
+}
+
+function currentClaims(idToken: string, clientId: string, jwks: unknown, now: Date) {
+  const claims = verifiedClaims(idToken, jwks)
+  if (!Number.isFinite(now.getTime())) throw new Error('Invalid ChatGPT validation time')
+  if (claims.iss !== ISSUER) throw new Error('Invalid ChatGPT ID token issuer')
+  if (!namesAudience(claims, clientId)) throw new Error('Invalid ChatGPT ID token audience')
+  if (!isCurrent(claims, now)) throw new Error('Invalid ChatGPT ID token lifetime')
+  return claims
+}
+
 export function validateChatGptTokenResponse(
   raw: unknown,
   context: {
@@ -133,38 +176,9 @@ export function validateChatGptTokenResponse(
   const nonce = bounded(context.nonce, 'nonce', 256)
   const response = object(raw, 'token response')
   const idToken = bounded(response.id_token, 'ID token', MAX_TOKEN_LENGTH)
-  const accessToken = bounded(response.access_token, 'access token', MAX_TOKEN_LENGTH)
-  const refreshToken = bounded(response.refresh_token, 'refresh token', MAX_TOKEN_LENGTH)
-  if (response.token_type !== 'Bearer') throw new Error('Invalid ChatGPT token type')
-  const expiresIn = response.expires_in
-  if (!Number.isSafeInteger(expiresIn) || (expiresIn as number) < 1 || (expiresIn as number) > 86_400) {
-    throw new Error('Invalid ChatGPT token lifetime')
-  }
-  const rawScopes = bounded(response.scope, 'granted scopes', 4096)
-  const scopes = [...new Set(rawScopes.split(' ').filter(Boolean))]
-  if (!scopes.length || scopes.length > 64 || scopes.some(scope => !/^[\w.:-]{1,128}$/.test(scope))) {
-    throw new Error('Invalid ChatGPT granted scopes')
-  }
-  const claims = verifiedClaims(idToken, context.jwks)
+  const tokens = tokenFields(response, bounded(response.scope, 'granted scopes', 4096))
   const now = context.now ?? new Date()
-  if (!Number.isFinite(now.getTime())) throw new Error('Invalid ChatGPT validation time')
-  const nowSeconds = now.getTime() / 1000
-  if (claims.iss !== ISSUER) throw new Error('Invalid ChatGPT ID token issuer')
-  if (
-    claims.aud !== clientId &&
-    (!Array.isArray(claims.aud) || !claims.aud.includes(clientId) || (claims.aud.length > 1 && claims.azp !== clientId))
-  ) {
-    throw new Error('Invalid ChatGPT ID token audience')
-  }
-  if (
-    !Number.isSafeInteger(claims.exp) ||
-    (claims.exp as number) <= nowSeconds - 5 ||
-    !Number.isSafeInteger(claims.iat) ||
-    (claims.iat as number) > nowSeconds + 5 ||
-    (claims.nbf !== undefined && (!Number.isSafeInteger(claims.nbf) || (claims.nbf as number) > nowSeconds + 5))
-  ) {
-    throw new Error('Invalid ChatGPT ID token lifetime')
-  }
+  const claims = currentClaims(idToken, clientId, context.jwks, now)
   if (claims.nonce !== nonce || !equal(claims.nonce, nonce)) {
     throw new Error('Invalid ChatGPT ID token nonce')
   }
@@ -187,13 +201,36 @@ export function validateChatGptTokenResponse(
     client_id: clientId,
     ext_agent_host_id: hostId,
     id_token: idToken,
-    access_token: accessToken,
-    refresh_token: refreshToken,
-    token_type: 'Bearer',
-    expires_in: expiresIn as number,
-    scopes,
+    ...tokens,
     saved_at: now.toISOString(),
   }
+}
+
+/** A renewal keeps the saved account. An ID token is optional, but one that arrives must name the same account. */
+export function validateChatGptRefreshResponse(
+  raw: unknown,
+  previous: ChatGptCredentials,
+  jwks: unknown,
+  now = new Date(),
+): ChatGptCredentials {
+  const response = object(raw, 'token response')
+  const tokens = tokenFields(
+    response,
+    response.scope === undefined ? previous.scopes.join(' ') : bounded(response.scope, 'granted scopes', 4096),
+  )
+  let idToken = previous.id_token
+  if (response.id_token !== undefined) {
+    idToken = bounded(response.id_token, 'ID token', MAX_TOKEN_LENGTH)
+    const claims = currentClaims(idToken, previous.client_id, jwks, now)
+    if (!equal(bounded(claims.sub, 'ID token subject', 512), previous.subject)) {
+      throw new Error('ChatGPT account did not match the saved account')
+    }
+  }
+  return { ...previous, ...tokens, id_token: idToken, saved_at: now.toISOString() }
+}
+
+export function chatGptAccessRemainingMs(record: ChatGptCredentials, now = Date.now()) {
+  return new Date(record.saved_at).getTime() + record.expires_in * 1000 - now
 }
 
 /** Safe to include in a project-independent UI response; never includes tokens or opaque IDs. */
@@ -207,7 +244,7 @@ export function chatGptConnectionStatus(
   if (!record) return { state: 'disconnected' }
   const account = record.email ? { account: record.email } : {}
   if (!record.scopes.includes(PLAN_SCOPE)) return { state: 'plan-permission-required', ...account }
-  if (new Date(record.saved_at).getTime() + record.expires_in * 1000 <= now.getTime()) {
+  if (chatGptAccessRemainingMs(record, now.getTime()) <= 0) {
     return { state: 'expired', ...account }
   }
   return { state: 'connected', ...account }

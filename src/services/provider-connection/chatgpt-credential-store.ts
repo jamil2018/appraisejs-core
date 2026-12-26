@@ -543,6 +543,10 @@ export function createChatGptCredentialStore(
   readSelected(): Promise<ChatGptCredentials | undefined>
   read(clientId: string, subject: string): Promise<ChatGptCredentials | undefined>
   write(record: ChatGptCredentials): Promise<void>
+  renew(
+    previous: ChatGptCredentials,
+    exchange: (current: ChatGptCredentials) => Promise<ChatGptCredentials>,
+  ): Promise<ChatGptCredentials | undefined>
   disconnect(clientId: string, subject: string): Promise<void>
 } {
   const hostFile = path.join(directory, 'host-id')
@@ -608,6 +612,21 @@ export function createChatGptCredentialStore(
     return { record: decoded.record, legacy: decoded.legacy }
   }
 
+  async function encryptAccount(filename: string, record: ChatGptCredentials) {
+    const storedKey = await key(true)
+    if (!storedKey) throw unavailable()
+    try {
+      return encryptRecord(filename, record, storedKey.id, storedKey.secret)
+    } finally {
+      storedKey.secret.fill(0)
+    }
+  }
+
+  async function verifyAccount(filename: string, record: ChatGptCredentials) {
+    const verified = await loadAccount(filename, record.client_id, record.subject)
+    if (!verified || verified.legacy || !isDeepStrictEqual(verified.record, record)) throw unavailable()
+  }
+
   return {
     async prepareEncryptionKey() {
       await privateDirectory(directory, true)
@@ -671,15 +690,7 @@ export function createChatGptCredentialStore(
         const latest = await loadAccount(filename, clientId, subject)
         if (!latest) return undefined
         if (latest.legacy) {
-          const storedKey = await key(true)
-          if (!storedKey) throw unavailable()
-          let encrypted: string
-          try {
-            encrypted = encryptRecord(filename, latest.record, storedKey.id, storedKey.secret)
-          } finally {
-            storedKey.secret.fill(0)
-          }
-          await atomicPrivateWrite(filename, encrypted)
+          await atomicPrivateWrite(filename, await encryptAccount(filename, latest.record))
         }
         return latest.record
       })
@@ -693,14 +704,7 @@ export function createChatGptCredentialStore(
         const filename = path.join(directory, recordName(record.client_id, record.subject))
         const previous = await loadAccount(filename, record.client_id, record.subject)
         if (previous && Date.parse(record.saved_at) < Date.parse(previous.record.saved_at)) throw unavailable()
-        const storedKey = await key(true)
-        if (!storedKey) throw unavailable()
-        let encrypted: string
-        try {
-          encrypted = encryptRecord(filename, record, storedKey.id, storedKey.secret)
-        } finally {
-          storedKey.secret.fill(0)
-        }
+        const encrypted = await encryptAccount(filename, record)
         const registration: ChatGptRegistration = {
           clientId: record.client_id,
           subject: record.subject,
@@ -718,11 +722,29 @@ export function createChatGptCredentialStore(
               content: JSON.stringify({ clientId: record.client_id, subject: record.subject }),
             },
           ],
-          async () => {
-            const verified = await loadAccount(filename, record.client_id, record.subject)
-            if (!verified || verified.legacy || !isDeepStrictEqual(verified.record, record)) throw unavailable()
-          },
+          () => verifyAccount(filename, record),
         )
+      })
+    },
+    /**
+     * A renewal token works once, so the exchange runs inside the write lock. If another process
+     * already renewed this account its result is returned. The selected account never changes.
+     */
+    async renew(previous, exchange) {
+      if (!(await privateDirectory(directory, false))) return undefined
+      const { client_id: clientId, subject } = previous
+      return withCredentialWriteLock(directory, async () => {
+        const filename = path.join(directory, recordName(clientId, subject))
+        const current = await loadAccount(filename, clientId, subject)
+        if (!current) return undefined
+        if (current.record.refresh_token !== previous.refresh_token) return current.record
+        const record = await exchange(current.record)
+        if (!validRecord(record, clientId, subject) || record.ext_agent_host_id !== current.record.ext_agent_host_id)
+          throw unavailable()
+        await writeVerifiedAccount({ filename, content: await encryptAccount(filename, record) }, [], () =>
+          verifyAccount(filename, record),
+        )
+        return record
       })
     },
     async disconnect(clientId, subject) {

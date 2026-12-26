@@ -6,15 +6,33 @@ import path from 'node:path'
 
 import {
   consumeChatGptSignInCallback,
+  createChatGptRefreshRequest,
   createChatGptSignInAttempt,
   type ChatGptSignInAttempt,
   type ChatGptSignInCallbackResult,
 } from '@/lib/conversation/chatgpt-sign-in'
 
 import { createChatGptCredentialStore } from './chatgpt-credential-store'
-import { chatGptConnectionStatus, validateChatGptTokenResponse } from './chatgpt-identity'
+import {
+  chatGptAccessRemainingMs,
+  chatGptConnectionStatus,
+  validateChatGptRefreshResponse,
+  validateChatGptTokenResponse,
+  type ChatGptCredentials,
+} from './chatgpt-identity'
 
 const CALLBACK_LIFETIME = 5 * 60_000
+// Renew early enough that a request started now does not outlive its access.
+const RENEW_BEFORE = 10 * 60_000
+const RENEWAL_RETRY = 30_000
+const UNUSABLE_RENEWAL = new Set([
+  'invalid_grant',
+  'invalid_refresh_token',
+  'token_expired',
+  'refresh_token_expired',
+  'refresh_token_invalidated',
+  'refresh_token_reused',
+])
 const JWKS_URL = 'https://auth.openai.com/.well-known/jwks.json'
 const MAX_RESPONSE_BYTES = 96 * 1024
 const ISSUED_CLIENT_ID = /^oaiapp_[A-Za-z0-9_-]{1,240}$/
@@ -38,6 +56,10 @@ export type ChatGptSettingsStatus =
 export type ChatGptProfile = { key: string; label: string; selected: boolean }
 
 type Registration = Awaited<ReturnType<ReturnType<typeof createChatGptCredentialStore>['listRegistrations']>>[number]
+
+function profileKeyOf(record: ChatGptCredentials) {
+  return registrationKey({ clientId: record.client_id, subject: record.subject })
+}
 
 function registrationKey({ clientId, subject }: Registration) {
   return createHash('sha256')
@@ -93,15 +115,22 @@ async function providerJson(request: Promise<Response>, exchange = false): Promi
     }
     const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
     if (response.ok) return value
-    if (exchange && response.status === 400 && invalidGrant(value)) throw new InvalidAuthorizationGrant()
+    if (exchange && unusableGrant(response.status, value)) throw new InvalidAuthorizationGrant()
     throw new Error('ChatGPT authorization request failed.')
   } finally {
     await reader.cancel()
   }
 }
 
-function invalidGrant(value: unknown) {
-  return !!value && typeof value === 'object' && 'error' in value && value.error === 'invalid_grant'
+function errorCode(value: unknown) {
+  if (!value || typeof value !== 'object' || !('error' in value)) return undefined
+  const { error } = value
+  return error && typeof error === 'object' && 'code' in error ? error.code : error
+}
+
+function unusableGrant(status: number, value: unknown) {
+  const code = errorCode(value)
+  return status >= 400 && status < 500 && typeof code === 'string' && UNUSABLE_RENEWAL.has(code)
 }
 
 export function createChatGptConnection(
@@ -113,6 +142,61 @@ export function createChatGptConnection(
   let operation: 'starting' | 'verifying' | 'disconnecting' | undefined
   let outcome: 'denied' | 'timed-out' | 'failed' | 'storage-unavailable' | undefined
   let retryClient: { clientId: string; until: number } | undefined
+  let renewal: Promise<ChatGptCredentials | undefined> | undefined
+  let renewalPause: { token: string; until: number } | undefined
+  // Access handed to running requests. A renewal must not look like an account change to them.
+  const issued = new Map<string, { profileKey: string; until: number }>()
+
+  function accountChanging() {
+    generation++
+    issued.clear()
+    retireChatGptSessions()
+  }
+
+  async function renew(previous: ChatGptCredentials) {
+    try {
+      // A renewal token works once. Fetch the signing keys first so a failure here does not spend it.
+      const jwks = await providerJson(
+        fetchProvider(JWKS_URL, { redirect: 'error', signal: AbortSignal.timeout(10_000) }),
+      )
+      let unusable = false
+      const renewed = await store
+        .renew(previous, async current => {
+          const { url, ...request } = createChatGptRefreshRequest(current.client_id, current.refresh_token)
+          const init = { ...request, redirect: 'error' as const, signal: AbortSignal.timeout(15_000) }
+          const response = await providerJson(fetchProvider(url, init), true).catch((error: unknown) => {
+            unusable = error instanceof InvalidAuthorizationGrant
+            throw error
+          })
+          return validateChatGptRefreshResponse(response, current, jwks)
+        })
+        .catch(() => undefined)
+      renewalPause = renewed
+        ? undefined
+        : { token: previous.refresh_token, until: unusable ? Infinity : Date.now() + RENEWAL_RETRY }
+      return renewed
+    } catch {
+      renewalPause = { token: previous.refresh_token, until: Date.now() + RENEWAL_RETRY }
+    }
+  }
+
+  function renewalDue(selected: ChatGptCredentials) {
+    if (chatGptConnectionStatus(selected).state === 'plan-permission-required') return false
+    if (chatGptAccessRemainingMs(selected) > RENEW_BEFORE) return false
+    return renewalPause?.token !== selected.refresh_token || renewalPause.until <= Date.now()
+  }
+
+  /** Return the selected account, renewed when its access is about to end. */
+  async function currentCredentials() {
+    const selected = await store.readSelected()
+    if (!selected || operation || pending || !renewalDue(selected)) return selected
+    renewal ??= renew(selected).finally(() => {
+      renewal = undefined
+    })
+    await renewal
+    // The account may have been switched or disconnected meanwhile.
+    return store.readSelected()
+  }
 
   async function profiles(): Promise<ChatGptProfile[]> {
     try {
@@ -136,15 +220,30 @@ export function createChatGptConnection(
       return { state: 'awaiting-consent', authorizationUrl: pending.attempt.authorizationUrl, attemptId: pending.id }
     if (outcome) return { state: outcome }
     try {
-      return chatGptConnectionStatus(await store.readSelected())
+      return chatGptConnectionStatus(await currentCredentials())
     } catch {
       return { state: 'unavailable' }
     }
   }
 
+  function rememberAccess(selected: ChatGptCredentials) {
+    for (const [token, { until }] of issued) if (until <= Date.now()) issued.delete(token)
+    const until = Date.now() + chatGptAccessRemainingMs(selected)
+    issued.set(selected.access_token, { profileKey: profileKeyOf(selected), until })
+    return selected.access_token
+  }
+
+  /** Access from before a renewal stays usable until it expires, while its account is still selected. */
+  async function heldAccess(profileKey: string, held: string) {
+    const selected = await store.readSelected()
+    if (operation || pending || !selected || profileKeyOf(selected) !== profileKey) return undefined
+    const known = issued.get(held)
+    return known?.profileKey === profileKey && known.until > Date.now() ? held : undefined
+  }
+
   async function lookupCredentials() {
     if (operation || pending) return undefined
-    const selected = await store.readSelected()
+    const selected = await currentCredentials()
     if (operation || pending) return undefined
     return chatGptConnectionStatus(selected).state === 'connected' ? selected : undefined
   }
@@ -292,21 +391,21 @@ export function createChatGptConnection(
       const selected = await lookupCredentials().catch(() => undefined)
       return (
         selected && {
-          key: registrationKey({ clientId: selected.client_id, subject: selected.subject }),
+          key: profileKeyOf(selected),
           account: selected.email,
         }
       )
     },
-    async readLookupAccessToken(profileKey: string) {
+    /** Pass the access a request already holds to keep it valid across a renewal of the same account. */
+    async readLookupAccessToken(profileKey: string, held?: string) {
+      const kept = held && (await heldAccess(profileKey, held))
+      if (kept) return kept
       const selected = await lookupCredentials()
-      if (selected && registrationKey({ clientId: selected.client_id, subject: selected.subject }) === profileKey) {
-        return selected.access_token
-      }
+      if (selected && profileKeyOf(selected) === profileKey) return rememberAccess(selected)
     },
     async start(selection?: string): Promise<ChatGptSettingsStatus> {
       if (operation || pending) return status()
-      generation++
-      retireChatGptSessions()
+      accountChanging()
       operation = 'starting'
       outcome = undefined
       try {
@@ -344,12 +443,12 @@ export function createChatGptConnection(
     },
     async disconnect(): Promise<ChatGptSettingsStatus> {
       if (operation || pending) return status()
-      generation++
-      retireChatGptSessions()
+      accountChanging()
       operation = 'disconnecting'
       outcome = undefined
       retryClient = undefined
       try {
+        await renewal
         const selected = await store.readSelected()
         if (selected) await store.disconnect(selected.client_id, selected.subject)
       } catch {

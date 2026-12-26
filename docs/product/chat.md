@@ -32,7 +32,7 @@ the pending attempt and lets you reconnect. It does not clear a saved account.
 - **ChatGPT** — Choose **Connect ChatGPT** and authorize the intended account. If your browser blocks the new tab,
   choose **Continue with ChatGPT**. Use macOS Keychain, Windows Credential Manager or a Linux
   desktop with Secret Service and `secret-tool`. On Node 20 also provide the SQLite CLI. On Windows use
-  Node 22.13 or later, and keep your user folder on an NTFS drive.
+  Node 22.13 or later, and keep your user folder on an NTFS drive. Appraise renews this sign-in while you use it. Sign in again if the account goes unused for 30 days or ChatGPT refuses the renewal.
 - **Claude Code** — On macOS or Windows install the native CLI. On Windows, Appraise finds it whether you used
   Anthropic's installer or `winget install Anthropic.ClaudeCode`. Start the server with
   `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. In PowerShell run

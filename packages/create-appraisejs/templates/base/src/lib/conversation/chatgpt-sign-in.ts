@@ -115,6 +115,24 @@ export function createChatGptSignInAttempt(input: {
   return { authorizationUrl: url.toString(), redirectUri, client, state, nonce, codeVerifier }
 }
 
+/** Form the renewal request for one saved registration. Omitting the scope keeps the original grant. */
+export function createChatGptRefreshRequest(clientId: string, refreshToken: string): ChatGptTokenExchangeRequest {
+  required(clientId, 'clientId')
+  required(refreshToken, 'refreshToken')
+  if (clientId === DYNAMIC_CLIENT_ID) throw new Error('Renewal requires an issued client ID')
+  return {
+    url: TOKEN_URL,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      refresh_token: refreshToken,
+      resource: RESOURCE,
+    }).toString(),
+  }
+}
+
 /** Validate a callback and form the exchange request. Caller removes the pending attempt first. */
 export function consumeChatGptSignInCallback(
   attempt: ChatGptSignInAttempt,
