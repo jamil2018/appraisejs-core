@@ -76,9 +76,10 @@ retaining the active project and completed work. Northstar IDs were used only fo
 assertions in the browser worker. A new Acme quote visit captured controls and obtained
 approval. During subsequent design, the server reported Prisma P2028 in
 `getQualityJourneyClosure` (5,149 ms against 5,000 ms). The scoped lookup was run in another
-browser context while design remained pending. The null heading verification in the extract
-marks this distinction. The capture and approval predate lookup. No result depends on
-a fabricated verification.
+browser context while design remained pending. The [design checkpoint](evidence/agent-memory/design-paused.png)
+still offered Resume design after 240 seconds. This attempt failed the downstream design wait.
+The extract records a null heading verification for that Journey. Its capture and approval
+predate lookup. The quote adapter reads the browser result independently of the heading probe.
 
 ## Failures and scope
 
