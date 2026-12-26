@@ -1,5 +1,6 @@
 import type { SpawnedProcess } from '@/lib/process/task-spawner'
 import { parseHumanVerificationEventLine, parseRuntimeEventLine } from '@/lib/test-run/human-verification-event'
+import { isRunPermissionRequest } from '@/lib/test-run/run-progress'
 import { EventEmitter } from 'events'
 import { taskSpawner } from '@/lib/process/task-spawner'
 
@@ -56,6 +57,8 @@ class ProcessManager extends EventEmitter {
   private emitRuntimeEvent(testRunId: string, line: string): void {
     const event = parseRuntimeEventLine(line)
     if (event?.event === 'scenario::end') this.emitScenarioEnd(testRunId, event.data)
+
+    if (isRunPermissionRequest(line)) this.emit('test-run::permission', { testRunId })
 
     const humanVerification = parseHumanVerificationEventLine(line)
     if (humanVerification) this.emit('test-run::blocked', { testRunId, ...humanVerification })

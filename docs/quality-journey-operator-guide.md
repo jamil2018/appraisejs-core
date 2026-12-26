@@ -114,6 +114,12 @@ for evaluation. Live provider qualification is still pending.
    **Request change** on a criterion. If approved criteria still have no usable check, **Change the criteria** in
    Scenario design sends them back for review. The earlier approval stays in the history.
 
+   With **Autonomy** above **Ask at each step**, Appraise approves supported criteria and scenarios and starts the
+   first run in the environment the brief explored. It records these as your decisions, because you chose the
+   setting, and notes each one in the conversation. Unanswered questions, unsupported criteria and blocking comments
+   still wait for you. Agents can’t change the setting. See
+   [the settings](product/journey.md#choose-how-much-appraise-does-on-its-own).
+
    After a discussion, the active Journey card follows the latest chat. Approving a step updates the
    card there, with previous stages available above the discussion.
 

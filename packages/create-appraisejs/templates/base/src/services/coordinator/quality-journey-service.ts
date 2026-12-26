@@ -24,6 +24,7 @@ import {
   type AnalysisFollowupExpectedWork,
   type AnalysisFollowupIssuanceV1,
 } from './quality-journey-analysis-followup'
+import { readJourneyAutonomy, type JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import {
   parseManagedWorkerPreferences,
   type ManagedWorkerPreferences,
@@ -541,6 +542,7 @@ function projection(row: QualityJourney) {
     managedWorkerProvider: row.managedWorkerProvider,
     managedWorkerModel: row.managedWorkerModel ?? undefined,
     managedWorkerEffort: row.managedWorkerEffort ?? undefined,
+    autonomy: readJourneyAutonomy(row.autonomy),
     hostingProvenance: row.hostingProvenance,
     currentCoordinatorSessionId: row.currentCoordinatorSessionId,
     ownershipVersion: row.ownershipVersion,
@@ -1925,6 +1927,7 @@ type CreateQualityJourneyInput = {
   hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1'
   managedWorkerProvider?: QualityJourneyManagedWorkerProvider
   managedChatGptAccountKey?: string
+  autonomy?: JourneyAutonomy
 } & ManagedWorkerPreferences
 
 function normalizedJourneyCreation(input: CreateQualityJourneyInput) {
@@ -2052,6 +2055,7 @@ export async function createQualityJourneyInTransaction(
       hostingMode,
       managedWorkerProvider,
       managedChatGptAccountKey: input.managedChatGptAccountKey,
+      autonomy: input.autonomy,
       ...preferences,
       hostingProvenance: hostingMode === 'APP_SERVER_LOCAL_V1' ? 'EXPLICIT_INTERNAL_V1' : 'CREATED_COMPATIBILITY_V1',
       activeCycleId: cycleId,

@@ -45,6 +45,11 @@ Select the lookup provider in Chat. Try asking “How many active scenarios are 
 Check the answer against the local command. If no models appear, check the account and host prerequisites,
 then reopen provider setup. A successful lookup alone does not establish Journey readiness.
 
+## Set autonomy for new Journeys
+
+**Autonomy** in the composer applies to Journeys you start from this chat. It starts at **Ask at each step**.
+See [what each setting allows](journey.md#choose-how-much-appraise-does-on-its-own) before you raise it.
+
 ## Continue a conversation
 
 ChatGPT, Claude Code and Grok Build can continue a confirmed conversation. In a Journey, each agent role

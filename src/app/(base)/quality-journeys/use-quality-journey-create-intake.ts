@@ -3,6 +3,7 @@ import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browse
 
 import { useReducer, useRef, useTransition } from 'react'
 
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { withRegressions } from '@/lib/quality-journey/regression-scope'
 import { toast } from '@/hooks/use-toast'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
@@ -72,6 +73,7 @@ export function useQualityJourneyCreateIntake({
   conversationHref,
   preferredProvider,
   defaultSelection,
+  defaultAutonomy,
   projectId,
   push,
   refresh,
@@ -84,6 +86,7 @@ export function useQualityJourneyCreateIntake({
   conversationHref?: string
   preferredProvider?: IntakeState['managedWorkerProvider']
   defaultSelection?: ChatReplySelection
+  defaultAutonomy?: JourneyAutonomy
   projectId: string
   push: (href: string) => void
   refresh?: () => void
@@ -95,6 +98,7 @@ export function useQualityJourneyCreateIntake({
     initialDraft => {
       const initial = initialIntakeState(initialDraft)
       initial.environmentId = environmentId
+      initial.autonomy = defaultAutonomy ?? 'ASK'
       if (!initialDraft && chatOffer) initial.objective = chatOffer.objective
       if (!initialDraft && !preferredProvider && defaultSelection) {
         return {
@@ -133,6 +137,7 @@ export function useQualityJourneyCreateIntake({
           requirementHash: string
           templateVersionId?: string
           browserGrant: AnalysisBrowserGrant
+          autonomy: JourneyAutonomy
         }
       }
     | undefined
@@ -297,6 +302,7 @@ export function useQualityJourneyCreateIntake({
               requirementHash: verified.hash,
               ...(templateVersionId ? { templateVersionId } : {}),
               browserGrant,
+              autonomy: state.autonomy,
             },
           }
           // Retain the exact request if the response is lost after confirmation commits.

@@ -37,6 +37,26 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
 6. After closure, check the [Journey Report](viewing-reports.md#journey-reports) for the decision,
    generated tests, run history, timing and unresolved items by requirement. Choose **View Journey timeline** for the original reviews.
 
+## Choose how much Appraise does on its own
+
+Set **Autonomy** in the Chat or Journey composer. New chats and Journeys start with **Ask at each step**.
+
+| Setting                | Criteria, scenarios and first test run | Changes to data      |
+| ---------------------- | -------------------------------------- | -------------------- |
+| **Ask at each step**   | You approve each one                   | Each test asks first |
+| **Ask before changes** | Appraise approves and starts them      | Each test asks first |
+| **Full autonomy**      | Appraise approves and starts them      | Sent without asking  |
+
+**Full autonomy** lets tests place orders, make payments and delete things without asking. Some of that may be
+impossible to undo, so use it only where that is acceptable. The control stays highlighted while it is on.
+
+The setting in Chat applies to Journeys you start from that chat. In an open Journey you can change it at any time.
+Raising it takes a review that is waiting, and full autonomy also sends a change that is waiting. Lowering it applies
+from the next review or change. The Journey conversation notes each step Appraise took and each change it sent.
+
+At every setting, Appraise stops for questions, sign-in, personal details, criteria it can’t check, reruns and the
+final report. Exported tests don’t use this setting. They [skip changes](running-tests.md) unless you allow them.
+
 ## If progress stops
 
 Reopen the same Journey and read its blocker. If the local runtime changed before discovery started,

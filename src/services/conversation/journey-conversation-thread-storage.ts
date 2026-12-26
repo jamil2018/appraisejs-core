@@ -107,17 +107,38 @@ export async function appendJourneyAgentMessage(
   const hash = createHash('sha256')
     .update(JSON.stringify([attempt.id, content]))
     .digest('hex')
-  const id = agentMessagePrefix + hash
-  const existing = await client.projectConversationMessage.findUnique({ where: { id }, select: { id: true } })
+  await appendMessage(scope, conversationId, { id: agentMessagePrefix + hash, content, turnId: attempt.id }, client)
+}
+
+/** Tells the person what Appraise did for them under this Journey's autonomy setting. The key records it once. */
+export async function appendJourneyNote(
+  scope: JourneyConversationScope,
+  { key, content }: { key: string; content: string },
+  client: PrismaClient = prisma,
+) {
+  const conversationId = await openJourneyConversation(scope, client)
+  await appendMessage(scope, conversationId, { id: `journey-note:${key}`, content, turnId: randomUUID() }, client)
+}
+
+async function appendMessage(
+  { targetProjectId }: JourneyConversationScope,
+  conversationId: string,
+  message: { id: string; content: string; turnId: string },
+  client: PrismaClient,
+) {
+  const existing = await client.projectConversationMessage.findUnique({
+    where: { id: message.id },
+    select: { id: true },
+  })
   if (existing) return
   await client.$transaction(async tx => {
     const { nextOrdinal } = await tx.projectConversation.update({
-      where: { id: conversationId, targetProjectId: scope.targetProjectId },
+      where: { id: conversationId, targetProjectId },
       data: { nextOrdinal: { increment: 1 } },
       select: { nextOrdinal: true },
     })
     await tx.projectConversationMessage.create({
-      data: { id, conversationId, ordinal: nextOrdinal - 1, role: 'APPRAISE', content, turnId: attempt.id },
+      data: { ...message, conversationId, ordinal: nextOrdinal - 1, role: 'APPRAISE' },
     })
   })
 }

@@ -758,6 +758,18 @@ test('a cart brief says which page it cannot check, before and after approval', 
       const journeyId = await begin()
       await expect(unsupported.getByRole('listitem')).toHaveText(['Open /cart/full.'])
       await expect(approve).toBeDisabled()
+      // Working alone doesn't extend to criteria Appraise can't check. They wait for the person.
+      await page.getByRole('button', { name: 'Autonomy: Ask at each step' }).click()
+      await page.getByRole('radio', { name: 'Ask before changes' }).click()
+      await page.keyboard.press('Escape')
+      const dial = page.getByRole('button', { name: 'Autonomy: Ask before changes' })
+      await expect(dial).toBeEnabled()
+      await expect(unsupported.getByRole('listitem')).toHaveText(['Open /cart/full.'])
+      expect(await prisma.qualityJourneyAnalysisDecision.count({ where: { journeyId } })).toBe(0)
+      await dial.click()
+      await page.getByRole('radio', { name: 'Ask at each step' }).click()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('button', { name: 'Autonomy: Ask at each step' })).toBeEnabled()
       await unsupported.getByRole('button', { name: 'Ask for criteria Appraise can check' }).click()
       await expect(approve).toBeEnabled()
       await expect(unsupported).toHaveCount(0)
@@ -901,5 +913,87 @@ test('a run pauses before each change, sends only what a person allows, and the 
   } finally {
     site.close()
     await rm(workspace, { recursive: true, force: true })
+  }
+})
+
+test('the autonomy setting decides what a Journey asks, and full autonomy sends changes without asking', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(420_000)
+  const site = await cartShop()
+  const pictures = process.env.APPRAISE_E2E_PICTURES
+  const picture = async (name: string) => {
+    if (pictures) await page.screenshot({ path: join(pictures, name + '.png') })
+  }
+  const dial = (label: string) => page.getByRole('button', { name: 'Autonomy: ' + label })
+  const choose = async (from: string, to: string) => {
+    await dial(from).last().click()
+    await page.getByRole('radio', { name: to }).click()
+    await page.keyboard.press('Escape')
+    await expect(dial(to).last()).toBeVisible()
+  }
+  const passes = async (id: string) => {
+    const run = () => prisma.testRun.findFirst({ where: { targetProjectId: id }, include: { testCases: true } })
+    await expect.poll(async () => (await run())?.status, { timeout: 180_000 }).toBe('COMPLETED')
+    expect((await run())!.testCases.map(item => item.result)).toEqual(['PASSED', 'PASSED', 'PASSED'])
+  }
+  const everyChange = ['/api/items /cake', '/api/items /jam', '/api/orders /bread']
+  const brief = `Check adding to the cart at ${site.origin}/jam, /cake and /bread.`
+  try {
+    await test.step('full autonomy chosen in chat carries over to the Journey, which never asks', async () => {
+      const id = randomUUID()
+      await project(id)
+      await prisma.environment.create({ data: { targetProjectId: id, baseUrl: site.origin, name: 'Shop' } })
+      await page.context().addCookies([{ name: 'appraise-active-project', value: id, url: baseURL! }])
+      await page.goto('/conversations/new?project=' + id)
+      await dial('Ask at each step').click()
+      await expect(page.getByRole('radio', { name: 'Ask at each step' })).toBeChecked()
+      await expect(page.getByText(/placing orders, making payments and deleting things/)).toBeVisible()
+      if (pictures) await page.waitForTimeout(500)
+      await picture('1-dial-in-chat')
+      await page.getByRole('radio', { name: 'Full autonomy' }).click()
+      await page.keyboard.press('Escape')
+      await page.getByRole('textbox', { name: 'Message the assistant' }).fill('Test Explore route')
+      await page.getByRole('textbox', { name: 'Message the assistant' }).press('Enter')
+      await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill(brief)
+      await expect(dial('Full autonomy')).toHaveCount(2)
+      await picture('2-dial-in-brief')
+      await page.getByRole('button', { name: 'Start journey', exact: true }).click()
+      await expect(page).toHaveURL(/\/quality-journeys\/qjy_/)
+      await expect(page.getByText(/^Criteria approved without asking you\./)).toBeVisible()
+      await expect(page.getByText(/^3 scenarios approved without asking you\./)).toBeVisible()
+      await expect(page.getByText(/^3 tests started without asking you\./)).toBeVisible({ timeout: 120_000 })
+      await passes(id)
+      expect([...site.changes].sort()).toEqual(everyChange)
+      await page.reload()
+      await expect(
+        page.getByText('Sent without asking you: POST /api/orders, after the test used “Place order”.'),
+      ).toBeVisible()
+      await picture('3-full-autonomy-journey')
+    })
+
+    await test.step('a Journey can be turned up while it works, one level at a time', async () => {
+      const id = randomUUID()
+      site.changes.length = 0
+      await project(id)
+      await prisma.environment.create({ data: { targetProjectId: id, baseUrl: site.origin, name: 'Shop' } })
+      await startFromChat(page, baseURL!, id, 'Test Explore route', brief)
+      await expect(page.getByRole('button', { name: 'Approve criteria' })).toBeEnabled()
+
+      await choose('Ask at each step', 'Ask before changes')
+      const request = page.getByRole('group', { name: /Allow this test to change data on 127\.0\.0\.1/ })
+      await expect(request).toBeInViewport({ timeout: 180_000 })
+      await picture('4-ask-before-changes')
+      expect(site.changes).toEqual([])
+
+      await choose('Ask before changes', 'Full autonomy')
+      await passes(id)
+      expect([...site.changes].sort()).toEqual(everyChange)
+      await expect(request).toHaveCount(0)
+      await picture('5-turned-up')
+    })
+  } finally {
+    site.close()
   }
 })

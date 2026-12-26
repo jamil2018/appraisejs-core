@@ -82,6 +82,11 @@ function parsePermission(line: string) {
   }
 }
 
+/** Whether one line of runner output is a test starting to wait for a person. */
+export function isRunPermissionRequest(line: string) {
+  return parsePermission(line)?.state === 'WAITING'
+}
+
 /** The oldest request still waiting. Later lines settle earlier ones, so read from the end. */
 export function readRunPermission(lines: readonly string[], now = Date.now()): RunPermissionRequest | undefined {
   const settled = new Set<string>()

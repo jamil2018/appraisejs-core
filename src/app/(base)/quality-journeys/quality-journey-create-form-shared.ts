@@ -1,3 +1,4 @@
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import type { QualityJourneyRequirement } from '@/lib/quality-journey/requirement-values'
 import type {
   ManagedWorkerEffort,
@@ -19,6 +20,7 @@ export type IntakeState = {
   managedWorkerProvider: ManagedWorkerProvider
   managedWorkerModel?: ManagedWorkerModel | null
   managedWorkerEffort?: ManagedWorkerEffort | null
+  autonomy: JourneyAutonomy
   attachedFile: BriefFile | null
   currentStep: number
   error: string | null
@@ -65,6 +67,7 @@ export function initialIntakeState(draft?: DraftSnapshot): IntakeState {
     managedWorkerProvider: draft?.managedWorkerProvider ?? 'CHATGPT',
     managedWorkerModel: draft?.managedWorkerModel,
     managedWorkerEffort: draft?.managedWorkerEffort,
+    autonomy: 'ASK',
     attachedFile: getBriefFileContext(draft?.requirement.context)?.file ?? null,
     currentStep: Math.min(draft?.currentStep ?? 0, 3),
     error: null,

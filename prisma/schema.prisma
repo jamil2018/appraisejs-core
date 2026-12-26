@@ -752,6 +752,8 @@ model QualityJourney {
   managedWorkerModel                String?
   managedChatGptAccountKey          String?
   managedWorkerEffort               String?
+  /// ASK, BALANCED or FULL. Only a person changes it, in Appraise.
+  autonomy                          String                                       @default("ASK")
   hostingMode                       String                                       @default("LEGACY_UNRESOLVED")
   hostingContractVersion            Int                                          @default(1)
   hostingProvenance                 String                                       @default("M03_SQL_V1:CLASSIFICATION_PENDING")

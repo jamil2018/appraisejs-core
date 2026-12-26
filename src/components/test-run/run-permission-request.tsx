@@ -1,7 +1,7 @@
 'use client'
 
 import { ShieldQuestion } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { answerRunPermissionAction } from '@/actions/test-run/run-permission-actions'
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,13 @@ export function RunPermissionRequestCard({
 }) {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string>()
+  const card = useRef<HTMLElement>(null)
   const url = new URL(request.url)
+
+  // The run can start without a click, so a person who is watching may be looking at another part of the page.
+  useEffect(() => {
+    card.current?.scrollIntoView?.({ block: 'center' })
+  }, [])
 
   async function answer(value: 'ALLOWED' | 'REFUSED') {
     setSending(true)
@@ -44,6 +50,7 @@ export function RunPermissionRequestCard({
 
   return (
     <section
+      ref={card}
       role="group"
       aria-labelledby="run-permission-title"
       aria-describedby="run-permission-reason"

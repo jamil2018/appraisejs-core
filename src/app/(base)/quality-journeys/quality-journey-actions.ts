@@ -5,6 +5,7 @@ import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-j
 import { z } from 'zod'
 
 import { analysisBrowserGrant } from '@/lib/quality-journey/analysis-browser'
+import { journeyAutonomySchema } from '@/lib/quality-journey/autonomy'
 import { qualityJourneyRequirementSchema } from '@/lib/quality-journey'
 import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
 import {
@@ -32,6 +33,8 @@ import {
   disposeQualityJourneyScenarioComment,
   requestQualityJourneyScenarioRevision,
 } from '@/services/coordinator/quality-journey-scenario-service'
+import { setJourneyAutonomy } from '@/services/coordinator/journey-autonomy-service'
+import { allowWaitingRuns } from '@/services/test-run/run-permission-service'
 import { getQualityJourney } from '@/services/coordinator/quality-journey-service'
 import {
   confirmQualityJourneyDraft,
@@ -85,6 +88,7 @@ const confirmDraftSchema = z
     requirementHash: hash,
     templateVersionId: id.optional(),
     browserGrant: analysisBrowserGrant.optional(),
+    autonomy: journeyAutonomySchema.optional(),
   })
   .strict()
 
@@ -326,6 +330,19 @@ export async function answerQualityJourneyAnalysisQuestionAction(input: unknown)
     await scheduleStartedJourney(value.journeyId, project.id)
     revalidatePath(`/quality-journeys/${value.journeyId}`)
     return { status: 200, success: true, data: { answerId: result.answer.answerId, replayed: result.replayed } }
+  } catch (error) {
+    return qualityJourneyActionError(error)
+  }
+}
+
+export async function setQualityJourneyAutonomyAction(input: unknown): Promise<ActionResponse> {
+  try {
+    const value = z.object({ journeyId: id, autonomy: journeyAutonomySchema }).strict().parse(input)
+    const project = await requireActiveProjectForMutation()
+    const scope = { journeyId: value.journeyId, targetProjectId: project.id }
+    await setJourneyAutonomy({ ...scope, autonomy: value.autonomy })
+    if (value.autonomy === 'FULL') await allowWaitingRuns(scope)
+    return await continueAfterJourneyReview(value.journeyId, project.id, { autonomy: value.autonomy })
   } catch (error) {
     return qualityJourneyActionError(error)
   }
