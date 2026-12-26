@@ -13,6 +13,7 @@ import { observeJourney, type ObserverProbe } from './journey-observer'
 import { startJourneyObserver } from './journey-observer-runtime'
 import { readPublicExamples } from './journey-public-examples'
 import { automaticChecks, searchDesign, ambiguousTargets } from './journey-design-automatic'
+import { checkCriteria, readCriteriaCheck } from './journey-design-preflight'
 import { pendingBrowserPage, saveBrowserRecord, currentBrowserPreview } from './analysis-browser-grant'
 import { randomUUID } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@prisma/client'
@@ -646,7 +647,7 @@ export async function readJourneyDesigner(scope: Scope, client: PrismaClient = p
   const tx = client
   const current = await load(scope, tx)
   if (!current) return null
-  const { design, revision, plan, frozen, requirements } = current
+  const { design, journey, revision, plan, frozen, requirements } = current
   const where = {
     journeyId: scope.journeyId,
     targetProjectId: scope.targetProjectId,
@@ -736,8 +737,16 @@ export async function readJourneyDesigner(scope: Scope, client: PrismaClient = p
       outcome: criterion?.outcome,
     })
   }
+  const planned = Boolean(plan || automatic || targetChoice || autoExamples || reading || searchRequest || permission)
   return {
     version: design.version,
+    criteriaCheck:
+      journey.stage === 'DISCOVERY'
+        ? !planned && preview?.recheck && current.charter
+          ? checkCriteria(preview, current.charter)
+          : undefined
+        : await readCriteriaCheck(tx, scope),
+    canReviseCriteria: criteriaChangeable(current) && !(automatic || autoExamples || reading),
     preview:
       preview &&
       (!revision ||
@@ -829,6 +838,41 @@ type ExampleRead = {
   emptyMessage?: string
   submittedMessage?: string
 }
+/** The person can change approved criteria while design has no result and no worker or browser action is active. */
+function criteriaChangeable({ design, journey, revision }: Current) {
+  return (
+    journey.stage === 'DISCOVERY' &&
+    journey.status === 'ACTIVE' &&
+    journey.hostingMode === 'APP_SERVER_LOCAL_V1' &&
+    revision?.status === 'COLLECTING' &&
+    revision.scoutWorkItem.status === 'ELIGIBLE' &&
+    revision.scoutWorkItem.currentAttempt === 0 &&
+    ['WAITING', 'QUESTIONS', 'PAUSED'].includes(design.status) &&
+    !design.pendingOperation
+  )
+}
+
+/** Clears a design without a result. The caller returns the criteria to review in the same transaction. */
+export async function clearDesignForCriteriaChange(scope: Scope, version: number, tx: Db) {
+  const current = await load(scope, tx)
+  if (!current || !criteriaChangeable(current)) blocked('Reload this Journey before changing the criteria.')
+  await assertNoManagedWorkerReservation(scope, tx)
+  await assertManagedJourneyProviderQuiescent(scope, tx)
+  const reset = await tx.journeyDesign.updateMany({
+    where: { ...scope, version, pendingOperation: null },
+    data: {
+      status: 'WAITING',
+      planJson: null,
+      runId: null,
+      discoveryRevisionId: null,
+      scopeHash: null,
+      environmentId: null,
+      version: { increment: 1 },
+    },
+  })
+  if (reset.count !== 1) blocked('Reload this Journey before changing the criteria.')
+}
+
 async function reserve(
   input: Request,
   tx: Db,

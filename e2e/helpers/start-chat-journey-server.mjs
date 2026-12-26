@@ -30,7 +30,7 @@ copyFileSync(
 )
 writeFileSync(
   join(app, 'next.config.mjs'),
-  `export default {devIndicators:false,serverExternalPackages:['@napi-rs/keyring','koffi'],turbopack:{root:${JSON.stringify(repo)}}}`,
+  `export default {devIndicators:false,serverExternalPackages:['@napi-rs/keyring','koffi','undici'],turbopack:{root:${JSON.stringify(repo)}}}`,
 )
 
 const controlled = process.argv[3] === '--controlled-design'

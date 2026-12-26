@@ -47,6 +47,7 @@ export function JourneyStageLabel({
 const designActivity = {
   WAITING: 'Preparing the designer',
   AUTHORIZE: 'Checking the approved page',
+  CRITERIA_CHANGE: 'The criteria need a change',
   RUNNING: 'Checking the approved examples',
   RECOVERING_PAGE: 'Retrying the interrupted page load',
   QUESTIONS: 'Choose the control to check',
@@ -317,7 +318,7 @@ export function JourneyActivity(props: Activity) {
     (!complete &&
       (stalled ||
         currentState.status === 'PAUSED' ||
-        ['RETRY', 'ATTENTION', 'REGRESSION', 'REFRESH', 'BLOCKED', 'SEARCH_EXAMPLES'].includes(
+        ['RETRY', 'ATTENTION', 'REGRESSION', 'REFRESH', 'BLOCKED', 'SEARCH_EXAMPLES', 'CRITERIA_CHANGE'].includes(
           currentState.designStatus ?? '',
         ) ||
         currentState.blocked ||

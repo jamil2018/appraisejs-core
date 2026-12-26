@@ -620,3 +620,75 @@ test('required browser exploration loads a dynamic feature before the first ques
     server.close()
   }
 })
+
+test('a cart brief for three addresses says what it cannot check, before and after approval', async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(300_000)
+  const id = randomUUID()
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    if (req.method !== 'GET') return res.writeHead(403).end()
+    if (req.url === '/cart')
+      return res.end(`<title>Cart</title><main><h1>Cart</h1><button>Show items</button>
+        <a href="/cart/empty">Empty cart</a><a href="/cart/full">Full cart</a></main>`)
+    if (req.url === '/cart/empty') return res.end('<title>Cart</title><main><h1>Your cart is empty</h1></main>')
+    if (req.url === '/cart/full') return res.end('<title>Cart</title><main><h1>Your cart is full</h1></main>')
+    res.writeHead(404).end()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+    await project(id)
+    await prisma.environment.create({ data: { targetProjectId: id, baseUrl: origin, name: 'Public' } })
+    const brief = `Check the cart at ${origin}/cart, /cart/empty and /cart/full.`
+    const unsupported = page.getByRole('region', { name: 'Criteria Appraise can’t check' })
+    const approve = page.getByRole('button', { name: 'Approve criteria' })
+    const scenarios = page.getByRole('button', { name: 'Approve pending scenarios' })
+    const begin = async () => {
+      await page.context().addCookies([{ name: 'appraise-active-project', value: id, url: baseURL! }])
+      await page.goto('/quality-journeys/new?project=' + id + '&assistant=CHATGPT')
+      await page.getByRole('textbox', { name: 'What do you want to validate?' }).fill(brief)
+      await page.getByRole('button', { name: 'Start journey', exact: true }).click()
+      await expect(approve).toBeVisible()
+      return new URL(page.url()).pathname.split('/').at(-1)!
+    }
+
+    await test.step('the review names the criteria and asks for ones Appraise can check', async () => {
+      const journeyId = await begin()
+      await expect(unsupported.getByRole('listitem')).toHaveText(['Open /cart/empty.', 'Open /cart/full.'])
+      await expect(approve).toBeDisabled()
+      await unsupported.getByRole('button', { name: 'Ask for criteria Appraise can check' }).click()
+      await expect(approve).toBeEnabled()
+      await expect(unsupported).toHaveCount(0)
+      await approve.click()
+      await expect(scenarios).toBeVisible()
+      await verifyFresh(journeyId, id, 1)
+    })
+
+    await test.step('a Journey approved before this check returns to review and continues', async () => {
+      const journeyId = await begin()
+      const design = { where: { journeyId } }
+      // Earlier versions accepted this approval. Pause the check to save the same approved state.
+      await prisma.journeyDesign.update({ ...design, data: { status: 'PAUSED' } })
+      await page.reload()
+      await approve.click()
+      await expect
+        .poll(async () => (await prisma.qualityJourney.findUniqueOrThrow({ where: { id: journeyId } })).stage)
+        .toBe('DISCOVERY')
+      await prisma.journeyDesign.update({ ...design, data: { status: 'WAITING' } })
+      await page.reload()
+      await expect(unsupported.getByRole('listitem')).toHaveText(['Open /cart/empty.', 'Open /cart/full.'])
+      await unsupported.getByRole('button', { name: 'Change criteria' }).click()
+      await expect(approve).toBeEnabled()
+      await approve.click()
+      await expect(scenarios).toBeVisible()
+      expect(await prisma.qualityJourneyAnalysisDecision.count({ where: { journeyId } })).toBe(2)
+      expect(await prisma.qualityJourneyExecutionConsent.count({ where: { journeyId } })).toBe(0)
+    })
+  } finally {
+    server.close()
+  }
+})

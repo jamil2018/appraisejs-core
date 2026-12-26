@@ -117,7 +117,11 @@ export const designerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('invalidate'), claimRevisionId: id }).strict(),
 ])
 export type DesignerCommand = z.infer<typeof designerCommandSchema>
+/** What Scenario design could do with the criteria under review, before they are approved. */
+export type CriteriaCheck = { page?: string; unsupported: { key?: string; statement: string }[] }
 export type DesignerView = {
+  criteriaCheck?: CriteriaCheck
+  canReviseCriteria?: boolean
   permission?: { fingerprint: string; page: string; action?: string; once?: string }
   automatic?: boolean
   searchRequest?: {
@@ -187,4 +191,11 @@ export type DesignerView = {
     reused: boolean
   }[]
   checkpoints: { operation: string; status: string; time: string }[]
+}
+
+/** Approved criteria that no available browser check, search or choice can turn into a design. */
+export function needsCriteriaChange(view: DesignerView | null) {
+  return (
+    view?.status === 'AUTHORIZE' && !view.permission && !view.automatic && !view.searchRequest && !view.targetChoice
+  )
 }

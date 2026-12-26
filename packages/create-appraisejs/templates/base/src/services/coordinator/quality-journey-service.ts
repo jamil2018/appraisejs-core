@@ -657,7 +657,8 @@ async function readCurrentAnalysisFollowupLeaf(journey: QualityJourney, tx: Db) 
   if (!leaves.length) return null
   if (leaves.length !== 1) throw new ServiceError('Analysis follow-up has ambiguous accepted leaves.', 'CONFLICT')
   const predecessor = leaves[0]!
-  return predecessor.decision ? null : predecessor
+  // Approved criteria stay closed unless the person asked to change them, which returns the Journey to Analysis.
+  return predecessor.decision && journey.stage !== 'ANALYSIS' ? null : predecessor
 }
 
 function assertAnalysisPredecessorWorkScope(
@@ -1159,8 +1160,7 @@ export async function ensureQualityJourneyAnalysisFollowupWithBusinessJoinInTran
       snapshot.predecessor.submittedAttempt.authorizationId === authorization.id &&
       budget.lastClarificationAttempt === item.currentAttempt &&
       item.currentAttempt > 0 &&
-      !descriptor.feedback &&
-      descriptor.questions.some(question => question.answer)
+      (Boolean(descriptor.feedback) || descriptor.questions.some(question => question.answer))
     if (answeredLocalRound || (await isNewHumanCauseAfterCompletedCorrection(snapshot, authorization, tx))) {
       // Eligibility for a NEW cause-specific authorization: never reuse or extend the consumed one-send grant.
       assertAnalysisFollowupAttemptBudget({
@@ -5243,6 +5243,89 @@ export async function isRequestedScenarioPredecessor(
   )
 }
 
+async function withHumanJourneyRepair<T>(
+  tx: Prisma.TransactionClient,
+  scope: { journeyId: string; targetProjectId: string },
+  repair: (beforeWrite: BeforeJourneyBusinessWrite) => Promise<T>,
+) {
+  await assertCoordinatorMutationSession(trustedHumanCoordinatorSession, scope, tx)
+  await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, scope)
+  return withJourneyBusinessWriteJoinInTransaction(tx, scope, trustedHumanCoordinatorSession, async beforeWrite => {
+    await beforeWrite(tx, scope)
+    return repair(beforeWrite)
+  })
+}
+
+/**
+ * Approved criteria can turn out to have no design. Return them to Analysis with the person's request while
+ * no worker has started, and retire the discovery scope that the old approval created.
+ */
+export async function requestApprovedCriteriaChange(
+  tx: Prisma.TransactionClient,
+  scope: { journeyId: string; targetProjectId: string },
+  expectedStateHash: string,
+  feedback: string,
+) {
+  const row = await readJourney(scope.journeyId, scope.targetProjectId, tx)
+  const discovery = row.activeDiscoveryRevisionId
+    ? await tx.qualityJourneyDiscoveryRevision.findFirst({
+        where: { ...scope, id: row.activeDiscoveryRevisionId, cycleId: row.activeCycleId, status: 'COLLECTING' },
+        include: { analysisRevision: true },
+      })
+    : null
+  if (
+    !discovery ||
+    row.status !== 'ACTIVE' ||
+    row.hostingMode !== 'APP_SERVER_LOCAL_V1' ||
+    row.stateHash !== expectedStateHash ||
+    row.stage !== 'DISCOVERY' ||
+    parseArray(row.blockerIdsJson).length ||
+    parseArray(row.unresolvedQuestionIdsJson).length
+  )
+    throw new ServiceError('This Journey changed. Reload it before changing the criteria.', 'CONFLICT')
+  return withHumanJourneyRepair(tx, scope, async beforeWrite => {
+    const workItemIds = [discovery.scoutWorkItemId, discovery.resourceWorkItemId]
+    const retired = await tx.qualityJourneyWorkItem.updateMany({
+      where: { ...scope, id: { in: workItemIds }, currentAttempt: 0, status: 'ELIGIBLE', attempts: { none: {} } },
+      data: { status: 'SUPERSEDED', version: { increment: 1 } },
+    })
+    if (retired.count !== workItemIds.length)
+      throw new ServiceError('Discovery already started with the approved criteria.', 'CONFLICT')
+    const retiredAt = new Date()
+    await tx.qualityJourneyWorkAuthorization.updateMany({
+      where: { workItemId: { in: workItemIds }, revokedAt: null },
+      data: { revokedAt: retiredAt, revokedBy: 'RUNNER', revocationReason: 'The approved criteria are being changed.' },
+    })
+    await tx.qualityJourney.update({ where: { id: row.id }, data: { activeDiscoveryRevisionId: null } })
+    await tx.qualityJourneyDiscoveryRevision.update({
+      where: { id: discovery.id },
+      data: { status: 'SUPERSEDED', supersededAt: retiredAt, rowVersion: { increment: 1 } },
+    })
+    const { artifactId, artifactRevisionId, contentHash } = discovery.analysisRevision
+    const key = 'criteria-change:' + discovery.id
+    const command = journeyCommandSchema.parse({
+      schemaVersion: 'appraise.quality-journey/v1',
+      ...scope,
+      actor: 'USER',
+      command: 'REQUEST_ANALYSIS_REVISION',
+      commandId: key,
+      idempotencyKey: key,
+      expectedStateHash,
+      inputArtifactRefs: [
+        { kind: 'ANALYSIS_CHARTER_REVISION', artifactId, revisionId: artifactRevisionId, contentHash },
+      ],
+      payload: { reviewedRevisionId: artifactRevisionId, reviewedHash: contentHash, feedback },
+    })
+    const { state, eventCount } = await loadKernelState(row, tx)
+    const applied = submitQualityJourneyCommand(state, command, eventCount + 1, 'APPROVED_CRITERIA_CHANGE')
+    const result = await commitAppliedCommand(command, row, applied, eventCount, tx, beforeWrite)
+    if (result.outcome !== 'COMMITTED')
+      throw new ServiceError('This Journey changed. Reload it before changing the criteria.', 'CONFLICT')
+    const { stateHash } = await readJourney(scope.journeyId, scope.targetProjectId, tx)
+    return stateHash
+  })
+}
+
 /** Only an unclaimed preparation assignment may yield to a human-requested binding revision. */
 export async function requestVerifiedBindingReview(
   tx: Prisma.TransactionClient,
@@ -5275,10 +5358,7 @@ export async function requestVerifiedBindingReview(
     parseArray(row.unresolvedQuestionIdsJson).length
   )
     throw new ServiceError('The active preparation no longer admits a design revision.', 'CONFLICT')
-  await assertCoordinatorMutationSession(trustedHumanCoordinatorSession, scope, tx)
-  await assertJourneyBusinessGroupSupportsNoInvalidationInTransaction(tx, scope)
-  return withJourneyBusinessWriteJoinInTransaction(tx, scope, trustedHumanCoordinatorSession, async beforeWrite => {
-    await beforeWrite(tx, scope)
+  return withHumanJourneyRepair(tx, scope, async beforeWrite => {
     const retired = await tx.qualityJourneyWorkItem.updateMany({
       where: {
         ...scope,

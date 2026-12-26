@@ -4,9 +4,11 @@ import { useRouter } from 'next/navigation'
 import { z } from 'zod'
 import { useEffect, useId, useRef, useState, useTransition, type MutableRefObject } from 'react'
 
+import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/hooks/use-toast'
+import type { CriteriaCheck } from '@/lib/quality-journey/designer'
 import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
 
 import {
@@ -16,6 +18,7 @@ import {
 } from '../quality-journey-actions'
 import { AnalysisCriteriaReview, formatAnalysisFeedback, type CriteriaFeedback } from './analysis-criteria-review'
 import { AnalysisQuestionList } from './analysis-question-list'
+import { checkableCriterionRequest, UnsupportedCriteria } from './criteria-check'
 import { ExactAnalysisReview } from './exact-analysis-review'
 import { useJourneyStatusFreshness } from './journey-status-observation'
 import type { AnalysisRevisionView } from './quality-journey-view-model'
@@ -78,6 +81,8 @@ type ApprovalControlsProps = Pick<
   needsTargetUrl?: boolean
   suggestedTargetUrl?: string
   onApprove: (targetUrl?: string) => void
+  criteriaCheck?: CriteriaCheck
+  onRequestCheckable: () => void
 }
 
 function approvalPageSettings(needsTargetUrl?: boolean, suggestedTargetUrl?: string, pageUrlInput?: string) {
@@ -90,13 +95,36 @@ function approvalPageSettings(needsTargetUrl?: boolean, suggestedTargetUrl?: str
   }
 }
 
-function ApprovalControls({
+function ApprovalControls({ criteriaCheck, onRequestCheckable, ...approval }: ApprovalControlsProps) {
+  const { analysis, canReview, error, isPending, unresolvedQuestionIds } = approval
+  if (!canReview || !criteriaCheck?.unsupported.length) return <PageApproval {...approval} />
+  return (
+    <>
+      <UnsupportedCriteria check={criteriaCheck}>
+        <Button type="button" size="sm" disabled={isPending} onClick={onRequestCheckable}>
+          {isPending ? 'Sending…' : 'Ask for criteria Appraise can check'}
+        </Button>
+      </UnsupportedCriteria>
+      <ExactAnalysisReview
+        analysis={analysis}
+        approvalBlockedReason="Change the criteria listed above before approval."
+        canReview={canReview}
+        error={error}
+        isPending={isPending}
+        onApprove={() => undefined}
+        unresolvedQuestionIds={unresolvedQuestionIds}
+      />
+    </>
+  )
+}
+
+function PageApproval({
   discoveryReady,
   needsTargetUrl,
   suggestedTargetUrl,
   onApprove,
   ...review
-}: ApprovalControlsProps) {
+}: Omit<ApprovalControlsProps, 'criteriaCheck' | 'onRequestCheckable'>) {
   const [pageUrlInput, setPageUrlInput] = useState<string>()
   const { showPageUrl, pageUrl, targetUrl } = approvalPageSettings(needsTargetUrl, suggestedTargetUrl, pageUrlInput)
   return (
@@ -166,6 +194,7 @@ export function AnalysisReviewControls({
   suggestedTargetUrl,
   targetProjectId,
   previousAnalyses = [],
+  criteriaCheck,
 }: {
   journeyId: string
   stage: string
@@ -180,6 +209,7 @@ export function AnalysisReviewControls({
   targetProjectId?: string
   compact?: boolean
   previousAnalyses?: AnalysisRevisionView[]
+  criteriaCheck?: CriteriaCheck
 }) {
   const { refresh } = useRouter()
   const [answers, setAnswers] = useState<Record<string, string>>({})
@@ -300,12 +330,21 @@ export function AnalysisReviewControls({
     })
   }
 
+  function requestCheckableCriteria() {
+    if (!analysis || !criteriaCheck) return
+    const { unsupported } = criteriaCheck
+    const other = unsupported.filter(item => !item.key).map(item => `${checkableCriterionRequest} ${item.statement}`)
+    const items = unsupported.flatMap(({ key }) => (key ? [[key, checkableCriterionRequest]] : []))
+    sendRevision(formatAnalysisFeedback(analysis, other.join('\n'), Object.fromEntries(items)))
+  }
+
   function requestRevision(criterionKey: string) {
     if (!analysis) return
+    sendRevision(formatAnalysisFeedback(analysis, '', { [criterionKey]: criteriaFeedback[criterionKey] ?? '' }))
+  }
+
+  function sendRevision(revisionFeedback: string) {
     if (!canReview || isPending) return
-    const revisionFeedback = formatAnalysisFeedback(analysis, '', {
-      [criterionKey]: criteriaFeedback[criterionKey] ?? '',
-    })
     if (!revisionFeedback) return
     const key = JSON.stringify([analysisRevisionId, stateHash, analysisReviewHash, revisionFeedback])
     revisionIds.current[key] ??= {
@@ -432,6 +471,8 @@ export function AnalysisReviewControls({
             error={error}
             isPending={isPending}
             onApprove={approve}
+            criteriaCheck={criteriaCheck}
+            onRequestCheckable={requestCheckableCriteria}
             unresolvedQuestionIds={unresolvedQuestionIds}
           />
         }
