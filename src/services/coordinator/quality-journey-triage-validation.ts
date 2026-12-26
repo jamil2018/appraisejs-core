@@ -90,53 +90,91 @@ export function triageRemediationError(
   }
 }
 
-// Managed review also checks the cited step against the parsed sealed report.
-// The canonical gate independently checks the requirement, criterion and run lineage.
-export function verifiedCoverage(
-  row: Pick<QualityJourneyTriageReport['coverage'][number], 'requirementId' | 'testRunIds' | 'verifiedChecks'>,
-  input: TriageInput,
-  reports?: { testRunId: string; scenarioRevisionId?: string; passed: boolean; steps: { status: string }[] }[],
-) {
+type CoverageRow = Pick<
+  QualityJourneyTriageReport['coverage'][number],
+  'requirementId' | 'testRunIds' | 'verifiedChecks'
+>
+type VerifiedCheck = NonNullable<CoverageRow['verifiedChecks']>[number]
+type ReviewedRun = { testRunId: string; scenarioRevisionId?: string; passed: boolean; steps: { status: string }[] }
+/** Allowed report step positions, by criterion and then by scenario revision. */
+type RequiredChecks = Map<number, Map<string, number[] | undefined>>
+
+function plannedChecks({ intent }: TriageInput['scenarios'][number]) {
+  const entries: unknown[] = Array.isArray(intent.coverageChecks) ? intent.coverageChecks : []
+  return entries.flatMap(entry => coverageCheckSchema.safeParse(entry).data ?? [])
+}
+
+function requiredChecks(row: CoverageRow, input: TriageInput): RequiredChecks {
   const criteria = coverageCriteria(input.analysis.content)
-  const required = new Map<number, Map<string, number[] | undefined>>()
-  for (const scenario of input.scenarios) {
-    if (!scenario.intent.requirementIds?.includes(row.requirementId)) continue
-    for (const entry of Array.isArray(scenario.intent.coverageChecks) ? scenario.intent.coverageChecks : []) {
-      const parsed = coverageCheckSchema.safeParse(entry)
-      if (!parsed.success) continue
-      const { criterionIndex } = parsed.data
+  const required: RequiredChecks = new Map()
+  for (const scenario of input.scenarios.filter(s => s.intent.requirementIds?.includes(row.requirementId))) {
+    for (const { criterionIndex, assertionStepIndex } of plannedChecks(scenario)) {
       const criterion = criteria[criterionIndex]
       if (!criterion || (criterion.requirementId && criterion.requirementId !== row.requirementId)) continue
       const ids = required.get(criterionIndex) ?? new Map<string, number[] | undefined>()
-      ids.set(scenario.revisionId, scenario.assertionSteps?.[parsed.data.assertionStepIndex])
+      ids.set(scenario.revisionId, scenario.assertionSteps?.[assertionStepIndex])
       required.set(criterionIndex, ids)
     }
   }
+  return required
+}
+
+function citesPassingAssertion(
+  ref: VerifiedCheck,
+  row: CoverageRow,
+  input: TriageInput,
+  required: RequiredChecks,
+  reports?: ReviewedRun[],
+) {
+  const candidates = input.runs.filter(r => r.testRunId === ref.testRunId)
+  const run = ref.scenarioRevisionId
+    ? candidates.find(r => r.scenarioRevisionId === ref.scenarioRevisionId)
+    : candidates.length === 1
+      ? candidates[0]
+      : undefined
+  if (!run || !row.testRunIds.includes(run.testRunId)) return false
+  const report = reports?.find(
+    r =>
+      r.testRunId === ref.testRunId &&
+      (r.scenarioRevisionId ? r.scenarioRevisionId === run.scenarioRevisionId : candidates.length === 1),
+  )
+  if (reports && (!report?.passed || report.steps[ref.reportStepIndex]?.status.toLowerCase() !== 'passed')) return false
+  return !!required.get(ref.criterionIndex)?.get(run.scenarioRevisionId)?.includes(ref.reportStepIndex)
+}
+
+// Managed review also checks the cited step against the parsed sealed report.
+// The canonical gate independently checks the requirement, criterion and run lineage.
+export function verifiedCoverage(row: CoverageRow, input: TriageInput, reports?: ReviewedRun[]) {
+  const required = requiredChecks(row, input)
   const references = row.verifiedChecks ?? []
   return (
     required.size > 0 &&
     references.length === required.size &&
-    references.every(ref => {
-      const candidates = input.runs.filter(r => r.testRunId === ref.testRunId)
-      const run = ref.scenarioRevisionId
-        ? candidates.find(r => r.scenarioRevisionId === ref.scenarioRevisionId)
-        : candidates.length === 1
-          ? candidates[0]
-          : undefined
-      if (!run || !row.testRunIds.includes(run.testRunId)) return false
-      const report = reports?.find(
-        r =>
-          r.testRunId === ref.testRunId &&
-          (r.scenarioRevisionId ? r.scenarioRevisionId === run.scenarioRevisionId : candidates.length === 1),
-      )
-      if (reports && (!report?.passed || report.steps[ref.reportStepIndex]?.status.toLowerCase() !== 'passed'))
-        return false
-      const sources = required.get(ref.criterionIndex)
-      if (!sources?.has(run.scenarioRevisionId)) return false
-      const indices = sources.get(run.scenarioRevisionId)
-      return !!indices?.includes(ref.reportStepIndex) && required.delete(ref.criterionIndex)
-    })
+    new Set(references.map(ref => ref.criterionIndex)).size === references.length &&
+    references.every(ref => citesPassingAssertion(ref, row, input, required, reports))
   )
+}
+
+/**
+ * One approved step often runs several assertions, so a reviewer can correctly
+ * cite more than one for the same criterion. Keep one supported citation for
+ * each criterion and name its scenario when a grouped run leaves only one.
+ * A criterion without a supported citation stays uncited.
+ */
+export function supportedChecks(row: CoverageRow, input: TriageInput, reports: ReviewedRun[]): VerifiedCheck[] {
+  const required = requiredChecks(row, input)
+  const supported = new Map<number, VerifiedCheck>()
+  for (const ref of row.verifiedChecks ?? []) {
+    const sources = input.runs.filter(
+      r => r.testRunId === ref.testRunId && required.get(ref.criterionIndex)?.has(r.scenarioRevisionId),
+    )
+    const check =
+      !ref.scenarioRevisionId && sources.length === 1
+        ? { ...ref, scenarioRevisionId: sources[0].scenarioRevisionId }
+        : ref
+    if (citesPassingAssertion(check, row, input, required, reports)) supported.set(check.criterionIndex, check)
+  }
+  return [...supported.values()]
 }
 
 function validateCoverage(report: Pick<QualityJourneyTriageReport, 'coverage' | 'findings'>, input: TriageInput) {

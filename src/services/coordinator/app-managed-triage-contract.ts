@@ -1,5 +1,5 @@
 import { coverageGaps } from '@/lib/quality-journey/requirement-coverage'
-import { verifiedCoverage } from './quality-journey-triage-validation'
+import { supportedChecks, verifiedCoverage } from './quality-journey-triage-validation'
 import type { TriageInput } from './quality-journey-triage-input'
 import type { reviewSealedRuns } from './app-managed-operator-triage'
 import { z } from 'zod'
@@ -42,6 +42,7 @@ export function compileAppManagedTriageOutput(
   let withheld = false
   for (const row of report.coverage) {
     if (row.outcome !== 'PASSED') continue
+    if (row.verifiedChecks) row.verifiedChecks = supportedChecks(row, input, runs)
     const supported = verifiedCoverage(row, input, runs)
     const gap = gaps.find(g => g.requirementId === row.requirementId)
     if (gap || !supported) {
