@@ -1,0 +1,17 @@
+name: Windows provider probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-d1yiyf]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: mkdir C:\probe; cd C:\probe; npm init -y; npm i koffi@2 @napi-rs/keyring @anthropic-ai/claude-code-win32-x64
+      - run: copy .github\probe\probe.mjs C:\probe\probe.mjs; cd C:\probe; node probe.mjs
