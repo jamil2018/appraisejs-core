@@ -379,6 +379,17 @@ export function createCursorConnection(
       accountFingerprint: fingerprint(account),
       protocol: 'cursor-acp/v1' as const,
     }
+    // Opening a first session takes many round trips. Start it beside the live account check. It
+    // carries no prompt, and a failed check retires it before anything is sent.
+    function startChatTransport(dispatchSignal?: AbortSignal) {
+      if (!cli?.bundleSha256 || !account || !chat || !scope) return
+      const key = JSON.stringify([scope, identity.accountFingerprint])
+      const catalogKey = discoveryKey(cli.bundleSha256, account, boundRevision)
+      if (chatTransport.reusable(key) || chatTransport.reusable(catalogKey)) return
+      const deadline = AbortSignal.timeout(70_000)
+      const signal = dispatchSignal ? AbortSignal.any([dispatchSignal, deadline]) : deadline
+      void chatTransport.prewarm(cli, key, catalogKey, [chat.model], signal).catch(() => false)
+    }
     let consumed = false
     let closed = false
     return {
@@ -405,6 +416,7 @@ export function createCursorConnection(
         activeReads += 1
         try {
           markChat('verifyStart')
+          if (onChatText) startChatTransport(dispatchSignal)
           // The bound CLI owns a verified, leased bundle. Verify its account
           // while resolving the current bundle, then require both identities.
           const currentRuntime = resolveCli()

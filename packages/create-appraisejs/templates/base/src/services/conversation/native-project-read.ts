@@ -15,6 +15,32 @@ const toolMarker = 'APPRAISE_TOOL:'
 const markers = [readMarker, discoverMarker, toolMarker, delegateMarker]
 const toolCall = z.object({ name: z.string().min(1).max(100), arguments: z.record(z.string(), z.unknown()) }).strict()
 
+const commandLine = /^[ \t]*(?=APPRAISE_)/m
+
+/**
+ * Some models explain a command before or after giving it. Take the first command that starts a
+ * line and drop everything else, so one reply still runs one command at most.
+ */
+function firstCommand(answer: string) {
+  const text = answer.trim()
+  const start = text.search(commandLine)
+  const command = start < 0 ? '' : text.slice(start).trimStart()
+  if (!markers.some(marker => command.startsWith(marker))) return text
+  const line = command.split(/\n|\sAPPRAISE_/, 1)[0].trim()
+  // Keep indented JSON whole.
+  return command.startsWith(toolMarker) && !line.endsWith('}') ? command : line
+}
+
+/** How much of a partial reply can be shown without revealing a command. */
+function previewLength(text: string) {
+  const command = text.search(commandLine)
+  if (command >= 0) return command
+  const lastLine = text.lastIndexOf('\n') + 1
+  return 'APPRAISE_'.startsWith(text.slice(lastLine).trimStart()) ? lastLine : text.length
+}
+
+const commandNames = (list: string) => list.split(',').map(name => name.trim())
+
 type NativeResult = { text: string; records: readonly ConversationRecord[] }
 
 function resultText(result: Awaited<ReturnType<ProjectChatTools['execute']>>): NativeResult {
@@ -37,7 +63,7 @@ export function nativeProjectRead(
   const lines = [
     'Appraise testing assistant. Reply in plain text. For project facts return only APPRAISE_READ:name (comma-separate independent names, no spaces).',
     ...allowed.map(tool => tool.name + '=' + tool.label),
-    'For any other Appraise capability return only APPRAISE_DISCOVER:category (comma-separate at most two categories, no spaces).',
+    'For any other Appraise capability return only APPRAISE_DISCOVER:category (comma-separate at most two categories, no spaces). Give a command alone, with no explanation.',
     'For how a feature tested, discover reports then call investigate_feature_results. Preserve any explicit project name separately. Never substitute project-wide results. For changes since testing, shared dependency impact or retest scope, discover reports and call review_feature_history.',
     catalogue.summary,
     ...(catalogue.remembered
@@ -47,27 +73,25 @@ export function nativeProjectRead(
         ]
       : []),
     ...(delegation ? [delegation.instructions] : []),
-    'Never invent data or claim changes. Clarify unsupported requests. For new testing work, give concrete checks and expected outcomes. Never reply with just a title or a restatement. Continue the last unfinished task when asked to continue.',
+    'Never invent data or claim changes. Clarify unsupported requests, but follow simple directions about the reply itself, such as its wording or length. For new testing work, give concrete checks and expected outcomes. Never reply with just a title or a restatement. Continue the last unfinished task when asked to continue.',
     chatActionGuidance(message),
     'User message: ' + JSON.stringify(message),
   ]
   const history = priorChatContext()
   const prompt = [...lines.slice(0, -1), ...history, lines.at(-1)!].join('\n')
   const continuationPrompt = lines.join('\n')
-  let pending = ''
-  let plain = false
+  let received = ''
+  let shown = 0
   const resetPreview = () => {
-    pending = ''
-    plain = false
+    received = ''
+    shown = 0
   }
   const delta = (text: string) => {
-    if (plain) return preview?.(text)
-    pending += text
-    const start = pending.trimStart()
-    if (markers.some(marker => marker.startsWith(start) || start.startsWith(marker))) return
-    plain = true
-    preview?.(pending)
-    pending = ''
+    received += text
+    const visible = previewLength(received)
+    if (visible <= shown) return
+    preview?.(received.slice(shown, visible))
+    shown = visible
   }
   const executeReads = async (names: string[], signal: AbortSignal): Promise<NativeResult> => {
     if (
@@ -89,7 +113,7 @@ export function nativeProjectRead(
     if (answer.startsWith(discoverMarker) || answer.startsWith(toolMarker) || answer.startsWith(delegateMarker))
       return { text: 'Appraise rejected an unexpected tool request.', records: [] }
     if (!answer.startsWith(readMarker)) return { text: answer, records: [] }
-    return executeReads(answer.slice(readMarker.length).split(','), signal)
+    return executeReads(commandNames(answer.slice(readMarker.length)), signal)
   }
   return {
     prompt,
@@ -99,17 +123,18 @@ export function nativeProjectRead(
     },
     delta,
     async resolve(answer: string, signal: AbortSignal) {
-      return (await direct(answer, signal)).text
+      return (await direct(firstCommand(answer), signal)).text
     },
     async resolveWithDiscovery(
-      answer: string,
+      reply: string,
       signal: AbortSignal,
       send: (prompt: string, onDelta: (text: string) => void) => Promise<string>,
     ): Promise<NativeResult> {
       signal.throwIfAborted()
+      const answer = firstCommand(reply)
       const reuse = answer.startsWith(toolMarker) && catalogue.remembered
       if (!reuse && !answer.startsWith(discoverMarker)) return direct(answer, signal)
-      const categories = reuse ? [] : answer.slice(discoverMarker.length).split(',')
+      const categories = reuse ? [] : commandNames(answer.slice(discoverMarker.length))
       if (categories.length > 2 || new Set(categories).size !== categories.length)
         return { text: 'Appraise could not verify the requested tool category.', records: [] }
       const discovered = reuse || catalogue.discover(categories)
@@ -123,7 +148,7 @@ export function nativeProjectRead(
         ...priorChatContext(),
         'User message: ' + JSON.stringify(message),
       ].join('\n')
-      const next = reuse ? answer : (await send(followup, delta)).trim()
+      const next = reuse ? answer : firstCommand(await send(followup, delta))
       signal.throwIfAborted()
       if (!next.startsWith(toolMarker))
         return markers.some(marker => next.startsWith(marker))

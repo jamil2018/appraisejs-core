@@ -667,3 +667,32 @@ it('continues Chat in its conversation and rebuilds after a missing confirmed tu
   await send('chat-one', 'missing', 'three')
   expect(f.promptSessions).toEqual(['1', '1', '2'])
 })
+
+it('opens the first Chat session during the account check and sends the prompt only after it', async () => {
+  const f = fixture()
+  const connection = createCursorConnection(async () => f.cli)
+  const sender = await connection.bindJourney({ project: 'one', model: 'fast' })
+  const account = await f.auth()
+  const check = Promise.withResolvers<typeof account>()
+  f.auth.mockReturnValueOnce(check.promise)
+  const sent = sender.run('first', undefined, { managedWorkerModel: 'fast' }, undefined, undefined, vi.fn())
+  await vi.waitFor(() => expect(f.selectedModels).toHaveLength(1))
+  expect(f.prompts).toEqual([])
+  check.resolve(account)
+  await expect(sent).resolves.toBe('ok')
+  expect(f.children).toHaveLength(1)
+  expect(f.prompts).toEqual(['first'])
+  await connection.signOut()
+})
+
+it('retires a first Chat session when the account changed during its check', async () => {
+  const f = fixture()
+  const connection = createCursorConnection(async () => f.cli)
+  const sender = await connection.bindJourney({ project: 'one', model: 'auto' })
+  f.switchAccount()
+  await expect(
+    sender.run('first', undefined, { managedWorkerModel: 'auto' }, undefined, undefined, vi.fn()),
+  ).rejects.toThrow('Connect Grok Build')
+  expect(f.prompts).toEqual([])
+  expect(f.closed).toHaveBeenCalledTimes(f.children.length)
+})
