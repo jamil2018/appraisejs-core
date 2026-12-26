@@ -33,7 +33,7 @@ import {
   withCollaborationGitMutationLeaseHeartbeat,
   type CollaborationMutationLease,
 } from './git-mutation-lock-service'
-import { describeInterruptedStep, gitFailureReason, stepFailureBoundary } from './interrupted-step'
+import { contactRemote, describeInterruptedStep, gitFailureReason, stepFailureBoundary } from './interrupted-step'
 import { readPublicationMessage } from './publication-message-service'
 import { acknowledgePublication, preparedExchange } from './shared-exchange-service'
 
@@ -635,11 +635,13 @@ async function observeOperationRepository(binding: {
 }) {
   const [status, remoteRevision] = await Promise.all([
     inspectRepository(binding.repositoryRoot, binding.remoteName),
-    readRemoteRef({
-      repositoryRoot: binding.repositoryRoot,
-      remote: binding.remoteName,
-      branch: binding.trackedBranch,
-    }),
+    contactRemote(
+      readRemoteRef({
+        repositoryRoot: binding.repositoryRoot,
+        remote: binding.remoteName,
+        branch: binding.trackedBranch,
+      }),
+    ),
   ])
   return { status, remoteRevision }
 }
@@ -776,12 +778,14 @@ export async function recoverCollaborationGitOperation(operationId: string, clie
       // checking ancestry under the newly acquired mutation lease.
       const recoveredRemote =
         running.kind === 'PUSH_REMOTE'
-          ? await fetchOperationRecoveryRef({
-              repositoryRoot: operation.binding.repositoryRoot,
-              remote: operation.binding.remoteName,
-              branch: operation.binding.trackedBranch,
-              operationId: operation.id,
-            })
+          ? await contactRemote(
+              fetchOperationRecoveryRef({
+                repositoryRoot: operation.binding.repositoryRoot,
+                remote: operation.binding.remoteName,
+                branch: operation.binding.trackedBranch,
+                operationId: operation.id,
+              }),
+            )
           : null
       let recoveredRevisions: { sourceRevision?: string; targetRevision?: string } = {}
       const classification = await (async () => {

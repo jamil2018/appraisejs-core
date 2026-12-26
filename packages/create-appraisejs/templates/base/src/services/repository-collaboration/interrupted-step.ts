@@ -1,8 +1,12 @@
+import { ServiceError } from '@/services/shared/errors'
+
 export const stepFailureBoundary = 'GIT_STEP_FAILED'
 
 const reasons = {
   REMOTE_CHANGED: 'A teammate pushed first. Your commit is safe in your checkout.',
   AUTHENTICATION: 'Git could not sign in to the remote. Repair your Git credentials, then try again.',
+  NOT_FOUND:
+    'The remote repository was not found, or your Git sign-in has no access to it. Check the remote address and your Git credentials, then try again.',
   UNREACHABLE: 'Git could not reach the remote. Check your connection, then try again.',
   REJECTED:
     'The remote refused the push, for example because the branch is protected. Ask who manages it, then try again.',
@@ -16,7 +20,11 @@ export type StepFailureReason = keyof typeof reasons
 
 const patterns: Array<[StepFailureReason, RegExp]> = [
   ['REMOTE_CHANGED', /remote branch changed|non-fast-forward|fetch first/i],
-  ['AUTHENTICATION', /authenticat|credential|permission denied|access denied|could not read (?:username|password)/i],
+  [
+    'AUTHENTICATION',
+    /authenticat|authori[sz]|credential|permission denied|permission to \S+ denied|access denied|could not read (?:username|password)|returned error: 40[13]/i,
+  ],
+  ['NOT_FOUND', /repository (?:\S+ )?not found/i],
   ['UNREACHABLE', /could not resolve|unable to access|unable to observe|timed out|could not read from remote/i],
   ['REJECTED', /rejected|declined|protected branch/i],
   ['IDENTITY', /tell me who you are|unable to auto-detect email|empty ident/i],
@@ -24,8 +32,22 @@ const patterns: Array<[StepFailureReason, RegExp]> = [
 ]
 
 export function gitFailureReason(step: string, message: string): StepFailureReason {
-  const known = patterns.find(([, pattern]) => pattern.test(message))?.[0]
+  // The echoed command holds branch and remote names, which say nothing about why it failed.
+  const diagnostic = message.replace(/Command failed:.*/, '')
+  const known = patterns.find(([, pattern]) => pattern.test(diagnostic))?.[0]
   return known ?? (step === 'CREATE_COMMIT' ? 'COMMIT_REFUSED' : 'UNKNOWN')
+}
+
+/** Contacts the remote outside a recorded step. A recognised failure reads as the sentence a stopped step shows. */
+export async function contactRemote<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request
+  } catch (error) {
+    if (error instanceof ServiceError) throw error
+    const reason = gitFailureReason('CONTACT_REMOTE', error instanceof Error ? error.message : '')
+    if (reason === 'UNKNOWN') throw error
+    throw new ServiceError(reasons[reason], 'CONFLICT', 409)
+  }
 }
 
 const stepNames: Record<string, string> = {
