@@ -39,7 +39,7 @@ export function primeChatGptChatModels(token: string, listed: ReadonlySet<string
 
 /** Bind ordinary Chat to the existing account and exact selected model. */
 export async function bindChatGptPlainReply(
-  readAccessToken: () => Promise<string | undefined>,
+  readAccessToken: (held?: string) => Promise<string | undefined>,
   signal: AbortSignal,
   selectedModel?: string,
   transport = fetch,
@@ -75,7 +75,7 @@ export async function bindChatGptPlainReply(
       commandAnalysis = false,
     ) => {
       if (projectTools) signal = AbortSignal.any([signal, AbortSignal.timeout(projectChatDeadlineMs)])
-      const accountIsCurrent = async () => (await readAccessToken()) === accessToken
+      const accountIsCurrent = async () => (await readAccessToken(accessToken)) === accessToken
       markChat('verifyStart')
       if (!(await accountIsCurrent())) return { status: 'connect' } as const
       signal.throwIfAborted()
@@ -227,7 +227,10 @@ export async function bindChatGptPlainReply(
   } as const
 }
 
-export function createChatGptReplyProvider(readAccessToken: () => Promise<string | undefined>, transport = fetch) {
+export function createChatGptReplyProvider(
+  readAccessToken: (held?: string) => Promise<string | undefined>,
+  transport = fetch,
+) {
   return async (content: string, signal: AbortSignal, selectedModel?: string) => {
     const bound = await bindChatGptPlainReply(readAccessToken, signal, selectedModel, transport)
     return bound.status === 'ready' ? bound.send(content, signal) : bound

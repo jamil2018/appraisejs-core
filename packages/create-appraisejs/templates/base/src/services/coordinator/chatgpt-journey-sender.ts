@@ -78,7 +78,10 @@ async function readAccountModels(key: string, scope?: JourneyRuntimeScope) {
       'ChatGPT model availability could not be checked. Try again before starting work.',
       'CONFLICT',
     )
-  if ((await chatGptConnection.readLookupAccessToken(key)) !== token || generation !== chatGptConnection.generation)
+  if (
+    (await chatGptConnection.readLookupAccessToken(key, token)) !== token ||
+    generation !== chatGptConnection.generation
+  )
     throw changed()
   primeChatGptChatModels(token, listed)
   const models = managedWorkerModelOptions(
@@ -126,7 +129,7 @@ export async function bindChatGptJourneySender(
       signal.throwIfAborted()
       reportProgress?.('VERIFYING_ACCOUNT')
       if (
-        (await chatGptConnection.readLookupAccessToken(accountKey)) !== token ||
+        (await chatGptConnection.readLookupAccessToken(accountKey, token)) !== token ||
         generation !== chatGptConnection.generation
       )
         throw changed()
@@ -153,7 +156,7 @@ export async function bindChatGptJourneySender(
           : {}),
       }
       const verify = async () =>
-        (await chatGptConnection.readLookupAccessToken(accountKey)) === token &&
+        (await chatGptConnection.readLookupAccessToken(accountKey, token)) === token &&
         generation === chatGptConnection.generation
       const turn =
         session && scope ? await openResponseTurn(session, 'journey', token, model, signal, verify) : undefined

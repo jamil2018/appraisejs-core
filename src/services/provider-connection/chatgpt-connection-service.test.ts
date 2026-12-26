@@ -293,3 +293,147 @@ describe('ChatGPT loopback sign-in', () => {
     }
   })
 })
+
+describe('ChatGPT sign-in renewal', () => {
+  const minute = 60_000
+  const renewed = (extra: object = {}) =>
+    Response.json({
+      access_token: 'renewed-access',
+      refresh_token: 'renewed-refresh',
+      token_type: 'Bearer',
+      expires_in: 3600,
+      ...extra,
+    })
+
+  async function signedIn() {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const context = await setup()
+    const { parameters, callback } = callbackFrom(await context.connection.start())
+    completeSyntheticAuthorization(context.fetchProvider, parameters.get('nonce')!)
+    await authorize(callback)
+    await vi.waitFor(async () => expect((await context.connection.status()).state).toBe('connected'))
+    context.fetchProvider.mockReset()
+    const profile = (await context.connection.readLookupProfile())!
+    const pass = (minutes: number) => vi.setSystemTime(Date.now() + minutes * minute)
+    const dispose = async () => {
+      vi.useRealTimers()
+      await context.dispose()
+    }
+    return { ...context, profile, pass, dispose }
+  }
+
+  it('renews once near expiry and keeps running requests on their own access', async () => {
+    const { connection, fetchProvider, store, profile, pass, dispose } = await signedIn()
+    try {
+      const held = await connection.readLookupAccessToken(profile.key)
+      expect(held).toBe('synthetic-access')
+      const generation = connection.generation
+      pass(45)
+      await connection.readLookupProfile()
+      expect(fetchProvider).not.toHaveBeenCalled()
+
+      pass(6)
+      fetchProvider.mockResolvedValueOnce(Response.json(jwks)).mockResolvedValueOnce(renewed())
+      const [first, second] = await Promise.all([connection.readLookupProfile(), connection.readLookupProfile()])
+      expect([first?.key, second?.key]).toEqual([profile.key, profile.key])
+      expect(fetchProvider).toHaveBeenCalledTimes(2)
+      const [url, request] = fetchProvider.mock.calls[1]
+      expect(url).toBe('https://auth.openai.com/api/accounts/oauth/token')
+      expect(Object.fromEntries(new URLSearchParams(String(request?.body)))).toEqual({
+        grant_type: 'refresh_token',
+        client_id: 'oaiapp_synthetic',
+        refresh_token: 'synthetic-refresh',
+        resource: 'https://api.openai.com/v1',
+      })
+      expect(await store.readSelected()).toMatchObject({
+        access_token: 'renewed-access',
+        refresh_token: 'renewed-refresh',
+        subject: 'synthetic-subject',
+      })
+      expect(await connection.readLookupAccessToken(profile.key)).toBe('renewed-access')
+      expect(await connection.readLookupAccessToken(profile.key, held)).toBe(held)
+      expect(connection.generation).toBe(generation)
+
+      // The old access ends at its own expiry.
+      pass(10)
+      expect(await connection.readLookupAccessToken(profile.key, held)).not.toBe(held)
+      await connection.disconnect()
+      expect(await connection.readLookupAccessToken(profile.key, 'renewed-access')).toBeUndefined()
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('renews after expiry, and asks for sign-in once when the saved renewal is unusable', async () => {
+    const { connection, fetchProvider, pass, dispose } = await signedIn()
+    try {
+      pass(24 * 60)
+      fetchProvider.mockResolvedValueOnce(Response.json(jwks)).mockResolvedValueOnce(renewed())
+      expect((await connection.status()).state).toBe('connected')
+      pass(24 * 60)
+      fetchProvider
+        .mockResolvedValueOnce(Response.json(jwks))
+        .mockResolvedValueOnce(Response.json({ error: { code: 'refresh_token_expired' } }, { status: 401 }))
+      expect((await connection.status()).state).toBe('expired')
+      pass(5)
+      expect((await connection.status()).state).toBe('expired')
+      expect(fetchProvider).toHaveBeenCalledTimes(4)
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('keeps valid access through a provider failure and retries later', async () => {
+    const { connection, fetchProvider, store, pass, dispose } = await signedIn()
+    try {
+      pass(52)
+      fetchProvider.mockRejectedValueOnce(new Error('offline'))
+      expect((await connection.status()).state).toBe('connected')
+      expect((await connection.status()).state).toBe('connected')
+      expect(fetchProvider).toHaveBeenCalledOnce()
+      pass(1)
+      fetchProvider.mockResolvedValueOnce(Response.json(jwks)).mockResolvedValueOnce(renewed())
+      await connection.status()
+      expect((await store.readSelected())?.access_token).toBe('renewed-access')
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('rejects a renewal that names another account', async () => {
+    const { connection, fetchProvider, store, pass, dispose } = await signedIn()
+    try {
+      pass(52)
+      const [header, payload] = signedIdToken('n').split('.')
+      const claims = { ...JSON.parse(Buffer.from(payload, 'base64url').toString()), sub: 'someone-else' }
+      const body = `${header}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}`
+      const id_token = `${body}.${sign('sha256', Buffer.from(body), privateKey).toString('base64url')}`
+      fetchProvider.mockResolvedValueOnce(Response.json(jwks)).mockResolvedValueOnce(renewed({ id_token }))
+      await connection.status()
+      expect(await store.readSelected()).toMatchObject({
+        access_token: 'synthetic-access',
+        subject: 'synthetic-subject',
+      })
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('uses another process’s renewal, and cannot restore a disconnected account', async () => {
+    const { connection, store, pass, dispose } = await signedIn()
+    try {
+      const previous = (await store.readSelected())!
+      pass(1)
+      const latest = { ...previous, access_token: 'other', refresh_token: 'other', saved_at: new Date().toISOString() }
+      await store.write(latest)
+      const exchange = vi.fn()
+      expect(await store.renew(previous, exchange)).toEqual(latest)
+      await connection.disconnect()
+      expect(await store.renew(latest, exchange)).toBeUndefined()
+      expect(exchange).not.toHaveBeenCalled()
+      expect(await store.readSelected()).toBeUndefined()
+    } finally {
+      await dispose()
+    }
+  })
+})

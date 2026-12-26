@@ -25,7 +25,7 @@ const charter = z.object({
 async function chatGptDiscussion(account: string | null, model: string) {
   if (!account) throw new ServiceError('Reconnect the original ChatGPT account for this Journey.', 'CONFLICT')
   const bound = await bindChatGptPlainReply(
-    () => chatGptConnection.readLookupAccessToken(account),
+    held => chatGptConnection.readLookupAccessToken(account, held),
     AbortSignal.timeout(10000),
     model,
   )

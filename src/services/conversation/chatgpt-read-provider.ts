@@ -205,7 +205,7 @@ function confirmsRead(event: z.output<typeof terminalEvent> | undefined) {
 
 /** A single function request. Appraise renders its local result and sends no records back to the model. */
 export function createChatGptReadProvider(
-  readAccessToken: () => Promise<string | undefined>,
+  readAccessToken: (held?: string) => Promise<string | undefined>,
   transport = fetch,
 ): ConversationLookupProvider {
   return async ({ query, lookup, signal }) => {
@@ -214,7 +214,7 @@ export function createChatGptReadProvider(
     const authorization = `Bearer ${accessToken}`
     const model = await readListedChatGptLookupModel(transport, authorization, signal).catch(() => undefined)
     if (!model || signal.aborted) return 'failed'
-    if ((await readAccessToken().catch(() => undefined)) !== accessToken || signal.aborted) return 'failed'
+    if ((await readAccessToken(accessToken).catch(() => undefined)) !== accessToken || signal.aborted) return 'failed'
     const response = await transport(endpoint, {
       method: 'POST',
       headers: {

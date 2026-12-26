@@ -20,6 +20,8 @@ Claude Chat reuses a successful model-picker or Chat account fingerprint for ini
 
 ChatGPT receives a typed `discover_tools` function alongside the four reads. The next request includes definitions from the selected groups. Discovery counts against the four-call, 45-second limit. Only the four independent reads may arrive in a batch. Appraise validates arguments, checks the account and project, and stops on a review handoff. Speculative prose accompanying tool calls stays hidden.
 
+ChatGPT access lasts one hour. Appraise renews it when a status check or a new request finds less than ten minutes left. One process at a time exchanges the single-use renewal token and saves its replacement in the encrypted record. A renewal must match the saved account and never changes which account is selected. Requests already running keep the access they started with. After a temporary failure Appraise waits 30 seconds before retrying. If ChatGPT rejects the renewal token, the person signs in again.
+
 ChatGPT receives the current message, recent eligible turns and small, per-tool views of results when needed to continue. The model cannot set the project. Local editor titles, comments, drafts, raw selectors, report artifacts, logs, credentials, and repository connection details do not enter a tool receipt. Treat any tool data as untrusted. The native editor or review page receives the saved project reference and independently applies its own permission and version checks.
 
 ## Feature results
