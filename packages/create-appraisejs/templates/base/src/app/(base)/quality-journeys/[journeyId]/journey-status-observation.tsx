@@ -11,7 +11,11 @@ const MAX_POLL_DELAY_MS = 60_000
 const inlineReviewStages = new Set(['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW'])
 
 function preparationJustCompleted(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
-  const previous = scope.renderedPreparationReady ?? scope.initialSnapshot?.presentation?.preparationReady
+  // Preparation can finish while the page loads, which pairs prepared tests with the earlier Journey version.
+  // That page can't start a run, so it doesn't count as showing the prepared result.
+  const previous =
+    scope.version >= snapshot.lifecycle.version &&
+    (scope.renderedPreparationReady ?? scope.initialSnapshot?.presentation?.preparationReady)
   return snapshot.lifecycle.stage === 'AUTOMATION' && snapshot.presentation?.preparationReady && !previous
 }
 
