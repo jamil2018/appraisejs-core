@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
-import { mkdirSync, writeFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
@@ -48,7 +48,7 @@ function run(name, executable, args, { limit = 0, low = false, env = {}, input =
 }
 const label = (d, l) => log(execFileSync('icacls', [d, '/setintegritylevel', l]).toString().split('\n')[0])
 
-log(execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-AuthenticodeSignature '${exe}' | Format-List Status,StatusMessage; (Get-AuthenticodeSignature '${exe}').SignerCertificate | Format-List Subject,Issuer; (Get-AuthenticodeSignature '${path.resolve('node_modules/@anthropic-ai/claude-code-win32-x64/package.json')}').Status`]).toString())
+log(execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-AuthenticodeSignature '${exe}' | Format-List Status,StatusMessage; (Get-AuthenticodeSignature '${exe}').SignerCertificate | Format-List Subject,Issuer; (Get-AuthenticodeSignature '${path.resolve('node_modules/@anthropic-ai/claude-code-win32-x64/package.json')}').Status`], { env: { SystemRoot: process.env.SystemRoot, PSModulePath: process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\Modules' } }).toString())
 
 const profile = path.join(root, 'profile'), scratch = path.join(root, 'scratch')
 mkdirSync(profile); mkdirSync(scratch)
