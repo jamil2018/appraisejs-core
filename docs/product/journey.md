@@ -28,6 +28,16 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
 6. After closure, check the [Journey Report](viewing-reports.md#journey-reports) for the decision,
    generated tests, run history, timing and unresolved items by requirement. Choose **View Journey timeline** for the original reviews.
 
+## Inspect project knowledge
+
+Open **Project knowledge** in the selected project to find saved Journey requirements by title or objective.
+Check the revision status, open the revision and compare its sources and acceptance signals with the
+brief. **Open Journey** takes you back to the review. A saved draft can still need approval.
+
+During design, a previous observation can help identify a check to repeat. A page that displays a
+different result may indicate a regression. Confirm the intended outcome with the requirement owner
+before changing the criteria. See [the operator guide](../quality-journey-operator-guide.md).
+
 ## If progress stops
 
 Reopen the same Journey and read its blocker. If the local runtime changed before discovery started,

@@ -7,6 +7,17 @@ Compare the active count with your saved scenarios. A bare command works locally
 Try `/runs` or `/report` for recent evidence. With **Ask agent**, adding a question sends that question
 and a validated summary to the selected provider. See [command data boundaries](../chat-project-tools.md#local-commands-and-agent-analysis).
 
+## What carries over
+
+Reopen the same Chat to continue a discussion. Appraise can send up to 12 recent eligible exchanges
+(24,000 characters) to the same provider account. A correction and the earlier statement can both be
+present. A new Chat starts fresh. See [conversation history limits](../chat-project-tools.md#starting-a-chat-or-journey)
+and [project notes](#review-obsolete-tests).
+
+Put the current business rule in the Journey brief and check the proposed criteria before approving.
+For example, if free shipping now starts at $75, specify the expected shipping charge below $75 and
+what happens at $75. A feature mapping helps place tests in a module. It cannot supply the shipping rule.
+
 ## Check a feature
 
 Select the project, then ask “Check the latest test results for password reset”. Use a saved module, suite or scenario name for the most precise match. Chat shows matching test counts separately from the whole run and links to available records. A newer pending run can appear before an older completed run. A title-only match cannot establish a feature pass. See [feature results](../chat-project-tools.md#feature-results).
