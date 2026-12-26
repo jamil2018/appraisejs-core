@@ -230,7 +230,12 @@ export async function withAppManagedWorker<T>(
               deadline = setTimeout(() => {
                 timedOut = true
                 logManagedJourney('dispatch.timeout', dispatchContext())
-                reject(new ServiceError('Managed dispatch exceeded its deadline. The outcome is unknown.', 'CONFLICT'))
+                reject(
+                  new ServiceError(
+                    'The agent didn’t finish within the time limit. The outcome is unknown.',
+                    'CONFLICT',
+                  ),
+                )
                 controller.abort()
               }, dispatchDeadlineMs).unref()
             }),

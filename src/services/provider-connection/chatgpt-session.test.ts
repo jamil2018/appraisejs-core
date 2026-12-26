@@ -34,6 +34,16 @@ vi.mock('undici', () => ({
     send(data: string) {
       fixture.sent.push(JSON.parse(data))
       if (fixture.mode === 'interrupted') return this.close()
+      if (fixture.mode === 'refused') {
+        const error = {
+          type: 'invalid_request_error',
+          code: null,
+          param: null,
+          message: 'Unsupported parameter: stream_id',
+        }
+        const refusal = { type: 'error', status: 400, error }
+        return this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(refusal) }))
+      }
       const event = {
         type: 'response.completed',
         response: {
@@ -108,7 +118,7 @@ it('isolates other conversations, failed turns, account rotations, sign-out and 
 })
 it('uses HTTP with full history when the handshake is unavailable', async () => {
   fixture.mode = 'unsupported'
-  expect((await chat('a')).status).toBe('rate_limit')
+  await expect(chat('a')).rejects.toThrow('limiting requests')
   expect(fixture.sent).toHaveLength(0)
 })
 it('never repeats a written prompt over HTTP after a disconnect', async () => {
@@ -117,6 +127,15 @@ it('never repeats a written prompt over HTTP after a disconnect', async () => {
   await expect(chat('b', 'a')).rejects.toThrow('did not confirm')
   expect(fixture.sent).toHaveLength(2)
   expect(transport.mock.calls.some(([url]) => String(url).endsWith('/responses'))).toBe(false)
+})
+it('names the rejected setting when OpenAI refuses a Chat or Journey request over the socket', async () => {
+  fixture.mode = 'refused'
+  await expect(chat('a')).rejects.toMatchObject({ refused: true, message: expect.stringContaining('stream_id') })
+  vi.stubGlobal('fetch', transport)
+  const sender = await bindChatGptJourneySender('fixture', model, { targetProjectId: 'p', journeyId: 'j', model })
+  await expect(
+    sender.run('assignment', undefined, signal, undefined, { key: 'analysis', turn: 'one' }),
+  ).rejects.toMatchObject({ refused: true, message: expect.stringContaining('stream_id') })
 })
 it('continues a Journey role with its complete current assignment and isolates other roles and Chat', async () => {
   vi.stubGlobal('fetch', transport)

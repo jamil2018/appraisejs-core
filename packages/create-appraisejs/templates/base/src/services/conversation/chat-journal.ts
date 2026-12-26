@@ -62,11 +62,11 @@ export function chatJournal(client: PrismaClient, owner: Owner, scope?: () => st
       ),
     lost: (reason?: string) =>
       client.$transaction(tx => finish(tx, owner, 'dispatched', 'unknown', reason ?? messages.unknown)),
-    stopped: (ack: 'confirmed' | 'unknown') =>
+    stopped: (ack: 'confirmed' | 'unknown', reason?: string) =>
       client.$transaction(tx =>
         ack === 'confirmed'
           ? finish(tx, owner, 'stopping', 'cancelled', messages.cancelled)
-          : finish(tx, owner, 'stopping', 'unknown', messages.unknown),
+          : finish(tx, owner, 'stopping', 'unknown', reason ?? messages.unknown),
       ),
   }
 }

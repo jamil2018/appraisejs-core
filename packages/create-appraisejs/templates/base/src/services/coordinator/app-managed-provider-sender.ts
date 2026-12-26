@@ -177,8 +177,9 @@ export async function bindManagedJourneySender(
           continuity(managedDispatchIdentityJson, custody),
         )
       },
-      failureDetail: () =>
-        'ChatGPT did not provide a confirmed usable result. Reconcile the original work before retrying.',
+      // Every ServiceError here is worded by Appraise. Other errors can hold provider text, so they stay private.
+      failureDetail: (error: unknown) =>
+        error instanceof ServiceError ? error.message : 'ChatGPT’s reply was not in the form Appraise needs.',
       cleanupVerified: () => sender.cleanupVerified(),
     }
   }

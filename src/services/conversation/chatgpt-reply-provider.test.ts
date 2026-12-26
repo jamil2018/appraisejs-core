@@ -85,18 +85,16 @@ it('does not substitute another listed ChatGPT model for the exact selected mode
   expect(transport).toHaveBeenCalledTimes(1)
 })
 
-it.each([
-  [400, 'rejected'],
-  [401, 'connect'],
-  [403, 'restricted'],
-  [429, 'rate_limit'],
-])('reports a definite admission rejection with status %s', async (status, expected) => {
+it('explains a refused request once, without repeating it or quoting OpenAI', async () => {
   const transport = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(catalog())
-    .mockResolvedValueOnce(Response.json({ error: { message: 'provider diagnostic' } }, { status }))
+    .mockResolvedValueOnce(Response.json({ error: { message: 'Limit for org-private reached' } }, { status: 429 }))
   const send = createChatGptReplyProvider(async () => 'fixture', transport)
-  await expect(send('Draft', new AbortController().signal)).resolves.toEqual({ status: expected })
+  await expect(send('Draft', new AbortController().signal)).rejects.toMatchObject({
+    refused: true,
+    message: 'ChatGPT is limiting requests right now. Wait before trying again, or check ChatGPT Settings → Usage.',
+  })
   expect(transport).toHaveBeenCalledTimes(2)
 })
 
