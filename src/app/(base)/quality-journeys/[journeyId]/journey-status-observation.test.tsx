@@ -49,7 +49,11 @@ it('rechecks a saved chat after reconnect even while its older read is pending',
   }
 })
 
-it('refreshes the prepared view while an approval page still renders the previous result', async () => {
+it.each([
+  ['still shows the previous result', 2, 'same', false],
+  // Preparation finished while the page loaded: the tests are current, but the Journey they belong to is not.
+  ['shows prepared tests with the earlier Journey version', 1, 'old', true],
+])('refreshes the prepared view when the page %s', async (_, version, stateHash, renderedPreparationReady) => {
   refresh.mockClear()
   read.mockResolvedValue({
     success: true,
@@ -68,9 +72,9 @@ it('refreshes the prepared view while an approval page still renders the previou
       journeyId="journey"
       projectId="project"
       stage="AUTOMATION"
-      version={2}
-      stateHash="same"
-      renderedPreparationReady={false}
+      version={version}
+      stateHash={stateHash}
+      renderedPreparationReady={renderedPreparationReady}
     >
       <main>
         <textarea defaultValue="Retained chat draft" aria-label="Draft" />
