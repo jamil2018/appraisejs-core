@@ -1,3 +1,4 @@
+import { runSources } from '@/services/project-memory/sources'
 import * as nativePilot from '@/lib/runtime-capsule/journey-native-plan'
 import { pinRequiredStage } from '@/test/journey-stage-fixture'
 import { readJourneyStageGate } from './journey-stage-gate'
@@ -702,6 +703,7 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
         await startQualityJourneyExecution(startInput(value, 'real-runtime'), value.client)
         expect(await value.client.runtimeCapsuleExecutionAttempt.count({ where: { testRunId } })).toBe(1)
         expect(await value.client.qualityJourneyExecutionEvidenceReceipt.count({ where: { executionCycleId } })).toBe(1)
+        await checkMemorySnapshot(value.client, testRunId, materialized!.validationHash)
       } finally {
         if (runId) processManager.get(runId)?.process.kill('SIGTERM')
         await value.client.$disconnect()
@@ -1609,3 +1611,23 @@ describe('Quality Journey Phase 7 execution coordinator (SQLite)', () => {
     }
   }
 })
+
+// A later edit cannot change the historical binding. A lost seal must
+// remove comparability, including when the same mutable case ID survives.
+async function checkMemorySnapshot(db: PrismaClient, id: string, hash: string) {
+  const read = async () => (await runSources(db, 'target-execution')).find(row => row.group === id)
+  const frozen = await read()
+  expect(frozen).toMatchObject({
+    value: 'PASSED',
+    mode: 'UNKNOWN',
+    executionRevision: hash,
+    observedKey: expect.any(String),
+  })
+  await db.testCase.update({ where: { id: 'case-execution' }, data: { title: 'Edited after the run' } })
+  expect(await read()).toEqual(frozen)
+  await db.runtimeCapsule.update({ where: { testRunId: id }, data: { integrityState: 'corrupt' } })
+  const legacy = await read()
+  expect(legacy?.value).toBe('PASSED')
+  expect(legacy?.observedKey).toBeUndefined()
+  expect(legacy?.executionRevision).toBeUndefined()
+}

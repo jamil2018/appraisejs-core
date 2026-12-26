@@ -190,7 +190,8 @@ it('keeps changed outcomes stale even if a later source leaves the visible windo
     ['again', { ...base, sourceId: 'fixed', recordedAt: new Date(3000) }],
   ])
   const scope = { targetProjectId, entitlement: 'account' }
-  const check = (index: boolean) => db.$transaction(tx => changedEvidence(tx, scope, projection, index))
+  const witnesses = new Map([['old', 'original-unsealed']])
+  const check = (index: boolean) => db.$transaction(tx => changedEvidence(tx, scope, projection, index, witnesses))
   projection.set('concurrent', { ...base, sourceId: 'same-time', recordedAt: new Date(2000) })
   expect((await check(false)).has('concurrent')).toBe(true)
   projection.delete('concurrent')
@@ -202,6 +203,14 @@ it('keeps changed outcomes stale even if a later source leaves the visible windo
   expect(await db.projectMemoryRevision.count()).toBe(2)
   projection.delete('fail')
   projection.delete('again')
+  expect((await check(false)).get('old')).toBe('fail')
+  // Losing the seal changes the citation ID. Even without comparable
+  // newer evidence the unsealed citation must stay retired, and vice versa.
+  projection.delete('old')
+  projection.set('original-unsealed', { ...base, observedKey: undefined })
+  expect((await check(false)).get('original-unsealed')).toBe('fail')
+  projection.delete('original-unsealed')
+  projection.set('old', base)
   expect((await check(false)).get('old')).toBe('fail')
   projection.set('conflict', { ...base, observedKey: 'case-b', sourceId: 'opposite', value: 'FAILED' })
   expect([...(await check(false)).keys()].sort()).toEqual(['conflict', 'old', 'otherCase'])

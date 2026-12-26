@@ -1,4 +1,6 @@
 export type Source = {
+  outcomeRevision?: string
+  executionRevision?: string
   observedKey?: string
   journeyId?: string
   kind: 'REQUIREMENT' | 'OBSERVATION' | 'TEST' | 'RESULT'
@@ -17,6 +19,7 @@ export type Source = {
 export type Claim = { subject: string; property: string; value: string; route: string; environmentId: string }
 export type ReviewDecision = { priorId: string; candidateId: string; choice: 'keep' | 'replace'; binding: string }
 export type Entry = Claim & {
+  executionRevision?: string
   successor?: string
   alias?: { subject: string; property: string }
   reviews?: { candidateId: string; relation: string; recovery?: { sourceId: string; value: string } }[]

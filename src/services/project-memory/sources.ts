@@ -1,3 +1,4 @@
+import { frozenResults } from './frozen-results'
 import type { Prisma } from '@prisma/client'
 import { chatCaptureMarker } from '@/lib/conversation/chat-capture-marker'
 import { captureScope, historyScope } from '@/services/conversation/chat-history'
@@ -147,13 +148,11 @@ export async function runSources(db: DB, targetProjectId: string): Promise<Sourc
     select: {
       id: true,
       result: true,
-      testCaseId: true,
-      testSuiteId: true,
       testRun: {
         select: {
           id: true,
           completedAt: true,
-          browserEngine: true,
+          intent: true,
           environmentId: true,
           environmentSnapshotVersion: true,
           environment: { select: { scopeVersion: true } },
@@ -161,16 +160,20 @@ export async function runSources(db: DB, targetProjectId: string): Promise<Sourc
       },
     },
   })
+  const ids = rows.flatMap(({ testRun }) => (testRun.intent === 'QUALITY_JOURNEY' ? [testRun.id] : []))
+  const sealed = await frozenResults(db, targetProjectId, ids)
   return rows.flatMap(({ testRun: run, ...row }) => {
+    const binding = sealed.get(row.id)
+    const result = digest(run.id, run.completedAt, row.result)
     if (run.environment.scopeVersion !== run.environmentSnapshotVersion || !run.completedAt) return []
     return [
       {
         kind: 'RESULT' as const,
-        observedKey: row.testSuiteId
-          ? digest('test-case', row.testSuiteId, row.testCaseId, run.browserEngine)
-          : undefined,
+        observedKey: binding?.key,
+        executionRevision: binding?.snapshot,
+        outcomeRevision: binding ? result : undefined,
         sourceId: row.id,
-        revision: digest(run.id, run.completedAt, row.result),
+        revision: binding ? digest(result, binding) : result,
         subject: 'Saved test',
         property: 'Historical outcome',
         value: row.result,

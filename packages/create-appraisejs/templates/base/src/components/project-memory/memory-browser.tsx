@@ -86,6 +86,12 @@ function Provenance({ entry, busy, onForget }: ProvenanceProps) {
           <dd>{entry.sourceId || 'Manual'}</dd>
           <dt>Revision</dt>
           <dd>{entry.revision}</dd>
+          {entry.executionRevision && (
+            <>
+              <dt>Run snapshot</dt>
+              <dd>{entry.executionRevision}</dd>
+            </>
+          )}
           <dt>Group</dt>
           <dd>{entry.group}</dd>
           {entry.predecessor && (

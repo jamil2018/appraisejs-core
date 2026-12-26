@@ -55,25 +55,39 @@ function pointer(scope: Scope, sourceId: string, revision: string) {
 }
 // Keep an opaque retirement witness when an observed source later disappears.
 // A provider continuation can check freshness but cannot index or mutate.
-export async function changedEvidence(db: DB, scope: Scope, live: Map<string, Source>, index: boolean) {
+export async function changedEvidence(
+  db: DB,
+  scope: Scope,
+  live: Map<string, Source>,
+  index: boolean,
+  witnesses = new Map<string, string>(),
+) {
   const changes = observedChanges(live)
-  const ids = Array.from(live)
-    .filter(([, s]) => s.observedKey)
-    .map(([id]) => id)
-  if (!ids.length) return changes
+  const current = new Map(
+    Array.from(live)
+      .filter(([, s]) => s.observedKey || s.kind === 'RESULT')
+      .map(([id]) => [witnesses.get(id) ?? id, id] as const),
+  )
+  if (!current.size) return changes
   const existing = await exactRows(
     db,
     scope,
-    ids.map(id => digest('observed-change', id)),
+    Array.from(current.keys(), id => digest('observed-change', id)),
   )
   const missing = new Map(changes)
   for (const row of existing) {
-    changes.set(row.sourceId, row.revision)
-    missing.delete(row.sourceId)
+    const id = current.get(row.sourceId)
+    if (!id) continue
+    changes.set(id, row.revision)
+    missing.delete(id)
   }
   if (index && missing.size) {
     const data = Array.from(missing, ([id, next]) =>
-      pointer({ ...scope, entitlement: live.get(id)?.kind === 'RESULT' ? 'project' : scope.entitlement }, id, next),
+      pointer(
+        { ...scope, entitlement: live.get(id)?.kind === 'RESULT' ? 'project' : scope.entitlement },
+        witnesses.get(id) ?? id,
+        next,
+      ),
     )
     await db.projectMemoryRevision.createMany({ data })
   }

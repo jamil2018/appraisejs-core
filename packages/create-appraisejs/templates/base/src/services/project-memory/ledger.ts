@@ -65,16 +65,21 @@ async function current(db: DB, scope: Scope, versions: Versions) {
     truncated = true
   })
   const live = new Map<string, Source>()
+  const witnesses = new Map<string, string>()
   const pointers = []
   for (const s of [...cases.slice(0, 60), ...runs.slice(0, 20), ...journeys.slice(0, 96)].filter(safe)) {
     const p = sourcePointer(scope, s, versions)
     if (live.has(p.id)) continue
     live.set(p.id, s)
+    // Preserve the original outcome address for irreversible drift markers.
+    // A seal can appear after upgrade or be lost after an integrity check.
+    if (s.outcomeRevision) witnesses.set(p.id, sourcePointer(scope, { ...s, revision: s.outcomeRevision }, versions).id)
     pointers.push(p)
   }
   const omitted = journeys.slice(96)
   return {
     live,
+    witnesses,
     pointers,
     partial: skippedCase || truncated || cases.length > 60 || runs.length > 20 || omitted.length > 0,
     incompleteRules: truncated || omitted.some(s => s.kind === 'REQUIREMENT'),
@@ -180,6 +185,7 @@ function entry(row: Revision, source: Source | undefined, valid: boolean, href: 
   return {
     id: row.id,
     ...content(row, source),
+    executionRevision: source?.executionRevision,
     environmentId: row.environmentId,
     route: row.route,
     kind: row.kind as Entry['kind'],
@@ -328,9 +334,9 @@ export async function snapshot(db: DB, scope: Scope, index = false, before?: str
   })
   const versions = new Map(environments.map(e => [e.id, e.scopeVersion]))
   if (before) return { environments, versions, ...(await olderPage(db, scope, before, versions)) }
-  const { live, pointers, partial, incompleteRules } = await current(db, scope, versions)
+  const { live, witnesses, pointers, partial, incompleteRules } = await current(db, scope, versions)
   if (index) await indexSources(db, pointers)
-  const changes = await changedEvidence(db, { targetProjectId, entitlement: partition(scope) }, live, index)
+  const changes = await changedEvidence(db, { targetProjectId, entitlement: partition(scope) }, live, index, witnesses)
   const messages = await chatSources(db, targetProjectId, scope.accountKey)
   const stored = await revisions(db, scope, live)
   const linked = [...messages]
