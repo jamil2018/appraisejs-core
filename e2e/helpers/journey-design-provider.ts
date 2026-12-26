@@ -55,6 +55,22 @@ function fixtureCriteria(dynamic: boolean, baseline: boolean, inventory: boolean
   ]
 }
 
+// Three addresses in one brief. The revision keeps what one page can show.
+function cartPlan(followup: boolean) {
+  const criteria = [
+    ['summary', 'The Show items button is visible to visitors.'],
+    ['empty', 'Open /cart/empty.', '“Your cart is empty” appears.'],
+    ['full', 'Open /cart/full.', '“Your cart is full” appears.'],
+  ]
+  return {
+    ask: false,
+    dynamic: false,
+    criteria: followup ? criteria.slice(0, 1) : criteria,
+    included: ['/cart'],
+    constraints: ['Only anonymous read-only browsing on the specified local fixture.'],
+  }
+}
+
 function fixturePlan(objective: string, followup: boolean) {
   if (objective === 'Check guest checkout and its order confirmation. Click Place order. Use no personal data.') {
     const expected = followup ? 'Order confirmed for one pen. Order number 1042' : 'Order confirmed for one pen'
@@ -81,7 +97,9 @@ function fixturePlan(objective: string, followup: boolean) {
 
 function charter(task: z.infer<typeof analysis>) {
   const objective = task.immutableRequirement.data.objective
-  const { ask, dynamic, criteria, included, constraints } = fixturePlan(objective, Boolean(task.followup))
+  const followup = Boolean(task.followup)
+  const cart = objective.startsWith('Check the cart')
+  const { ask, dynamic, criteria, included, constraints } = cart ? cartPlan(followup) : fixturePlan(objective, followup)
   const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
   const requirements = criteria.map(([requirementId, statement]) => ({ requirementId, statement, sourceRefs }))
   return {
@@ -111,7 +129,7 @@ function charter(task: z.infer<typeof analysis>) {
         assumptions: [],
         risks: [],
         acceptanceSignals: criteria.map(([, text, outcome = text]) => outcome),
-        retiredRequirementIds: [],
+        retiredRequirementIds: cart && followup ? ['empty', 'full'] : [],
         questions: ask
           ? [
               {

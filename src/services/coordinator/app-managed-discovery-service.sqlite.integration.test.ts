@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import { expect, it, vi } from 'vitest'
 import { getQualityJourney } from './quality-journey-service'
+import { trustedHumanCoordinatorSession } from './quality-journey-coordinator-session'
 import { setupManagedDiscoveryFixture } from '@/test/managed-discovery-fixture'
 const plan = vi.hoisted(() => ({ account: 'a'.repeat(64), token: 'fixture-only' }))
 vi.mock('@/services/provider-connection/chatgpt-connection-service', () => ({
@@ -93,6 +94,151 @@ it('recovers an interrupted first navigation automatically and bounds retries ac
     observe.mockRestore()
     launch.mockRestore()
   }
+})
+
+it('returns approved criteria without a design to review and refuses the same dead end again', async () => {
+  const { readJourneyDesigner } = await import('./journey-design-service')
+  const { changeApprovedCriteria } = await import('./journey-criteria-change')
+  const { saveBrowserRecord, grantAnalysisBrowser, readBrowserGrant } = await import('./analysis-browser-grant')
+  const { startAppManagedAnalysis } = await import('./app-managed-analysis-service')
+  const { decideQualityJourneyAnalysis, requestQualityJourneyAnalysisRevision } =
+    await import('./quality-journey-analysis-service')
+  const origin = 'http://127.0.0.1:44081'
+  const f = await discoveryReady(null, ['/catalog'], 'new', origin, false, 'Other address')
+  const state = async () => (await getQualityJourney(f.scope, f.client)).journey
+  const revision = await f.client.qualityJourneyRevision.findUniqueOrThrow({
+    where: { id: (await state()).activeRevisionIds.journey },
+  })
+  await grantAnalysisBrowser(
+    f.client,
+    f.scope,
+    { environmentIds: ['discovery-env'], objective: 'Browse the catalog' },
+    revision.contentHash,
+  )
+  const grant = await readBrowserGrant(f.client, f.scope)
+  await saveBrowserRecord(f.client, f.scope, grant!.cycleId, 'ANALYSIS_BROWSER_RESULT', {
+    grantHash: grant!.hash,
+    pages: [
+      {
+        observed: true,
+        path: '/catalog',
+        controls: [{ role: 'button', name: 'Browse', region: 'main', enabled: true }],
+      },
+    ],
+  })
+  const unsupported = [{ key: 'obligation:OBL-PAYMENT', statement: 'Click “Other address” in the main area.' }]
+  expect(await readJourneyDesigner(f.scope, f.client)).toMatchObject({
+    status: 'AUTHORIZE',
+    automatic: false,
+    canReviseCriteria: true,
+    criteriaCheck: { unsupported },
+  })
+  await changeApprovedCriteria({ ...f.input, version: 0, feedback: 'Use Browse instead.' }, f.client)
+  expect(await state()).toMatchObject({ stage: 'ANALYSIS' })
+  expect(await f.client.qualityJourneyDiscoveryRevision.findUnique({ where: { id: f.discovery.id } })).toMatchObject({
+    status: 'SUPERSEDED',
+  })
+
+  // Each round is a new analyzer task that must carry the person's request.
+  const revise = async (round: number, control: string, request: string) => {
+    sender.run.mockImplementationOnce(async (prompt: string) => {
+      expect(prompt).toContain(request)
+      const task = JSON.parse(prompt.split('\n\n').find(part => part.startsWith('{'))!)
+      const charter = task.followup.predecessor.data
+      return JSON.stringify({
+        toolName: 'quality_journey_analysis_submit',
+        arguments: {
+          idempotencyKey: task.submissionIdempotencyKey,
+          predecessorAnalysisRevisionId: task.followup.predecessorAnalysisRevisionId,
+          charter: {
+            charterId: 'charter-' + round,
+            analysisRevisionId: 'revision-' + round,
+            cycleId: charter.cycleId,
+            requirementRevisionId: charter.requirementRevisionId,
+            objectives: charter.objectives,
+            scope: charter.scope,
+            actors: charter.actors,
+            requirements: charter.requirements,
+            obligations: [{ ...charter.obligations[0], statement: `Click “${control}” in the main area.` }],
+            constraints: charter.constraints,
+            assumptions: charter.assumptions,
+            risks: charter.risks,
+            acceptanceSignals: charter.acceptanceSignals,
+            retiredRequirementIds: [],
+            questions: [],
+            resolvedQuestionAnswerIds: [],
+          },
+        },
+      })
+    })
+    await startAppManagedAnalysis({ ...f.scope, expectedStateHash: (await state()).stateHash }, f.client)
+    const journey = await state()
+    expect(journey.stage).toBe('ANALYSIS_REVIEW')
+    const { artifactId, artifactRevisionId, contentHash } =
+      await f.client.qualityJourneyAnalysisRevision.findFirstOrThrow({
+        where: { journeyId: f.scope.journeyId, artifactRevisionId: 'revision-' + round },
+      })
+    return {
+      reviewHash: journey.analysisReviewHash,
+      reviewed: { artifactRevisionId, contentHash },
+      command: (command: string, payload: object) => ({
+        schemaVersion: 'appraise.quality-journey/v1',
+        ...f.scope,
+        actor: 'USER',
+        command,
+        commandId: command + round,
+        idempotencyKey: command + round,
+        expectedStateHash: journey.stateHash,
+        inputArtifactRefs: [
+          { kind: 'ANALYSIS_CHARTER_REVISION', artifactId, revisionId: artifactRevisionId, contentHash },
+        ],
+        payload,
+      }),
+    }
+  }
+  const approve = ({ command, reviewed }: Awaited<ReturnType<typeof revise>>, discoveryTargetUrl?: string) =>
+    decideQualityJourneyAnalysis(
+      command('DECIDE_ANALYSIS', {
+        revisionId: reviewed.artifactRevisionId,
+        contentHash: reviewed.contentHash,
+        decision: 'APPROVED',
+        ...(discoveryTargetUrl && { discoveryTargetUrl }),
+      }),
+      f.client,
+      trustedHumanCoordinatorSession,
+    )
+
+  const second = await revise(2, 'Another address', 'Use Browse instead.')
+  expect(await readJourneyDesigner(f.scope, f.client)).toMatchObject({
+    status: 'WAITING',
+    canReviseCriteria: false,
+    criteriaCheck: { unsupported: [{ statement: 'Click “Another address” in the main area.' }] },
+  })
+  await expect(approve(second)).rejects.toThrow('Appraise can’t check every criterion')
+  expect((await state()).stage).toBe('ANALYSIS_REVIEW')
+  await requestQualityJourneyAnalysisRevision(
+    {
+      expectedReviewHash: second.reviewHash,
+      command: second.command('REQUEST_ANALYSIS_REVISION', {
+        reviewedRevisionId: second.reviewed.artifactRevisionId,
+        reviewedHash: second.reviewed.contentHash,
+        feedback: 'Only click Browse.',
+      }),
+    },
+    f.client,
+    trustedHumanCoordinatorSession,
+  )
+
+  const third = await revise(3, 'Browse', 'Only click Browse.')
+  expect(await readJourneyDesigner(f.scope, f.client)).toMatchObject({
+    criteriaCheck: { page: origin + '/catalog', unsupported: [] },
+  })
+  await expect(approve(third, origin + '/elsewhere')).rejects.toThrow(`Choose ${origin}/catalog`)
+  await expect(approve(third)).resolves.toMatchObject({ outcome: 'COMMITTED', successorStage: 'DISCOVERY' })
+  expect(await readJourneyDesigner(f.scope, f.client)).toMatchObject({
+    automatic: true,
+    canReviseCriteria: false,
+  })
 })
 
 it('guards a sensitive design check before navigation and retries only a settled failure on the same approval', async () => {

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { getOperatorTriageAvailable } from '@/services/coordinator/app-managed-triage-service'
 import { getQualityJourneyAnalysis } from '@/services/coordinator/quality-journey-analysis-service'
 import { getQualityJourneyClosure } from '@/services/coordinator/quality-journey-closure-service'
+import { readCriteriaCheck } from '@/services/coordinator/journey-design-preflight'
 import { getQualityJourneyAnalysisDiscoverySetup } from '@/services/coordinator/quality-journey-managed-discovery-setup'
 import { getQualityJourneyDiscovery } from '@/services/coordinator/quality-journey-discovery-service'
 import { getQualityJourneyExecution } from '@/services/coordinator/quality-journey-execution-service'
@@ -399,11 +400,13 @@ export async function readJourneyChatFocus({
       reviewHash,
     }
     const setup = await getQualityJourneyAnalysisDiscoverySetup({ journeyId, targetProjectId: projectId })
+    const unsupported = (await readCriteriaCheck(prisma, { journeyId, targetProjectId: projectId }))?.unsupported.length
     const base = {
       ...expected,
       revision: activeAnalysis.revision,
       includedScope: activeAnalysis.scope.included,
-      approvable: !activeAnalysis.decision && journey.journey.unresolvedQuestionIds.length === 0 && setup.ready,
+      approvable:
+        !activeAnalysis.decision && journey.journey.unresolvedQuestionIds.length === 0 && setup.ready && !unsupported,
     }
     const predecessor = analysis.revisions.find(item => item.id === revision.predecessorRevisionId)
     const event = analysisReviewEvent(
@@ -430,7 +433,14 @@ export async function readJourneyChatFocus({
       card: (
         <>
           <ChatAnalysisReviewCard events={[event]} expected={expected} />
-          {setup.needsTargetUrl ? (
+          {unsupported ? (
+            <Link
+              className="text-sm text-primary underline underline-offset-4"
+              href={`/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(projectId)}#analysis`}
+            >
+              Review {unsupported === 1 ? 'a criterion' : `${unsupported} criteria`} Appraise can’t check
+            </Link>
+          ) : setup.needsTargetUrl ? (
             <Link
               className="text-sm text-primary underline underline-offset-4"
               href={`/quality-journeys/${encodeURIComponent(journeyId)}?project=${encodeURIComponent(projectId)}#analysis`}
@@ -461,7 +471,8 @@ export async function readJourneyChatFocus({
     observation,
     card: (
       <>
-        {activeAnalysis?.decision?.decision === 'APPROVED' &&
+        {stage !== 'ANALYSIS' &&
+          activeAnalysis?.decision?.decision === 'APPROVED' &&
           activeAnalysis.analysisRevisionId === journey.journey.activeRevisionIds.analysis && (
             <AnalysisApprovalReceipt revision={activeAnalysis.revision} />
           )}
