@@ -18,11 +18,29 @@ it('derives the architecture-specific archive and verifies the vendor checksum f
     .mockResolvedValueOnce(new Response(installer))
     .mockResolvedValueOnce(new Response(`${digest}  agent-cli-package.tar.gz\n`))
   vi.stubGlobal('fetch', fetchRelease)
-  await expect(resolveCursorRelease('arm64')).resolves.toEqual({ url: releaseUrl, digest })
+  await expect(resolveCursorRelease('darwin', 'arm64')).resolves.toEqual({ url: releaseUrl, digest })
   expect(fetchRelease.mock.calls.map(([url]) => url)).toEqual(['https://cursor.com/install', `${releaseUrl}.sha256`])
   for (const [, options] of fetchRelease.mock.calls) {
     expect(options).toMatchObject({ redirect: 'error', credentials: 'omit', cache: 'no-store' })
   }
+})
+
+it('reads the Windows installer and derives the archive it names', async () => {
+  const windowsUrl = 'https://downloads.cursor.com/lab/2026.12.23-045d656/windows/x64/agent-cli-package.zip'
+  const fetchRelease = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        "$downloadUrl = 'https://downloads.cursor.com/lab/2026.12.23-045d656/'\r\n$version = '2026.12.23-045d656'\r\n",
+      ),
+    )
+    .mockResolvedValueOnce(new Response(`${digest}  agent-cli-package.zip\n`))
+  vi.stubGlobal('fetch', fetchRelease)
+  await expect(resolveCursorRelease('windows', 'x64')).resolves.toEqual({ url: windowsUrl, digest })
+  expect(fetchRelease.mock.calls.map(([url]) => url)).toEqual([
+    'https://cursor.com/install?win32=true',
+    `${windowsUrl}.sha256`,
+  ])
 })
 
 it.each([
@@ -34,7 +52,7 @@ it.each([
 ])('refuses unsupported installer metadata before fetching a checksum', async body => {
   const fetchRelease = vi.fn(async () => new Response(body))
   vi.stubGlobal('fetch', fetchRelease)
-  await expect(resolveCursorRelease('arm64')).rejects.toThrow('metadata is incompatible')
+  await expect(resolveCursorRelease('darwin', 'arm64')).rejects.toThrow('metadata is incompatible')
   expect(fetchRelease).toHaveBeenCalledTimes(1)
 })
 
@@ -42,7 +60,7 @@ it.each([new Response('missing', { status: 404 }), new Response(`${digest}  anot
   'requires the checksum for the exact release archive',
   async checksum => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(installer)).mockResolvedValueOnce(checksum))
-    await expect(resolveCursorRelease('arm64')).rejects.toThrow(/release (data|checksum)/)
+    await expect(resolveCursorRelease('darwin', 'arm64')).rejects.toThrow(/release (data|checksum)/)
   },
 )
 

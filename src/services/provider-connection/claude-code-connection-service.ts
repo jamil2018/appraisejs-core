@@ -38,7 +38,6 @@ export type ClaudeCodeConnectionStatus = {
   attemptId?: string
   message?: string
   requiresDisconnect?: true
-  hostUnsupported?: true
 }
 
 const windows = process.platform === 'win32'

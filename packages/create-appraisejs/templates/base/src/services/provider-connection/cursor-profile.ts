@@ -1,9 +1,12 @@
 import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
 import { Socket } from 'node:net'
 import { homedir } from 'node:os'
 import path from 'node:path'
+
+import { createWindowsPrivateDirectory, isWindowsPrivate } from '@/lib/windows/private-storage'
 
 import { cursorImageCommand, cursorProfileUnavailable, ensureCursorImageAvailable } from './cursor-disk-image'
 import { acquireCursorProfileLock } from './cursor-profile-lock'
@@ -12,26 +15,26 @@ import { providerSecretVault } from './provider-secret-vault'
 const imageName = 'cursor.sparseimage'
 const keyName = 'vault-id'
 
-export async function cursorPrivateDirectory(directory: string) {
-  await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EEXIST') throw error
-  })
-  const info = await lstat(directory)
-  if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)
-    throw cursorProfileUnavailable()
+/** Private to the current user. Windows has no owner ID or mode bits and compares access rules instead. */
+export function isCursorPrivate(filename: string, info: Stats, kind: 'directory' | 'file') {
+  if (!(kind === 'directory' ? info.isDirectory() : info.isFile() && info.nlink === 1)) return false
+  if (process.platform === 'win32') return isWindowsPrivate(filename, kind)
+  return info.uid === process.getuid?.() && (info.mode & 0o077) === 0
+}
+
+export async function cursorPrivateDirectory(directory: string, options: { writableAtLowIntegrity?: boolean } = {}) {
+  if (process.platform === 'win32') createWindowsPrivateDirectory(directory, options)
+  else
+    await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error
+    })
+  if (!isCursorPrivate(directory, await lstat(directory), 'directory')) throw cursorProfileUnavailable()
   return directory
 }
 
 async function privateFile(filename: string, maxBytes: number) {
   const info = await lstat(filename)
-  if (
-    !info.isFile() ||
-    info.uid !== process.getuid?.() ||
-    info.nlink !== 1 ||
-    (info.mode & 0o077) !== 0 ||
-    info.size < 1 ||
-    info.size > maxBytes
-  ) {
+  if (!isCursorPrivate(filename, info, 'file') || info.size < 1 || info.size > maxBytes) {
     throw cursorProfileUnavailable()
   }
   return filename

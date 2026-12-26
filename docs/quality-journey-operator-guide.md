@@ -305,7 +305,7 @@ AppraiseJS project directory with the project's configured database.
 node scripts/start-local.mjs dev --hostname 127.0.0.1 --port 35968
 ```
 
-On Windows, choose **ChatGPT** or **Claude Code** for the Journey. Grok Build and saved Codex Journeys need a Mac.
+On Windows, choose **ChatGPT**, **Claude Code** or **Grok Build** for the Journey. Saved Codex Journeys need a Mac.
 
 To use Claude Code, install its native CLI for [macOS](../tasks/internal/design/chat-first/provider-proof.md#enable-claude-code-on-macos)
 or [Windows](product/chat.md#connect-a-provider) and start Appraise on loopback with `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true`. Appraise verifies Anthropic's
@@ -314,7 +314,8 @@ Appraise opens the provider's setup guide if sign-in is needed. A connected Clau
 project lookups and managed Journeys. Recovering or reconnecting an interrupted attempt preserves the original
 provider and attempt.
 
-For Grok Build, [connect your Grok Build account](../tasks/internal/design/chat-first/provider-proof.md#enable-grok-build-on-macos) and choose
+For Grok Build, connect your Grok Build account on [macOS](../tasks/internal/design/chat-first/provider-proof.md#enable-grok-build-on-macos)
+or [Windows](product/chat.md#connect-a-provider) and choose
 **Grok Build** in the brief. Appraise verifies the vendor release and checks ACP compatibility automatically.
 
 ChatGPT, Claude Code and Grok Build can reuse verified resources for up to three idle minutes in the same

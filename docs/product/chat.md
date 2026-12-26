@@ -21,7 +21,7 @@ in the provider window. Return to Appraise and wait for the connection and model
 While Appraise checks a connection, you can switch providers or return to your work. If a check fails,
 choose **Try again** on the provider card.
 
-On macOS, opening AI providers starts preparing the public Grok Build CLI in the background. The first
+On macOS and Windows, opening AI providers starts preparing the public Grok Build CLI in the background. The first
 download can be large. Preparation does not start a sign-in. If you see **Preparing**, wait for the
 provider window. You only need to click Connect once.
 
@@ -37,16 +37,19 @@ the pending attempt and lets you reconnect. It does not clear a saved account.
   `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. In PowerShell run
   `$env:APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED='true'; npm run start`. Connect Claude Code in Appraise. The sign-in is
   kept in macOS Keychain or Windows Credential Manager, separate from your own Claude Code sign-in.
-- **Grok Build** — On macOS connect from Appraise so it can stage and verify its CLI bundle.
+- **Grok Build** — On macOS or Windows connect from Appraise so it can stage and verify its CLI bundle.
   An existing desktop sign-in alone does not establish the Appraise connection.
-
-On Windows, connect ChatGPT or Claude Code for Chat and Journeys. Grok Build cannot connect there yet because
-Appraise cannot isolate its command-line tool or protect its saved sign-in as it does on macOS.
 
 Appraise runs Claude Code with its tools turned off. On both systems the operating system also stops it from starting
 other programs and from writing outside its own folders. On macOS the system additionally blocks it from reading your
 other files and from connecting anywhere except Anthropic. Windows has no equivalent, so there Appraise relies on
 Claude Code to respect those two limits. Appraise accepts only a copy that Anthropic signed.
+
+The same differences apply to Grok Build. On Windows it encrypts its sign-in for your Windows account, separate from
+your own Grok Build sign-in, and it starts Windows PowerShell each time to do so. Appraise therefore cannot block other
+programs there as it does on macOS, but they run under the same restrictions. Appraise checks that Windows encryption
+works before each sign-in. If Grok Build ever saves a readable sign-in instead, Appraise deletes it when the command
+ends and you need to connect again.
 
 Select the lookup provider in Chat. Try asking “How many active scenarios are in this project?”
 Check the answer against the local command. If no models appear, check the account and host prerequisites,

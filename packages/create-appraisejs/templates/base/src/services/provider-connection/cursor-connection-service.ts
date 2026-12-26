@@ -19,7 +19,7 @@ function sessionFailure(command: 'login' | 'logout'): CursorConnectionStatus {
     state: 'failed',
     message:
       command === 'login'
-        ? 'Grok Build could not complete sign-in. Make sure this Mac can open its default browser, then try again.'
+        ? 'Grok Build could not complete sign-in. Make sure this computer can open its default browser, then try again.'
         : 'Grok Build could not sign out.',
   }
 }
@@ -29,16 +29,13 @@ export type CursorConnectionStatus = {
   preparing?: true
   attemptId?: string
   message?: string
-  hostUnsupported?: true
 }
 
-// The Grok Build profile needs an encrypted volume and a process sandbox that Appraise only has on macOS.
 const unavailable: CursorConnectionStatus =
   process.platform === 'win32'
     ? {
         state: 'unavailable',
-        hostUnsupported: true,
-        message: 'Grok Build cannot connect on Windows yet. Connect ChatGPT instead.',
+        message: 'Grok Build’s verified CLI could not be prepared on this computer. Check the internet connection.',
       }
     : {
         state: 'unavailable',
