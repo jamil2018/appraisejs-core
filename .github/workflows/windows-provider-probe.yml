@@ -33,9 +33,6 @@ jobs:
         timeout-minutes: 4
         continue-on-error: true
       - run: npx playwright install chromium
-      - run: npx vitest run --bail 3 src/services/coordinator/quality-journey-discovery-browser-production.integration.test.ts
-        timeout-minutes: 3
-        continue-on-error: true
       - name: Simulated Anthropic service
         shell: bash
         run: |

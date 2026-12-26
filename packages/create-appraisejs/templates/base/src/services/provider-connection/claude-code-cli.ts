@@ -10,6 +10,7 @@ import { z } from 'zod'
 import type { ManagedWorkerEffort, ManagedWorkerModel } from '@/lib/quality-journey/managed-worker-preferences'
 import { parseManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
+import { createWindowsPrivateDirectory, isWindowsPrivate } from '@/lib/windows/private-storage'
 
 import {
   claudeCodeJourneyDeadlineMs,
@@ -22,8 +23,8 @@ import { journeyCommentaryInstruction } from './journey-commentary'
 import type { ClaudeNativeSessionDispatch } from './claude-code-native-sessions'
 
 const sandboxExecutable = '/usr/bin/sandbox-exec'
-const maxImageBytes = 512 * 1024 * 1024
-const maxOutputBytes = 256 * 1024
+export const maxImageBytes = 512 * 1024 * 1024
+export const maxOutputBytes = 256 * 1024
 const execute = promisify(execFile)
 const signingRequirement = [
   'anchor apple generic',
@@ -32,7 +33,7 @@ const signingRequirement = [
   'certificate leaf[field.1.2.840.113635.100.6.1.13] exists',
   'certificate leaf[subject.OU] = "Q6L2SF6YDW"',
 ].join(' and ')
-const credentialsFile = '.credentials.json'
+export const credentialsFile = '.credentials.json'
 // Claude Code falls back to a private but plaintext file when Keychain
 // refuses a save. Reject the credential path, including atomic-write siblings.
 const keychainOnly = String.raw`(deny file-read-data file-write* (regex #"/\.credentials\.json"))`
@@ -65,12 +66,17 @@ export class ClaudeCodeJourneyFailure extends Error {
   }
 }
 
-async function rejectPlaintextCredentials(profile: string, command: ClaudeCodeCommand) {
+export async function plaintextCredentials(profile: string) {
   const filename = path.join(profile, credentialsFile)
   const info = await lstat(filename).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
     return undefined
   })
+  return { filename, info }
+}
+
+async function rejectPlaintextCredentials(profile: string, command: ClaudeCodeCommand) {
+  const { filename, info } = await plaintextCredentials(profile)
   if (!info) return
   if (command === 'logout' && info.isFile() && info.uid === process.getuid?.() && info.nlink === 1) {
     await unlink(filename)
@@ -140,7 +146,7 @@ const journeyOutputBytes = 1024 * 1024
 // Each partial message adds a JSON event envelope. Keep the terminal result's original budget.
 const journeyStreamBytes = 16 * journeyOutputBytes
 const journeyInputBytes = 2 * 1024 * 1024
-const printIsolation = [
+export const printIsolation = [
   '--safe-mode',
   '--tools',
   '',
@@ -155,7 +161,7 @@ const printIsolation = [
   'dontAsk',
   '--no-chrome',
 ]
-const modelListRequest =
+export const modelListRequest =
   JSON.stringify({
     type: 'control_request',
     request_id: 'appraise-models',
@@ -203,7 +209,7 @@ export function journeyArguments(schema?: object, options: ClaudeCodeRunOptions 
   ]
 }
 
-const requiredOptions = journeyArguments(
+export const requiredOptions = journeyArguments(
   {},
   {
     journeyModel: 'sonnet',
@@ -213,6 +219,28 @@ const requiredOptions = journeyArguments(
 )
   .filter(arg => arg.startsWith('--'))
   .concat(['--session-id', '--resume'])
+
+export type OwnedJourneyProcess = {
+  child: ChildProcessWithoutNullStreams
+  /** Stops the child and everything it started. */
+  stop: () => void
+  /** False while anything the child started is still running. */
+  drained: () => Promise<boolean>
+}
+
+function startProcessGroup(executable: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) {
+  const child = spawn(executable, args, { cwd: options.cwd, env: options.env, detached: true, stdio: 'pipe' })
+  const signal = (value: NodeJS.Signals | 0) => {
+    try {
+      process.kill(-child.pid!, value)
+      return true
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false
+      throw error
+    }
+  }
+  return { child, stop: () => void signal('SIGKILL'), drained: async () => !signal(0) }
+}
 
 export async function runOwnedJourneyCommand(
   executable: string,
@@ -225,18 +253,23 @@ export async function runOwnedJourneyCommand(
     onChatText?: (text: string) => void
   },
   input: string,
+  start: (
+    executable: string,
+    args: string[],
+    options: { cwd: string; env: NodeJS.ProcessEnv },
+  ) => OwnedJourneyProcess = startProcessGroup,
 ): Promise<ClaudeCodeReply> {
   options.signal?.throwIfAborted()
   options.reportJourneyProgress?.('SENDING_REQUEST')
   options.signal?.throwIfAborted()
-  let child: ChildProcessWithoutNullStreams
+  let owned: OwnedJourneyProcess
   try {
-    child = spawn(executable, args, { cwd: options.cwd, env: options.env, detached: true, stdio: 'pipe' })
+    owned = start(executable, args, { cwd: options.cwd, env: options.env })
   } catch {
     throw new ClaudeCodeJourneyFailure('CHILD_START_FAILED')
   }
-  const pid = child.pid
-  if (!pid) {
+  const { child } = owned
+  if (!child.pid) {
     // Node reports asynchronous spawn failures on the child even when it never assigned a PID.
     child.once('error', () => undefined)
     throw new ClaudeCodeJourneyFailure('CHILD_START_FAILED')
@@ -255,10 +288,9 @@ export async function runOwnedJourneyCommand(
     interrupted = true
     failureReason ??= reason
     try {
-      process.kill(-pid, 'SIGKILL')
-    } catch (error) {
-      // The outcome remains unknown if the owned group cannot be stopped.
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') interrupted = true
+      owned.stop()
+    } catch {
+      // The outcome remains unknown if the owned processes cannot be stopped.
     }
   }
   const timeout = setTimeout(() => stop('CHILD_TIMEOUT'), journeyTimeoutMs)
@@ -304,13 +336,10 @@ export async function runOwnedJourneyCommand(
     stop(failureReason ?? 'CHILD_CLEANUP_UNPROVEN')
     throw new ClaudeCodeJourneyFailure(failureReason ?? 'CHILD_CLEANUP_UNPROVEN')
   }
-  // A successful parent exit is insufficient if a descendant still owns the process group.
-  try {
-    process.kill(-pid, 0)
+  // A successful parent exit is insufficient if something it started is still running.
+  if (!(await owned.drained())) {
     stop('CHILD_CLEANUP_UNPROVEN')
     throw new ClaudeCodeJourneyFailure('CHILD_CLEANUP_UNPROVEN')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
   }
   const response = stream ? stream.finish() : output
   if (Buffer.byteLength(response) > journeyOutputBytes) throw new ClaudeCodeJourneyFailure('OUTPUT_LIMIT')
@@ -322,7 +351,7 @@ const absoluteExecutable = z
   .regex(/^[^\x00-\x1f\x7f]+$/)
   .refine(path.isAbsolute)
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
-type ClaudeImageSource = { executable: string; pin?: string }
+export type ClaudeImageSource = { executable: string; pin?: string }
 
 function isExecutableImage(metadata: Stats) {
   return (
@@ -334,14 +363,18 @@ function isExecutableImage(metadata: Stats) {
   )
 }
 
+export async function locateClaudeImage(installedName: string): Promise<ClaudeImageSource> {
+  const configured = process.env.APPRAISE_CLAUDE_CODE_EXECUTABLE
+  const digest = process.env.APPRAISE_CLAUDE_CODE_SHA256
+  const pin = digest === undefined ? undefined : sha256.parse(digest)
+  const filename = configured ?? (pin ? undefined : path.join(homedir(), '.local', 'bin', installedName))
+  return { executable: await realpath(absoluteExecutable.parse(filename)), pin }
+}
+
 async function resolveImageSource(): Promise<ClaudeImageSource | undefined> {
   if (platform() !== 'darwin') return undefined
   try {
-    const configured = process.env.APPRAISE_CLAUDE_CODE_EXECUTABLE
-    const digest = process.env.APPRAISE_CLAUDE_CODE_SHA256
-    const pin = digest === undefined ? undefined : sha256.parse(digest)
-    const filename = configured ?? (pin ? undefined : path.join(homedir(), '.local', 'bin', 'claude'))
-    const executable = await realpath(absoluteExecutable.parse(filename))
+    const { executable, pin } = await locateClaudeImage('claude')
     if (isExecutableImage(await stat(executable))) return { executable, pin }
   } catch {
     // Missing installations and invalid overrides leave the runtime unavailable.
@@ -474,17 +507,32 @@ export function claudeCodeRuntimePaths(profile: string) {
 
 export async function profileDirectory() {
   const directory = path.join(await realpath(homedir()), '.appraise-claude-code')
-  await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EEXIST') throw error
-  })
-  const metadata = await lstat(directory)
-  if (!metadata.isDirectory() || metadata.uid !== process.getuid?.() || (metadata.mode & 0o077) !== 0) {
-    throw new Error('The Claude Code profile must be a private directory owned by the Appraise user.')
-  }
+  await claudePrivateDirectory(directory)
   return directory
 }
 
-function runCommand(
+/** Only the current user may own or open the entry: uid and mode on Unix, the access list on Windows. */
+export function isClaudePrivate(filename: string, info: Stats, kind: 'directory' | 'file') {
+  if (kind === 'directory' ? !info.isDirectory() : !info.isFile()) return false
+  if (process.platform === 'win32') return isWindowsPrivate(filename, kind)
+  return info.uid === process.getuid?.() && (info.mode & 0o077) === 0
+}
+
+/** Claude Code may write inside these directories, so on Windows they admit its restricted process. */
+export async function claudePrivateDirectory(directory: string) {
+  if (process.platform === 'win32') createWindowsPrivateDirectory(directory, { writableAtLowIntegrity: true })
+  else await makePrivateDirectory(directory)
+  if (!isClaudePrivate(directory, await lstat(directory), 'directory'))
+    throw new Error('Claude Code directories must be private and owned by the Appraise user.')
+}
+
+async function makePrivateDirectory(directory: string) {
+  await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EEXIST') throw error
+  })
+}
+
+export function runCommand(
   executable: string,
   args: string[],
   options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number; signal?: AbortSignal },
@@ -496,7 +544,7 @@ function runCommand(
     const child = execFile(
       executable,
       args,
-      { ...options, encoding: 'utf8', killSignal: 'SIGKILL', maxBuffer: maxOutputBytes },
+      { ...options, encoding: 'utf8', killSignal: 'SIGKILL', maxBuffer: maxOutputBytes, windowsHide: true },
       (error, output) => {
         if (!error) resolve({ exitCode: 0, output })
         else if (typeof error.code === 'number' && !error.killed) resolve({ exitCode: error.code, output })

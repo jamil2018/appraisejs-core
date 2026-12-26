@@ -15,7 +15,7 @@ const site = createServer((request, response) => {
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(`<!doctype html><title>Guest checkout</title><main><h1>Cart: one pen</h1><button type="button">Place order</button><script>document.querySelector('button').onclick = () => { document.querySelector('h1').textContent = 'Order confirmed for one pen' }</script></main>`)
 })
 await new Promise<void>(r => site.listen(0, '127.0.0.1', r))
-const baseUrl = `http://127.0.0.1:${(site.address() as { port: number }).port}`
+const baseUrl = `http://127.0.0.1:${(site.address() as { port: number }).port}/demo`
 execFileSync(process.execPath, ['--import', 'tsx', 'scripts/sync-step-definitions.ts'], { stdio: 'inherit' })
 await createTargetProjectFixture(prisma, { id: targetProjectId, kind: 'LOCAL_WORKSPACE', canonicalIdentity: 'scoped-checkout:' + targetProjectId, canonicalPath: mkdtempSync(path.join(tmpdir(), 'appraise-win-')), displayName: 'Scoped checkout', fingerprint: hash(targetProjectId) })
 await prisma.environment.create({ data: { targetProjectId, baseUrl, name: 'Local checkout' } })
@@ -74,7 +74,7 @@ try {
   await see(page.getByRole('button', { name: 'Approve report and close journey' })).toBeVisible()
   await shot('results')
   await page.goto('/collaboration/ai-providers?provider=claude-code&project=' + targetProjectId)
-  await page.getByRole('button', { name: /Disconnect/ }).first().click()
+  await page.getByRole('button', { name: /Clear local connection/ }).first().click()
   await page.waitForTimeout(6000)
   await shot('disconnected')
   console.log('E2E PASSED')

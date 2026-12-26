@@ -17,6 +17,7 @@ import {
   type ClaudeCodeReply,
   resolveClaudeCodeCli,
 } from './claude-code-cli'
+import { resolveWindowsClaudeCodeCli } from './claude-code-cli-windows'
 import { markChat } from '@/services/conversation/chat-reply-progress'
 import { createNativeModelCatalog } from './native-model-catalog'
 import { bindVerifiedNativeLookup } from './native-lookup-binding'
@@ -40,19 +41,14 @@ export type ClaudeCodeConnectionStatus = {
   hostUnsupported?: true
 }
 
-// Claude Code keeps its sign-in in a plain file on Windows and has no sandbox there, so Appraise
-// cannot protect the connection the way it does with Keychain and sandbox-exec.
-const unavailable: ClaudeCodeConnectionStatus =
-  process.platform === 'win32'
-    ? {
-        state: 'unavailable',
-        hostUnsupported: true,
-        message: 'Claude Code cannot connect on Windows yet. Connect ChatGPT instead.',
-      }
-    : {
-        state: 'unavailable',
-        message: 'Set up a verified Claude Code installation on the Appraise macOS host to connect.',
-      }
+const windows = process.platform === 'win32'
+
+const unavailable: ClaudeCodeConnectionStatus = {
+  state: 'unavailable',
+  message: windows
+    ? 'Install Claude Code for Windows with its native installer, then try again.'
+    : 'Set up a verified Claude Code installation on the Appraise macOS host to connect.',
+}
 
 const authStatus = z.object({
   loggedIn: z.boolean(),
@@ -87,7 +83,7 @@ const subscriptionRequired: ClaudeCodeConnectionStatus = {
 
 const legacyCredential: ClaudeCodeConnectionStatus = {
   state: 'failed',
-  message: 'Clear the previous Claude Code sign-in, then reconnect to store credentials in Keychain.',
+  message: `Clear the previous Claude Code sign-in, then reconnect to store credentials in ${windows ? 'Windows Credential Manager' : 'Keychain'}.`,
   requiresDisconnect: true,
 }
 
@@ -444,8 +440,9 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
         revision += 1
         failure = {
           state: 'failed',
-          message:
-            'Claude Code could not renew access. Check that your Mac keychain is unlocked, then connect Claude Code again.',
+          message: windows
+            ? 'Claude Code could not renew access. Connect Claude Code again.'
+            : 'Claude Code could not renew access. Check that your Mac keychain is unlocked, then connect Claude Code again.',
         }
       },
       async run(
@@ -616,7 +613,9 @@ export function createClaudeCodeConnection(resolveCli: () => Promise<ClaudeCodeC
 const processState = globalThis as typeof globalThis & {
   appraiseClaudeCodeConnection?: ReturnType<typeof createClaudeCodeConnection>
 }
-const connection = (processState.appraiseClaudeCodeConnection ??= createClaudeCodeConnection(resolveClaudeCodeCli))
+const connection = (processState.appraiseClaudeCodeConnection ??= createClaudeCodeConnection(
+  windows ? resolveWindowsClaudeCodeCli : resolveClaudeCodeCli,
+))
 
 export const getClaudeCodeConnection = connection.status
 export const cancelClaudeCodeSignIn = connection.cancel
