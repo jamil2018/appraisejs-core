@@ -24,7 +24,7 @@ import {
 } from './operation-service'
 import { finishCollaborationOperation } from './operation-continuation-service'
 import { resolveDivergenceWithOwnChoices } from './own-resolution-service'
-import { readCollaborationOperation } from './query-service'
+import { readCollaborationChanges, readCollaborationOperation } from './query-service'
 import { cancelCollaborationOperation, retryCollaborationRemoteCheck } from './queue-service'
 import { readCollaborationSyncOverview } from './sync-overview-service'
 import {
@@ -581,6 +581,9 @@ describe.concurrent('two engineers sharing one project', { timeout: 180_000 }, (
     await git(alice.store, 'remote', 'set-url', 'origin', refusing)
     await expect(alice.prepare('PUBLISH')).rejects.toMatchObject({ message: signIn, statusCode: 409 })
     await expect(alice.prepare('RECEIVE')).rejects.toMatchObject({ message: signIn, statusCode: 409 })
+    const refused = (await readCollaborationChanges('target-alice', alice.client))!
+    expect(refused).toMatchObject({ active: null, history: [{ intent: 'RECEIVE', state: 'FAILED' }] })
+    expect((await alice.review(refused.history[0]!.id)).guidance).toBe(`Nothing was received. ${signIn}`)
     expect(await alice.sync()).toMatchObject({ needsRepair: true })
     expect(await git(alice.store, 'rev-parse', 'HEAD')).toBe(head)
     expect(await git(alice.store, 'status', '--porcelain')).toBe('')
