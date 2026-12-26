@@ -1,0 +1,374 @@
+import type { Prisma, ProjectMemoryRevision as Revision } from '@prisma/client'
+import { caseSources, runSources, chatSources } from './sources'
+import { journeySources } from './journeys'
+import { digest, identity, normalize, publicText, routeSchema } from './contracts'
+import type { Source, Entry, Decision } from './types'
+type DB = Prisma.TransactionClient
+export type Scope = { projectId: string; accountKey?: string }
+const local = 'project'
+const partition = (scope: Scope) => (scope.accountKey ? digest('CHATGPT', scope.accountKey) : local)
+type Versions = Map<string, number>
+
+function sourcePointer(scope: Scope, s: Source, versions: Versions) {
+  const entitlement = ['TEST', 'RESULT'].includes(s.kind) ? local : partition(scope)
+  const scopeVersion = versions.get(s.environmentId) ?? 0
+  const id = digest(
+    scope.projectId,
+    entitlement,
+    s.kind,
+    s.sourceId,
+    s.revision,
+    scopeVersion,
+    s.route,
+    s.environmentId,
+  )
+  return {
+    id,
+    targetProjectId: scope.projectId,
+    entitlement,
+    kind: s.kind,
+    sourceId: s.sourceId,
+    revision: s.revision,
+    scopeVersion,
+    environmentId: s.environmentId,
+    route: s.route,
+    identity: identity(s),
+    authority: s.mode,
+    sourceGroup: s.group,
+    recordedAt: s.recordedAt,
+    caseId: s.kind === 'TEST' ? s.sourceId : null,
+  }
+}
+function safe(s: Source) {
+  return (
+    s.subject.length <= 120 &&
+    s.property.length <= 160 &&
+    s.value.length <= 320 &&
+    [s.subject, s.property, s.value].every(publicText) &&
+    routeSchema.safeParse(s.route).success
+  )
+}
+
+async function current(db: DB, scope: Scope, versions: Versions) {
+  const cases = await caseSources(db, scope.projectId)
+  const runs = await runSources(db, scope.projectId)
+  let truncated = false
+  const journeys = await journeySources(db, scope, () => {
+    truncated = true
+  })
+  const live = new Map<string, Source>()
+  const pointers = []
+  for (const s of [...cases.slice(0, 60), ...runs.slice(0, 20), ...journeys.slice(0, 96)].filter(safe)) {
+    const p = sourcePointer(scope, s, versions)
+    if (live.has(p.id)) continue
+    live.set(p.id, s)
+    pointers.push(p)
+  }
+  const omitted = journeys.slice(96)
+  return {
+    live,
+    pointers,
+    partial: truncated || cases.length > 60 || runs.length > 20 || omitted.length > 0,
+    incompleteRules: truncated || omitted.some(s => s.kind === 'REQUIREMENT'),
+  }
+}
+
+// Lazy local index. Only metadata for derived rows is persisted. Provider reads never index or mutate.
+async function indexSources(db: DB, rows: ReturnType<typeof sourcePointer>[]) {
+  if (!rows.length) return
+  const existing = await db.projectMemoryRevision.findMany({
+    where: { id: { in: rows.map(r => r.id) } },
+    select: { id: true },
+  })
+  const seen = new Set(existing.map(r => r.id))
+  const data = rows.filter(r => !seen.has(r.id))
+  if (data.length) await db.projectMemoryRevision.createMany({ data })
+}
+
+function status(row: Revision): Entry['status'] {
+  if (row.kind === 'REQUIREMENT' && !row.route) return 'PROVISIONAL'
+  if (row.authority === 'DIRECT' && ['REQUIREMENT', 'ASSERTION'].includes(row.kind)) return 'ESTABLISHED'
+  return 'PROVISIONAL'
+}
+function reason(kind: string, mode: string) {
+  switch (kind) {
+    case 'REQUIREMENT':
+      return mode === 'DIRECT'
+        ? 'Reviewed criterion. Verify scope before reuse.'
+        : 'Approval provenance ' + mode.toLowerCase() + '. Confirm intent.'
+    case 'TEST':
+      return 'Test intent only. The case title stays local.'
+    case 'OBSERVATION':
+      return 'Observed behavior. Recheck before drawing conclusions.'
+    case 'RESULT':
+      return 'Historical run result only. Recheck current behavior.'
+    case 'INFERENCE':
+      return 'Unverified interpretation. Recheck the source.'
+    default:
+      return mode === 'DIRECT'
+        ? 'Confirmed assertion. Does not authorize execution.'
+        : 'Unconfirmed assertion. Verify before reuse.'
+  }
+}
+function content(row: Revision, source?: Source) {
+  const { subject, property, value: stored } = source ?? row
+  const value = stored ?? ''
+  const preview = row.kind === 'TEST' ? 'Authored case' : value
+  return {
+    preview,
+    subject: subject ?? 'Retired source',
+    property: property ?? row.kind,
+    value,
+  }
+}
+function entry(row: Revision, source: Source | undefined, valid: boolean, href: string): Entry {
+  const mode = row.authority as Entry['mode']
+  return {
+    id: row.id,
+    ...content(row, source),
+    environmentId: row.environmentId,
+    route: row.route,
+    kind: row.kind as Entry['kind'],
+    mode,
+    sourceId: row.sourceId,
+    revision: row.revision,
+    group: row.sourceGroup,
+    href: source?.href ?? href,
+    recordedAt: row.recordedAt.toISOString(),
+    status: status(row),
+    fresh: valid,
+    shareable: valid,
+    reason:
+      row.kind === 'REQUIREMENT' && !row.route
+        ? 'Clarify the applicable page.'
+        : !valid
+          ? 'Source or scope changed, retired or outside this window. Recheck.'
+          : reason(row.kind, mode),
+    predecessor: row.predecessor ?? '',
+  }
+}
+function consolidate(entries: Entry[], retired: string[] = []) {
+  const replaced = new Set([...retired, ...entries.map(row => row.predecessor).filter(Boolean)])
+  const series = new Map<string, Entry[]>()
+  for (const e of entries) {
+    if (replaced.has(e.id)) {
+      Object.assign(e, {
+        status: 'SUPERSEDED',
+        fresh: false,
+        shareable: false,
+        reason: 'Replaced by a later decision.',
+      })
+      continue
+    }
+    if (!e.fresh || !['ASSERTION', 'REQUIREMENT', 'INFERENCE'].includes(e.kind)) continue
+    const key = digest(e.kind, identity(e))
+    const alternatives = series.get(key) ?? []
+    alternatives.push(e)
+    series.set(key, alternatives)
+  }
+  for (const alternatives of series.values()) {
+    if (new Set(alternatives.map(e => normalize(e.value))).size < 2) continue
+    for (const e of alternatives)
+      Object.assign(e, { status: 'DISPUTED', reason: 'Conflicting values in this scope. Ask for clarification.' })
+  }
+  return entries
+}
+
+function scopeIsCurrent(row: Revision, versions: Versions) {
+  return !row.environmentId || versions.get(row.environmentId) === row.scopeVersion
+}
+function resolve(
+  row: Revision,
+  live: Map<string, Source>,
+  messages: Awaited<ReturnType<typeof chatSources>>,
+  versions: Versions,
+) {
+  const source = live.get(row.id)
+  const message = messages.find(m => m.id === row.messageId)
+  const href = message
+    ? '/conversations/' +
+      encodeURIComponent(message.conversation) +
+      '?project=' +
+      encodeURIComponent(row.targetProjectId)
+    : ''
+  let valid = Boolean(source)
+  if (row.value) {
+    valid = row.messageId
+      ? !!message && row.revision === digest(message.text)
+      : row.sourceId === row.id || live.has(row.sourceId)
+  }
+  return entry(row, source, valid && scopeIsCurrent(row, versions), href)
+}
+// Separate budgets for decisions, live evidence and historical pointers. In
+// particular a long series of case edits must not evict the decisions or their
+// retirement markers. History is for local citation only.
+async function revisions(db: DB, scope: Scope, live: Map<string, Source>) {
+  const where = { targetProjectId: scope.projectId, entitlement: { in: [local, partition(scope)] } }
+  const orderBy = [{ recordedAt: 'desc' as const }, { id: 'desc' as const }]
+  const decisions = await db.projectMemoryRevision.findMany({
+    where: { ...where, kind: { in: ['ASSERTION', 'INFERENCE'] } },
+    orderBy,
+    take: 401,
+  })
+  const ids = Array.from(live.keys())
+  const derived = await db.projectMemoryRevision.findMany({
+    where: { ...where, id: { in: ids } },
+    orderBy,
+  })
+  const history = await db.projectMemoryRevision.findMany({
+    where: { ...where, id: { notIn: ids }, kind: { in: ['TEST', 'RESULT', 'OBSERVATION', 'REQUIREMENT'] } },
+    orderBy,
+    take: 101,
+  })
+  const retired = await db.projectMemoryRevision.findMany({
+    where: { ...where, kind: 'RETIREMENT', sourceId: { in: decisions.map(d => d.id) } },
+    select: { sourceId: true },
+  })
+  return {
+    rows: [...decisions.slice(0, 400), ...derived, ...history.slice(0, 100)],
+    limited: decisions.length > 400,
+    partial: history.length > 100,
+    retired: retired.map(r => r.sourceId),
+  }
+}
+
+export async function snapshot(db: DB, scope: Scope, index = false) {
+  const targetProjectId = scope.projectId
+  const environments = await db.environment.findMany({
+    where: { targetProjectId, archivedAt: null },
+    select: { id: true, name: true, scopeVersion: true },
+    orderBy: { id: 'asc' },
+  })
+  const versions = new Map(environments.map(e => [e.id, e.scopeVersion]))
+  const { live, pointers, partial, incompleteRules } = await current(db, scope, versions)
+  if (index) await indexSources(db, pointers)
+  const messages = await chatSources(db, targetProjectId, scope.accountKey)
+  const stored = await revisions(db, scope, live)
+  const linked = [...messages]
+  const ids = stored.rows.flatMap(r => (r.messageId && !messages.some(m => m.id === r.messageId) ? [r.messageId] : []))
+  for (let i = 0; i < ids.length; i += 40)
+    linked.push(...(await chatSources(db, targetProjectId, scope.accountKey, ids.slice(i, i + 40))))
+  const entries = consolidate(
+    stored.rows.map(r => resolve(r, live, linked, versions)),
+    stored.retired,
+  )
+  for (const e of entries) {
+    if (stored.limited || (incompleteRules && e.kind === 'REQUIREMENT')) {
+      e.shareable = false
+      if (e.fresh) {
+        e.status = 'PROVISIONAL'
+        e.reason = 'Incomplete conflict set. Check the sources before reuse.'
+      }
+    }
+  }
+  // Include live unindexed sources too. Another tab can approve a new rule
+  // between local review and a provider continuation without opening memory.
+  const sourceVersion = digest([...live.keys()].sort(), incompleteRules)
+  return {
+    entries,
+    messages,
+    environments,
+    versions,
+    sourceVersion,
+    limited: stored.limited,
+    partial: partial || stored.partial,
+  }
+}
+
+type Snapshot = Awaited<ReturnType<typeof snapshot>>
+function origin(view: Snapshot, d: Decision) {
+  const source = view.entries.find(e => e.id === d.sourceId && e.fresh)
+  const message = view.messages.find(m => m.id === d.sourceId)
+  if (!d.sourceId || message) return { message }
+  if (!source || d.kind !== 'INFERENCE' || source.kind === 'ASSERTION' || source.kind === 'INFERENCE')
+    throw Error('Invalid source')
+  if (source.environmentId !== d.environmentId || source.route !== d.route) throw Error('Source scope changed')
+  return { source }
+}
+type Origin = { message?: Snapshot['messages'][number]; source?: Entry }
+function evidenceLink(d: Decision, id: string, { message, source }: Origin) {
+  if (message)
+    return { sourceId: message.id, messageId: message.id, sourceGroup: message.id, revision: digest(message.text) }
+  if (source)
+    return {
+      sourceId: d.sourceId,
+      caseId: source.kind === 'TEST' ? source.sourceId : null,
+      sourceGroup: source.group,
+      revision: source.revision,
+    }
+  return { sourceId: id, sourceGroup: id, revision: id }
+}
+
+async function retire(
+  db: DB,
+  view: Snapshot,
+  d: Decision,
+  next: { projectId: string; entitlement: string; id: string },
+) {
+  const key = identity(d)
+  const { entitlement, id } = next
+  const prior = view.entries.find(e => e.id === d.predecessor)
+  if (!prior?.fresh || prior.kind !== d.kind || identity(prior) !== key) throw Error('Invalid predecessor')
+  const stored = await db.projectMemoryRevision.findUniqueOrThrow({ where: { id: prior.id } })
+  if (stored.entitlement !== entitlement || (stored.authority === 'DIRECT' && !d.confirm))
+    throw Error('Scope or confirmation changed')
+  // Keep only an opaque retirement marker if a successor is later erased.
+  // Forgetting the new value must never reactivate the policy it corrected.
+  await db.projectMemoryRevision.create({
+    data: {
+      id: digest('retired', prior.id),
+      kind: 'RETIREMENT',
+      targetProjectId: next.projectId,
+      entitlement,
+      sourceId: prior.id,
+      revision: id,
+      identity: key,
+      sourceGroup: prior.id,
+      authority: 'UNKNOWN',
+      environmentId: '',
+      scopeVersion: 0,
+      route: '',
+    },
+  })
+}
+
+export async function record(db: DB, scope: Scope, d: Decision, view: Snapshot) {
+  if (view.limited || (d.environmentId && !view.versions.has(d.environmentId))) throw Error('Review scope')
+  if (d.kind === 'INFERENCE' && d.confirm) throw Error('Inference cannot authorize a requirement')
+  const { message, source } = origin(view, d)
+  const entitlement = message || source ? partition(scope) : local
+  const key = identity(d)
+  const authority = d.confirm ? 'DIRECT' : 'UNKNOWN'
+  const scopeVersion = view.versions.get(d.environmentId) ?? 0
+  const id = digest(
+    scope.projectId,
+    entitlement,
+    key,
+    scopeVersion,
+    normalize(d.value),
+    d.kind,
+    d.sourceId,
+    d.predecessor,
+    authority,
+  )
+  if (view.entries.some(e => e.id === id)) return
+  if (d.predecessor) await retire(db, view, d, { projectId: scope.projectId, entitlement, id })
+  await db.projectMemoryRevision.create({
+    data: {
+      targetProjectId: scope.projectId,
+      id,
+      kind: d.kind,
+      entitlement,
+      subject: d.subject,
+      property: d.property,
+      value: d.value,
+      ...evidenceLink(d, id, { message, source }),
+      authority,
+      predecessor: d.predecessor || null,
+      identity: key,
+      environmentId: d.environmentId,
+      scopeVersion,
+      route: d.route,
+    },
+  })
+}

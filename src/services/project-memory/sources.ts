@@ -1,0 +1,156 @@
+import type { Prisma } from '@prisma/client'
+import { historyScope } from '@/services/conversation/chat-history'
+import { createHash } from 'node:crypto'
+import { digest, publicText, routeSchema } from './contracts'
+import type { Source } from './types'
+
+type DB = Prisma.TransactionClient
+export async function chatSources(db: DB, projectId: string, accountKey?: string, linkedIds?: string[]) {
+  if (!accountKey) return []
+  const scope = historyScope('CHATGPT', createHash('sha256').update(accountKey).digest('hex'))
+  const filter = {
+    conversation: { targetProjectId: projectId },
+    contextJson: null,
+    recordsJson: null,
+    caseDeletionReviewJson: null,
+  }
+  // A picker limit must never retire a confirmed claim or hide an older conflict.
+  const linked =
+    linkedIds &&
+    (await db.projectConversationMessage.findMany({
+      where: { ...filter, role: 'USER', id: { in: linkedIds } },
+      select: { conversationId: true, turnId: true, ordinal: true },
+    }))
+  if (linked && !linked.length) return []
+  const completed = await db.projectConversationMessage.findMany({
+    where: {
+      ...filter,
+      role: 'APPRAISE',
+      OR: linked?.map(({ conversationId, turnId, ordinal }) => ({ conversationId, turnId, ordinal: ordinal + 1 })),
+      chatTurn: { state: 'completed', historyScope: scope },
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { conversationId: true, turnId: true, ordinal: true },
+    take: linked?.length ?? 40,
+  })
+  if (!completed.length) return []
+  const rows = await db.projectConversationMessage.findMany({
+    where: {
+      ...filter,
+      role: 'USER',
+      OR: completed.map(({ conversationId, turnId, ordinal }) => ({ conversationId, turnId, ordinal: ordinal - 1 })),
+    },
+    select: { id: true, content: true, conversationId: true },
+    orderBy: { createdAt: 'desc' },
+    take: linked?.length ?? 40,
+  })
+  return rows
+    .filter(r => publicText(r.content) && r.content.length <= 800 && !r.content.startsWith('/'))
+    .map(r => ({ id: r.id, text: r.content, conversation: r.conversationId }))
+}
+
+// A single typed navigation has a definite target. Never guess from prose,
+// absolute URLs, dynamic inputs, or a flow which can cross multiple pages.
+function caseRoute(steps: { invocationJson: string }[]) {
+  if (steps.length !== 1) return ''
+  try {
+    const invocation = JSON.parse(steps[0].invocationJson)
+    if (invocation?.step?.id !== 'browser.navigation.goto') return ''
+    const route = routeSchema.safeParse(invocation.inputs?.url)
+    return route.success ? route.data : ''
+  } catch {
+    return ''
+  }
+}
+
+export async function caseSources(db: DB, targetProjectId: string): Promise<Source[]> {
+  const rows = await db.testCase.findMany({
+    where: { targetProjectId, archivedAt: null },
+    orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+    take: 61,
+    select: {
+      id: true,
+      title: true,
+      updatedAt: true,
+      archiveVersion: true,
+      steps: { select: { invocationJson: true }, orderBy: { order: 'asc' }, take: 2 },
+      TestSuite: {
+        where: { targetProjectId, archivedAt: null, module: { targetProjectId, archivedAt: null } },
+        orderBy: { id: 'asc' },
+        take: 2,
+        select: { module: { select: { name: true, id: true } } },
+      },
+    },
+  })
+  return rows.flatMap(row => {
+    const [first, second] = row.TestSuite
+    if (!first || second) return []
+    return [
+      {
+        kind: 'TEST' as const,
+        sourceId: row.id,
+        revision: digest(row.updatedAt, row.title, row.archiveVersion, first.module, row.steps),
+        subject: first.module.name,
+        property: 'Test intent',
+        value: row.title,
+        environmentId: '',
+        route: caseRoute(row.steps),
+        mode: 'UNKNOWN' as const,
+        href: '/test-cases/' + encodeURIComponent(row.id) + '?project=' + encodeURIComponent(targetProjectId),
+        group: row.id,
+        recordedAt: row.updatedAt,
+      },
+    ]
+  })
+}
+
+// Only final, healthy run records. Historical outcomes are never used as the expected result.
+export async function runSources(db: DB, targetProjectId: string): Promise<Source[]> {
+  const rows = await db.testRunTestCase.findMany({
+    where: {
+      testRun: {
+        targetProjectId,
+        completedAt: { not: null },
+        evidenceHealth: 'valid',
+        environment: { targetProjectId, archivedAt: null },
+      },
+      testCase: { targetProjectId, archivedAt: null },
+      result: { in: ['PASSED', 'FAILED'] },
+    },
+    orderBy: [{ testRun: { completedAt: 'desc' } }, { id: 'asc' }],
+    take: 21,
+    select: {
+      id: true,
+      result: true,
+      testCaseId: true,
+      testRun: {
+        select: {
+          id: true,
+          completedAt: true,
+          environmentId: true,
+          environmentSnapshotVersion: true,
+          environment: { select: { scopeVersion: true } },
+        },
+      },
+    },
+  })
+  return rows.flatMap(({ testRun: run, ...row }) => {
+    if (run.environment.scopeVersion !== run.environmentSnapshotVersion || !run.completedAt) return []
+    return [
+      {
+        kind: 'RESULT' as const,
+        sourceId: row.id,
+        revision: digest(run.id, run.completedAt, row.result),
+        subject: 'Saved test',
+        property: 'Historical outcome',
+        value: row.result,
+        environmentId: run.environmentId,
+        route: '',
+        mode: 'UNKNOWN' as const,
+        href: '/test-runs/' + encodeURIComponent(run.id) + '?project=' + encodeURIComponent(targetProjectId),
+        group: run.id,
+        recordedAt: run.completedAt,
+      },
+    ]
+  })
+}

@@ -19,6 +19,9 @@ const categories = {
     'review_reusable_step_definitions',
   ],
   workspace: [
+    'read_project_memory',
+    'propose_project_memory',
+    'draft_memory_checks',
     'open_workspace_collection',
     'open_new_record_editor',
     'find_saved_workspace_records',

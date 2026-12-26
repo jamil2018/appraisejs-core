@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { z } from 'zod'
 
 import type { ChatAnalysisQuestion, ChatAnalysisReview } from '@/lib/conversation/analysis-review'
 import {
@@ -147,6 +148,8 @@ export async function approveConversationAnalysis(
     },
     tx,
     trustedHumanCoordinatorSession,
+    // Only saved Chat turns have validated UUIDs. The autonomy service uses its own reserved identity.
+    conversationId === 'autonomy' ? 'DELEGATED' : z.uuid().safeParse(conversationId).success ? 'DIRECT' : 'UNKNOWN',
   )
   if (result.outcome !== 'COMMITTED')
     throw new ServiceError('This review changed. Load the current revision before approving.', 'CONFLICT')

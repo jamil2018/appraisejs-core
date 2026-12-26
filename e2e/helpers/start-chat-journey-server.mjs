@@ -1,5 +1,15 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  readFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, join } from 'node:path'
 
 // Keep the provider double inside a disposable app. The shipped app has no fixture switch.
@@ -40,6 +50,21 @@ if (controlled) {
 // Project chat and the explicit Journey form both offer ChatGPT.
 // Keep its account lookup and dispatch inside this disposable fixture too.
 copyFileSync('e2e/helpers/journey-design-provider.ts', join(app, 'src/services/coordinator/chatgpt-journey-sender.ts'))
+
+if (process.argv[4] === '--memory') {
+  if (!controlled) throw Error('Requires isolated provider')
+  copyFileSync(
+    'e2e/helpers/memory-provider.ts',
+    join(app, 'src/services/provider-connection/chatgpt-connection-service.ts'),
+  )
+  const sender = join(app, 'src/services/conversation/chatgpt-reply-provider.ts')
+  const source = readFileSync(sender, 'utf8')
+  if (!source.includes('transport = fetch')) throw Error('Review controlled provider binding')
+  writeFileSync(
+    sender,
+    "import {transport as fetch} from '../provider-connection/chatgpt-connection-service'\n" + source,
+  )
+}
 
 const server = spawn(
   process.execPath,

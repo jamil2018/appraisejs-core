@@ -28,6 +28,7 @@ const sample = new Date('2026-10-25T00:00:00.000Z')
 const modelNames = [
   'targetProject',
   'projectConversation',
+  'projectMemoryRevision',
   'projectConversationMessage',
   'projectConversationRead',
   'module',
@@ -224,6 +225,7 @@ function noWrites() {
 }
 function populate() {
   const owned = { targetProjectId, archivedAt: null, collaborationManaged: false }
+  rows.projectMemoryRevision = [{ id: 'memory', targetProjectId, messageId: 'conversation-message', caseId: null }]
   rows.projectConversation = [{ id: 'conversation', targetProjectId }]
   rows.projectConversationMessage = [{ id: 'conversation-message', conversationId: 'conversation' }]
   rows.projectConversationRead = [
@@ -386,6 +388,7 @@ describe('Target deletion exact owner effects', () => {
       deleted: expected,
     })
     expect(calls.filter(call => call.startsWith('write:')).map(call => call.split(':')[1])).toEqual([
+      'projectMemoryRevision',
       'projectResourceImport',
       'projectConversationRead',
       'projectConversationMessage',

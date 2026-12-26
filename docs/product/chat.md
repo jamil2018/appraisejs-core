@@ -11,6 +11,38 @@ and a validated summary to the selected provider. See [command data boundaries](
 
 Select the project, then ask “Check the latest test results for password reset”. Use a saved module, suite or scenario name for the most precise match. Chat shows matching test counts separately from the whole run and links to available records. A newer pending run can appear before an older completed run. A title-only match cannot establish a feature pass. See [feature results](../chat-project-tools.md#feature-results).
 
+## Project memory
+
+Open **Project memory** in a Chat, Journey or test case. **Browse** and **Record** work locally.
+Expand **Provenance** for the source, revision and evidence group. Matching groups share an origin.
+A saved case describes test intent. A browser observation describes what happened on a particular
+page. Either can prompt investigation. Neither defines the expected outcome.
+
+1. In **Record**, enter a subject, property and value. Choose a source and the narrowest applicable
+   environment and route. Use **Save provisional** when uncertain. **Confirm assertion** records your
+   decision locally. Journey approval and execution still require their normal steps.
+2. To correct an assertion, choose it under **Corrects**. Keep the same subject, property and scope.
+   For a Chat assertion, select a new eligible message using the same account. History preserves
+   the predecessor. **Forget** under Provenance removes that saved entry. The original Chat,
+   Journey, case or run has its own retention rules.
+3. In Chat or Journey, choose **Ask** to use the connected ChatGPT account shown in the dialog.
+   Write a question or select one of your eligible messages. Check the displayed question, page and
+   environment. Select up to six entries. Their previews show the fields available to the provider.
+   Saved case titles stay local. Never include secrets or personal information.
+4. Choose **Authorize once**, then **Send**. Edits cancel the grant. Use **Revoke** before sending
+   to prevent dispatch. During a request cancellation is best effort. Already transmitted data
+   cannot be recalled. Another question needs a new decision.
+5. Review any proposal before saving it. Compare suggested checks with current evidence, then
+   transfer the checks you want into the Journey brief for ordinary review. Observations,
+   inferences and delegated decisions require verification. Resolve disputed values before reuse.
+
+For example, select the approved shipping criterion and recent quotes and ask which carts to
+check. If the observed discount starts early, preserve the criterion and investigate the difference.
+A design suggestion never produces an execution verdict.
+
+The [tool contract and limits](../chat-project-tools.md#project-memory-requests) describe supported
+providers and the bounded source window. Live-provider qualification is pending.
+
 ## Connect a provider
 
 Provider workflows are previews. Live qualification is pending. Use authorized test data only.

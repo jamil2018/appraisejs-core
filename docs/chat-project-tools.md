@@ -147,3 +147,35 @@ All three provider selections share the local pruning request handler and the sc
 The comparison considers up to 2,000 active cases in one project. It skips ambiguous module membership, compares inside a module, and presents up to 12 suggestions at once. A review digest binds the project, both definitions, source evidence, guard epochs, run activity and repository revision. Confirmation repeats the comparison and the relevant ownership checks in an Appraise transaction. Coverage-only retirement keeps the authored case active. A later historical results lookup recommends the confirmed successor only while its reviewed version is current. Guarded archive updates the archive timestamp and version. Neither operation deletes tests or rewrites run evidence. Project and test deletion owners may clean up dismissals only as part of an otherwise authorized deletion. Confirmed replacements are retained history.
 
 The reports and execution catalogues expose `review_feature_history` for provider-selected questions about changes since testing. The result opens a local panel. Git paths, subjects, source and extracted symbols stay outside the provider tool projection. A feature of `*` requests all active modules. Appraise groups identical baselines and queries the committed range through a pinned local HEAD. A single comparison supports 1,024 commits and 8,192 file changes, subject to Git output and runtime limits. Oversized ranges are reported as unavailable. Hidden, generated, dependency and unsupported paths are counted as exclusions. The panel separates code-based retest suggestions from path and subject clues. Appraise reads regular Git blobs by full object ID, checks content hashes, filters sensitive paths and text, and parses supported JS/TS sources locally. Each commit is compared to its first parent, replaying branch-specific file inventories in topological order. Line changes and enclosing declarations supply direct matches. Reverse imports on both sides include re-exports, CommonJS, literal dynamic imports and supported aliases from the nearest tsconfig.json or jsconfig.json. Directly imported JSON, CSS, SCSS and Less files can also lead back to JS/TS consumers. Stylesheet-internal dependencies, inherited config and dynamic runtime resolution may be missed. Matching uses case, module, suite, step and locator labels. No raw diffs or source-derived identifiers are saved in Chat. The review reports partial analysis for exclusions and limits. Each range supports up to 5,000 blob versions, 192 KiB per blob, 16 MiB of source and 32 starting trees. The import traversal visits up to 1,000 consumers and 32 files per chain. Unresolved runtime dependencies and additional languages may need manual review. Decisions recheck the local head before the transaction and the run baselines inside it.
+
+## Project memory requests
+
+The [Project memory dialog](product/chat.md#project-memory) offers an isolated request on Chat and
+Journey pages. Ordinary Send, background Journey workers, title generation and native CLI calls have no
+new data grant. The ChatGPT integration uses the signed-in Responses transport, workspace discovery and
+the existing four-call budget. Existing Journey discussion and Chat context remain separate. Memory
+requests run without prior history, resumable provider sessions, secondary workers or ordinary tools.
+Requests produce local advice and optional drafts. They never advance a stage.
+
+A one-use authorization expires after two minutes. The process retains a fingerprint rather than
+question text. The active project, page context, ChatGPT profile, applicable model, source versions,
+selected fields, question and environment scope must still match. The provider receives the question
+and tool definitions. A valid `read_project_memory` call may then retrieve the selected subject,
+property, preview, route, kind, status, approval mode, citation and group. IDs are for correlation.
+Project and account IDs, unrelated turns, raw reports, selectors and private browser sessions are
+excluded. `propose_project_memory` and `draft_memory_checks` return local suggestions. Only the user
+can save a proposal. The account's supported lookup model is used on new pages. Existing discussions
+use a compatible bound ChatGPT model. Native tool-result transfer requires separate review.
+
+SQLite stores explicit claims and pointers to derived evidence. Commands that delete source messages
+or cases cascade to their linked entries. The index refreshes when opened or refreshed. It reads
+up to 40 completed eligible message pairs, 60 active case candidates, 20 healthy completed run links,
+12 public Journey candidates, 96 Journey fields and 100 older evidence pointers per view. Linked
+Chat sources are revalidated separately from the picker. A single typed navigation can bind test
+intent to a page. Ambiguous cases are excluded from page-specific advice. When Journey coverage
+is incomplete, requirement sharing is withheld. Optional evidence limits leave decisions available.
+Above 400 saved assertions and inferences, sharing and new decisions pause to avoid hidden conflicts. Existing approvals with unknown
+provenance remain unverified. A change to a case, active discovery, module, grant, account or
+environment can retire its supporting evidence. Source pointers enable citation without storing a
+second copy of a title, transcript or browser capture. A historical pointer cannot recreate deleted
+content.

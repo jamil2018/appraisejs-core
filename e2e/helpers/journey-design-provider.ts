@@ -122,7 +122,24 @@ function fixturePlan(objective: string, followup: boolean) {
   }
 }
 
+function shippingPlan(objective: string) {
+  const label = 'The Explore heading is visible to visitors.'
+  const brief = objective.split('. ')[0]
+  // An example pair is a different property from the shipping policy.
+  // Reusing the policy ID would manufacture a disputed requirement.
+  const property = brief.startsWith('Expect ') ? 'examples' : 'minimum'
+  const criteria = brief.includes('$') ? [[property, brief + '. ' + label, label]] : [['heading', label]]
+  return {
+    ask: false,
+    dynamic: false,
+    criteria,
+    included: ['/shipping'],
+    constraints: ['Anonymous read-only inspection only.'],
+  }
+}
+
 function planFor(objective: string, followup: boolean) {
+  if (objective.includes('/shipping')) return shippingPlan(objective)
   if (objective.startsWith('Check the cart')) return cartPlan(followup)
   if (objective.startsWith('Check adding to the cart')) return shoppingPlan
   return objective.startsWith('Check shopping') ? shopPlan : fixturePlan(objective, followup)

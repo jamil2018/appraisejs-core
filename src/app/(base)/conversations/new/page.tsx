@@ -1,3 +1,4 @@
+import { ProjectMemory } from '@/components/project-memory/project-memory'
 import { History } from 'lucide-react'
 import type { Metadata } from 'next'
 import Image from 'next/image'
@@ -48,6 +49,7 @@ export default async function NewConversationPage({
       )}
     >
       <ProjectSelector projects={projects} cookieProjectId={project.id} composer className="h-8" />
+      <ProjectMemory context={{ projectId: project.id }} compact />
       <WorkspaceHistorySearch
         key={JSON.stringify([project.id, params.history, params.q, params.page])}
         projectId={project.id}
