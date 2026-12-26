@@ -26,7 +26,10 @@ it.skipIf(process.platform !== 'win32')('inherits a private DACL for Windows run
   try {
     const root = path.join(parent, 'run with spaces 天')
     await checkWindowsCapsuleAccess(root)
-    const file = path.join(root, 'run.json')
+    // Run folders sit deep enough to pass the 260 characters that Windows allows by default.
+    const nested = path.join(root, 'a'.repeat(120), 'b'.repeat(120))
+    await fs.mkdir(nested, { recursive: true })
+    const file = path.join(nested, 'run.json')
     await fs.writeFile(file, '{}')
     await checkWindowsCapsuleAccess(root, [file])
     await expect(checkWindowsCapsuleAccess(root, [path.join(root, 'missing')])).rejects.toThrow()

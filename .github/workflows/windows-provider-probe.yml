@@ -23,7 +23,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx prisma generate
-      - run: npx tsx .github/probe/acl.mts
       - name: Download Claude Code for Windows
         run: |
           New-Item -ItemType Directory "$env:RUNNER_TEMP/claude" | Out-Null

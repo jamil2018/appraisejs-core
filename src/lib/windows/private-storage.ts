@@ -114,7 +114,8 @@ export function isWindowsPrivate(filename: string, kind: Kind): boolean {
   if (!path.isAbsolute(filename)) return false
   const descriptor: unknown[] = [null]
   // SE_FILE_OBJECT. A missing entry or a volume without access control is never private.
-  if (namedSecurity(filename, 1, ownerAndDacl, null, null, null, null, descriptor) !== 0) return false
+  // The namespaced form also reaches paths beyond the 260 characters that Windows otherwise allows.
+  if (namedSecurity(path.toNamespacedPath(filename), 1, ownerAndDacl, null, null, null, null, descriptor) !== 0) return false
   try {
     return acceptedRules(kind).has(describe(descriptor[0]))
   } finally {
@@ -134,7 +135,7 @@ export function createWindowsPrivateDirectory(
   if (!path.isAbsolute(directory)) throw new Error('A private Windows directory needs an absolute path.')
   const rule = directoryRule(currentUserSid()) + (options.writableAtLowIntegrity ? lowIntegrity : '')
   return withDescriptor(rule, descriptor => {
-    if (createDirectory(directory, { length: attributesSize, descriptor, inherit: 0 })) return 'created'
+    if (createDirectory(path.toNamespacedPath(directory), { length: attributesSize, descriptor, inherit: 0 })) return 'created'
     // ERROR_ALREADY_EXISTS. The caller still has to verify what is there.
     if (lastError() === 183) return 'exists'
     throw new Error('The private Windows directory could not be created.')
