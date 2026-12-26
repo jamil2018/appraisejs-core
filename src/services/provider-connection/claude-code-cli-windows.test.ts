@@ -2,10 +2,13 @@ import { createHash } from 'node:crypto'
 import { copyFile, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
+import { text } from 'node:stream/consumers'
 import { Entry } from '@napi-rs/keyring'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { profileDirectory } from './claude-code-cli'
+import { spawnConfinedWindowsProcess } from '@/lib/windows/process-job'
+
+import { assertClaudeCodeJourneyRequest, journeyArguments, profileDirectory } from './claude-code-cli'
 import { resolveWindowsClaudeCodeCli } from './claude-code-cli-windows'
 
 // These run the published Claude Code for Windows. The sign-in is made up and never leaves the machine.
@@ -74,5 +77,17 @@ describe.skipIf(process.platform !== 'win32' || !installed)('Claude Code on Wind
     await copyFile(process.execPath, other)
     vi.stubEnv('APPRAISE_CLAUDE_CODE_EXECUTABLE', other)
     expect(await resolveWindowsClaudeCodeCli()).toBeUndefined()
+  })
+
+  it('delivers the largest accepted schema and refuses a larger one before starting', async () => {
+    const quotes = (count: number) => ({ description: '"'.repeat(count) })
+    expect(() => assertClaudeCodeJourneyRequest('prompt', quotes(7_600))).toThrow('schema is too large')
+    const schema = quotes(7_400)
+    expect(() => assertClaudeCodeJourneyRequest('prompt', schema)).not.toThrow()
+    const args = journeyArguments(schema, { journeyModel: 'sonnet', journeyEffort: 'low' })
+    const echo = ['-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', '--', ...args]
+    const { child } = spawnConfinedWindowsProcess(process.execPath, echo, { cwd: home, env: process.env })
+    child.stdin.end()
+    expect(JSON.parse(await text(child.stdout))).toEqual(args)
   })
 })

@@ -9,11 +9,15 @@ const { fixtureResponse } = fixture && fixture !== '-' ? await import(pathToFile
 const log = line => { console.log(line); if (logFile) appendFileSync(logFile, line + '\n') }
 const textOf = content => (typeof content === 'string' ? content : content.filter(b => b.type === 'text').map(b => b.text).join('\n\n'))
 const other = { account: { uuid: randomUUID(), email: 'simulated@example.test', has_claude_max: true }, organization: { uuid: randomUUID(), organization_type: 'claude_max' } }
+function plainText(request) {
+  if (!JSON.stringify(request.system).includes('Appraise Journey role')) return 'Simulated Claude reply on Windows.'
+  return JSON.stringify(fixtureResponse(textOf(request.messages.at(-1).content)))
+}
 function answer(request) {
   const { content } = request.messages.at(-1)
   const tool = request.tools?.find(t => t.name === 'StructuredOutput')
   if (Array.isArray(content) && content.some(b => b.type === 'tool_result')) return { type: 'text', text: 'Done.' }
-  if (!tool) return { type: 'text', text: 'Simulated Claude reply on Windows.' }
+  if (!tool) return { type: 'text', text: plainText(request) }
   return { type: 'tool_use', id: 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24), name: tool.name, input: fixtureResponse(textOf(content)) }
 }
 function stream(res, request, block) {
