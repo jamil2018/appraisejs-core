@@ -6,6 +6,7 @@ import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
 import { automaticDesignVersion, saveJourneyDesigner } from './journey-design-service'
 import { pendingBrowserPage } from './analysis-browser-grant'
+import { readAutonomousStep, takeAutonomousStep, type AutonomousStep } from './journey-autonomy-service'
 import { readRequestedRetry, renewRequestedRetryLease } from './app-managed-ended-request'
 import { startAppManagedAnalysis } from './app-managed-analysis-service'
 import { startAppManagedDiscovery } from './app-managed-discovery-service'
@@ -42,6 +43,10 @@ type Role =
   | 'EXPLORE_PREPARATION_RECOVERY'
   | 'TRIAGER'
   | 'VERIFIED_AUTOMATION_REPAIR'
+  | AutonomousStep
+
+/** Every role of an uninterrupted Journey, with the three reviews its autonomy setting may take. */
+const continuationLimit = 9
 
 async function readContinuationCandidate(
   input: Input,
@@ -189,9 +194,12 @@ async function readContinuationCandidate(
       !work.some(item => item.role === 'TRIAGER' && item.currentAttempt > 0)
     )
       role = 'TRIAGER'
+    // No agent has work left here, so a person's review is next. Their autonomy setting may take it for them.
+    const autonomous = role ? null : await readAutonomousStep(journey, tx)
+    role ??= autonomous
     if (!role) return pause(reason)
     const availability =
-      role === 'DISCOVERY_CAPTURE'
+      role === 'DISCOVERY_CAPTURE' || autonomous
         ? 'READY'
         : await readAppManagedWorkerAvailability({ ...input, reconcilingRejectedAttemptId }, tx)
     return {
@@ -272,6 +280,10 @@ async function dispatchNext(
     case 'TEST_SCENARIO_DESIGNER':
     case 'AUTOMATOR':
       return dispatchScenarioAutomation({ ...next, role: next.role }, client)
+    case 'APPROVE_CRITERIA':
+    case 'APPROVE_SCENARIOS':
+    case 'START_RUN':
+      return takeAutonomousStep(next, next.role, client)
     case 'TRIAGER': {
       const triage = await startAppManagedTriage(next, client)
       return !(triage && 'awaitingOperator' in triage && triage.awaitingOperator)
@@ -279,12 +291,15 @@ async function dispatchNext(
   }
 }
 
-/** Bounded local continuation. Review, authenticated access, consent and recovery remain explicit human gates. */
+/**
+ * Bounded local continuation. Review and consent are human gates unless the person raised this Journey's autonomy.
+ * Authenticated access and recovery always are.
+ */
 export async function continueAppManagedJourney(input: Input, client: PrismaClient = prisma) {
   logManagedJourney('continuation.started', input)
   let current = input
   const completed: Role[] = []
-  for (let remaining = 6; remaining > 0; remaining--) {
+  for (let remaining = continuationLimit; remaining > 0; remaining--) {
     const candidate = await readContinuationCandidate(current, client, 'dispatch')
     if (candidate?.availability === 'CAPACITY') {
       await queueWorker(current, client)
@@ -321,7 +336,7 @@ export async function continueAppManagedJourney(input: Input, client: PrismaClie
     })
     current = { ...input, expectedStateHash: journey.stateHash }
   }
-  if (completed.length === 6) logManagedJourney('continuation.limit', input)
+  if (completed.length === continuationLimit) logManagedJourney('continuation.limit', input)
   return { completed }
 }
 

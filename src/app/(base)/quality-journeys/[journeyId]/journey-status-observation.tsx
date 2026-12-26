@@ -8,7 +8,8 @@ import type { QualityJourneyStatusSnapshot } from '@/services/coordinator/qualit
 
 const INITIAL_POLL_DELAY_MS = 10_000
 const MAX_POLL_DELAY_MS = 60_000
-const inlineReviewStages = new Set(['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'REPORT_REVIEW'])
+// A run can start without a click, and its tests can ask the person before they change data.
+const inlineStages = new Set(['ANALYSIS_REVIEW', 'SCENARIO_REVIEW', 'EXECUTION', 'REPORT_REVIEW'])
 
 function preparationJustCompleted(scope: ObservationScope, snapshot: QualityJourneyStatusSnapshot) {
   // Preparation can finish while the page loads, which pairs prepared tests with the earlier Journey version.
@@ -60,7 +61,7 @@ function hasNewInlineWork(scope: ObservationScope, snapshot: QualityJourneyStatu
   const stage = snapshot.lifecycle.stage
   if (scope.unifiedDesign && stage === 'DISCOVERY' && scope.stage !== stage) return true
   if (scope.stage === 'EXECUTION' && stage === 'TRIAGE') return true
-  if (stage !== scope.stage && inlineReviewStages.has(stage)) return true
+  if (stage !== scope.stage && inlineStages.has(stage)) return true
   if (recoveryJustBecameAvailable(scope, snapshot)) return true
   if (preparationJustCompleted(scope, snapshot) || preparationJustStopped(scope, snapshot)) return true
   return hasNewJourneyAttention(scope, snapshot.attention)

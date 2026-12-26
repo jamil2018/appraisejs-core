@@ -4,6 +4,7 @@ import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
 import { listJourneyTemplates } from '@/services/coordinator/journey-template-service'
 import Link from 'next/link'
 
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { withProjectScope } from '@/lib/project-scope'
 import { readManagedJourneyProviderChoices } from '@/services/coordinator/app-managed-journey-provider-cache'
 import { getQualityJourneyDraft } from '@/services/coordinator/quality-journey-draft-service'
@@ -14,9 +15,12 @@ export async function JourneyBriefOffer({
   offer,
   projectId,
   conversationId,
+  autonomy,
 }: {
   projectId: string
   conversationId: string
+  /** The setting saved with this chat. */
+  autonomy?: JourneyAutonomy
 } & (
   | { draftId: string; offer?: never }
   | {
@@ -48,6 +52,7 @@ export async function JourneyBriefOffer({
       projectId={projectId}
       draft={draft}
       defaultSelection={offer?.selection}
+      defaultAutonomy={autonomy}
       chatOffer={
         offer
           ? {

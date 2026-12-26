@@ -516,6 +516,10 @@
     {
       "name": "20261225130000_report_list_page_index",
       "checksum": "3bf5d52b455ad34e85bd9d261a3b9064c002269da1089c560e12dbae88d0c251"
+    },
+    {
+      "name": "20261226120000_journey_autonomy",
+      "checksum": "35afad5abf2c1ed72eb9ce2b0b093c6230bc892a50b31b4d49e8d12e9e74fa66"
     }
   ]
 }

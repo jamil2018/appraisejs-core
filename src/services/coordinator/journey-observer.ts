@@ -3,6 +3,7 @@ import {
   publicReadPath,
   publicTerm,
 } from '../../../packages/cucumber-runtime/src/verified-navigation'
+import { seriousControl } from '../../../packages/cucumber-runtime/src/sensitive-actions'
 import { visibleExamples } from './journey-public-examples'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -199,7 +200,6 @@ function captureState(
 
 type Session = {
   discoverEmpty?: boolean
-  effectGrant?: ObserverHooks['effectGrant']
   scope: ObserverScope
   page: Page
   doc: DocumentReader
@@ -227,15 +227,11 @@ export function unresolvedCheck({ id, kind, region = 'main' }: ObserverProbe, re
 async function verify(
   probe: ObserverProbe,
   initial: Capture | null,
-  { scope, page, doc, guard, state, act, effectGrant, discoverEmpty }: Session,
+  { scope, page, doc, guard, state, act, discoverEmpty }: Session,
 ): Promise<ObserverCheck> {
   const { kind, query = '', region = 'main', id } = probe
   const result = unresolvedCheck(probe, 'NO_OBSERVATION')
   function end(reason: string, status: ObserverCheck['status'] = 'UNRESOLVED', signal?: string) {
-    if (guard.pendingEffect && reason === 'ACTION_PERMISSION_REQUIRED') {
-      result.effect = guard.pendingEffect
-      status = 'PERMISSION'
-    }
     result.status = status
     result.reason = reason
     if (signal) result.signal = signal
@@ -297,7 +293,8 @@ async function verify(
     if (!target || !probe.fieldName || !target.node.locator) return end('TARGET_NOT_ACTIONABLE')
     if (target.destination && !publicControlDestination(target.destination))
       return end('PROTECTED_DESTINATION', 'PERMISSION')
-    if (needsInteractionPermission(probe.fieldName)) {
+    const sensitive = needsInteractionPermission(probe.fieldName) || seriousControl(probe.fieldName)
+    if (needsInteractionPermission(probe.fieldName) && kind === 'type') {
       if (!probe.interactionApproved) return end('ACTION_PERMISSION_REQUIRED', 'PERMISSION')
       result.bindings.permission = 'approved'
     }
@@ -311,7 +308,7 @@ async function verify(
           route: probe.route,
           destination: target.destination,
           control: target.node.locator!,
-          allowOnce: effectGrant?.probeId === id ? effectGrant.digest : undefined,
+          sensitive,
           discoverNavigation: kind === 'activate',
           ...(kind === 'type' && { query }),
         })
@@ -319,16 +316,25 @@ async function verify(
       }))
     )
       return end(guard.blocked ?? 'STALE_TARGET')
-    const changed = await state.inspect(s => interactionSignals(s, probe.expected).length > 0, {
-      action,
-      before: initial,
-      targetRef: target.node.ref,
-      query,
-    })
+    const changed = await state.inspect(
+      s => !!guard.pendingEffect || interactionSignals(s, probe.expected).length > 0,
+      {
+        action,
+        before: initial,
+        targetRef: target.node.ref,
+        query,
+      },
+    )
     guard.disarm()
     const issue = record(changed)
     if (!changed || issue) return end(issue ?? 'CAPTURE_UNAVAILABLE')
     if (kind === 'type' && !changed.observation.transition?.inputAccepted) return end('FIELD_VALUE_UNCONFIRMED')
+    if (guard.pendingEffect) {
+      // The change was held here. The run asks a person before sending it, then checks the approved result.
+      result.effect = guard.pendingEffect
+      result.bindings.permission = 'ask'
+      return end('ASKS_DURING_RUN')
+    }
     const signals = interactionSignals(changed.sample, probe.expected)
     if (signals.length !== 1) return end(signals.length ? 'AMBIGUOUS_SIGNAL' : 'SIGNAL_NOT_FOUND')
     const signal = signals[0]
@@ -707,7 +713,6 @@ export async function observeJourney(
             : await verify(item, resourceFailure ? null : (initial[offset] ?? null), {
                 scope,
                 discoverEmpty,
-                effectGrant: hooks.effectGrant,
                 page,
                 doc,
                 guard,

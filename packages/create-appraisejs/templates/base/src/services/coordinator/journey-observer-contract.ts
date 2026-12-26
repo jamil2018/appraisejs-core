@@ -90,7 +90,6 @@ export type ObserverCheck = {
 type Hook<T> = (input: T) => Promise<void> | void
 export type ObserverHooks = {
   discoverEmpty?: true
-  effectGrant?: { probeId: string; digest: string }
   before: Hook<ObserverEvent>
   after: Hook<ObserverEvent>
   observe: Hook<ObserverObservation>

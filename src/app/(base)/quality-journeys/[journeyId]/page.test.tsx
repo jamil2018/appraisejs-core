@@ -196,6 +196,7 @@ const journey = (overrides: Record<string, unknown> = {}) => ({
     journeyId: 'journey-1',
     stage: 'ANALYSIS_REVIEW',
     hostingMode: 'APP_SERVER_LOCAL_V1',
+    autonomy: 'ASK',
     version: 1,
     stateHash: digest('a'),
     activeRevisionIds: {},

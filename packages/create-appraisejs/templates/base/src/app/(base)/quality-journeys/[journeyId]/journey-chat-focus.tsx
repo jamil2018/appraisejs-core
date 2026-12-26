@@ -11,6 +11,7 @@ import { qualityJourneyRemediationScope } from '@/services/coordinator/quality-j
 import { getQualityJourneyScenarioPortfolio } from '@/services/coordinator/quality-journey-scenario-service'
 import { getQualityJourney } from '@/services/coordinator/quality-journey-service'
 import { getQualityJourneyTriage } from '@/services/coordinator/quality-journey-triage-service'
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { ServiceError } from '@/services/shared/errors'
 import prisma from '@/config/db-config'
 import type { ChatAnalysisQuestion, ChatAnalysisReview } from '@/lib/conversation/analysis-review'
@@ -48,6 +49,7 @@ type JourneyChatFocusView = {
     stateHash: string
     executionCycleId?: string
     liveProgress: boolean
+    autonomy: JourneyAutonomy
   }
   card: React.ReactNode
   analysisQuestion?: ChatAnalysisQuestion
@@ -79,6 +81,7 @@ export async function readJourneyChatFocus({
     liveProgress: journey.journey.hostingMode === 'APP_SERVER_LOCAL_V1' && journey.journey.status === 'ACTIVE',
     version: journey.journey.version,
     stateHash: journey.journey.stateHash,
+    autonomy: journey.journey.autonomy,
   }
   const chatExecution = savedConversationId
     ? await readConversationExecution({ ...scope, conversationId: savedConversationId })

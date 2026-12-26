@@ -159,6 +159,11 @@ export default async function ConversationPage({
       runStopReview={runStopReview}
       allowProviderReply={!journeyId && !context && !collaborationReview}
       initialReplySelection={conversation.replySelection}
+      journeyAutonomy={
+        journeyFocus?.observation.liveProgress && journeyFocus.observation.stage !== 'CLOSED'
+          ? { journeyId: journeyFocus.observation.journeyId, autonomy: journeyFocus.observation.autonomy }
+          : undefined
+      }
     />
   )
   const chat = (

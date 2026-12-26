@@ -8,6 +8,7 @@ import { BrowserName } from './types.ts'
 import { startRuntimeTrace, stopRuntimeTrace } from './trace-policy.ts'
 import { CustomWorld } from './world.ts'
 import { guardVerifiedRun, type VerifiedRun } from './verified-run.ts'
+import { askPermission, permissionWaitMs } from './run-permission.ts'
 
 let policies: Map<string, VerifiedRun> | undefined
 const caseIds = new WeakMap<CustomWorld, string>()
@@ -123,7 +124,7 @@ Before(async function (this: CustomWorld, scenario) {
     })
     this.page = await this.context.newPage()
     caseIds.set(this, policy.caseId)
-    verified.set(this, await guardVerifiedRun(this.page, policy))
+    verified.set(this, await guardVerifiedRun(this.page, policy, askPermission))
     return
   }
   this.context = await browser.newContext()
@@ -160,7 +161,8 @@ BeforeStep(async function (this: CustomWorld, result) {
   await guard.before(result.pickle.steps.findIndex(step => step.id === result.pickleStep.id))
 })
 
-AfterStep(async function (this: CustomWorld, result) {
+// A run can wait here while a person decides about up to three requests.
+AfterStep({ timeout: 3 * permissionWaitMs + 60_000 }, async function (this: CustomWorld, result) {
   const status = result.result?.status
   if (policies && status === 'PASSED')
     await verified.get(this)!.after(result.pickle.steps.findIndex(step => step.id === result.pickleStep.id))

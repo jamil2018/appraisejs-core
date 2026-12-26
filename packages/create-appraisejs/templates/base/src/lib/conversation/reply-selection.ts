@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { journeyAutonomySchema } from '@/lib/quality-journey/autonomy'
 import { managedWorkerModelOptions, managedWorkerModelSchema } from '@/lib/quality-journey/managed-worker-preferences'
 
 import { isChatGptReplyModel } from './reply-selection-models'
@@ -18,9 +19,12 @@ const routingSchema = z
   })
   .strict()
 
+/** The autonomy of Journeys started from this chat. Absent means asking at each step. */
+const shared = { routing: routingSchema.optional(), autonomy: journeyAutonomySchema.optional() }
+
 const openAiSelection = z
   .object({
-    routing: routingSchema.optional(),
+    ...shared,
     provider: z.literal('CHATGPT'),
     model: managedWorkerModelSchema.refine(isChatGptReplyModel),
   })
@@ -30,7 +34,7 @@ export const chatReplySelectionSchema = z
   .union([
     openAiSelection,
     z
-      .object({ routing: routingSchema.optional(), provider: nativeChatReplyProvider, model: managedWorkerModelSchema })
+      .object({ ...shared, provider: nativeChatReplyProvider, model: managedWorkerModelSchema })
       .strict()
       .refine(
         ({ provider, model }) => managedWorkerModelOptions(provider, [{ value: model, label: model }]).length > 0,

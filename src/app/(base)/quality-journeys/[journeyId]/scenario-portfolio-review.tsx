@@ -17,7 +17,7 @@ import { toast } from '@/hooks/use-toast'
 
 import type { DesignerView } from '@/lib/quality-journey/designer'
 import { designPinSchema } from '@/lib/quality-journey/designer-pin'
-import { EvidenceLinks } from './designer-evidence'
+import { AsksDuringRun, EvidenceLinks } from './designer-evidence'
 import { coverageSections, scenarioGaps, unresolvedStep } from '@/lib/quality-journey/scenario-clarification'
 import { ScenarioClarification } from './scenario-clarification'
 import { ScenarioCoverage, type CoverageScope } from './scenario-coverage'
@@ -143,34 +143,37 @@ function ScenarioDesignEvidence({ design, enrichment }: { design: DesignerView; 
     return <p className="mt-3 text-sm text-warning">This revision has no linked design evidence available.</p>
   const probe = design.probes.find(item => item.id === check.probeId)
   return (
-    <details className="mt-4 space-y-2 text-sm [overflow-wrap:anywhere]">
-      <summary className="app-focus w-fit cursor-pointer rounded text-selection">Evidence for these steps</summary>
-      <p>
-        {check.subject} · {check.signal}
-      </p>
-      <EvidenceLinks observations={design.observations} ids={check.observationIds} />
-      <ul className="list-disc pl-4">
-        {design.requirements
-          .filter(item => probe?.requirementIds.includes(item.id))
-          .map(item => (
-            <li key={item.id}>{item.label}</li>
-          ))}
-      </ul>
-      <details className="space-y-1 text-xs text-muted-foreground">
-        <summary className="app-focus w-fit cursor-pointer rounded">Automation details</summary>
-        <p>Claim revision · {pin.claimRevisionId}</p>
-        <p>Verification · {pin.verificationId}</p>
-        <p>Evidence · {pin.evidenceHash}</p>
-        <p>Mapping · {pin.mappingHash}</p>
-        <ol className="space-y-1">
-          {pin.operations.map((operations, index) => (
-            <li key={index}>
-              Step {index + 1} · {operations.join(' → ')}
-            </li>
-          ))}
-        </ol>
+    <div className="mt-4 space-y-2 text-sm [overflow-wrap:anywhere]">
+      <AsksDuringRun request={check.asksBefore} />
+      <details className="space-y-2">
+        <summary className="app-focus w-fit cursor-pointer rounded text-selection">Evidence for these steps</summary>
+        <p>
+          {check.subject} · {check.signal}
+        </p>
+        <EvidenceLinks observations={design.observations} ids={check.observationIds} />
+        <ul className="list-disc pl-4">
+          {design.requirements
+            .filter(item => probe?.requirementIds.includes(item.id))
+            .map(item => (
+              <li key={item.id}>{item.label}</li>
+            ))}
+        </ul>
+        <details className="space-y-1 text-xs text-muted-foreground">
+          <summary className="app-focus w-fit cursor-pointer rounded">Automation details</summary>
+          <p>Claim revision · {pin.claimRevisionId}</p>
+          <p>Verification · {pin.verificationId}</p>
+          <p>Evidence · {pin.evidenceHash}</p>
+          <p>Mapping · {pin.mappingHash}</p>
+          <ol className="space-y-1">
+            {pin.operations.map((operations, index) => (
+              <li key={index}>
+                Step {index + 1} · {operations.join(' → ')}
+              </li>
+            ))}
+          </ol>
+        </details>
       </details>
-    </details>
+    </div>
   )
 }
 

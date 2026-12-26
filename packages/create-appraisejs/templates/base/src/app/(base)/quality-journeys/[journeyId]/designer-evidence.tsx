@@ -47,6 +47,12 @@ export function BrowserState({ observation }: { observation: Observation }) {
   )
 }
 
+/** The change was held during design. The run asks a person before it is sent. */
+export function AsksDuringRun({ request }: { request?: string }) {
+  if (!request) return null
+  return <p className="text-warning">This test changes data. The run pauses and asks you before it sends {request}.</p>
+}
+
 export function EvidenceLinks({ observations, ids }: { observations: Observation[]; ids: string[] }) {
   const available = ids.flatMap(id => observations.filter(observation => observation.id === id))
   return available.length ? (
@@ -138,6 +144,7 @@ export function DesignEvidence({ view, action }: { view: DesignerView; action?: 
                   />
                 </div>
                 <p>{check.signal}</p>
+                <AsksDuringRun request={check.asksBefore} />
                 <EvidenceLinks ids={check.observationIds} observations={view.observations} />
                 <details className="text-xs text-muted-foreground">
                   <summary className="app-focus w-fit cursor-pointer rounded">Technical details</summary>

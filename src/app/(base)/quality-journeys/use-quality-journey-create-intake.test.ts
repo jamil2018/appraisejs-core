@@ -90,6 +90,7 @@ describe('Quality Journey intake asynchronous confirmation', () => {
     expect(mocks.confirm).toHaveBeenCalledWith(
       {
         draftId: 'draft-1',
+        autonomy: 'ASK',
         expectedVersion: 5,
         expectedDraftHash: `sha256:${'b'.repeat(64)}`,
         browserGrant,

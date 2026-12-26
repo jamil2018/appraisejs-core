@@ -1,0 +1,1 @@
+ALTER TABLE "QualityJourney" ADD COLUMN "autonomy" TEXT NOT NULL DEFAULT 'ASK';

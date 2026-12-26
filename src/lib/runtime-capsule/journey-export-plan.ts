@@ -131,13 +131,13 @@ function readJson(value: string): unknown {
 const exportPlan = { assess: assessJourneyExport, read: exportStep }
 
 /** Compile one approved check for one saved environment. Checks the native runners already accept keep their exact source. */
-export function exportReviewedJourney(input: ReviewedCompilation) {
+export function exportReviewedJourney(input: ReviewedCompilation & { changesData?: boolean }) {
   if (assessNativeJourneyCompatibility(input.identity.manifestJson).eligible) return compileReviewedJourney(input)
   const { steps, approvedStepIds } = normalizeReviewedJourney(input, exportPlan)
   if (input.target === 'selenium' && !steps.every(supportsSelenium))
     throw new Error('This check uses an element that Selenium cannot select. Export it for Playwright.')
   return {
-    ...compileNativePlan({ version: 1, baseUrl: input.baseUrl, steps }, input.target),
+    ...compileNativePlan({ version: 1, baseUrl: input.baseUrl, steps }, input.target, input.changesData),
     operationIds: steps.map(step => step.operationId),
     approvedStepIds,
   }
@@ -157,13 +157,13 @@ function isPageCheck(steps: Array<{ operation: { id: string } }>) {
 }
 
 /** Compile one approved check without any site address, so it can run against any deployment of the same app. */
-export function compileReviewedPortablePlaywright(input: ReviewedNativeSource) {
+export function compileReviewedPortablePlaywright(input: ReviewedNativeSource & { changesData?: boolean }) {
   const manifest = preparedManifest.parse(readJson(input.identity.manifestJson))
   const { steps, approvedStepIds } = isPageCheck(manifest.steps)
     ? normalizeReviewedJourney(input)
     : normalizeReviewedJourney(input, exportPlan)
   if (!steps.every(isPortable)) throw new Error('This check names one site address. Check the page path instead.')
-  return { ...compilePortablePlaywrightPlan(steps), approvedStepIds, steps }
+  return { ...compilePortablePlaywrightPlan(steps, input.changesData), approvedStepIds, steps }
 }
 
 function isPortable({ operationId, inputs }: NativePlan['steps'][number]) {

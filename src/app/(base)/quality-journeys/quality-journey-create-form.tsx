@@ -12,8 +12,10 @@ import { DeclineChatOffer, ChatChoiceReceipt } from '../conversations/chat-choic
 import { useContext, useRef, useState, type ReactNode } from 'react'
 
 import { useHydrated } from '@/hooks/use-hydrated'
+import { AutonomyDial } from '@/components/quality-journey/autonomy-dial'
 import { Button } from '@/components/ui/button'
 import type { ChatReplySelection } from '@/lib/conversation/reply-selection'
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { Label } from '@/components/ui/label'
 import { ComposerSendButton } from '@/components/ui/composer-send-button'
 import { useAutoResizeTextarea } from '@/components/ui/use-auto-resize-textarea'
@@ -68,6 +70,7 @@ export function QualityJourneyCreateForm({
   predecessorJourneyId,
   preferredProvider,
   defaultSelection,
+  defaultAutonomy,
   draft,
   recordContext,
   initialProviderChoices = emptyProviderChoices,
@@ -84,6 +87,7 @@ export function QualityJourneyCreateForm({
   predecessorJourneyId?: string
   preferredProvider?: ManagedWorkerProvider
   defaultSelection?: ChatReplySelection
+  defaultAutonomy?: JourneyAutonomy
   draft?: DraftSnapshot
   recordContext?: JourneyRecordContext
   initialProviderChoices?: JourneyProviderChoices
@@ -117,6 +121,7 @@ export function QualityJourneyCreateForm({
     conversationHref,
     preferredProvider,
     defaultSelection,
+    defaultAutonomy,
     projectId,
     push: conversationHref ? replace : push,
     refresh,
@@ -409,6 +414,11 @@ export function QualityJourneyCreateForm({
             />
           )}
           <div className="flex min-w-0 max-w-full items-center justify-end gap-1 sm:gap-2">
+            <AutonomyDial
+              value={state.autonomy}
+              onChange={autonomy => update({ autonomy, error: null })}
+              disabled={isPending}
+            />
             <JourneyComposerSettings
               unavailableProviders={Object.fromEntries(
                 Object.values(providerChoices.readiness)

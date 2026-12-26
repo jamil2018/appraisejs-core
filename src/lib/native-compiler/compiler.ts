@@ -150,11 +150,17 @@ function textReader(target: NativeTarget) {
 
 const portableBaseUrl = 'https://appraise-export.invalid/'
 export const portableTargetVariable = 'APPRAISE_BASE_URL'
+/** Nobody can be asked during an exported run, so a test that changes data needs this set to “true”. */
+export const allowChangesVariable = 'APPRAISE_ALLOW_CHANGES'
 
 /** The portable entry names the deployment input and never reads the app's environment records. */
-export function compilePortablePlaywrightPlan(steps: NativePlan['steps']) {
+export function compilePortablePlaywrightPlan(steps: NativePlan['steps'], changesData = false) {
   const reviewSteps: PortableReviewStep[] = []
-  const compiled = compile({ version: 1, baseUrl: portableBaseUrl, steps }, 'playwright', true, reviewSteps)
+  const compiled = compile({ version: 1, baseUrl: portableBaseUrl, steps }, 'playwright', {
+    portable: true,
+    changesData,
+    reviewSteps,
+  })
   return { ...compiled, reviewSteps }
 }
 
@@ -166,12 +172,15 @@ export function compilePortableLocalHelperPreview(steps: NativePlan['steps']) {
     JSON.stringify([nativeOperation.navigate, nativeOperation.urlContains, nativeOperation.title])
   )
     throw new Error('Local helper preview requires the approved route and title assertions.')
-  return compile({ version: 1, baseUrl: portableBaseUrl, steps }, 'playwright', true, undefined, true)
+  return compile({ version: 1, baseUrl: portableBaseUrl, steps }, 'playwright', {
+    portable: true,
+    localHelperPreview: true,
+  })
 }
 
 /** Compile validated, normalized reviewed steps. User values enter source only as quoted JSON data. */
-export function compileNativePlan(input: unknown, target: NativeTarget) {
-  return compile(input, target, false)
+export function compileNativePlan(input: unknown, target: NativeTarget, changesData = false) {
+  return compile(input, target, { changesData })
 }
 
 type PortableReviewStep = Pick<Step, 'stepId' | 'operationId'> & { firstLine: number; lastLine: number }
@@ -226,12 +235,22 @@ function sealedStepVersion(step: Step): CompilerVersion {
 const opensTarget = ({ operationId, locatorMode }: Step) =>
   operationId === nativeOperation.navigate || (locatorMode === 'journey' && operationId === journeyOperation.goto)
 
+const changesCheck = `  if (process.env.${allowChangesVariable} !== 'true') {
+    report.status = 'SKIPPED'
+    report.reason = 'This test changes data on the site. Set ${allowChangesVariable}=true to run it.'
+    return
+  }
+`
+
 function compile(
   input: unknown,
   target: NativeTarget,
-  portable: boolean,
-  reviewSteps?: PortableReviewStep[],
-  localHelperPreview = false,
+  {
+    portable = false,
+    changesData = false,
+    localHelperPreview = false,
+    reviewSteps,
+  }: { portable?: boolean; changesData?: boolean; localHelperPreview?: boolean; reviewSteps?: PortableReviewStep[] },
 ) {
   if (target !== 'playwright' && target !== 'selenium') throw new Error('Unsupported native framework.')
   const plan = planSchema.parse(input)
@@ -304,7 +323,7 @@ process.once('SIGTERM', () => {
   closeBrowser().catch(() => {})
 })
 async function run() {
-${deploymentCheck}  proxy = await startOriginProxy(baseUrl)
+${changesData ? changesCheck : ''}${deploymentCheck}  proxy = await startOriginProxy(baseUrl)
   ${launchSource}${viewportSetup}
   if (interrupted) return
   ${hasText ? textReader(target) : ''}
@@ -341,7 +360,7 @@ run().catch(() => { report.status = 'ERROR' }).finally(async () => {
   try { await closeBrowser() } catch { report.status = 'ERROR' }
   try { if (proxy) await proxy.close() } catch { report.status = 'ERROR' }
   process.stdout.write(JSON.stringify(report) + '\\n')
-  process.exitCode = report.status === 'PASSED' ? 0 : report.status === 'FAILED' ? 1 : 2
+  process.exitCode = ${changesData ? "['PASSED', 'SKIPPED'].includes(report.status)" : "report.status === 'PASSED'"} ? 0 : report.status === 'FAILED' ? 1 : 2
 })
 `
   return {
