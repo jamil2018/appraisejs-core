@@ -64,6 +64,7 @@ import { JourneyStageTimeline } from './journey-stage-timeline'
 import { projectJourneyStageActivity } from '@/services/coordinator/journey-stage-activity'
 import { JourneyExecutionStatus } from './journey-execution-status'
 import { JourneyRecoveryPanel } from './journey-recovery-panel'
+import { endedRequestHash } from '@/services/coordinator/app-managed-ended-request'
 import { ServiceError } from '@/services/shared/errors'
 import { summarizeRunEvidence } from '@/services/test-run/run-evidence-summary-service'
 
@@ -71,6 +72,7 @@ import { AnalysisReviewControls } from './analysis-review-controls'
 import { AnalysisApprovalReceipt } from './analysis-approval-receipt'
 import { AutomationMaterializationStatus } from './automation-materialization-status'
 import { readPreparationFailure } from '@/lib/quality-journey/preparation-failure'
+import { RequestRetryControl } from './request-retry-control'
 import { AnalysisRecoveryControl } from './analysis-recovery-control'
 import { getQualityJourneyStatusSnapshot } from '@/services/coordinator/quality-journey-query-service'
 import { JourneyStatusObservationProvider } from './journey-status-observation'
@@ -395,6 +397,7 @@ function detailPresentation(
         attempt.status === 'IN_PROGRESS' &&
         attempt.dispatchAdapterId &&
         attempt.failureJson?.includes('"stage"') &&
+        !endedRequestHash(attempt.failureJson) &&
         detail.journey.workItems.some(
           item =>
             item.cycleId === detail.journey.journey.activeCycleId &&
@@ -1213,6 +1216,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       {managedActive && ['ANALYSIS', 'ANALYSIS_REVIEW'].includes(stage) ? (
         <AnalysisRecoveryControl journeyId={journeyId} />
       ) : null}
+      {managedActive && <RequestRetryControl journeyId={journeyId} />}
       {paused && execution.cycles.some(c => ['RUNNING', 'RESERVED', 'CANCELLING'].includes(c.status)) ? (
         <p className="rounded-lg border border-warning-border bg-warning-surface p-3 text-sm text-warning">
           A test run is still stopping.
@@ -1563,6 +1567,7 @@ const historyEventLabels = new Map<string, string>([
   ['WORK_COMPLETED', 'Assigned work finished'],
   ['OPERATIONAL_PAUSE', 'Journey paused'],
   ['OPERATIONAL_RESUME', 'Journey resumed'],
+  ['ENDED_REQUEST_RETRY_REQUESTED', 'Agent request sent again'],
   ['OPERATIONAL_PAUSE_CLEANUP', 'Paused work closed out'],
   ['COMMAND_PUBLISH_RUN_RESULT', 'Run result recorded'],
 ])

@@ -1,3 +1,4 @@
+import { endedRequestMarker } from './app-managed-ended-request'
 import { DesignFieldError } from './journey-design-gates'
 import { logManagedJourney } from './app-managed-journey-log'
 import { z } from 'zod'
@@ -281,6 +282,7 @@ async function runAppManagedScenarioAutomation(
               provider === 'CURSOR' &&
               sender.cleanupVerified(task.binding.attemptId)) ||
             (provider === 'CODEX' && observeManagedAnalysisCleanup(task.binding.attemptId).privateRootCleanupVerified),
+          ...endedRequestMarker(stage, sender),
           submissionIdempotencyKey: task.submissionIdempotencyKey,
           recoveryEligible: stage !== 'NATIVE_SEND' && Boolean(candidate),
           canonicalSubmissionStarted: ['CANONICAL_SUBMISSION', 'REVIEW_PUBLICATION'].includes(stage),

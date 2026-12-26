@@ -294,22 +294,24 @@ export function JourneyActivity(props: Activity) {
               : activity.phase?.retry === 2
                 ? 'Browser exploration failed after 3 attempts'
                 : 'Browser exploration stopped before analysis'
-            : stalled && activity?.criteriaSubmissionRejection === 'MISSING_INTAKE_TRACE'
-              ? 'Criteria rejected · The selected test environment was missing from the requirements'
-              : stalled && activity?.criteriaSubmissionRejection === 'CANONICAL_REJECTED'
-                ? 'Criteria rejected · Appraise could not accept the submitted requirements'
-                : stalled && activity?.criteriaSubmissionInterrupted
-                  ? 'Agent stalled while submitting acceptance criteria'
-                  : activityLabel(
-                      currentState,
-                      snapshot?.runtimeStatus === 'RECOVERY'
-                        ? 'RECOVERY'
-                        : activity?.running
-                          ? 'RUNNING'
-                          : snapshot?.runtimeStatus,
-                      activity?.role,
-                      confirmedPhase,
-                    )
+            : stalled && activity?.providerRetryHash
+              ? 'ChatGPT didn’t complete this step'
+              : stalled && activity?.criteriaSubmissionRejection === 'MISSING_INTAKE_TRACE'
+                ? 'Criteria rejected · The selected test environment was missing from the requirements'
+                : stalled && activity?.criteriaSubmissionRejection === 'CANONICAL_REJECTED'
+                  ? 'Criteria rejected · Appraise could not accept the submitted requirements'
+                  : stalled && activity?.criteriaSubmissionInterrupted
+                    ? 'Agent stalled while submitting acceptance criteria'
+                    : activityLabel(
+                        currentState,
+                        snapshot?.runtimeStatus === 'RECOVERY'
+                          ? 'RECOVERY'
+                          : activity?.running
+                            ? 'RUNNING'
+                            : snapshot?.runtimeStatus,
+                        activity?.role,
+                        confirmedPhase,
+                      )
   const needsAttention =
     isOutdated ||
     needsProviderReconciliation ||

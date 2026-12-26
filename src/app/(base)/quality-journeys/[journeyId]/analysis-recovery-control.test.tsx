@@ -93,7 +93,10 @@ it('asks for sign-in only for the blocked page and keeps credentials out of the 
   expect(password).toHaveAttribute('type', 'password')
   fireEvent.change(password, { target: { value: 'fixture-pass' } })
   expect(mocks.resume).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Allow access and continue' }))
+  // The form appears just before the previous action settles, and its button stays disabled until then.
+  const allow = screen.getByRole('button', { name: 'Allow access and continue' })
+  await waitFor(() => expect(allow).toBeEnabled())
+  fireEvent.click(allow)
   await waitFor(() =>
     expect(mocks.resume).toHaveBeenCalledWith({ journeyId: 'journey', expectedStateHash: 'hash', recovery: choice }),
   )

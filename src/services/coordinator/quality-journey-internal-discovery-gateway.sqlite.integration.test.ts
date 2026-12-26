@@ -1,3 +1,4 @@
+import { refuseThenRetry } from '@/test/refused-chatgpt-request'
 import { seedPreDesignerHistory } from '@/test/migrated-test-database'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import type { ReportManagedProviderProgress } from '@/lib/quality-journey/managed-progress'
@@ -1240,6 +1241,8 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
           where: { id: f.scope.journeyId },
           data: { managedWorkerProvider: 'CHATGPT', managedChatGptAccountKey: plan.account, managedWorkerModel: model },
         })
+        const input = await f.input('TEST_SCENARIO_DESIGNER')
+        await refuseThenRetry(f, input.role, () => startAppManagedScenarioAutomation(input, f.client))
         vi.stubGlobal('fetch', transport)
       } else localSender.run.mockImplementation(async (prompt: string) => proposal(prompt))
       await expect(
@@ -1306,6 +1309,11 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
             ],
           },
         })
+      }
+      if (mode === 'plan-backed fixture') {
+        const input = await f.input('AUTOMATOR')
+        await refuseThenRetry(f, input.role, () => startAppManagedScenarioAutomation(input, f.client))
+        vi.stubGlobal('fetch', transport)
       }
       await expect(startAppManagedScenarioAutomation(await f.input('AUTOMATOR'), f.client)).resolves.toMatchObject({
         accepted: true,

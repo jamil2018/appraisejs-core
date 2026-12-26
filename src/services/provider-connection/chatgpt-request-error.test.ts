@@ -55,3 +55,19 @@ it('names timeouts and network failures and leaves other errors private', () => 
   expect(asChatGptRequestError(new TypeError('fetch failed'))?.message).toContain('couldn’t reach ChatGPT')
   expect(asChatGptRequestError(new Error('private path'))).toBeUndefined()
 })
+
+it.each([
+  ['a refusal', () => refusal(429, { error: { code: 'rate_limit_exceeded' } }), true],
+  ['a failure that OpenAI reported', () => refusal(503, { error: { code: 'server_is_overloaded' } }), true],
+  ['a gateway failure', () => chatGptResponseError(new Response('<html>', { status: 502 })), false],
+  ['a response that failed', () => chatGptEventError({ type: 'response.failed', response: {} }), true],
+  ['no connection', () => asChatGptRequestError(new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })), true],
+  [
+    'a lost connection',
+    () => asChatGptRequestError(new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } })),
+    false,
+  ],
+  ['a timeout', () => asChatGptRequestError(new DOMException('x', 'TimeoutError')), false],
+])('knows whether %s means the request is over', async (_, failure, ended) => {
+  expect(await failure()).toMatchObject({ ended })
+})

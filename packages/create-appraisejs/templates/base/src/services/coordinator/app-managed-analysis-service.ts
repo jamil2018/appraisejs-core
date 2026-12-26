@@ -1,3 +1,4 @@
+import { endedRequestMarker } from './app-managed-ended-request'
 import { suggestedTitle, titleInstruction } from '@/lib/conversation/workspace-title'
 import { openJourneyConversation } from '@/services/conversation/journey-conversation-thread-storage'
 import { logManagedJourney } from './app-managed-journey-log'
@@ -377,6 +378,7 @@ async function runAppManagedAnalysis(input: Input, client: PrismaClient, worker:
           reason: `${stage}_DID_NOT_COMPLETE`,
           senderCleanupVerified: senderCleanupVerified || grokClosed,
           ...(grokClosed ? { cleanupEvidence: 'CURSOR_ACP_CHILD_CLOSED' } : {}),
+          ...endedRequestMarker(stage, sender),
           nativeSendStarted,
           recoveryEligible: Boolean(candidate),
           ...(candidate

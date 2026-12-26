@@ -1,3 +1,4 @@
+import { endedRequestHash } from './app-managed-ended-request'
 import { workspaceTitle } from '@/lib/conversation/workspace-title'
 import { journeyConversationPrefix } from '@/lib/conversation/journey-thread'
 import type { ManagedWorkerProvider } from '@/lib/quality-journey/managed-worker-preferences'
@@ -162,6 +163,8 @@ export type QualityJourneyStatusSnapshot = {
     preparationFailure?: NonNullable<ReturnType<typeof readPreparationFailure>>
     /** Why the provider request failed, worded by Appraise. */
     providerFailure?: string
+    /** Set when that request is over, so the same step can be sent again. */
+    providerRetryHash?: string
     needsRecovery: boolean
     running: boolean
     phase?: { kind: string; at: string; path?: string; retry?: 1 | 2 }
@@ -429,8 +432,10 @@ function currentManagedActivity(
     journey.managedWorkerProvider === 'CHATGPT' && activity === 'RECOVERY' && attempt.failureJson
       ? nativeSendFailure.safeParse(json(attempt.failureJson)).data?.detail
       : undefined
+  const providerRetryHash = providerFailure ? endedRequestHash(attempt.failureJson) : undefined
   return {
     phase: confirmedPhase,
+    ...(providerRetryHash ? { providerRetryHash } : {}),
     ...(providerFailure ? { providerFailure } : {}),
     ...(inspection && inspection.success && { browserIssue: inspection.data.browserIssue ?? 'INCOMPLETE' }),
     ...(preparationFailure ? { preparationFailure } : {}),

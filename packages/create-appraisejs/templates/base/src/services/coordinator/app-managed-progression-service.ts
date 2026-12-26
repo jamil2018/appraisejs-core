@@ -6,6 +6,7 @@ import prisma from '@/config/db-config'
 import { ServiceError } from '@/services/shared/errors'
 import { automaticDesignVersion, saveJourneyDesigner } from './journey-design-service'
 import { pendingBrowserPage } from './analysis-browser-grant'
+import { readRequestedRetry, renewRequestedRetryLease } from './app-managed-ended-request'
 import { startAppManagedAnalysis } from './app-managed-analysis-service'
 import { startAppManagedDiscovery } from './app-managed-discovery-service'
 import { startAppManagedScenarioAutomation } from './app-managed-scenario-automation-service'
@@ -87,7 +88,10 @@ async function readContinuationCandidate(
     let role: Role | null = null
     let reason = 'NO_ELIGIBLE_WORK'
     let reconcilingRejectedAttemptId: string | undefined
-    if (journey.stage === 'ANALYSIS') {
+    // The user asked to send this exact assignment again after ChatGPT ended it without a reply.
+    const retry = session && (await readRequestedRetry(journey, tx))
+    if (retry) role = retry.role
+    else if (journey.stage === 'ANALYSIS') {
       if (journey.designer && (await pendingBrowserPage(tx, input, journey))) return pause('PAGE_PERMISSION')
       if (eligible('REQUIREMENT_ANALYZER')) role = 'REQUIREMENT_ANALYZER'
       else {
@@ -190,7 +194,11 @@ async function readContinuationCandidate(
       role === 'DISCOVERY_CAPTURE'
         ? 'READY'
         : await readAppManagedWorkerAvailability({ ...input, reconcilingRejectedAttemptId }, tx)
-    return { input: { ...input, expectedStateHash: journey.stateHash, role }, availability }
+    return {
+      input: { ...input, expectedStateHash: journey.stateHash, role },
+      availability,
+      retryAttemptId: retry?.attemptId,
+    }
   })
 }
 
@@ -234,7 +242,12 @@ async function dispatchScenarioAutomation(
   }
 }
 
-async function dispatchNext(next: Input & { role: Role; version?: number }, client: PrismaClient) {
+async function dispatchNext(
+  next: Input & { role: Role; version?: number },
+  client: PrismaClient,
+  retryAttemptId?: string,
+) {
+  if (retryAttemptId) await renewRequestedRetryLease(retryAttemptId, client)
   switch (next.role) {
     case 'DESIGN_INSPECTION':
       if (next.version === undefined) return false
@@ -287,7 +300,7 @@ export async function continueAppManagedJourney(input: Input, client: PrismaClie
     const started = Date.now()
     logManagedJourney('role.started', next)
     try {
-      if (!(await dispatchNext(next, client))) {
+      if (!(await dispatchNext(next, client, candidate.retryAttemptId))) {
         logManagedJourney('role.paused', { ...next, elapsedMs: Date.now() - started })
         break
       }

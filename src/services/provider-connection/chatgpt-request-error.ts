@@ -84,6 +84,8 @@ export class ChatGptRequestError extends ServiceError {
     message: string,
     /** OpenAI answered with a client error, so it did not run the request. */
     readonly refused = false,
+    /** The request is over and no reply will follow, so sending it again cannot create a second result. */
+    readonly ended = refused,
   ) {
     super(message, 'CONFLICT')
     this.name = 'ChatGptRequestError'
@@ -130,7 +132,8 @@ function describe(value: unknown, status: number | undefined) {
 /** Read an error, response.failed or response.incomplete event. */
 export function chatGptEventError(event: unknown) {
   const status = payload.safeParse(event).data?.status
-  return new ChatGptRequestError(describe(event, status), status !== undefined && status >= 400 && status < 500)
+  const refused = status !== undefined && status >= 400 && status < 500
+  return new ChatGptRequestError(describe(event, status), refused, true)
 }
 
 const maxErrorBytes = 64 * 1024
@@ -157,15 +160,25 @@ async function errorBody(response: Response): Promise<unknown> {
 
 export async function chatGptResponseError(response: Response) {
   const { status } = response
+  const body = await errorBody(response)
+  const refused = status >= 400 && status < 500 && status !== 408
+  // A gateway can fail while OpenAI is still working. OpenAI's own error body means that it stopped.
   return new ChatGptRequestError(
-    describe(await errorBody(response), status),
-    status >= 400 && status < 500 && status !== 408,
+    describe(body, status),
+    refused,
+    refused || Boolean(payload.safeParse(body).data?.error),
   )
 }
+
+// These happen before any part of the request can leave this computer.
+const notConnected = z.object({
+  code: z.enum(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']),
+})
 
 /** Name a failure raised by the transport itself. Anything else stays private and unclassified. */
 export function asChatGptRequestError(cause: unknown) {
   if (cause instanceof ChatGptRequestError) return cause
   if (cause instanceof Error && cause.name === 'TimeoutError') return chatGptRequestError('timeout')
-  if (cause instanceof TypeError && cause.message === 'fetch failed') return chatGptRequestError('unreachable')
+  if (cause instanceof TypeError && cause.message === 'fetch failed')
+    return new ChatGptRequestError(reasons.unreachable, false, notConnected.safeParse(cause.cause).success)
 }
