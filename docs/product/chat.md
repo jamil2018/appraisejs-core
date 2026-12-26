@@ -33,7 +33,8 @@ the pending attempt and lets you reconnect. It does not clear a saved account.
   choose **Continue with ChatGPT**. Use macOS Keychain, Windows Credential Manager or a Linux
   desktop with Secret Service and `secret-tool`. On Node 20 also provide the SQLite CLI. On Windows use
   Node 22.13 or later, and keep your user folder on an NTFS drive.
-- **Claude Code** — On macOS or Windows install the native CLI, and start the server with
+- **Claude Code** — On macOS or Windows install the native CLI. On Windows, Appraise finds it whether you used
+  Anthropic's installer or `winget install Anthropic.ClaudeCode`. Start the server with
   `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. In PowerShell run
   `$env:APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED='true'; npm run start`. Connect Claude Code in Appraise. The sign-in is
   kept in macOS Keychain or Windows Credential Manager, separate from your own Claude Code sign-in.

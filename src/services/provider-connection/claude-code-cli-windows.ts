@@ -294,9 +294,22 @@ function runCommandIn(
   return runAccountCommand(command, executable, profile, scratch, options)
 }
 
+/** Anthropic's own installer comes first, then WinGet for this user and for the whole computer. */
+function installedImages() {
+  const home = homedir()
+  const wingetImage = ['Packages', 'Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe', 'claude.exe']
+  const localData = process.env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local')
+  const programs = process.env.ProgramFiles ?? 'C:\\Program Files'
+  return [
+    path.join(home, '.local', 'bin', 'claude.exe'),
+    path.join(localData, 'Microsoft', 'WinGet', ...wingetImage),
+    path.join(programs, 'WinGet', ...wingetImage),
+  ]
+}
+
 export async function resolveWindowsClaudeCodeCli(): Promise<ClaudeCodeCli | undefined> {
   // A missing installation or one that cannot be verified leaves the runtime unavailable.
-  const staged = await locateClaudeImage('claude.exe')
+  const staged = await locateClaudeImage(installedImages())
     .then(stageImage)
     .catch(() => undefined)
   if (!staged) return undefined

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { copyFile, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { text } from 'node:stream/consumers'
@@ -80,6 +80,21 @@ describe.skipIf(process.platform !== 'win32' || !installed)('Claude Code on Wind
     await copyFile(process.execPath, other)
     vi.stubEnv('APPRAISE_CLAUDE_CODE_EXECUTABLE', other)
     expect(await resolveWindowsClaudeCodeCli()).toBeUndefined()
+  })
+
+  it.each([
+    ['LOCALAPPDATA', path.join('Microsoft', 'WinGet')],
+    ['ProgramFiles', 'WinGet'],
+  ])('finds the copy that WinGet keeps under %s', async (variable, winget) => {
+    vi.stubEnv('APPRAISE_CLAUDE_CODE_EXECUTABLE', undefined)
+    vi.stubEnv('LOCALAPPDATA', path.join(home, 'local'))
+    vi.stubEnv('ProgramFiles', path.join(home, 'programs'))
+    expect(await resolveWindowsClaudeCodeCli()).toBeUndefined()
+    const image = path.join('Packages', 'Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe', 'claude.exe')
+    const destination = path.join(process.env[variable]!, winget, image)
+    await mkdir(path.dirname(destination), { recursive: true })
+    await copyFile(installed!, destination)
+    expect(await loggedIn()).toBe(false)
   })
 
   it('delivers the largest accepted schema and refuses a larger one before starting', async () => {

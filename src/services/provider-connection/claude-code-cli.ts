@@ -372,18 +372,27 @@ function isExecutableImage(metadata: Stats) {
   )
 }
 
-export async function locateClaudeImage(installedName: string): Promise<ClaudeImageSource> {
+async function firstExisting(filenames: string[]) {
+  for (const filename of filenames) {
+    const executable = await realpath(filename).catch(() => undefined)
+    if (executable) return executable
+  }
+  throw new Error('Claude Code is not installed.')
+}
+
+/** The configured executable, or the first one present in the places that its installers use. */
+export async function locateClaudeImage(installed: string[]): Promise<ClaudeImageSource> {
   const configured = process.env.APPRAISE_CLAUDE_CODE_EXECUTABLE
   const digest = process.env.APPRAISE_CLAUDE_CODE_SHA256
   const pin = digest === undefined ? undefined : sha256.parse(digest)
-  const filename = configured ?? (pin ? undefined : path.join(homedir(), '.local', 'bin', installedName))
-  return { executable: await realpath(absoluteExecutable.parse(filename)), pin }
+  if (configured === undefined && !pin) return { executable: await firstExisting(installed) }
+  return { executable: await realpath(absoluteExecutable.parse(configured)), pin }
 }
 
 async function resolveImageSource(): Promise<ClaudeImageSource | undefined> {
   if (platform() !== 'darwin') return undefined
   try {
-    const { executable, pin } = await locateClaudeImage('claude')
+    const { executable, pin } = await locateClaudeImage([path.join(homedir(), '.local', 'bin', 'claude')])
     if (isExecutableImage(await stat(executable))) return { executable, pin }
   } catch {
     // Missing installations and invalid overrides leave the runtime unavailable.
