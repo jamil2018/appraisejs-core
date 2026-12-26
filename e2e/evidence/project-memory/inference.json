@@ -1,0 +1,67 @@
+{
+  "project": "cca594a3-20ca-4f96-acd3-4a0a11325b22",
+  "ledger": [
+    {
+      "id": "333ce351a6ba277eff4d2978e679c3ab8358012d5d70a65ec026d108e3c14d70",
+      "kind": "INFERENCE",
+      "sourceId": "975ea174-d33a-48a1-a34d-78c2bcfb7db5",
+      "revision": "3137267968307a133be13688ed7ad6f3ec714d84a5109f2e0c35decc7fdc013a",
+      "sourceGroup": "975ea174-d33a-48a1-a34d-78c2bcfb7db5",
+      "environmentId": "",
+      "route": "/teams",
+      "authority": "UNKNOWN",
+      "predecessor": null,
+      "subject": "Authentication",
+      "property": "Invitation",
+      "value": "Invitation may be required"
+    }
+  ],
+  "proposeAndRead": [
+    {
+      "question": "An invitation screen came up before SSO. I may need a team invitation.",
+      "available": [
+        "read_project_memory",
+        "propose_project_memory",
+        "draft_memory_checks"
+      ],
+      "entries": [],
+      "next": {
+        "type": "function_call",
+        "name": "propose_project_memory",
+        "arguments": "{\"kind\":\"INFERENCE\",\"subject\":\"Authentication\",\"property\":\"Invitation\",\"value\":\"Invitation may be required\",\"sourceId\":\"\",\"predecessor\":\"\"}",
+        "call_id": "propose_project_memory"
+      }
+    },
+    {
+      "question": "How should we test sign-in?",
+      "available": [
+        "read_project_memory",
+        "propose_project_memory",
+        "draft_memory_checks"
+      ],
+      "entries": [
+        {
+          "id": "333ce351a6ba277eff4d2978e679c3ab8358012d5d70a65ec026d108e3c14d70",
+          "group": "975ea174-d33a-48a1-a34d-78c2bcfb7db5",
+          "subject": "Authentication",
+          "property": "Invitation",
+          "value": "Invitation may be required",
+          "route": "/teams",
+          "kind": "INFERENCE",
+          "status": "PROVISIONAL",
+          "mode": "UNKNOWN"
+        }
+      ],
+      "next": {
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Ask for a reviewed expectation."
+          }
+        ]
+      }
+    }
+  ]
+}
