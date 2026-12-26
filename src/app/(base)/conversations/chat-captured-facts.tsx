@@ -15,7 +15,7 @@ function review(view: View, sourceId: string): Review {
     view,
     binding: view.binding,
     rows: view.entries.filter(row => row.sourceId === sourceId && ['ASSERTION', 'INFERENCE'].includes(row.kind)),
-    canConfirm: canRecord(view),
+    canConfirm: canRecord(view, true),
   }
 }
 
@@ -114,8 +114,8 @@ export function ChatCapturedFacts({ context, sourceId }: Props) {
           </p>
           {current.view.atCapacity && (
             <p className="text-xs text-warning">
-              Memory is full. Some proposals may have been skipped. Forget an unneeded entry in Project memory before
-              recording a change.
+              Memory is full. Some proposals may have been skipped. You can still confirm or replace an existing
+              assertion.
             </p>
           )}
           <CorrectionReview

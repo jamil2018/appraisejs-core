@@ -20,6 +20,9 @@ async function guarded<T>(work: () => Promise<T>) {
 export async function loadMemory(context: Context) {
   return guarded(async () => viewFor(await access(context), true))
 }
+export async function olderMemory(context: Context, cursor: string) {
+  return guarded(async () => viewFor(await access(context), false, z.string().length(64).parse(cursor)))
+}
 export async function decideMemory(context: Context, input: Decision) {
   return guarded(async () => change(await access(context), decisionSchema.parse(input)))
 }
@@ -28,8 +31,10 @@ export async function reviewCorrection(context: Context, input: ReviewDecision) 
   const schema = z.object({ binding: id, choice: z.enum(['keep', 'replace']), priorId: id, candidateId: id }).strict()
   return guarded(async () => change(await access(context), schema.parse(input)))
 }
-export async function forgetMemory(context: Context, forget: string, binding: string) {
-  return guarded(async () => change(await access(context), { forget, binding }))
+export async function forgetMemory(context: Context, forget: string, binding: string, before?: string) {
+  return guarded(async () =>
+    change(await access(context), { forget, binding, before: z.string().length(64).optional().parse(before) }),
+  )
 }
 export async function authorizeMemory(context: Context, request: RequestScope) {
   return guarded(() => authorize(context, request))

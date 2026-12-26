@@ -41,10 +41,12 @@ Browse can find related terms, initials and labels from a confirmed correction. 
 rank the available evidence as you type. You choose what to share. Changed observations move to
 history when newer, comparable evidence disagrees. Recheck the behavior before acting.
 
-At 400 saved claim revisions, including history, new captures and confirmations pause. A
-correction can still put a rule on hold. To make room, open **Browse**, check **Provenance**
-and forget only an unneeded entry. Reopen the correction and check the wording before confirming.
-Forgetting permanently removes that claim.
+Appraise can hold 400 assertions and inferences across this project and your connected account.
+At the limit, new claims pause. You can still confirm or replace an existing claim. Check the
+whole proposed correction before confirming. Stale claims count until superseded or forgotten.
+In **Browse**, open **History** and choose **Older claims** to page through superseded revisions.
+The filter searches the displayed page. **Provenance** shows which entry replaced an earlier
+revision. Forget permanently removes the selected entry and leaves its predecessor retired.
 
 To use earlier evidence, type your question and choose **Use project evidence** in the composer.
 Check the account and model, select the fields to send, then choose **Authorize once** and

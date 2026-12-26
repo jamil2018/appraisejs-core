@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -131,7 +132,7 @@ async function chatFixture() {
       journal.complete('ChatGPT reply · gpt-6.2-sol\n\n' + result.result.text, result.result.records)
     return { owner, complete, journal, user, records: result.result.records }
   }
-  return { db, send, project, accountKey, history }
+  return { db, send, project, accountKey, history, path }
 }
 
 it('records deduplicated provisional facts only on winning completion and excludes them from automatic history', async () => {
@@ -311,7 +312,7 @@ it('rechecks clipped assertions against their source, without promoting uncertai
   expect(await active()).toMatchObject({ status: 'DISPUTED', shareable: false })
 }, 90000)
 
-it('keeps confirmed evidence usable at the budget, holds a skipped correction and blocks revision 401', async () => {
+it('keeps confirmed evidence usable at the budget, holds a skipped correction and blocks active claim 401', async () => {
   const { db, send, project, accountKey } = await chatFixture()
   const scope = { projectId: project, accountKey }
   const read = () => db.$transaction(tx => snapshot(tx, scope))
@@ -335,7 +336,7 @@ it('keeps confirmed evidence usable at the budget, holds a skipped correction an
   await db.$transaction(
     async tx => {
       const view = await snapshot(tx, scope)
-      for (let i = 0; i < 397; i++) await record(tx, scope, { ...independent, property: 'Field ' + i }, view)
+      for (let i = 0; i < 398; i++) await record(tx, scope, { ...independent, property: 'Field ' + i }, view)
     },
     { timeout: 60000 },
   )
@@ -357,13 +358,13 @@ it('keeps confirmed evidence usable at the budget, holds a skipped correction an
   ])
   expect(await mutation.complete()).toBe(true)
   const held = await read()
-  expect(held.entries).toHaveLength(400)
+  expect(held.entries.filter(e => e.status !== 'SUPERSEDED')).toHaveLength(400)
   expect(held.entries.find(e => e.reviews)).toMatchObject({
     status: 'DISPUTED',
     shareable: false,
     reviews: [{ relation: 'CAPACITY' }],
   })
-  expect(held.entries.filter(e => e.route === '/settings' && e.shareable)).toHaveLength(397)
+  expect(held.entries.filter(e => e.route === '/settings' && e.shareable)).toHaveLength(398)
   const previous = held.entries.find(e => e.reviews)!
   const input = {
     choice: 'replace' as const,
@@ -372,13 +373,9 @@ it('keeps confirmed evidence usable at the budget, holds a skipped correction an
     candidateId: previous.reviews![0].candidateId,
   }
   const replace = () => db.$transaction(async tx => reconcile(tx, scope, input, await snapshot(tx, scope)))
-  await expect(replace()).rejects.toThrow()
-  await db.projectMemoryRevision.delete({ where: { id: held.entries.find(e => e.route === '/settings')!.id } })
-  const reopened = await read()
-  expect(reopened.atCapacity).toBe(false)
-  expect(reopened.entries.find(e => e.id === previous.id)).toMatchObject({ status: 'DISPUTED', shareable: false })
   await replace()
   const replaced = await read()
+  expect(replaced.atCapacity).toBe(true)
   expect(replaced.entries.find(e => e.predecessor === previous.id)).toMatchObject({
     status: 'DISPUTED',
     sourceId: mutation.user.id,
@@ -390,4 +387,89 @@ it('keeps confirmed evidence usable at the budget, holds a skipped correction an
   expect(duplicate.status).toBe('DISPUTED')
   await db.projectMemoryRevision.delete({ where: { id: duplicate.id } })
   expect((await read()).entries.find(e => e.predecessor === previous.id)?.status).toBe('ESTABLISHED')
+}, 90000)
+
+it('backfills a reviewed alias outside the first page and never revives a forgotten predecessor', async () => {
+  const { db, send, project, accountKey, path } = await chatFixture()
+  const scope = { projectId: project, accountKey }
+  const read = (before?: string) => db.$transaction(tx => snapshot(tx, scope, false, before))
+  const first = await send(undefined, content, [claim])
+  await first.complete()
+  const initial = (await read()).entries[0]
+  const decision = {
+    ...claim,
+    kind: 'ASSERTION' as const,
+    confirm: true,
+    environmentId: '',
+    sourceId: first.user.id,
+    binding: 'local',
+    predecessor: initial.id,
+  }
+  const direct = await db.$transaction(async tx => record(tx, scope, decision, await snapshot(tx, scope)))
+  const value = 'approved members require a security key'
+  const correction = await send(undefined, 'Now on /staff: ' + value + '.', [
+    { ...claim, value, subject: 'Members', property: 'Key', anchor: 'approved members', relation: 'EXCEPTION' },
+  ])
+  await correction.complete()
+  const held = (await read()).entries.find(e => e.id === direct)!
+  const candidateId = held.reviews![0].candidateId
+  await db.$transaction(async tx =>
+    reconcile(
+      tx,
+      scope,
+      { priorId: direct, candidateId, choice: 'replace', binding: 'local' },
+      await snapshot(tx, scope),
+    ),
+  )
+  const successor = (await read()).entries.find(e => e.predecessor === direct)!
+  const filler = { ...decision, sourceId: '', route: '/other', predecessor: '' }
+  await db.$transaction(
+    async tx => {
+      let predecessor = ''
+      for (let i = 0; i <= 42; i++)
+        predecessor = await record(
+          tx,
+          scope,
+          { ...filler, predecessor, value: 'Stage ' + i },
+          await snapshot(tx, scope),
+        )
+    },
+    { timeout: 60000 },
+  )
+  // Reconstruct the exact pre-migration state in this disposable database.
+  await db.$disconnect()
+  execFileSync(process.execPath, [
+    '-e',
+    `const db=new(require('node:sqlite').DatabaseSync)(process.argv[1])
+    db.exec("DROP INDEX memory_review_source; DROP TABLE ProjectMemoryClaim; DELETE FROM _prisma_migrations WHERE migration_name='20261227133000_memory_claim_window'");db.close()`,
+    path,
+  ])
+  execFileSync(process.execPath, ['e2e/apply-migrations.mjs'], {
+    env: { ...process.env, DATABASE_URL: 'file:' + path },
+  })
+  const migrated = await read()
+  expect(migrated.entries.find(e => e.id === successor.id)?.alias).toEqual({ subject: 'Members', property: 'Key' })
+  expect(migrated.entries.some(e => e.id === candidateId)).toBe(false)
+  const history = await read(migrated.older!)
+  expect(history.entries).toHaveLength(5)
+  expect(history.entries.find(e => e.id === candidateId)).toMatchObject({
+    successor: successor.id,
+    status: 'SUPERSEDED',
+    shareable: false,
+  })
+  await expect(
+    db.$transaction(tx => snapshot(tx, { projectId: project, accountKey: 'other' }, false, candidateId)),
+  ).rejects.toThrow()
+  await db.projectMemoryRevision.delete({ where: { id: candidateId } })
+  expect((await read()).entries.find(e => e.id === successor.id)?.alias).toBeUndefined()
+  await db.projectMemoryRevision.delete({ where: { id: successor.id } })
+  expect((await read(migrated.older!)).entries.find(e => e.id === direct)).toMatchObject({
+    fresh: false,
+    shareable: false,
+  })
+  await db.projectMemoryRevision.delete({ where: { id: direct } })
+  await expect(db.$transaction(async tx => record(tx, scope, decision, await snapshot(tx, scope)))).rejects.toThrow(
+    'Revision already retired',
+  )
+  expect((await read()).entries.filter(e => e.fresh)).toHaveLength(1)
 }, 90000)

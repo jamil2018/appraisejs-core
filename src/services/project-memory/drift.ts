@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { exactRows } from './claim-window'
 import { digest } from './contracts'
 import type { Source } from './types'
 
@@ -56,20 +57,15 @@ function pointer(scope: Scope, sourceId: string, revision: string) {
 // A provider continuation can check freshness but cannot index or mutate.
 export async function changedEvidence(db: DB, scope: Scope, live: Map<string, Source>, index: boolean) {
   const changes = observedChanges(live)
-  const partitions = new Set(['project', scope.entitlement])
   const ids = Array.from(live)
     .filter(([, s]) => s.observedKey)
     .map(([id]) => id)
   if (!ids.length) return changes
-  const existing = await db.projectMemoryRevision.findMany({
-    where: {
-      targetProjectId: scope.targetProjectId,
-      entitlement: { in: [...partitions] },
-      kind: 'OBSERVED_CHANGE',
-      sourceId: { in: ids },
-    },
-    select: { sourceId: true, revision: true },
-  })
+  const existing = await exactRows(
+    db,
+    scope,
+    ids.map(id => digest('observed-change', id)),
+  )
   const missing = new Map(changes)
   for (const row of existing) {
     changes.set(row.sourceId, row.revision)

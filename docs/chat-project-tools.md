@@ -230,7 +230,11 @@ up to 40 completed eligible message pairs, 60 active case candidates, 20 healthy
 Chat sources are revalidated separately from the picker. A single typed navigation can bind test
 intent to a page. Ambiguous cases are excluded from page-specific advice. When Journey coverage
 is incomplete, requirement sharing is withheld. Optional evidence limits leave decisions available.
-Above 400 saved assertions and inferences, sharing and new decisions pause to avoid hidden conflicts. Existing approvals with unknown
+The local and selected account partitions share a limit of 400 unretired assertions and inferences,
+including stale entries. At capacity only replacements and confirmations of existing entries can
+be saved. If an account change or older database exposes more than 400, sharing and new decisions
+pause to avoid hidden conflicts. Superseded revisions stay local in pages of 40 with opaque cursors.
+Forgetting a successor leaves its retirement links intact. Existing approvals with unknown
 provenance remain unverified. A change to a case, active discovery, module, grant, account or
 environment can retire its supporting evidence. Source pointers enable citation without storing a
 second copy of a title, transcript or browser capture. A historical pointer cannot recreate deleted

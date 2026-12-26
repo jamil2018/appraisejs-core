@@ -4,7 +4,7 @@ import { useHydrated } from '@/hooks/use-hydrated'
 import { useRef, useState } from 'react'
 import { BookOpen, RefreshCw } from 'lucide-react'
 import { CorrectionReview } from '@/components/project-memory/correction-review'
-import { reviewCorrection, decideMemory, forgetMemory, loadMemory } from '@/actions/project-memory'
+import { reviewCorrection, decideMemory, forgetMemory, loadMemory, olderMemory } from '@/actions/project-memory'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -31,11 +31,11 @@ type ToolbarProps = {
   mode: Mode
   localOnly?: boolean
   busy: boolean
-  loaded: boolean
+  view?: View
   changeMode: (mode: Mode) => void
   refresh: () => void
 }
-function MemoryToolbar({ mode, localOnly, busy, loaded, changeMode, refresh }: ToolbarProps) {
+function MemoryToolbar({ mode, localOnly, busy, view, changeMode, refresh }: ToolbarProps) {
   const modes: Mode[] = localOnly ? ['Browse', 'Record'] : ['Browse', 'Record', 'Ask']
   return (
     <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Memory tools">
@@ -45,7 +45,7 @@ function MemoryToolbar({ mode, localOnly, busy, loaded, changeMode, refresh }: T
           size="sm"
           variant={item === mode ? 'secondary' : 'ghost'}
           aria-pressed={item === mode}
-          disabled={!loaded || busy}
+          disabled={!view || Boolean(view.before) || busy}
           key={item}
           onClick={() => {
             if (item !== mode) changeMode(item)
@@ -86,8 +86,8 @@ function MemoryStatus({ error, busy, view }: { error: string; busy: boolean; vie
       )}
       {view?.atCapacity && (
         <p className="text-xs text-warning">
-          Memory is full. Captures and confirmations pause at 400 claim revisions, including history. Forget an unneeded
-          entry to make room.
+          Memory is full at 400 claims, including stale ones. Confirmations and replacements still work. Only superseded
+          revisions are outside this limit.
         </p>
       )}
       {(view?.limited || view?.partial) && (
@@ -95,6 +95,10 @@ function MemoryStatus({ error, busy, view }: { error: string; busy: boolean; vie
       )}
     </>
   )
+}
+
+function browse(context: Context, cursor?: string) {
+  return cursor ? olderMemory(context, cursor) : loadMemory(context)
 }
 
 function MemoryDialog({ context, compact, localOnly }: Props) {
@@ -173,7 +177,7 @@ function MemoryDialog({ context, compact, localOnly }: Props) {
           mode={mode}
           localOnly={localOnly}
           busy={busy}
-          loaded={Boolean(view)}
+          view={view}
           changeMode={changeMode}
           refresh={() => void update(() => loadMemory(context))}
         />
@@ -190,7 +194,8 @@ function MemoryDialog({ context, compact, localOnly }: Props) {
                 <MemoryBrowser
                   view={view}
                   busy={busy}
-                  onForget={id => void update(() => forgetMemory(context, id, view.binding))}
+                  onForget={id => void update(() => forgetMemory(context, id, view.binding, view.before))}
+                  onPage={cursor => void update(() => browse(context, cursor))}
                 />
               </>
             )}

@@ -17,6 +17,7 @@ export type Source = {
 export type Claim = { subject: string; property: string; value: string; route: string; environmentId: string }
 export type ReviewDecision = { priorId: string; candidateId: string; choice: 'keep' | 'replace'; binding: string }
 export type Entry = Claim & {
+  successor?: string
   alias?: { subject: string; property: string }
   reviews?: { candidateId: string; relation: string; recovery?: { sourceId: string; value: string } }[]
   pendingReview?: boolean
@@ -36,6 +37,8 @@ export type Entry = Claim & {
   recordedAt: string
 }
 export type View = {
+  older?: string
+  before?: string
   sourceVersion?: string
   canAsk: boolean
   model?: string
@@ -69,6 +72,6 @@ export function eligibleForScope(entry: Entry, environmentId: string, route: str
   return !route || entry.kind === 'ASSERTION'
 }
 
-export function canRecord(view: View) {
-  return !view.atCapacity && !view.limited
+export function canRecord(view: View, replacing = false) {
+  return (!view.atCapacity || replacing) && !view.limited
 }

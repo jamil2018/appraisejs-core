@@ -528,6 +528,10 @@
     {
       "name": "20261227123000_memory_scope_kind_time",
       "checksum": "a3afeb102fc6ed871e7659acd9ea1ff45b59c1c7b080bff67db8d1c2154a0d52"
+    },
+    {
+      "name": "20261227133000_memory_claim_window",
+      "checksum": "bfeb213d04f763150cba352d797ddc70f0dfd5b924b6589edda35a446315546e"
     }
   ]
 }

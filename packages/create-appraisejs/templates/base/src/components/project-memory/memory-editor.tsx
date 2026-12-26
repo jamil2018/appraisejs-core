@@ -163,7 +163,9 @@ export function MemoryEditor({ view, proposal, busy, onSave }: Props) {
   const sources = draftSources(view, draft, proposal)
   const { source, corrects, wrongSource } = sources
   const valid =
-    !wrongSource && canRecord(view) && Boolean(draft.value.trim() && draft.property.trim() && draft.subject.trim())
+    !wrongSource &&
+    canRecord(view, Boolean(corrects)) &&
+    Boolean(draft.value.trim() && draft.property.trim() && draft.subject.trim())
   const locked = busy || Boolean(corrects)
 
   function patch(fields: Partial<Proposal>) {

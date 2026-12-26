@@ -72,9 +72,20 @@ export async function access(input: Context) {
 type Access = Awaited<ReturnType<typeof access>>
 function present(a: Access, state: Awaited<ReturnType<typeof snapshot>>): View {
   const { entries, messages, environments, limited } = state
-  const binding = digest(a.stamp, state.sourceVersion, entries, environments, messages, limited)
+  const binding = digest(
+    a.stamp,
+    state.before,
+    state.older,
+    state.sourceVersion,
+    entries,
+    environments,
+    messages,
+    limited,
+  )
   return {
     binding,
+    before: state.before,
+    older: state.older,
     sourceVersion: state.sourceVersion,
     entries,
     messages: messages.map(({ id, text }) => ({ id, text })),
@@ -84,18 +95,21 @@ function present(a: Access, state: Awaited<ReturnType<typeof snapshot>>): View {
     partial: state.partial,
     account: a.account,
     model: a.model,
-    canAsk: a.canAsk && !limited,
+    canAsk: a.canAsk && !limited && !state.before,
   }
 }
-export async function viewFor(a: Access, index = false) {
-  const state = await prisma.$transaction(tx => snapshot(tx, a.scope, index))
+export async function viewFor(a: Access, index = false, before?: string) {
+  const state = await prisma.$transaction(tx => snapshot(tx, a.scope, index, before))
   if ((await connection())?.key !== a.scope.accountKey) throw Error('Account changed')
   return present(a, state)
 }
 
-export async function change(a: Access, input: Decision | ReviewDecision | { forget: string; binding: string }) {
+export async function change(
+  a: Access,
+  input: Decision | ReviewDecision | { forget: string; binding: string; before?: string },
+) {
   await prisma.$transaction(async tx => {
-    const state = await snapshot(tx, a.scope)
+    const state = await snapshot(tx, a.scope, false, 'forget' in input ? input.before : undefined)
     if (present(a, state).binding !== input.binding) throw Error('View changed')
     if ('choice' in input) return reconcile(tx, a.scope, input, state)
     if ('forget' in input) {

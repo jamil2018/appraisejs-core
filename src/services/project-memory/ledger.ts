@@ -5,13 +5,12 @@ import { caseSources, runSources, chatSources } from './sources'
 import { journeySources } from './journeys'
 import { digest, identity, normalize, publicText, routeSchema } from './contracts'
 import { changedEvidence } from './drift'
-import { reviewedLabels } from './reviewed-labels'
+import { decisionLimit, activeClaims, retiredClaims, exactRows, usedSlots } from './claim-window'
 import { linkCorrections, applyReviews } from './reconciliation'
 import type { Source, Entry, Decision, ReviewDecision } from './types'
 type DB = Prisma.TransactionClient
 export type Scope = { projectId: string; accountKey?: string }
 const local = 'project'
-const decisionLimit = 400
 const partition = (scope: Scope) => (scope.accountKey ? digest('CHATGPT', scope.accountKey) : local)
 type Versions = Map<string, number>
 
@@ -258,50 +257,69 @@ function resolve(
 // particular a long series of case edits must not evict the decisions or their
 // retirement markers. History is for local citation only.
 async function revisions(db: DB, scope: Scope, live: Map<string, Source>) {
-  const where = { targetProjectId: scope.projectId, entitlement: { in: [local, partition(scope)] } }
-  const orderBy = [{ recordedAt: 'desc' as const }, { id: 'desc' as const }]
-  const decisions = await db.projectMemoryRevision.findMany({
-    where: { ...where, kind: { in: ['ASSERTION', 'INFERENCE'] } },
-    orderBy,
-    take: decisionLimit + 1,
-  })
+  const key = { targetProjectId: scope.projectId, entitlement: partition(scope) }
+  const decisions = await activeClaims(db, key)
+  const archive = await retiredClaims(db, key)
   const ids = Array.from(live.keys())
-  const derived = await db.projectMemoryRevision.findMany({
-    where: { ...where, id: { in: ids } },
-    orderBy,
-  })
-  // A single multi-partition ORDER BY can sort the full historical corpus.
-  // Read the same bounded window in index order per partition before merging.
+  const derived = await exactRows(db, key, ids)
   const history: Revision[] = []
-  for (const entitlement of new Set(where.entitlement.in)) {
-    const rows = await db.projectMemoryRevision.findMany({
-      where: {
-        targetProjectId: scope.projectId,
-        entitlement,
-        id: { notIn: ids },
-        kind: { in: ['TEST', 'RESULT', 'OBSERVATION', 'REQUIREMENT'] },
-      },
-      orderBy,
-      take: 101,
-    })
-    history.push(...rows)
+  // Seek by exact type too. A sparse type must not scan an entire partition
+  // of unrelated archived decisions to satisfy its limit.
+  for (const entitlement of new Set([local, key.entitlement])) {
+    for (const kind of ['TEST', 'RESULT', 'OBSERVATION', 'REQUIREMENT']) {
+      history.push(
+        ...(await db.projectMemoryRevision.findMany({
+          where: { targetProjectId: scope.projectId, entitlement, kind, id: { notIn: ids } },
+          orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
+          take: 101,
+        })),
+      )
+    }
   }
-  history.sort((a, b) => b.recordedAt.getTime() - a.recordedAt.getTime() || b.id.localeCompare(a.id))
-  const retired = await db.projectMemoryRevision.findMany({
-    where: { ...where, kind: 'RETIREMENT', sourceId: { in: decisions.map(d => d.id) } },
-    select: { sourceId: true, revision: true },
-  })
+  const recent = (a: Revision, b: Revision) =>
+    b.recordedAt.getTime() - a.recordedAt.getTime() || b.id.localeCompare(a.id)
   return {
-    rows: [...decisions.slice(0, decisionLimit), ...derived, ...history.slice(0, 100)],
-    limited: decisions.length > decisionLimit,
-    atCapacity: decisions.length >= decisionLimit,
+    ...decisions,
+    rows: [...decisions.rows, ...derived.sort(recent), ...history.sort(recent).slice(0, 100), ...archive.rows],
     partial: history.length > 100,
-    retired: retired.map(r => r.sourceId),
-    aliases: reviewedLabels(decisions, retired),
+    retired: archive.rows.map(r => r.id),
+    successors: archive.successors,
+    older: archive.older,
   }
 }
 
-export async function snapshot(db: DB, scope: Scope, index = false) {
+async function olderPage(db: DB, scope: Scope, before: string, versions: Versions) {
+  const archive = await retiredClaims(db, { targetProjectId: scope.projectId, entitlement: partition(scope) }, before)
+  const ids = archive.rows.flatMap(row => (row.messageId ? [row.messageId] : []))
+  const linked = ids.length ? await chatSources(db, scope.projectId, scope.accountKey, ids) : []
+  const entries = archive.rows.map(row => ({
+    ...resolve(row, new Map(), linked, versions),
+    successor: archive.successors.get(row.id),
+  }))
+  return {
+    entries: consolidate(
+      entries,
+      archive.rows.map(row => row.id),
+    ),
+    messages: [],
+    sourceVersion: digest(before),
+    before,
+    older: archive.older,
+    limited: false,
+    atCapacity: false,
+    partial: false,
+  }
+}
+
+function applyLinks(entries: Entry[], stored: Awaited<ReturnType<typeof revisions>>) {
+  for (const entry of entries) {
+    if (stored.successors.has(entry.id)) entry.successor = stored.successors.get(entry.id)
+    const alias = stored.aliases.get(entry.id)
+    if (entry.fresh && alias) entry.alias = { subject: alias.subject, property: alias.property }
+  }
+}
+
+export async function snapshot(db: DB, scope: Scope, index = false, before?: string) {
   const targetProjectId = scope.projectId
   const environments = await db.environment.findMany({
     where: { targetProjectId, archivedAt: null },
@@ -309,6 +327,7 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
     orderBy: { id: 'asc' },
   })
   const versions = new Map(environments.map(e => [e.id, e.scopeVersion]))
+  if (before) return { environments, versions, ...(await olderPage(db, scope, before, versions)) }
   const { live, pointers, partial, incompleteRules } = await current(db, scope, versions)
   if (index) await indexSources(db, pointers)
   const changes = await changedEvidence(db, { targetProjectId, entitlement: partition(scope) }, live, index)
@@ -331,10 +350,7 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
     }),
     stored.retired,
   )
-  for (const entry of entries) {
-    const alias = stored.aliases.get(entry.id)
-    if (entry.fresh && alias) entry.alias = { subject: alias.subject, property: alias.property }
-  }
+  applyLinks(entries, stored)
   await applyReviews(db, scope.projectId, partition(scope), entries, linked, scope.accountKey)
   for (const e of entries) {
     if (stored.limited || (incompleteRules && e.kind === 'REQUIREMENT')) {
@@ -355,6 +371,8 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
     versions,
     sourceVersion,
     limited: stored.limited,
+    older: stored.older,
+    before,
     atCapacity: stored.atCapacity,
     partial: partial || stored.partial,
   }
@@ -400,6 +418,10 @@ async function retire(
   const stored = await db.projectMemoryRevision.findUniqueOrThrow({ where: { id: prior.id } })
   if (stored.entitlement !== entitlement || (stored.authority === 'DIRECT' && !d.confirm))
     throw Error('Scope or confirmation changed')
+  await db.projectMemoryClaim.update({
+    where: { revisionId: prior.id, targetProjectId: next.projectId, entitlement, retired: false },
+    data: { retired: true },
+  })
   // Keep only an opaque retirement marker if a successor is later erased.
   // Forgetting the new value must never reactivate the policy it corrected.
   await db.projectMemoryRevision.create({
@@ -446,12 +468,11 @@ function confirmingOriginal(prior: Entry, d: Decision) {
   )
 }
 function validateDecision(d: Decision, view: Snapshot) {
-  if (view.atCapacity || view.limited || (d.environmentId && !view.versions.has(d.environmentId)))
+  if ((view.atCapacity && !d.predecessor) || view.limited || (d.environmentId && !view.versions.has(d.environmentId)))
     throw Error('Review scope')
   if (d.kind === 'INFERENCE' && d.confirm) throw Error('Inference cannot authorize a requirement')
 }
 async function save(db: DB, scope: Scope, d: Decision, view: Snapshot) {
-  validateDecision(d, view)
   const { message, source } = origin(view, d)
   const entitlement = message || source ? partition(scope) : local
   const key = identity(d)
@@ -468,7 +489,10 @@ async function save(db: DB, scope: Scope, d: Decision, view: Snapshot) {
     d.predecessor,
     authority,
   )
-  if (view.entries.some(e => e.id === id)) return id
+  if (view.entries.some(e => e.id === id && e.status !== 'SUPERSEDED')) return id
+  validateDecision(d, view)
+  if (await db.projectMemoryRevision.findUnique({ where: { id: digest('retired', id) }, select: { id: true } }))
+    throw Error('Revision already retired')
   if (d.predecessor) await retire(db, view, d, { projectId: scope.projectId, entitlement, id })
   await db.projectMemoryRevision.create({
     data: {
@@ -488,6 +512,7 @@ async function save(db: DB, scope: Scope, d: Decision, view: Snapshot) {
       route: d.route,
     },
   })
+  await db.projectMemoryClaim.create({ data: { revisionId: id, targetProjectId: scope.projectId, entitlement } })
   return id
 }
 
@@ -570,6 +595,8 @@ export async function reconcile(db: DB, scope: Scope, input: ReviewDecision, vie
     { ...decision, subject: candidate.subject, property: candidate.property, predecessor: candidate.id },
     { projectId: scope.projectId, entitlement, id },
   )
+  if (identity(prior) !== identity(candidate))
+    await db.projectMemoryClaim.update({ where: { revisionId: id }, data: { aliasId: candidate.id } })
 }
 
 // The completed pair is visible inside the journal transaction. Bind it to
@@ -582,13 +609,7 @@ export function commitChatCapture(projectId: string, capture: ChatCapture): Capt
     const [message] = messages
     if (message?.id !== sourceId || digest(message.text) !== revision) return
     const scope = { projectId, accountKey }
-    const used = await db.projectMemoryRevision.count({
-      where: {
-        targetProjectId: projectId,
-        entitlement: { in: [local, partition(scope)] },
-        kind: { in: ['ASSERTION', 'INFERENCE'] },
-      },
-    })
+    const used = await usedSlots(db, { targetProjectId: projectId, entitlement: partition(scope) })
     const view: Snapshot = {
       messages,
       entries: [],

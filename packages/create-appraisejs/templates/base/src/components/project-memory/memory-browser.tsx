@@ -22,7 +22,7 @@ const statusLabels = {
   SUPERSEDED: 'Superseded',
 }
 
-type Props = { view: View; busy: boolean; onForget: (id: string) => void }
+type Props = { onPage: (cursor?: string) => void; view: View; busy: boolean; onForget: (id: string) => void }
 type CardProps = Pick<Props, 'busy' | 'onForget'> & { entry: Entry; environment: string }
 
 function EntryStatus({ entry, environment }: Pick<CardProps, 'entry' | 'environment'>) {
@@ -94,6 +94,12 @@ function Provenance({ entry, busy, onForget }: ProvenanceProps) {
               <dd>{entry.predecessor}</dd>
             </>
           )}
+          {entry.successor && (
+            <>
+              <dt>Retired into</dt>
+              <dd>{entry.successor}</dd>
+            </>
+          )}
           <dt>Recorded</dt>
           <dd>
             <time dateTime={entry.recordedAt}>{entry.recordedAt}</time>
@@ -135,11 +141,11 @@ function MemoryCard({ entry, environment, busy, onForget }: CardProps) {
   )
 }
 
-export function MemoryBrowser({ view, ...actions }: Props) {
+export function MemoryBrowser({ view, onPage, ...actions }: Props) {
   const [filter, setFilter] = useState('')
   const matching = rankMemory(view.entries, filter, true)
   const current = matching.filter(entry => entry.status !== 'SUPERSEDED' && entry.fresh)
-  const history = matching.filter(entry => entry.status === 'SUPERSEDED' || !entry.fresh)
+  const history = matching.filter(entry => entry.status === 'SUPERSEDED' || (!view.before && !entry.fresh))
   const routes = new Set(current.map(entry => entry.route).filter(Boolean))
   function card(entry: Entry) {
     const environment = entry.environmentId
@@ -156,25 +162,45 @@ export function MemoryBrowser({ view, ...actions }: Props) {
         value={filter}
         onChange={event => setFilter(event.target.value)}
       />
-      {routes.size > 1 && (
-        <p className="text-xs text-warning">Multiple pages match. Check the route before applying a rule.</p>
+      {view.before && (
+        <Button type="button" size="sm" variant="outline" disabled={actions.busy} onClick={() => onPage()}>
+          Back to current memory
+        </Button>
       )}
-      {current.length ? (
-        <ul className="space-y-2" aria-label="Current project memory">
-          {current.map(card)}
-        </ul>
-      ) : (
-        <p className="text-muted-foreground">No current entries match.</p>
-      )}
-      {history.length > 0 && (
-        <details className="space-y-2">
+      {(history.length > 0 || view.older || view.before) && (
+        <details key={view.before ?? 'recent'} open={Boolean(view.before)} className="space-y-2">
           <summary className="app-focus cursor-pointer rounded text-muted-foreground">
-            History ({history.length})
+            History ({history.length} on this page)
           </summary>
           <ul className="space-y-2" aria-label="Project memory history">
             {history.map(card)}
           </ul>
+          {view.older && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={actions.busy}
+              onClick={() => onPage(view.older)}
+            >
+              Older claims
+            </Button>
+          )}
         </details>
+      )}
+      {!view.before && (
+        <>
+          {routes.size > 1 && (
+            <p className="text-xs text-warning">Multiple pages match. Check the route before applying a rule.</p>
+          )}
+          {current.length ? (
+            <ul className="space-y-2" aria-label="Current project memory">
+              {current.map(card)}
+            </ul>
+          ) : (
+            <p className="text-muted-foreground">No current entries match.</p>
+          )}
+        </>
       )}
     </div>
   )

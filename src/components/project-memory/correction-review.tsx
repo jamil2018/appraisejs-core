@@ -58,7 +58,7 @@ function Change({
       </p>
       <Evidence candidate={candidate} recovery={recovery} />
       <div className="flex flex-wrap gap-1">
-        {available && !multiple && canRecord(view) && (
+        {available && !multiple && canRecord(view, true) && (
           <Button
             type="button"
             size="sm"

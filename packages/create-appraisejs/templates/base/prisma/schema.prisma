@@ -3882,6 +3882,7 @@ model JourneyProjectExport {
 
 /// Derived evidence stores a pointer and digest only. Editable values require an explicit local decision.
 model ProjectMemoryRevision {
+  claim           ProjectMemoryClaim?
   id              String @id
   targetProjectId String
   project         TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
@@ -3910,4 +3911,17 @@ model ProjectMemoryRevision {
   @@index([targetProjectId, identity])
   @@index([caseId])
   @@index([messageId])
+}
+
+/// Scoped cursor index. Revision content and retirement witnesses stay in the ledger.
+model ProjectMemoryClaim {
+  sequence        Int @id @default(autoincrement())
+  revisionId      String @unique
+  revision        ProjectMemoryRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  targetProjectId String
+  entitlement     String
+  retired         Boolean @default(false)
+  aliasId         String?
+
+  @@index([targetProjectId, entitlement, retired, sequence], map: "memory_claim_window")
 }

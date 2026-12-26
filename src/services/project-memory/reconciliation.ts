@@ -1,7 +1,7 @@
-import type { Prisma, ProjectMemoryRevision } from '@prisma/client'
+import { Prisma, type ProjectMemoryRevision } from '@prisma/client'
 import type { ChatCapture } from './chat-capture'
 import { digest, identity, normalize } from './contracts'
-import { reviewedLabels } from './reviewed-labels'
+import { activeClaims } from './claim-window'
 import { possibleChange, recoverySource, reviewId } from './possible-change'
 import { chatSources } from './sources'
 import type { Entry } from './types'
@@ -59,21 +59,17 @@ type Message = { id: string; text: string }
 type Scope = { targetProjectId: string; entitlement: string; route: string }
 
 async function activeAssertions(db: DB, { targetProjectId, entitlement, route }: Scope, accountKey: string) {
-  const scope = { targetProjectId, entitlement, environmentId: '', scopeVersion: 0 }
-  const rows = await db.projectMemoryRevision.findMany({
-    where: { ...scope, kind: 'ASSERTION', route, messageId: { not: null } },
-    orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
-    take: 400,
-  })
-  const prior = rows.filter(p => p.authority === 'DIRECT')
-  if (!prior.length) return { active: [], messages: new Map<string, string>() }
-  const retired = await db.projectMemoryRevision.findMany({
-    where: { targetProjectId, entitlement, kind: 'RETIREMENT', sourceId: { in: rows.map(p => p.id) } },
-    select: { sourceId: true, revision: true },
-  })
-  const inactive = new Set(retired.map(r => r.sourceId))
-  const aliases = reviewedLabels(rows, retired)
-  const remaining = prior.filter(p => !inactive.has(p.id))
+  const { rows, aliases } = await activeClaims(db, { targetProjectId, entitlement })
+  const remaining = rows.filter(
+    p =>
+      p.entitlement === entitlement &&
+      p.kind === 'ASSERTION' &&
+      p.authority === 'DIRECT' &&
+      p.route === route &&
+      p.environmentId === '' &&
+      p.scopeVersion === 0 &&
+      p.messageId,
+  )
   const messages = await sourceTexts(db, targetProjectId, accountKey, remaining)
   const active = remaining
     .filter(p => digest(messages.get(p.sourceId)) === p.revision)
@@ -179,6 +175,19 @@ export async function linkCorrections(db: DB, scope: Scope, accountKey: string, 
   if (unique.size) await db.projectMemoryRevision.createMany({ data: Array.from(unique.values()) })
 }
 
+// Literal type predicate matches SQLite's sparse memory_review_source index.
+// Bind every identifier separately. No scan of links on superseded decisions.
+async function pendingLinks(db: DB, project: string, entitlement: string, ids: string[]) {
+  if (!ids.length) return []
+  return db.$queryRaw<
+    Pick<ProjectMemoryRevision, 'kind' | 'sourceId' | 'revision' | 'sourceGroup'>[]
+  >`SELECT "kind","sourceId","revision","sourceGroup"
+    FROM "ProjectMemoryRevision"
+    WHERE "targetProjectId" = ${project} AND "entitlement" = ${entitlement} AND "sourceId" IN (${Prisma.join(ids)})
+      AND "kind" IN ('CORRECTION','EXCEPTION','RECHECK','POSSIBLE_CHANGE','UNVERIFIED','CAPACITY')
+    ORDER BY "id" ASC`
+}
+
 // A disappearing candidate leaves only an opaque pointer. Losing evidence must
 // not restore trust in the original assertion without an explicit decision.
 export async function applyReviews(
@@ -191,16 +200,12 @@ export async function applyReviews(
 ) {
   const current = entries.filter(e => e.fresh && e.kind === 'ASSERTION')
   const byId = new Map(current.map(e => [e.id, e]))
-  const holds = await db.projectMemoryRevision.findMany({
-    where: {
-      targetProjectId,
-      entitlement,
-      kind: { in: [...kinds, 'RECHECK', 'POSSIBLE_CHANGE', 'UNVERIFIED', 'CAPACITY'] },
-      sourceId: { in: current.map(e => e.id) },
-    },
-    select: { kind: true, sourceId: true, revision: true, sourceGroup: true },
-    orderBy: { id: 'asc' },
-  })
+  const holds = await pendingLinks(
+    db,
+    targetProjectId,
+    entitlement,
+    current.filter(e => e.mode === 'DIRECT').map(e => e.id),
+  )
   const sources = await reviewSources(db, targetProjectId, accountKey, holds, messages)
   const originals = new Map(messages.map(m => [m.id, m.text]))
   for (const hold of holds) {
