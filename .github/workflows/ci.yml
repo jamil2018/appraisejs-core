@@ -71,6 +71,27 @@ jobs:
         run: Xvfb :99 -screen 0 1280x720x24 &
       - run: npm run validate:unit -- --shard=${{ matrix.shard }}/3
 
+  windows-providers:
+    name: Windows provider support
+    runs-on: windows-latest
+    env:
+      CLAUDE_CODE_VERSION: 2.1.358
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Download Claude Code for Windows
+        run: |
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/claude" | Out-Null
+          npm pack "@anthropic-ai/claude-code-win32-x64@$env:CLAUDE_CODE_VERSION" --pack-destination "$env:RUNNER_TEMP/claude"
+          tar -xzf (Get-Item "$env:RUNNER_TEMP/claude/*.tgz").FullName -C "$env:RUNNER_TEMP/claude"
+          "APPRAISE_CLAUDE_CODE_EXECUTABLE=$env:RUNNER_TEMP\claude\package\claude.exe" >> $env:GITHUB_ENV
+      - run: npx vitest run src/lib/windows src/services/provider-connection/claude-code-cli-windows.test.ts src/services/provider-connection/claude-code-native-sessions.test.ts src/services/provider-connection/chatgpt-credential-store.test.ts src/services/provider-connection/provider-secret-vault.test.ts
+
   appraisejs-package:
     name: appraisejs package
     runs-on: ubuntu-latest

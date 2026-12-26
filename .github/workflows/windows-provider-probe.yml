@@ -4,14 +4,27 @@ on:
     branches: [claude/project-thread-d1yiyf]
 permissions:
   contents: read
+env:
+  NODE_VERSION: 22
 jobs:
-  probe:
+  windows-providers:
+    name: Windows provider support
     runs-on: windows-latest
-    timeout-minutes: 15
+    env:
+      CLAUDE_CODE_VERSION: 2.1.358
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
-      - run: mkdir C:\probe; cd C:\probe; npm init -y; npm i koffi@2 @napi-rs/keyring @anthropic-ai/claude-code-win32-x64
-      - run: copy .github\probe\probe.mjs C:\probe\probe.mjs; cd C:\probe; node probe.mjs
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Download Claude Code for Windows
+        run: |
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/claude" | Out-Null
+          npm pack "@anthropic-ai/claude-code-win32-x64@$env:CLAUDE_CODE_VERSION" --pack-destination "$env:RUNNER_TEMP/claude"
+          tar -xzf (Get-Item "$env:RUNNER_TEMP/claude/*.tgz").FullName -C "$env:RUNNER_TEMP/claude"
+          "APPRAISE_CLAUDE_CODE_EXECUTABLE=$env:RUNNER_TEMP\claude\package\claude.exe" >> $env:GITHUB_ENV
+      - run: npx vitest run src/lib/windows src/services/provider-connection/claude-code-cli-windows.test.ts src/services/provider-connection/claude-code-native-sessions.test.ts src/services/provider-connection/chatgpt-credential-store.test.ts src/services/provider-connection/provider-secret-vault.test.ts
+

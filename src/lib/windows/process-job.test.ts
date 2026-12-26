@@ -1,7 +1,13 @@
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { text } from 'node:stream/consumers'
 import { describe, expect, it } from 'vitest'
 
-import { spawnInWindowsJob } from './process-job'
+import { createWindowsPrivateDirectory } from './private-storage'
+import { spawnConfinedWindowsProcess, spawnInWindowsJob } from './process-job'
 
 const alive = (pid: number) => {
   try {
@@ -46,5 +52,30 @@ describe.skipIf(process.platform !== 'win32')('Windows process job', () => {
     job.terminate()
     expect(await job.drained(2_000)).toBe(true)
     expect(alive(pids[1])).toBe(false)
+  })
+
+  it('confines a process to its own directory and stops it from starting programs', async () => {
+    const id = randomUUID()
+    const own = path.join(tmpdir(), `appraise-confined-${id}`)
+    const outside = path.join(tmpdir(), `appraise-outside-${id}`)
+    createWindowsPrivateDirectory(own, { writableAtLowIntegrity: true })
+    createWindowsPrivateDirectory(outside)
+    const script = `
+const fs = require('node:fs'), path = require('node:path'), { spawnSync } = require('node:child_process')
+const write = directory => { try { fs.writeFileSync(path.join(directory, 'file'), 'x'); return true } catch { return false } }
+const started = !spawnSync(process.execPath, ['-e', '']).error
+process.stdout.write(JSON.stringify([fs.readFileSync(0, 'utf8'), write(process.argv[1]), write(process.argv[2]), started]))`
+    try {
+      const { child, job } = spawnConfinedWindowsProcess(process.execPath, ['-e', script, own, outside], {
+        cwd: own,
+        env: process.env,
+      })
+      child.stdin.end('request')
+      expect(JSON.parse(await text(child.stdout))).toEqual(['request', true, false, false])
+      expect(await job.drained(2_000)).toBe(true)
+    } finally {
+      await rm(own, { recursive: true, force: true })
+      await rm(outside, { recursive: true, force: true })
+    }
   })
 })

@@ -122,11 +122,18 @@ export function isWindowsPrivate(filename: string, kind: Kind): boolean {
   }
 }
 
+// Lets a low integrity process of the same user write here. The access list still admits nobody else.
+const lowIntegrity = 'S:(ML;OICI;NW;;;LW)'
+
 /** Create a directory that is private from its first moment. Existing directories are never changed. */
-export function createWindowsPrivateDirectory(directory: string): 'created' | 'exists' {
+export function createWindowsPrivateDirectory(
+  directory: string,
+  options: { writableAtLowIntegrity?: boolean } = {},
+): 'created' | 'exists' {
   const { createDirectory, lastError, attributesSize } = api()
   if (!path.isAbsolute(directory)) throw new Error('A private Windows directory needs an absolute path.')
-  return withDescriptor(directoryRule(currentUserSid()), descriptor => {
+  const rule = directoryRule(currentUserSid()) + (options.writableAtLowIntegrity ? lowIntegrity : '')
+  return withDescriptor(rule, descriptor => {
     if (createDirectory(directory, { length: attributesSize, descriptor, inherit: 0 })) return 'created'
     // ERROR_ALREADY_EXISTS. The caller still has to verify what is there.
     if (lastError() === 183) return 'exists'
