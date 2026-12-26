@@ -4,6 +4,7 @@ import { createServer as http } from 'node:http'
 import { readFileSync, appendFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
+import { conform, problems } from './conform.mjs'
 const [, , port, fixture, cert, key, logFile] = process.argv
 const { fixtureResponse } = fixture && fixture !== '-' ? await import(pathToFileURL(fixture).href) : { fixtureResponse: () => ({ ok: true }) }
 const log = line => { console.log(line); if (logFile) appendFileSync(logFile, line + '\n') }
@@ -33,7 +34,9 @@ function answer(request) {
   const tool = request.tools?.find(t => t.name === 'StructuredOutput')
   if (JSON.stringify(request.messages.slice(-2)).includes('"type":"tool_result"')) return { type: 'text', text: 'Done.' }
   if (!tool) return { type: 'text', text: plainText(request) }
-  return { type: 'tool_use', id: 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24), name: tool.name, input: scripted(request) }
+  const input = conform(scripted(request), tool.input_schema)
+  log('schema check: ' + (problems(input, tool.input_schema) || 'ok'))
+  return { type: 'tool_use', id: 'toolu_' + randomUUID().replaceAll('-', '').slice(0, 24), name: tool.name, input }
 }
 function stream(res, request, block) {
   log(`  -> ${block.type} model=${request.model}`)
