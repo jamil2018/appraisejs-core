@@ -178,12 +178,19 @@ function publicParameters(url: URL, resource: boolean) {
   return true
 }
 
+// A plain link can open a cart to read it. Its address is still never public for searches, typing or requests, and
+// a checkout, a cart command such as /cart/add, or an address with parameters stays protected.
+function cartPage(url: URL) {
+  const path = /^(.*)\/(?:(?:shopping|my|view)[-_]?)?(?:cart|basket)\/?$/i.exec(url.pathname)
+  return !!path && !url.search && !url.hash && publicReadPath(path[1] || '/')
+}
+
 export function publicControlDestination(value: string) {
   const url = URL.parse(value, 'https://journey.invalid')
   return (
     !!url &&
     value === url.pathname + url.search + url.hash &&
-    publicReadPath(url.pathname) &&
+    (publicReadPath(url.pathname) || cartPage(url)) &&
     publicParameters(url, false) &&
     (!url.hash || publicReadPath('/' + url.hash.slice(1)))
   )

@@ -397,3 +397,36 @@ it('keeps explicit search input separate from passive controls in a mixed intera
     ]),
   ).toBe(true)
 })
+
+it('credits a criterion that names a page only when the check opens that page', () => {
+  const click = { requirementId: 'cart', statement: 'On /products, click “View cart”.' }
+  const charter = { requirements: [click], obligations: [{ ...click, acceptanceSignals: ['“Your cart” appears.'] }] }
+  const probe: DesignProbe = {
+    id: 'cart',
+    requirementIds: ['cart'],
+    criterionIndices: [0],
+    route: '/products',
+    region: 'main',
+    fieldName: 'View cart',
+    kind: 'activate',
+    targetRole: 'link',
+    expected: 'Your cart',
+  }
+  expect(missingDesignCoverage(charter, [probe])).toBe(false)
+  expect(missingDesignCoverage(charter, [{ ...probe, route: '/sale' }])).toBe(true)
+
+  const scenario = (page: string) => ({
+    intent: {
+      requirementIds: ['cart'],
+      steps: [
+        { action: `Open ${page} as a visitor`, expected: 'The page opens.' },
+        { action: 'Click “View cart”', expected: '“Your cart” is visible.' },
+      ],
+      coverageChecks: [
+        { criterionIndex: 0, actionStepIndex: 1, assertionStepIndex: 1, wouldFailIf: 'The cart does not open.' },
+      ],
+    },
+  })
+  expect(coverageGaps({ analysis: { content: charter }, scenarios: [scenario('/products')] })).toEqual([])
+  expect(coverageGaps({ analysis: { content: charter }, scenarios: [scenario('/sale')] })).toHaveLength(1)
+})

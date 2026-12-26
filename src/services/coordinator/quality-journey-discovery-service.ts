@@ -26,7 +26,7 @@ import {
 } from '@/lib/quality-journey'
 import { readVisibleResourceOwnerships } from '@/services/project-resource/project-resource-ownership-service'
 import { ServiceError } from '@/services/shared/errors'
-import { readSealedManagedScoutEvidence } from './app-managed-discovery-evidence'
+import { designScoutEvidence, readSealedManagedScoutEvidence } from './app-managed-discovery-evidence'
 import { readDiscoveryResourceLabels } from './quality-journey-discovery-resource-labels'
 import { readAnalysisDiscoveryTarget, type DiscoveryTargetBinding } from './quality-journey-managed-discovery-setup'
 import {
@@ -180,7 +180,8 @@ async function compileFrozenScope(
     }),
     readVisibleResourceOwnerships(targetProjectId, ['locator-group', 'locator', 'step-definition'], db),
   ])
-  const selectedGroups = target ? registry.locatorGroups.filter(group => group.id === target.locatorGroupId) : []
+  const targetGroups = target ? [target.locatorGroupId, ...(target.otherLocatorGroupIds ?? [])] : []
+  const selectedGroups = target ? registry.locatorGroups.filter(group => targetGroups.includes(group.id)) : []
   const registries = target
     ? {
         environments: registry.environments.filter(environment => environment.id === target.environmentId),
@@ -672,7 +673,12 @@ export async function readInternalDiscoveryAssignment(
 
   const scope = JSON.parse(revision.scoutScopeJson) as { environmentIds: string[]; routes: string[] }
   const evidence = await readInternalScoutEvidence(revision, tx)
-  const reviewed = scope.routes.length > 1 ? await readSealedManagedScoutEvidence(revision, evidence, tx) : null
+  const reviewed =
+    scope.routes.length > 1
+      ? verified
+        ? designScoutEvidence(evidence, verified.snapshotId)
+        : await readSealedManagedScoutEvidence(revision, evidence, tx)
+      : null
   const waitingForReview =
     !verified &&
     scope.routes.length > 1 &&
@@ -1234,10 +1240,12 @@ async function submitQualityJourneyTargetObservationInTransaction(
     )
   )
     throw new ServiceError('Scout observations exceed the frozen target scope.', 'CONFLICT')
+  const evidence = internal && scope.routes.length > 1 ? await readInternalScoutEvidence(revision, tx) : null
   const reviewed =
-    internal && scope.routes.length > 1
-      ? await readSealedManagedScoutEvidence(revision, await readInternalScoutEvidence(revision, tx), tx)
-      : null
+    evidence &&
+    (design
+      ? designScoutEvidence(evidence, design.snapshotId)
+      : await readSealedManagedScoutEvidence(revision, evidence, tx))
   if (reviewed) {
     const expected = new Map(reviewed.map(page => [page.artifactId, page.contentHash]))
     if (

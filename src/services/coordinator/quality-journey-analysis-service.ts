@@ -1517,7 +1517,7 @@ async function decideQualityJourneyAnalysisInTransaction(
   const priorDiscovery = journey.activeDiscoveryRevisionId
     ? await tx.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } })
     : null
-  await assertCriteriaCanBeChecked(tx, command, command.payload.discoveryTargetUrl)
+  const pages = await assertCriteriaCanBeChecked(tx, command, command.payload.discoveryTargetUrl)
   // The generic command joins before its first write. An absent sidecar is a
   // protected repair even when the command itself is an exact durable replay.
   const result = await submitDurableQualityJourneyCommandWithBusinessJoinInTransaction(
@@ -1532,7 +1532,7 @@ async function decideQualityJourneyAnalysisInTransaction(
     if (!priorDecision || !priorArtifact || !priorDiscovery) await beforeWrite(tx, command)
     const discoveryTarget = priorArtifact
       ? readAnalysisDiscoveryTarget(priorArtifact.artifactJson)
-      : await prepareManagedAnalysisDiscoveryTarget(journey, command.payload.discoveryTargetUrl, tx)
+      : await prepareManagedAnalysisDiscoveryTarget(journey, command.payload.discoveryTargetUrl, tx, pages)
     await ensureAnalysisDecision({ command, journey, revision, reviewHash, discoveryTarget }, tx)
     await ensureQualityJourneyDiscoveryForApprovedAnalysis(
       { journeyId: journey.id, targetProjectId: journey.targetProjectId },

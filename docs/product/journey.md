@@ -14,8 +14,11 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
    criteria only if they describe success. Sign-in for exploration does not sign tests in.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**
    below the reply and use **Request change** for edits or **Approve criteria** to accept that revision.
-   A Journey checks one page. If the review lists criteria Appraise can’t check, choose **Ask for criteria
-   Appraise can check** and approve the next version. Start a separate Journey for each other page.
+   A Journey can cover up to eight pages of one site. Name them in the brief, such as “Check the cart at
+   https://shop.example/cart, /cart/empty and /cart/full”. Each criterion names its page, and **Pages to
+   check** lists them all before you approve. Each test starts on one page and takes one action, which can
+   follow a link to another page. If the review lists criteria Appraise can’t check, choose **Ask for
+   criteria Appraise can check** and approve the next version.
 3. In **Scenario design**, compare each proposed action and assertion with the criteria. Resolve unclear
    questions and check exclusions. Approve only the scenarios you intend. **Allow once** covers the exact
    request during that check. Run permission remains separate.

@@ -231,7 +231,7 @@ it('returns approved criteria without a design to review and refuses the same de
 
   const third = await revise(3, 'Browse', 'Only click Browse.')
   expect(await readJourneyDesigner(f.scope, f.client)).toMatchObject({
-    criteriaCheck: { page: origin + '/catalog', unsupported: [] },
+    criteriaCheck: { pages: [origin + '/catalog'], unsupported: [] },
   })
   await expect(approve(third, origin + '/elsewhere')).rejects.toThrow(`Choose ${origin}/catalog`)
   await expect(approve(third)).resolves.toMatchObject({ outcome: 'COMMITTED', successorStage: 'DISCOVERY' })

@@ -193,7 +193,7 @@ export function designPlan(origin: string, check: Check) {
   const operations = steps.map(step => step.actions.map(action => action.id))
   const resources = [...new Set(operations.flat().flatMap(id => [`operation:${id}:1`, `step:${id}:1`]))].sort()
   const { probe } = check
-  const title = {
+  const action = {
     activate: steps[1].action,
     type: steps[1].action,
     inspect: `Find “${probe.expected}”`,
@@ -207,6 +207,7 @@ export function designPlan(origin: string, check: Check) {
     empty: `Search with no matches for ${queryDescription(probe)}${probe.live ? ' while typing' : ''}`,
     blank: 'Submit an empty search',
   }[probe.kind]
+  const title = probe.namedPage ? `${action} on ${probe.route}` : action
   const intent = {
     title,
     narrative: steps

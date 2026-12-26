@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea'
 import type { CriteriaCheck } from '@/lib/quality-journey/designer'
 
 export const checkableCriterionRequest =
-  'Appraise can’t check this as written. Rewrite it as one click, typed entry or search on the same page as the other criteria, with the exact text that appears. On a cart, checkout or account page, ask only for what is visible. If that isn’t possible, move it to risks.'
+  'Appraise can’t check this as written. Rewrite it as one click, typed entry or search, with the exact text that appears. If it belongs on another page Appraise explored, start it with that page, such as “On /cart, click …”. On a cart, checkout or account page, ask only for what is visible. If that isn’t possible, move it to risks.'
 
 export function UnsupportedCriteria({ check, children }: { check: CriteriaCheck; children?: ReactNode }) {
   return (
@@ -22,9 +22,9 @@ export function UnsupportedCriteria({ check, children }: { check: CriteriaCheck;
         ))}
       </ul>
       <p className="text-muted-foreground">
-        A Journey checks one page. It can click a control, type in a field, search or follow a link, then look for the
-        text that appears. On protected pages, such as a cart, checkout or account, it only checks what is visible. To
-        cover another page, start a separate Journey for it.
+        Each check starts on one page. It can click a control, type in a field, search or follow a link, then look for
+        the text that appears. A criterion can name its page, such as “On /cart/empty, …”, if Appraise opened that page
+        during exploration. On protected pages, such as a cart, checkout or account, it only checks what is visible.
       </p>
       {children}
     </section>
@@ -91,15 +91,16 @@ export function ApprovedCriteriaChange({
         />
       </UnsupportedCriteria>
     )
+  const pages = check?.pages?.join(', ')
   return (
     <div className="space-y-3">
       <p role="status" className="text-xs text-muted-foreground">
-        {check?.page
-          ? `Appraise can check these criteria on ${check.page}, but this Journey was approved for another page. Send them back for review, then choose that page.`
-          : 'Appraise couldn’t find a way to check the approved criteria on this page. Check that the feature is available to signed-out visitors, or change the criteria.'}
+        {pages
+          ? `Appraise can check these criteria on ${pages}, but this Journey was approved for ${check?.pages?.length === 1 ? 'another page' : 'other pages'}. Send them back for review, then approve them again.`
+          : 'Appraise couldn’t find a way to check the approved criteria. Check that the feature is available to signed-out visitors, or change the criteria.'}
       </p>
       <ChangeForm
-        initial={check?.page ? `Keep these criteria and check them on ${check.page}.` : ''}
+        initial={pages ? `Keep these criteria and check them on ${pages}.` : ''}
         disabled={disabled}
         onSend={onSend}
       />

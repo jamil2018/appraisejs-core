@@ -3,7 +3,7 @@ import type { PrismaClient } from '@prisma/client'
 import type { z } from 'zod'
 import { projectDocumentReader, projectSession } from './project-exploration-session'
 import { readingPath } from './journey-reading-path'
-import { pageFromBrief } from './analysis-page-routes'
+import { pagesFromBrief } from './analysis-page-routes'
 import {
   sensitivePage,
   pendingBrowserPage,
@@ -19,6 +19,16 @@ import { observerScopeSchema } from './journey-observer-contract'
 
 type Binding = Parameters<typeof readInternalWorkerAuthority>[0]
 type PageEvidence = z.infer<typeof previewPage>
+// Only passive reads are repeated after these.
+const passiveFailures = [
+  'OBSERVER_EFFECT_UNCERTAIN',
+  'DOCUMENT_UNAVAILABLE',
+  'REQUEST_FAILED',
+  'RESOURCE_UNAVAILABLE',
+  'CAPTURE_UNAVAILABLE',
+  'UNSTABLE_PAGE',
+  'NO_PUBLIC_CONTROLS',
+]
 const pathSchema = observerScopeSchema.shape.routes.element
 function candidates(objective: string, extended: boolean) {
   const words = objective.match(/[\p{L}]{2,30}/gu)?.slice(0, 64) ?? []
@@ -123,17 +133,21 @@ export async function exploreBeforeAnalysis(
   const base = new URL(grant.baseUrl)
   const start = grant.startPath ?? base.pathname
   const extended = !!grant.extended
+  const named = grant.pages ?? []
   const allowed = (path: string) =>
-    readingPath(path) && (path === start || (!grant.sensitiveStart && !sensitivePage(base.origin, path)))
-  const explicit = pageFromBrief(objective)
+    readingPath(path) &&
+    (path === start || named.includes(path) || (!grant.sensitiveStart && !sensitivePage(base.origin, path)))
+  const explicit = pagesFromBrief(objective)
   const paths =
     explicit === undefined
       ? extended
         ? [start, ...hints]
         : [...hints, base.pathname]
-      : explicit && new URL(explicit).origin === base.origin
-        ? [new URL(explicit).pathname]
-        : []
+      : grant.pages
+        ? grant.pages
+        : explicit && new URL(explicit[0]).origin === base.origin
+          ? [new URL(explicit[0]).pathname]
+          : []
   const { labels, links } = candidates(objective, extended)
   const queue = [...new Set(paths.filter(path => pathSchema.safeParse(path).success))]
   const pages: PageEvidence[] = []
@@ -144,7 +158,8 @@ export async function exploreBeforeAnalysis(
     if (!allowed(path) || visited.has(path)) continue
     visited.add(path)
     const optional = extended && pages.some(p => p.observed)
-    const requiresAccess = grant.onDemandSignIn && !optional && needsSignedInExploration(objective)
+    const requiresAccess =
+      grant.onDemandSignIn && (!optional || named.includes(path)) && needsSignedInExploration(objective)
     let signedSession = grant.sessionId
     let page: Awaited<ReturnType<typeof inspectAnalysisPage>>
     for (const retry of [0, 1, 2] as const) {
@@ -226,23 +241,13 @@ export async function exploreBeforeAnalysis(
             'UNAPPROVED_REQUEST',
             'UNAPPROVED_CONNECTION',
           ].includes(error.message)
-        )
+        ) {
+          // One unavailable page never hides the others. A page the brief names is tried again first.
+          if (named.includes(path) && retry < 2 && passiveFailures.includes(error.message)) continue
           break
+        }
         // Only repeat passive reads. Scope, redirects, sign-in and policy failures stop immediately.
-        if (
-          !(error instanceof Error) ||
-          ![
-            'OBSERVER_EFFECT_UNCERTAIN',
-            'DOCUMENT_UNAVAILABLE',
-            'REQUEST_FAILED',
-            'RESOURCE_UNAVAILABLE',
-            'CAPTURE_UNAVAILABLE',
-            'UNSTABLE_PAGE',
-            'NO_PUBLIC_CONTROLS',
-          ].includes(error.message) ||
-          retry === 2
-        )
-          throw error
+        if (!(error instanceof Error) || !passiveFailures.includes(error.message) || retry === 2) throw error
       }
     }
     pages.push({
@@ -258,6 +263,7 @@ export async function exploreBeforeAnalysis(
       break
     }
     if (page && extended) {
+      if (named.length) continue
       if (grant.sensitiveStart || sensitivePage(base.origin, path) || explicit) break
       for (const link of page.links) if (allowed(link) && !visited.has(link) && !queue.includes(link)) queue.push(link)
       continue
