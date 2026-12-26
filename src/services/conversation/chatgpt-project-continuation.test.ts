@@ -202,3 +202,42 @@ it('batches only independent, verified empty reads and preserves call order acro
     else expect(await result).toMatchObject({ status: 'grounded', text: 'first\n\nsecond' })
   }
 })
+
+it('finishes the reply when a discovery uses the last call', async () => {
+  const { createChatCatalogue } = await import('./chat-catalogue')
+  const names = ['saved_scenario_inventory', 'latest_saved_report', 'recent_run_outcomes']
+  const execute = vi.fn<ProjectChatTools['execute']>().mockImplementation(async name => reply(name))
+  const tools: ProjectChatTools = {
+    execute,
+    capabilities: names.map(name => ({ name, kind: 'read', output: 'local only' })),
+    definitions: names.map(name => ({
+      type: 'function',
+      name,
+      description: name,
+      strict: true,
+      parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    })),
+  }
+  const steps = [
+    [call('2', names[1])],
+    [call('3', names[2])],
+    [call('4', 'discover_tools', '{"categories":["reports"]}')],
+    [message('done')],
+  ]
+  const continuation = vi.fn<(input: unknown[], allowTools: boolean) => Promise<unknown[] | undefined>>(async () =>
+    steps.shift(),
+  )
+  const signal = new AbortController().signal
+  const result = await settleProjectChat(
+    [call('1', names[0])],
+    [],
+    tools,
+    async () => true,
+    signal,
+    continuation,
+    undefined,
+    createChatCatalogue(tools),
+  )
+  expect(result).toMatchObject({ status: 'grounded', text: names.join('\n\n') })
+  expect(continuation.mock.calls.map(([, allowTools]) => allowTools)).toEqual([true, true, true, false])
+})

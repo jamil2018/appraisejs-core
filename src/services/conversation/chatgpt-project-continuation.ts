@@ -145,7 +145,7 @@ export async function settleProjectChat(
 
       const discovery = batch.data.find(call => call.name === 'discover_tools')
       if (discovery) {
-        if (!catalogue || parallel || calls.size >= projectChatToolLimit) return invalid()
+        if (!catalogue || parallel) return invalid()
         const parsed = z
           .object({ categories: z.array(z.string()).min(1).max(2) })
           .strict()
@@ -161,7 +161,9 @@ export async function settleProjectChat(
           call_id: discovery.call_id,
           output: JSON.stringify({ available: selected.map(tool => tool.name) }),
         })
-        output = await untilAborted(signal, () => requestContinuation(history.slice(), true))
+        // A discovery that uses the last call unlocks nothing more, so ask for the closing reply.
+        const allowTools = calls.size < projectChatToolLimit
+        output = await untilAborted(signal, () => requestContinuation(history.slice(), allowTools))
         continue
       }
       if (catalogue && batch.data.some(call => !catalogue.allowed(call.name))) return invalid()
