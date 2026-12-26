@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import type { getQualityJourneyAutomationContext } from '@/services/coordinator/quality-journey-automation-service'
+import { assessJourneyExport } from '@/lib/runtime-capsule/journey-export-plan'
 import { assessNativeJourneyCompatibility } from '@/lib/runtime-capsule/journey-native-plan'
 import prisma from '@/config/db-config'
 import { defaultOperationDefinitions } from '@/lib/operation-catalog'
@@ -185,6 +186,7 @@ function preparedScenarioFromRecord(
       }),
       ...(record.preparedCapsule.capsuleHash ? { capsuleHash: record.preparedCapsule.capsuleHash } : {}),
       compatibility: assessNativeJourneyCompatibility(record.preparedCapsule.manifestJson),
+      sourceExport: assessJourneyExport(record.preparedCapsule.manifestJson),
       title: intent?.title ?? scenario?.stableScenarioId ?? 'Prepared scenario',
       ...projectPreparedSteps(intent, manifest.steps),
     },

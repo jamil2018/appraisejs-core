@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
-import { compileReviewedPortablePlaywright } from '@/lib/runtime-capsule/journey-native-plan'
+import { compileReviewedPortablePlaywright } from '@/lib/runtime-capsule/journey-export-plan'
 import { playwrightProjectFiles } from '@/lib/project-export/playwright-project'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
 import { ServiceError } from '@/services/shared/errors'
@@ -86,7 +86,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
       select: {
         id: true,
         title: true,
-        steps: { select: { order: true, invocationJson: true }, orderBy: { order: 'asc' }, take: 4 },
+        steps: { select: { order: true, invocationJson: true }, orderBy: { order: 'asc' }, take: 129 },
         flowBlocks: { select: { id: true }, take: 1 },
         TestSuite: {
           where: {
@@ -214,7 +214,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
           })
         } catch {
           throw new ServiceError(
-            'Use environment-base navigation followed by an exact title assertion. An optional URL assertion must use a path literal.',
+            'This test depends on one exact site address, so it cannot run elsewhere. Check the page path instead of the full address, then prepare it again.',
             'CONFLICT',
             409,
           )

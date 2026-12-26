@@ -31,6 +31,21 @@ close and reopen **Technical logs** to reconnect.
 Check the recorded selection and wait for the final result. The run captures its inputs.
 After editing the scenario, start a new run to exercise the change.
 
+## Run Journey tests outside AppraiseJS
+
+In **Integrations**, open **Export & CI** and select **Download tests**. The ZIP holds every approved and
+prepared Journey test in the project as a Playwright project. The page lists anything that still needs
+approval or preparation.
+
+1. Unzip the file, open `appraise-playwright` and use Node.js 22.
+2. Run `npm ci`, then `npx --no-install playwright install chromium`.
+3. Set `APPRAISE_BASE_URL` to the site to test. Tests open their own pages on that site.
+4. Run `npm test`. A failure names the step, the expected result and what the browser saw.
+
+Exported tests use the example values you approved. Prepare and export again when the site's data changes.
+They run without AppraiseJS's request checks, so a test that submits a form or places an order sends a real
+request. Point it at a test deployment.
+
 ## Updating an exported Playwright workflow
 
 New exports use v7 of GitHub’s checkout, setup-node and upload-artifact actions.
