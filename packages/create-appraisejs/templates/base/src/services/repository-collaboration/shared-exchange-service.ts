@@ -15,6 +15,7 @@ import {
 } from '@/lib/repository-collaboration'
 import { ServiceError } from '@/services/shared/errors'
 
+import { contactRemote } from './interrupted-step'
 import { entityKindByRecordKind } from './materialization-helpers'
 
 type Transaction = Prisma.TransactionClient
@@ -124,11 +125,13 @@ export async function assertSharedChangesReceived(input: {
   head: string
   baselines: CollaborationRecord[]
 }): Promise<CollaborationManifest | null> {
-  const remoteHead = await readRemoteRef({
-    repositoryRoot: input.binding.repositoryRoot,
-    remote: input.binding.remoteName,
-    branch: input.binding.trackedBranch,
-  })
+  const remoteHead = await contactRemote(
+    readRemoteRef({
+      repositoryRoot: input.binding.repositoryRoot,
+      remote: input.binding.remoteName,
+      branch: input.binding.trackedBranch,
+    }),
+  )
   if (remoteHead !== null && remoteHead !== input.head) {
     throw new ServiceError(
       'Your checkout and the tracked branch are on different commits. Receive newer commits, or push your own, then publish.',

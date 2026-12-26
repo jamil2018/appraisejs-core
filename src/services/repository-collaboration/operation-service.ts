@@ -48,6 +48,7 @@ import {
   withCollaborationGitMutationLeaseHeartbeat,
   type CollaborationGitIdentityInspector,
 } from './git-mutation-lock-service'
+import { contactRemote } from './interrupted-step'
 import { consumeCollaborationAuthorityReceipt } from './authority-receipt-service'
 import {
   adoptSharedProjectIdentity,
@@ -816,6 +817,7 @@ async function blockPreparingReceiveOperation(
   operationId: string,
   client: PrismaClient,
   input: { kind: string; message: string },
+  state: 'BLOCKED' | 'FAILED' = 'BLOCKED',
 ) {
   await client.$transaction(async transaction => {
     const current = await transaction.collaborationOperation.findUnique({ where: { id: operationId } })
@@ -823,7 +825,7 @@ async function blockPreparingReceiveOperation(
     await transaction.collaborationOperation.update({
       where: { id: current.id },
       data: {
-        state: 'BLOCKED',
+        state,
         acceptedDigest: null,
         blockerJson: canonicalJson(input),
       },
@@ -836,6 +838,14 @@ async function blockReceiveFetchRecovery(operationId: string, client: PrismaClie
   const message = error instanceof Error ? error.message : 'The operation-owned receive ref cannot be observed.'
   await blockPreparingReceiveOperation(operationId, client, { kind: 'RECEIVE_FETCH_RECOVERY_REQUIRED', message })
   throw new ServiceError('The receive fetch outcome is unknown and requires recovery.', 'CONFLICT', 409)
+}
+
+/** Git refused or could not finish the fetch, so nothing was received and nobody has to cancel it. */
+async function failReceiveFetch(operationId: string, client: PrismaClient, error: unknown): Promise<never> {
+  // Only a recognised reason is safe to show again. A raw diagnostic can hold paths or addresses.
+  const message = error instanceof ServiceError ? error.message : 'Git could not fetch the tracked branch.'
+  await blockPreparingReceiveOperation(operationId, client, { kind: 'RECEIVE_FETCH_FAILED', message }, 'FAILED')
+  throw error
 }
 
 async function recoverReceiveFetchObservation(
@@ -933,12 +943,14 @@ async function fetchAndObserveReceiveSource(
         await appendJournal(transaction, current.id, 'RECEIVE_FETCH_PRE_EFFECT', preEffect)
       })
       hooks?.onExternalEffectStarted?.(reserved.operation.id)
-      const fetched = await fetchOperationSourceRef({
-        repositoryRoot: reserved.binding.repositoryRoot,
-        remote: reserved.binding.remoteName,
-        branch: reserved.binding.trackedBranch,
-        operationId: reserved.operation.id,
-      })
+      const fetched = await contactRemote(
+        fetchOperationSourceRef({
+          repositoryRoot: reserved.binding.repositoryRoot,
+          remote: reserved.binding.remoteName,
+          branch: reserved.binding.trackedBranch,
+          operationId: reserved.operation.id,
+        }),
+      ).catch(error => failReceiveFetch(reserved.operation.id, client, error))
       await hooks?.afterFetchBeforeReceiptPersistence?.(reserved.operation.id)
       await assertCollaborationGitMutationIdentity(
         reserved.binding.repositoryRoot,

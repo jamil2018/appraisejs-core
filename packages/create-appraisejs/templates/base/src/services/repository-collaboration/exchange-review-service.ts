@@ -98,6 +98,7 @@ const blockerGuidance: Partial<Record<string, (branch: string, message?: string)
     `Your checkout and ${branch} both have new commits, and some change files outside your shared tests. Merge or rebase them with Git, then prepare receive again. AppraiseJS does not merge application code.`,
   FOREIGN_PATHS_AHEAD: branch =>
     `${branch} also has commits that change files outside your shared tests. Run git pull --ff-only in your checkout, then prepare receive again.`,
+  RECEIVE_FETCH_FAILED: (_branch, message) => `Nothing was received. ${message ?? 'Prepare receive again.'}`,
   RECEIVE_FETCH_RECOVERY_REQUIRED: () =>
     'The last fetch did not finish. Cancel this operation, then prepare receive again.',
   DIVERGENT_PROPOSAL_MUTATION_RECOVERY_REQUIRED: () =>
@@ -122,7 +123,7 @@ function readBlocker(row: ReviewRow): z.infer<typeof blockerSchema> {
 
 /** Plain next steps only. Raw Git diagnostics and checkout paths stay out of the page. */
 function guidanceFor(row: ReviewRow): string | null {
-  if (row.state !== 'BLOCKED') return null
+  if (row.state !== 'BLOCKED' && row.state !== 'FAILED') return null
   const { kind = '', message } = readBlocker(row)
   if (!kind && stepCompleted(row, 'CREATE_COMMIT')) return teammatePushedFirst
   const explain = blockerGuidance[kind] ?? unknownBlocker
