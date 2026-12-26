@@ -112,3 +112,44 @@ it('provides previous exchanges for a continuation without turning them into a t
   )
   expect(setup().read.prompt).not.toContain('Blogen')
 })
+
+it('runs one leading command and drops the explanation a model adds after it', async () => {
+  const { read, execute } = setup()
+  const command = 'APPRAISE_TOOL:{"name":"read_saved_report_summary","arguments":{"reportId":"report-1"}}'
+  const send = vi.fn(async () => `${command}\n\nThe summary tool can read this report.`)
+  const result = await read.resolveWithDiscovery('APPRAISE_DISCOVER: reports\n\nLooking for reports.', signal, send)
+  expect(execute).toHaveBeenCalledExactlyOnceWith('read_saved_report_summary', '{"reportId":"report-1"}')
+  expect(result.text).toBe('A local report summary.')
+})
+
+it('runs only the first of several commands, wherever it starts a line', async () => {
+  const { read, execute } = setup()
+  const command = 'APPRAISE_TOOL:{"name":"read_saved_report_summary","arguments":{"reportId":"report-1"}}'
+  const send = vi.fn(async () => `I need the saved report.\n${command} APPRAISE_DISCOVER:changes\n${command}`)
+  const result = await read.resolveWithDiscovery('That needs a lookup.\nAPPRAISE_DISCOVER:reports', signal, send)
+  expect(execute).toHaveBeenCalledExactlyOnceWith('read_saved_report_summary', '{"reportId":"report-1"}')
+  expect(result.text).toBe('A local report summary.')
+})
+
+it('leaves a command mentioned inside a sentence as text', async () => {
+  const { read, execute } = setup()
+  const answer = 'Appraise reads records with APPRAISE_READ:latest_saved_report commands.'
+  expect((await read.resolveWithDiscovery(answer, signal, vi.fn())).text).toBe(answer)
+  expect(execute).not.toHaveBeenCalled()
+})
+
+it('previews the words before a command without showing the command', () => {
+  const shown: string[] = []
+  const { execute } = setup()
+  const tools = { execute, capabilities: [], definitions: [] } as unknown as ProjectChatTools
+  const read = nativeProjectRead(tools, 'List tests', text => shown.push(text))
+  for (const part of ['One mo', 'ment.\nAPP', 'RAISE_DISC', 'OVER:workspace\nMore']) read.delta(part)
+  expect(shown.join('')).toBe('One moment.\n')
+})
+
+it('refuses several direct reads instead of running the first', async () => {
+  const { read, execute } = setup()
+  const answer = 'Checking.\nAPPRAISE_READ:latest_saved_report\nAPPRAISE_READ:latest_saved_report'
+  expect(await read.resolve(answer, signal)).toContain('No lookup ran')
+  expect(execute).not.toHaveBeenCalled()
+})
