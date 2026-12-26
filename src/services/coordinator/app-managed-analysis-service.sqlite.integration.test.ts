@@ -1007,7 +1007,7 @@ describe('local managed Analysis dispatch', () => {
           allowed.push('tools', 'tool_choice', 'parallel_tool_calls', 'include')
           expect(body).toMatchObject({
             tool_choice: 'auto',
-            parallel_tool_calls: true,
+            parallel_tool_calls: false,
             tools: [{ type: 'namespace', tools: expect.any(Array) }],
             include: ['reasoning.encrypted_content'],
           })
