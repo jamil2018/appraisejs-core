@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
-import { workspace, plan, fresh, observe } from './helpers/project-memory'
+import { workspace, plan, fresh, observe, inspect } from './helpers/project-memory'
 
 const question = 'Which boundary checks should we design for delivery?'
 async function request(page: Page, info: TestInfo, name: string, rule: boolean, observed: string[]) {
@@ -22,6 +22,9 @@ async function request(page: Page, info: TestInfo, name: string, rule: boolean, 
     await item.getByRole('checkbox').click()
     citations.push(await item.getAttribute('data-memory-id'))
   }
+  const control = fields.filter({ hasText: 'Manage delivery' })
+  await expect(control).toHaveCount(1)
+  await expect(control).toContainText(rule ? 'Visible and disabled' : 'Visible and enabled')
   if (rule) {
     const minimum = fields.filter({ hasText: 'Free shipping starts at' })
     await expect(minimum).toContainText('ESTABLISHED')
@@ -50,7 +53,8 @@ test('hold the quotes constant, change approval, recheck the proposed carts', as
     visits.push(totals.slice())
     const buttons = totals.map(n => '<button>Cart ' + n + ' USD shipping ' + (n >= 60 ? 'free' : 'paid') + '</button>')
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end('<title>Delivery</title><main><h1>Explore</h1>' + buttons.join('') + '</main>')
+    const delivery = '<button' + (totals.length ? '' : ' disabled') + '>Manage delivery</button>'
+    res.end('<title>Delivery</title><main><h1>Explore</h1>' + buttons.join('') + delivery + '</main>')
   })
   shop.listen(0, '127.0.0.1')
   await once(shop, 'listening')
@@ -86,6 +90,17 @@ test('hold the quotes constant, change approval, recheck the proposed carts', as
     await visit(statement, statement)
     await page.goto(fresh(id))
     await page.getByRole('textbox', { name: 'Message the assistant' }).fill(question)
+    const memory = await inspect(page)
+    await memory.getByRole('searchbox', { name: 'Filter memory' }).fill('Manage delivery')
+    const current = memory.getByRole('list', { name: 'Current project memory' })
+    await expect(current).toContainText('Visible and disabled')
+    await expect(current).not.toContainText('Visible and enabled')
+    await memory.getByText(/History \(/).click()
+    const past = memory.getByRole('list', { name: 'Project memory history' })
+    await expect(past).toContainText('Observed evidence changed')
+    await expect(past).toContainText('Visible and enabled')
+    await memory.screenshot({ path: info.outputPath('drift.png') })
+    await page.keyboard.press('Escape')
     const approved = await request(page, info, 'approved', true, quotes)
     expect(approved.citations.slice(0, 2)).toEqual(held.citations)
     expect(approved.text).toContain('Expect paid shipping at $74')

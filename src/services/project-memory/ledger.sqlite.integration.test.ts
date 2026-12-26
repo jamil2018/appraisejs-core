@@ -1,3 +1,5 @@
+import { changedEvidence } from './drift'
+import type { Source } from './types'
 import { historyScope } from '@/services/conversation/chat-history'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
@@ -147,3 +149,60 @@ async function checkMessageRetention(client: PrismaClient, projectId: string, cl
     false,
   )
 }
+
+it('keeps changed outcomes stale even if a later source leaves the visible window', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'outcomes-'))
+  const path = join(dir, 'trial.db')
+  await copyMigratedTestDatabase(path)
+  const db = new PrismaClient({ datasourceUrl: 'file:' + path })
+  onTestFinished(async () => {
+    await db.$disconnect()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const targetProjectId = randomUUID()
+  await createTargetProjectFixture(db, {
+    id: targetProjectId,
+    kind: 'LOCAL_WORKSPACE',
+    canonicalIdentity: targetProjectId,
+    displayName: 'Drift',
+    fingerprint: targetProjectId,
+  })
+  const base: Source = {
+    kind: 'RESULT',
+    observedKey: 'case-a',
+    subject: 'Saved test',
+    property: 'Historical outcome',
+    value: 'PASSED',
+    mode: 'UNKNOWN',
+    group: 'source',
+    href: '',
+    environmentId: 'public',
+    route: '',
+    sourceId: 'original',
+    revision: '1',
+    recordedAt: new Date(1000),
+  }
+  const projection = new Map<string, Source>([
+    ['old', base],
+    ['otherCase', { ...base, observedKey: 'case-b' }],
+    ['elsewhere', { ...base, environmentId: 'preview' }],
+    ['fail', { ...base, value: 'FAILED', sourceId: 'failed', recordedAt: new Date(2000) }],
+    ['again', { ...base, sourceId: 'fixed', recordedAt: new Date(3000) }],
+  ])
+  const scope = { targetProjectId, entitlement: 'account' }
+  const check = (index: boolean) => db.$transaction(tx => changedEvidence(tx, scope, projection, index))
+  projection.set('concurrent', { ...base, sourceId: 'same-time', recordedAt: new Date(2000) })
+  expect((await check(false)).has('concurrent')).toBe(true)
+  projection.delete('concurrent')
+  const changes = await check(false)
+  expect([...changes.keys()].sort()).toEqual(['fail', 'old'])
+  expect(await db.projectMemoryRevision.count()).toBe(0)
+  await check(true)
+  await check(true)
+  expect(await db.projectMemoryRevision.count()).toBe(2)
+  projection.delete('fail')
+  projection.delete('again')
+  expect((await check(false)).get('old')).toBe('fail')
+  projection.set('conflict', { ...base, observedKey: 'case-b', sourceId: 'opposite', value: 'FAILED' })
+  expect([...(await check(false)).keys()].sort()).toEqual(['conflict', 'old', 'otherCase'])
+}, 90000)

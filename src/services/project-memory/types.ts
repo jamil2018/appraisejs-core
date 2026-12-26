@@ -1,4 +1,6 @@
 export type Source = {
+  observedKey?: string
+  journeyId?: string
   kind: 'REQUIREMENT' | 'OBSERVATION' | 'TEST' | 'RESULT'
   sourceId: string
   revision: string

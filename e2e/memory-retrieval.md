@@ -57,3 +57,39 @@ maximum was 546 ms. This is a small sequential sample on a shared runner. Cache 
 can affect both arms. No write-speed guarantee, production latency target or 100k active-fact
 capacity is inferred. The additive migration preserves existing rows. No embeddings required
 for the measured lookup improvements.
+
+## Reviewed identity in ordinary work
+
+After the human accepted a renamed Chat correction, [local search](evidence/project-memory/scale/alias.png)
+found the active assertion using the alternate label. A different typed correction reused that
+label for billing exports. The quoted billing subject took precedence and the archive rule stayed
+available. The next sentence used “retired groups” with no overlap with the old exclusion.
+The scripted model supplied the previously reviewed label. [A dispute](evidence/project-memory/scale/renamed.png)
+appeared, and a fresh Journey withheld the old assertion. The first run stopped because the test
+expected uppercase ESTABLISHED on the Browse badge, which displays Established. The test now
+checks the actual status attribute. The full catalog case passed on fresh data after that fix.
+The two other correction cases and ordinary Chat passed in the first run.
+
+## Observed changes
+
+Only comparable evidence can retire an observation. Browser control keys include environment,
+exact route, accessible name, role and region within the scoped project and account. Completed
+healthy results compare the same test case, suite, browser engine and environment. Without a
+suite binding they remain historical only. A changed run outcome alone cannot diagnose a product
+defect. A later disagreement makes the older observation and its dependent inference stale.
+Conflicting observations at one timestamp stay withheld. No claim is promoted. A later change
+back still requires a fresh citation. An edit after step two now changes the case revision too.
+Cases over 100 invocations are omitted with a limited-view warning.
+
+The [shipping spec](memory-shipping.browser.ts) changed one loopback control from enabled to
+disabled between approved Journey captures. The [review screen](evidence/project-memory/scale/drift.png)
+kept the previous state in history. The ordinary Chat and Journey selectors offered only the
+new provisional state. Both original cart quotes retained the same citations through the control
+and approved plan. The $74 quote still failed independent verification. The app itself verified
+a heading and stored the proposed design for human review. No app-native price verdict was obtained.
+
+Opaque change links are retained during local indexing. Provider lookups only read. Comparison
+uses the existing windows of 20 run records and 96 Journey fields from up to 12 Journeys.
+A disappeared control, an unseen revision or a renamed label alone cannot prove changed behavior.
+Without overlapping evidence in the window an older observation may require manual rechecking.
+This mechanism does not infer that an approved requirement has changed.

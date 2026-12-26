@@ -81,7 +81,12 @@ function caseRoute(steps: { invocationJson: string }[]) {
   }
 }
 
-export async function caseSources(db: DB, targetProjectId: string, caseId?: string): Promise<Source[]> {
+export async function caseSources(
+  db: DB,
+  targetProjectId: string,
+  caseId?: string,
+  onLimit?: () => void,
+): Promise<Source[]> {
   const rows = await db.testCase.findMany({
     where: { targetProjectId, archivedAt: null, ...(caseId ? { id: caseId } : {}) },
     orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
@@ -91,7 +96,8 @@ export async function caseSources(db: DB, targetProjectId: string, caseId?: stri
       title: true,
       updatedAt: true,
       archiveVersion: true,
-      steps: { select: { invocationJson: true }, orderBy: { order: 'asc' }, take: 2 },
+      // A changed third or later invocation must also retire dependent evidence.
+      steps: { select: { invocationJson: true }, orderBy: [{ order: 'asc' }, { id: 'asc' }], take: 101 },
       TestSuite: {
         where: { targetProjectId, archivedAt: null, module: { targetProjectId, archivedAt: null } },
         orderBy: { id: 'asc' },
@@ -102,7 +108,8 @@ export async function caseSources(db: DB, targetProjectId: string, caseId?: stri
   })
   return rows.flatMap(row => {
     const [first, second] = row.TestSuite
-    if (!first || second) return []
+    if (row.steps.length > 100) onLimit?.()
+    if (!first || second || row.steps.length > 100) return []
     return [
       {
         kind: 'TEST' as const,
@@ -141,10 +148,12 @@ export async function runSources(db: DB, targetProjectId: string): Promise<Sourc
       id: true,
       result: true,
       testCaseId: true,
+      testSuiteId: true,
       testRun: {
         select: {
           id: true,
           completedAt: true,
+          browserEngine: true,
           environmentId: true,
           environmentSnapshotVersion: true,
           environment: { select: { scopeVersion: true } },
@@ -157,6 +166,9 @@ export async function runSources(db: DB, targetProjectId: string): Promise<Sourc
     return [
       {
         kind: 'RESULT' as const,
+        observedKey: row.testSuiteId
+          ? digest('test-case', row.testSuiteId, row.testCaseId, run.browserEngine)
+          : undefined,
         sourceId: row.id,
         revision: digest(run.id, run.completedAt, row.result),
         subject: 'Saved test',

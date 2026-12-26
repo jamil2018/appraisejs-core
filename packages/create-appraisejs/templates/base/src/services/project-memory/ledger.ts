@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient, ProjectMemoryRevision as Revision } from '@p
 import { caseSources, runSources, chatSources } from './sources'
 import { journeySources } from './journeys'
 import { digest, identity, normalize, publicText, routeSchema } from './contracts'
+import { changedEvidence } from './drift'
 import { reviewedLabels } from './reviewed-labels'
 import { linkCorrections, applyReviews } from './reconciliation'
 import type { Source, Entry, Decision, ReviewDecision } from './types'
@@ -54,7 +55,10 @@ function safe(s: Source) {
 }
 
 async function current(db: DB, scope: Scope, versions: Versions) {
-  const cases = await caseSources(db, scope.projectId)
+  let skippedCase = false
+  const cases = await caseSources(db, scope.projectId, undefined, () => {
+    skippedCase = true
+  })
   const runs = await runSources(db, scope.projectId)
   let truncated = false
   const journeys = await journeySources(db, scope, () => {
@@ -72,7 +76,7 @@ async function current(db: DB, scope: Scope, versions: Versions) {
   return {
     live,
     pointers,
-    partial: truncated || cases.length > 60 || runs.length > 20 || omitted.length > 0,
+    partial: skippedCase || truncated || cases.length > 60 || runs.length > 20 || omitted.length > 0,
     incompleteRules: truncated || omitted.some(s => s.kind === 'REQUIREMENT'),
   }
 }
@@ -99,7 +103,11 @@ export async function indexSavedEvidence(
       })
       if (!journey?.managedChatGptAccountKey) return
       const scope = { projectId, accountKey: journey.managedChatGptAccountKey }
-      const rows = await journeySources(db, scope, undefined, target.journeyId)
+      // Compare freshly published controls with the same bounded set used by
+      // lookup. An older Journey outside that window still gets its own pointers.
+      const recent = await journeySources(db, scope)
+      const own = recent.filter(source => source.journeyId === target.journeyId)
+      const rows = own.length ? own : await journeySources(db, scope, undefined, target.journeyId)
       const environments = await db.environment.findMany({
         where: { targetProjectId: projectId, archivedAt: null },
         select: { id: true, scopeVersion: true },
@@ -109,6 +117,11 @@ export async function indexSavedEvidence(
         db,
         rows.filter(safe).map(row => sourcePointer(scope, row, versions)),
       )
+      const controls = new Map<string, Source>()
+      for (const item of recent.slice(0, 96).filter(safe)) {
+        if (item.observedKey) controls.set(sourcePointer(scope, item, versions).id, item)
+      }
+      await changedEvidence(db, { targetProjectId: projectId, entitlement: partition(scope) }, controls, true)
     })
   } catch {
     console.warn('Project memory will refresh on the next local read.')
@@ -296,6 +309,7 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
   const versions = new Map(environments.map(e => [e.id, e.scopeVersion]))
   const { live, pointers, partial, incompleteRules } = await current(db, scope, versions)
   if (index) await indexSources(db, pointers)
+  const changes = await changedEvidence(db, { targetProjectId, entitlement: partition(scope) }, live, index)
   const messages = await chatSources(db, targetProjectId, scope.accountKey)
   const stored = await revisions(db, scope, live)
   const linked = [...messages]
@@ -303,7 +317,16 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
   for (let i = 0; i < ids.length; i += 40)
     linked.push(...(await chatSources(db, targetProjectId, scope.accountKey, ids.slice(i, i + 40))))
   const entries = consolidate(
-    stored.rows.map(r => resolve(r, live, linked, versions)),
+    stored.rows.map(r => {
+      const item = resolve(r, live, linked, versions)
+      const later = changes.get(r.kind === 'INFERENCE' ? r.sourceId : r.id)
+      if (later) {
+        item.fresh = false
+        item.shareable = false
+        item.reason = 'Observed evidence changed (' + later.slice(0, 8) + '). Recheck the source before reuse.'
+      }
+      return item
+    }),
     stored.retired,
   )
   for (const entry of entries) {
@@ -322,7 +345,7 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
   }
   // Include live unindexed sources too. Another tab can approve a new rule
   // between local review and a provider continuation without opening memory.
-  const sourceVersion = digest([...live.keys()].sort(), incompleteRules)
+  const sourceVersion = digest([...live.keys()].sort(), incompleteRules, [...changes].sort())
   return {
     entries,
     messages,
