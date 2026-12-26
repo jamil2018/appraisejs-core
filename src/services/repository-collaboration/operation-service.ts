@@ -48,6 +48,7 @@ import {
   withCollaborationGitMutationLeaseHeartbeat,
   type CollaborationGitIdentityInspector,
 } from './git-mutation-lock-service'
+import { contactRemote } from './interrupted-step'
 import { consumeCollaborationAuthorityReceipt } from './authority-receipt-service'
 import {
   adoptSharedProjectIdentity,
@@ -933,12 +934,14 @@ async function fetchAndObserveReceiveSource(
         await appendJournal(transaction, current.id, 'RECEIVE_FETCH_PRE_EFFECT', preEffect)
       })
       hooks?.onExternalEffectStarted?.(reserved.operation.id)
-      const fetched = await fetchOperationSourceRef({
-        repositoryRoot: reserved.binding.repositoryRoot,
-        remote: reserved.binding.remoteName,
-        branch: reserved.binding.trackedBranch,
-        operationId: reserved.operation.id,
-      })
+      const fetched = await contactRemote(
+        fetchOperationSourceRef({
+          repositoryRoot: reserved.binding.repositoryRoot,
+          remote: reserved.binding.remoteName,
+          branch: reserved.binding.trackedBranch,
+          operationId: reserved.operation.id,
+        }),
+      )
       await hooks?.afterFetchBeforeReceiptPersistence?.(reserved.operation.id)
       await assertCollaborationGitMutationIdentity(
         reserved.binding.repositoryRoot,

@@ -1,6 +1,8 @@
 import { execFile as execFileCallback } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -61,6 +63,16 @@ async function sharedRepository() {
   await git(seed, 'commit', '-m', 'seed')
   await git(seed, 'push', remote, 'main')
   return { root, remote }
+}
+
+/** A Git address that refuses every sign-in, as a host does for a wrong password. */
+async function refusingRemote() {
+  const server = createServer((_request, response) => {
+    response.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Git"' }).end()
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  cleanups.push(() => new Promise(resolve => server.close(resolve)))
+  return `http://alice:wrong-password@127.0.0.1:${(server.address() as AddressInfo).port}/shop.git`
 }
 
 /** Each engineer has their own clone, Git identity, database and collaboration binding. */
@@ -554,6 +566,36 @@ describe.concurrent('two engineers sharing one project', { timeout: 180_000 }, (
     await alice.press({ id: operationId, version, preparedDigest }, { allow: ['PUSH'] })
     expect(await git(alice.store, 'rev-parse', 'origin/main')).toBe(commit)
     expect(await alice.sync()).toMatchObject({ relation: 'equal', outgoing: 0, unfinished: null })
+    await bob.receive()
+    expect(await bob.modules()).toEqual(['Checkout'])
+  })
+
+  it('explains a refused sign-in at every step that contacts the remote, and works again once it is repaired', async () => {
+    const { alice, bob } = await pair()
+    await alice.addModule('Checkout')
+    const remote = await git(alice.store, 'remote', 'get-url', 'origin')
+    const refusing = await refusingRemote()
+    const signIn = 'Git could not sign in to the remote. Repair your Git credentials, then try again.'
+    const head = await git(alice.store, 'rev-parse', 'HEAD')
+
+    await git(alice.store, 'remote', 'set-url', 'origin', refusing)
+    await expect(alice.prepare('PUBLISH')).rejects.toMatchObject({ message: signIn, statusCode: 409 })
+    await expect(alice.prepare('RECEIVE')).rejects.toMatchObject({ message: signIn, statusCode: 409 })
+    expect(await alice.sync()).toMatchObject({ needsRepair: true })
+    expect(await git(alice.store, 'rev-parse', 'HEAD')).toBe(head)
+    expect(await git(alice.store, 'status', '--porcelain')).toBe('')
+
+    await git(alice.store, 'remote', 'set-url', 'origin', remote)
+    const publication = await alice.prepare('PUBLISH')
+    await git(alice.store, 'remote', 'set-url', 'origin', refusing)
+    await expect(alice.press(publication, {})).rejects.toThrow(`stopped while pushing to the tracked branch. ${signIn}`)
+    const { operationId, version, preparedDigest } = (await alice.sync()).unfinished!
+    const unfinished = { id: operationId, version, preparedDigest }
+    await expect(alice.press(unfinished, {})).rejects.toMatchObject({ message: signIn, statusCode: 409 })
+
+    await git(alice.store, 'remote', 'set-url', 'origin', remote)
+    await alice.press(unfinished, {})
+    expect(await alice.sync()).toMatchObject({ relation: 'equal', outgoing: 0, needsRepair: false })
     await bob.receive()
     expect(await bob.modules()).toEqual(['Checkout'])
   })

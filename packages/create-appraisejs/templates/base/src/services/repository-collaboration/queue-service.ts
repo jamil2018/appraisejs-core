@@ -8,6 +8,7 @@ import { ServiceError } from '@/services/shared/errors'
 
 import { requireCollaborationPermission } from './binding-service'
 import { getCollaborationGitStatus } from './git-operation-service'
+import { gitFailureReason } from './interrupted-step'
 import { continueAcceptedCollaborationOperation } from './operation-service'
 import {
   cleanupRejectedDivergentCollaborationWorktree,
@@ -539,7 +540,7 @@ type RemoteCheckOutcome = 'success' | 'transient_failure' | 'authentication_fail
 
 function remoteFailureOutcome(error: unknown): RemoteCheckOutcome {
   const message = error instanceof Error ? error.message : ''
-  return /auth|credential|permission denied|access denied/i.test(message)
+  return gitFailureReason('CONTACT_REMOTE', message) === 'AUTHENTICATION'
     ? 'authentication_failure'
     : 'transient_failure'
 }
