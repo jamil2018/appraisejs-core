@@ -136,8 +136,8 @@ function createJob(member: ChildProcess, maxProcesses?: number): WindowsJob {
 const gate = `
 const { spawn } = require('node:child_process')
 process.once('disconnect', () => process.exit(1))
-process.once('message', ({ executable, args, stdio }) => {
-  const child = spawn(executable, args, { stdio, windowsHide: true })
+process.once('message', ({ executable, args, options }) => {
+  const child = spawn(executable, args, options)
   child.once('error', () => process.exit(1))
   child.once('exit', code => process.exit(code ?? 1))
 })
@@ -152,7 +152,7 @@ export function spawnInWindowsJob(executable: string, args: string[]): { child: 
   child.on('error', () => undefined)
   try {
     const job = createJob(child)
-    child.send({ executable, args, stdio: ['ignore', 'ignore', 'ignore', 3, 4] }, () => undefined)
+    child.send({ executable, args, options: { stdio: ['ignore', 'ignore', 'ignore', 3, 4] } }, () => undefined)
     return { child, job }
   } catch (error) {
     // The gate never received a command, so it is the only process to stop.
@@ -180,7 +180,7 @@ export function spawnConfinedWindowsProcess(
     // One for the gate and one for the target. The kernel refuses a third.
     const job = createJob(child, 2)
     lowerIntegrity(loadedNative(), child)
-    child.send({ executable, args, stdio: 'inherit' }, () => undefined)
+    child.send({ executable, args, options: { stdio: 'inherit', windowsHide: true } }, () => undefined)
     return { child: child as ChildProcess as ChildProcessWithoutNullStreams, job }
   } catch (error) {
     child.kill('SIGKILL')

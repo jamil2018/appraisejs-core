@@ -33,6 +33,9 @@ jobs:
         timeout-minutes: 4
         continue-on-error: true
       - run: npx playwright install chromium
+      - run: npx vitest run --bail 3 src/services/coordinator/quality-journey-discovery-browser-production.integration.test.ts
+        timeout-minutes: 3
+        continue-on-error: true
       - name: Simulated Anthropic service
         shell: bash
         run: |
@@ -64,8 +67,6 @@ jobs:
           code=0; npx tsx .github/probe/drive.mts || code=$?
           echo ---- API; tail -60 .github/probe/api.out; echo ---- APP; tail -60 .github/probe/app.log
           exit $code
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shots
-          path: .github/probe/shots
+      - if: always()
+        shell: bash
+        run: for f in .github/probe/shots/*.jpg; do echo "IMG $f"; base64 -w0 "$f"; echo; done

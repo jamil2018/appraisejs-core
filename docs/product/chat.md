@@ -33,13 +33,20 @@ the pending attempt and lets you reconnect. It does not clear a saved account.
   choose **Continue with ChatGPT**. Use macOS Keychain, Windows Credential Manager or a Linux
   desktop with Secret Service and `secret-tool`. On Node 20 also provide the SQLite CLI. On Windows use
   Node 22.13 or later, and keep your user folder on an NTFS drive.
-- **Claude Code** — On macOS install the native CLI, use Keychain and start the server with
-  `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. Connect Claude Code in Appraise.
+- **Claude Code** — On macOS or Windows install the native CLI, and start the server with
+  `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. In PowerShell run
+  `$env:APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED='true'; npm run start`. Connect Claude Code in Appraise. The sign-in is
+  kept in macOS Keychain or Windows Credential Manager, separate from your own Claude Code sign-in.
 - **Grok Build** — On macOS connect from Appraise so it can stage and verify its CLI bundle.
   An existing desktop sign-in alone does not establish the Appraise connection.
 
-On Windows, connect ChatGPT for Chat and Journeys. Claude Code and Grok Build cannot connect there yet because
-Appraise cannot isolate their command-line tools or protect their saved sign-ins as it does on macOS.
+On Windows, connect ChatGPT or Claude Code for Chat and Journeys. Grok Build cannot connect there yet because
+Appraise cannot isolate its command-line tool or protect its saved sign-in as it does on macOS.
+
+Appraise runs Claude Code with its tools turned off. On both systems the operating system also stops it from starting
+other programs and from writing outside its own folders. On macOS the system additionally blocks it from reading your
+other files and from connecting anywhere except Anthropic. Windows has no equivalent, so there Appraise relies on
+Claude Code to respect those two limits. Appraise accepts only a copy that Anthropic signed.
 
 Select the lookup provider in Chat. Try asking “How many active scenarios are in this project?”
 Check the answer against the local command. If no models appear, check the account and host prerequisites,

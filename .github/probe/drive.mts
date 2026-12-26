@@ -25,8 +25,9 @@ await context.addCookies([{ name: 'appraise-active-project', value: targetProjec
 const page = await context.newPage()
 page.setDefaultTimeout(90_000)
 let n = 0
-const shot = async (name: string) => { await page.screenshot({ path: `${shots}/${++n}-${name}.png` }); console.log('SHOT', name, page.url()) }
-const see = expect.configure({ timeout: 120_000 })
+const shot = async (name: string) => { await page.screenshot({ path: `${shots}/${++n}-${name}.jpg`, type: 'jpeg', quality: 55 }); console.log('SHOT', name, page.url()) }
+const dump = async () => console.log((await page.locator('main').innerText()).replace(/\n+/g, ' | ').slice(0, 2500))
+const see = expect.configure({ timeout: 60_000 })
 try {
   await page.goto('/collaboration/ai-providers?provider=claude-code&project=' + targetProjectId)
   await see(page.getByText(/Connected for project chat/)).toBeVisible()
@@ -38,7 +39,7 @@ try {
   await shot('chat-before-send')
   await composer.press('Enter')
   await see(page.getByText('Simulated Claude reply on Windows.')).toBeVisible().catch(e => console.log('CHAT', String(e).slice(0, 300)))
-  await shot('chat-reply')
+  await shot('chat-reply'); await dump()
   await page.goto('/conversations/new?project=' + targetProjectId)
   await composer.fill('Test guest checkout'); await composer.press('Enter')
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
@@ -78,7 +79,7 @@ try {
   await shot('disconnected')
   console.log('E2E PASSED')
 } catch (error) {
-  console.log('E2E FAILED', error)
+  console.log('E2E FAILED', String(error).slice(0, 600))
   await shot('failure')
   console.log((await page.locator('main').innerText()).slice(0, 3000))
   process.exitCode = 1
