@@ -1,3 +1,4 @@
+import { installAgentMemory } from './agent-memory/install.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import {
   copyFileSync,
@@ -76,6 +77,7 @@ if (process.argv[4] === '--intelligence') {
       "import { openResponseTurn, transport as fetch } from '../provider-connection/chatgpt-connection-service'",
     ),
   )
+  if (process.argv[5] === '--agent-memory') installAgentMemory(app)
 }
 
 const server = spawn(

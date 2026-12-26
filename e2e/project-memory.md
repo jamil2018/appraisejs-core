@@ -6,6 +6,9 @@ Experimental branch `codex/unified-project-memory-pilot` started at release comm
 identified different retrieval paths across surfaces. This branch borrows the disposable provider
 helpers from that test. It has no dependency on its product code or database.
 
+The [controlled agent trial](agent-memory.md) separately tests typed retrieval in a disposable
+copy. Running the pilot in the normal app does not grant tools to any provider.
+
 ## Try it
 
 Install the repository lockfile dependencies, generate Prisma Client and install Playwright Chromium.

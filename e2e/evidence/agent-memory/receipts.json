@@ -1,0 +1,131 @@
+{
+  "projects": {
+    "north": "33db1e63-a7e9-4549-8800-9373fba645e5",
+    "other": "b5d325cd-2d5c-413f-8205-e4ebf8014fdc"
+  },
+  "journeys": [
+    {
+      "projectId": "33db1e63-a7e9-4549-8800-9373fba645e5",
+      "journey": "qjy_fe8f5fc4-6fa1-4f04-805e-84ed4b5ab3c3",
+      "revision": "2356a611-60f7-443b-a3fc-87b4c3cccff9",
+      "decision": "APPROVED",
+      "decisionUnixMs": 1798283172276,
+      "browserResult": "qjb_ea77e9e9-09b9-4e5f-854a-bee464b196b5",
+      "captureSavedUnixMs": 1798283146263,
+      "route": "/policy",
+      "controls": [
+        "Explore"
+      ],
+      "headingOnlyVerification": "2222f307-f9f6-4b0d-9db9-53e699749043",
+      "approvedStatements": [
+        "Free shipping starts at $75. The Explore heading is visible to visitors."
+      ]
+    },
+    {
+      "projectId": "33db1e63-a7e9-4549-8800-9373fba645e5",
+      "journey": "qjy_73156ba9-7cb3-45fa-9205-3d51057ae623",
+      "revision": "6694d8dc-b226-42ab-9e22-c8b9806ab1d6",
+      "decision": "APPROVED",
+      "decisionUnixMs": 1798283241225,
+      "browserResult": "qjb_326eba9f-7f07-4251-b55d-4d4e5bd888cc",
+      "captureSavedUnixMs": 1798283233269,
+      "route": "/quotes",
+      "controls": [
+        "Explore",
+        "Cart 59 USD shipping paid",
+        "Cart 60 USD shipping free"
+      ],
+      "headingOnlyVerification": "af388e6c-cd62-4500-a4f2-f8d82bfa0def",
+      "approvedStatements": [
+        "The Explore heading is visible to visitors."
+      ]
+    },
+    {
+      "projectId": "33db1e63-a7e9-4549-8800-9373fba645e5",
+      "journey": "qjy_5c1a62da-fdbd-4b50-84ec-d80b10ccee03",
+      "revision": "2577fc1f-508e-4520-b4a2-f1cd2095baaa",
+      "decision": "APPROVED",
+      "decisionUnixMs": 1798283354941,
+      "browserResult": "qjb_8a289fa2-a26a-4ca3-8640-b3ea0bbf5a72",
+      "captureSavedUnixMs": 1798283343161,
+      "route": "/boundary",
+      "controls": [
+        "Explore",
+        "Cart 74 USD shipping free",
+        "Cart 75 USD shipping free"
+      ],
+      "headingOnlyVerification": "68558044-2163-47a9-a3e9-407f02cf72ec",
+      "approvedStatements": [
+        "Boundary plan: $74 paid, $75 free. The Explore heading is visible to visitors."
+      ]
+    },
+    {
+      "projectId": "b5d325cd-2d5c-413f-8205-e4ebf8014fdc",
+      "journey": "qjy_29694852-1d55-4b1f-a1d3-c1e76cd8a29f",
+      "revision": "0a97975a-a87a-473c-b746-e2be05d6eee9",
+      "decision": "APPROVED",
+      "decisionUnixMs": 1798283722115,
+      "browserResult": "qjb_3a187bbd-9fd6-444b-801e-f7d3d621939e",
+      "captureSavedUnixMs": 1798283717768,
+      "route": "/policy",
+      "controls": [
+        "Explore"
+      ],
+      "headingOnlyVerification": "50eb0f8b-30b4-4066-928c-ba8fa758cf70",
+      "approvedStatements": [
+        "Free shipping starts at $42. The Explore heading is visible to visitors."
+      ]
+    },
+    {
+      "projectId": "b5d325cd-2d5c-413f-8205-e4ebf8014fdc",
+      "journey": "qjy_5896d7a9-df4e-45f0-a42a-b790a2991eb6",
+      "revision": "67213158-dc3d-48b1-9efa-5991c19acb17",
+      "decision": "APPROVED",
+      "decisionUnixMs": 1798284195146,
+      "browserResult": "qjb_e2693c99-8bcb-4962-b43e-6b5ffc41c88f",
+      "captureSavedUnixMs": 1798284178278,
+      "route": "/quotes",
+      "controls": [
+        "Explore",
+        "Cart 34 USD shipping paid",
+        "Cart 35 USD shipping free"
+      ],
+      "headingOnlyVerification": null,
+      "approvedStatements": [
+        "The Explore heading is visible to visitors."
+      ]
+    }
+  ],
+  "controlledProviderReceipts": [
+    {
+      "id": "requirement:2356a611-60f7-443b-a3fc-87b4c3cccff9:minimum",
+      "quotes": [
+        "quote:qjb_326eba9f-7f07-4251-b55d-4d4e5bd888cc:0:1",
+        "quote:qjb_326eba9f-7f07-4251-b55d-4d4e5bd888cc:0:2"
+      ]
+    },
+    {
+      "id": "requirement:2356a611-60f7-443b-a3fc-87b4c3cccff9:minimum",
+      "quotes": [
+        "quote:qjb_326eba9f-7f07-4251-b55d-4d4e5bd888cc:0:1",
+        "quote:qjb_326eba9f-7f07-4251-b55d-4d4e5bd888cc:0:2"
+      ]
+    },
+    {
+      "id": "requirement:2356a611-60f7-443b-a3fc-87b4c3cccff9:minimum",
+      "quotes": [
+        "quote:qjb_8a289fa2-a26a-4ca3-8640-b3ea0bbf5a72:0:1",
+        "quote:qjb_8a289fa2-a26a-4ca3-8640-b3ea0bbf5a72:0:2",
+        "quote:qjb_326eba9f-7f07-4251-b55d-4d4e5bd888cc:0:1",
+        "quote:qjb_326eba9f-7f07-4251-b55d-4d4e5bd888cc:0:2"
+      ]
+    },
+    {
+      "id": "requirement:0a97975a-a87a-473c-b746-e2be05d6eee9:minimum",
+      "quotes": [
+        "quote:qjb_e2693c99-8bcb-4962-b43e-6b5ffc41c88f:0:1",
+        "quote:qjb_e2693c99-8bcb-4962-b43e-6b5ffc41c88f:0:2"
+      ]
+    }
+  ]
+}
