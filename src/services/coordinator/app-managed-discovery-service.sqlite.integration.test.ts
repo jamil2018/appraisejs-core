@@ -656,7 +656,7 @@ it.each([false, true, 'mismatch'] as const)(
 )
 
 it.each(['Latest', 'Delete entry', 'Newest', 'Featured', 'Recent', 'Popular'])(
-  'checks the managed interaction %s with permission only for consequences',
+  'checks the managed interaction %s and leaves changes to the run',
   async control => {
     const { createServer } = await import('node:http')
     const { readJourneyDesigner, saveJourneyDesigner, automaticDesignVersion } =
@@ -685,7 +685,7 @@ it.each(['Latest', 'Delete entry', 'Newest', 'Featured', 'Recent', 'Popular'])(
         .end(
           (control === 'Newest' ? '<header><button>Newest</button></header>' : '') +
             (control === 'Featured' && hits.length === 1
-              ? "<main><button onclick=\"fetch('/write',{method:'POST'})\">Featured</button></main>"
+              ? "<main><button onclick=\"fetch('/write',{method:'POST',body:new FormData()})\">Featured</button></main>"
               : "<main><button onclick=\"document.querySelector('output').textContent='" +
                 (exerciseRetry && hits.length === 1 ? 'Old catalog' : 'New catalog') +
                 '\'">' +
@@ -738,34 +738,15 @@ it.each(['Latest', 'Delete entry', 'Newest', 'Featured', 'Recent', 'Popular'])(
         expect(hits).toEqual(['GET /'])
         return
       }
-      if (control === 'Delete entry') {
-        expect(first?.permission?.action).toBeTruthy()
-        expect(await automaticDesignVersion(f.scope, f.client)).toBeUndefined()
-        expect(hits).toEqual([])
-        await saveJourneyDesigner(
-          { ...f.input, version: 0, command: { type: 'allowPage', fingerprint: first!.permission!.fingerprint } },
-          f.client,
-        )
-      } else expect(first?.permission).toBeUndefined()
+      expect(first?.permission).toBeUndefined()
       const version = await automaticDesignVersion(f.scope, f.client)
-      expect(version).toBe(control === 'Delete entry' ? 1 : 0)
+      expect(version).toBe(0)
       await saveJourneyDesigner({ ...f.input, version: version!, command: { type: 'automatic' } }, f.client)
       const { readAppManagedJourneyContinuation } = await import('./app-managed-progression-service')
       if (control === 'Popular') {
-        const pending = await read()
-        expect(pending?.permission?.once).toEqual('POST ' + origin + '/vote')
-        expect(await automaticDesignVersion(f.scope, f.client)).toBeUndefined()
-        const allow = (fingerprint: string) =>
-          saveJourneyDesigner(
-            { ...f.input, version: pending!.version, command: { type: 'allowEffect', fingerprint } },
-            f.client,
-          )
-        await expect(allow('sha256:' + '0'.repeat(64))).rejects.toThrow()
+        // The change was held. The run asks for permission, so the design is ready without it.
+        expect(await read()).toMatchObject({ status: 'READY', checks: [{ asksBefore: 'POST /vote' }] })
         expect(hits).toEqual(['GET /'])
-        await allow(pending!.permission!.fingerprint)
-        expect((await read())?.status).toBe('READY')
-        await expect(allow(pending!.permission!.fingerprint)).rejects.toThrow()
-        expect(hits).toEqual(['GET /', 'GET /', 'POST /vote'])
         return
       }
       if (control === 'Recent') {

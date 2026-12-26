@@ -19,6 +19,22 @@ export type RunProgress = {
     totalSteps: number
     steps: RunProgressStep[]
   } | null
+  permission?: RunPermissionRequest
+  permissionTest?: string
+}
+
+/** A change a running test wants to send. It waits for a person's answer. */
+export type RunPermissionRequest = {
+  state: 'WAITING'
+  requestId: string
+  caseId: string
+  control: string
+  /** An order, a payment or a deletion. */
+  hardToUndo: boolean
+  method: string
+  url: string
+  body: string
+  expiresAt: string
 }
 
 const identifier = z.string().min(1).max(256)
@@ -37,6 +53,49 @@ const runtimeStepEvent = z
     }),
   })
   .refine(event => event.data.index < event.data.total)
+
+const permissionPrefix = '{"event":"appraise.runtime.permission/v1",'
+const permissionEvent = z.object({
+  data: z.discriminatedUnion('state', [
+    z.object({
+      state: z.literal('WAITING'),
+      requestId: z.uuid(),
+      caseId: identifier,
+      control: z.string().max(1000),
+      hardToUndo: z.boolean(),
+      method: z.string().max(16),
+      url: z.url({ protocol: /^https?$/ }).max(4096),
+      body: z.string().max(4096),
+      expiresAt: z.iso.datetime(),
+    }),
+    z.object({ state: z.enum(['ALLOWED', 'REFUSED', 'EXPIRED']), requestId: z.uuid() }),
+  ]),
+})
+
+function parsePermission(line: string) {
+  const text = line.trim()
+  if (text.length > 32_768 || !text.startsWith(permissionPrefix)) return
+  try {
+    return permissionEvent.safeParse(JSON.parse(text)).data?.data
+  } catch {
+    return
+  }
+}
+
+/** The oldest request still waiting. Later lines settle earlier ones, so read from the end. */
+export function readRunPermission(lines: readonly string[], now = Date.now()): RunPermissionRequest | undefined {
+  const settled = new Set<string>()
+  let waiting: RunPermissionRequest | undefined
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const event = parsePermission(lines[i])
+    if (!event) continue
+    if (event.state !== 'WAITING') settled.add(event.requestId)
+    else if (!settled.has(event.requestId) && Date.parse(event.expiresAt) > now) {
+      waiting = event
+    }
+  }
+  return waiting
+}
 
 export type LiveRunProgressCase = {
   attemptId: string

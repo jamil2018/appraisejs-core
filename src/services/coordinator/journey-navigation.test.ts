@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { createServer, type IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { chromium, type Browser } from 'playwright'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { guardVerifiedPage, publicReadPath } from '../../../packages/cucumber-runtime/src/verified-navigation'
 
 const hits: { url: string; headers: IncomingHttpHeaders }[] = []
@@ -35,13 +35,14 @@ afterAll(async () => {
   await browser?.close()
 })
 
-async function open(passive = false, script = '') {
+type Ask = Parameters<typeof guardVerifiedPage>[1]['ask']
+async function open(passive = false, script = '', ask?: Ask) {
   bundle = script
   hits.length = 0
   const page = await browser.newPage({ serviceWorkers: 'block' })
   const guard = await guardVerifiedPage(
     page,
-    { origin, routes: ['/browse'], allowSearch: !passive, loadResources: true },
+    { origin, routes: ['/browse'], allowSearch: !passive, loadResources: true, ask },
     passive ? () => undefined : undefined,
   )
   await page.goto(guard.allow('/browse'))
@@ -126,10 +127,11 @@ it.each([
   expect(hits).toHaveLength(1)
   await page.close()
 })
-it('pauses a hidden GET effect, scopes approval to the original destination and never replays it', async () => {
-  const run = async (path: string, allowOnce?: string, repeat = false) => {
-    const { page, guard } = await open()
-    guard.interact({ route: '/browse', control: 'button', allowOnce })
+it('holds a hidden GET effect until a person allows that exact request, and never repeats it', async () => {
+  const run = async (path: string, answer?: 'ALLOWED' | 'REFUSED', repeat = false) => {
+    const ask = answer && vi.fn(async () => answer)
+    const { page, guard } = await open(false, '', ask)
+    guard.interact({ route: '/browse', control: 'button' })
     await page.evaluate(
       async ({ path, repeat }) => {
         const send = () => fetch(path).catch(() => null)
@@ -140,14 +142,15 @@ it('pauses a hidden GET effect, scopes approval to the original destination and 
     )
     await guard.settle()
     await page.close()
-    return guard.pendingEffect
+    return { pending: guard.pendingEffect, blocked: guard.blocked, asked: ask?.mock.calls.length }
   }
-  const pending = await run('/api/vote?id=1')
-  expect(pending).toMatchObject({ method: 'GET', path: '/api/vote?id=1' })
+  expect(await run('/api/vote?id=1')).toMatchObject({ pending: { method: 'GET', path: '/api/vote?id=1' } })
   expect(hits).toHaveLength(1)
-  expect(await run('/api/vote?id=2', pending?.digest)).toMatchObject({ path: '/api/vote?id=2' })
+  hits.length = 0
+  expect(await run('/api/vote?id=1', 'REFUSED')).toMatchObject({ blocked: 'PERMISSION_REFUSED', asked: 1 })
   expect(hits).toHaveLength(1)
-  await run('/api/vote?id=1', pending?.digest, true)
+  hits.length = 0
+  expect(await run('/api/vote?id=1', 'ALLOWED', true)).toMatchObject({ asked: 1 })
   expect(hits.map(h => h.url)).toEqual(['GET /browse', 'GET /api/vote?id=1'])
 })
 it('allows one exact public SPA transition with validated, anonymous RSC headers', async () => {

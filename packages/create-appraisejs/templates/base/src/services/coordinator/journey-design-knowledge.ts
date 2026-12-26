@@ -215,7 +215,7 @@ function verifyControls(
   const signals = interactionSignals(after, probe.expected)
   if (
     check.subject !== probe.fieldName ||
-    check.bindings.permission !== (needsInteractionPermission(target.name) ? 'approved' : undefined) ||
+    check.bindings.permission !== expectedPermission(probe, check) ||
     targets.length !== 1 ||
     targets[0] !== target ||
     interactionSignals(before, probe.expected).length ||
@@ -223,6 +223,14 @@ function verifyControls(
     signals[0] !== signal
   )
     blocked()
+}
+
+/** A person allowed typing personal details, or the run asks about the change that this action sends. */
+function expectedPermission(probe: DesignProbe, check: ObserverCheck) {
+  if (check.effect) return 'ask'
+  if (!probe.fieldName || !needsInteractionPermission(probe.fieldName)) return
+  // Clicks were approved in advance before runs could ask. Their saved evidence stays valid.
+  return probe.kind === 'type' || check.bindings.permission === 'approved' ? 'approved' : undefined
 }
 
 // These findings describe a completed action with an unmet assertion.
@@ -240,6 +248,8 @@ export function canTestOutcome(probe: DesignProbe, check: ObserverCheck) {
   )
     return false
   if (check.status === 'UNRESOLVED' && check.reason === 'SIGNAL_NOT_FOUND') return true
+  if (check.reason === 'ASKS_DURING_RUN')
+    return check.status === 'UNRESOLVED' && !!check.effect && ['activate', 'type'].includes(probe.kind)
   if (probe.kind !== 'empty') return false
   return (
     (check.status === 'MISMATCH' && check.reason === 'EMPTY_MESSAGE_CHANGED') ||
@@ -341,7 +351,7 @@ async function readEvidence(
         !target.enabled ||
         target.ref !== check.targetRef ||
         target.locator !== check.bindings.field ||
-        check.bindings.permission !== (local && needsInteractionPermission(target.name) ? 'approved' : undefined) ||
+        check.bindings.permission !== (local ? expectedPermission(probe, check) : undefined) ||
         states[1]?.transition?.targetRef !== target.ref ||
         (required[0] === 'fill' && !states[1]?.transition?.inputAccepted) ||
         required.some(op => !events.some(e => e.operation === op && JSON.parse(e.detailJson).probeId === probe.id))
@@ -470,7 +480,11 @@ export async function recordVerification(
       await checkpoint(
         tx,
         scope,
-        check.reason === 'OPAQUE_REQUEST_BLOCKED' ? 'check_interrupted' : 'potential_regression',
+        check.reason === 'ASKS_DURING_RUN'
+          ? 'change_held'
+          : check.reason === 'OPAQUE_REQUEST_BLOCKED'
+            ? 'check_interrupted'
+            : 'potential_regression',
         'ACTION_OBSERVED',
         { probeId: probe.id, reason: check.reason, verificationId: verification.id },
       )

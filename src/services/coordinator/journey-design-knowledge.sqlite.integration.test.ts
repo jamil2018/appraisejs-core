@@ -213,13 +213,16 @@ it.each(['activate', 'type', 'search', 'empty'] as const)(
         afterId: 'saved',
         observationIds: ['save', 'saved'],
       }
-      await expect(recordVerification(db, run, scopeHash, guarded, result)).rejects.toThrow(/stale/)
+      // A run may ask only for a change that the browser really held.
       await expect(
         recordVerification(db, run, scopeHash, guarded, {
           ...result,
-          bindings: { ...check.bindings, permission: 'approved' },
+          bindings: { ...check.bindings, permission: 'ask' },
         }),
-      ).resolves.toMatchObject({ status: 'VERIFIED' })
+      ).rejects.toThrow(/stale/)
+      await expect(recordVerification(db, run, scopeHash, guarded, result)).resolves.toMatchObject({
+        status: 'VERIFIED',
+      })
     }
     for (const override of [
       { permission: 'approved' },

@@ -43,8 +43,9 @@ approval or preparation.
 4. Run `npm test`. A failure names the step, the expected result and what the browser saw.
 
 Exported tests use the example values you approved. Prepare and export again when the site's data changes.
-They run without AppraiseJS's request checks, so a test that submits a form or places an order sends a real
-request. Point it at a test deployment.
+They run without AppraiseJS's request checks, so point them at a test deployment. Nobody can be asked for
+permission there. Tests that change data are therefore skipped, with the reason in the report, until you set
+`APPRAISE_ALLOW_CHANGES=true`. For the exported GitHub Actions workflow, set it as a repository variable.
 
 ## Updating an exported Playwright workflow
 

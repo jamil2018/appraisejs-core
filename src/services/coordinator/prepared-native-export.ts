@@ -19,6 +19,7 @@ import {
   verifyJourneyResourceBytes,
 } from '@/lib/runtime-capsule/journey-source'
 import { resolveAuthoredDefinitions } from '@/lib/runtime-capsule/step-definition-closure'
+import { designProof } from './journey-design-gates'
 import { readApprovedScenario } from './prepared-scenario-approval'
 import { ServiceError } from '@/services/shared/errors'
 import { targetHashes } from '@/lib/quality-journey/automation-contracts'
@@ -210,7 +211,17 @@ export async function readApprovedPreparedNativeSource(
   } catch {
     throw conflict('A frozen operation, step definition or locator has changed since preparation.')
   }
+  const verificationId = designProof(approval.exact)?.verificationId
+  const verified =
+    verificationId &&
+    (await tx.journeyVerification.findFirst({
+      where: { id: verificationId, targetProjectId: row.targetProjectId },
+      select: { resultJson: true },
+    }))
+  if (verificationId && !verified) throw conflict('The verified design behind this check is unavailable.')
   return {
+    /** This check asks for permission during a Journey run, because its action changes data. */
+    changesData: !!verified && JSON.parse(verified.resultJson).bindings?.permission === 'ask',
     approval: {
       decisionId: approval.decision.id,
       decisionHash: m.decisionHash,

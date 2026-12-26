@@ -85,6 +85,19 @@ function cartPlan(followup: boolean) {
   }
 }
 
+// Every criterion changes data, so the run asks a person before each request.
+const shoppingPlan = {
+  ask: false,
+  dynamic: false,
+  criteria: [
+    ['jam', 'On /jam, click “Add to cart” in the main area.', '“Apricot Jam is in your cart” appears.'],
+    ['cake', 'On /cake, click “Add to cart” in the main area.', '“Plum Cake is in your cart” appears.'],
+    ['bread', 'On /bread, click “Place order” in the main area.', '“Rye Bread is on its way” appears.'],
+  ],
+  included: ['/jam', '/cake', '/bread'],
+  constraints: ['Shop signed out on the specified local fixture.'],
+}
+
 function fixturePlan(objective: string, followup: boolean) {
   if (objective === 'Check guest checkout and its order confirmation. Click Place order. Use no personal data.') {
     const expected = followup ? 'Order confirmed for one pen. Order number 1042' : 'Order confirmed for one pen'
@@ -111,6 +124,7 @@ function fixturePlan(objective: string, followup: boolean) {
 
 function planFor(objective: string, followup: boolean) {
   if (objective.startsWith('Check the cart')) return cartPlan(followup)
+  if (objective.startsWith('Check adding to the cart')) return shoppingPlan
   return objective.startsWith('Check shopping') ? shopPlan : fixturePlan(objective, followup)
 }
 
