@@ -448,7 +448,11 @@ export async function readJourneyChatFocus({
               Choose the page this Journey should check
             </Link>
           ) : setup.suggestedTargetUrl ? (
-            <p className="break-all text-sm text-muted-foreground">Page to check · {setup.suggestedTargetUrl}</p>
+            <p className="break-all text-sm text-muted-foreground">
+              {setup.pages
+                ? `Pages to check · ${setup.pages.join(', ')}`
+                : `Page to check · ${setup.suggestedTargetUrl}`}
+            </p>
           ) : null}
         </>
       ),

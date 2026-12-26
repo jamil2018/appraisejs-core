@@ -107,7 +107,8 @@ for evaluation. Live provider qualification is still pending.
    page. Several actions in a row, such as adding an item and then opening the cart, are not supported.
 
    Before approval, **Pages to check** lists every page. Appraise compares the criteria with the controls it
-   observed and lists any it can’t check, such as criteria for a page it could not open. On protected pages,
+   observed and lists any it can’t check, such as criteria for a page it could not open. For “Open
+   /cart/empty.”, it looks for the approved text on the page after approval. On protected pages,
    including a cart, checkout or account, it checks only what is visible. A plain link can open a cart, but
    never a checkout, an account or a cart command. Choose **Ask for criteria Appraise can check**, or use
    **Request change** on a criterion. If approved criteria still have no usable check, **Change the criteria** in

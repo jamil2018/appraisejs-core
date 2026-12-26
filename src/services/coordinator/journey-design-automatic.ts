@@ -11,6 +11,7 @@ import {
   criterionPage,
   excluded,
   interactionIntent,
+  pageText,
   matchesSearchField,
   passiveCriterion,
   searchNeeds,
@@ -69,8 +70,11 @@ function interactiveChecks(preview: NonNullable<Preview>, page: Page, criteria: 
       if (intent.fieldName !== c.name || (intent.region && intent.region !== c.region)) return false
       return intent.kind === 'activate' ? c.role === 'button' || c.role === 'link' : c.role === 'textbox'
     })
-    if (candidates.length !== 1 || !candidates[0].enabled) return
-    const control = candidates[0]
+    // Exploration keeps only control names and words from the brief. Like the result of a click, other approved text
+    // is looked for in the browser when the check is designed.
+    const text = candidates.length ? undefined : pageText(criterion)
+    const control = text ? { name: text, role: undefined, region: undefined, enabled: true } : candidates[0]
+    if (candidates.length > 1 || !control?.enabled) return
     if (
       intent &&
       (page.controls.some(c => c.name === intent.expected) ||

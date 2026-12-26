@@ -55,7 +55,21 @@ function fixtureCriteria(dynamic: boolean, baseline: boolean, inventory: boolean
   ]
 }
 
-// Three addresses in one brief. The revision keeps what one page can show.
+// Four pages of one shop: a product page, the cart that its link opens, and two pages with their own address.
+const shopPlan = {
+  ask: false,
+  dynamic: false,
+  criteria: [
+    ['sizes', 'On /products, click “Show sizes” in the main area.', '“Small and large” appears.'],
+    ['cart', 'On /products, click “View cart” in the main area.', '“Your cart” appears.'],
+    ['empty', 'Open /cart/empty.', '“Your cart is empty” appears.'],
+    ['full', 'Open /cart/full.', '“Two pens in your cart” appears.'],
+  ],
+  included: ['/products', '/cart', '/cart/empty', '/cart/full'],
+  constraints: ['Only anonymous read-only browsing on the specified local fixture.'],
+}
+
+// One criterion asks for an address that the brief never named. The revision leaves it out.
 function cartPlan(followup: boolean) {
   const criteria = [
     ['summary', 'The Show items button is visible to visitors.'],
@@ -65,8 +79,8 @@ function cartPlan(followup: boolean) {
   return {
     ask: false,
     dynamic: false,
-    criteria: followup ? criteria.slice(0, 1) : criteria,
-    included: ['/cart'],
+    criteria: followup ? criteria.slice(0, 2) : criteria,
+    included: ['/cart', '/cart/empty'],
     constraints: ['Only anonymous read-only browsing on the specified local fixture.'],
   }
 }
@@ -95,11 +109,16 @@ function fixturePlan(objective: string, followup: boolean) {
   }
 }
 
+function planFor(objective: string, followup: boolean) {
+  if (objective.startsWith('Check the cart')) return cartPlan(followup)
+  return objective.startsWith('Check shopping') ? shopPlan : fixturePlan(objective, followup)
+}
+
 function charter(task: z.infer<typeof analysis>) {
   const objective = task.immutableRequirement.data.objective
   const followup = Boolean(task.followup)
   const cart = objective.startsWith('Check the cart')
-  const { ask, dynamic, criteria, included, constraints } = cart ? cartPlan(followup) : fixturePlan(objective, followup)
+  const { ask, dynamic, criteria, included, constraints } = planFor(objective, followup)
   const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
   const requirements = criteria.map(([requirementId, statement]) => ({ requirementId, statement, sourceRefs }))
   return {
@@ -129,7 +148,7 @@ function charter(task: z.infer<typeof analysis>) {
         assumptions: [],
         risks: [],
         acceptanceSignals: criteria.map(([, text, outcome = text]) => outcome),
-        retiredRequirementIds: cart && followup ? ['empty', 'full'] : [],
+        retiredRequirementIds: cart && followup ? ['full'] : [],
         questions: ask
           ? [
               {
@@ -267,7 +286,50 @@ function fixtureResponse(prompt: string) {
   }
   return proposal(prompt, value)
 }
+
+type ReportedRun = {
+  testRunId: string
+  scenarioRevisionId: string
+  steps: { status: string; comparedWith?: string }[]
+}
+// Credits a requirement only through a passing step that compared its own approved text.
+function shopReport(value: {
+  submissionIdempotencyKey: string
+  coverageCriteria: { criterionIndex: number; requirementId: string; outcome: string }[]
+  reportedSteps: ReportedRun[]
+}) {
+  const coverage = value.coverageCriteria.map(({ criterionIndex, requirementId, outcome }) => {
+    const text = /“(.+)”/.exec(outcome)?.[1]
+    const run = value.reportedSteps.find(item => item.steps.some(step => step.comparedWith === text))
+    if (!run) throw new Error('No reported step compared “' + text + '”')
+    const reportStepIndex = run.steps.findIndex(step => step.comparedWith === text)
+    const { testRunId, scenarioRevisionId } = run
+    const observation = 'The page showed “' + text + '”.'
+    return {
+      requirementId,
+      testRunIds: [testRunId],
+      scenarioRevisionIds: [scenarioRevisionId],
+      outcome: 'PASSED',
+      rationale: observation,
+      verifiedChecks: [{ criterionIndex, reportStepIndex, testRunId, scenarioRevisionId, observation }],
+    }
+  })
+  return {
+    toolName: 'quality_journey_triage_submit',
+    arguments: {
+      idempotencyKey: value.submissionIdempotencyKey,
+      report: {
+        summary: 'Every page showed its approved text.',
+        findings: [],
+        coverage,
+        residualRisks: [],
+        recommendations: ['Repeat these checks after cart changes.'],
+      },
+    },
+  }
+}
 function proposal(prompt: string, value: ReturnType<typeof readPacket>) {
+  if (value.role === 'TRIAGER') return shopReport(value)
   if (value.immutableRequirement?.data?.objective.includes('dynamic search')) {
     const evidence = JSON.parse(prompt.split('\n\n').at(-1)!)
     if (

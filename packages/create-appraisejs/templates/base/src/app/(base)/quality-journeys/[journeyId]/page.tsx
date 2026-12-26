@@ -567,6 +567,7 @@ function JourneyCurrentWork({
             discoveryReady={discoverySetup?.ready ?? true}
             needsTargetUrl={discoverySetup?.needsTargetUrl}
             suggestedTargetUrl={discoverySetup?.suggestedTargetUrl}
+            pages={discoverySetup?.pages}
             targetProjectId={projectId}
             previousAnalyses={detail.previousAnalyses}
             analysis={activeAnalysis}

@@ -80,6 +80,7 @@ type ApprovalControlsProps = Pick<
   discoveryReady: boolean
   needsTargetUrl?: boolean
   suggestedTargetUrl?: string
+  pages?: string[]
   onApprove: (targetUrl?: string) => void
   criteriaCheck?: CriteriaCheck
   onRequestCheckable: () => void
@@ -122,6 +123,7 @@ function PageApproval({
   discoveryReady,
   needsTargetUrl,
   suggestedTargetUrl,
+  pages,
   onApprove,
   ...review
 }: Omit<ApprovalControlsProps, 'criteriaCheck' | 'onRequestCheckable'>) {
@@ -129,8 +131,9 @@ function PageApproval({
   const { showPageUrl, pageUrl, targetUrl } = approvalPageSettings(needsTargetUrl, suggestedTargetUrl, pageUrlInput)
   return (
     <>
+      {pages && review.canReview && <ApprovalPages pages={pages} />}
       <ApprovalPageInput
-        visible={showPageUrl && review.canReview}
+        visible={showPageUrl && review.canReview && !pages}
         needsTargetUrl={needsTargetUrl}
         value={pageUrl}
         onChange={setPageUrlInput}
@@ -145,6 +148,22 @@ function PageApproval({
         onApprove={() => onApprove(targetUrl)}
       />
     </>
+  )
+}
+
+function ApprovalPages({ pages }: { pages: string[] }) {
+  return (
+    <section aria-label="Pages to check" className="space-y-2 text-sm">
+      <h3 className="font-medium">Pages to check</h3>
+      <ul className="list-disc space-y-1 ps-5 [overflow-wrap:anywhere]">
+        {pages.map(page => (
+          <li key={page}>{page}</li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        Each check opens its own page signed out. To change the pages, change the criteria that name them.
+      </p>
+    </section>
   )
 }
 
@@ -192,6 +211,7 @@ export function AnalysisReviewControls({
   discoveryReady = true,
   needsTargetUrl,
   suggestedTargetUrl,
+  pages,
   targetProjectId,
   previousAnalyses = [],
   criteriaCheck,
@@ -206,6 +226,7 @@ export function AnalysisReviewControls({
   discoveryReady?: boolean
   needsTargetUrl?: boolean
   suggestedTargetUrl?: string
+  pages?: string[]
   targetProjectId?: string
   compact?: boolean
   previousAnalyses?: AnalysisRevisionView[]
@@ -468,6 +489,7 @@ export function AnalysisReviewControls({
             discoveryReady={discoveryReady}
             needsTargetUrl={needsTargetUrl}
             suggestedTargetUrl={suggestedTargetUrl}
+            pages={pages}
             error={error}
             isPending={isPending}
             onApprove={approve}

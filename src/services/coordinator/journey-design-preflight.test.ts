@@ -88,6 +88,7 @@ it('checks each criterion on the page it names, and still reports a page nobody 
   expect(checkCriteria(shop, charter([click, empty, open('/cart/lost', 'Your cart is lost')])).unsupported).toEqual([
     { key: 'obligation:/cart/lost', statement: 'Open /cart/lost.' },
   ])
-  // The heading exists, but on another page than the one the criterion names.
-  expect(checkCriteria(shop, charter([open('/cart/empty', 'Your cart is full')])).unsupported).toHaveLength(1)
+  // Exploration does not keep every text on a page. The browser looks for the approved text after approval.
+  expect(checkCriteria(shop, charter([open('/cart/empty', 'Nothing here yet')])).unsupported).toEqual([])
+  expect(checkCriteria(shop, charter([['vague', 'Open /cart/empty.', 'It works.']])).unsupported).toHaveLength(1)
 })

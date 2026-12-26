@@ -33,6 +33,8 @@ export const designProbeSchema = z
     requirementIds: z.array(id).min(1).max(128),
     kind: z.enum(['activate', 'type', 'inspect', 'fill', 'search', 'detail', 'empty', 'blank']),
     route: path,
+    // The approved criterion names this page, so the scenario title does too.
+    namedPage: z.literal(true).optional(),
     region: z.enum(['header', 'main']).optional(),
     targetRole: z.enum(['searchbox', 'textbox', 'link', 'button', 'heading', 'status']).optional(),
     fieldName: z.string().min(1).max(120).optional(),
@@ -117,8 +119,8 @@ export const designerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('invalidate'), claimRevisionId: id }).strict(),
 ])
 export type DesignerCommand = z.infer<typeof designerCommandSchema>
-/** What Scenario design could do with the criteria under review, before they are approved. */
-export type CriteriaCheck = { page?: string; unsupported: { key?: string; statement: string }[] }
+/** Before approval: every page that Scenario design would check, or the criteria it could not check on any page. */
+export type CriteriaCheck = { pages?: string[]; unsupported: { key?: string; statement: string }[] }
 export type DesignerView = {
   criteriaCheck?: CriteriaCheck
   canReviseCriteria?: boolean

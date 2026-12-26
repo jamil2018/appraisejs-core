@@ -164,7 +164,7 @@ export function designScoutEvidence(evidence: Evidence, snapshotId: string) {
   const pages = evidence.filter(page => page.snapshotId === snapshotId)
   if (!pages.length || new Set(pages.map(page => page.routeId)).size !== pages.length)
     return conflict('Recheck the active inspection receipt.')
-  return pages.toSorted((a, b) => (a.routeId < b.routeId ? -1 : 1))
+  return pages.toSorted((a, b) => (a.artifactId < b.artifactId ? -1 : 1))
 }
 
 /** A sealed set remains fixed across reconnects and ignores later receipts. */

@@ -51,6 +51,12 @@ export function criterionPage(criterion: { behavior: string }) {
   return pageInstruction(criterion.behavior).page
 }
 
+/** The exact text a named page must show, such as “Your cart is empty” for “Open /cart/empty.” */
+export function pageText(criterion: { behavior: string; outcome: string }) {
+  if (pageInstruction(criterion.behavior).rest) return
+  return /^["“]([^"“”]+)["”] (?:appears|is (?:visible|shown|displayed))\.?$/i.exec(criterion.outcome)?.[1]
+}
+
 // A visibility check needs a named subject in the approved criteria. It
 // cannot stand in for changing data, navigation, submission or other actions.
 function passiveTarget(charter: CoverageCharter, id: string, name: string) {
