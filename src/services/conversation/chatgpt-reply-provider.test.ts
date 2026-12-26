@@ -215,6 +215,9 @@ it('only offers requested groups after validated discovery and never carries gra
     .slice(1)
     .map(([, init]) => JSON.parse(String(init?.body)).tools[0].tools.map((tool: { name: string }) => tool.name))
   expect(names).toEqual([['discover_tools'], ['discover_tools', draft.name], ['discover_tools']])
+  // Mixed calls in one response are refused, so ask the provider for a single call.
+  const bodies = transport.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init?.body)))
+  expect(bodies.map(body => body.parallel_tool_calls)).toEqual([false, false, false])
 })
 
 it('delegates once to a listed model with no tools and synthesizes on the primary', async () => {

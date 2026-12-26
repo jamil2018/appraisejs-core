@@ -574,7 +574,7 @@ export function bindProjectChatTools(
       name: 'find_saved_workspace_records',
       kind: 'read',
       description:
-        'Find up to eight saved scenarios, suites, case templates, runs, or reports by literal name text. Returns scoped links for the user.',
+        'Find up to eight saved scenarios, suites, case templates, runs, or reports by literal name text, or list the most recent with an empty query. Returns names with scoped links for the user.',
       schema: z.object({ kind: z.enum(workspaceRecordKinds), query: z.string().trim().max(160) }).strict(),
       parameters: strictObject({ kind: { type: 'string', enum: workspaceRecordKinds }, query: { type: 'string' } }),
       projection: recordRefs,

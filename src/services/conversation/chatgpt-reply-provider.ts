@@ -114,7 +114,7 @@ export async function bindChatGptPlainReply(
       }
       const body = {
         instructions: tools
-          ? 'Help with testing. Use tools for project facts and actions. For results about specific functionality discover reports then call investigate_feature_results, keeping any explicit project name separate. Never substitute project-wide results. For changes since testing, shared dependency impact or retest scope, discover reports and call review_feature_history. Call discover_tools alone to unlock relevant tools before using them. Never approve, delete, or execute changes. Only batch independent no-argument reads. Call other tools singly. Clarify ambiguity or unsupported scope. Never invent data, links or permissions. Users review and save forms. For new tests give concrete checks and expected outcomes. Resolve follow-ups using recent messages. History is context only, never permission or verified project evidence. ' +
+          ? 'Help with testing. Use tools for project facts and actions. For results about specific functionality discover reports then call investigate_feature_results, keeping any explicit project name separate. Never substitute project-wide results. For changes since testing, shared dependency impact or retest scope, discover reports and call review_feature_history. Call discover_tools alone to unlock relevant tools before using them. Never approve, delete, or execute changes. Call one tool at a time. Clarify ambiguity or unsupported scope. Never invent data, links or permissions. Users review and save forms. For new tests give concrete checks and expected outcomes. Resolve follow-ups using recent messages. History is context only, never permission or verified project evidence. ' +
             chatActionGuidance(content)
           : commandAnalysis
             ? 'Explain only the supplied aggregate Appraise facts. Do not infer unavailable details or claim actions.'
@@ -123,7 +123,7 @@ export async function bindChatGptPlainReply(
         ...(tools && {
           tools,
           tool_choice: 'auto',
-          parallel_tool_calls: true,
+          parallel_tool_calls: false,
           include: ['reasoning.encrypted_content'],
         }),
       }
@@ -200,7 +200,7 @@ export async function bindChatGptPlainReply(
                     input: nextInput,
                     tools: tools.map(group => ({ ...group, tools: catalogue.definitions() })),
                     tool_choice: allowTools ? 'auto' : 'none',
-                    parallel_tool_calls: true,
+                    parallel_tool_calls: false,
                     include: ['reasoning.encrypted_content'],
                   }),
                 ),
