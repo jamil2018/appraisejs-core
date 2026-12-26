@@ -1,13 +1,12 @@
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { copyFile, mkdir, readdir, realpath, rename, rm, unlink } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
-import { promisify } from 'node:util'
 
 import { createWindowsPrivateDirectory, isWindowsPrivate } from '@/lib/windows/private-storage'
 import { spawnConfinedWindowsProcess } from '@/lib/windows/process-job'
+import { windowsSignerOrganization } from '@/lib/windows/signature'
 import { markChat } from '@/services/conversation/chat-reply-progress'
 
 import {
@@ -41,11 +40,6 @@ import { checkClaudeExecutable, hashClaudeExecutable } from './claude-executable
 // directories, because the kernel refuses. Reading other files and connecting without the relay are
 // not blocked by the system here: tools stay off and the proxy is set, as on macOS, but Claude Code
 // itself has to respect both.
-const execute = promisify(execFile)
-const publisher = /(?:^|, )O="Anthropic, PBC"(?:, |$)/
-const signerCommand =
-  "$s = Get-AuthenticodeSignature -LiteralPath $env:APPRAISE_IMAGE; if ($s.Status -eq 'Valid') { $s.SignerCertificate.Subject }"
-
 function systemEnvironment() {
   const SystemRoot = process.env.SystemRoot ?? 'C:\\Windows'
   return { NODE_ENV: process.env.NODE_ENV, SystemRoot, PATH: path.join(SystemRoot, 'System32') }
@@ -53,22 +47,6 @@ function systemEnvironment() {
 
 async function imageDigest(executable: string) {
   return checkClaudeExecutable(executable, await hashClaudeExecutable(executable, maxImageBytes))
-}
-
-async function assertSigned(executable: string) {
-  const system = systemEnvironment()
-  const powershell = path.join(system.PATH, 'WindowsPowerShell', 'v1.0')
-  const { stdout } = await execute(
-    path.join(powershell, 'powershell.exe'),
-    ['-NoProfile', '-NonInteractive', '-Command', signerCommand],
-    {
-      // A module path inherited from PowerShell 7 stops the signature command from loading.
-      env: { ...system, PSModulePath: path.join(powershell, 'Modules'), APPRAISE_IMAGE: executable },
-      timeout: 30_000,
-      windowsHide: true,
-    },
-  )
-  if (!publisher.test(stdout.trim())) throw new Error('Claude Code is not signed by Anthropic.')
 }
 
 // The confined process cannot write here, so it cannot replace its own executable.
@@ -99,7 +77,8 @@ async function stageImage(image: ClaudeImageSource) {
     }
   }
   if (!image.pin && !verified.has(digest)) {
-    await assertSigned(executable)
+    if (windowsSignerOrganization(executable) !== 'Anthropic, PBC')
+      throw new Error('Claude Code is not signed by Anthropic.')
     const { output } = await withScratch(scratch =>
       runConfined(executable, ['--help'], { cwd: scratch, env: confinedEnvironment(scratch, scratch) }, 8_000),
     )
@@ -319,7 +298,7 @@ export async function resolveWindowsClaudeCodeCli(): Promise<ClaudeCodeCli | und
   // A missing installation or one that cannot be verified leaves the runtime unavailable.
   const staged = await locateClaudeImage('claude.exe')
     .then(stageImage)
-    .catch(error => void (process.env.APPRAISE_DEBUG && console.error(error)))
+    .catch(() => undefined)
   if (!staged) return undefined
   return {
     executableSha256: staged.digest,

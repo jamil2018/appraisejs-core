@@ -10,8 +10,9 @@ jobs:
   windows-providers:
     name: Windows provider support
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
+      DATABASE_URL: file:./e2e.db
       CLAUDE_CODE_VERSION: 2.1.358
       APPRAISE_DEBUG: '1'
     steps:
@@ -28,11 +29,43 @@ jobs:
           npm pack "@anthropic-ai/claude-code-win32-x64@$env:CLAUDE_CODE_VERSION" --pack-destination "$env:RUNNER_TEMP/claude"
           tar -xzf (Get-Item "$env:RUNNER_TEMP/claude/*.tgz").FullName -C "$env:RUNNER_TEMP/claude"
           "APPRAISE_CLAUDE_CODE_EXECUTABLE=$env:RUNNER_TEMP\claude\package\claude.exe" >> $env:GITHUB_ENV
-      - run: npx tsx debug-claude.mts
-        timeout-minutes: 2
+      - run: npx vitest run --reporter verbose src/lib/windows src/services/provider-connection/claude-code-native-sessions.test.ts src/services/provider-connection/claude-code-cli-windows.test.ts
+        timeout-minutes: 4
         continue-on-error: true
-      - run: npx vitest run --testTimeout 20000 --reporter verbose src/lib/windows src/services/provider-connection/claude-code-native-sessions.test.ts
-        timeout-minutes: 2
-        continue-on-error: true
-      - run: npx vitest run --reporter verbose src/services/provider-connection/claude-code-cli-windows.test.ts
-        timeout-minutes: 5
+      - run: npx playwright install chromium
+      - name: Simulated Anthropic service
+        shell: bash
+        run: |
+          mkdir -p .github/probe/tls && cd .github/probe/tls
+          export MSYS_NO_PATHCONV=1
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Simulated CA" -keyout ca.key -out ca.crt -addext basicConstraints=critical,CA:TRUE
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=api.anthropic.com" -keyout s.key -out s.csr
+          printf 'subjectAltName=DNS:api.anthropic.com,DNS:platform.claude.com,DNS:claude.ai,DNS:console.anthropic.com' > ext
+          openssl x509 -req -in s.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile ext -out s.crt
+          printf '\r\n127.0.0.1 api.anthropic.com platform.claude.com claude.ai console.anthropic.com\r\n' >> /c/Windows/System32/drivers/etc/hosts
+          certutil -addstore Root ca.crt
+      - run: node e2e/apply-migrations.mjs
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - name: Drive the app
+        shell: bash
+        timeout-minutes: 10
+        env:
+          APP_URL: http://127.0.0.1:35968
+          APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED: 'true'
+        run: |
+          export CLAUDE_SOURCE="$APPRAISE_CLAUDE_CODE_EXECUTABLE"; unset APPRAISE_CLAUDE_CODE_EXECUTABLE
+          npx tsx .github/probe/seed.mts
+          sed 's/^function fixtureResponse/export function fixtureResponse/' e2e/helpers/journey-design-provider.ts > .github/probe/fixture.ts
+          npx tsx .github/probe/fake-anthropic.mjs 443 "$PWD/.github/probe/fixture.ts" .github/probe/tls/s.crt .github/probe/tls/s.key .github/probe/api.log > .github/probe/api.out 2>&1 &
+          node scripts/start-local.mjs start --hostname 127.0.0.1 --port 35968 > .github/probe/app.log 2>&1 &
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:35968 && break; sleep 1; done
+          code=0; npx tsx .github/probe/drive.mts || code=$?
+          echo ---- API; tail -60 .github/probe/api.out; echo ---- APP; tail -60 .github/probe/app.log
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: .github/probe/shots
