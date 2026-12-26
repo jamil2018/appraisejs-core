@@ -29,7 +29,7 @@ jobs:
           npm pack "@anthropic-ai/claude-code-win32-x64@$env:CLAUDE_CODE_VERSION" --pack-destination "$env:RUNNER_TEMP/claude"
           tar -xzf (Get-Item "$env:RUNNER_TEMP/claude/*.tgz").FullName -C "$env:RUNNER_TEMP/claude"
           "APPRAISE_CLAUDE_CODE_EXECUTABLE=$env:RUNNER_TEMP\claude\package\claude.exe" >> $env:GITHUB_ENV
-      - run: npx vitest run --reporter verbose src/lib/windows src/services/provider-connection/claude-code-native-sessions.test.ts src/services/provider-connection/claude-code-cli-windows.test.ts
+      - run: npx vitest run --reporter verbose src/lib/windows src/lib/runtime-capsule/windows-storage.test.ts src/services/provider-connection/claude-code-native-sessions.test.ts src/services/provider-connection/claude-code-cli-windows.test.ts
         timeout-minutes: 4
         continue-on-error: true
       - run: npx playwright install chromium
@@ -56,7 +56,6 @@ jobs:
           APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED: 'true'
         run: |
           export CLAUDE_SOURCE="$APPRAISE_CLAUDE_CODE_EXECUTABLE"; unset APPRAISE_CLAUDE_CODE_EXECUTABLE
-          for i in 1 2 3; do s=$(date +%s%N); env -i SystemRoot='C:\Windows' WINDIR='C:\Windows' /c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoLogo -NoProfile -NonInteractive -Command '$a = (Get-Item C:/Windows).GetAccessControl(); ConvertFrom-Json "{}"; [Console]::Write("ok")' < /dev/null; echo " POWERSHELL $(( ($(date +%s%N)-s)/1000000 )) ms"; done
           npx tsx .github/probe/seed.mts
           sed 's/^function fixtureResponse/export function fixtureResponse/' e2e/helpers/journey-design-provider.ts > .github/probe/fixture.ts
           npx tsx .github/probe/fake-anthropic.mjs 443 "$PWD/.github/probe/fixture.ts" .github/probe/tls/s.crt .github/probe/tls/s.key .github/probe/api.log > .github/probe/api.out 2>&1 &
