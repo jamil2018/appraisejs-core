@@ -346,12 +346,12 @@ export async function runOwnedJourneyCommand(
   return { exitCode: result.exitCode, output: response }
 }
 
-export const absoluteExecutable = z
+const absoluteExecutable = z
   .string()
   .regex(/^[^\x00-\x1f\x7f]+$/)
   .refine(path.isAbsolute)
-export const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
-type ClaudeImageSource = { executable: string; pin?: string }
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
+export type ClaudeImageSource = { executable: string; pin?: string }
 
 function isExecutableImage(metadata: Stats) {
   return (
@@ -363,14 +363,18 @@ function isExecutableImage(metadata: Stats) {
   )
 }
 
+export async function locateClaudeImage(installedName: string): Promise<ClaudeImageSource> {
+  const configured = process.env.APPRAISE_CLAUDE_CODE_EXECUTABLE
+  const digest = process.env.APPRAISE_CLAUDE_CODE_SHA256
+  const pin = digest === undefined ? undefined : sha256.parse(digest)
+  const filename = configured ?? (pin ? undefined : path.join(homedir(), '.local', 'bin', installedName))
+  return { executable: await realpath(absoluteExecutable.parse(filename)), pin }
+}
+
 async function resolveImageSource(): Promise<ClaudeImageSource | undefined> {
   if (platform() !== 'darwin') return undefined
   try {
-    const configured = process.env.APPRAISE_CLAUDE_CODE_EXECUTABLE
-    const digest = process.env.APPRAISE_CLAUDE_CODE_SHA256
-    const pin = digest === undefined ? undefined : sha256.parse(digest)
-    const filename = configured ?? (pin ? undefined : path.join(homedir(), '.local', 'bin', 'claude'))
-    const executable = await realpath(absoluteExecutable.parse(filename))
+    const { executable, pin } = await locateClaudeImage('claude')
     if (isExecutableImage(await stat(executable))) return { executable, pin }
   } catch {
     // Missing installations and invalid overrides leave the runtime unavailable.

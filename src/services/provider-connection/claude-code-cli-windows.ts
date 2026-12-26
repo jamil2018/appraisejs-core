@@ -11,7 +11,6 @@ import { spawnConfinedWindowsProcess } from '@/lib/windows/process-job'
 import { markChat } from '@/services/conversation/chat-reply-progress'
 
 import {
-  absoluteExecutable,
   assertClaudeCodeJourneyRequest,
   claudePrivateDirectory,
   type ClaudeCodeCli,
@@ -20,8 +19,10 @@ import {
   ClaudeCodeLegacyCredentialError,
   type ClaudeCodeReply,
   type ClaudeCodeRunOptions,
+  type ClaudeImageSource,
   credentialsFile,
   journeyArguments,
+  locateClaudeImage,
   maxImageBytes,
   maxOutputBytes,
   modelListRequest,
@@ -32,7 +33,6 @@ import {
   requiredOptions,
   runCommand,
   runOwnedJourneyCommand,
-  sha256,
 } from './claude-code-cli'
 import { openClaudeCodeJourneyEgress, openClaudeCodeLookupEgress } from './claude-code-egress'
 import { checkClaudeExecutable, hashClaudeExecutable } from './claude-executable-digest'
@@ -46,23 +46,9 @@ const publisher = /(?:^|, )O="Anthropic, PBC"(?:, |$)/
 const signerCommand =
   "$s = Get-AuthenticodeSignature -LiteralPath $env:APPRAISE_IMAGE; if ($s.Status -eq 'Valid') { $s.SignerCertificate.Subject }"
 
-type Image = { executable: string; pin?: string }
-
 function systemEnvironment() {
   const SystemRoot = process.env.SystemRoot ?? 'C:\\Windows'
   return { NODE_ENV: process.env.NODE_ENV, SystemRoot, PATH: path.join(SystemRoot, 'System32') }
-}
-
-async function resolveImage(): Promise<Image | undefined> {
-  try {
-    const configured = process.env.APPRAISE_CLAUDE_CODE_EXECUTABLE
-    const digest = process.env.APPRAISE_CLAUDE_CODE_SHA256
-    const pin = digest === undefined ? undefined : sha256.parse(digest)
-    const filename = configured ?? (pin ? undefined : path.join(homedir(), '.local', 'bin', 'claude.exe'))
-    return { executable: await realpath(absoluteExecutable.parse(filename)), pin }
-  } catch {
-    // Missing installations and invalid overrides leave the runtime unavailable.
-  }
 }
 
 async function imageDigest(executable: string) {
@@ -96,7 +82,7 @@ async function imageDirectory() {
 const verified = new Set<string>()
 
 /** Keep one verified copy per build, so an update to the installation never changes a running request. */
-async function stageImage(image: Image) {
+async function stageImage(image: ClaudeImageSource) {
   const directory = await imageDirectory()
   const digest = await imageDigest(image.executable)
   if (image.pin && digest !== image.pin) throw new Error('Claude Code does not match its pinned digest.')
@@ -180,8 +166,8 @@ function runConfined(
   input?: string,
 ): Promise<ClaudeCodeReply> {
   options.signal?.throwIfAborted()
-  const { child, stop } = startConfined(executable, args, options)
-  return new Promise((resolve, reject) => {
+  const { child, stop, drained } = startConfined(executable, args, options)
+  return new Promise<ClaudeCodeReply>((resolve, reject) => {
     let output = ''
     let interrupted = false
     const interrupt = () => {
@@ -204,6 +190,9 @@ function runConfined(
         reject(new Error('The Claude Code process did not return a complete reply.'))
       else resolve({ exitCode, output })
     })
+  }).finally(async () => {
+    stop()
+    await drained()
   })
 }
 
@@ -327,8 +316,10 @@ function runCommandIn(
 }
 
 export async function resolveWindowsClaudeCodeCli(): Promise<ClaudeCodeCli | undefined> {
-  const image = await resolveImage()
-  const staged = image && (await stageImage(image).catch(() => undefined))
+  // A missing installation or one that cannot be verified leaves the runtime unavailable.
+  const staged = await locateClaudeImage('claude.exe')
+    .then(stageImage)
+    .catch(error => void (process.env.APPRAISE_DEBUG && console.error(error)))
   if (!staged) return undefined
   return {
     executableSha256: staged.digest,
