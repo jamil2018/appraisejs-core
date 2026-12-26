@@ -18,7 +18,7 @@ Claude Chat reuses a successful model-picker or Chat account fingerprint for ini
 | journeys  | Read progress and inspect Studio stages and templates |
 | changes   | Inspect collaboration, export and CI reviews          |
 
-ChatGPT receives a typed `discover_tools` function alongside the four reads. The next request includes definitions from the selected groups. Discovery counts against the four-call, 45-second limit. Only the four independent reads may arrive in a batch. Appraise validates arguments, checks the account and project, and stops on a review handoff. Speculative prose accompanying tool calls stays hidden.
+ChatGPT receives a typed `discover_tools` function alongside the four reads. The next request includes definitions from the selected groups. Discovery counts against the four-call, 45-second limit. Appraise asks ChatGPT for one tool call per response. If several still arrive together, it accepts only the four independent reads. Appraise validates arguments, checks the account and project, and stops on a review handoff. Speculative prose accompanying tool calls stays hidden.
 
 ChatGPT receives the current message, recent eligible turns and small, per-tool views of results when needed to continue. The model cannot set the project. Local editor titles, comments, drafts, raw selectors, report artifacts, logs, credentials, and repository connection details do not enter a tool receipt. Treat any tool data as untrusted. The native editor or review page receives the saved project reference and independently applies its own permission and version checks.
 
