@@ -8,8 +8,10 @@ import {
 } from '@/lib/quality-journey/designer'
 import {
   coverageCriteria,
+  criterionPage,
   excluded,
   interactionIntent,
+  pageText,
   matchesSearchField,
   passiveCriterion,
   searchNeeds,
@@ -21,6 +23,8 @@ import type { currentBrowserPreview } from './analysis-browser-grant'
 
 import { exampleKind, searchTerm } from '@/lib/quality-journey/behavior-cases'
 type Preview = Awaited<ReturnType<typeof currentBrowserPreview>>
+type Page = NonNullable<Preview>['pages'][number]
+type Criteria = ReturnType<typeof coverageCriteria>
 type Control = NonNullable<DesignerView['preview']>[number]['controls'][number]
 
 function relevance(label: string, control: Control) {
@@ -55,21 +59,22 @@ function publicSource(preview: NonNullable<Preview>, page: NonNullable<Preview>[
 
 // An action must name exactly one actual control. A public example can
 // support an observation, but cannot supply a target or authorize input.
-function interactiveChecks(
-  preview: NonNullable<Preview>,
-  page: NonNullable<Preview>['pages'][number],
-  criteria: ReturnType<typeof coverageCriteria>,
-) {
+function interactiveChecks(preview: NonNullable<Preview>, page: Page, criteria: Criteria) {
   const probes: DesignProbe[] = []
   for (const criterion of criteria) {
     const intent = interactionIntent(criterion)
+    const quoted = /^["“]([^"“”]+)["”] /.exec(criterion.outcome)?.[1]
+    const exact = !intent && page.controls.some(c => c.name === quoted)
     const candidates = page.controls.filter(c => {
-      if (!intent) return passiveCriterion(criterion, c.name)
+      if (!intent) return (!exact || c.name === quoted) && passiveCriterion(criterion, c.name)
       if (intent.fieldName !== c.name || (intent.region && intent.region !== c.region)) return false
       return intent.kind === 'activate' ? c.role === 'button' || c.role === 'link' : c.role === 'textbox'
     })
-    if (candidates.length !== 1 || !candidates[0].enabled) return
-    const control = candidates[0]
+    // Exploration keeps only control names and words from the brief. Like the result of a click, other approved text
+    // is looked for in the browser when the check is designed.
+    const text = candidates.length ? undefined : pageText(criterion)
+    const control = text ? { name: text, role: undefined, region: undefined, enabled: true } : candidates[0]
+    if (candidates.length > 1 || !control?.enabled) return
     if (
       intent &&
       (page.controls.some(c => c.name === intent.expected) ||
@@ -88,6 +93,7 @@ function interactiveChecks(
       targetRole: control.role,
       kind: intent?.kind ?? 'inspect',
       expected: intent?.expected ?? control.name,
+      ...(criterionPage(criterion) && { namedPage: true }),
       ...(intent && { fieldName: intent.fieldName }),
       ...(intent?.query && { query: example?.title ?? intent.query }),
       ...(example && {
@@ -98,6 +104,32 @@ function interactiveChecks(
     probes.push(parsed.data)
   }
   return probes
+}
+
+// A criterion that names its page is checked there. The others share one page.
+function pageChecks(preview: NonNullable<Preview>, routes: string[], criteria: Criteria, shared?: Page) {
+  const usable = preview.pages.filter(
+    page => page.observed && routes.includes(page.path) && /^[a-z0-9_/-]+$/.test(page.path),
+  )
+  const probes: DesignProbe[] = []
+  for (const path of new Set(criteria.flatMap(c => criterionPage(c) ?? []))) {
+    const page = usable.find(p => p.path === path)
+    const checks =
+      page &&
+      interactiveChecks(
+        preview,
+        page,
+        criteria.filter(c => criterionPage(c) === path),
+      )
+    if (!checks) return
+    probes.push(...checks)
+  }
+  const rest = criteria.filter(c => !criterionPage(c))
+  if (!rest.length) return probes
+  for (const page of shared ? [shared] : usable) {
+    const checks = interactiveChecks(preview, page, rest)
+    if (checks) return [...probes, ...checks]
+  }
 }
 
 export function automaticChecks(
@@ -115,21 +147,19 @@ export function automaticChecks(
   )
     return
   const criteria = coverageCriteria(charter)
-  const interactive = criteria.some(interactionIntent)
+  const interactive = criteria.some(c => interactionIntent(c) || criterionPage(c))
   if (interactive && criteria.length > 16) return
   const cases = requirements.flatMap(req => {
     const typed = charter.obligations?.filter(o => o.requirementId === req.id && o.caseType) ?? []
     return typed.length ? typed.map(o => ({ ...req, label: [o.statement, ...o.acceptanceSignals].join(' ') })) : [req]
   })
   let best: { score: number; probes: DesignProbe[] } | undefined
-  for (const page of preview.pages) {
+  if (interactive) {
+    const probes = pageChecks(preview, routes, criteria)
+    if (probes) best = { score: 0, probes }
+  }
+  for (const page of interactive ? [] : preview.pages) {
     if (!page.observed || !routes.includes(page.path) || !/^[a-z0-9_/-]+$/.test(page.path)) continue
-    if (interactive) {
-      const probes = interactiveChecks(preview, page, criteria)
-      if (!probes) continue
-      best = { score: 0, probes }
-      break
-    }
     const observed = [...page.controls]
     for (const example of page.access ? [] : (page.examples ?? [])) {
       if (!['heading', 'link'].includes(example.role) || observed.some(c => c.name === example.title)) continue
@@ -263,7 +293,7 @@ export function searchDesign(
     }))
     .filter(r => r.needs?.match || r.needs?.empty)
   if (!requirements.length) return
-  const fields = preview.pages.flatMap(page =>
+  const allFields = preview.pages.flatMap(page =>
     page.observed && routes.includes(page.path)
       ? page.controls
           .filter(
@@ -287,6 +317,10 @@ export function searchDesign(
           .map(c => ({ route: page.path, field: c }))
       : [],
   )
+  // Pages opened only for other criteria can repeat a header search. Search the page these criteria share.
+  const others = new Set(coverageCriteria(charter).map(criterionPage))
+  const unnamed = allFields.filter(f => !others.has(f.route))
+  const fields = unnamed.length ? unnamed : allFields
   const starting = fields.filter(f => f.route === preview.pages[0].path)
   const sharedHeader =
     starting.length === 1 &&
@@ -301,7 +335,7 @@ export function searchDesign(
   const allCriteria = coverageCriteria(charter)
   const criteria = allCriteria.filter(c => requirements.some(r => r.id === c.requirementId))
   const other = allCriteria.filter(c => !criteria.includes(c))
-  if (other.length && !other.some(interactionIntent)) return
+  if (other.length && !other.some(c => interactionIntent(c) || criterionPage(c))) return
   const variants = charter.obligations?.flatMap(o => (o.searchCase ? [o.searchCase] : [])) ?? []
   if (variants.length > 16 || new Set(variants).size !== variants.length) return
   const request = {
@@ -312,7 +346,7 @@ export function searchDesign(
     empty: requirements.some(r => r.needs?.empty),
   }
   const page = preview.pages.find(p => p.path === route)!
-  const interactions = interactiveChecks(preview, page, other)
+  const interactions = pageChecks(preview, routes, other, page)
   if (!interactions) return
   const data = approvedSearchData(criteria, field.name, page.examples ?? [], !!variants.length)
   const articlesOnly = /\b(?:posts?|articles?)\b/i.test(field.name + ' ' + data.instructions)
@@ -592,9 +626,11 @@ export function ambiguousTargets(
 ) {
   if (!preview?.recheck) return
   const criteria = coverageCriteria(charter)
+  const named = criteria.some(criterionPage)
   for (const criterion of criteria) {
     const intent = interactionIntent(criterion)
     if (!intent || intent.region) continue
+    const ownPage = criterionPage(criterion)
     const requirement = requirements.find(r => r.id === criterion.requirementId)
     if (
       !requirement ||
@@ -603,6 +639,7 @@ export function ambiguousTargets(
       continue
     for (const page of preview.pages) {
       if (!page.observed || page.partial || !routes.includes(page.path)) continue
+      if (ownPage && ownPage !== page.path) continue
       const targets = page.controls.filter(
         c =>
           c.name === intent.fieldName &&
@@ -612,8 +649,9 @@ export function ambiguousTargets(
       const plans = targets
         .map(target => {
           const controls = page.controls.filter(c => !targets.includes(c) || c === target)
+          const narrowed = { ...page, controls }
           const plan = automaticChecks(
-            { ...preview, pages: [{ ...page, controls }] },
+            { ...preview, pages: named ? preview.pages.map(p => (p === page ? narrowed : p)) : [narrowed] },
             routes,
             environments,
             requirements,
@@ -621,7 +659,12 @@ export function ambiguousTargets(
           )
           if (
             !plan ||
-            !plan.probes.some(p => p.criterionIndices?.includes(criterion.criterionIndex) && p.region === target.region)
+            !plan.probes.some(
+              p =>
+                p.criterionIndices?.includes(criterion.criterionIndex) &&
+                p.route === page.path &&
+                p.region === target.region,
+            )
           )
             return
           const label =

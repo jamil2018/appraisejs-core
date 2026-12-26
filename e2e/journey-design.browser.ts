@@ -82,11 +82,12 @@ async function project(id: string, canonicalPath = join(tmpdir(), id)) {
   })
 }
 
-async function start(page: Page, baseURL: string, id: string, objective: string, search = id === blog) {
+/** Starts a Journey from a new chat, the way a person would. */
+async function startFromChat(page: Page, baseURL: string, id: string, title: string, objective: string) {
   await page.context().addCookies([{ name: 'appraise-active-project', value: id, url: baseURL }])
   await page.goto('/conversations/new?project=' + id)
   const composer = page.getByRole('textbox', { name: 'Message the assistant' })
-  await composer.fill(id === shop ? 'Test inventory' : search ? 'Test Blogen search' : 'Test Explore route')
+  await composer.fill(title)
   await composer.press('Enter')
   const brief = page.getByRole('textbox', { name: 'What do you want to validate?' })
   await brief.fill(objective)
@@ -94,7 +95,12 @@ async function start(page: Page, baseURL: string, id: string, objective: string,
   await expect(page.getByRole('checkbox', { name: /Explore the app before/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Start journey', exact: true }).click()
   await expect(page).toHaveURL(/\/quality-journeys\/qjy_[^/?]+\?project=/)
-  const journeyId = new URL(page.url()).pathname.split('/').at(-1)!
+  return new URL(page.url()).pathname.split('/').at(-1)!
+}
+
+async function start(page: Page, baseURL: string, id: string, objective: string, search = id === blog) {
+  const title = id === shop ? 'Test inventory' : search ? 'Test Blogen search' : 'Test Explore route'
+  const journeyId = await startFromChat(page, baseURL, id, title, objective)
   if (search) await page.getByRole('button', { name: /All posts, recommended/ }).click()
   // Preserve coverage of existing, explicitly granted interactive Journeys.
   // New checks are passive and cannot grant search or submission authority.
@@ -298,15 +304,7 @@ test('an approved search Journey exports tests that run without Appraise and cat
       await expect(panel.getByLabel('Prepared native source code')).toContainText(framework)
     }
 
-    await page.goto('/collaboration/export-ci?project=' + id)
-    const downloading = page.waitForEvent('download')
-    await page.getByRole('region', { name: 'Download tests' }).getByRole('link', { name: 'Download tests' }).click()
-    const zip = join(workspace, 'export.zip')
-    await (await downloading).saveAs(zip)
-    expect(await runOutside('unzip', ['-q', zip, '-d', workspace], workspace)).toMatchObject({ code: 0 })
-    const directory = join(workspace, 'appraise-playwright')
-    await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir')
-
+    const directory = await downloadTests(page, id, workspace)
     expect(await exportedResults(directory, site.origin)).toMatchObject({
       code: 0,
       stats: { expected: 4, unexpected: 0 },
@@ -342,7 +340,8 @@ test('Blogen uses fresh evidence twice and asks about a missing header', async (
     await expect(review).toBeVisible()
     await metrics(journeyId, started, site.counts)
     expect(site.counts.denied).toBe(0)
-    expect(site.counts.detail).toBe(1)
+    // The brief names this page, so it is explored once and then checked once.
+    expect(site.counts.detail).toBe(2)
     const claims = await verifyFresh(journeyId, blog, 4)
     const counts = { ...site.counts }
     await page.reload()
@@ -621,10 +620,109 @@ test('required browser exploration loads a dynamic feature before the first ques
   }
 })
 
-test('a cart brief for three addresses says what it cannot check, before and after approval', async ({
+/** Downloads a project's prepared tests. The exported folder reuses this repository's modules. */
+async function downloadTests(page: Page, targetProjectId: string, workspace: string) {
+  await page.goto('/collaboration/export-ci?project=' + targetProjectId)
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('region', { name: 'Download tests' }).getByRole('link', { name: 'Download tests' }).click()
+  const zip = join(workspace, 'export.zip')
+  await (await downloading).saveAs(zip)
+  expect(await runOutside('unzip', ['-q', zip, '-d', workspace], workspace)).toMatchObject({ code: 0 })
+  const directory = join(workspace, 'appraise-playwright')
+  await symlink(resolve('node_modules'), join(directory, 'node_modules'), 'dir')
+  return directory
+}
+
+async function shopSite() {
+  const pages: Record<string, string> = {
+    '/products': `<h1>Pens</h1><button>Show sizes</button><a href="/cart">View cart</a><p></p>
+      <script>document.querySelector('button').onclick = () => {
+        document.querySelector('p').textContent = 'Small and large'
+      }</script>`,
+    '/cart': '<h1>Your cart</h1>',
+    '/cart/empty': '<h1>Your cart is empty</h1>',
+    '/cart/full': '<h1>Your cart</h1><p>Two pens in your cart</p>',
+  }
+  const denied: string[] = []
+  const server = createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-store')
+    const body = req.method === 'GET' && !req.headers.cookie && pages[req.url ?? '']
+    if (body) return res.end(`<!DOCTYPE html><title>Pen shop</title><main>${body}</main>`)
+    if (req.url !== '/favicon.ico') denied.push(req.method + ' ' + req.url)
+    res.writeHead(404).end()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    denied,
+    emptyFullCart: () => {
+      pages['/cart/full'] = pages['/cart/empty']
+    },
+    close: () => server.close(),
+  }
+}
+
+test('one Journey checks four pages of a shop, from its brief to its results and exported tests', async ({
   page,
   baseURL,
 }) => {
+  test.setTimeout(420_000)
+  const site = await shopSite()
+  const workspace = await mkdtemp(join(tmpdir(), 'journey-pages-'))
+  const id = randomUUID()
+  // Set a folder to keep pictures of each step for a person to look at.
+  const photo = (name: string) =>
+    process.env.E2E_SCREENSHOTS && page.screenshot({ path: join(process.env.E2E_SCREENSHOTS, name + '.png') })
+  try {
+    await project(id, workspace)
+    await prisma.environment.create({ data: { targetProjectId: id, baseUrl: site.origin, name: 'Public' } })
+    const brief = `Check shopping at ${site.origin}/products, /cart/empty and /cart/full.`
+    const journeyId = await startFromChat(page, baseURL!, id, 'Test the pen shop', brief)
+
+    const approve = page.getByRole('button', { name: 'Approve criteria' })
+    await expect(approve).toBeEnabled()
+    await expect(page.getByRole('region', { name: 'Pages to check' }).getByRole('listitem')).toHaveText(
+      ['/products', '/cart/empty', '/cart/full'].map(path => site.origin + path),
+    )
+    await photo('1-criteria')
+    await approve.click()
+    await expect(page.getByRole('button', { name: 'Approve pending scenarios' })).toBeVisible()
+    await photo('2-scenarios')
+    await verifyFresh(journeyId, id, 4)
+
+    const { allow } = await prepare(page, journeyId, 4)
+    await photo('3-run-permission')
+    await allow.click()
+    await expect
+      .poll(
+        async () => {
+          const runs = await prisma.testRun.findMany({ where: { targetProjectId: id } })
+          return runs.map(run => [run.status, run.result, run.evidenceHealth])
+        },
+        { timeout: 120_000 },
+      )
+      .toEqual([['COMPLETED', 'PASSED', 'valid']])
+    await page.getByRole('button', { name: 'Approve report and close journey' }).click()
+    await expect(page.getByText('All approved requirements passed')).toBeVisible()
+    await photo('4-results')
+
+    const directory = await downloadTests(page, id, workspace)
+    expect(await exportedResults(directory, site.origin)).toMatchObject({ code: 0, stats: { expected: 4 } })
+    site.emptyFullCart()
+    expect(await exportedResults(directory, site.origin)).toMatchObject({
+      code: 1,
+      stats: { expected: 3, unexpected: 1 },
+    })
+    expect(site.denied).toEqual([])
+  } finally {
+    site.close()
+    await rm(workspace, { recursive: true, force: true })
+  }
+})
+
+test('a cart brief says which page it cannot check, before and after approval', async ({ page, baseURL }) => {
   test.setTimeout(300_000)
   const id = randomUUID()
   const server = createServer((req, res) => {
@@ -643,7 +741,7 @@ test('a cart brief for three addresses says what it cannot check, before and aft
     const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
     await project(id)
     await prisma.environment.create({ data: { targetProjectId: id, baseUrl: origin, name: 'Public' } })
-    const brief = `Check the cart at ${origin}/cart, /cart/empty and /cart/full.`
+    const brief = `Check the cart at ${origin}/cart and /cart/empty.`
     const unsupported = page.getByRole('region', { name: 'Criteria Appraise can’t check' })
     const approve = page.getByRole('button', { name: 'Approve criteria' })
     const scenarios = page.getByRole('button', { name: 'Approve pending scenarios' })
@@ -658,14 +756,14 @@ test('a cart brief for three addresses says what it cannot check, before and aft
 
     await test.step('the review names the criteria and asks for ones Appraise can check', async () => {
       const journeyId = await begin()
-      await expect(unsupported.getByRole('listitem')).toHaveText(['Open /cart/empty.', 'Open /cart/full.'])
+      await expect(unsupported.getByRole('listitem')).toHaveText(['Open /cart/full.'])
       await expect(approve).toBeDisabled()
       await unsupported.getByRole('button', { name: 'Ask for criteria Appraise can check' }).click()
       await expect(approve).toBeEnabled()
       await expect(unsupported).toHaveCount(0)
       await approve.click()
       await expect(scenarios).toBeVisible()
-      await verifyFresh(journeyId, id, 1)
+      await verifyFresh(journeyId, id, 2)
     })
 
     await test.step('a Journey approved before this check returns to review and continues', async () => {
@@ -680,7 +778,7 @@ test('a cart brief for three addresses says what it cannot check, before and aft
         .toBe('DISCOVERY')
       await prisma.journeyDesign.update({ ...design, data: { status: 'WAITING' } })
       await page.reload()
-      await expect(unsupported.getByRole('listitem')).toHaveText(['Open /cart/empty.', 'Open /cart/full.'])
+      await expect(unsupported.getByRole('listitem')).toHaveText(['Open /cart/full.'])
       await unsupported.getByRole('button', { name: 'Change criteria' }).click()
       await expect(approve).toBeEnabled()
       await approve.click()

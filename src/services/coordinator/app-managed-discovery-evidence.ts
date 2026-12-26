@@ -159,6 +159,14 @@ export async function sealManagedScoutEvidenceReview(
   })
 }
 
+/** A verified design seals one receipt for each page it checked. They all carry its snapshot identity. */
+export function designScoutEvidence(evidence: Evidence, snapshotId: string) {
+  const pages = evidence.filter(page => page.snapshotId === snapshotId)
+  if (!pages.length || new Set(pages.map(page => page.routeId)).size !== pages.length)
+    return conflict('Recheck the active inspection receipt.')
+  return pages.toSorted((a, b) => (a.artifactId < b.artifactId ? -1 : 1))
+}
+
 /** A sealed set remains fixed across reconnects and ignores later receipts. */
 export async function readSealedManagedScoutEvidence(
   revision: QualityJourneyDiscoveryRevision,

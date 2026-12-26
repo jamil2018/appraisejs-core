@@ -2,6 +2,7 @@ import { opendir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
+import { readingPath } from './journey-reading-path'
 
 type Db = PrismaClient | Prisma.TransactionClient
 const segment = /^[a-zA-Z0-9_-]{1,64}$/
@@ -113,6 +114,33 @@ export async function analysisRouteHints(
   if (project?.kind !== 'LOCAL_WORKSPACE' || !project.canonicalPath) return []
   const routes = await workspacePages(project.canonicalPath).catch(() => [])
   return matchingRoutes(objective, routes)
+}
+
+// Text just before an address that rules the page out, such as “do not open”. Being signed out does not.
+const exclusion =
+  /\b(?:not|never|avoid|except|exclud\w*|skip|ignore)\b(?! (?:signed|logged) in)[^.,;:!?]{0,60}$|n[’']t\b[^.,;:!?]{0,60}$/i
+
+/**
+ * Every page that a brief with a web address asks for, starting page first. Local paths such as “/cart/full” belong
+ * to that site. Without an address there is no explicit page. An address that cannot be opened as a page, or is on
+ * another site, returns null.
+ */
+export function pagesFromBrief(objective: string) {
+  const mentions = [...objective.matchAll(/https?:\/\/[^\s<>"')]+|(?<=^|[\s("“'])\/[a-z][\w./-]*/gi)]
+  const wanted = mentions.filter(({ index }) => !exclusion.test(objective.slice(Math.max(0, index - 80), index)))
+  const addresses = (wanted.length ? wanted : mentions).map(([text]) => text.replace(/[.,;:]+$/, ''))
+  const first = addresses.find(address => !address.startsWith('/'))
+  if (!first) return undefined
+  const pages = new Set<string>()
+  for (const address of [first, ...addresses]) {
+    if (address.startsWith('/') && !readingPath(address)) continue
+    const url = discoveryTargetUrlSchema.safeParse(
+      address.startsWith('/') ? URL.parse(address, first)?.href : address,
+    ).data
+    if (!url || new URL(url).origin !== new URL(first).origin) return null
+    pages.add(url)
+  }
+  return [...pages]
 }
 
 export function pageFromBrief(objective: string) {

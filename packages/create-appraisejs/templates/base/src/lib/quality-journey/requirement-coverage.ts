@@ -34,11 +34,34 @@ export function excluded(charter: CoverageCharter, name: string) {
   )
 }
 
+/**
+ * A criterion can name the page it is checked on: “On /cart, click …” or “Open /cart.” The rest of the
+ * instruction keeps its ordinary meaning. Explicit search instructions carry their route separately.
+ */
+function pageInstruction(behavior: string) {
+  if (explicitInstruction({ behavior })) return { rest: behavior }
+  const [, on, action] = /^On (\/[a-zA-Z0-9_/-]*), (.+)$/.exec(behavior) ?? []
+  if (on) return { page: on, rest: action[0].toUpperCase() + action.slice(1) }
+  const [, open, check] =
+    /^Open (\/[a-zA-Z0-9_/-]*)(?:\.|,? (?:and|then|and then) ((?:look for|find|check|see) .+))?$/i.exec(behavior) ?? []
+  return open ? { page: open, rest: check ?? '' } : { rest: behavior }
+}
+
+export function criterionPage(criterion: { behavior: string }) {
+  return pageInstruction(criterion.behavior).page
+}
+
+/** The exact text a named page must show, such as “Your cart is empty” for “Open /cart/empty.” */
+export function pageText(criterion: { behavior: string; outcome: string }) {
+  if (pageInstruction(criterion.behavior).rest) return
+  return /^["“]([^"“”]+)["”] (?:appears|is (?:visible|shown|displayed))\.?$/i.exec(criterion.outcome)?.[1]
+}
+
 // A visibility check needs a named subject in the approved criteria. It
 // cannot stand in for changing data, navigation, submission or other actions.
 function passiveTarget(charter: CoverageCharter, id: string, name: string) {
   const outcomes = coverageCriteria(charter).filter(c => c.requirementId === id)
-  if (outcomes.some(interactionIntent)) return outcomes.some(c => passiveCriterion(c, name))
+  if (outcomes.some(c => interactionIntent(c) || criterionPage(c))) return outcomes.some(c => passiveCriterion(c, name))
   const text = [
     charter.requirements.find(r => r.requirementId === id)?.statement,
     ...(charter.obligations ?? [])
@@ -49,7 +72,10 @@ function passiveTarget(charter: CoverageCharter, id: string, name: string) {
 }
 
 export function passiveCriterion(criterion: Criterion, name: string) {
-  return display.test(criterion.outcome) && passiveSubject(criterion.behavior + ' ' + criterion.outcome, name)
+  return (
+    display.test(criterion.outcome) &&
+    passiveSubject(pageInstruction(criterion.behavior).rest + ' ' + criterion.outcome, name)
+  )
 }
 
 function passiveSubject(text: string, name: string) {
@@ -117,7 +143,9 @@ function literal(value: string) {
 
 export function interactionIntent(criterion: Criterion) {
   if (criterion.searchCase || !criterion.requirementId) return
-  const action = /^(Click|Type|Enter) (.+?)(?: in (?:the )?(header|main)(?: area)?)?\.?$/i.exec(criterion.behavior)
+  const action = /^(Click|Type|Enter) (.+?)(?: in (?:the )?(header|main)(?: area)?)?\.?$/i.exec(
+    pageInstruction(criterion.behavior).rest,
+  )
   if (!action) return
   const kind: 'activate' | 'type' = action[1].toLowerCase() === 'click' ? 'activate' : 'type'
   const input = kind === 'type' ? /^("[^"]+"|“[^”]+”|[^"“”]+?) (?:in|into) (.+)$/i.exec(action[2]) : undefined
@@ -168,6 +196,8 @@ function coversInteraction(charter: CoverageCharter, criteria: Criterion[], prob
       excluded(charter, probe.expected)
     )
       return false
+    const page = criterionPage(criterion)
+    if (page && page !== probe.route) return false
     claimed.add(index)
     const intent = interactionIntent(criterion)
     if (!intent) {
@@ -182,7 +212,7 @@ function coversInteraction(charter: CoverageCharter, criteria: Criterion[], prob
         return false
       continue
     }
-    const key = JSON.stringify([probe.region, probe.fieldName, probe.query])
+    const key = JSON.stringify([probe.route, probe.region, probe.fieldName, probe.query])
     if (actions.has(key)) return false
     actions.add(key)
     if (
@@ -269,7 +299,7 @@ function matchesSearchProbe(approved: DesignProbe | undefined, linked: DesignPro
   )
 }
 
-function explicitInstruction(c: Criterion | CoverageCharter['requirements'][number]) {
+function explicitInstruction(c: { behavior: string } | CoverageCharter['requirements'][number]) {
   return /^On \/[^, ]*, (fill|submit) the (header|main) search field “/.test('behavior' in c ? c.behavior : c.statement)
 }
 
@@ -286,7 +316,10 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
   const criteria = coverageCriteria(charter)
   const explicit = explicitRequirements(charter, criteria)
   if (explicit.size && hasUnassignedSearch(charter, criteria, probes)) return true
-  const interactive = criteria.some(interactionIntent) || probes.some(p => p.kind === 'activate' || p.kind === 'type')
+  // Criteria on named pages are matched to their own check, like actions.
+  const interactive =
+    criteria.some(c => interactionIntent(c) || criterionPage(c)) ||
+    probes.some(p => p.kind === 'activate' || p.kind === 'type')
   const localIds = new Set<string>()
   if (interactive) {
     for (const r of charter.requirements.filter(r => !explicit.has(r.requirementId))) {
@@ -476,6 +509,7 @@ function verifyChecks(charter: CoverageCharter, scenarios: Scenario[]) {
         actionStepIndex > assertionStepIndex ||
         !concrete(action) ||
         !concrete(assertion) ||
+        !opensNamedPage(criterion, steps[0]) ||
         !directCheck(criterion, action, assertion, wouldFailIf)
       ) {
         linked.forEach(id => invalid.add(id))
@@ -503,6 +537,11 @@ function verifyChecks(charter: CoverageCharter, scenarios: Scenario[]) {
     for (const id of linked) if (!checked.has(id)) invalid.add(id)
   }
   return { missing: criteria.filter(c => !verified.has(c.criterionIndex)), invalid }
+}
+
+function opensNamedPage(criterion: Criterion, first: unknown) {
+  const page = criterionPage(criterion)
+  return !page || (concrete(first) && first.action === visitorStep(page)[0])
 }
 
 function directCheck(criterion: Criterion, action: Step, assertion: Step, wouldFailIf: string) {

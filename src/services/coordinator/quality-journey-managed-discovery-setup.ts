@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { readCoverageNotes } from '@/services/reconciliation/feature-knowledge'
 import prisma from '@/config/db-config'
 import { currentBrowserPreview } from './analysis-browser-grant'
+import { readCriteriaCheck } from './journey-design-preflight'
 import { analysisRouteHints, pageFromBrief } from './analysis-page-routes'
 import { ROOT_MODULE_UUID } from '@/constants/form-opts/module-form-opts'
 import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
@@ -31,12 +32,16 @@ type Db = PrismaClient | Prisma.TransactionClient
 const targetBinding = z.object({
   environmentId: qualityJourneyIdentifierSchema,
   locatorGroupId: qualityJourneyIdentifierSchema,
+  // The other pages of a Journey that covers several.
+  otherLocatorGroupIds: z.array(qualityJourneyIdentifierSchema).optional(),
 })
 export type DiscoveryTargetBinding = z.infer<typeof targetBinding>
 
 export type AnalysisDiscoverySetup = DiscoveryPrerequisites & {
   needsTargetUrl?: boolean
   suggestedTargetUrl?: string
+  /** Every page these criteria are checked on, when there are several. */
+  pages?: string[]
 }
 
 export function readAnalysisDiscoveryTarget(artifactJson: string): DiscoveryTargetBinding | undefined {
@@ -89,6 +94,24 @@ async function answeredPage(journeyId: string, base: string | undefined, db: Db)
   if (url && (!base || new URL(base).origin === new URL(url).origin)) return url
 }
 
+type PreviewPages = NonNullable<Awaited<ReturnType<typeof currentBrowserPreview>>>['pages']
+
+/** Whether every page has the header search field that the starting page shows. */
+function sharedHeaderSearch(pages: PreviewPages, start: string) {
+  const first = pages.find(p => p.path === start)
+  const header = first?.controls.find(c => c.role === 'searchbox' && c.region === 'header' && c.enabled && c.name)
+  return (
+    !!header &&
+    pages.every(p => p.controls.some(c => c.role === 'searchbox' && c.region === 'header' && c.name === header.name))
+  )
+}
+
+/** The pages the criteria name. One page still gives way to the address in the brief, which a person can edit. */
+function plannedTarget(pages: string[] = [], objective: string): AnalysisDiscoverySetup | undefined {
+  if (pages.length > 1) return { ready: true, missing: [], suggestedTargetUrl: pages[0], pages }
+  if (pages[0] && pageFromBrief(objective) === null) return { ready: true, missing: [], suggestedTargetUrl: pages[0] }
+}
+
 /** A managed review asks for the target page only when the project does not already identify one. */
 export async function getQualityJourneyAnalysisDiscoverySetup(
   scope: Scope,
@@ -104,6 +127,8 @@ export async function getQualityJourneyAnalysisDiscoverySetup(
   const prerequisites = discoveryPrerequisites(registry)
   const brief = await readBrief(journey, db)
   const environments = eligibleEnvironments(registry, brief.environmentIds ?? [])
+  const planned = plannedTarget((await readCriteriaCheck(db, scope))?.pages, brief.objective)
+  if (planned) return planned
   let url = suggestedTarget(registry, brief, !prerequisites.ready)
   if (pageFromBrief(brief.objective) === undefined && environments.length <= 1) {
     const base = discoveryTargetUrlSchema.safeParse(environments[0]?.baseUrl).data
@@ -122,15 +147,7 @@ export async function getQualityJourneyAnalysisDiscoverySetup(
         ),
       )
       const pages = relevant.length ? relevant : observed
-      const first = pages.find(p => p.path === new URL(base).pathname)
-      const header = first?.controls.find(c => c.role === 'searchbox' && c.region === 'header' && c.enabled && c.name)
-      if (
-        header &&
-        /search|find/i.test(brief.objective) &&
-        pages.every(p =>
-          p.controls.some(c => c.role === 'searchbox' && c.region === 'header' && c.name === header.name),
-        )
-      )
+      if (/search|find/i.test(brief.objective) && sharedHeaderSearch(pages, new URL(base).pathname))
         return { ready: true, missing: [], suggestedTargetUrl: base }
       if (pages.length === 1) return { ready: true, missing: [], suggestedTargetUrl: new URL(pages[0].path, base).href }
     }
@@ -149,6 +166,7 @@ export async function prepareManagedAnalysisDiscoveryTarget(
   journey: Journey,
   requestedUrl: string | undefined,
   tx: Prisma.TransactionClient,
+  pages: string[] = [],
 ): Promise<DiscoveryTargetBinding | undefined> {
   if (journey.hostingMode !== 'APP_SERVER_LOCAL_V1') {
     if (requestedUrl) throw new ServiceError('A page URL can only be selected for app-managed Journeys.', 'CONFLICT')
@@ -158,7 +176,10 @@ export async function prepareManagedAnalysisDiscoveryTarget(
   const registry = await readDiscoveryRegistries(targetProjectId, tx)
   const brief = await readBrief(journey, tx)
   const selected = brief.environmentIds ?? []
-  const target = requestedUrl ?? suggestedTarget(registry, brief, !discoveryPrerequisites(registry).ready)
+  const target =
+    requestedUrl ??
+    (pages.length > 1 ? pages[0] : undefined) ??
+    suggestedTarget(registry, brief, !discoveryPrerequisites(registry).ready)
   if (target === undefined) return
   const pageUrl = discoveryTargetUrlSchema.safeParse(target).data
   if (!pageUrl)
@@ -166,7 +187,46 @@ export async function prepareManagedAnalysisDiscoveryTarget(
   const url = new URL(pageUrl)
   const environment = await prepareTargetEnvironment(journey, registry, selected, url, tx)
   const group = await prepareTargetLocatorGroup(journey, registry, url.pathname, brief.objective, tx)
-  return { environmentId: environment.id, locatorGroupId: group.id }
+  const others = []
+  for (const page of pages) {
+    const route = new URL(page).pathname
+    if (route !== url.pathname) others.push(await prepareOtherPage(journey, registry, route, group.moduleId, tx))
+  }
+  return {
+    environmentId: environment.id,
+    locatorGroupId: group.id,
+    ...(others.length && { otherLocatorGroupIds: others }),
+  }
+}
+
+/** Tests for every page of a Journey belong to the module chosen for its first page. */
+async function prepareOtherPage(
+  { id, targetProjectId }: Journey,
+  registry: Registries,
+  route: string,
+  moduleId: string,
+  tx: Prisma.TransactionClient,
+) {
+  const existing = registry.locatorGroups
+    .filter(group => group.route === route && group.moduleId === moduleId)
+    .sort((left, right) => left.id.localeCompare(right.id))[0]
+  return (existing ?? (await createPageGroup(id, targetProjectId, route, moduleId, tx))).id
+}
+
+async function createPageGroup(
+  journeyId: string,
+  targetProjectId: string,
+  route: string,
+  moduleId: string,
+  tx: Prisma.TransactionClient,
+) {
+  const name = `Journey · ${route}`
+  const collision = await tx.locatorGroup.findUnique({ where: { targetProjectId_name: { targetProjectId, name } } })
+  return createLocatorGroupInTransaction(
+    tx,
+    { name: collision ? `${name} (${journeyId})` : name, moduleId, route },
+    targetProjectId,
+  )
 }
 
 async function prepareTargetEnvironment(
@@ -333,11 +393,5 @@ async function prepareTargetLocatorGroup(
   const destination =
     selection.module ??
     (await createModuleInTransaction(tx, { name: selection.name, parentId: ROOT_MODULE_UUID }, targetProjectId))
-  const name = `Journey · ${route}`
-  const collision = await tx.locatorGroup.findUnique({ where: { targetProjectId_name: { targetProjectId, name } } })
-  return createLocatorGroupInTransaction(
-    tx,
-    { name: collision ? `${name} (${id})` : name, moduleId: destination.id, route },
-    targetProjectId,
-  )
+  return createPageGroup(id, targetProjectId, route, destination.id, tx)
 }

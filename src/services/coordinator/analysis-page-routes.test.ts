@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { PrismaClient } from '@prisma/client'
 import { expect, it } from 'vitest'
-import { analysisRouteHints } from './analysis-page-routes'
+import { analysisRouteHints, pagesFromBrief } from './analysis-page-routes'
 
 it('finds local static page names without following links, guessing dynamic paths or exposing source text', async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'analysis-pages-')))
@@ -30,4 +30,18 @@ it('finds local static page names without following links, guessing dynamic path
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+it.each([
+  ['Check the cart at https://shop.test/cart, /cart/empty and /cart/full.', ['/cart', '/cart/empty', '/cart/full']],
+  ['Compare https://shop.test/a with https://shop.test/b. Then check /a again.', ['/a', '/b']],
+  ['Check https://shop.test/products and/or read the 24/7 notice. Do not open /account.', ['/products']],
+  ['Check https://shop.test/products without signing in, then /help', ['/products', '/help']],
+])('reads the pages that a brief asks for: %s', (brief, paths) => {
+  expect(pagesFromBrief(brief)).toEqual(paths.map(path => 'https://shop.test' + path))
+})
+
+it('leaves the page to exploration without a web address, and refuses pages on two sites', () => {
+  expect(pagesFromBrief('Check /cart and /help')).toBeUndefined()
+  expect(pagesFromBrief('Check https://shop.test/a and https://other.test/b')).toBeNull()
 })

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
-import type { CriteriaCheck } from '@/lib/quality-journey/designer'
-import type { CoverageCharter } from '@/lib/quality-journey/requirement-coverage'
+import type { CriteriaCheck, DesignProbe } from '@/lib/quality-journey/designer'
+import { coverageCriteria, criterionPage, type CoverageCharter } from '@/lib/quality-journey/requirement-coverage'
 import { ServiceError } from '../shared/errors'
 import { publicReadPath } from '../../../packages/cucumber-runtime/src/verified-navigation'
 import { currentBrowserPreview } from './analysis-browser-grant'
@@ -15,18 +15,26 @@ type Unit = CriteriaCheck['unsupported'][number] & {
 }
 
 /**
- * Uses the same planners as Scenario design. The browser then refuses any action on a protected page,
- * such as a cart or an account, so only visible content counts there.
+ * Uses the same planners as Scenario design and returns the pages they would check. The browser then refuses
+ * any action on a protected page, such as a cart or an account, so only visible content counts there.
  */
-function hasDesign(preview: Preview, routes: string[], charter: CoverageCharter) {
+function designPages(preview: Preview, routes: string[], charter: CoverageCharter): string[] | undefined {
+  const allowed = (probes: DesignProbe[]) =>
+    probes.every(probe => probe.kind === 'inspect' || publicReadPath(probe.route))
+      ? [...new Set(probes.map(probe => probe.route))]
+      : undefined
   const environments = [{ id: preview.environmentId, origin: preview.origin }]
   const requirements = charter.requirements.map(r => ({ id: r.requirementId, label: r.statement }))
   const automatic = automaticChecks(preview, routes, environments, requirements, charter)
-  if (automatic) return automatic.probes.every(probe => probe.kind === 'inspect' || publicReadPath(probe.route))
+  if (automatic) return allowed(automatic.probes)
   const search = searchDesign(preview, routes, environments, charter)
-  if (search) return publicReadPath(new URL(search.request.page).pathname)
+  if (search) {
+    const page = new URL(search.request.page).pathname
+    const others = allowed(search.interactions)
+    return others && publicReadPath(page) ? [...new Set([page, ...others])] : undefined
+  }
   const target = ambiguousTargets(preview, routes, environments, requirements, charter)
-  return !!target && publicReadPath(target.route)
+  return target && allowed(target.plans[0].plan.probes)
 }
 
 /** The separately reviewable parts of a charter. A signal outside every criterion still needs a check. */
@@ -59,16 +67,22 @@ function reducedCharter(charter: CoverageCharter, units: Unit[]): CoverageCharte
   }
 }
 
-/** Finds the page that supports the most criteria, then lists the ones it cannot check. */
+/**
+ * Criteria that name a page are checked there, and the others share one page. Finds the shared page that supports
+ * the most criteria, then lists the ones that cannot be checked.
+ */
 export function checkCriteria(preview: Preview, charter: CoverageCharter): CriteriaCheck {
   const units = reviewUnits(charter)
+  const named = coverageCriteria(charter).flatMap(criterion => criterionPage(criterion) ?? [])
   let best: Unit[] = []
   for (const { path, observed } of preview.pages) {
     if (!observed) continue
-    if (hasDesign(preview, [path], charter)) return { page: preview.origin + path, unsupported: [] }
+    const routes = [...new Set([path, ...named])]
+    const pages = designPages(preview, routes, charter)
+    if (pages) return { pages: pages.map(route => preview.origin + route), unsupported: [] }
     const supported: Unit[] = []
     for (const unit of units)
-      if (hasDesign(preview, [path], reducedCharter(charter, [...supported, unit]))) supported.push(unit)
+      if (designPages(preview, routes, reducedCharter(charter, [...supported, unit]))) supported.push(unit)
     if (supported.length > best.length) best = supported
   }
   return {
@@ -105,21 +119,27 @@ export async function readCriteriaCheck(tx: Prisma.TransactionClient, scope: Sco
   return (await readCriteriaUnderReview(tx, scope))?.check
 }
 
-/** Refuses an approval that Scenario design could not act on, while the criteria can still be changed. */
+/** Refuses an approval that Scenario design could not act on. Otherwise returns the pages it would check. */
 export async function assertCriteriaCanBeChecked(tx: Prisma.TransactionClient, scope: Scope, requestedPage?: string) {
   const review = await readCriteriaUnderReview(tx, scope)
   if (!review) return
   const { preview, charter, check } = review
+  const pages = check.pages ?? []
   if (check.unsupported.length)
     throw new ServiceError(
       `Appraise can’t check every criterion in this Journey: ${check.unsupported.map(item => item.statement).join(' ')} Request a change to these before approving.`,
       'CONFLICT',
     )
-  if (!requestedPage) return
+  if (!requestedPage) return pages
+  if (pages.length > 1) {
+    if (pages.includes(requestedPage)) return pages
+    throw new ServiceError('The pages for these criteria changed. Reload before approving.', 'CONFLICT')
+  }
   const requested = new URL(requestedPage)
-  if (requested.origin !== preview.origin || !hasDesign(preview, [requested.pathname], charter))
+  if (requested.origin !== preview.origin || !designPages(preview, [requested.pathname], charter))
     throw new ServiceError(
-      `Appraise can’t check these criteria on that page. Choose ${check.page} as the page to check.`,
+      `Appraise can’t check these criteria on that page. Choose ${pages[0]} as the page to check.`,
       'CONFLICT',
     )
+  return [requestedPage]
 }

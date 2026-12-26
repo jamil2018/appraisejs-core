@@ -277,10 +277,12 @@ async function designAccess(
     plan?.probes[0]?.route ??
     automatic?.probes[0]?.route ??
     (search && new URL(search.request.page).pathname)
-  const pagePermission =
-    journey.stage === 'ANALYSIS' || (journey.stage === 'DISCOVERY' && route)
-      ? await pendingBrowserPage(tx, scope, journey, route)
-      : undefined
+  const probes = candidates?.plans[0].plan.probes ?? plan?.probes ?? automatic?.probes ?? search?.interactions ?? []
+  const routes = [...new Set([...(route ? [route] : []), ...probes.map(p => p.route)])]
+  let pagePermission: Awaited<ReturnType<typeof pendingBrowserPage>>
+  if (journey.stage === 'ANALYSIS') pagePermission = await pendingBrowserPage(tx, scope, journey)
+  else if (journey.stage === 'DISCOVERY')
+    for (const page of routes) pagePermission ??= await pendingBrowserPage(tx, scope, journey, page)
   const saved = plan && ['QUESTIONS', 'PAUSED'].includes(current.design.status) ? plan : undefined
   const interactionPermission =
     pagePermission ??
@@ -1261,7 +1263,6 @@ async function reserve(
     new Set(ids).size !== ids.length ||
     ids.some(id => id in Object.prototype) ||
     hash(covered) !== hash(requirements.map(r => r.id).sort()) ||
-    new Set(plan.probes.map(p => p.route)).size !== 1 ||
     plan.probes.some(
       p =>
         !frozen.routes.includes(p.route) ||
@@ -1269,7 +1270,7 @@ async function reserve(
         (p.query?.length ?? 0) > 80,
     )
   )
-    blocked('Choose one approved route, public examples up to 80 characters and a check for every requirement.')
+    blocked('Choose approved pages, public examples up to 80 characters and a check for every requirement.')
   const context = await designContext(journey, revision, environmentId, tx)
   if (current.plan && design.scopeHash !== context.scopeHash) blocked()
   const saved = await tx.journeyDesign.updateMany({

@@ -150,9 +150,13 @@ export async function currentDesignPlans(scope: Scope, tx: Db) {
     bundle.targetSnapshot.snapshotId !== snapshotId
   )
     throw new DesignFieldError('observations', 'The discovery bundle no longer matches the verified states.')
+  // Observations are grouped by page. Within a page they keep the order of the checks.
+  const remaining = [...bundle.observations]
   const plans = design.checks.map((check, index) => {
-    const observed = bundle.observations[index]
+    const position = remaining.findIndex(item => item.routeId === check.probe.route)
+    const [observed] = position < 0 ? [] : remaining.splice(position, 1)
     if (
+      !observed ||
       observed.confidence !== 'HIGH' ||
       observed.routeId !== check.probe.route ||
       observed.environmentId !== design.environmentId ||

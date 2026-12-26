@@ -29,7 +29,7 @@ const add: [string, string, string] = ['add', 'Click “Add one” in the main a
 const remove: [string, string, string] = ['remove', 'Click “Remove” in the main area.', '“Your cart is empty” appears.']
 
 it('names the page that can check every criterion', () => {
-  expect(checkCriteria(preview, charter([add, remove]))).toEqual({ page: origin + '/shelf', unsupported: [] })
+  expect(checkCriteria(preview, charter([add, remove]))).toEqual({ pages: [origin + '/shelf'], unsupported: [] })
 })
 
 it('lists only the criteria that need another address, wherever they appear in the charter', () => {
@@ -62,4 +62,33 @@ it('counts only visible content on a protected page, where the browser refuses a
     'The Check stock button is visible.',
   ]
   expect(checkCriteria(cart, charter([add, visible])).unsupported.map(item => item.key)).toEqual(['obligation:add'])
+})
+
+it('checks each criterion on the page it names, and still reports a page nobody opened', () => {
+  const open = (path: string, heading: string): [string, string, string] => [
+    path,
+    `Open ${path}.`,
+    `“${heading}” appears.`,
+  ]
+  const heading = (name: string) => ({ role: 'heading', region: 'main', enabled: true, name })
+  const shop = {
+    ...preview,
+    pages: [
+      ...preview.pages,
+      { path: '/cart/empty', observed: true, controls: [heading('Your cart is empty')] },
+      { path: '/cart/full', observed: true, controls: [heading('Your cart is full')] },
+    ],
+  }
+  const click: [string, string, string] = ['add', 'On /shelf, click “Add one” in the main area.', '“2 pens” appears.']
+  const empty = open('/cart/empty', 'Your cart is empty')
+  expect(checkCriteria(shop, charter([click, empty, open('/cart/full', 'Your cart is full')]))).toEqual({
+    pages: ['/shelf', '/cart/empty', '/cart/full'].map(path => origin + path),
+    unsupported: [],
+  })
+  expect(checkCriteria(shop, charter([click, empty, open('/cart/lost', 'Your cart is lost')])).unsupported).toEqual([
+    { key: 'obligation:/cart/lost', statement: 'Open /cart/lost.' },
+  ])
+  // Exploration does not keep every text on a page. The browser looks for the approved text after approval.
+  expect(checkCriteria(shop, charter([open('/cart/empty', 'Nothing here yet')])).unsupported).toEqual([])
+  expect(checkCriteria(shop, charter([['vague', 'Open /cart/empty.', 'It works.']])).unsupported).toHaveLength(1)
 })

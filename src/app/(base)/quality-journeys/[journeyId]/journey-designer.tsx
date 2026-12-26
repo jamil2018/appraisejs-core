@@ -275,7 +275,7 @@ export function JourneyDesigner({
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
             {view.discoveryRecovery === 'REFRESH'
-              ? 'Appraise updated before scenario design started. Refresh to recheck the same page and continue with your approved criteria.'
+              ? 'Appraise updated before scenario design started. Refresh to recheck the same pages and continue with your approved criteria.'
               : 'The project setup changed. Check the selected environment and project resources before continuing. Your approved criteria are saved.'}
           </p>
           {view.discoveryRecovery === 'REFRESH' && (
@@ -329,8 +329,7 @@ export function JourneyDesigner({
 
       {editable && stuck && !view.canReviseCriteria && (
         <p role="status" className="text-xs text-muted-foreground">
-          Appraise couldn’t find a way to check the approved criteria on this page. The missing behavior remains
-          unverified.
+          Appraise couldn’t find a way to check the approved criteria. The missing behavior remains unverified.
         </p>
       )}
       {editable && !working && view.canReviseCriteria && (

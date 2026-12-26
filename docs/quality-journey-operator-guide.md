@@ -99,11 +99,19 @@ for evaluation. Live provider qualification is still pending.
    A missing record stops the check. Changing the records alone requires no new preparation.
    Earlier preparations with literal examples retain those values.
 
-   All criteria in one Journey are checked from the same page. Before approval, Appraise compares them with
-   the controls it observed and lists any it can’t check, such as criteria that need another address. On
-   protected pages, including a cart, checkout or account, it checks only what is visible. Choose
-   **Ask for criteria Appraise can check**, or use **Request change** on a criterion. Start a separate
-   Journey for each other page. If approved criteria still have no usable check, **Change the criteria** in
+   One Journey can cover several pages of the same site. When a brief names more than one address, Appraise
+   explores exactly those pages, up to eight, and local paths such as `/cart/full` belong to the first
+   address. A criterion names its page: “On /products, click “Latest” in the main area.” or “Open
+   /cart/empty.” Criteria without a page share one, and all searches in a Journey use one search field.
+   Every test opens its own page signed out and takes one action. The action can follow a link to another
+   page. Several actions in a row, such as adding an item and then opening the cart, are not supported.
+
+   Before approval, **Pages to check** lists every page. Appraise compares the criteria with the controls it
+   observed and lists any it can’t check, such as criteria for a page it could not open. For “Open
+   /cart/empty.”, it looks for the approved text on the page after approval. On protected pages,
+   including a cart, checkout or account, it checks only what is visible. A plain link can open a cart, but
+   never a checkout, an account or a cart command. Choose **Ask for criteria Appraise can check**, or use
+   **Request change** on a criterion. If approved criteria still have no usable check, **Change the criteria** in
    Scenario design sends them back for review. The earlier approval stays in the history.
 
    After a discussion, the active Journey card follows the latest chat. Approving a step updates the
@@ -150,7 +158,7 @@ for evaluation. Live provider qualification is still pending.
    applies to that page, Journey and provider only. Optional sensitive links are skipped. Unavailable resources
    can prevent verification. **Retry design** repeats a settled, read-only page check without changing criteria.
    If an Appraise update pauses design before either worker starts, choose **Refresh and continue**.
-   Appraise replaces the unused assignments, rechecks the same page and keeps your approved criteria.
+   Appraise replaces the unused assignments, rechecks the same pages and keeps your approved criteria.
 4. Journey retries transient page failures up to twice. **Browser check interrupted** explains what failed.
    **Verification blocked** identifies a permission or access limit. **Potential regression** compares the
    approved result with fresh evidence. Open **Check details** to inspect the observations. **Action observed**

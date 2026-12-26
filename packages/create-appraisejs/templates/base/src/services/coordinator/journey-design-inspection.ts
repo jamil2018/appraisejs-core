@@ -1,5 +1,6 @@
 import { retryableCheck } from './journey-design-outcomes'
 import { needsInteractionPermission } from './journey-observer-document'
+import { publicReadPath } from '../../../packages/cucumber-runtime/src/verified-navigation'
 import { pendingBrowserPage } from './analysis-browser-grant'
 import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
@@ -138,9 +139,21 @@ async function seal(tx: Db, r: Reservation, revision: QualityJourneyDiscoveryRev
   const { journeyId, targetProjectId, discoveryRevisionId, runId } = r.run
   const design = await readVerifiedDesign({ journeyId, targetProjectId, discoveryRevisionId }, tx)
   if (!design) blocked()
-  const routeId = r.plan.probes[0].route
-  const observationFacts = design.checks.map(c => [c.subject, c.signal].join(' · '))
-  const artifactId = 'design_' + runId
+  // One receipt for each page, with the facts observed there. All commit to the same design snapshot.
+  for (const [index, routeId] of [...new Set(design.checks.map(c => c.probe.route))].entries())
+    await sealPage(tx, r, revision, design.checks, routeId, 'design_' + runId + (index ? '_' + (index + 1) : ''))
+}
+
+async function sealPage(
+  tx: Db,
+  r: Reservation,
+  revision: QualityJourneyDiscoveryRevision,
+  checks: NonNullable<Awaited<ReturnType<typeof readVerifiedDesign>>>['checks'],
+  routeId: string,
+  artifactId: string,
+) {
+  const { journeyId, targetProjectId, discoveryRevisionId, runId } = r.run
+  const observationFacts = checks.filter(c => c.probe.route === routeId).map(c => [c.subject, c.signal].join(' · '))
   const receipt = discoveryBrowserReceiptSchema.parse({
     schemaVersion: 'appraise.discovery-browser-receipt/v1',
     issuer: discoveryBrowserReceiptIssuer,
@@ -157,7 +170,7 @@ async function seal(tx: Db, r: Reservation, revision: QualityJourneyDiscoveryRev
     environmentId: r.environmentId,
     environmentScopeVersion: r.context.scopeVersion,
     routeId,
-    snapshotId: 'design:' + hash(design.checks.map(c => c.evidenceHash)).slice(7),
+    snapshotId: 'design:' + hash(checks.map(c => c.evidenceHash)).slice(7),
     accessMode: 'ANONYMOUS',
     accessOutcome: 'ACTIVE',
     capturedAt: new Date().toISOString(),
@@ -242,8 +255,15 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
       // A blocked request permanently closes the guard on its page. Keep the
       // shared cache for passive reads, but never inherit a previous action's
       // timers, cookies, or failure when checking an independent example.
-      const batches = observerScope.allowSearch ? remaining.map(p => [p]) : [remaining]
+      const batches = observerScope.allowSearch
+        ? remaining.map(p => [p])
+        : routes.map(route => remaining.filter(p => p.route === route)).filter(batch => batch.length)
       for (const batch of batches) {
+        // A visible check on a protected page stays passive beside actions on other pages.
+        const batchScope = {
+          ...observerScope,
+          allowSearch: observerScope.allowSearch && !batch.every(p => p.kind === 'inspect' && !publicReadPath(p.route)),
+        }
         const record = async (check: ObserverCheck) => {
           const probe = batch.find(p => p.id === check.probeId)
           if (!probe) blocked()
@@ -295,7 +315,7 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
         try {
           await observeJourney(
             browser.page,
-            observerScope,
+            batchScope,
             batch.map(p =>
               p.fieldName && (p.kind === 'activate' || p.kind === 'type') && needsInteractionPermission(p.fieldName)
                 ? { ...p, interactionApproved: true as const }
@@ -319,7 +339,7 @@ export async function runDesignInspection(r: Reservation, client: PrismaClient) 
               observe: async observation => {
                 const { digest, ...body } = observation
                 if (
-                  digest !== hash({ scope: observerScope, body, version: 1 }) ||
+                  digest !== hash({ scope: batchScope, body, version: 1 }) ||
                   (!routes.includes(body.route) &&
                     !['submit', 'activate', 'fill'].includes(body.transition?.action ?? ''))
                 )

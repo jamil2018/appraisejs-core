@@ -8,16 +8,19 @@ import { analysisBrowserGrant, type AnalysisBrowserGrant } from '@/lib/quality-j
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { journeyStartScope, anonymousBrowserScope, browserFields } from '../environment/journey-browser-scope'
 import { ServiceError } from '../shared/errors'
-import { pageFromBrief } from './analysis-page-routes'
+import { pagesFromBrief } from './analysis-page-routes'
 import { observerScopeSchema } from './journey-observer-contract'
 
 type Db = Prisma.TransactionClient
 type Scope = { journeyId: string; targetProjectId: string }
 type RecordKind =
   'ANALYSIS_BROWSER_GRANT' | 'ANALYSIS_BROWSER_RESERVED' | 'ANALYSIS_BROWSER_RESULT' | 'BROWSER_PAGE_PERMISSION'
+const maximumPages = 8
 const grantSchema = analysisBrowserGrant.extend({
   requirementHash: z.string(),
   startPath: observerScopeSchema.shape.routes.element.optional(),
+  // Every page the brief names, starting page first. Absent when it names only the starting page.
+  pages: observerScopeSchema.shape.routes.element.array().min(2).max(maximumPages).optional(),
   extended: z.literal(true).optional(),
   onDemandSignIn: z.literal(true).optional(),
   sensitiveStart: z.literal(true).optional(),
@@ -94,14 +97,28 @@ export async function checkBrowserScope(tx: Db, scope: Scope, grant: AnalysisBro
     throw new ServiceError('The environment changed. Review browser access again.', 'CONFLICT')
 }
 
-function startingPage(objective: string, base: URL) {
-  const explicit = pageFromBrief(objective)
-  if (explicit === null && (objective.match(/https?:\/\//gi)?.length ?? 0) > 1)
+function briefPages(objective: string, base: URL) {
+  const explicit = pagesFromBrief(objective)
+  if (explicit === undefined) return [base]
+  const pages = explicit?.map(page => new URL(page))
+  if (
+    !pages?.every(
+      page =>
+        page.origin === base.origin &&
+        readingPath(page.pathname) &&
+        observerScopeSchema.shape.routes.element.safeParse(page.pathname).success,
+    )
+  )
     throw new ServiceError(
-      'This brief names several web addresses. A Journey checks one page. Keep one address and start another Journey for each of the others.',
+      'Use read-only addresses on the selected environment, without a query or fragment. All pages in a Journey must be on the same site.',
       'VALIDATION',
     )
-  return explicit === undefined ? base : explicit && new URL(explicit)
+  if (pages.length > maximumPages)
+    throw new ServiceError(
+      `This brief names ${pages.length} pages. A Journey can cover ${maximumPages}. Start another Journey for the others.`,
+      'VALIDATION',
+    )
+  return pages
 }
 
 export async function grantAnalysisBrowser(
@@ -127,15 +144,11 @@ export async function grantAnalysisBrowser(
     throw new ServiceError('The environment changed. Review browser access again.', 'CONFLICT')
   const grant = { ...current, recheck: true }
   const base = new URL(grant.baseUrl)
-  const start = startingPage(requirement.objective, base)
-  if (
-    !start ||
-    start.origin !== base.origin ||
-    !readingPath(start.pathname) ||
-    !observerScopeSchema.shape.routes.element.safeParse(start.pathname).success
-  )
+  const pages = briefPages(requirement.objective, base)
+  const [start] = pages
+  if (!readingPath(start.pathname) || !observerScopeSchema.shape.routes.element.safeParse(start.pathname).success)
     throw new ServiceError(
-      'Use one read-only starting URL on the selected environment without a query or fragment.',
+      'Use a read-only starting URL on the selected environment without a query or fragment.',
       'VALIDATION',
     )
   const designer = await tx.journeyDesign.findFirstOrThrow({
@@ -147,6 +160,7 @@ export async function grantAnalysisBrowser(
     extended: true,
     onDemandSignIn: true,
     startPath: start.pathname,
+    ...(pages.length > 1 && { pages: pages.map(page => page.pathname) }),
     ...(sensitiveBrief(requirement.objective) && { sensitiveStart: true }),
     requirementHash,
   })
@@ -254,24 +268,47 @@ export function sensitivePage(origin: string, path: string) {
   )
 }
 
+type BrowserPageRequest = { page: string; fingerprint: string; action?: string }
+
+type BrowserJourney = {
+  activeCycleId: string
+  managedWorkerProvider: string
+  managedChatGptAccountKey?: string | null
+}
+type Interaction = { label: string; binding: string }
+
 export async function pendingBrowserPage(
   tx: Db,
   scope: Scope,
-  journey: { activeCycleId: string; managedWorkerProvider: string; managedChatGptAccountKey?: string | null },
+  journey: BrowserJourney,
   route?: string,
-  interaction?: { label: string; binding: string },
-) {
+  interaction?: Interaction,
+): Promise<BrowserPageRequest | undefined> {
   const saved = await readBrowserGrant(tx, scope)
   if (!saved || saved.cycleId !== journey.activeCycleId) {
     if (interaction) throw new ServiceError('Action no longer has an active Journey.', 'CONFLICT')
     return
   }
   const base = new URL(saved.grant.baseUrl)
-  const path = route ?? saved.grant.startPath ?? base.pathname
-  const sensitiveStart = saved.grant.sensitiveStart && path === (saved.grant.startPath ?? base.pathname)
-  if (!interaction && !sensitiveStart && !sensitivePage(base.origin, path)) return
+  const pages = saved.grant.pages ?? [saved.grant.startPath ?? base.pathname]
+  // Without a route, exploration needs permission for each page that the brief names.
+  for (const path of route === undefined ? pages : [route]) {
+    const sensitiveStart = saved.grant.sensitiveStart && pages.includes(path)
+    if (!interaction && !sensitiveStart && !sensitivePage(base.origin, path)) continue
+    const request = await missingPermission(tx, scope, journey, saved, base.origin + path, interaction)
+    if (request) return request
+  }
+}
+
+async function missingPermission(
+  tx: Db,
+  scope: Scope,
+  journey: BrowserJourney,
+  saved: NonNullable<Awaited<ReturnType<typeof readBrowserGrant>>>,
+  page: string,
+  interaction?: Interaction,
+): Promise<BrowserPageRequest | undefined> {
   await checkBrowserScope(tx, scope, saved.grant)
-  const page = base.origin + path
   const fingerprint = hashCanonical({
     grant: saved.hash,
     ...(interaction && { interaction }),
