@@ -1,3 +1,4 @@
+import { endedRequestMarker } from './app-managed-ended-request'
 import type { PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import { z } from 'zod'
@@ -219,6 +220,7 @@ async function runAppManagedDiscovery(
           ...(stage === 'NATIVE_SEND' && provider === 'CURSOR'
             ? { cleanupEvidence: grokClosed ? 'CURSOR_ACP_CHILD_CLOSED' : 'UNCONFIRMED' }
             : {}),
+          ...endedRequestMarker(stage, sender),
           canonicalSubmissionStarted: stage === 'CANONICAL_SUBMISSION',
           refusalCategory: rejection?.issueCode ?? sanitizedDiscoveryRefusal(error),
           ...(rejection ? { resourceFeedback: rejection.message, ...(choices ? { choices } : {}) } : {}),

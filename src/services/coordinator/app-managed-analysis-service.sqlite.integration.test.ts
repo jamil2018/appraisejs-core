@@ -1,3 +1,7 @@
+import { chatGptTransport, refuseThenRetry } from '@/test/refused-chatgpt-request'
+import { retryEndedRequest } from './app-managed-ended-request'
+import { getQualityJourneyStatusSnapshot } from './quality-journey-query-service'
+import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import * as analysisContract from './app-managed-analysis-contract'
 import { seedHistoricalJourney } from '@/test/historical-journey-fixture'
 import { seedPreDesignerHistory } from '@/test/migrated-test-database'
@@ -238,6 +242,22 @@ async function ready(
   )
   const current = await getQualityJourney(scope, f.client)
   return { ...f, scope, input: { ...scope, expectedStateHash: current.journey.stateHash } }
+}
+
+async function readyChatGpt() {
+  const f = await ready()
+  const model = 'gpt-6.1-sol'
+  entry.client = f.client
+  entry.token = 'one-fixture-connection'
+  await f.client.qualityJourney.update({
+    where: { id: f.scope.journeyId },
+    data: { managedWorkerProvider: 'CHATGPT', managedWorkerModel: model, managedChatGptAccountKey: entry.account },
+  })
+  return { f, model }
+}
+
+async function readJourneyRetry(f: Awaited<ReturnType<typeof ready>>) {
+  return (await getQualityJourneyStatusSnapshot(f.scope, f.client)).activity?.providerRetryHash
 }
 
 function output(prompt: string, requiredQuestion = false) {
@@ -1720,14 +1740,7 @@ describe('local managed Analysis dispatch', () => {
   })
 
   it('shows why ChatGPT refused the request without saving what OpenAI wrote', async () => {
-    const f = await ready()
-    entry.client = f.client
-    entry.token = 'one-fixture-connection'
-    const model = 'gpt-6.1-sol'
-    await f.client.qualityJourney.update({
-      where: { id: f.scope.journeyId },
-      data: { managedWorkerProvider: 'CHATGPT', managedWorkerModel: model, managedChatGptAccountKey: entry.account },
-    })
+    const { f, model } = await readyChatGpt()
     const secret = 'sk-private-key for tester@example.com'
     vi.stubGlobal(
       'fetch',
@@ -1740,14 +1753,64 @@ describe('local managed Analysis dispatch', () => {
       }),
     )
     await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
-    const { getQualityJourneyStatusSnapshot } = await import('./quality-journey-query-service')
     const snapshot = await getQualityJourneyStatusSnapshot(f.scope)
     expect(snapshot.activity).toMatchObject({
       needsRecovery: true,
       providerFailure: expect.stringContaining('rejected a setting that Appraise sent: stream_id'),
+      providerRetryHash: expect.any(String),
     })
     const attempt = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({ where: { workItem: f.scope } })
     expect(attempt.failureJson).not.toMatch(/sk-private|tester@/)
+  })
+
+  it('sends a refused ChatGPT request again only when the user asks, as often as OpenAI refuses it', async () => {
+    const { f, model } = await readyChatGpt()
+    let attemptId = ''
+    for (let refusal = 0; refusal < 4; refusal++) {
+      attemptId = await refuseThenRetry(f, 'REQUIREMENT_ANALYZER', () => continueAppManagedJourney(f.input, f.client))
+      expect(await readJourneyRetry(f)).toBeUndefined()
+    }
+    const transport = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/models')) return Response.json({ data: [{ id: model }] })
+      const text = output(JSON.parse(String(init?.body)).input[0].content)
+      const event = {
+        type: 'response.completed',
+        response: {
+          id: 'analysis-fixture',
+          status: 'completed',
+          output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
+        },
+      }
+      return new Response(`data: ${JSON.stringify(event)}\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+    })
+    vi.stubGlobal('fetch', transport)
+    // The retry waited for a worker for longer than its lease.
+    await f.client.qualityJourneyWorkAttempt.update({
+      where: { id: attemptId },
+      data: { leaseExpiresAt: new Date(0) },
+    })
+    await continueAppManagedJourney(f.input, f.client)
+    expect((await getQualityJourney(f.scope, f.client)).journey.stage).toBe('ANALYSIS_REVIEW')
+    const attempts = await f.client.qualityJourneyWorkAttempt.findMany({ where: { workItem: f.scope } })
+    expect(attempts.map(attempt => attempt.id)).toEqual([attemptId])
+  })
+
+  it('keeps an unconfirmed ChatGPT request and its worker instead of sending it twice', async () => {
+    const { f, model } = await readyChatGpt()
+    vi.stubGlobal(
+      'fetch',
+      chatGptTransport(model, () => new Response('Bad gateway', { status: 502 })),
+    )
+    await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    expect(await readJourneyRetry(f)).toBeUndefined()
+    const attempt = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({ where: { workItem: f.scope } })
+    expect(await f.client.qualityJourneyManagedWorkerSlot.count({ where: { attemptId: attempt.id } })).toBe(1)
+    await expect(
+      retryEndedRequest(
+        { ...f.input, attemptId: attempt.id, failureHash: hashCanonical(JSON.parse(attempt.failureJson!)) },
+        f.client,
+      ),
+    ).rejects.toThrow('outcome is unknown')
   })
 
   it('rejects invented output and concurrent requests without a second native send', async () => {

@@ -1,3 +1,4 @@
+import { endedRequestMarker } from './app-managed-ended-request'
 import { logManagedJourney } from './app-managed-journey-log'
 import type { PrismaClient } from '@prisma/client'
 import { parseManagedWorkerPreferences } from '@/lib/quality-journey/managed-worker-preferences'
@@ -271,6 +272,7 @@ async function runAppManagedTriage(input: Input, client: PrismaClient, worker: A
           stage,
           reason: `${stage}_DID_NOT_COMPLETE`,
           senderCleanupVerified: stage !== 'NATIVE_SEND',
+          ...endedRequestMarker(stage, sender),
           recoveryEligible: Boolean(candidate),
           ...(candidate
             ? {
