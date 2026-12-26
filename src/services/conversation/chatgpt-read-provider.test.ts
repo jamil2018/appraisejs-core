@@ -115,13 +115,13 @@ describe('ChatGPT plan record lookup', () => {
 
   it('keeps an interrupted stream unresolved even if it already contained a tool call', async () => {
     const { run, lookup } = fixture(events({ type: 'response.output_item.done', item: call }))
-    await expect(run()).rejects.toThrow('before a terminal event')
+    await expect(run()).rejects.toThrow('did not confirm')
     expect(lookup).not.toHaveBeenCalled()
   })
 
   it('distinguishes a rejection from an uncertain HTTP timeout', async () => {
     await expect(fixture(new Response(null, { status: 401 })).run()).resolves.toBe('failed')
-    await expect(fixture(new Response(null, { status: 408 })).run()).rejects.toThrow('did not confirm')
+    await expect(fixture(new Response(null, { status: 408 })).run()).rejects.toThrow('outcome is unknown')
   })
 
   it('requires a supported account-listed model and checks the same token before sending the query', async () => {

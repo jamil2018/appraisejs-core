@@ -6,6 +6,7 @@ import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 
 import { independentProjectReads } from './independent-project-reads'
 import { chatGptFunctionCall, readChatGptResponseTerminal } from './chatgpt-read-provider'
+import { asChatGptRequestError } from '../provider-connection/chatgpt-request-error'
 import type { ProjectChatTools } from './project-chat-tools'
 
 export const projectChatToolLimit = 4
@@ -212,7 +213,10 @@ export async function settleProjectChat(
       output = await untilAborted<unknown[] | undefined>(signal, () => requestContinuation(history.slice(), allowTools))
       if (!successful) return settle()
     }
-  } catch {
+  } catch (error) {
+    const failure = signal.aborted ? undefined : asChatGptRequestError(error)
+    if (failure && !observations.length) throw failure
+    if (failure) return settle('ChatGPT did not confirm the follow-up. ' + failure.message)
     if (!observations.length)
       return signal.aborted ? { status: 'interrupted' as const } : { status: 'unconfirmed' as const }
     return settle(signal.aborted ? interrupted : 'ChatGPT did not confirm the follow-up.')

@@ -40,7 +40,7 @@ async function send(turn: Turn, agent: TextAgent, signal: AbortSignal, admission
   const aborted = Promise.withResolvers<undefined>()
   let stopping: Promise<void | { error: unknown }> | undefined
   const requestStop = async () => {
-    if (await journal.requestStop()) await journal.stopped(await cancel(agent))
+    if (await journal.requestStop()) await journal.stopped(await cancel(agent), turn.failure?.())
   }
   const stop = () => {
     live = false

@@ -353,3 +353,104 @@ it('requires a passing assertion from the right run and allows the reviewer to w
   row.outcome = 'NOT_EVALUATED'
   expect(() => validateQualityJourneyTriageReport(draft, frozen)).not.toThrow()
 })
+
+describe('a reviewer citing the assertions of a grouped run', () => {
+  const observation = 'The message appeared.'
+  async function review(checks: { criterionIndex: number; reportStepIndex: number; scenarioRevisionId?: string }[]) {
+    const { compileAppManagedTriageOutput } = await import('./app-managed-triage-contract')
+    const frozen = input()
+    const messages = ['Shipping takes two days', 'Returns are free']
+    const buttons = ['Shipping', 'Returns']
+    frozen.analysis.content = {
+      requirements: [{ requirementId: 'store', statement: 'Shoppers can read store information.' }],
+      obligations: buttons.map((button, i) => ({
+        requirementId: 'store',
+        statement: `Click “${button}” in the main area.`,
+        acceptanceSignals: [`“${messages[i]}” appears.`],
+      })),
+    }
+    frozen.scenarios = buttons.map((button, criterionIndex) => ({
+      artifactId: button,
+      revisionId: button,
+      contentHash: digest('b'),
+      assertionSteps: [[1], [4, 5]],
+      intent: {
+        requirementIds: ['store'],
+        steps: [
+          { action: 'Open /demo as a visitor', expected: 'The browser reaches /demo.' },
+          { action: `Click “${button}”`, expected: `“${messages[criterionIndex]}” is visible.` },
+        ],
+        coverageChecks: [
+          { criterionIndex, actionStepIndex: 1, assertionStepIndex: 1, wouldFailIf: 'The message is missing.' },
+        ],
+      },
+    }))
+    frozen.runs = buttons.map(button => ({
+      ...frozen.runs[0],
+      testRunId: 'shared',
+      scenarioRevisionId: button,
+      testCaseId: button,
+    }))
+    const runs = buttons.map(button => ({
+      testRunId: 'shared',
+      scenarioRevisionId: button,
+      evidenceReceiptId: 'evidence-pass',
+      title: button,
+      requirementIds: ['store'],
+      passed: true,
+      canAttributeTargetFailure: false,
+      steps: Array.from({ length: 6 }, (_, i) => ({ name: `Step ${i}`, status: 'passed', error: undefined })),
+    }))
+    const { report: compiled } = compileAppManagedTriageOutput(
+      {
+        toolName: 'quality_journey_triage_submit',
+        arguments: {
+          idempotencyKey: 'review',
+          report: {
+            summary: 'Both messages appeared.',
+            findings: [],
+            residualRisks: [],
+            recommendations: ['Keep both checks.'],
+            coverage: [
+              {
+                requirementId: 'store',
+                scenarioRevisionIds: buttons,
+                testRunIds: ['shared'],
+                outcome: 'PASSED',
+                rationale: 'Both tests passed.',
+                verifiedChecks: checks.map(check => ({ ...check, testRunId: 'shared', observation })),
+              },
+            ],
+          },
+        },
+      },
+      frozen,
+      runs,
+    ).arguments
+    expect(() => validateQualityJourneyTriageReport({ ...report(), ...compiled }, frozen)).not.toThrow()
+    return compiled.coverage[0]
+  }
+  const cite = (criterionIndex: number, reportStepIndex: number, scenarioRevisionId?: string) => ({
+    criterionIndex,
+    reportStepIndex,
+    ...(scenarioRevisionId && { scenarioRevisionId }),
+  })
+
+  it('counts the pass when several assertions of one step are cited or the scenario is left out', async () => {
+    const both = [4, 5].flatMap(step => [cite(0, step, 'Shipping'), cite(1, step, 'Returns')])
+    for (const checks of [both, [cite(0, 5), cite(1, 5)], [cite(0, 3, 'Shipping'), ...both]])
+      expect(await review(checks)).toMatchObject({
+        outcome: 'PASSED',
+        verifiedChecks: [cite(0, 5, 'Shipping'), cite(1, 5, 'Returns')],
+      })
+  })
+
+  it('still withholds the pass when a criterion has no assertion of its own', async () => {
+    for (const checks of [
+      [cite(0, 4, 'Shipping'), cite(0, 5, 'Shipping')],
+      [cite(0, 5, 'Shipping'), cite(1, 3, 'Returns')],
+      [cite(0, 5, 'Shipping'), cite(1, 5, 'Shipping')],
+    ])
+      expect(await review(checks)).toMatchObject({ outcome: 'NOT_EVALUATED' })
+  })
+})

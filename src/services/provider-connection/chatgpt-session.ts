@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { WebSocket } from 'undici'
+import { asChatGptRequestError, chatGptEventError, chatGptRequestError } from './chatgpt-request-error'
 
 export type ResponseTurn = { key: string; turn: string; previousTurn?: string }
 type Idle = {
@@ -115,12 +116,18 @@ export async function openResponseTurn(
             socket.removeEventListener('message', receive)
             socket.removeEventListener('close', fail)
             socket.removeEventListener('error', fail)
-            signal.removeEventListener('abort', fail)
+            signal.removeEventListener('abort', aborted)
           }
-          function fail() {
+          function stop(error: Error) {
             detach()
             discard()
-            controller.error(Error('ChatGPT did not confirm the response.'))
+            controller.error(error)
+          }
+          function fail() {
+            stop(chatGptRequestError('closed'))
+          }
+          function aborted() {
+            stop(asChatGptRequestError(signal.reason) ?? signal.reason)
           }
           function receive(event: { data: unknown }) {
             try {
@@ -128,7 +135,7 @@ export async function openResponseTurn(
               bytes += Buffer.byteLength(event.data)
               if (bytes > (kind === 'chat' ? 256 * 1024 : 8_000_000)) return fail()
               const frame = JSON.parse(event.data)
-              if (frame.type === 'error') return fail()
+              if (frame.type === 'error') return stop(chatGptEventError(frame))
               controller.enqueue(encoder.encode('data: ' + JSON.stringify(frame) + '\n\n'))
               if (['response.completed', 'response.failed', 'response.incomplete'].includes(frame.type)) {
                 detach()
@@ -143,7 +150,7 @@ export async function openResponseTurn(
           socket.addEventListener('message', receive)
           socket.addEventListener('error', fail)
           socket.addEventListener('close', fail)
-          signal.addEventListener('abort', fail)
+          signal.addEventListener('abort', aborted)
           try {
             socket.send(
               JSON.stringify({

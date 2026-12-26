@@ -22,6 +22,7 @@ import {
   isChatGptConnectionSupported,
   isChatGptReviewMode,
 } from '@/services/provider-connection/chatgpt-connection-service'
+import { asChatGptRequestError } from '@/services/provider-connection/chatgpt-request-error'
 import { ServiceError } from '@/services/shared/errors'
 import { bindProjectChatTools } from '@/services/conversation/project-chat-tools'
 import { bindNativeChatReply } from '@/services/conversation/native-chat-reply-provider'
@@ -159,9 +160,10 @@ async function bindChatGptReply(model: string, targetProjectId: string, onAccoun
     () => chatGptConnection.readLookupAccessToken(profile.key),
     AbortSignal.timeout(10_000),
     model,
-  ).catch(() => {
+  ).catch((error: unknown) => {
+    const reason = asChatGptRequestError(error)?.message
     throw new ServiceError(
-      'ChatGPT model availability could not be checked. Try Send again. Your draft is still here.',
+      (reason ?? 'ChatGPT model availability could not be checked. Try Send again.') + ' Your draft is still here.',
       'CONFLICT',
     )
   })

@@ -1764,6 +1764,37 @@ describe('local managed Analysis dispatch', () => {
     expect(await reopened.qualityJourneyAnalysisRevision.count({ where: { journeyId: f.scope.journeyId } })).toBe(0)
   })
 
+  it('shows why ChatGPT refused the request without saving what OpenAI wrote', async () => {
+    const f = await ready()
+    entry.client = f.client
+    entry.token = 'one-fixture-connection'
+    const model = 'gpt-6.1-sol'
+    await f.client.qualityJourney.update({
+      where: { id: f.scope.journeyId },
+      data: { managedWorkerProvider: 'CHATGPT', managedWorkerModel: model, managedChatGptAccountKey: entry.account },
+    })
+    const secret = 'sk-private-key for tester@example.com'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation(async url => {
+        if (url === 'https://api.openai.com/v1/models') return Response.json({ data: [{ id: model }] })
+        return Response.json(
+          { error: { code: 'unsupported_parameter', param: 'stream_id', message: secret } },
+          { status: 400 },
+        )
+      }),
+    )
+    await expect(startAppManagedAnalysis(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    const { getQualityJourneyStatusSnapshot } = await import('./quality-journey-query-service')
+    const snapshot = await getQualityJourneyStatusSnapshot(f.scope)
+    expect(snapshot.activity).toMatchObject({
+      needsRecovery: true,
+      providerFailure: expect.stringContaining('rejected a setting that Appraise sent: stream_id'),
+    })
+    const attempt = await f.client.qualityJourneyWorkAttempt.findFirstOrThrow({ where: { workItem: f.scope } })
+    expect(attempt.failureJson).not.toMatch(/sk-private|tester@/)
+  })
+
   it('rejects invented output and concurrent requests without a second native send', async () => {
     const f = await ready()
     let release!: (value: string) => void

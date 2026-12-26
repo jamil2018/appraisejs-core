@@ -5,6 +5,12 @@ import { chatReplyModels } from '@/lib/conversation/reply-selection-models'
 import type { WorkspaceRequest } from '@/lib/conversation/workspace-request'
 
 import { readChatGptStreamEvent } from './chatgpt-read-stream'
+import {
+  ChatGptRequestError,
+  chatGptEventError,
+  chatGptRequestError,
+  chatGptResponseError,
+} from '../provider-connection/chatgpt-request-error'
 import type { ConversationLookupProvider } from './conversation-read-service'
 
 const endpoint = 'https://api.openai.com/v1/responses'
@@ -75,10 +81,8 @@ export async function readListedChatGptModels(transport: typeof fetch, authoriza
     redirect: 'error',
     signal,
   })
-  if (!response.ok || !response.body) {
-    await response.body?.cancel().catch(() => undefined)
-    return undefined
-  }
+  if (!response.ok) throw await chatGptResponseError(response)
+  if (!response.body) return undefined
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
   let bytes = 0
@@ -107,6 +111,7 @@ export async function readListedChatGptLookupModel(
   return candidates.find(model => listed?.has(model))
 }
 
+const errorEvent = z.object({ type: z.literal('error') })
 const textDeltaEvent = z.object({ type: z.literal('response.output_text.delta'), delta: z.string() })
 
 async function readTerminal(body: ReadableStream<Uint8Array>, limit: number, onDelta?: (delta: string) => void) {
@@ -120,7 +125,7 @@ async function readTerminal(body: ReadableStream<Uint8Array>, limit: number, onD
   try {
     for (;;) {
       const chunk = await reader.read()
-      if (chunk.done) throw new Error('Provider reply ended before a terminal event.')
+      if (chunk.done) throw chatGptRequestError('closed')
       if (firstBodyChunk) {
         firstBodyChunk = false
         markChat('firstBodyChunk')
@@ -136,11 +141,13 @@ async function readTerminal(body: ReadableStream<Uint8Array>, limit: number, onD
           markChat('firstStreamFrame')
         }
         const event = readChatGptStreamEvent(frame)
+        if (errorEvent.safeParse(event).success) throw chatGptEventError(event)
         const terminal = terminalEvent.safeParse(event)
         if (terminal.success) {
           terminalSeen = true
           const receipt = z.object({ response: z.object({ usage: z.unknown().optional() }) }).safeParse(event)
           if (receipt.success) recordChatUsage('chatgpt', receipt.data.response.usage)
+          if (terminal.data.type !== 'response.completed') throw chatGptEventError(event)
           return terminal.data
         }
         const delta = textDeltaEvent.safeParse(event)
@@ -179,11 +186,7 @@ export async function readChatGptResponseTerminal(
   limit = maxStreamBytes,
   onDelta?: (delta: string) => void,
 ) {
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined)
-    if (response.status >= 400 && response.status < 500 && response.status !== 408) return undefined
-    throw new Error('Provider did not confirm receipt of the read.')
-  }
+  if (!response.ok) throw await chatGptResponseError(response)
   const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase()
   // The plan-usage endpoint can omit Content-Type. The parser still requires a valid terminal event.
   if (!response.body || (mediaType !== undefined && mediaType !== 'text/event-stream')) {
@@ -223,7 +226,11 @@ export function createChatGptReadProvider(
       redirect: 'error',
       signal,
     })
-    if (!confirmsRead(await readChatGptResponseTerminal(response))) return 'failed'
+    const terminal = await readChatGptResponseTerminal(response).catch((error: unknown) => {
+      if (error instanceof ChatGptRequestError && error.refused) return undefined
+      throw error
+    })
+    if (!confirmsRead(terminal)) return 'failed'
     signal.throwIfAborted()
     await lookup()
     return 'completed'

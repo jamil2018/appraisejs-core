@@ -378,6 +378,7 @@ export function JourneyActivity(props: Activity) {
           View run report
         </Link>
       ) : null}
+      {stalled && activity?.providerFailure && <p className="text-sm">{activity.providerFailure}</p>}
       {stalled && activity?.browserIssue && activity.browserIssue !== 'SIGN_IN_REQUIRED' && (
         <p className="text-sm text-muted-foreground">
           {inspectionHelp[activity.browserIssue]} Your brief is saved and hasn’t been sent to the agent.
