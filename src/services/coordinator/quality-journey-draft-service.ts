@@ -19,6 +19,7 @@ import {
   parseManagedWorkerPreferences,
   type ManagedWorkerPreferences,
 } from '@/lib/quality-journey/managed-worker-preferences'
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import {
   bindQualityJourneyAdvisoryReuseInputsInTransaction,
   createQualityJourneyInTransaction,
@@ -399,6 +400,7 @@ async function createAndSubmitDraftJourney(
     hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1'
     browserGrant?: AnalysisBrowserGrant
     managedChatGptAccountKey?: string
+    autonomy?: JourneyAutonomy
   },
   confirmationKey: string,
   requirement: ReturnType<typeof parseQualityJourneyRequirement>,
@@ -413,6 +415,7 @@ async function createAndSubmitDraftJourney(
       requirement,
       managedWorkerProvider: draft.managedWorkerProvider,
       managedChatGptAccountKey: input.managedChatGptAccountKey,
+      ...(input.autonomy ? { autonomy: input.autonomy } : {}),
       ...workerPreferences(draft.managedWorkerProvider, draft),
       ...(draft.predecessorJourneyId ? { predecessorJourneyId: draft.predecessorJourneyId } : {}),
     },
@@ -489,6 +492,7 @@ export async function confirmQualityJourneyDraft(
     browserGrant?: AnalysisBrowserGrant
     hostingMode?: 'EXTERNAL_LEGACY' | 'APP_SERVER_LOCAL_V1'
     managedChatGptAccountKey?: string
+    autonomy?: JourneyAutonomy
   },
   client: PrismaClient = prisma,
 ) {

@@ -1368,6 +1368,9 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                   : undefined,
                 open: openJourneyConversationAction.bind(null, project.id, journeyId),
               }}
+              journeyAutonomy={
+                managedActive && stage !== 'CLOSED' ? { journeyId, autonomy: journey.journey.autonomy } : undefined
+              }
               {...bindings}
               runPermissionReview={
                 chatExecution && 'runPermissionReview' in chatExecution ? chatExecution.runPermissionReview : undefined

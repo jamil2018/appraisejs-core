@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-import { answerRunPermission } from './run-permission-service'
+import { allowUnderFullAutonomy, answerRunPermission } from './run-permission-service'
 import { readTestRunProgress } from './run-progress-service'
 
-const { findRun, findProcess } = vi.hoisted(() => ({ findRun: vi.fn(), findProcess: vi.fn() }))
-vi.mock('@/config/db-config', () => ({ default: { testRun: { findFirst: findRun } } }))
+const { findRun, findProcess, findBinding, appendNote } = vi.hoisted(() => ({
+  findRun: vi.fn(),
+  findProcess: vi.fn(),
+  findBinding: vi.fn(),
+  appendNote: vi.fn(),
+}))
+vi.mock('@/config/db-config', () => ({
+  default: { testRun: { findFirst: findRun }, qualityJourneyExecutionTestRun: { findFirst: findBinding } },
+}))
+vi.mock('@/services/conversation/journey-conversation-thread-storage', () => ({ appendJourneyNote: appendNote }))
 vi.mock('@/lib/test-run/process-manager', () => ({ processManager: { get: findProcess } }))
 
 const testCase = {
@@ -66,4 +74,27 @@ it('does not answer for a run of another project or a run that stopped', async (
   findRun.mockResolvedValueOnce(null)
   await expect(answerRunPermission({ ...scope, requestId, answer: 'ALLOWED' })).rejects.toThrow(/not found/)
   expect(write).not.toHaveBeenCalled()
+})
+
+it('answers for the person only while the Journey has full autonomy, and notes each change it sends', async () => {
+  const requestId = randomUUID()
+  stdout.push(permission(requestId, 'WAITING'))
+  const journey = { id: 'journey', targetProjectId: 'project' }
+  for (const autonomy of ['ASK', 'BALANCED']) {
+    findBinding.mockResolvedValueOnce({ executionCycle: { journey: { ...journey, autonomy } } })
+    await allowUnderFullAutonomy('run')
+  }
+  // An independent run belongs to no Journey.
+  findBinding.mockResolvedValueOnce(null)
+  await allowUnderFullAutonomy('run')
+  expect(write).not.toHaveBeenCalled()
+
+  findBinding.mockResolvedValue({ executionCycle: { journey: { ...journey, autonomy: 'FULL' } } })
+  await allowUnderFullAutonomy('run')
+  await allowUnderFullAutonomy('run')
+  expect(write.mock.calls).toEqual([[`appraise.permission.v1 ${requestId} ALLOWED\n`]])
+  expect(appendNote).toHaveBeenCalledExactlyOnceWith(
+    { journeyId: 'journey', targetProjectId: 'project' },
+    expect.objectContaining({ content: expect.stringContaining('POST /api/items, after the test used “Add to cart”') }),
+  )
 })

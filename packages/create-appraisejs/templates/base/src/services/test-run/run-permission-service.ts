@@ -1,6 +1,8 @@
 import prisma from '@/config/db-config'
 import { processManager } from '@/lib/test-run/process-manager'
 import { readRunPermission } from '@/lib/test-run/run-progress'
+import { readJourneyAutonomy } from '@/lib/quality-journey/autonomy'
+import { appendJourneyNote } from '@/services/conversation/journey-conversation-thread-storage'
 import { ServiceError } from '@/services/shared/errors'
 
 export type RunPermissionAnswer = 'ALLOWED' | 'REFUSED'
@@ -38,4 +40,40 @@ export async function answerRunPermission(input: {
   const recorded = answers.get(running) ?? new Map<string, RunPermissionAnswer>()
   answers.set(running, recorded.set(input.requestId, input.answer))
   stdin.write(`appraise.permission.v1 ${input.requestId} ${input.answer}\n`)
+}
+
+/**
+ * Full autonomy: a person decided for this Journey that its tests may change data without asking. The setting is read
+ * for each request, so turning it down applies to the next one. Every change sent this way is noted in the Journey.
+ */
+export async function allowUnderFullAutonomy(runId: string) {
+  const binding = await prisma.qualityJourneyExecutionTestRun.findFirst({
+    where: { runId },
+    select: {
+      executionCycle: { select: { journey: { select: { id: true, targetProjectId: true, autonomy: true } } } },
+    },
+  })
+  const journey = binding?.executionCycle.journey
+  const request = readRunPermission(processManager.get(runId)?.output.stdout ?? [])
+  if (!journey || !request || readJourneyAutonomy(journey.autonomy) !== 'FULL') return
+  const { requestId, method, url, control } = request
+  if (answeredRunPermission(runId, requestId)) return
+  const { targetProjectId } = journey
+  await answerRunPermission({ runId, targetProjectId, requestId, answer: 'ALLOWED' })
+  await appendJourneyNote(
+    { journeyId: journey.id, targetProjectId },
+    {
+      key: `${runId}:${requestId}`,
+      content: `Sent without asking you: ${method} ${new URL(url).pathname}, after the test used “${control}”. Autonomy is set to “Full autonomy”.`,
+    },
+  )
+}
+
+/** Apply a person's new full autonomy setting to tests of this Journey that are already waiting. */
+export async function allowWaitingRuns(scope: { journeyId: string; targetProjectId: string }) {
+  const waiting = await prisma.qualityJourneyExecutionTestRun.findMany({
+    where: { executionCycle: scope, testRun: { status: 'RUNNING' } },
+    select: { runId: true },
+  })
+  for (const { runId } of waiting) await allowUnderFullAutonomy(runId)
 }

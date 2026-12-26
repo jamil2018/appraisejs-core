@@ -8,6 +8,7 @@ import { prepareChatReplySelection, readChatReplyCatalog } from '@/actions/conve
 import { recoverSavedChat, submitConversationMessage } from '@/actions/conversation/conversation-actions'
 import { AgentWorking } from '@/components/agent-activity/agent-activity'
 import { CollaborationReviewCard } from '@/components/collaboration/collaboration-review-card'
+import { AutonomyDial } from '@/components/quality-journey/autonomy-dial'
 import { Button } from '@/components/ui/button'
 import { ComposerSendButton } from '@/components/ui/composer-send-button'
 import { useAutoResizeTextarea } from '@/components/ui/use-auto-resize-textarea'
@@ -41,6 +42,7 @@ import {
   parseAnalysisAnswerReply,
   type RunPermissionReview,
 } from '@/lib/conversation/workspace-request'
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { AI_PROVIDERS_PATH, withProjectScope } from '@/lib/project-scope'
 import { briefFileAccept, readBriefFile } from '@/lib/quality-journey/read-brief-file'
 import type { BriefFile } from '@/lib/quality-journey/record-context'
@@ -54,6 +56,7 @@ import { streamChatSend, useChatLiveTurn } from './chat-live-turn'
 import { ChatRoutingControls } from './chat-routing-controls'
 
 import { JourneyComposerSettings, providerSetupHint } from '../quality-journeys/journey-composer-settings'
+import { JourneyAutonomyControl } from '../quality-journeys/[journeyId]/journey-autonomy-control'
 import { useJourneyStatusFreshness } from '../quality-journeys/[journeyId]/journey-status-observation'
 
 type ReviewBinding = {
@@ -135,6 +138,7 @@ export function ConversationComposer({
   journey,
   allowProviderReply = false,
   initialReplySelection,
+  journeyAutonomy,
 }: {
   projectId: string
   conversationId?: string
@@ -142,6 +146,8 @@ export function ConversationComposer({
   journey?: JourneyComposer
   allowProviderReply?: boolean
   initialReplySelection?: ChatReplySelection
+  /** The open Journey this conversation controls. */
+  journeyAutonomy?: { journeyId: string; autonomy: JourneyAutonomy }
 } & ReviewBinding) {
   const { push, replace, refresh } = useRouter()
   const live = useChatLiveTurn()
@@ -158,6 +164,7 @@ export function ConversationComposer({
   const [replySelection, setReplySelection] = useState<ChatReplySelection>(
     initialReplySelection ?? { provider: 'CHATGPT', model: defaultManagedWorkerModel.CHATGPT },
   )
+  const [autonomy, setAutonomy] = useState<JourneyAutonomy>(initialReplySelection?.autonomy ?? 'ASK')
   const [primaryOnly, setPrimaryOnly] = useState(false)
   const [catalog, setCatalog] = useState<ChatReplyCatalog>()
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -279,6 +286,7 @@ export function ConversationComposer({
       canSendPlainReply && source === 'typed' && !file
         ? {
             ...replySelection,
+            autonomy: autonomy === 'ASK' ? undefined : autonomy,
             ...(replySelection.routing && primaryOnly
               ? { routing: { ...replySelection.routing, primaryOnly: true } }
               : {}),
@@ -633,7 +641,7 @@ export function ConversationComposer({
         <div
           className={cn(
             'flex min-w-0 items-center justify-end gap-1',
-            canSendPlainReply ? 'sm:max-w-64' : 'mt-1 flex-wrap',
+            canSendPlainReply ? 'sm:max-w-md' : 'mt-1 flex-wrap',
           )}
         >
           {journey && (
@@ -672,6 +680,15 @@ export function ConversationComposer({
                 <Paperclip aria-hidden="true" />
               </Button>
             </>
+          )}
+          {journeyAutonomy && <JourneyAutonomyControl {...journeyAutonomy} />}
+          {canSendPlainReply && (
+            <AutonomyDial
+              value={autonomy}
+              onChange={setAutonomy}
+              disabled={!hydrated || pending}
+              scope="This applies to Journeys you start from this chat. Chat replies never change your app."
+            />
           )}
           {canSendPlainReply && (
             <JourneyComposerSettings

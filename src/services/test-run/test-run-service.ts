@@ -16,6 +16,7 @@ import {
 } from './runtime-capsule-stop-service'
 import { frozenRemoteEnvironmentPacketSnapshot } from '@/lib/runtime-capsule/frozen-environment-snapshot'
 import type { TestRun as TestRunFormValue } from '@/constants/form-opts/test-run-form-opts'
+import { allowUnderFullAutonomy } from './run-permission-service'
 import { ServiceError } from '@/services/shared/errors'
 import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
 import {
@@ -818,11 +819,23 @@ export async function scheduleTestRunCompletion(args: {
     }
   }
 
+  const onPermissionRequest = (eventData: { testRunId: string }) => {
+    if (eventData.testRunId !== testRun.runId) return
+    // Without an answer the test keeps waiting, and a person can still give one.
+    void allowUnderFullAutonomy(testRun.runId).catch(error =>
+      console.error(`[TestRunService] Full autonomy could not answer ${testRun.id}:`, error),
+    )
+  }
+
   try {
     // Register before spawning: a challenge can be emitted by the first
     // operation and must not race process-launch bookkeeping.
     processManager.on('test-run::blocked', onHumanVerificationBlocked)
-    cleanupListener = () => processManager.removeListener('test-run::blocked', onHumanVerificationBlocked)
+    processManager.on('test-run::permission', onPermissionRequest)
+    cleanupListener = () => {
+      processManager.removeListener('test-run::blocked', onHumanVerificationBlocked)
+      processManager.removeListener('test-run::permission', onPermissionRequest)
+    }
 
     const { process: spawnedProcess, reportPath, redactReport } = await executeRun({ launch })
 
@@ -870,6 +883,7 @@ export async function scheduleTestRunCompletion(args: {
     cleanupListener = () => {
       processManager.removeListener('scenario::end', onScenarioEnd)
       processManager.removeListener('test-run::blocked', onHumanVerificationBlocked)
+      processManager.removeListener('test-run::permission', onPermissionRequest)
       console.log(`[TestRunService] Removed server-side scenario::end listener for testRunId: ${testRun.runId}`)
     }
 

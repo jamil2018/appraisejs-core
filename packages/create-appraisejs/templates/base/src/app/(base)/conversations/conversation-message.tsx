@@ -1,3 +1,4 @@
+import type { JourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import { chatNextStep, creationQuestion } from '@/lib/conversation/chat-next-step'
 import { SavedChatActivities } from './chat-activity-log'
 import { ChatNextStep } from './chat-next-step'
@@ -28,18 +29,27 @@ function MessageRecord({
   conversationPath,
   messageId,
   record,
+  autonomy,
 }: {
   projectId: string
   conversationId: string
   conversationPath: string
   messageId: string
   record: ConversationRecord
+  autonomy?: JourneyAutonomy
 }) {
   if (record.kind === 'TEST_SUITE' && record.destination === 'create' && record.suitePrefill) {
     return <ChatSuiteOffer scope={{ targetProjectId: projectId, conversationId, messageId }} />
   }
   if (record.kind === 'QUALITY_JOURNEY' && record.destination === 'create' && record.journeyDraftId) {
-    return <JourneyBriefOffer projectId={projectId} conversationId={conversationId} draftId={record.journeyDraftId} />
+    return (
+      <JourneyBriefOffer
+        projectId={projectId}
+        conversationId={conversationId}
+        draftId={record.journeyDraftId}
+        autonomy={autonomy}
+      />
+    )
   }
   const attachment =
     !record.destination && (record.kind === 'TEST_CASE' || record.kind === 'TEST_RUN' || record.kind === 'REPORT')
@@ -140,6 +150,7 @@ export function ConversationMessageItem({
               <JourneyBriefOffer
                 projectId={projectId}
                 conversationId={message.conversationId}
+                autonomy={replySelection?.autonomy}
                 offer={{
                   objective: step.objective,
                   question: step.question,
@@ -181,6 +192,7 @@ export function ConversationMessageItem({
               <li key={`${record.kind}:${record.id}:${record.reportStepId ?? ''}:${record.destination ?? ''}`}>
                 <MessageRecord
                   record={record}
+                  autonomy={replySelection?.autonomy}
                   projectId={projectId}
                   conversationId={message.conversationId}
                   conversationPath={conversationPath}
