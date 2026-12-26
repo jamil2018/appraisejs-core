@@ -90,6 +90,9 @@ try {
 } finally {
   const j = await prisma.qualityJourney.findMany({ select: { id: true, managedWorkerProvider: true, status: true } as never }).catch(() => 'n/a')
   console.log(JSON.stringify(j))
+  console.log('TMP', tmpdir(), 'CWD', process.cwd())
+  console.log('ATTEMPTS', JSON.stringify(await prisma.runtimeCapsuleExecutionAttempt.findMany()).slice(0, 6000))
+  console.log('RUNS', JSON.stringify(await prisma.testRun.findMany({ include: { logs: true } })).slice(0, 9000))
   const profile = path.join(homedir(), '.appraise-claude-code')
   console.log(readdirSync(profile).map(f => f + (statSync(path.join(profile, f)).isDirectory() ? '/' : '')))
   console.log(execFileSync('cmdkey', ['/list']).toString().match(/.*Claude.*/g))
