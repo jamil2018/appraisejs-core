@@ -16,7 +16,7 @@ import {
   type ReviewedNativeSource,
 } from './journey-native-plan'
 
-export type ExportStep = Pick<NativePlan['steps'][number], 'inputs' | 'locatorMode'>
+type ExportStep = Pick<NativePlan['steps'][number], 'inputs' | 'locatorMode'>
 type Unsupported = { eligible: false; reason: string; stepId?: string; operationId?: string }
 export type JourneyExportCompatibility = { eligible: true; operations: number; selenium: boolean } | Unsupported
 
