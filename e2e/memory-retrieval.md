@@ -1,5 +1,8 @@
 # Local memory qualification
 
+**Follow-up** · [History paging and sealed run evidence](memory-history.md) replaces the earlier
+capacity policy and result comparison described here. The receipts below preserve the baseline.
+
 Continues [ordinary Chat recovery](memory-corrections.md) at `51cca7164acbedcd510a57d71c4df6911e041cda`.
 All data here is disposable. Personal memory stays in the local project. No external search service,
 background models, new provider grant or organizational memory.
@@ -165,7 +168,6 @@ npx tsx e2e/memory-scale.ts
 
 Independent next work should prioritize the live correction replay, then sample non-English
 wording and true synonyms, particularly for divergent labels with no approved link. Measure
-whether pagination of superseded user claims is worth the extra conflict and deletion checks
-before changing the 400-revision boundary. Historical run results still lack an immutable
-case revision binding. Keep them out of expected outcomes. No shared organizational store,
+the rate of misses on the intended workload. The [later follow-up](memory-history.md) covers
+claim pagination and run attribution. Historical results remain outside expected outcomes. No shared organizational store,
 scheduled inference or hosted embeddings are implied.

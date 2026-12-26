@@ -240,6 +240,11 @@ environment can retire its supporting evidence. Source pointers enable citation 
 second copy of a title, transcript or browser capture. A historical pointer cannot recreate deleted
 content.
 
+For sealed Journey results the local view can show the hash of the frozen inputs. The provider
+receives no snapshot or receipt. Comparison requires the same retained scenario revision, frozen
+selection, execution resources and environment. Independent and unverified results provide only
+historical context. See [run attribution and the paging checks](../e2e/memory-history.md).
+
 ### Local search and correction labels
 
 Browse and the Chat and Journey selectors rank scoped entries using the current query. The

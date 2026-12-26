@@ -1,6 +1,7 @@
 # Chat corrections and Journey reuse
 
-See [retrieval, freshness and capacity](memory-retrieval.md) for subsequent controlled replays and build results.
+See [retrieval, freshness and capacity](memory-retrieval.md) and the [history follow-up](memory-history.md)
+for subsequent controlled replays and build results.
 
 The initial Windows trial and first fix are preserved [below](#initial-trial-and-first-fix).
 The independent Windows replay on review merge `0b357b0cf0dec2582ca1a01689034fbe9cd76762`

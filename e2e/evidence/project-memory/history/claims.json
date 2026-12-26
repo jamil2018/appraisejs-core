@@ -1,0 +1,126 @@
+{
+  "sqlite": {
+    "version": "3.54.1"
+  },
+  "corpus": "retired claims plus markers and historical correction links",
+  "comparison": {
+    "indexed": true,
+    "stages": [
+      {
+        "count": 1000,
+        "addedMs": 111.57,
+        "bytes": 5894144,
+        "projection": [
+          {
+            "name": "ProjectMemoryClaim",
+            "bytes": 143360
+          },
+          {
+            "name": "ProjectMemoryClaim_revisionId_key",
+            "bytes": 94208
+          },
+          {
+            "name": "memory_claim_window",
+            "bytes": 69632
+          },
+          {
+            "name": "memory_review_source",
+            "bytes": 65536
+          }
+        ],
+        "deepPageMs": {
+          "median": 23.66,
+          "max": 34.39
+        },
+        "readMs": {
+          "median": 80.65,
+          "max": 165.13
+        },
+        "replaceMs": {
+          "median": 98.64,
+          "max": 1341.67
+        }
+      },
+      {
+        "count": 10000,
+        "addedMs": 2829.26,
+        "bytes": 26882048,
+        "projection": [
+          {
+            "name": "ProjectMemoryClaim",
+            "bytes": 1228800
+          },
+          {
+            "name": "ProjectMemoryClaim_revisionId_key",
+            "bytes": 856064
+          },
+          {
+            "name": "memory_claim_window",
+            "bytes": 630784
+          },
+          {
+            "name": "memory_review_source",
+            "bytes": 630784
+          }
+        ],
+        "deepPageMs": {
+          "median": 21.62,
+          "max": 92.88
+        },
+        "readMs": {
+          "median": 70.96,
+          "max": 212.3
+        },
+        "replaceMs": {
+          "median": 122.14,
+          "max": 1146.26
+        }
+      },
+      {
+        "count": 100000,
+        "addedMs": 20182.15,
+        "bytes": 237920256,
+        "projection": [
+          {
+            "name": "ProjectMemoryClaim",
+            "bytes": 12099584
+          },
+          {
+            "name": "ProjectMemoryClaim_revisionId_key",
+            "bytes": 8359936
+          },
+          {
+            "name": "memory_claim_window",
+            "bytes": 6311936
+          },
+          {
+            "name": "memory_review_source",
+            "bytes": 6545408
+          }
+        ],
+        "deepPageMs": {
+          "median": 13,
+          "max": 18.46
+        },
+        "readMs": {
+          "median": 60.53,
+          "max": 109.91
+        },
+        "replaceMs": {
+          "median": 74.71,
+          "max": 91.94
+        }
+      }
+    ],
+    "plans": [
+      "SEARCH main.ProjectMemoryClaim USING INDEX memory_claim_window (targetProjectId=? AND entitlement=? AND retired=?)",
+      "SEARCH main.ProjectMemoryRevision USING INDEX sqlite_autoindex_ProjectMemoryRevision_1 (id=?)",
+      "SEARCH main.ProjectMemoryRevision USING INDEX memory_scope_kind_time (targetProjectId=? AND entitlement=? AND kind=?) / USE TEMP B-TREE FOR LAST TERM OF ORDER BY",
+      "SEARCH ProjectMemoryRevision USING INDEX memory_review_source (targetProjectId=? AND entitlement=? AND sourceId=?) / USE TEMP B-TREE FOR ORDER BY",
+      "SEARCH main.ProjectMemoryClaim USING INDEX ProjectMemoryClaim_revisionId_key (revisionId=?)",
+      "SEARCH main.ProjectMemoryClaim USING INDEX memory_claim_window (targetProjectId=? AND entitlement=? AND retired=? AND sequence<?)"
+    ],
+    "indexBytes": 19714048,
+    "bytesBeforeDrop": 237920256
+  }
+}

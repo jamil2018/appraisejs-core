@@ -66,6 +66,10 @@ Expand **Provenance** for the source, revision and evidence group. Matching grou
 A saved case describes test intent. A browser observation describes what happened on a particular
 page. Either can prompt investigation. Neither defines the expected outcome.
 
+A saved test result describes a past execution. For a Journey with verified execution records,
+**Provenance** shows the **Run snapshot** hash. Editing the case later leaves that reference
+unchanged. Check the current behavior before drawing conclusions from any earlier result.
+
 1. In **Record**, enter a subject, property and value. Choose a source and the narrowest applicable
    environment and route. Use **Save provisional** when uncertain. **Confirm assertion** records your
    decision locally. Journey approval and execution still require their normal steps.

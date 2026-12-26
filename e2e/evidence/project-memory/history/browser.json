@@ -1,0 +1,154 @@
+[
+  {
+    "run": "pass1",
+    "summary": "8 passed (8.1m)",
+    "cases": [
+      "✓  1 [chromium] › e2e/memory-capacity.browser.ts:48:1 › confirm and replace at capacity, then inspect and forget an older page (1.6m)",
+      "✓  2 [chromium] › e2e/memory-corrections.browser.ts:32:1 › catalog correction across fresh conversations (1.3m)",
+      "✓  3 [chromium] › e2e/memory-corrections.browser.ts:143:1 › correction after discovery, unrelated change and candidate removal (39.3s)",
+      "✓  4 [chromium] › e2e/memory-corrections.browser.ts:201:1 › capture recovery (46.4s)",
+      "✓  5 [chromium] › e2e/memory-normal.browser.ts:18:1 › ordinary Chat captures provisional facts and a fresh Journey asks before use (18.0s)",
+      "✓  6 [chromium] › e2e/memory-shipping.browser.ts:47:1 › hold the quotes constant, change approval, recheck the proposed carts (1.7m)",
+      "✓  7 [chromium] › e2e/memory-topology.browser.ts:213:1 › Topology keeps sign-in intent scoped across corrections, Chat and Journey planning (1.5m)",
+      "✓  8 [chromium] › e2e/memory-topology.browser.ts:300:1 › a tentative Chat observation can inform a Journey without granting an expectation (12.6s)"
+    ],
+    "checks": [
+      "Stale grant Request unavailable. Check this project, account and sources, then refresh.",
+      "Dispatch after Forget Request unavailable. Check this project, account and sources, then refresh."
+    ]
+  },
+  {
+    "run": "pass2",
+    "summary": "8 passed (11.3m)",
+    "cases": [
+      "✓  1 [chromium] › e2e/memory-capacity.browser.ts:64:1 › confirm and replace at capacity, then inspect and forget an older page (2.1m)",
+      "✓  2 [chromium] › e2e/memory-corrections.browser.ts:32:1 › catalog correction across fresh conversations (1.0m)",
+      "✓  3 [chromium] › e2e/memory-corrections.browser.ts:143:1 › correction after discovery, unrelated change and candidate removal (1.0m)",
+      "✓  4 [chromium] › e2e/memory-corrections.browser.ts:201:1 › capture recovery (1.3m)",
+      "✓  5 [chromium] › e2e/memory-normal.browser.ts:18:1 › ordinary Chat captures provisional facts and a fresh Journey asks before use (44.0s)",
+      "✓  6 [chromium] › e2e/memory-shipping.browser.ts:47:1 › hold the quotes constant, change approval, recheck the proposed carts (2.4m)",
+      "✓  7 [chromium] › e2e/memory-topology.browser.ts:213:1 › Topology keeps sign-in intent scoped across corrections, Chat and Journey planning (2.3m)",
+      "✓  8 [chromium] › e2e/memory-topology.browser.ts:300:1 › a tentative Chat observation can inform a Journey without granting an expectation (15.1s)"
+    ],
+    "checks": [
+      "Stale grant Request unavailable. Check this project, account and sources, then refresh.",
+      "Dispatch after Forget Request unavailable. Check this project, account and sources, then refresh."
+    ],
+    "plan": [
+      {
+        "name": "no-rule",
+        "citations": [
+          "a437bcd13ae4fb88af70ed78c7d9ade970881ad4c98acceeb3f7ed7088d4f5ce",
+          "39930309522f223bee41bffef4be5f77138f771d8ec580e14d24e8623110c964"
+        ],
+        "text": "Planning advice · verify against the source\n\nCart 59 USD shipping paid · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · a437bcd13ae4fb88af70ed78c7d9ade970881ad4c98acceeb3f7ed7088d4f5ce\nCart 60 USD shipping free · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · 39930309522f223bee41bffef4be5f77138f771d8ec580e14d24e8623110c964\nClarify the expectation before proposing checks."
+      },
+      {
+        "name": "approved",
+        "citations": [
+          "a437bcd13ae4fb88af70ed78c7d9ade970881ad4c98acceeb3f7ed7088d4f5ce",
+          "39930309522f223bee41bffef4be5f77138f771d8ec580e14d24e8623110c964",
+          "4d5492c1ae9d609da08f006c8604aed13b07d3c50367c3b627f26afff6d85ac2"
+        ],
+        "text": "Planning advice · verify against the source\n\nCart 59 USD shipping paid · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · a437bcd13ae4fb88af70ed78c7d9ade970881ad4c98acceeb3f7ed7088d4f5ce\nCart 60 USD shipping free · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · 39930309522f223bee41bffef4be5f77138f771d8ec580e14d24e8623110c964\nFree shipping · Requirement minimum · Free shipping starts at $75. The Explore heading is visible to visitors.\nESTABLISHED · REQUIREMENT · 4d5492c1ae9d609da08f006c8604aed13b07d3c50367c3b627f26afff6d85ac2\n\nSuggested checks · verify against the target\nExpect paid shipping at $74\nExpect free shipping at $75\nBasis · 4d5492c1ae9d609da08f006c8604aed13b07d3c50367c3b627f26afff6d85ac2"
+      },
+      {
+        "name": "plan",
+        "citations": [
+          "a437bcd13ae4fb88af70ed78c7d9ade970881ad4c98acceeb3f7ed7088d4f5ce",
+          "39930309522f223bee41bffef4be5f77138f771d8ec580e14d24e8623110c964",
+          "4d5492c1ae9d609da08f006c8604aed13b07d3c50367c3b627f26afff6d85ac2"
+        ],
+        "text": "Planning advice · verify against the source\n\nCart 59 USD shipping paid · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · a437bcd13ae4fb88af70ed78c7d9ade970881ad4c98acceeb3f7ed7088d4f5ce\nCart 60 USD shipping free · main button · Visible and enabled\nPROVISIONAL · OBSERVATION · 39930309522f223bee41bffef4be5f77138f771d8ec580e14d24e8623110c964\nFree shipping · Requirement minimum · Free shipping starts at $75. The Explore heading is visible to visitors.\nESTABLISHED · REQUIREMENT · 4d5492c1ae9d609da08f006c8604aed13b07d3c50367c3b627f26afff6d85ac2\n\nSuggested checks · verify against the target\nExpect paid shipping at $74\nExpect free shipping at $75\nBasis · 4d5492c1ae9d609da08f006c8604aed13b07d3c50367c3b627f26afff6d85ac2\n\nReview before adding\nView approved source\n\nStarting saves the checks and source IDs for use throughout this Journey. Review criteria before execution.\n\nExact brief entries\nAdd checks to brief"
+      }
+    ],
+    "verification": [
+      [
+        {
+          "cart": 74,
+          "expected": "paid",
+          "actual": "free",
+          "result": "FAIL",
+          "signal": "Cart 74 USD shipping free"
+        },
+        {
+          "cart": 75,
+          "expected": "free",
+          "actual": "free",
+          "result": "MATCH",
+          "signal": "Cart 75 USD shipping free"
+        }
+      ]
+    ],
+    "analysis": [
+      {
+        "journeyId": "qjy_225eb22a-83b6-4b55-be21-b6a9d3d77401",
+        "id": "qja_10947220f344c57425a7d478",
+        "hash": "sha256:26bd5463664d1b239e967467148642c74041fb21ff859709953bb36eb7fee974",
+        "requirements": [
+          {
+            "requirementId": "heading",
+            "sourceRefs": [
+              "intake.objective",
+              "intake.environmentIds"
+            ],
+            "statement": "The Explore heading is visible to visitors."
+          },
+          {
+            "requirementId": "boundary-0",
+            "sourceRefs": [
+              "intake.includedScope",
+              "memory.4d5492c1ae9d609da08f006c8604aed13b07d3c50367c3b627f26afff6d85ac2.0"
+            ],
+            "statement": "/shipping — Expect paid shipping at $74"
+          },
+          {
+            "requirementId": "boundary-1",
+            "sourceRefs": [
+              "intake.includedScope",
+              "memory.4d5492c1ae9d609da08f006c8604aed13b07d3c50367c3b627f26afff6d85ac2.1"
+            ],
+            "statement": "/shipping — Expect free shipping at $75"
+          }
+        ],
+        "obligations": [
+          {
+            "acceptanceSignals": [
+              "The Explore heading is visible to visitors."
+            ],
+            "obligationId": "check-heading",
+            "requirementId": "heading",
+            "statement": "The Explore heading is visible to visitors."
+          },
+          {
+            "acceptanceSignals": [
+              "/shipping — Expect paid shipping at $74"
+            ],
+            "obligationId": "check-boundary-0",
+            "requirementId": "boundary-0",
+            "statement": "/shipping — Expect paid shipping at $74"
+          },
+          {
+            "acceptanceSignals": [
+              "/shipping — Expect free shipping at $75"
+            ],
+            "obligationId": "check-boundary-1",
+            "requirementId": "boundary-1",
+            "statement": "/shipping — Expect free shipping at $75"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "run": "final",
+    "summary": "2 passed (1.3m)",
+    "cases": [
+      "✓  1 [chromium] › e2e/memory-capacity.browser.ts:64:1 › confirm and replace at capacity, then inspect and forget an older page (49.6s)",
+      "✓  2 [chromium] › e2e/memory-normal.browser.ts:18:1 › ordinary Chat captures provisional facts and a fresh Journey asks before use (24.3s)"
+    ],
+    "checks": [
+      "Dispatch after Forget Request unavailable. Check this project, account and sources, then refresh."
+    ]
+  }
+]
