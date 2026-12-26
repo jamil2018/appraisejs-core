@@ -235,3 +235,13 @@ provenance remain unverified. A change to a case, active discovery, module, gran
 environment can retire its supporting evidence. Source pointers enable citation without storing a
 second copy of a title, transcript or browser capture. A historical pointer cannot recreate deleted
 content.
+
+### Local search and correction labels
+
+Browse and the Chat and Journey selectors rank scoped entries using the current query. The
+selectors leave all eligible choices available. Ranking never sends or selects an entry.
+A human-confirmed replacement can associate the proposed label with its immediate successor
+while both source references validate. A later typed correction can request review using that
+label. The authorized lookup tool tries an exact subject first and can match related terms only
+within the checked fields. Local aliases and case titles stay out of this lookup. See the
+[retrieval measurements](../e2e/memory-retrieval.md).

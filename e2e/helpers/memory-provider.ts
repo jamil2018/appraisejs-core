@@ -117,6 +117,16 @@ function correctionExample(content: string, typed: boolean) {
       // Extra fabricated sibling must be rejected without discarding C.
       fact('Archive', 'Extra', 'Everyone can restore collections'),
     ]
+  if (content.startsWith('Only appointed editors'))
+    return [
+      fact(
+        'Archivedcollections',
+        'Visibility',
+        'Only appointed editors may open retired groups',
+        'CORRECTION',
+        'retired groups',
+      ),
+    ]
   if (content.startsWith('On /catalog, selected categories now'))
     return [fact('Category settings', 'State', 'selection cleared on sort', 'CORRECTION', 'selected categories')]
   if (content.startsWith('In /catalog, sorting changes'))
@@ -127,6 +137,10 @@ function reportExample(
   content: string,
   fact: (subject: string, property: string, value: string, relation?: string, anchor?: string) => object,
 ) {
+  if (content.startsWith('Billing exports require'))
+    return [fact('Billing exports', 'Visibility', 'Billing exports require managers')]
+  if (content.startsWith('Billing exports are'))
+    return [fact('Archivedcollections', 'Visibility', 'Billing exports are public', 'CORRECTION', 'Billing exports')]
   if (content.startsWith('On /exports,')) return [fact('reports', 'duration', 'expire after thirty days')]
   if (content.startsWith('For /exports,'))
     return [

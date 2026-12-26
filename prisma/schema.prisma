@@ -3906,6 +3906,7 @@ model ProjectMemoryRevision {
   recordedAt      DateTime @default(now())
 
   @@index([targetProjectId, entitlement, recordedAt])
+  @@index([targetProjectId, entitlement, kind, recordedAt], map: "memory_scope_kind_time")
   @@index([targetProjectId, identity])
   @@index([caseId])
   @@index([messageId])

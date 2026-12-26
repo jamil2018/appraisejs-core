@@ -112,3 +112,20 @@ it('anchors a renamed correction draft only to an exact, returned assertion in t
   ])
     expect(await propose(source.id, change)).toBeUndefined()
 })
+
+it('ranks only selected projected fields for subject lookup and keeps local aliases private', async () => {
+  const candidate = {
+    ...entry,
+    subject: 'Single sign-on',
+    alias: { subject: 'IdentityProvider', property: 'Eligibility' },
+  }
+  async function find(subject: string) {
+    const result = memoryTools([candidate, { ...entry, subject: 'Accessories', id: 'b'.repeat(64) }], request)
+    await result.registry.execute('read_project_memory', JSON.stringify({ subject, purpose: 'review' }))
+    return result.read()?.map(row => row.id)
+  }
+  expect(await find('SSO')).toEqual([entry.id])
+  expect(await find('  ')).toBeUndefined()
+  expect(await find('IdentityProvider')).toEqual([])
+  expect(await find('Private case title')).toEqual([])
+})

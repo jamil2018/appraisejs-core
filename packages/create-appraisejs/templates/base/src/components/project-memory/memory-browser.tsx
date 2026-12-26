@@ -1,3 +1,4 @@
+import { rankMemory } from '@/services/project-memory/ranking'
 import { useState } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
@@ -136,10 +137,7 @@ function MemoryCard({ entry, environment, busy, onForget }: CardProps) {
 
 export function MemoryBrowser({ view, ...actions }: Props) {
   const [filter, setFilter] = useState('')
-  const term = filter.trim().toLowerCase()
-  const matching = view.entries.filter(entry =>
-    [entry.subject, entry.property, entry.value, entry.route, entry.id].some(part => part.toLowerCase().includes(term)),
-  )
+  const matching = rankMemory(view.entries, filter, true)
   const current = matching.filter(entry => entry.status !== 'SUPERSEDED' && entry.fresh)
   const history = matching.filter(entry => entry.status === 'SUPERSEDED' || !entry.fresh)
   const routes = new Set(current.map(entry => entry.route).filter(Boolean))

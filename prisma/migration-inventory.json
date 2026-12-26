@@ -524,6 +524,10 @@
     {
       "name": "20261227120000_project_memory",
       "checksum": "248bb50eba30f61d35747948434a8f84de2a61fefe95dac9fd1ccb188be7edaa"
+    },
+    {
+      "name": "20261227123000_memory_scope_kind_time",
+      "checksum": "a3afeb102fc6ed871e7659acd9ea1ff45b59c1c7b080bff67db8d1c2154a0d52"
     }
   ]
 }

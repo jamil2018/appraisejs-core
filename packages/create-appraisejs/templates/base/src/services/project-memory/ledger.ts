@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient, ProjectMemoryRevision as Revision } from '@p
 import { caseSources, runSources, chatSources } from './sources'
 import { journeySources } from './journeys'
 import { digest, identity, normalize, publicText, routeSchema } from './contracts'
+import { reviewedLabels } from './reviewed-labels'
 import { linkCorrections, applyReviews } from './reconciliation'
 import type { Source, Entry, Decision, ReviewDecision } from './types'
 type DB = Prisma.TransactionClient
@@ -255,20 +256,33 @@ async function revisions(db: DB, scope: Scope, live: Map<string, Source>) {
     where: { ...where, id: { in: ids } },
     orderBy,
   })
-  const history = await db.projectMemoryRevision.findMany({
-    where: { ...where, id: { notIn: ids }, kind: { in: ['TEST', 'RESULT', 'OBSERVATION', 'REQUIREMENT'] } },
-    orderBy,
-    take: 101,
-  })
+  // A single multi-partition ORDER BY can sort the full historical corpus.
+  // Read the same bounded window in index order per partition before merging.
+  const history: Revision[] = []
+  for (const entitlement of new Set(where.entitlement.in)) {
+    const rows = await db.projectMemoryRevision.findMany({
+      where: {
+        targetProjectId: scope.projectId,
+        entitlement,
+        id: { notIn: ids },
+        kind: { in: ['TEST', 'RESULT', 'OBSERVATION', 'REQUIREMENT'] },
+      },
+      orderBy,
+      take: 101,
+    })
+    history.push(...rows)
+  }
+  history.sort((a, b) => b.recordedAt.getTime() - a.recordedAt.getTime() || b.id.localeCompare(a.id))
   const retired = await db.projectMemoryRevision.findMany({
     where: { ...where, kind: 'RETIREMENT', sourceId: { in: decisions.map(d => d.id) } },
-    select: { sourceId: true },
+    select: { sourceId: true, revision: true },
   })
   return {
     rows: [...decisions.slice(0, 400), ...derived, ...history.slice(0, 100)],
     limited: decisions.length > 400,
     partial: history.length > 100,
     retired: retired.map(r => r.sourceId),
+    aliases: reviewedLabels(decisions, retired),
   }
 }
 
@@ -292,6 +306,10 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
     stored.rows.map(r => resolve(r, live, linked, versions)),
     stored.retired,
   )
+  for (const entry of entries) {
+    const alias = stored.aliases.get(entry.id)
+    if (entry.fresh && alias) entry.alias = { subject: alias.subject, property: alias.property }
+  }
   await applyReviews(db, scope.projectId, partition(scope), entries, linked, scope.accountKey)
   for (const e of entries) {
     if (stored.limited || (incompleteRules && e.kind === 'REQUIREMENT')) {

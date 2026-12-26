@@ -1,10 +1,11 @@
+import { relatedSubjects } from './ranking'
 import { z } from 'zod'
 import type { ProjectChatTools } from '@/services/conversation/project-chat-tools'
 import { decisionSchema, normalize, publicText } from './contracts'
 import type { Entry, Proposal, RequestScope } from './types'
 
 const lookup = z
-  .object({ subject: z.string().min(1).max(120), purpose: z.enum(['review', 'design', 'compare']) })
+  .object({ subject: z.string().trim().min(1).max(120), purpose: z.enum(['review', 'design', 'compare']) })
   .strict()
 const proposal = decisionSchema
   .pick({ subject: true, property: true, value: true, kind: true, sourceId: true, predecessor: true })
@@ -28,7 +29,7 @@ function definition(name: string, description: string, properties: object) {
 const definitions = [
   definition(
     'read_project_memory',
-    'Read the selected evidence. Use * for all selected subjects or one exact subject.',
+    'Read the selected evidence. Use * for all selected subjects, or give a short subject. An exact subject takes priority over related terms. Clarify ambiguous matches.',
     { subject: string, purpose: { ...string, enum: lookup.shape.purpose.options } },
   ),
   definition(
@@ -145,7 +146,10 @@ export function memoryTools(selected: Entry[], request: RequestScope) {
     const result = lookup.safeParse(args)
     if (!result.success) return { status: 'invalid' as const }
     const subject = normalize(result.data.subject)
-    items = selected.filter(e => subject === '*' || normalize(e.subject) === subject)
+    const exact = selected.filter(e => subject === '*' || normalize(e.subject) === subject)
+    // Match only what the user explicitly selected for transport. Neither
+    // local labels, source pointers nor private case titles are searchable here.
+    items = exact.length ? exact : relatedSubjects(selected, subject)
     return receipt(describe(items), { entries: items.map(project) })
   }
   function reviewDraft(args: unknown, data: Entry[]) {

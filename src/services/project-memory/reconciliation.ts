@@ -1,6 +1,7 @@
 import type { Prisma, ProjectMemoryRevision } from '@prisma/client'
 import type { ChatCapture } from './chat-capture'
 import { digest, identity, normalize } from './contracts'
+import { reviewedLabels } from './reviewed-labels'
 import { possibleChange, recoverySource, reviewId } from './possible-change'
 import { chatSources } from './sources'
 import type { Entry } from './types'
@@ -10,7 +11,7 @@ type DB = Prisma.TransactionClient
 type Prior = Pick<
   ProjectMemoryRevision,
   'id' | 'sourceId' | 'revision' | 'subject' | 'property' | 'value' | 'identity' | 'route'
->
+> & { alias?: string }
 const kinds = ['CORRECTION', 'EXCEPTION']
 const words = (text: string) =>
   normalize(text)
@@ -47,6 +48,8 @@ function targets(active: Prior[], fact: Fact, messages: Map<string, string>) {
   const exact = page.filter(p => p.identity === key)
   if (exact.length) return exact
   const candidates = page.filter(p => matches(p, fact, messages))
+  // A current, grounded subject outranks an older secondary label.
+  if (!candidates.length) return page.filter(p => p.alias === key)
   const property = candidates.filter(p => normalize(p.property ?? '') === normalize(fact.property))
   return property.length ? property : candidates
 }
@@ -55,42 +58,42 @@ type Answer = { fact: Fact; id?: string }
 type Message = { id: string; text: string }
 type Scope = { targetProjectId: string; entitlement: string; route: string }
 
-async function activeAssertions(db: DB, { targetProjectId, entitlement, route }: Scope) {
+async function activeAssertions(db: DB, { targetProjectId, entitlement, route }: Scope, accountKey: string) {
   const scope = { targetProjectId, entitlement, environmentId: '', scopeVersion: 0 }
-  const prior = await db.projectMemoryRevision.findMany({
-    where: { ...scope, kind: 'ASSERTION', authority: 'DIRECT', route, messageId: { not: null } },
-    select: {
-      id: true,
-      sourceId: true,
-      revision: true,
-      subject: true,
-      property: true,
-      value: true,
-      identity: true,
-      route: true,
-    },
+  const rows = await db.projectMemoryRevision.findMany({
+    where: { ...scope, kind: 'ASSERTION', route, messageId: { not: null } },
+    orderBy: [{ recordedAt: 'desc' }, { id: 'desc' }],
     take: 400,
   })
+  const prior = rows.filter(p => p.authority === 'DIRECT')
+  if (!prior.length) return { active: [], messages: new Map<string, string>() }
   const retired = await db.projectMemoryRevision.findMany({
-    where: { targetProjectId, entitlement, kind: 'RETIREMENT', sourceId: { in: prior.map(p => p.id) } },
-    select: { sourceId: true },
+    where: { targetProjectId, entitlement, kind: 'RETIREMENT', sourceId: { in: rows.map(p => p.id) } },
+    select: { sourceId: true, revision: true },
   })
   const inactive = new Set(retired.map(r => r.sourceId))
-  return prior.filter(p => !inactive.has(p.id))
+  const aliases = reviewedLabels(rows, retired)
+  const remaining = prior.filter(p => !inactive.has(p.id))
+  const messages = await sourceTexts(db, targetProjectId, accountKey, remaining)
+  const active = remaining
+    .filter(p => digest(messages.get(p.sourceId)) === p.revision)
+    .map(p => ({ ...p, alias: aliases.get(p.id)?.identity }))
+  return { active, messages }
 }
 
 // Avoid changing ordinary Chat history when no tool was called and there
 // is no credible overlap. Repeat the check inside the winning transaction.
 export async function mayNeedReview(db: DB, projectId: string, capture: ChatCapture, content: string) {
-  const active = await activeAssertions(db, {
-    targetProjectId: projectId,
-    entitlement: digest('CHATGPT', capture.accountKey),
-    route: capture.route,
-  })
-  if (active.some(p => possibleChange(p.value ?? '', content))) return true
-  const clipped = active.filter(p => isShort(p.value ?? ''))
-  const sources = await sourceTexts(db, projectId, capture.accountKey, clipped)
-  return clipped.some(p => possibleChange(basis(p, sources.get(p.sourceId)), content))
+  const { active, messages } = await activeAssertions(
+    db,
+    {
+      targetProjectId: projectId,
+      entitlement: digest('CHATGPT', capture.accountKey),
+      route: capture.route,
+    },
+    capture.accountKey,
+  )
+  return active.some(p => possibleChange(basis(p, messages.get(p.sourceId)), content))
 }
 function isShort(value: string) {
   return (
@@ -160,14 +163,8 @@ async function sourceTexts(db: DB, targetProjectId: string, accountKey: string, 
   return messages
 }
 export async function linkCorrections(db: DB, scope: Scope, accountKey: string, message: Message, answers: Answer[]) {
-  const active = await activeAssertions(db, scope)
+  const { active, messages } = await activeAssertions(db, scope, accountKey)
   const changes = answers.filter(({ fact }) => fact.kind === 'ASSERTION' && kinds.includes(fact.relation))
-  const messages = await sourceTexts(
-    db,
-    scope.targetProjectId,
-    accountKey,
-    changes.length ? active : active.filter(p => isShort(p.value ?? '')),
-  )
   const data = changes.flatMap(({ fact, id }) =>
     targets(active, fact, messages)
       .filter(p => normalize(p.value ?? '') !== normalize(fact.value))

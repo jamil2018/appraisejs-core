@@ -1,3 +1,4 @@
+import { rankMemory } from '@/services/project-memory/ranking'
 import { useEffect, useRef, useState } from 'react'
 import { askMemory, authorizeMemory, revokeMemory } from '@/actions/project-memory'
 import { Button } from '@/components/ui/button'
@@ -135,7 +136,10 @@ type SharedFieldsProps = {
 }
 export function SharedFields({ entries, request, busy, edit }: SharedFieldsProps) {
   const { environmentId, route, ids } = request
-  const rows = entries.filter(entry => eligibleForScope(entry, environmentId, route))
+  const rows = rankMemory(
+    entries.filter(entry => eligibleForScope(entry, environmentId, route)),
+    request.question,
+  )
   return (
     <div className="space-y-2">
       <h3 className="text-xs font-medium">Share structured fields ({ids.length} of 6)</h3>
