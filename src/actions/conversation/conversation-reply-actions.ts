@@ -1,3 +1,5 @@
+import { chatCaptureMarker } from '@/lib/conversation/chat-capture-marker'
+import { mayNeedReview } from '@/services/project-memory/reconciliation'
 import { commitChatCapture } from '@/services/project-memory/ledger'
 import { chatCaptureTools } from '@/services/project-memory/chat-capture'
 import { after } from 'next/server'
@@ -213,6 +215,18 @@ async function bindChatGptReply(model: string, targetProjectId: string, onAccoun
     const response = await bound.send(content, signal, onDelta, capture.registry, text =>
       chatReplyProgress.getStore()?.({ kind: 'tool_result', text }),
     )
+    if (
+      'captureOmitted' in response &&
+      capture.empty &&
+      (await mayNeedReview(prisma, targetProjectId, capture.empty, content))
+    ) {
+      return {
+        ...response,
+        text: response.text + '\n\nProject memory · No capture call. Review a possible change locally.',
+        records: [chatCaptureMarker(capture.empty.sourceId)],
+        commitCapture: commitChatCapture(targetProjectId, capture.empty),
+      }
+    }
     const proposal = capture.proposal()
     return proposal && response.status === 'completed'
       ? { ...response, commitCapture: commitChatCapture(targetProjectId, proposal) }

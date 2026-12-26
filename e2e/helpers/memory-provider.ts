@@ -84,7 +84,7 @@ function correctionExample(content: string, typed: boolean) {
     route,
     ...(typed ? { relation, anchor } : {}),
   })
-  if (content.startsWith('On /catalog,'))
+  if (content.startsWith('On /catalog, products'))
     return [
       fact('products', 'publication', 'products remain hidden until a curator publishes them'),
       fact('filters', 'retention', 'Filters preserve selected categories when sorting changes'),
@@ -114,7 +114,19 @@ function correctionExample(content: string, typed: boolean) {
       ),
       fact('Publicvisitors', 'Visibility', 'every public visitor still sees no archived collections', 'COMPLEMENT'),
       fact('Blanketexclusion', 'Status', 'Our previous blanket exclusion rule is obsolete', 'COMPLEMENT'),
+      // Extra fabricated sibling must be rejected without discarding C.
+      fact('Archive', 'Extra', 'Everyone can restore collections'),
     ]
+  if (content.startsWith('On /catalog, selected categories now'))
+    return [fact('Category settings', 'State', 'selection cleared on sort', 'CORRECTION', 'selected categories')]
+  if (content.startsWith('In /catalog, sorting changes'))
+    return [fact('List behavior', 'Changes', 'sorting changes clear selected categories', 'NEW')]
+  return reportExample(content, fact)
+}
+function reportExample(
+  content: string,
+  fact: (subject: string, property: string, value: string, relation?: string, anchor?: string) => object,
+) {
   if (content.startsWith('On /exports,')) return [fact('reports', 'duration', 'expire after thirty days')]
   if (content.startsWith('For /exports,'))
     return [

@@ -1,11 +1,74 @@
 # Chat corrections and Journey reuse
 
-The Windows trial found three failures. A colon after a page name could prevent capture entirely.
-A correction with new labels could miss the confirmed assertion. Journey could then offer the
-obsolete assertion as established. The controlled browser retest covers each failure and both
-human decisions. Live revalidation is still required.
+The initial Windows trial and first fix are preserved [below](#initial-trial-and-first-fix).
+The independent Windows replay on review merge `0b357b0cf0dec2582ca1a01689034fbe9cd76762`
+with feature `e2f3d6137e46c8b884222c455cdaf3d8a2d0c348` recovered A and B. C and D failed.
+The second fix continues that feature head. No release merge. **Live retest pending**.
 
-## Inputs and live evidence
+## Second correction matrix
+
+Use [A, B and C verbatim](#initial-trial-and-first-fix), in fresh ordinary Chats on one synthetic
+project. Also confirm filter retention from A. Replace the archive rule with B before C.
+**D** “On /catalog, selected categories now reset whenever the sorting changes. The prior persistence behavior is obsolete.”
+
+| Case | Reported Windows replay, gpt-6.1-sol | Controlled Chromium after second fix |
+| --- | --- | --- |
+| A, confirm archive and filter | PASS 4/4 | PASS. Two direct revisions after human clicks. |
+| B and stale consent | PASS 3/3. Dispute, withholding, prior grant blocked before dispatch, explicit replacement retained history. | PASS. Same stale grant and confirmation controls. |
+| C after B | FAIL 0/3, generic tool rejection | PASS for supplied payload. Three grounded proposals survived an invented fourth. [Local review](evidence/project-memory/recovery/partial.png) permitted keeping B. |
+| D, independent mutation | FAIL 0/1, generic tool rejection, old filter eligible | PASS for containment. Deliberately nonliteral proposal rejected, **0 automatic facts**. The answer survived. [Source review](evidence/project-memory/recovery/recovery.png) survived reload. The old filter and unconfirmed alternative were absent from fresh Journey selection. Archive stayed eligible. |
+| D replacement | BLOCKED by rejection | PASS. Explicit local confirmation created a direct successor using the engineer's own sentence. Only then did the new value appear as established. |
+| Absent call and alternate wording | Unverified | PASS. A colored-label detail kept both rules available. A persistence change with no call held the rule for local review. Keeping it released the hold. |
+| Wrong relation, divergent labels | Unverified | PASS. A [NEW proposal](evidence/project-memory/recovery/misclassified.png) with shared terms stayed provisional. Only the implicated prior assertion was withheld. |
+| Invalid wrappers or mixed actions | Not inspected | PASS in transport tests. Rejected without executing. A completed, offered, singleton capture is required for partial acceptance. |
+| Live extraction after this change | **BLOCKED** pending authorized replay | Simulated calls cannot establish model recall. |
+
+Reported replay total **7/11**. The old archive ID was
+`be99da8900eb6381e11f51fc6d68d1e66ed3fe46053ef318f3280903131fea55`.
+B source `8be630f9-58f5-4b2a-9465-5f364873633a`, candidate
+`48e6717738a42b387b7192aaff17219cbb64e02fa965412c226951b2dfeddcd3` and replacement
+`3d5fb556c7a28faa1cab03aae2fd00ef216c2a841cde86e1a24eec2c28c7936c`.
+C source `def2a6fe-17fb-4ada-984c-a706dd50d670`. D source
+`74fe50a4-0a87-442e-ae64-cd16216c90b2`, still-eligible prior
+`e8b5fb5fc6cd4b5d8be45aac0e0343b02dfcde51416ff4f144d0552a05a33f19`.
+
+### Diagnosis and reproduction
+
+The prior Chat handler mapped multiple failures to `invalid_tool`. A malformed wrapper, mixed
+actions, the shared 2,048-character argument decoder or any one failed schema, quote, route,
+label, safety or anchor check could reject the complete response. The live arguments were
+never inspected. Neither the exact branch nor even the requested tool name is known.
+The new [contract](../docs/chat-project-tools.md#project-memory-requests) isolates capture parsing,
+keeps usable replies, rejects invalid siblings individually and displays fixed categories.
+No provider retries, raw argument logging, new grants or automatic confirmation.
+
+Run the [same command](#reproduction-and-evidence) with `-g "capture recovery"` for the focused
+case. A scripted provider supplies the payloads. The [SQLite projection](evidence/project-memory/recovery/ledger.json)
+and screenshots reflect actual app behavior. On the feature baseline, C with one bad sibling
+and D with ungrounded items produced the generic error and [left the filter selectable](evidence/project-memory/recovery/escaped.png).
+The first attempt hit a duplicate locator. The corrected baseline then failed the intended
+exclusion check. An early script matched the shared opening of A and D and supplied A's four
+items to D. That also affected the first post-change run, which stopped at the unrelated-message
+control. The final script distinguishes those inputs and deliberately gives D one unsupported
+paraphrase. These simulations reproduce failure modes only.
+
+The fallback checks strong lexical overlap with a direct assertion on the exact page and account.
+It can miss synonyms, short excerpts, questions and changes in ineligible or failed turns.
+It can also flag a paraphrase or an unrelated shared predicate. Review the full source before
+replacing. It does not backfill older failed turns, alter requirements or infer behavior.
+If a call fails protocol validation or there is no match, explicitly review **Project memory**
+and correct the old assertion before reuse.
+
+### Independent follow-up
+
+The latest Windows counter is **26/40**. Cloud used **zero**. Reserve the remaining 14 requests
+for Gary's independently authorized Windows replay only. Count catalog, responses, discovery
+and retries. Stop at the limit. Use only disposable data. Repeat A through D, record category
+codes, source IDs and proposal counts, test stale authorization and check Journey eligibility
+before and after human resolution. Score omitted facts as misses even if recovery works.
+Do not collect raw arguments or credentials. No live execution verdict is claimed.
+
+## Initial trial and first fix
 
 The reported Windows trial used synthetic data with ChatGPT on the local review merge
 `6621ffc14c48799e278641b7b60ff9f926a02a04` (release `47bbb8c` and memory
@@ -82,7 +145,7 @@ cover the heading. Independent Playwright saw free shipping at $74 (**FAIL**, pa
 $75 (match). The test detects the deliberately defective target. No app-native price verdict
 was recorded.
 
-### Verification
+### First fix verification
 
 All six cases in the controlled Chromium suite passed in one run with fresh projects. This
 included [Topology and invitation](memory-topology.browser.ts) with manual test edits, cross-surface
@@ -124,21 +187,9 @@ record could not be finalized because the host did not attest the judge's isolat
    A provisional claim, observation or delegated decision cannot approve a Journey criterion.
    An independently approved requirement must still be changed through its own review path.
 
-The matcher needs a typed change and an exact identity or specific shared multiword anchor.
+The first matcher needed a typed change and an exact identity or specific shared multiword anchor.
 It can miss synonyms, single-word anchors, unsupported routes, nonliteral fragments, absent tool
 calls and incorrect classifications. It can flag unrelated properties when even the property labels
 differ. Existing unlinked legacy rows are not rewritten. Re-submit a changed rule or use
 [Record and Corrects](../docs/product/chat.md#project-memory) to review those rows before reuse.
 No new schema, provider grant, backfill or background inference is included.
-
-## Authorized local follow-up
-
-Windows consumed **14 of 20** requests (seven catalog, three WebSocket and four HTTP response
-transports). Cloud used **zero** live requests. The separate authorized local operator must count
-every transport including discovery, catalog and retries, and stop at six remaining or sooner.
-Use disposable local data and the same account, project and route. Prioritize B against a
-confirmed A, inspect the typed call and stored dispute locally, then C and the fresh selector if
-budget permits. Record any omitted capture as a miss even if the prose is accurate. Verify
-replacement history and route isolation locally. Leave further checks blocked if budget runs out.
-Do not start a real Journey or spend more without separate authorization. No live end-to-end
-execution verdict, concurrent Forget proof, multi-surface import or broader mutation result is claimed.

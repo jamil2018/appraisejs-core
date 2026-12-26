@@ -276,7 +276,36 @@ it('accepts a single local capture through names-only discovery, never after a p
     expect(result).toMatchObject({ status: 'completed', text: 'Check both roles.', records: [{ kind: 'KNOWLEDGE' }] })
     expect(proposal).toMatchObject({ sourceId: 'private-source', facts: [fact] })
   }
-  expect(await run([discover, capture])).toMatchObject({ result: { status: 'invalid_tool' }, proposal: undefined })
+  // Local validation is independent of the ordinary project call decoder.
+  const badQuote = { ...fact, value: 'Never leak this invented value' }
+  const partial = call(capture.name, {
+    reply: 'Both roles.',
+    facts: [fact, badQuote, { ...fact, route: '/elsewhere' }, { ...fact, kind: 'REQUIREMENT' }],
+  })
+  const recovered = await run([partial])
+  expect(recovered.proposal?.facts).toEqual([fact])
+  expect(recovered.result).toMatchObject({ status: 'completed', text: expect.stringContaining('Both roles.') })
+  expect(JSON.stringify(recovered.result)).not.toContain(badQuote.value)
+  const larger = call(capture.name, { reply: 'Both roles.', facts: [fact] })
+  expect((await run([{ ...larger, arguments: larger.arguments.padEnd(2400) }])).proposal?.facts).toEqual([fact])
+  for (const [raw, reason] of [
+    ['{', 'json'],
+    ['x'.repeat(8200), 'size'],
+    ['{}', 'count'],
+    ['{"other":true}', 'envelope'],
+  ]) {
+    const attempt = await run([{ ...capture, arguments: raw }])
+    expect(attempt.result).toMatchObject({ status: 'completed', text: expect.stringContaining(reason) })
+    expect(attempt.proposal?.facts).toEqual([])
+  }
+  expect(await run([{ ...capture, namespace: 'other' }])).toMatchObject({
+    result: { status: 'invalid_tool', captureIssue: 'capture-envelope' },
+    proposal: undefined,
+  })
+  expect(await run([discover, capture])).toMatchObject({
+    result: { status: 'invalid_tool', captureIssue: 'mixed-actions' },
+    proposal: undefined,
+  })
   expect(execute).not.toHaveBeenCalled()
   const late = await run([discover], [read], [capture])
   expect(JSON.stringify(late.requests.at(-1))).not.toContain(capture.name)

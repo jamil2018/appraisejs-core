@@ -1,6 +1,7 @@
 import type { Prisma, ProjectMemoryRevision } from '@prisma/client'
 import type { ChatCapture } from './chat-capture'
 import { digest, identity, normalize } from './contracts'
+import { possibleChange, recoverySource, reviewId } from './possible-change'
 import { chatSources } from './sources'
 import type { Entry } from './types'
 
@@ -50,20 +51,14 @@ function targets(active: Prior[], fact: Fact, messages: Map<string, string>) {
   return property.length ? property : candidates
 }
 
-// Resolve only on-device. No candidate ID, source text or match result is
-// included in the provider request. A hold never changes approval provenance.
-export async function linkCorrections(
-  db: DB,
-  targetProjectId: string,
-  entitlement: string,
-  accountKey: string,
-  answers: { fact: Fact; id: string }[],
-) {
-  const changes = answers.filter(({ fact }) => fact.kind === 'ASSERTION' && kinds.includes(fact.relation))
-  if (!changes.length) return
+type Answer = { fact: Fact; id?: string }
+type Message = { id: string; text: string }
+type Scope = { targetProjectId: string; entitlement: string; route: string }
+
+async function activeAssertions(db: DB, { targetProjectId, entitlement, route }: Scope) {
   const scope = { targetProjectId, entitlement, environmentId: '', scopeVersion: 0 }
   const prior = await db.projectMemoryRevision.findMany({
-    where: { ...scope, kind: 'ASSERTION', authority: 'DIRECT', route: { in: changes.map(c => c.fact.route) } },
+    where: { ...scope, kind: 'ASSERTION', authority: 'DIRECT', route, messageId: { not: null } },
     select: {
       id: true,
       sourceId: true,
@@ -81,41 +76,136 @@ export async function linkCorrections(
     select: { sourceId: true },
   })
   const inactive = new Set(retired.map(r => r.sourceId))
-  const active = prior.filter(p => !inactive.has(p.id))
+  return prior.filter(p => !inactive.has(p.id))
+}
+
+// Avoid changing ordinary Chat history when no tool was called and there
+// is no credible overlap. Repeat the check inside the winning transaction.
+export async function mayNeedReview(db: DB, projectId: string, capture: ChatCapture, content: string) {
+  const active = await activeAssertions(db, {
+    targetProjectId: projectId,
+    entitlement: digest('CHATGPT', capture.accountKey),
+    route: capture.route,
+  })
+  if (active.some(p => possibleChange(p.value ?? '', content))) return true
+  const clipped = active.filter(p => isShort(p.value ?? ''))
+  const sources = await sourceTexts(db, projectId, capture.accountKey, clipped)
+  return clipped.some(p => possibleChange(basis(p, sources.get(p.sourceId)), content))
+}
+function isShort(value: string) {
+  return (
+    words(value)
+      .split(' ')
+      .filter(token => token.length >= 4).length < 3
+  )
+}
+// For a clipped old value, use just its single unambiguous source sentence.
+// Do not match an unrelated statement elsewhere in a multi-fact turn.
+function basis(p: Pick<Prior, 'value' | 'revision'>, source?: string) {
+  const value = p.value ?? ''
+  if (!source || !value || !isShort(value) || digest(source) !== p.revision) return value
+  const matching = source
+    .split(/(?<=[.!?;])\s+/u)
+    .filter(line => (' ' + words(line) + ' ').includes(' ' + words(value) + ' '))
+  return matching.length === 1 ? matching[0] : value
+}
+function edge(scope: Scope, p: Prior, id: string, kind: string, sourceGroup = p.id) {
+  return {
+    targetProjectId: scope.targetProjectId,
+    entitlement: scope.entitlement,
+    environmentId: '',
+    scopeVersion: 0,
+    id: digest('hold', p.id, id),
+    kind,
+    sourceId: p.id,
+    sourceGroup,
+    revision: id,
+    identity: p.identity,
+    route: '',
+    authority: 'UNKNOWN',
+  }
+}
+
+// Suppress only a distinct, explicitly quoted leading subject. A different
+// fragment from inside the predicate does not rule out the same subject.
+function differentSubject(fact: Fact, prior: string) {
+  const anchor = words(fact.anchor)
+  if (!kinds.includes(fact.relation) || !anchor.includes(' ')) return false
+  if (!words(fact.value).startsWith(anchor + ' ')) return false
+  const earlier = new Set(words(prior).split(' '))
+  return anchor.split(' ').filter(w => earlier.has(w)).length < 2
+}
+
+function fallback(scope: Scope, p: Prior, message: Message, answers: Answer[], value: string) {
+  const clause = possibleChange(value, message.text)
+  if (!clause) return []
+  const relevant = answers.filter(a => normalize(clause).includes(normalize(a.fact.value)))
+  if (relevant.some(a => a.fact.kind === 'INFERENCE'))
+    return [edge(scope, p, reviewId(message), 'UNVERIFIED', message.id)]
+  const match = relevant.find(a => possibleChange(value, a.fact.value))
+  // An explicit, different anchor can share a common predicate (e.g. an
+  // expiry interval). Typed matches have already been linked above.
+  if (match && differentSubject(match.fact, value)) return []
+  if (match?.id) return [edge(scope, p, match.id, 'POSSIBLE_CHANGE')]
+  return [edge(scope, p, reviewId(message), 'RECHECK', message.id)]
+}
+
+async function sourceTexts(db: DB, targetProjectId: string, accountKey: string, active: Prior[]) {
   const messages = new Map<string, string>()
   const ids = Array.from(new Set(active.map(p => p.sourceId)))
   for (let i = 0; i < ids.length; i += 40) {
     for (const source of await chatSources(db, targetProjectId, accountKey, ids.slice(i, i + 40)))
       messages.set(source.id, source.text)
   }
+  return messages
+}
+export async function linkCorrections(db: DB, scope: Scope, accountKey: string, message: Message, answers: Answer[]) {
+  const active = await activeAssertions(db, scope)
+  const changes = answers.filter(({ fact }) => fact.kind === 'ASSERTION' && kinds.includes(fact.relation))
+  const messages = await sourceTexts(
+    db,
+    scope.targetProjectId,
+    accountKey,
+    changes.length ? active : active.filter(p => isShort(p.value ?? '')),
+  )
   const data = changes.flatMap(({ fact, id }) =>
     targets(active, fact, messages)
       .filter(p => normalize(p.value ?? '') !== normalize(fact.value))
-      .map(p => ({
-        ...scope,
-        id: digest('hold', p.id, id),
-        kind: fact.relation,
-        sourceId: p.id,
-        sourceGroup: p.id,
-        revision: id,
-        identity: p.identity,
-        route: '',
-        authority: 'UNKNOWN',
-      })),
+      .map(p => (id ? edge(scope, p, id, fact.relation) : edge(scope, p, reviewId(message), 'CAPACITY', message.id))),
   )
-  if (data.length) await db.projectMemoryRevision.createMany({ data })
+  const linked = new Set(data.map(row => row.sourceId))
+  for (const prior of active) {
+    if (!linked.has(prior.id))
+      data.push(...fallback(scope, prior, message, answers, basis(prior, messages.get(prior.sourceId))))
+  }
+  const unique = new Map(data.map(row => [row.id, row]))
+  if (unique.size) await db.projectMemoryRevision.createMany({ data: Array.from(unique.values()) })
 }
 
 // A disappearing candidate leaves only an opaque pointer. Losing evidence must
 // not restore trust in the original assertion without an explicit decision.
-export async function applyReviews(db: DB, targetProjectId: string, entitlement: string, entries: Entry[]) {
+export async function applyReviews(
+  db: DB,
+  targetProjectId: string,
+  entitlement: string,
+  entries: Entry[],
+  messages: Message[],
+  accountKey?: string,
+) {
   const current = entries.filter(e => e.fresh && e.kind === 'ASSERTION')
   const byId = new Map(current.map(e => [e.id, e]))
   const holds = await db.projectMemoryRevision.findMany({
-    where: { targetProjectId, entitlement, kind: { in: kinds }, sourceId: { in: current.map(e => e.id) } },
-    select: { kind: true, sourceId: true, revision: true },
+    where: {
+      targetProjectId,
+      entitlement,
+      kind: { in: [...kinds, 'RECHECK', 'POSSIBLE_CHANGE', 'UNVERIFIED', 'CAPACITY'] },
+      sourceId: { in: current.map(e => e.id) },
+    },
+    select: { kind: true, sourceId: true, revision: true, sourceGroup: true },
     orderBy: { id: 'asc' },
   })
+  const sources = await reviewSources(db, targetProjectId, accountKey, holds, messages)
+  const originals = new Map(messages.map(m => [m.id, m.text]))
   for (const hold of holds) {
     const prior = byId.get(hold.sourceId)
     if (prior?.mode !== 'DIRECT') continue
@@ -123,11 +213,31 @@ export async function applyReviews(db: DB, targetProjectId: string, entitlement:
     prior.shareable = false
     prior.reason = 'Possible correction. Withheld from planning until reviewed.'
     prior.reviews ??= []
-    prior.reviews.push({ candidateId: hold.revision, relation: hold.kind })
+    const recovery = recoverySource(basis(prior, originals.get(prior.sourceId)), sources.get(hold.revision))
+    prior.reviews.push({ candidateId: hold.revision, relation: hold.kind, recovery })
     const candidate = byId.get(hold.revision)
     if (candidate) {
       candidate.pendingReview = true
       candidate.reason = 'Possible change to a confirmed assertion. Clarify before reuse.'
     }
   }
+}
+
+// The picker contains the most recent 40 messages. A pending review can
+// outlive that window. Fetch only its linked, still-authorized sources.
+async function reviewSources(
+  db: DB,
+  project: string,
+  key: string | undefined,
+  holds: { sourceId: string; sourceGroup: string; revision: string }[],
+  messages: Message[],
+) {
+  const sources = new Map(messages.map(m => [reviewId(m), m]))
+  const missing = holds.filter(h => h.sourceGroup !== h.sourceId && !sources.has(h.revision))
+  const ids = Array.from(new Set(missing.map(h => h.sourceGroup))).slice(0, 400)
+  for (let i = 0; i < ids.length; i += 40) {
+    const batch = await chatSources(db, project, key, ids.slice(i, i + 40))
+    for (const m of batch) sources.set(reviewId(m), m)
+  }
+  return sources
 }

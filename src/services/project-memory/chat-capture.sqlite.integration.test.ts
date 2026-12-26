@@ -51,12 +51,11 @@ it('accepts only current-message fragments in scope and offers no capture for se
     ),
   ).toMatchObject({ status: 'ok' })
   const shipping = bind('The minimum for free shipping is $175.')
-  expect(await shipping.registry.execute(name, args([{ ...claim, value: '75', route: '' }]))).toEqual({
-    status: 'invalid',
-  })
+  await shipping.registry.execute(name, args([{ ...claim, value: '75', route: '' }]))
+  expect(shipping.proposal()?.facts).toEqual([])
   const negated = bind(content.replace('approved', 'unapproved'))
-  expect(await negated.registry.execute(name, args([claim]))).toEqual({ status: 'invalid' })
-  const turn = bind(content)
+  await negated.registry.execute(name, args([claim]))
+  expect(negated.proposal()?.facts).toEqual([])
   for (const change of [
     { value: 'guests' },
     { subject: 'Cherry-27' },
@@ -69,9 +68,10 @@ it('accepts only current-message fragments in scope and offers no capture for se
     { sourceId: 'another message' },
     { kind: 'REQUIREMENT' },
   ]) {
-    expect(await turn.registry.execute(name, args([{ ...claim, ...change }]))).toEqual({ status: 'invalid' })
+    const turn = bind(content)
+    await turn.registry.execute(name, args([{ ...claim, ...change }]))
+    expect(turn.proposal()?.facts).toEqual([])
   }
-  expect(turn.proposal()).toBeUndefined()
 })
 
 async function chatFixture() {
@@ -223,4 +223,90 @@ it('holds only the exact account and scope, and fails closed when correction evi
     sourceId: prior.id,
     revision: input.candidateId,
   })
+}, 90000)
+
+it('rechecks clipped assertions against their source, without promoting uncertainty or losing an older review', async () => {
+  const { db, send, project, accountKey } = await chatFixture()
+  const scope = { projectId: project, accountKey }
+  const read = () => db.$transaction(tx => snapshot(tx, scope))
+  const first = 'On /staff, account owners receive weekly summaries.'
+  const item = { ...claim, subject: 'Owner', property: 'Digest', value: 'weekly summaries' }
+  const source = await send(undefined, first, [item])
+  await source.complete()
+  const [proposal] = (await read()).entries
+  await db.$transaction(async tx =>
+    record(
+      tx,
+      scope,
+      {
+        ...item,
+        kind: 'ASSERTION',
+        sourceId: source.user.id,
+        binding: 'fixture',
+        confirm: true,
+        predecessor: proposal.id,
+        environmentId: '',
+      },
+      await snapshot(tx, scope),
+    ),
+  )
+  const active = async () => (await read()).entries.find(e => e.mode === 'DIRECT')!
+  for (const msg of [first, 'On /staff, do account owners receive weekly summaries?']) {
+    await (await send(undefined, msg, [])).complete()
+    expect(await active()).toMatchObject({ status: 'ESTABLISHED', shareable: true })
+  }
+  const uncertain = 'account owners might stop receiving weekly summaries'
+  await (
+    await send(undefined, 'On /staff, ' + uncertain + '.', [{ ...item, value: uncertain, kind: 'INFERENCE' }])
+  ).complete()
+  const old = await active()
+  expect(old).toMatchObject({ status: 'DISPUTED', shareable: false, reviews: [{ relation: 'UNVERIFIED' }] })
+  const decide = (choice: 'replace' | 'keep') =>
+    db.$transaction(async tx =>
+      reconcile(
+        tx,
+        scope,
+        { priorId: old.id, candidateId: old.reviews![0].candidateId, binding: 'fixture', choice },
+        await snapshot(tx, scope),
+      ),
+    )
+  await expect(decide('replace')).rejects.toThrow()
+  await decide('keep')
+  expect(await active()).toMatchObject({ status: 'ESTABLISHED', shareable: true })
+  const alternate = 'account owners receive only monthly summaries'
+  await (
+    await send(undefined, 'On /staff, ' + alternate + '.', [
+      {
+        ...item,
+        subject: 'Email',
+        property: 'Frequency',
+        relation: 'CORRECTION',
+        value: alternate,
+        anchor: 'only monthly summaries',
+      },
+    ])
+  ).complete()
+  const pending = await active()
+  expect(pending).toMatchObject({ status: 'DISPUTED', shareable: false, reviews: [{ relation: 'POSSIBLE_CHANGE' }] })
+  await db.$transaction(async tx =>
+    reconcile(
+      tx,
+      scope,
+      { priorId: old.id, candidateId: pending.reviews![0].candidateId, binding: 'fixture', choice: 'keep' },
+      await snapshot(tx, scope),
+    ),
+  )
+  const revised = 'On /staff, account owners no longer receive weekly summaries.'
+  const correction = await send(undefined, revised, [{ ...item, value: 'invented quote' }])
+  await correction.complete()
+  for (let i = 0; i < 41; i++) await (await send(undefined, 'On /staff, guests can enroll.', [])).complete()
+  expect((await read()).messages.some(m => m.id === correction.user.id)).toBe(false)
+  expect(await active()).toMatchObject({
+    status: 'DISPUTED',
+    shareable: false,
+    reviews: [{ relation: 'RECHECK', recovery: { sourceId: correction.user.id, value: revised } }],
+  })
+  await db.projectConversationMessage.delete({ where: { id: correction.user.id } })
+  expect((await active()).reviews![0].recovery).toBeUndefined()
+  expect(await active()).toMatchObject({ status: 'DISPUTED', shareable: false })
 }, 90000)

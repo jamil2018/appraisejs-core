@@ -15,7 +15,7 @@ export type Source = {
 export type Claim = { subject: string; property: string; value: string; route: string; environmentId: string }
 export type ReviewDecision = { priorId: string; candidateId: string; choice: 'keep' | 'replace'; binding: string }
 export type Entry = Claim & {
-  reviews?: { candidateId: string; relation: string }[]
+  reviews?: { candidateId: string; relation: string; recovery?: { sourceId: string; value: string } }[]
   pendingReview?: boolean
   shareable: boolean
   preview: string

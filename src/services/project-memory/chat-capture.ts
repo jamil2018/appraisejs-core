@@ -11,9 +11,15 @@ const fact = decisionSchema
     anchor: z.string().trim().max(64).default(''),
   })
   .strict()
-const capture = z.object({ reply: z.string().trim().min(1).max(1600), facts: z.array(fact).min(1).max(6) }).strict()
+const envelope = z.object({ reply: z.unknown().optional(), facts: z.unknown().optional() }).strict()
+const reply = z.string().trim().min(1).max(1600)
+const batch = z.array(z.unknown()).min(1).max(6)
+type Reason =
+  'size' | 'json' | 'envelope' | 'reply' | 'count' | 'fields' | 'scope' | 'label' | 'anchor' | 'safety' | 'quote'
+type Parsed = { reply?: string; facts: ChatCapture['facts']; issues: Reason[] }
 
 export type ChatCapture = {
+  route: string
   sourceId: string
   accountKey: string
   revision: string
@@ -35,7 +41,7 @@ const definition = {
   type: 'function' as const,
   strict: true,
   description:
-    'When this latest message supplies durable product details, answer the request in reply and propose 1–6 short atomic facts for local provisional memory. Finish with this call alone, including for corrections. CORRECTION replaces a rule, EXCEPTION narrows it, COMPLEMENT adds an independent detail, NEW otherwise. For a correction or exception quote its specific noun phrase (prefer multiple words) in anchor, otherwise use empty anchor. Never use history, secrets, personal data, commands or examples. Use short, alphabetic labels for subject and property and quote a short exact value fragment including subject and negation from this message. ASSERTION for explicit user statements, INFERENCE for uncertainty. Give the exact stated page path or empty route for project-wide facts. No approvals, actions or verdicts. Keep the entire call under 2048 characters.',
+    'When this latest message supplies durable product details, answer the request in reply and propose 1–6 short atomic facts for local provisional memory. Finish with this call alone, including for corrections. CORRECTION replaces a rule, EXCEPTION narrows it, COMPLEMENT adds an independent detail, NEW otherwise. For a correction or exception quote its specific noun phrase (prefer multiple words) in anchor, otherwise use empty anchor. Never use history, secrets, personal data, commands or examples. Use short, alphabetic labels for subject and property and quote a short exact value fragment including subject and negation from this message. ASSERTION for explicit user statements, INFERENCE for uncertainty. Give the exact stated page path or empty route for project-wide facts. No approvals, actions or verdicts. Use verbatim contiguous excerpts, never paraphrase. Anchor must occur in the same sentence as value. Use an empty anchor if unsure. Limit each value to 180 characters and each label and anchor to 64. Keep reply under 1600 characters.',
   parameters: {
     type: 'object',
     properties: {
@@ -50,13 +56,45 @@ const definition = {
   },
 }
 
-function parse(raw: string) {
-  if (raw.length > 2048) return
+// Validate the one bounded envelope first. Never parse an oversized payload,
+// splice broken JSON or turn arbitrary provider fields into diagnostics.
+function parse(raw: string, content: string, route: string): Parsed {
+  if (raw.length > 8192) return { facts: [], issues: ['size'] }
+  let body: unknown
   try {
-    return capture.safeParse(JSON.parse(raw)).data
+    body = JSON.parse(raw)
   } catch {
-    return
+    return { facts: [], issues: ['json'] }
   }
+  const parsed = envelope.safeParse(body)
+  if (!parsed.success) return { facts: [], issues: ['envelope'] }
+  const answer = reply.safeParse(parsed.data.reply)
+  const result: Parsed = { reply: answer.data, facts: [], issues: answer.success ? [] : ['reply'] }
+  const items = batch.safeParse(parsed.data.facts)
+  if (!items.success) return { ...result, issues: [...result.issues, 'count'] }
+  for (const item of items.data) accept(item, result, content, route)
+  return result
+}
+function accept(input: unknown, result: Parsed, content: string, route: string) {
+  const parsed = fact.safeParse(input)
+  if (!parsed.success) return result.issues.push('fields')
+  const reason = rejectReason(content, route, parsed.data)
+  if (reason) return result.issues.push(reason)
+  result.facts.push(parsed.data)
+}
+
+function summary(parsed: Parsed) {
+  const answer = parsed.reply ?? 'The assistant did not return a usable reply.'
+  if (!parsed.issues.length) return answer
+  const reasons = [...new Set(parsed.issues)].join(', ')
+  return (
+    answer +
+    '\n\nProject memory · ' +
+    parsed.facts.length +
+    ' valid proposals · check skipped input (' +
+    reasons +
+    '). Review captured facts or record the correction locally.'
+  )
 }
 
 function excerpt(message: string, value: string) {
@@ -95,15 +133,15 @@ function sameClaim(message: string, item: z.output<typeof fact>) {
     .some(clause => excerpt(clause, normalize(item.anchor)) && excerpt(clause, normalize(item.value)))
 }
 
-function grounded(content: string, route: string, item: z.output<typeof fact>) {
-  if (item.route !== route) return false
+function rejectReason(content: string, route: string, item: z.output<typeof fact>): Reason | undefined {
+  if (item.route !== route) return 'scope'
   const message = normalize(content)
   const label = /^[\p{L}\p{M}][\p{L}\p{M} /'-]*$/u
-  if (![item.subject, item.property].every(field => label.test(field))) return false
-  if (item.anchor && !sameClaim(message, item)) return false
+  if (![item.subject, item.property].every(field => label.test(field))) return 'label'
   const fields = [item.subject, item.property, item.value, item.anchor]
-  if (fields.some(field => sensitive(field) || normalize(field) === message)) return false
-  return excerpt(message, normalize(item.value))
+  if (fields.some(field => sensitive(field) || normalize(field) === message)) return 'safety'
+  if (!excerpt(message, normalize(item.value))) return 'quote'
+  if (item.anchor && !sameClaim(message, item)) return 'anchor'
 }
 
 function unique(facts: ChatCapture['facts']) {
@@ -128,22 +166,22 @@ export function chatCaptureTools(
   const proposal = () => pending
   const route = page(content)
   if (!sourceId || !accountKey || route === undefined) return { registry: tools, proposal }
+  const empty: ChatCapture = { route, sourceId, accountKey, revision: digest(content.trim()), facts: [] }
   const registry: ProjectChatTools = {
     definitions: [...tools.definitions, definition],
     capabilities: [...tools.capabilities, { name: definition.name, kind: 'editable draft', output: 'local only' }],
     async execute(name, raw) {
       if (name !== definition.name) return tools.execute(name, raw)
-      const parsed = parse(raw)
-      if (pending || !parsed || !parsed.facts.every(item => grounded(content, route, item)))
-        return { status: 'invalid' }
-      pending = { sourceId, accountKey, revision: digest(content.trim()), facts: unique(parsed.facts) }
+      if (pending) return { status: 'invalid' }
+      const parsed = parse(raw, content, route)
+      pending = { ...empty, facts: unique(parsed.facts) }
       return {
         status: 'ok',
         requiresReview: true,
         projection: { status: 'local_only' },
-        result: { text: parsed.reply, records: [chatCaptureMarker(sourceId)] },
+        result: { text: summary(parsed), records: [chatCaptureMarker(sourceId)] },
       }
     },
   }
-  return { registry, proposal }
+  return { registry, proposal, empty }
 }

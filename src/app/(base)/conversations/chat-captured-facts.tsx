@@ -115,7 +115,9 @@ export function ChatCapturedFacts({ context, sourceId }: Props) {
             busy={busy}
             decide={input => update(() => reviewCorrection(context, input))}
           />
-          {!current.rows.length && <p>No facts available for this account and message.</p>}
+          {!current.rows.length && (
+            <p>No facts recorded for this message. Review any proposed change above or use Record in Project memory.</p>
+          )}
           {current.rows.map(entry => (
             <CapturedFact
               key={entry.id}

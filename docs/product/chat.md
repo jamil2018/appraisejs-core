@@ -27,6 +27,12 @@ are listed, dismiss unrelated links first. **Keep original assertion** rejects a
 to the same field. A differently labeled claim stays provisional. Forgetting a proposal alone
 does not restore trust in the original.
 
+If a reply reports skipped input, Appraise kept only the proposals it could validate. A possible
+change can still put an earlier assertion on hold, even if the reply has no capture call.
+**Review captured facts** can show a sentence from your own message for recovery. Confirm only
+if the sentence is accurate, complete and certain. Unverified inferences require separate
+verification. Use **Keep original assertion** for a false alarm.
+
 Capture and matching can miss changes. If the expected review is missing, check **Project memory**
 and use **Record** with **Corrects** to link the exact assertion and the new source. Check the
 route and account before relying on a rule. A confirmed Chat assertion never approves a Journey criterion.

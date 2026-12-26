@@ -67,6 +67,28 @@ function recordKey(record: ConversationRecord) {
   return JSON.stringify([record.kind, record.id, record.destination, record.reportStepId, record.stepReference])
 }
 
+// Only the offered, local, terminal capture has its own bounded argument
+// decoder. Other calls must still pass the shared 2048-character validator.
+const namedCapture = z.object({ type: z.literal('function_call'), name: z.literal(localCaptureName) })
+function blockedCapture(actions: unknown[]) {
+  const captureIssue = actions.length === 1 ? ('capture-envelope' as const) : ('mixed-actions' as const)
+  return { status: 'invalid_tool' as const, captureIssue }
+}
+const captureCall = chatGptFunctionCall.extend({ name: z.literal(localCaptureName), arguments: z.string() })
+async function completeCapture(
+  call: z.output<typeof captureCall>,
+  tools: ProjectChatTools,
+  current: () => Promise<boolean>,
+  signal: AbortSignal,
+) {
+  if (!(await untilAborted(signal, current))) return { status: 'connect' as const }
+  const result = await untilAborted(signal, () => tools.execute(call.name, call.arguments))
+  signal.throwIfAborted()
+  if (result.status !== 'ok' || !result.requiresReview || result.projection.status !== 'local_only')
+    return { status: 'invalid_tool' as const }
+  return { status: 'completed' as const, text: result.result.text, records: result.result.records }
+}
+
 export async function settleProjectChat(
   firstOutput: unknown[],
   input: Array<{ role: string; content: string }>,
@@ -110,10 +132,16 @@ export async function settleProjectChat(
       if (!actions.length) {
         if (observations.length) return settle()
         const text = replyText(output).slice(0, 7900)
-        return text ? ({ status: 'completed', text } as const) : ({ status: 'unconfirmed' } as const)
+        return text
+          ? ({ status: 'completed', text, ...(offerCapture ? { captureOmitted: true as const } : {}) } as const)
+          : ({ status: 'unconfirmed' } as const)
       }
       if (calls.size === projectChatToolLimit)
         return settle('The per-message tool limit was reached. Send a follow-up to continue.')
+      const capture = offerCapture && actions.length === 1 && captureCall.safeParse(actions[0]).data
+      if (capture && !calls.has(capture.call_id))
+        return await completeCapture(capture, projectTools, accountIsCurrent, signal)
+      if (offerCapture && actions.some(item => namedCapture.safeParse(item).success)) return blockedCapture(actions)
       const batch = z
         .array(chatGptFunctionCall)
         .max(projectChatToolLimit - calls.size)
@@ -146,17 +174,8 @@ export async function settleProjectChat(
           ? settle('The ChatGPT connection changed. Send a new message after reconnecting.')
           : { status: 'connect' as const }
 
-      // Discovery returns names only. Once a registry operation runs, even a
-      // local-only receipt must prevent capture for the rest of this turn.
-      const capture = batch.data.find(call => call.name === localCaptureName)
-      if (capture) {
-        if (parallel || !offerCapture) return invalid()
-        const result = await untilAborted(signal, () => projectTools.execute(capture.name, capture.arguments))
-        signal.throwIfAborted()
-        if (result.status !== 'ok' || !result.requiresReview || result.projection.status !== 'local_only')
-          return invalid()
-        return { status: 'completed' as const, text: result.result.text, records: result.result.records }
-      }
+      // Never accept capture in a mixed batch, on replay or after a project operation.
+      if (batch.data.some(call => call.name === localCaptureName)) return invalid()
       const discovery = batch.data.find(call => call.name === 'discover_tools')
       if (discovery) {
         if (!catalogue || parallel || calls.size >= projectChatToolLimit) return invalid()

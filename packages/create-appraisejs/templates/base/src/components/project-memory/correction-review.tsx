@@ -19,30 +19,44 @@ function citation(entry: Entry) {
   )
 }
 
+function Evidence({ candidate, recovery }: { candidate?: Entry; recovery?: { sourceId: string; value: string } }) {
+  if (recovery) return <p>From your message · {recovery.value}</p>
+  if (!candidate) return null
+  return (
+    <>
+      {citation(candidate)}
+      <p className="text-xs text-muted-foreground">
+        Dismissing a change to the same field moves the proposed value to history. Other proposals stay unconfirmed.
+      </p>
+    </>
+  )
+}
+function reviewHint(relation: string) {
+  if (relation === 'UNVERIFIED') return 'Verify this uncertain statement before recording a change.'
+  if (relation === 'CAPACITY') return 'Memory is full. Review existing entries before recording a change.'
+  return 'Source unavailable'
+}
 function Change({
   prior,
   candidateId,
   relation,
+  recovery,
   view,
   busy,
   decide,
-}: Props & { prior: Entry; candidateId: string; relation: string }) {
+}: Props & { prior: Entry; candidateId: string; relation: string; recovery?: { sourceId: string; value: string } }) {
   const candidate = view.entries.find(e => e.id === candidateId && e.pendingReview)
   const input = { binding: view.binding, priorId: prior.id, candidateId }
+  const available = candidate || (recovery && relation === 'RECHECK')
   const multiple = prior.reviews?.length !== 1
   return (
     <div className="space-y-1 border-t pt-2">
       <p className="text-xs text-muted-foreground">
-        {relation} · {candidate ? 'Unconfirmed' : 'Source unavailable'}
+        {relation} · {available ? 'Unconfirmed' : reviewHint(relation)}
       </p>
-      {candidate && citation(candidate)}
-      {candidate && (
-        <p className="text-xs text-muted-foreground">
-          Dismissing a change to the same field moves the proposed value to history. Other proposals stay unconfirmed.
-        </p>
-      )}
+      <Evidence candidate={candidate} recovery={recovery} />
       <div className="flex flex-wrap gap-1">
-        {candidate && !multiple && !view.limited && (
+        {available && !multiple && !view.limited && (
           <Button
             type="button"
             size="sm"
@@ -71,7 +85,13 @@ export function CorrectionReview(props: Props) {
   const { view, sourceId } = props
   const ids = new Set(view.entries.filter(e => e.sourceId === sourceId).map(e => e.id))
   return view.entries
-    .filter(e => e.reviews && (!sourceId || ids.has(e.id) || e.reviews.some(r => ids.has(r.candidateId))))
+    .filter(
+      e =>
+        e.reviews &&
+        (!sourceId ||
+          ids.has(e.id) ||
+          e.reviews.some(r => ids.has(r.candidateId) || r.recovery?.sourceId === sourceId)),
+    )
     .map(prior => (
       <section
         className="space-y-2 rounded-lg border border-border p-2"

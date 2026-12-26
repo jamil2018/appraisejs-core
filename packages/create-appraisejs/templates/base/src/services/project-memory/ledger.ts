@@ -292,7 +292,7 @@ export async function snapshot(db: DB, scope: Scope, index = false) {
     stored.rows.map(r => resolve(r, live, linked, versions)),
     stored.retired,
   )
-  await applyReviews(db, scope.projectId, partition(scope), entries)
+  await applyReviews(db, scope.projectId, partition(scope), entries, linked, scope.accountKey)
   for (const e of entries) {
     if (stored.limited || (incompleteRules && e.kind === 'REQUIREMENT')) {
       e.shareable = false
@@ -448,6 +448,27 @@ export async function reconcile(db: DB, scope: Scope, input: ReviewDecision, vie
   if (!prior?.reviews?.some(r => r.candidateId === candidateId)) throw Error('No pending change')
   const entitlement = partition(scope)
   if (input.choice === 'keep') return dismiss(db, scope, view, prior, candidateId)
+  const proposed = prior.reviews.find(r => r.candidateId === candidateId && r.relation === 'RECHECK')?.recovery
+  if (proposed && prior.reviews.length === 1) {
+    const messages = await chatSources(db, scope.projectId, scope.accountKey, [proposed.sourceId])
+    await save(
+      db,
+      scope,
+      {
+        ...proposed,
+        subject: prior.subject,
+        property: prior.property,
+        route: prior.route,
+        environmentId: prior.environmentId,
+        predecessor: prior.id,
+        confirm: true,
+        kind: 'ASSERTION',
+        binding: input.binding,
+      },
+      { ...view, messages },
+    )
+    return
+  }
   const candidate = view.entries.find(e => e.id === candidateId)
   if (
     !candidate?.pendingReview ||
@@ -498,10 +519,14 @@ export function commitChatCapture(projectId: string, capture: ChatCapture): Capt
         kind: { in: ['ASSERTION', 'INFERENCE'] },
       },
     })
-    if (used + facts.length > 400) return
+    const full = used + facts.length > 400
     const view: Snapshot = { messages, entries: [], versions: new Map(), limited: false }
     const answers = []
     for (const fact of facts) {
+      if (full) {
+        answers.push({ fact })
+        continue
+      }
       const id = await record(
         db,
         scope,
@@ -510,6 +535,12 @@ export function commitChatCapture(projectId: string, capture: ChatCapture): Capt
       )
       answers.push({ fact, id })
     }
-    await linkCorrections(db, projectId, partition(scope), accountKey, answers)
+    await linkCorrections(
+      db,
+      { targetProjectId: projectId, entitlement: partition(scope), route: capture.route },
+      accountKey,
+      message,
+      answers,
+    )
   }
 }

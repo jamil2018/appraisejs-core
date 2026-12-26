@@ -160,14 +160,30 @@ Only the winning completed journal transition can persist provisional claims, sc
 source message, account and project. Captured pairs are excluded from automatic history.
 Capture grants the provider no ledger access and schedules no extra model call.
 
+The single offered capture call uses a dedicated 8,192-character JSON envelope. Other tools
+keep their existing limits. A valid short reply and each of one to six proposals are checked
+independently. A bad proposal cannot authorize an action or suppress its valid siblings.
+Diagnostics use only fixed validation categories and counts. Unknown envelopes, oversized data
+and malformed JSON yield zero proposals. Invalid call wrappers, replay, mixed actions or
+attempts after a project operation still fail closed.
+
 The provider classifies a current claim as NEW, COMPLEMENT, CORRECTION or EXCEPTION.
-Only the latter two on an assertion request local reconciliation. For cross-label matches
+The latter two on an assertion request typed reconciliation. For cross-label matches
 the short anchor must occur in the same sentence as the excerpt. The local resolver checks
 direct Chat assertions in the same account, project, exact route and environment scope.
 It prefers an exact key, then a specific multiword anchor with a matching property, then
 other matches to that anchor. It can check words immediately before a previously clipped
 value in its unchanged linked message. Matching is conservative and can miss synonyms or
 flag independent rules. No prior ID or content returns through ordinary Chat.
+
+For eligible ordinary replies with omitted, rejected or differently classified proposals, a
+local comparison can also hold an earlier direct Chat assertion. It looks for three distinct
+shared words of four or more characters including an adjacent pair in one changed declarative
+sentence. An unchanged short excerpt can be expanded from its unique source sentence.
+This cannot establish semantic equivalence, detect intent reliably or prove a contradiction.
+The local review can recover a bounded sentence from the current, still-authorized message.
+No message content is copied to the hold. A matching inference or exhausted capture budget
+allows no direct replacement from that hold. Reviews can outlive the recent message picker.
 
 A pending link stores opaque revision IDs. The earlier assertion becomes disputed and
 unshareable, including under an older authorization. Alternative claims remain unconfirmed.
