@@ -20,7 +20,6 @@ export type NativeProviderStatus = {
   attemptId?: string
   message?: string
   requiresDisconnect?: true
-  hostUnsupported?: true
 }
 
 type SettingsProps<T extends NativeProviderStatus> = {
@@ -149,7 +148,7 @@ export function NativeProviderSettings<T extends NativeProviderStatus>(props: Se
         />
       }
     >
-      {status.state === 'unavailable' && !status.hostUnsupported && <SetupLink {...props.setup} />}
+      {status.state === 'unavailable' && <SetupLink {...props.setup} />}
     </ProviderConnectionCard>
   )
 }

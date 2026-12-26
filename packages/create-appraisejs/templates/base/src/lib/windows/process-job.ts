@@ -163,12 +163,13 @@ export function spawnInWindowsJob(executable: string, args: string[]): { child: 
 
 /**
  * Start an executable that cannot start other programs or write outside directories labelled for low
- * integrity. Standard input, output and error are pipes.
+ * integrity. Standard input, output and error are pipes. A caller whose executable needs a helper
+ * program raises the limit with maxHelpers, and everything it starts stays confined.
  */
 export function spawnConfinedWindowsProcess(
   executable: string,
   args: string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv },
+  { maxHelpers = 0, ...options }: { cwd: string; env: NodeJS.ProcessEnv; maxHelpers?: number },
 ): { child: ChildProcessWithoutNullStreams; job: WindowsJob } {
   // Detached means no console. Otherwise Windows can start a console host inside the job, which
   // takes the target's place under the limit whenever it loses the race with the assignment below.
@@ -180,8 +181,8 @@ export function spawnConfinedWindowsProcess(
   })
   child.on('error', () => undefined)
   try {
-    // One for the gate and one for the target. The kernel refuses a third.
-    const job = createJob(child, 2)
+    // One for the gate and one for the target. The kernel refuses any more.
+    const job = createJob(child, 2 + maxHelpers)
     lowerIntegrity(loadedNative(), child)
     child.send({ executable, args, options: { ...noConsole, stdio: 'inherit' } }, () => undefined)
     return { child: child as ChildProcess as ChildProcessWithoutNullStreams, job }

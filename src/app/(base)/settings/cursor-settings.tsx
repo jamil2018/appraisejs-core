@@ -11,7 +11,7 @@ import type { CursorConnectionStatus } from '@/services/provider-connection/curs
 import { NativeProviderSettings } from './native-provider-settings'
 
 const description: Record<CursorConnectionStatus['state'], string> = {
-  unavailable: 'Set up a verified Grok Build CLI bundle on this Mac to connect.',
+  unavailable: 'Set up a verified Grok Build CLI bundle on this computer to connect.',
   disconnected: 'Connect Grok Build for project lookups in chat.',
   authorizing: 'Finish sign-in in your browser. If you closed the tab, cancel sign-in here to try again.',
   connected: 'Connected. Open a project chat to review and send a Grok Build lookup.',

@@ -10,13 +10,24 @@ import { promisify } from 'node:util'
 
 import { openProviderLookupEgress } from './claude-code-egress'
 import {
+  type CursorPlatform,
   cursorReleaseArchitecture,
   downloadCursorRelease,
   maxCursorArchiveBytes,
   resolveCursorRelease,
 } from './cursor-cli-release'
 import { startCursorCommand } from './cursor-process'
-import { cursorPrivateDirectory, withEncryptedCursorProfile } from './cursor-profile'
+import {
+  openWindowsSignInPage,
+  runWindowsTar,
+  startWindowsCursorCommand,
+  stopWindowsCursorCommands,
+  verifyWindowsEncryption,
+  windowsCursorEnvironment,
+  windowsCursorHasSignIn,
+  withWindowsCursorProfile,
+} from './cursor-cli-windows'
+import { cursorPrivateDirectory, isCursorPrivate, withEncryptedCursorProfile } from './cursor-profile'
 
 const execute = promisify(execFile)
 const maxOutputBytes = 256 * 1024
@@ -72,6 +83,43 @@ const lookupSandbox = `(version 1)
 ${privateFiles}
 (deny file-write* (subpath (param "WORKSPACE_CONFIG")))`
 
+type Launch = {
+  bundle: string
+  args: string[]
+  cwd: string
+  profile: string
+  env: NodeJS.ProcessEnv
+  /** A lookup reaches the network through this relay only. Other commands connect directly. */
+  lookup?: { egressPort: number; workspaceConfig: string }
+}
+
+const onWindows = () => platform() === 'win32'
+
+function startOnMac(sandbox: string, { bundle, args, cwd, profile, env, lookup }: Launch, signal?: AbortSignal) {
+  const node = path.join(bundle, 'node')
+  const parameters = {
+    NODE: node,
+    BUNDLE: bundle,
+    PROFILE: profile,
+    SCRATCH: cwd,
+    ...(lookup && { WORKSPACE_CONFIG: lookup.workspaceConfig, EGRESS: `localhost:${lookup.egressPort}` }),
+  }
+  const definitions = Object.entries(parameters).flatMap(([name, value]) => ['-D', `${name}=${value}`])
+  const command = [...definitions, '-p', sandbox, node, path.join(bundle, 'index.js'), ...args]
+  return startCursorCommand(process.execPath, sandboxExecutable, command, { cwd, env }, signal)
+}
+
+function start(sandbox: string, launch: Launch, signal?: AbortSignal) {
+  if (!onWindows()) return startOnMac(sandbox, launch, signal)
+  const { bundle, args, cwd, env } = launch
+  return startWindowsCursorCommand(
+    path.join(bundle, 'node.exe'),
+    [path.join(bundle, 'index.js'), ...args],
+    { cwd, env },
+    signal,
+  )
+}
+
 export type CursorAuthCommand = 'status' | 'login' | 'logout'
 export type CursorAuthReply = { exitCode: number; output: string }
 export type CursorCli = {
@@ -109,8 +157,7 @@ export async function stageCursorRelease(url: string, digest: string, archive: s
   const cached = directory && path.join(directory, 'release.tar.gz')
   if (cached) {
     try {
-      const info = await lstat(cached)
-      if (info.isFile() && info.nlink === 1 && info.uid === process.getuid?.() && !(info.mode & 0o077)) {
+      if (isCursorPrivate(cached, await lstat(cached), 'file')) {
         await copyPinnedArchive(cached, archive)
         await verifyArchive(archive, digest)
         return
@@ -145,45 +192,59 @@ function verifyTarEntries(output: string) {
   }
 }
 
-async function probeCursorAcp(bundle: string, node: string, entry: string) {
+// The confined Windows process cannot write to its own executable or, unlike on macOS, to its scratch folder.
+async function temporaryDirectory(name: string, parent = tmpdir()) {
+  const prefix = path.join(await realpath(parent), name)
+  return onWindows() ? cursorPrivateDirectory(prefix + randomUUID()) : mkdtemp(prefix)
+}
+
+function removeDirectory(directory: string) {
+  // Windows can hold a file for a moment after its last process has ended.
+  return rm(directory, { recursive: true, force: true, ...(onWindows() && { maxRetries: 5 }) })
+}
+
+function cursorEnvironment(profile: string, config: string, temp: string): NodeJS.ProcessEnv {
+  return {
+    NODE_ENV: 'production',
+    HOME: profile,
+    CURSOR_CONFIG_DIR: config,
+    CURSOR_DATA_DIR: config,
+    CURSOR_INVOKED_AS: 'agent',
+    NODE_DISABLE_COMPILE_CACHE: '1',
+    NO_COLOR: '1',
+    ...(onWindows()
+      ? windowsCursorEnvironment(profile, temp)
+      : {
+          AGENT_CLI_CREDENTIAL_STORE: 'file',
+          TMPDIR: temp,
+          PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+          LANG: 'en_US.UTF-8',
+        }),
+  }
+}
+
+async function startAcpProbe(bundle: string, scratch: string) {
+  const profile = onWindows()
+    ? await cursorPrivateDirectory(path.join(scratch, 'profile'), { writableAtLowIntegrity: true })
+    : scratch
+  return start(
+    `${authSandbox}\n(deny network*)\n(deny process-exec (literal "/usr/bin/open"))`,
+    {
+      bundle,
+      args: ['--disable-auto-update', '--mode', 'ask', 'acp'],
+      cwd: scratch,
+      profile,
+      env: cursorEnvironment(profile, profile, profile),
+    },
+    AbortSignal.timeout(onWindows() ? 30_000 : 8_000),
+  )
+}
+
+async function probeCursorAcp(bundle: string) {
   // Keep the path short enough for Grok Build's local IPC socket paths.
-  const scratch = await mkdtemp(path.join(await realpath('/tmp'), 'appraise-cursor-probe-'))
+  const scratch = await temporaryDirectory('appraise-cursor-probe-', onWindows() ? undefined : '/tmp')
   try {
-    const { child, stop } = startCursorCommand(
-      process.execPath,
-      sandboxExecutable,
-      [
-        '-D',
-        `NODE=${node}`,
-        '-D',
-        `BUNDLE=${bundle}`,
-        '-D',
-        `PROFILE=${scratch}`,
-        '-D',
-        `SCRATCH=${scratch}`,
-        '-p',
-        `${authSandbox}\n(deny network*)\n(deny process-exec (literal "/usr/bin/open"))`,
-        node,
-        entry,
-        '--disable-auto-update',
-        '--mode',
-        'ask',
-        'acp',
-      ],
-      {
-        cwd: scratch,
-        env: {
-          NODE_ENV: 'production',
-          PATH: '/usr/bin:/bin',
-          HOME: scratch,
-          CURSOR_CONFIG_DIR: scratch,
-          CURSOR_DATA_DIR: scratch,
-          TMPDIR: scratch,
-          NODE_DISABLE_COMPILE_CACHE: '1',
-        },
-      },
-      AbortSignal.timeout(8_000),
-    )
+    const { child, stop } = await startAcpProbe(bundle, scratch)
     const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
     child.on('error', error => child.stdout.destroy(error))
     child.stdin.on('error', error => child.stdout.destroy(error))
@@ -216,15 +277,36 @@ async function probeCursorAcp(bundle: string, node: string, entry: string) {
       await closed
     }
   } finally {
-    await rm(scratch, { recursive: true, force: true })
+    await removeDirectory(scratch)
   }
+}
+
+function runTar(args: string[]) {
+  if (onWindows()) return runWindowsTar(args)
+  return execute('/usr/bin/tar', args, {
+    maxBuffer: 1024 * 1024,
+    timeout: 30_000,
+    encoding: 'utf8',
+    env: { NODE_ENV: 'production', PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+  }).then(({ stdout }) => stdout)
+}
+
+async function unpackBundle(archive: string, bundle: string) {
+  verifyTarEntries(await runTar(['-tvf', archive]))
+  await runTar(['-xf', archive, '--strip-components', '1', '-C', bundle])
+  await rm(archive)
+  const node = await lstat(path.join(bundle, onWindows() ? 'node.exe' : 'node'))
+  const entry = await lstat(path.join(bundle, 'index.js'))
+  // Windows has no executable bit.
+  if (!node.isFile() || !entry.isFile() || !(onWindows() || node.mode & 0o100))
+    throw new Error('Invalid Grok Build CLI entry point.')
 }
 
 async function stageBundle(
   image: { kind: 'pinned'; source: string; digest: string } | { kind: 'release'; url: string; digest: string },
 ) {
-  const bundle = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-cursor-bundle-'))
-  const archive = path.join(bundle, 'cursor.tar.gz')
+  const bundle = await temporaryDirectory('appraise-cursor-bundle-')
+  const archive = path.join(bundle, 'cursor-release')
   try {
     if (image.kind === 'release') {
       await stageCursorRelease(image.url, image.digest, archive, homedir())
@@ -232,36 +314,22 @@ async function stageBundle(
       await copyPinnedArchive(image.source, archive)
       await verifyArchive(archive, image.digest)
     }
-
-    const tarOptions = {
-      maxBuffer: 1024 * 1024,
-      timeout: 30_000,
-      encoding: 'utf8' as const,
-      env: { NODE_ENV: 'production' as const, PATH: '/usr/bin:/bin', LC_ALL: 'C' },
-    }
-    const { stdout } = await execute('/usr/bin/tar', ['-tvf', archive], tarOptions)
-    verifyTarEntries(stdout)
-    await execute('/usr/bin/tar', ['-xf', archive, '--strip-components', '1', '-C', bundle], tarOptions)
-    await rm(archive)
-
-    const nodePath = path.join(bundle, 'node')
-    const entryPath = path.join(bundle, 'index.js')
-    const node = await lstat(nodePath)
-    const entry = await lstat(entryPath)
-    if (!node.isFile() || !entry.isFile() || !(node.mode & 0o100))
-      throw new Error('Invalid Grok Build CLI entry point.')
-    if (image.kind === 'release') await probeCursorAcp(bundle, nodePath, entryPath)
+    await unpackBundle(archive, bundle)
+    if (image.kind === 'release') await probeCursorAcp(bundle)
     return bundle
   } catch (error) {
-    await rm(bundle, { recursive: true, force: true })
+    await removeDirectory(bundle)
     throw error
   }
 }
 
 type StagedBundle = { directory: string; key: string; digest: string; active: number; retired: boolean }
 
+const platforms: Partial<Record<NodeJS.Platform, CursorPlatform>> = { darwin: 'darwin', win32: 'windows' }
+
 function cursorSource() {
-  if (platform() !== 'darwin') return
+  const system = platforms[platform()]
+  if (!system) return
   const source = process.env.APPRAISE_CURSOR_CLI_ARCHIVE
   const digest = process.env.APPRAISE_CURSOR_CLI_SHA256
   if (source !== undefined || digest !== undefined) {
@@ -270,12 +338,13 @@ function cursorSource() {
     }
   } else {
     const architecture = cursorReleaseArchitecture(arch())
-    if (architecture) return { kind: 'release' as const, architecture }
+    if (architecture) return { kind: 'release' as const, system, architecture }
   }
 }
 
 export async function cursorCanConnectWithoutProfile() {
   if (cursorSource()?.kind !== 'release') return false
+  if (onWindows()) return !(await windowsCursorHasSignIn())
   try {
     await lstat(path.join(homedir(), '.appraise-cursor', 'encrypted-profile'))
     return false
@@ -292,9 +361,10 @@ function createBundleResolver() {
   let ready = false
   const directories = new Set<string>()
   process.once('exit', () => {
+    if (onWindows()) stopWindowsCursorCommands()
     for (const directory of directories) {
       try {
-        rmSync(directory, { recursive: true, force: true })
+        rmSync(directory, { recursive: true, force: true, ...(onWindows() && { maxRetries: 5 }) })
       } catch {
         // The verified stages are private to the local OS user.
       }
@@ -303,7 +373,7 @@ function createBundleResolver() {
 
   async function discard(bundle: StagedBundle) {
     if (!bundle.retired || bundle.active) return
-    await rm(bundle.directory, { recursive: true, force: true })
+    await removeDirectory(bundle.directory)
       .then(() => directories.delete(bundle.directory))
       .catch(() => undefined)
   }
@@ -321,7 +391,9 @@ function createBundleResolver() {
     checkedSource = sourceKey
     pending = (async () => {
       const image =
-        source.kind === 'release' ? { kind: source.kind, ...(await resolveCursorRelease(source.architecture)) } : source
+        source.kind === 'release'
+          ? { kind: source.kind, ...(await resolveCursorRelease(source.system, source.architecture)) }
+          : source
       const key = JSON.stringify(image)
       if (current?.key === key) return current
       const directory = await stageBundle(image)
@@ -368,35 +440,30 @@ async function withCursorWorkspace<T>(
   isolateSelection = false,
 ) {
   markChat('profileStart')
-  return withEncryptedCursorProfile(async profile => {
+  const withProfile = onWindows() ? withWindowsCursorProfile : withEncryptedCursorProfile
+  return withProfile(async profile => {
     markChat('profileReady')
-    const privateTemp = await cursorPrivateDirectory(path.join(profile, '.tmp'))
-    const cwd = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-cursor-'))
+    const inProfile = { writableAtLowIntegrity: true }
+    const privateTemp = await cursorPrivateDirectory(path.join(profile, '.tmp'), inProfile)
+    const cwd = await temporaryDirectory('appraise-cursor-')
     let ephemeralConfig: string | undefined
     try {
       // Grok Build persists ACP model switches. Keep Journey selection private to
-      // this operation while its file credential store still resolves from HOME.
+      // this operation while its credential store still resolves from the profile.
       if (isolateSelection) ephemeralConfig = await mkdtemp(path.join(profile, '.acp-'))
-      const config = ephemeralConfig ?? (await cursorPrivateDirectory(path.join(profile, '.cursor')))
-      const env: NodeJS.ProcessEnv = {
-        NODE_ENV: 'production',
-        HOME: profile,
-        CURSOR_CONFIG_DIR: config,
-        CURSOR_DATA_DIR: config,
-        AGENT_CLI_CREDENTIAL_STORE: 'file',
-        CURSOR_INVOKED_AS: 'agent',
-        TMPDIR: privateTemp,
-        NODE_DISABLE_COMPILE_CACHE: '1',
-        PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
-        LANG: 'en_US.UTF-8',
-        NO_COLOR: '1',
-      }
-      return await run({ cwd, profile, config, env })
+      const config = ephemeralConfig ?? (await cursorPrivateDirectory(path.join(profile, '.cursor'), inProfile))
+      return await run({ cwd, profile, config, env: cursorEnvironment(profile, config, privateTemp) })
     } finally {
-      await rm(cwd, { recursive: true, force: true }).catch(() => undefined)
-      if (ephemeralConfig) await rm(ephemeralConfig, { recursive: true, force: true })
+      await removeDirectory(cwd).catch(() => undefined)
+      if (ephemeralConfig) await removeDirectory(ephemeralConfig)
     }
   })
+}
+
+// Each account check on Windows also starts Windows PowerShell to decrypt the sign-in.
+function accountTimeout(command: CursorAuthCommand) {
+  if (command === 'login') return 300_000
+  return onWindows() ? 30_000 : 8_000
 }
 
 function collectAccountReply(child: ChildProcessWithoutNullStreams, stop: () => void, timeout: number) {
@@ -436,39 +503,18 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
   const stage = await resolveBundle()
   if (!stage) return undefined
   const bundle = stage.directory
-  const node = path.join(bundle, 'node')
-  const entry = path.join(bundle, 'index.js')
   return {
     bundleSha256: stage.digest,
     auth(command, signal, onLaunch) {
       return withBundle(stage, () =>
-        withCursorWorkspace(({ cwd, env, profile }) => {
+        withCursorWorkspace(async ({ cwd, env, profile }) => {
+          if (command === 'login' && onWindows()) await verifyWindowsEncryption({ cwd, env }, signal)
           markChat('launch')
-          const { child, stop } = startCursorCommand(
-            process.execPath,
-            sandboxExecutable,
-            [
-              '-D',
-              `NODE=${node}`,
-              '-D',
-              `BUNDLE=${bundle}`,
-              '-D',
-              `PROFILE=${profile}`,
-              '-D',
-              `SCRATCH=${cwd}`,
-              '-p',
-              authSandbox,
-              node,
-              entry,
-              '--disable-auto-update',
-              command,
-              ...(command === 'status' ? ['--format', 'json'] : []),
-            ],
-            { cwd, env },
-            signal,
-          )
-          if (onLaunch) child.once('spawn', onLaunch)
-          return collectAccountReply(child, stop, command === 'login' ? 300_000 : 8_000)
+          const args = ['--disable-auto-update', command, ...(command === 'status' ? ['--format', 'json'] : [])]
+          const started = start(authSandbox, { bundle, args, cwd, profile, env }, signal)
+          if (command === 'login' && onWindows()) openWindowsSignInPage(started, onLaunch)
+          else if (onLaunch) started.child.once('spawn', onLaunch)
+          return collectAccountReply(started.child, started.stop, accountTimeout(command))
         }),
       )
     },
@@ -481,7 +527,7 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
             deny: [
               'Read(**)',
               'Read(/**)',
-              `Read(${path.join(profile, '.cursor', 'auth.json')})`,
+              `Read(${onWindows() ? path.join(profile, 'AppData', '**') : path.join(profile, '.cursor', 'auth.json')})`,
               'Write(**)',
               'Write(/**)',
               'Shell(*)',
@@ -512,37 +558,17 @@ export async function resolveCursorCli(): Promise<CursorCli | undefined> {
           try {
             signal.throwIfAborted()
             markChat('launch')
-            const { child, stop } = startCursorCommand(
-              process.execPath,
-              sandboxExecutable,
-              [
-                '-D',
-                `NODE=${node}`,
-                '-D',
-                `BUNDLE=${bundle}`,
-                '-D',
-                `PROFILE=${profile}`,
-                '-D',
-                `WORKSPACE_CONFIG=${workspaceConfig}`,
-                '-D',
-                `SCRATCH=${cwd}`,
-                '-D',
-                `EGRESS=localhost:${egress.port}`,
-                '-p',
-                lookupSandbox,
-                node,
-                entry,
-                '--disable-auto-update',
+            const { child, stop } = start(
+              lookupSandbox,
+              {
+                bundle,
                 // ACP requires a trust decision before session/new. cwd is the fresh
                 // Appraise scratch directory above, never the user's project.
-                '--trust',
-                '--mode',
-                'ask',
-                'acp',
-              ],
-              {
+                args: ['--disable-auto-update', '--trust', '--mode', 'ask', 'acp'],
                 cwd,
+                profile,
                 env: { ...env, HTTP_PROXY: egress.proxy, HTTPS_PROXY: egress.proxy, NODE_USE_ENV_PROXY: '1' },
+                lookup: { egressPort: egress.port, workspaceConfig },
               },
               signal,
             )

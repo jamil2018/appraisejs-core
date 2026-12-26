@@ -58,9 +58,7 @@ export function observeNativeJourneyConnection(
   if (!managedJourneyProviderEnabled(provider))
     return view('unavailable', `${label} is not available for Journeys in this workspace.`, 'See options')
   let result: ManagedJourneyProviderObservation
-  if (connectionStatus.hostUnsupported)
-    result = view('unavailable', connectionStatus.message ?? `${label} cannot connect on this computer.`, 'See options')
-  else if (connectionStatus.state === 'unavailable')
+  if (connectionStatus.state === 'unavailable')
     result = view('install', `${label} needs setup on this computer.`, `Set up ${label}`)
   else if (connectionStatus.state === 'connected') result = view('ready', null, null)
   else if (connectionStatus.state === 'disconnected' || connectionStatus.state === 'authorizing')
