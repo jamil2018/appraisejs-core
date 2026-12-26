@@ -4729,7 +4729,7 @@ async function validateDurableExternalWorkLineage(
   const journey = await readJourney(authorization.journeyId, authorization.targetProjectId, tx)
   const authorizationPayload = validateFactoryAuthorization(authorization, journey, item)
   const persistedAssignment = JSON.parse(attempt.assignmentJson) as AssignmentManifest
-  const leaseExpiresAt = await readAssignedLeaseExpiry(attempt, journey.id, tx)
+  const leaseExpiresAt = await readAssignedLeaseExpiry(attempt, persistedAssignment.lease.expiresAt, journey.id, tx)
   const expectedAssignment = assignmentFromAuthorization(authorizationPayload, item, { ...attempt, leaseExpiresAt })
   assertPersistedAssignmentLineage(attempt, persistedAssignment, expectedAssignment, item)
   assertReplacementAssignmentLineage(attempt, persistedAssignment, expectedAssignment)

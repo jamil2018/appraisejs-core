@@ -9,9 +9,11 @@ export const endedRequestRetryEventType = 'ENDED_REQUEST_RETRY_REQUESTED'
  */
 export async function readAssignedLeaseExpiry(
   attempt: Pick<QualityJourneyWorkAttempt, 'id' | 'leaseId' | 'leaseExpiresAt'>,
+  assignedExpiry: string,
   journeyId: string,
   tx: Prisma.TransactionClient,
 ) {
+  if (attempt.leaseExpiresAt.toISOString() === assignedExpiry) return attempt.leaseExpiresAt
   const retries = await tx.qualityJourneyEvent.findMany({
     where: { journeyId, eventType: endedRequestRetryEventType },
     select: { payloadJson: true },
