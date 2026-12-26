@@ -102,7 +102,8 @@ export async function bindChatGptJourneySender(
   if (!models.some(option => option.value === model))
     throw new ServiceError('The selected model is unavailable to this Journey’s ChatGPT account.', 'CONFLICT')
   let dispatched = false
-  let completed = false
+  // Cleared only while a sent request can still produce a reply.
+  let ended = true
   return {
     accountKey,
     model,
@@ -111,7 +112,7 @@ export async function bindChatGptJourneySender(
     assertCurrentAccount: () => {
       if (chatGptConnection.generation !== generation) throw changed()
     },
-    cleanupVerified: () => completed,
+    requestEnded: () => ended,
     async run(
       prompt: string,
       outputSchema: object | undefined,
@@ -158,6 +159,7 @@ export async function bindChatGptJourneySender(
         session && scope ? await openResponseTurn(session, 'journey', token, model, signal, verify) : undefined
       let eligible = false
       try {
+        ended = false
         const response = turn
           ? turn.send(body)
           : await fetch('https://api.openai.com/v1/responses', {
@@ -180,9 +182,9 @@ export async function bindChatGptJourneySender(
             reportProgress?.('RESPONSE_STARTED')
           }
         })
+        ended = true
         if (result?.type !== 'response.completed' || result.response.status !== 'completed')
           throw new ServiceError('ChatGPT did not confirm a completed Journey proposal.', 'CONFLICT')
-        completed = true
         const candidates = (result.response.output ?? []).filter(
           item => !z.object({ type: z.literal('reasoning') }).safeParse(item).success,
         )
@@ -197,7 +199,9 @@ export async function bindChatGptJourneySender(
         eligible = true
         return proposal
       } catch (error) {
-        throw asChatGptRequestError(error) ?? error
+        const failure = asChatGptRequestError(error)
+        if (failure?.ended) ended = true
+        throw failure ?? error
       } finally {
         turn?.finish(eligible)
       }

@@ -57,6 +57,10 @@ If a ChatGPT request fails, Chat and the Journey stage show the reason, such as 
 an unavailable model or a setting that OpenAI does not accept. Appraise writes this explanation itself. It never
 shows or saves OpenAI's original message, because that text can include account details.
 
+If OpenAI refuses or ends a Journey request, fix the cause and choose **Try again** on the Journey. Appraise sends
+the same step again with the Journey's saved model. The failed step does not hold a worker while you decide. If the
+connection drops or times out, Appraise cannot tell whether OpenAI received the request, so it does not offer a retry.
+
 ## Next step
 
 Choose the provider and model separately for a [Journey](journey.md). Review the

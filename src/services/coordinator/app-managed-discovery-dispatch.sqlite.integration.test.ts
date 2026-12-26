@@ -1,3 +1,4 @@
+import { refuseThenRetry } from '@/test/refused-chatgpt-request'
 import { canonicalContractJson } from '@/lib/catalog-contracts'
 import {
   captureAppManagedAnonymousDiscovery,
@@ -446,9 +447,11 @@ describe('app-managed Discovery dispatch', () => {
     sender.run.mockClear()
     await expect(startAppManagedDiscovery({ ...f.input, role: 'SCOUT' }, f.client)).rejects.toThrow()
     await capture(f)
-    vi.stubGlobal('fetch', transport)
     for (const role of ['RESOURCE_EXPLORER', 'SCOUT'] as const) {
-      await expect(startAppManagedDiscovery({ ...f.input, role }, f.client)).resolves.toMatchObject({
+      const start = () => startAppManagedDiscovery({ ...f.input, role }, f.client)
+      await refuseThenRetry(f, role, start)
+      vi.stubGlobal('fetch', transport)
+      await expect(start()).resolves.toMatchObject({
         role,
         accepted: true,
       })

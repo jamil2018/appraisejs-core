@@ -1,3 +1,4 @@
+import { refuseThenRetry } from '@/test/refused-chatgpt-request'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { prepareM10AutomationFixture } from '@/test/m10-journey-fixture'
 import { failedExecution, reserveSyntheticExecution } from '@/test/m10-runtime-fixture'
@@ -198,6 +199,7 @@ describe('local managed Triager on migrated SQLite', () => {
       where: { id: f.scope.journeyId },
       data: { managedWorkerProvider: 'CHATGPT', managedChatGptAccountKey: plan.account, managedWorkerModel: model },
     })
+    await refuseThenRetry(f, 'TRIAGER', () => startAppManagedTriage(f.input, f.client))
     vi.stubGlobal('fetch', transport)
     await expect(startAppManagedTriage(f.input, f.client)).resolves.toMatchObject({ accepted: true })
     expect(await f.client.qualityJourneyTriageReport.count()).toBe(1)

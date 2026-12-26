@@ -180,7 +180,8 @@ export async function bindManagedJourneySender(
       // Every ServiceError here is worded by Appraise. Other errors can hold provider text, so they stay private.
       failureDetail: (error: unknown) =>
         error instanceof ServiceError ? error.message : 'ChatGPT’s reply was not in the form Appraise needs.',
-      cleanupVerified: () => sender.cleanupVerified(),
+      requestEnded: sender.requestEnded,
+      cleanupVerified: sender.requestEnded,
     }
   }
   if (provider === 'CLAUDE_CODE') {

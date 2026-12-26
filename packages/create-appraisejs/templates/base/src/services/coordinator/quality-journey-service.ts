@@ -3,6 +3,7 @@ import type { AnalysisBrowserGrant } from '@/lib/quality-journey/analysis-browse
 import { appManagedAnalysisCorrectionIssuanceSchema } from './app-managed-analysis-correction-contract'
 import { canRetryInterruptedDesign } from './app-managed-design-interruption'
 import { isDesignerPreSubmissionRejection } from './managed-scenario-coverage'
+import { readAssignedLeaseExpiry } from './ended-request-lease'
 import { recordSubmissionPayloadIdentity } from './quality-journey-submission-payload-observation'
 import { contendSharedResourceDomainsForJourneyCreation } from './quality-journey-shared-resource-guard-service'
 import {
@@ -4728,7 +4729,8 @@ async function validateDurableExternalWorkLineage(
   const journey = await readJourney(authorization.journeyId, authorization.targetProjectId, tx)
   const authorizationPayload = validateFactoryAuthorization(authorization, journey, item)
   const persistedAssignment = JSON.parse(attempt.assignmentJson) as AssignmentManifest
-  const expectedAssignment = assignmentFromAuthorization(authorizationPayload, item, attempt)
+  const leaseExpiresAt = await readAssignedLeaseExpiry(attempt, persistedAssignment.lease.expiresAt, journey.id, tx)
+  const expectedAssignment = assignmentFromAuthorization(authorizationPayload, item, { ...attempt, leaseExpiresAt })
   assertPersistedAssignmentLineage(attempt, persistedAssignment, expectedAssignment, item)
   assertReplacementAssignmentLineage(attempt, persistedAssignment, expectedAssignment)
   return { journey, authorization, persistedAssignment, receipt }
