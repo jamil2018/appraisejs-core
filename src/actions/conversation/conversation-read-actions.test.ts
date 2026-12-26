@@ -77,7 +77,8 @@ describe('ChatGPT lookup action', () => {
     expect(mocks.token).not.toHaveBeenCalled()
     mocks.token.mockResolvedValueOnce(undefined)
     expect(await runConversationChatGptLookup(input)).toMatchObject({ success: false, error: /connection changed/ })
-    expect(mocks.token).toHaveBeenCalledExactlyOnceWith(input.profileKey)
+    // The first read holds no access yet.
+    expect(mocks.token).toHaveBeenCalledExactlyOnceWith(input.profileKey, undefined)
     expect(mocks.verify).not.toHaveBeenCalled()
   })
 
