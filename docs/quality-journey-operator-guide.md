@@ -99,6 +99,13 @@ for evaluation. Live provider qualification is still pending.
    A missing record stops the check. Changing the records alone requires no new preparation.
    Earlier preparations with literal examples retain those values.
 
+   All criteria in one Journey are checked from the same page. Before approval, Appraise compares them with
+   the controls it observed and lists any it can’t check, such as criteria that need another address. On
+   protected pages, including a cart, checkout or account, it checks only what is visible. Choose
+   **Ask for criteria Appraise can check**, or use **Request change** on a criterion. Start a separate
+   Journey for each other page. If approved criteria still have no usable check, **Change the criteria** in
+   Scenario design sends them back for review. The earlier approval stays in the history.
+
    After a discussion, the active Journey card follows the latest chat. Approving a step updates the
    card there, with previous stages available above the discussion.
 

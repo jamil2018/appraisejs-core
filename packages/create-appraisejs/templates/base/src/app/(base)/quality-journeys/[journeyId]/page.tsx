@@ -6,6 +6,7 @@ import { readJourneyAccess } from '@/services/coordinator/journey-sign-in'
 import { JourneyAccess } from './journey-sign-in'
 import { readJourneyDesigner } from '@/services/coordinator/journey-design-service'
 import { JourneyDesigner } from './journey-designer'
+import { needsCriteriaChange } from '@/lib/quality-journey/designer'
 import { TemplateProvenance } from '@/components/quality-journey/template-provenance'
 import { getAppManagedAnonymousDiscoveryCaptureStatus } from '@/services/coordinator/app-managed-discovery-capture'
 import { getManagedScoutEvidenceReview } from '@/services/coordinator/app-managed-discovery-evidence'
@@ -565,6 +566,7 @@ function JourneyCurrentWork({
         <section id="analysis" tabIndex={-1} className="space-y-3">
           <AnalysisReviewControls
             compact={compactReview}
+            criteriaCheck={detail.designer?.criteriaCheck}
             discoveryReady={discoverySetup?.ready ?? true}
             needsTargetUrl={discoverySetup?.needsTargetUrl}
             suggestedTargetUrl={discoverySetup?.suggestedTargetUrl}
@@ -1080,7 +1082,9 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                     ? 'SEARCH_EXAMPLES'
                     : detail.designer?.retryInspection
                       ? 'RETRY'
-                      : (detail.designer?.discoveryRecovery ?? detail.designer?.status)
+                      : needsCriteriaChange(detail.designer)
+                        ? 'CRITERIA_CHANGE'
+                        : (detail.designer?.discoveryRecovery ?? detail.designer?.status)
       }
       discoveryCaptureStatus={detail.designer ? undefined : (detail.discoveryCaptureStatus ?? undefined)}
       awaitingReportReview={detail.operatorTriageAvailable}
@@ -1147,6 +1151,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   )
   const approvalReceipt =
     activeAnalysis?.decision?.decision === 'APPROVED' &&
+    stage !== 'ANALYSIS' &&
     !receiptInTranscript &&
     activeAnalysis.analysisRevisionId === journey.journey.activeRevisionIds.analysis ? (
       <AnalysisApprovalReceipt revision={activeAnalysis.revision} />

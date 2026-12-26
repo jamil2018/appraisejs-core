@@ -181,6 +181,10 @@ A user may append an immutable answer or answer correction only for a question o
 including before publication. Once approved, that revision rejects further answers: a changed analysis must go through the normal
 `REQUEST_ANALYSIS_REVISION` loop and a successor Analyzer assignment. A successor may cite resolved answer artifact IDs
 only from its immediate predecessor, preventing a hidden cross-revision answer import.
+An app-managed Journey can also return approved criteria from `DISCOVERY` to `ANALYSIS` while design has no result
+and neither discovery worker has started. This is an internal repair, not a public transition: it retires the unused
+discovery revision and records the user's `REQUEST_ANALYSIS_REVISION` against the approved revision. Its decision
+remains in the history and the successor needs a new approval.
 On that revision loop Appraise supersedes the completed Analyzer authorization with a new immutable authorization and
 provides a fresh worker only the exact predecessor charter, questions, and answers as artifact references; it never
 reuses a coordinator-held transcript or undisclosed database identifiers.

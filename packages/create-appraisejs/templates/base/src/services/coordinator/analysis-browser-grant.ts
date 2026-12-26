@@ -94,6 +94,16 @@ export async function checkBrowserScope(tx: Db, scope: Scope, grant: AnalysisBro
     throw new ServiceError('The environment changed. Review browser access again.', 'CONFLICT')
 }
 
+function startingPage(objective: string, base: URL) {
+  const explicit = pageFromBrief(objective)
+  if (explicit === null && (objective.match(/https?:\/\//gi)?.length ?? 0) > 1)
+    throw new ServiceError(
+      'This brief names several web addresses. A Journey checks one page. Keep one address and start another Journey for each of the others.',
+      'VALIDATION',
+    )
+  return explicit === undefined ? base : explicit && new URL(explicit)
+}
+
 export async function grantAnalysisBrowser(
   tx: Db,
   scope: Scope,
@@ -117,8 +127,7 @@ export async function grantAnalysisBrowser(
     throw new ServiceError('The environment changed. Review browser access again.', 'CONFLICT')
   const grant = { ...current, recheck: true }
   const base = new URL(grant.baseUrl)
-  const explicit = pageFromBrief(requirement.objective)
-  const start = explicit === undefined ? base : explicit && new URL(explicit)
+  const start = startingPage(requirement.objective, base)
   if (
     !start ||
     start.origin !== base.origin ||

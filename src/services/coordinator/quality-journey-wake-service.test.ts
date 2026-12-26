@@ -75,6 +75,7 @@ function fixture() {
       findFirst: vi.fn().mockResolvedValue({ sequence: 8 }),
       findMany: vi.fn().mockResolvedValue([{ payloadJson: JSON.stringify(issuance) }]),
     },
+    qualityJourneyArtifact: { findMany: vi.fn().mockResolvedValue([]) },
     qualityJourneyAnalysisRevision: { findFirst: vi.fn().mockResolvedValue(null) },
     qualityJourneyWorkAttempt: {
       findMany: vi.fn().mockResolvedValue([]),

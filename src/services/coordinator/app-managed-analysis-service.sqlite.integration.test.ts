@@ -1723,6 +1723,51 @@ describe('local managed Analysis dispatch', () => {
     expect(await f.client.qualityJourneyAnalysisRevision.count({ where: { journeyId: f.scope.journeyId } })).toBe(2)
   })
 
+  it('keeps accepting requested changes after the third version of the criteria', async () => {
+    const f = await ready()
+    let round = 0
+    sender.run.mockImplementation(async (prompt: string) => {
+      round++
+      const response = JSON.parse(output(prompt))
+      Object.assign(response.arguments.charter, {
+        charterId: 'charter-' + round,
+        analysisRevisionId: 'revision-' + round,
+      })
+      return JSON.stringify(response)
+    })
+    await startAppManagedAnalysis(f.input, f.client)
+    for (const version of [2, 3, 4, 5]) {
+      const { journey } = await getQualityJourney(f.scope, f.client)
+      const revision = await f.client.qualityJourneyAnalysisRevision.findFirstOrThrow({
+        where: { journeyId: f.scope.journeyId, artifactRevisionId: journey.activeRevisionIds.analysis },
+        include: { publication: true },
+      })
+      const { artifactId, artifactRevisionId: revisionId, contentHash } = revision
+      await requestQualityJourneyAnalysisRevision(
+        {
+          expectedReviewHash: revision.publication!.reviewHash,
+          command: {
+            schemaVersion: 'appraise.quality-journey/v1',
+            ...f.scope,
+            actor: 'USER',
+            command: 'REQUEST_ANALYSIS_REVISION',
+            commandId: 'change-' + version,
+            idempotencyKey: 'change-' + version,
+            expectedStateHash: journey.stateHash,
+            inputArtifactRefs: [{ kind: 'ANALYSIS_CHARTER_REVISION', artifactId, revisionId, contentHash }],
+            payload: { reviewedRevisionId: revisionId, reviewedHash: contentHash, feedback: 'Change ' + version },
+          },
+        },
+        f.client,
+        trustedHumanCoordinatorSession,
+      )
+      const requested = await getQualityJourney(f.scope, f.client)
+      await expect(
+        startAppManagedAnalysis({ ...f.scope, expectedStateHash: requested.journey.stateHash }, f.client),
+      ).resolves.toMatchObject({ analysisRevisionId: 'revision-' + version })
+    }
+  })
+
   it('durably consumes failed native sends and blocks replay after reopening the same database', async () => {
     const f = await ready()
     sender.run.mockRejectedValue(new Error('native UNKNOWN'))

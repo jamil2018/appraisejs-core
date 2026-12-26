@@ -5,12 +5,21 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { useHydrated } from '@/hooks/use-hydrated'
-import { saveJourneyDesignerAction } from '@/actions/coordinator/journey-designer-actions'
-import { designerCommandSchema, type DesignerView, type DesignerCommand } from '@/lib/quality-journey/designer'
+import { changeApprovedCriteriaAction, saveJourneyDesignerAction } from '@/actions/coordinator/journey-designer-actions'
+import {
+  designerCommandSchema,
+  needsCriteriaChange,
+  type DesignerView,
+  type DesignerCommand,
+} from '@/lib/quality-journey/designer'
 import { PagePermission, probeNames } from './designer-authorization'
 import { EvidenceLinks, DesignEvidence } from './designer-evidence'
+import { ApprovedCriteriaChange } from './criteria-check'
 import { DesignerLivePreview } from './designer-live-preview'
 import { DesignFindings, DesignerQuestion } from './designer-question'
+import type { ActionResponse } from '@/types/form/actionHandler'
+
+type DesignScope = { journeyId: string; projectId: string; expectedStateHash: string; version: number }
 
 type Props = {
   view: DesignerView
@@ -145,6 +154,7 @@ export function JourneyDesigner({
   const hydrated = useHydrated()
   const disabled = !editable || pending || !hydrated || uncertain || ['RUNNING', 'UNKNOWN'].includes(view.status)
   const working = pending || view.status === 'RUNNING' || (view.automatic && !view.permission)
+  const stuck = needsCriteriaChange(view)
   function save(input: DesignerCommand) {
     if (disabled) return
     const parsed = designerCommandSchema.safeParse(input)
@@ -155,17 +165,15 @@ export function JourneyDesigner({
       )
       return
     }
-    setError('')
     setCommand(parsed.data.type)
+    submit(scope => saveJourneyDesignerAction({ ...scope, command: parsed.data }))
+  }
+  function submit(send: (scope: DesignScope) => Promise<ActionResponse>) {
+    if (disabled) return
+    setError('')
     transition(async () => {
       try {
-        const result = await saveJourneyDesignerAction({
-          journeyId,
-          projectId,
-          expectedStateHash: stateHash,
-          version: view.version,
-          command: parsed.data,
-        })
+        const result = await send({ journeyId, projectId, expectedStateHash: stateHash, version: view.version })
         if (!result.success) setError(result.error ?? 'The design update could not be saved.')
         if (!result.success) refresh()
       } catch {
@@ -263,17 +271,6 @@ export function JourneyDesigner({
       {editable && !view.permission && view.status === 'AUTHORIZE' && view.targetChoice && (
         <DesignerQuestion key={view.version} view={view} disabled={disabled} save={save} />
       )}
-      {editable &&
-        !view.permission &&
-        view.status === 'AUTHORIZE' &&
-        !view.automatic &&
-        !view.searchRequest &&
-        !view.targetChoice && (
-          <p role="status" className="text-xs text-muted-foreground">
-            Appraise couldn’t verify all approved outcomes with the available browser actions. Check that the feature is
-            available to signed-out visitors. The missing behavior remains unverified.
-          </p>
-        )}
       {editable && !view.permission && view.discoveryRecovery && (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
@@ -328,6 +325,22 @@ export function JourneyDesigner({
         <Button type="button" disabled={disabled} onClick={() => save({ type: 'resume' })}>
           Resume design
         </Button>
+      )}
+
+      {editable && stuck && !view.canReviseCriteria && (
+        <p role="status" className="text-xs text-muted-foreground">
+          Appraise couldn’t find a way to check the approved criteria on this page. The missing behavior remains
+          unverified.
+        </p>
+      )}
+      {editable && !working && view.canReviseCriteria && (
+        <ApprovedCriteriaChange
+          key={'criteria:' + view.version}
+          check={view.criteriaCheck}
+          stuck={stuck}
+          disabled={disabled}
+          onSend={feedback => submit(scope => changeApprovedCriteriaAction({ ...scope, feedback }))}
+        />
       )}
 
       {error && (

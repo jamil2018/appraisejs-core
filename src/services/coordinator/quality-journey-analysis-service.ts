@@ -63,6 +63,7 @@ import {
   type ExternalAnalyzerProjectPrincipal,
   type WorkCompletionInput,
 } from './quality-journey-service'
+import { assertCriteriaCanBeChecked } from './journey-design-preflight'
 import { ensureQualityJourneyDiscoveryForApprovedAnalysis } from './quality-journey-discovery-service'
 
 type Db = PrismaClient | Prisma.TransactionClient
@@ -1516,6 +1517,7 @@ async function decideQualityJourneyAnalysisInTransaction(
   const priorDiscovery = journey.activeDiscoveryRevisionId
     ? await tx.qualityJourneyDiscoveryRevision.findUnique({ where: { id: journey.activeDiscoveryRevisionId } })
     : null
+  await assertCriteriaCanBeChecked(tx, command, command.payload.discoveryTargetUrl)
   // The generic command joins before its first write. An absent sidecar is a
   // protected repair even when the command itself is an exact durable replay.
   const result = await submitDurableQualityJourneyCommandWithBusinessJoinInTransaction(
