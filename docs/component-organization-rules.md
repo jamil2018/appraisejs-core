@@ -49,10 +49,11 @@ on the Modules list and preserve the return destination.
 
 ## Visual Language Contract
 
-AppraiseJS defaults to a dark graphite palette and offers Light appearance from the desktop rail and Settings. The
+AppraiseJS defaults to a dark graphite palette, tinted toward the navy in the logo, and offers Light appearance from the desktop rail and Settings. The
 approved Journey walkthrough, a populated Test Cases table, and a Run Report are the reference screens for chat,
 form, table, and report density. Use shared semantic tokens for solid canvas, panels, fields, borders, text, focus,
-and interaction states. Keep dark foreground text at the softer graphite level used in the approved Journey. Use the shared primary button variant for the main action. Measure label contrast on its rendered fill when
+and interaction states. Keep dark foreground text soft rather than white. `app-surface` panels carry a faint top highlight and a short shadow
+that separate them from the canvas. Use the shared primary button variant for the main action. Measure label contrast on its rendered fill when
 changing the colors. Use blue markers for keyboard focus, active decisions, and
 informational states. Keep selected navigation rows neutral. Use vivid emerald for confirmed success, amber for
 attention or decisions, and coral red for failures and destructive actions. Use solid tinted fills on actionable

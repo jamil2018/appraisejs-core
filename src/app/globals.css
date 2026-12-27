@@ -5,27 +5,27 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --background-rgb: 20 20 20;
-    --foreground-rgb: 212 212 212;
-    --card-rgb: 28 28 28;
-    --surface-rgb: 37 37 37;
-    --subtle-surface-rgb: 32 32 32;
-    --action-rgb: 36 101 181;
-    --action-hover-rgb: 42 111 195;
-    --popover-rgb: 36 36 36;
+    --background-rgb: 15 18 24;
+    --foreground-rgb: 218 223 231;
+    --card-rgb: 22 26 34;
+    --surface-rgb: 28 33 43;
+    --subtle-surface-rgb: 24 29 38;
+    --action-rgb: 36 104 200;
+    --action-hover-rgb: 44 114 214;
+    --popover-rgb: 30 36 47;
     --primary-rgb: 66 152 250;
-    --primary-foreground-rgb: 20 20 20;
-    --secondary-rgb: 47 47 47;
-    --secondary-foreground-rgb: 196 196 196;
-    --muted-rgb: 40 40 40;
-    --muted-foreground-rgb: 170 170 170;
-    --accent-rgb: 46 46 46;
-    --accent-foreground-rgb: 212 212 212;
+    --primary-foreground-rgb: 15 18 24;
+    --secondary-rgb: 39 47 60;
+    --secondary-foreground-rgb: 201 208 219;
+    --muted-rgb: 33 40 52;
+    --muted-foreground-rgb: 166 176 192;
+    --accent-rgb: 38 46 59;
+    --accent-foreground-rgb: 218 223 231;
     --destructive-rgb: 255 126 135;
     --destructive-foreground-rgb: 36 23 23;
-    --border-rgb: 48 48 48;
-    --input-rgb: 130 130 130;
-    --field-rgb: 30 30 30;
+    --border-rgb: 50 60 77;
+    --input-rgb: 126 138 158;
+    --field-rgb: 18 22 30;
     --ring-rgb: 113 181 255;
     --success-rgb: 55 224 148;
     --success-surface-rgb: 16 47 35;
@@ -47,6 +47,8 @@
     --chart-3: #ffb63f;
     --chart-4: #ff7e87;
     --chart-5: #b794fa;
+    --surface-highlight: rgb(255 255 255 / 0.04);
+    --surface-shadow: rgb(0 0 0 / 0.24);
     --glass-border: rgb(255 255 255 / 0.12);
     --glass-highlight: rgb(255 255 255 / 0.07);
     --glass-shadow: rgb(0 0 0 / 0.28);
@@ -66,11 +68,11 @@
 
   :root.light {
     color-scheme: light;
-    --background-rgb: 248 250 253;
+    --background-rgb: 243 246 251;
     --foreground-rgb: 24 32 45;
     --card-rgb: 255 255 255;
     --surface-rgb: 255 255 255;
-    --subtle-surface-rgb: 245 247 250;
+    --subtle-surface-rgb: 248 250 253;
     --action-rgb: 19 81 168;
     --action-hover-rgb: 16 72 153;
     --popover-rgb: 252 253 255;
@@ -108,6 +110,8 @@
     --chart-3: #955800;
     --chart-4: #ad3453;
     --chart-5: #6940a5;
+    --surface-highlight: rgb(255 255 255 / 0);
+    --surface-shadow: rgb(22 39 63 / 0.08);
     --glass-border: rgb(78 99 128 / 0.26);
     --glass-highlight: rgb(255 255 255 / 0.72);
     --glass-shadow: rgb(22 39 63 / 0.17);
@@ -208,6 +212,9 @@
   .app-surface {
     @apply rounded-2xl border border-border text-card-foreground;
     background-color: rgb(var(--surface-rgb));
+    box-shadow:
+      inset 0 1px var(--surface-highlight),
+      0 1px 3px var(--surface-shadow);
   }
 
   .app-subtle-surface {
