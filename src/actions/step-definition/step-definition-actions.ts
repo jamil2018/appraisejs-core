@@ -13,11 +13,9 @@ import { coordinatorStepDefinitionService } from '@/services/coordinator/coordin
 import type { ActionResponse } from '@/types/form/actionHandler'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
-import {
-  computeStepReferenceHash,
-  stepDefinitionSchema,
-} from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
-import type { StepDefinitionDraftSummary, StepDefinitionOption } from '@/types/step-definition-option'
+import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
+import { toStepDefinitionOption } from '@/services/step-definition/step-definition-option'
+import type { StepDefinitionDraftSummary } from '@/types/step-definition-option'
 
 const draftIdSchema = z.guid()
 const revisionSchema = z.number().int().positive()
@@ -121,27 +119,8 @@ export async function rejectReadyStepDefinitionSelectionAction(input: {
 export async function listReadyStepDefinitionOptionsAction(): Promise<ActionResponse> {
   return respond(async () => {
     const rows = await registry.listAllReady()
-    return rows.map(stepDefinitionOption)
+    return rows.map(row => toStepDefinitionOption(stepDefinitionSchema.parse(JSON.parse(row.definitionJson))))
   })
-}
-
-function stepDefinitionOption(row: { id: string; version: string; definitionJson: string }): StepDefinitionOption {
-  const definition = stepDefinitionSchema.parse(JSON.parse(row.definitionJson))
-  return {
-    reference: { id: row.id, version: row.version, definitionHash: computeStepReferenceHash(definition) },
-    title: definition.intent.title,
-    description: definition.intent.description,
-    signature: definition.human.signature,
-    keywordCompatibility: definition.human.keywordCompatibility,
-    groupId: definition.human.groupId,
-    sourceOwned: definition.provenance.creationMethod === 'built-in-source',
-    inputs: definition.inputs.map(input => ({
-      name: input.name,
-      type: input.type,
-      required: input.required,
-      ...(input.defaultValue === undefined ? {} : { defaultValue: input.defaultValue }),
-    })),
-  }
 }
 
 export async function listReferencedStepDefinitionOptionsAction(references: unknown): Promise<ActionResponse> {
@@ -158,7 +137,7 @@ export async function listReferencedStepDefinitionOptionsAction(references: unkn
     return Promise.all(
       uniqueReferences.map(async reference => {
         const row = await registry.read(reference.id, reference.version)
-        const option = stepDefinitionOption(row)
+        const option = toStepDefinitionOption(stepDefinitionSchema.parse(JSON.parse(row.definitionJson)))
         if (option.reference.definitionHash !== reference.definitionHash) {
           throw new StepDefinitionRegistryError(
             'definition_not_found',

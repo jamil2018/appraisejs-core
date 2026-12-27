@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { AgentPreflightReceiptSummary } from '@/lib/agent-preflight/contracts'
 
+import { createFirstTestAction } from '@/actions/first-test/first-test-actions'
+
 import ProjectManagement from './project-management'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
+vi.mock('@/actions/first-test/first-test-actions', () => ({ createFirstTestAction: vi.fn() }))
 vi.mock('@/actions/target-project/target-project-actions', () => ({
   deleteTargetProjectAction: vi.fn(),
   registerTargetProjectAction: vi.fn(),
@@ -62,15 +65,20 @@ const receipt: AgentPreflightReceiptSummary = {
 }
 
 describe('ProjectManagement registration', () => {
-  it('opens for the first project and lets the user cancel and reopen', async () => {
+  it('offers a first test before any project and explains a refused address', async () => {
     const user = userEvent.setup()
+    vi.mocked(createFirstTestAction).mockResolvedValue({
+      success: false,
+      error: 'example.com answered with error 404.',
+    })
     render(<ProjectManagement projects={[]} />)
-    const dialog = { name: 'Register project' }
-    expect(await screen.findByRole('dialog', dialog)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', dialog)).not.toBeInTheDocument())
-    await user.click(screen.getByRole('button', dialog))
-    expect(await screen.findByRole('dialog', dialog)).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'Web address' }), 'example.com')
+    await user.click(screen.getByRole('button', { name: 'Create and run test' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('error 404')
+    expect(screen.getByRole('textbox', { name: 'Web address' })).toHaveValue('example.com')
+
+    await user.click(screen.getByRole('button', { name: 'Register project' }))
+    expect(await screen.findByRole('dialog', { name: 'Register project' })).toBeInTheDocument()
   })
 })
 

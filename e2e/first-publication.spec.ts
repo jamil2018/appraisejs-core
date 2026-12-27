@@ -19,9 +19,7 @@ test('fresh project saves a suite draft and refuses publication without qualifie
   )
   await page.goto('/projects')
   const register = page.getByRole('dialog', { name: 'Register project' })
-  if ((await prisma.targetProject.count()) > 0) {
-    await page.getByRole('button', { name: 'Register project', exact: true }).click()
-  }
+  await page.getByRole('button', { name: 'Register project', exact: true }).click()
   await register.getByLabel('Project name', { exact: true }).fill(name)
   await register.getByRole('button', { name: 'Register project', exact: true }).press('Enter')
   await expect(register).toBeHidden()
