@@ -1,5 +1,6 @@
 import { markChat } from '@/services/conversation/chat-reply-progress'
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, mkdtemp, realpath, rm, stat, unlink } from 'node:fs/promises'
@@ -87,6 +88,8 @@ async function rejectPlaintextCredentials(profile: string, command: ClaudeCodeCo
 
 // The signed-in CLI may use the macOS Keychain helper. A lookup cannot start a
 // shell, read workspace files, or launch a configured hook or MCP subprocess.
+// Renewing an expired sign-in saves it to the login keychain. macOS locks an empty
+// neighbor, writes a temporary “.sb-” copy and renames it over the keychain.
 const lookupSandbox = `(version 1)
 (allow default)
 (deny process-exec)
@@ -98,7 +101,7 @@ const lookupSandbox = `(version 1)
   (literal "/")
   (literal (param "EXECUTABLE"))
   (literal "/usr/bin/security")
-  (literal (param "LOGIN_KEYCHAIN"))
+  (literal (param "LOGIN_KEYCHAIN")) (literal (param "KEYCHAIN_LOCK"))
   (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share/icu")
   (subpath "/Library/Apple/System/Library") (subpath "/private/var/db/dyld")
   (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf")
@@ -109,9 +112,37 @@ const lookupSandbox = `(version 1)
   (subpath (param "PROFILE")) (subpath (param "SCRATCH")))
 (allow file-write*
   (literal "/dev/null")
+  (literal (param "LOGIN_KEYCHAIN")) (literal (param "KEYCHAIN_LOCK"))
+  (prefix (string-append (param "LOGIN_KEYCHAIN") ".sb-"))
   (subpath (param "PROFILE")) (subpath (param "SCRATCH")))
 (deny file-write* (literal (param "EXECUTABLE")))
 ${keychainOnly}`
+
+export function lookupSandboxArguments(options: {
+  executable: string
+  profile: string
+  loginKeychain: string
+  scratch: string
+  egress: string
+}) {
+  const { dir, base } = path.parse(options.loginKeychain)
+  // The name macOS gives the lock file: “.fl” and the first four bytes of the keychain name's SHA-1.
+  const lock = '.fl' + createHash('sha1').update(base).digest('hex').slice(0, 8).toUpperCase()
+  const parameters = {
+    EXECUTABLE: options.executable,
+    PROFILE: options.profile,
+    LOGIN_KEYCHAIN: options.loginKeychain,
+    KEYCHAIN_LOCK: path.join(dir, lock),
+    SCRATCH: options.scratch,
+    EGRESS: options.egress,
+  }
+  return [
+    ...Object.entries(parameters).flatMap(([name, value]) => ['-D', `${name}=${value}`]),
+    '-p',
+    lookupSandbox,
+    options.executable,
+  ]
+}
 
 export type ClaudeCodeCommand = 'status' | 'login' | 'logout' | 'lookup' | 'journey' | 'models'
 export type ClaudeCodeRunOptions = {
@@ -674,19 +705,13 @@ export async function resolveClaudeCodeCli(): Promise<ClaudeCodeCli | undefined>
                 ]
               : (options.lookupArgs ?? [])
         const sandboxArgs = [
-          '-D',
-          `EXECUTABLE=${executable}`,
-          '-D',
-          `PROFILE=${profile}`,
-          '-D',
-          `LOGIN_KEYCHAIN=${paths.loginKeychain}`,
-          '-D',
-          `SCRATCH=${scratch}`,
-          '-D',
-          `EGRESS=localhost:${egress.port}`,
-          '-p',
-          lookupSandbox,
-          executable,
+          ...lookupSandboxArguments({
+            executable,
+            profile,
+            loginKeychain: paths.loginKeychain,
+            scratch,
+            egress: `localhost:${egress.port}`,
+          }),
           ...args,
         ]
         const runtime = {
