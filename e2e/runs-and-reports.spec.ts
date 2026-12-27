@@ -60,6 +60,26 @@ test.describe('Runs and reports @runs', () => {
     await expect(result.getByRole('cell', { name: '1 ms', exact: true })).toBeVisible()
   })
 
+  test('keeps the log heading clear of Close on narrow screens', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.goto(`/reports/${seededIds.report}?project=${seededIds.targetProject}`)
+    const trigger = page.getByRole('button', { name: 'View Logs', exact: true })
+    await trigger.click()
+    const dialog = page.getByRole('dialog')
+    const title = dialog.getByRole('heading', { name: /E2E seeded login works/ })
+    const close = dialog.getByRole('button', { name: 'Close', exact: true })
+    await expect(title).toBeVisible()
+    await expect(close).toBeInViewport()
+    await expect
+      .poll(async () => {
+        const [heading, button] = await Promise.all([title.boundingBox(), close.boundingBox()])
+        return heading && button ? button.x - (heading.x + heading.width) : -1
+      })
+      .toBeGreaterThanOrEqual(4)
+    await close.click()
+    await expect(trigger).toBeFocused()
+  })
+
   test('create test run form loads selections without starting execution', async ({ page }) => {
     await page.goto('/test-runs/create')
     await expectPageHeading(page, 'Create run')

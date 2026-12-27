@@ -13,10 +13,14 @@ Run `npm run setup:mcp` for registration details and `npm run setup:agent` for e
 For stdio, build the local CLI with `npm run build:appraisejs` or install `appraisejs` on the client PATH.
 Register the selected transport and reconnect the client before attempting quality work.
 
-From an early Quality Journey, **Agent setup** opens the selected project's contextual Codex setup guidance and keeps
-a project-bound return link to the originating Journey. The page separates setup instructions from the latest
-`project_diagnostic` receipt: a missing receipt means readiness has not been observed, and a saved ready receipt is
-historical evidence rather than proof that Codex is currently connected.
+**Help → Setup and recovery** links to **AI providers**. When a Journey prompts you to set up an
+assistant, follow the provider guidance and choose **Check again** after setup. Use the return link
+to resume your work. This page checks the selected assistant for Journeys.
+
+For an MCP client, run `appraisejs agent setup` in the hub directory. Compare the displayed hub and
+endpoint with the client registration. If the hub moved, update the registration and reconnect the
+client before checking the tools. Use the registered target application directory for
+`expectedTargetWorkspacePath`. A saved diagnostic records what that connection observed at the time.
 
 Run the project diagnostic against the target workspace. A ready diagnostic confirms the application identity, active transport, observed executable capabilities, and target binding. A setup screen alone is not capability evidence.
 
