@@ -56,7 +56,7 @@ beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), 'appraise-chat-references-'))
   const database = join(directory, 'test.db')
   await copyMigratedTestDatabase(database)
-  client = new PrismaClient({ datasources: { db: { url: `file:${database}` } } })
+  client = new PrismaClient({ datasources: { db: { url: `file:${database}?connection_limit=1` } } })
   for (const id of [projectId, 'other']) {
     await createTargetProjectFixture(client, {
       id,
