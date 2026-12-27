@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import { answerHistoricalRerun } from './historical-rerun-request'
+import { offerSavedTests } from './saved-test-run'
 import { answerRunStatus } from './run-status-request'
 
 export async function answerSuiteRunRequest(
@@ -71,11 +72,5 @@ export async function answerSuiteRunRequest(
         records: review.records,
       }
   }
-  return {
-    content: `${selection} has saved scenarios but no matching approved run available for review here. Open Journeys to prepare and approve the checks for this environment before execution.`,
-    records: [
-      { ...editSuite, title: 'Open suite' },
-      { kind: 'QUALITY_JOURNEY', id: targetProjectId, destination: 'list', title: 'Open Journeys' },
-    ],
-  }
+  return offerSavedTests(targetProjectId, { ...editSuite, title: suite.name }, environment, client)
 }
