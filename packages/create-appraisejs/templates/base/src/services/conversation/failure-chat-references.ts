@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
+import { journeyCommentaryPrefixes } from '@/services/conversation/journey-conversation-thread-storage'
 import { readHistoricalRerunSuccessor } from '@/services/test-run/historical-rerun-service'
 import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
 import { buildTestRunsWhereClause } from '@/services/test-run/test-run-helpers'
@@ -101,7 +102,7 @@ type SavedRef = Reference & {
   historicalRerun?: { reviewHash?: string }
   rerunRole?: 'source' | 'successor'
 }
-const historyFields = { role: true, contextJson: true, recordsJson: true } as const
+const historyFields = { role: true, contextJson: true, recordsJson: true, createdAt: true } as const
 type Message = Prisma.ProjectConversationMessageGetPayload<{ select: typeof historyFields }>
 
 function references(message?: Message | null): SavedRef[] {
@@ -123,6 +124,45 @@ function isRerunCard(ref: SavedRef) {
     typeof ref.historicalRerun?.reviewHash === 'string' &&
     /^sha256:[a-f0-9]{64}$/.test(ref.historicalRerun.reviewHash)
   )
+}
+
+/** Runs of the Journey's newest execution that finished. A rerun still waiting to start doesn't hide the last failure. */
+async function newestFinishedRuns(db: Db, projectId: string, journeyId: string) {
+  const cycle = await db.qualityJourneyExecutionCycle.findFirst({
+    where: { journeyId, targetProjectId: projectId, testRuns: { some: { testRun: { status: 'COMPLETED' } } } },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    select: {
+      testRuns: {
+        where: { testRun: { targetProjectId: projectId } },
+        orderBy: { id: 'asc' },
+        select: { testRun: { select: { ...runFields, status: true, result: true, completedAt: true } } },
+      },
+    },
+  })
+  return cycle?.testRuns.map(({ testRun }) => testRun).filter(run => run.status === 'COMPLETED') ?? []
+}
+
+async function newestJourneyFailure(
+  db: Db,
+  projectId: string,
+  journeyId: string,
+  runs: Awaited<ReturnType<typeof newestFinishedRuns>>,
+): Promise<Resolution> {
+  if (runs.length) {
+    const failed = runs.filter(run => run.result === 'FAILED')
+    if (failed.length) return choose(failed.map(runMatch))
+    return ask(
+      'Nothing failed in this Journey’s latest finished run.',
+      runs.slice(0, 8).map(run => runMatch(run).link),
+    )
+  }
+  const pending = await db.testRun.findMany({
+    where: runScope(projectId, journeyId),
+    select: runFields,
+    orderBy: { id: 'asc' },
+    take: 9,
+  })
+  return pending.length ? choose(pending.map(runMatch)) : ask('This Journey has no test runs yet.')
 }
 
 async function rerunSourceReference(
@@ -275,32 +315,33 @@ export async function resolveFailureReference(input: Scope, client: PrismaClient
       })
       return choose(runs.map(runMatch))
     }
+    const journeyId = context?.kind === 'QUALITY_JOURNEY' ? context.id : undefined
+    const finished = journeyId && !rerunSource ? await newestFinishedRuns(db, projectId, journeyId) : []
     if (conversationId) {
       // A failed lookup or an empty result clears the previous selection. Never skip an
-      // APPRAISE reply to find an older, more convenient run.
+      // APPRAISE reply to find an older, more convenient run. Journey commentary answers nothing, so it clears nothing.
       const latest = await db.projectConversationMessage.findFirst({
-        where: { conversationId, OR: [{ role: 'APPRAISE' }, { role: 'USER', contextJson: { not: null } }] },
+        where: {
+          conversationId,
+          OR: [{ role: 'APPRAISE' }, { role: 'USER', contextJson: { not: null } }],
+          NOT: { OR: journeyCommentaryPrefixes.map(prefix => ({ id: { startsWith: prefix } })) },
+        },
         orderBy: { ordinal: 'desc' },
         select: historyFields,
       })
       if (latest) {
         const refs = references(latest)
-        const journeyId = context?.kind === 'QUALITY_JOURNEY' ? context.id : undefined
         if (rerunSource) return rerunSourceReference(db, projectId, conversationId, refs, journeyId)
-        if (latest.role === 'APPRAISE' || refs.length) return fromReferences(db, projectId, refs, journeyId)
+        // In a Journey, “it” is the run that finished after the last answer, or the one that answer was about.
+        const outdated = finished.some(run => run.completedAt && run.completedAt > latest.createdAt)
+        if (journeyId ? refs.length && !outdated : latest.role === 'APPRAISE' || refs.length)
+          return fromReferences(db, projectId, refs, journeyId)
       }
     }
     if (rerunSource)
       return ask(
         'This chat has no saved historical rerun review. Ask “What happened to the rerun of run <id>?” with the original run ID.',
       )
-    if (context?.kind !== 'QUALITY_JOURNEY') return choose([])
-    const runs = await db.testRun.findMany({
-      where: runScope(projectId, context.id),
-      select: runFields,
-      orderBy: { id: 'asc' },
-      take: 9,
-    })
-    return choose(runs.map(runMatch))
+    return journeyId ? newestJourneyFailure(db, projectId, journeyId, finished) : choose([])
   })
 }
