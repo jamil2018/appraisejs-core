@@ -63,6 +63,22 @@ function comparison(message: string): string | null {
     : 'The page showed something different from what the test expects.'
 }
 
+/** A verified Journey run names the approved text that was missing and, when one was clear, the closest text. */
+function readMissedText(message: string): Signal | null {
+  const match =
+    /^(?:\w*Error: )*The (?:exact text "([^"\r\n]*)"|expected text) was not on the page\.(?: The closest text was "([^"\r\n]*)"\.)?(?:\r?\n|$)/.exec(
+      message,
+    )
+  if (!match) return null
+  const [, expected, closest] = match
+  if (!expected || !plain(expected))
+    return { type: 'MISSING', happened: 'The text this test expects was not on the page.', check: true }
+  const missing = `The test expects “${expected}”, but the page did not show it.`
+  return closest && plain(closest)
+    ? { type: 'WRONG_RESULT', happened: `${missing} The closest text was “${closest}”.` }
+    : { type: 'MISSING', happened: missing, check: true }
+}
+
 const wrongResults: Array<[RegExp, string]> = [
   [
     /^(?:\w*Error: )*Ordered text (?:count )?mismatch\b/,
@@ -180,6 +196,7 @@ function readSignal(raw: string | null | undefined, checkingStep: boolean): Sign
       next: 'Run the test again and allow the change if you want it made.',
     }
   return (
+    readMissedText(message) ??
     readCompared(message) ??
     readEnvironment(message) ??
     readMissing(message, checkingStep) ??
@@ -208,7 +225,10 @@ function earlierSummary(earlier: readonly EarlierRun[]) {
   return `It passed in ${passed} of its last ${earlier.length} runs before this one`
 }
 
-const step = 'Open the failed step and compare its screenshot and error with the page.'
+const nextStep = (screenshot = false) =>
+  screenshot
+    ? 'Open the failed step and compare its screenshot and error with the page.'
+    : 'Open the page and compare it with what the failed step expects.'
 
 /**
  * Sort one failure. Every label except an environment or permission problem needs an earlier pass of the same
@@ -220,9 +240,12 @@ export function sortFailure(input: {
   /** Newest first. */
   earlier: readonly EarlierRun[]
   reviewed?: ReviewedCause | null
+  /** Verified Journey runs record no screenshot. */
+  screenshot?: boolean
 }): SortedFailure {
   const signal = readSignal(input.message, input.checkingStep)
   const { happened } = signal
+  const step = nextStep(input.screenshot)
   if (signal.type === 'ENVIRONMENT')
     return {
       kind: 'ENVIRONMENT',

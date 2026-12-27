@@ -38,7 +38,9 @@ locator, operation, data and environment bindings travel with the capsule. The m
 Chromium context. Replay checks the original control, action, input, destination and visible result. It supports
 same-origin links, local controls, text filters, native GET forms and keyboard searches with client-side navigation. An unexpected
 redirect or changed submission fails the check. Native execution, credentials, traces, screenshots and raw browser
-diagnostics are unavailable for these runs. Design evidence and preparation rechecks never count as execution.
+diagnostics are unavailable for these runs. When a result check fails on a settled public page, the report names the
+approved text that was missing. It adds the closest text only when exactly one short, ordinary phrase on the page
+shares most of its words, ignoring numbers. Text marked private, and public examples chosen at run time, are never quoted. Design evidence and preparation rechecks never count as execution.
 For server-discovered public examples, the design pin also binds the selection rule and any preceding search.
 Before input, the guarded page must provide a stable eligible record. Each scenario derives its own query,
 including case, prefix, body-word and generated negative variants. Case changes invert each letter independently.

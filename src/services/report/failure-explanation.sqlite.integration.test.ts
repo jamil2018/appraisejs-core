@@ -61,6 +61,21 @@ it('quotes only the sealed title mismatch for the verified page-title definition
   }
 })
 
+it('names the approved text a verified run missed and the closest text, only for the exact approval', () => {
+  const missed = {
+    ...assertion,
+    definition: { id: 'browser.synchronization.wait.for.element.state', version: '1' },
+    observedError: 'Error: The exact text "Total: $45" was not on the page. The closest text was "Total: $40".\n  at x',
+    step: { ...assertion.step, expected: 'Total: $45' },
+  }
+  expect(describeObservedFailure(missed)).toEqual({
+    observed: 'The page did not show “Total: $45” when the assertion ran. The closest text was “Total: $40”.',
+    nextStep: expect.stringContaining('Repeat the step'),
+  })
+  const other = { ...missed, step: { ...missed.step, expected: 'Total: $50' } }
+  expect(describeObservedFailure(other).observed).toBe('The runner recorded this approved step as failed.')
+})
+
 it('uses the authenticated native page-title result with the exact approved expectation', () => {
   const result = {
     ...pageTitleAssertion,

@@ -454,3 +454,29 @@ describe('a reviewer citing the assertions of a grouped run', () => {
       expect(await review(checks)).toMatchObject({ outcome: 'NOT_EVALUATED' })
   })
 })
+
+it.each([
+  ['NOT_EVALUATED', true, 'UNRESOLVED'],
+  ['PASSED', true, 'UNRESOLVED'],
+  ['NOT_EVALUATED', false, 'FAILED'],
+  ['UNRESOLVED', false, 'FAILED'],
+] as const)(
+  'keeps a review that calls a failed requirement %s (unresolved: %s) and records %s from its own finding',
+  async (claimed, unresolved, recorded) => {
+    const { compileAppManagedTriageOutput } = await import('./app-managed-triage-contract')
+    const { summary, coverage, findings, residualRisks, recommendations } = report()
+    findings[0]!.unresolved = unresolved
+    coverage[1]!.outcome = claimed
+    const { report: compiled } = compileAppManagedTriageOutput(
+      {
+        toolName: 'quality_journey_triage_submit',
+        arguments: { idempotencyKey: 'r', report: { summary, coverage, findings, residualRisks, recommendations } },
+      },
+      input(),
+      [],
+    ).arguments
+    expect(compiled.coverage[1]!.outcome).toBe(recorded)
+    expect(compiled.findings).toEqual(findings)
+    expect(() => validateQualityJourneyTriageReport({ ...report(), ...compiled }, input())).not.toThrow()
+  },
+)

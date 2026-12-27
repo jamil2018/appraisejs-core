@@ -240,7 +240,9 @@ it('checks a second search from the first result page and refuses stale results'
   await replay(probe, second.bindings, setup)
   expect(servedActions).toEqual([currentReference, currentReference])
   html = html.replace("input.value==='Missing'", 'true')
-  await expect(replay(probe, second.bindings, setup)).rejects.toThrow(/scope or page state changed/)
+  await expect(replay(probe, second.bindings, setup)).rejects.toThrow(
+    /The exact text "New catalog" was not on the page/,
+  )
 }, 25000)
 it.each([
   {

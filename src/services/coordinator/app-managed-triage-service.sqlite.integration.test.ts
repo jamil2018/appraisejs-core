@@ -7,6 +7,7 @@ import { resetQualityJourneyExecutionRuntimeAdapter } from './quality-journey-ex
 import { getQualityJourney } from './quality-journey-service'
 import { startAppManagedTriage } from './app-managed-triage-service'
 import { z } from 'zod'
+import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { getAppManagedTriageRecovery, recoverAppManagedTriage } from './app-managed-triage-recovery'
 
 const plan = vi.hoisted(() => ({ account: 'a'.repeat(64), token: 'fixture-only' }))
@@ -277,6 +278,36 @@ describe('local managed Triager on migrated SQLite', () => {
     })
     expect(await f.client.qualityJourneyReportReview.count()).toBe(0)
     expect(await f.client.qualityJourneyClosure.count()).toBe(0)
+  }, 30_000)
+  it('publishes a review whose requirement label contradicts its own unresolved finding', async () => {
+    const f = await ready()
+    sender.run.mockImplementation((prompt: string) =>
+      output(prompt).replace('"outcome":"UNRESOLVED"', '"outcome":"NOT_EVALUATED"'),
+    )
+    await expect(startAppManagedTriage(f.input, f.client)).resolves.toMatchObject({ accepted: true })
+    const { reportJson } = await f.client.qualityJourneyTriageReport.findFirstOrThrow()
+    expect(JSON.parse(reportJson).coverage[0].outcome).toBe('UNRESOLVED')
+  }, 30_000)
+  it('recovers a review that an earlier version refused over that label, after its lease ended', async () => {
+    const f = await ready()
+    sender.run.mockImplementation(output)
+    sender.rejectSubmission = true
+    await expect(startAppManagedTriage(f.input, f.client)).rejects.toThrow('UNKNOWN')
+    const where = { id: (await getAppManagedTriageRecovery(f.scope, f.client))!.attemptId }
+    const attempt = await f.client.qualityJourneyWorkAttempt.findUniqueOrThrow({ where })
+    const retained = JSON.parse(attempt.failureJson!)
+    retained.candidate.arguments.report.coverage[0].outcome = 'NOT_EVALUATED'
+    retained.candidateHash = hashCanonical(retained.candidate)
+    await f.client.qualityJourneyWorkAttempt.update({
+      where,
+      data: { failureJson: JSON.stringify(retained), leaseExpiresAt: new Date(0) },
+    })
+    const recovery = await getAppManagedTriageRecovery(f.scope, f.client)
+    await expect(recoverAppManagedTriage({ ...f.input, ...recovery! }, f.client)).resolves.toEqual({
+      accepted: true,
+      nativeSend: false,
+    })
+    expect(sender.run).toHaveBeenCalledOnce()
   }, 30_000)
   it('uses the exact sealed assignment and publishes only the normal human report review gate', async () => {
     const f = await ready(false)

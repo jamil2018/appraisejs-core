@@ -512,6 +512,43 @@ const program = String.raw`function (approved, routes, items, command, explore, 
   return true
 }`
 
+// Explains a missing result. Only one short public phrase that clearly corresponds to the approved
+// text leaves the page: the same words, ignoring numbers. Two equally close phrases say nothing.
+const nearestProgram = String.raw`function (expected, sensitivePattern) {
+  ${publicLinkCheck}
+  const clean = s => (s || '').replace(/\s+/g, ' ').trim()
+  const visible = e =>
+    e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true }) &&
+    !e.closest('[hidden],[inert],[aria-hidden=true]') &&
+    e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0
+  const words = s => s.toLowerCase().replace(/\p{Sc}?\d[\d.,]*/gu, ' # ').match(/[\p{L}\p{M}]+|#/gu) || []
+  const wanted = words(expected)
+  const elements = document.body.querySelectorAll('*')
+  if (elements.length > 4096) return null
+  let best = 0, closest = new Set()
+  for (const e of elements) {
+    if (e.matches('script,style,noscript,template') || !visible(e)) continue
+    const text = clean(e.innerText)
+    if (text === clean(expected)) return null
+    if (!text || text.length > 80 || marked(e) || !publicLink(e.closest('a[href]')) ||
+        e.closest('[rel=author],[itemprop=author],[data-author],textarea,select')) continue
+    const found = words(text)
+    if (!found.some(word => word !== '#')) continue
+    const rest = [...found]
+    const shared = wanted.filter(word => {
+      const i = rest.indexOf(word)
+      if (i >= 0) rest.splice(i, 1)
+      return i >= 0
+    }).length
+    const score = shared / Math.max(wanted.length, found.length)
+    if (score <= 0.5 || score < best) continue
+    if (score > best) closest = new Set()
+    best = score
+    closest.add(text)
+  }
+  return { closest: closest.size === 1 ? [...closest][0] : null }
+}`
+
 type Command = {
   kind: 'fill' | 'submit' | 'open' | 'matches' | 'activate' | 'keyboard'
   actionPath?: string
@@ -577,7 +614,24 @@ export async function observerDocument(
       throw new Error('OBSERVER_DOCUMENT_CHANGED')
     return { ...result.value, documentId: before.loaderId } as Sample
   }
+  /** Null when the text is visible after all, or the page is too large to check. */
+  async function nearest(expected: string) {
+    const before = await frame()
+    const { executionContextId } = await cdp.send('Page.createIsolatedWorld', {
+      frameId: before.id,
+      worldName: '__appraiseObserver',
+    })
+    const { result, exceptionDetails } = await cdp.send('Runtime.callFunctionOn', {
+      executionContextId,
+      functionDeclaration: nearestProgram,
+      returnByValue: true,
+      silent: true,
+      arguments: [{ value: expected }, { value: sensitivePathPattern }],
+    })
+    return exceptionDetails ? null : (result.value as { closest: string | null } | null)
+  }
   return {
+    nearest: (expected: string) => boundedRead(nearest(expected), 2500),
     read: () => boundedRead(call(), 2500) as Promise<Sample>,
     perform: (sample: Sample, command: Command) => boundedRead(call(sample, command), 2500) as Promise<boolean>,
   }

@@ -124,7 +124,9 @@ Before(async function (this: CustomWorld, scenario) {
     })
     this.page = await this.context.newPage()
     caseIds.set(this, policy.caseId)
-    verified.set(this, await guardVerifiedRun(this.page, policy, askPermission))
+    const guard = await guardVerifiedRun(this.page, policy, askPermission)
+    verified.set(this, guard)
+    this.missedText = guard.missedText
     return
   }
   this.context = await browser.newContext()
