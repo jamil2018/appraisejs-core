@@ -1,11 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { historicalRerunAction } from './historical-rerun-action'
 
-const mocks = vi.hoisted(() => ({ project: vi.fn(), submit: vi.fn(), verify: vi.fn(), revalidate: vi.fn() }))
-vi.mock('@/services/conversation/chat-historical-rerun', () => ({ verifySavedChatRerun: mocks.verify }))
+const mocks = vi.hoisted(() => ({
+  project: vi.fn(),
+  submit: vi.fn(),
+  fromChat: vi.fn(),
+  finish: vi.fn(),
+  after: vi.fn(),
+  revalidate: vi.fn(),
+}))
+vi.mock('next/server', () => ({ after: mocks.after }))
+vi.mock('@/services/conversation/chat-historical-rerun', () => ({ startChatRerun: mocks.fromChat }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidate }))
 vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: mocks.project }))
-vi.mock('@/services/test-run/historical-rerun-service', () => ({ submitHistoricalRerun: mocks.submit }))
+vi.mock('@/services/test-run/historical-rerun-service', () => ({
+  startReviewedRerun: mocks.submit,
+  finishRerun: mocks.finish,
+}))
 const scope = { testRunId: 'run-1', projectId: 'project-a', reviewHash: `sha256:${'a'.repeat(64)}` }
 
 beforeEach(() => {
@@ -22,30 +33,29 @@ describe('historical run action', () => {
     },
   )
 
-  it('requires a scoped saved chat review for both the request and confirmation', async () => {
+  it('starts a chat rerun only through its saved review', async () => {
     const chat = {
       messageId: 'ce6e10c6-0a25-4b98-ba5a-6000300c992e',
       conversationId: 'a6f910c6-0a25-4b98-ba5a-6000300c992e',
     }
-    mocks.verify.mockRejectedValue(new Error('stale'))
-    for (const permission of [undefined, { executionConsentId: 'consent', scopeHash: `sha256:${'b'.repeat(64)}` }]) {
-      expect(await historicalRerunAction({ ...scope, chat, permission })).toMatchObject({ status: 'error' })
-    }
-    expect(mocks.verify).toHaveBeenCalledTimes(2)
-    expect(mocks.submit).not.toHaveBeenCalled()
-  })
-
-  it('forwards the exact scope and fresh consent only for a scoped request', async () => {
-    const permission = { executionConsentId: 'consent-2', scopeHash: `sha256:${'b'.repeat(64)}` }
-    mocks.submit.mockResolvedValue({ status: 'started', successorRunId: 'successor-2' })
-    expect(await historicalRerunAction({ ...scope, permission })).toMatchObject({ successorRunId: 'successor-2' })
-    expect(mocks.project).toHaveBeenCalledWith()
-    expect(mocks.submit).toHaveBeenCalledWith({
+    mocks.fromChat.mockRejectedValue(new Error('stale'))
+    expect(await historicalRerunAction({ ...scope, chat })).toMatchObject({ status: 'error' })
+    expect(mocks.fromChat).toHaveBeenCalledWith({
+      ...chat,
       targetProjectId: 'project-a',
       testRunId: 'run-1',
       reviewHash: scope.reviewHash,
-      permission,
     })
+    expect(mocks.submit).not.toHaveBeenCalled()
+  })
+
+  it('answers before the page check of an inspected Journey runs', async () => {
+    const work = vi.fn()
+    mocks.submit.mockResolvedValue({ status: 'started', successorRunId: 'successor-2', work })
+    expect(await historicalRerunAction(scope)).toEqual({ status: 'started', successorRunId: 'successor-2' })
+    expect(mocks.finish).not.toHaveBeenCalled()
+    await mocks.after.mock.calls[0][0]()
+    expect(mocks.finish).toHaveBeenCalledWith(work)
     expect(mocks.revalidate).toHaveBeenCalledWith('/test-runs/run-1')
   })
 })

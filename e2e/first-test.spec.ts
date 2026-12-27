@@ -11,6 +11,7 @@ import {
   computeStepReferenceHash,
 } from '../packages/cucumber-runtime/src/step-definitions/index.ts'
 import prisma from '../src/config/db-config'
+import { deleteTargetProject } from '../src/services/target-project/target-project-service'
 import { ensureBuiltInStepDefinitionReadiness } from '../src/services/step-definition/built-in-readiness-service'
 
 // Real page reads and managed runs against sites this spec serves. No AI provider is involved.
@@ -98,9 +99,30 @@ async function saveHoverTest(targetProjectId: string) {
   ])
 }
 
+test('a first visit leads to connecting a provider and then to a new Journey', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Start your first Journey' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Web address' })).toBeHidden()
+  await page.getByRole('link', { name: 'Connect a provider' }).click()
+  await expect(page.getByRole('button', { name: 'Connect ChatGPT' })).toBeVisible()
+  await page.getByRole('link', { name: 'Return to Projects' }).click()
+
+  await page.getByRole('button', { name: 'Register project', exact: true }).click()
+  const register = page.getByRole('dialog', { name: 'Register project' })
+  await register.getByLabel('Project name', { exact: true }).fill('First visit')
+  await register.getByRole('button', { name: 'Register project', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'What do you want to validate?' })).toBeVisible()
+  await expect(page).toHaveURL(/\/quality-journeys\/new\?project=/)
+
+  // Leaves the app without projects for the next test.
+  const { id } = await prisma.targetProject.findFirstOrThrow({ where: { displayName: 'First visit' } })
+  await deleteTargetProject(id)
+})
+
 test('a pasted address becomes a saved, passing test before any setup', async ({ page }) => {
   const host = await serveSite()
   await page.goto('/projects')
+  await page.getByText('Or test one page without AI').click()
   const address = page.getByRole('textbox', { name: 'Web address' })
   const create = page.getByRole('button', { name: 'Create and run test' })
 

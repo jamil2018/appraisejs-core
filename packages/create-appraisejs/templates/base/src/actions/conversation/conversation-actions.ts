@@ -17,6 +17,7 @@ import {
   parseConversationCollaborationRequest,
 } from '@/lib/conversation/collaboration-review'
 import { selectEvidenceStep } from '@/lib/conversation/journey-evidence'
+import { isRerunApprovalRequest, rerunReviewSchema } from '@/lib/conversation/rerun-review'
 import { isRunStopRequest, runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { chatScenarioReviewSchema, isScenarioApprovalRequest } from '@/lib/conversation/scenario-review'
 import { isRunPermissionApprovalRequest } from '@/lib/conversation/workspace-request'
@@ -57,7 +58,13 @@ import { answerEntityLookup } from '@/services/workspace-search/workspace-record
 import { recognizeWorkspaceAction, unsupportedWorkspaceCommand } from '@/lib/conversation/workspace-action-catalog'
 import { answerRunFailure } from '@/services/conversation/run-failure-explanation'
 import { answerRecentFailures, resolveFailureReference } from '@/services/conversation/failure-chat-references'
-import { answerChatRerun, answerRerunOutcome } from '@/services/conversation/chat-historical-rerun'
+import {
+  answerChatRerun,
+  answerRerunOutcome,
+  rerunStartedReply,
+  startChatRerun,
+} from '@/services/conversation/chat-historical-rerun'
+import { finishRerun } from '@/services/test-run/historical-rerun-service'
 import { answerRunStatus } from '@/services/conversation/run-status-request'
 import { answerFeatureResults, featureResultsRequest } from '@/services/conversation/feature-results'
 import { answerProjectRunStats } from '@/services/conversation/project-run-stats'
@@ -130,6 +137,7 @@ const order = z
     scenarioReview: chatScenarioReviewSchema.optional(),
     collaborationReview: conversationCollaborationReviewSchema.optional(),
     runStopReview: runStopReviewSchema.optional(),
+    rerunReview: rerunReviewSchema.optional(),
     runPermissionReview: z
       .object({
         journeyId: qualityJourneyIdentifierSchema,
@@ -289,6 +297,20 @@ async function answerActivityRequest(
       title: `Recorded test run ${index + 1}`,
     })),
   }
+}
+
+/** Starting twice returns the same rerun, so a message sent again after a lost response is safe. */
+async function answerRerunApproval(
+  targetProjectId: string,
+  conversationId: string | undefined,
+  review: z.infer<typeof order>['rerunReview'],
+): Promise<NonNullable<AppendConversationTurnInput['reply']>> {
+  if (!conversationId || !review)
+    return { content: 'Ask “Rerun that check” first. Appraise then shows exactly what will run before you allow it.' }
+  const started = await startChatRerun({ ...review, targetProjectId, conversationId })
+  const { work } = started
+  if (work) after(() => finishRerun(work))
+  return rerunStartedReply(review.testRunId, started.successorRunId)
 }
 
 async function answerLocalWorkspaceRequest(
@@ -745,7 +767,9 @@ export async function submitConversationMessage(input: unknown) {
             })
           : hasLocalDecision
             ? undefined
-            : await answerLocalWorkspaceRequest(workspaceAction, turn, context, toolEnabledChat)
+            : isRerunApprovalRequest(content)
+              ? await answerRerunApproval(project.id, conversationId, result.data.rerunReview)
+              : await answerLocalWorkspaceRequest(workspaceAction, turn, context, toolEnabledChat)
     if (
       replySelection &&
       !reply &&

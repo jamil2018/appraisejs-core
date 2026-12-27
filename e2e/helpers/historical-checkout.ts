@@ -65,7 +65,7 @@ export async function verifyHistoricalCheckout(input: {
   )
   await expect(why.locator(`a[href="${runPath}"]`)).toBeVisible()
   const chatReview = await ask('Rerun that check')
-  await expect(chatReview.getByRole('button', { name: 'Rerun this approved check' })).toBeVisible()
+  await expect(chatReview.getByRole('button', { name: 'Allow and rerun' })).toBeVisible()
   await expect(failureChat).toHaveURL(savedFailureChat)
   expect(await prisma.qualityJourneyExecutionRerunProposal.count({ where })).toBe(0)
   expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(1)
@@ -208,7 +208,7 @@ export async function verifyHistoricalCheckout(input: {
     await expect(standalone.getByRole('region', { name: 'Failure explanation' })).toHaveCount(0)
     await failureChat.reload()
     await expect(chatReview).toContainText('This saved review is stale.')
-    await expect(chatReview.getByRole('button', { name: 'Rerun this approved check' })).toHaveCount(0)
+    await expect(chatReview.getByRole('button', { name: 'Allow and rerun' })).toHaveCount(0)
     await standalone.goto(runPath)
     await expect(standalone.getByRole('button', { name: 'Rerun this approved check' })).toHaveCount(0)
   } finally {
@@ -222,9 +222,12 @@ export async function verifyHistoricalCheckout(input: {
   await failureChat.reload()
   const stale = await context.newPage()
   const reviewRerun = async (surface: Page | Locator) => {
+    // The run page opens the review on request. Chat shows it as the answer.
     const openScope = surface.getByRole('button', { name: 'Rerun this approved check' })
-    await expect(openScope).toBeEnabled()
-    await openScope.press('Enter')
+    if (surface !== chatReview) {
+      await expect(openScope).toBeEnabled()
+      await openScope.press('Enter')
+    }
     const scope = surface.getByRole('region', { name: 'Rerun approved check' })
     await scope.getByText('Original approval and execution', { exact: true }).press('Enter')
     const binding = await prisma.qualityJourneyExecutionTestRun.findUniqueOrThrow({ where: { testRunId } })
@@ -233,8 +236,7 @@ export async function verifyHistoricalCheckout(input: {
     }
     await expect(scope).toContainText('Order number: LOCAL-123')
     await expect(scope).not.toContainText(input.revisedAssertion)
-    await scope.getByRole('button', { name: 'Review run permission' }).press('Enter')
-    await expect(scope).toContainText('Allow one new execution')
+    await expect(scope).toContainText('it stops and asks you first')
     const allow = scope.getByRole('button', { name: 'Allow and rerun' })
     await expect(allow).toBeEnabled()
     return allow
@@ -248,31 +250,23 @@ export async function verifyHistoricalCheckout(input: {
   await expect(dismiss).toBeEnabled()
   await dismiss.press('Enter')
   expect(await prisma.qualityJourneyReportReview.count({ where: { journeyId } })).toBe(reportReviews)
-  expect(await prisma.qualityJourneyExecutionRerunProposal.findFirstOrThrow({ where })).toMatchObject({
-    status: 'PROPOSED',
-    approvedAt: null,
-  })
+  expect(await prisma.qualityJourneyExecutionRerunProposal.count({ where })).toBe(0)
   const allow = await reviewRerun(chatReview)
   await expect(failureChat).toHaveURL(savedFailureChat)
   const repeated = await reviewRerun(stale)
-  const fresh = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({
-    where: { ...where, status: 'REQUESTED' },
-  })
-  expect(fresh.usedAt).toBeNull()
-  expect(fresh.scopeHash).not.toBe(originalConsent.scopeHash)
+  // Reading the review, on any page, grants and reserves nothing.
+  expect(await prisma.qualityJourneyExecutionConsent.count({ where })).toBe(1)
   expect(await prisma.qualityJourneyExecutionCycle.count({ where })).toBe(1)
   expect(input.visits()).toBe(originalVisits)
   expect(await prisma.qualityJourneyReportReview.count({ where: { journeyId } })).toBe(reportReviews)
-  expect(await prisma.qualityJourneyExecutionRerunProposal.findFirstOrThrow({ where })).toMatchObject({
-    status: 'PROPOSED',
-    approvedAt: null,
-  })
+  expect(await prisma.qualityJourneyExecutionRerunProposal.count({ where })).toBe(0)
   input.repair()
   // Lose only the HTTP response after the server has processed the fresh run permission.
   let interrupted = false
   const runAction = (url: URL) => url.pathname === new URL(savedFailureChat).pathname
   await failureChat.route(runAction, async route => {
-    if (route.request().method() !== 'POST' || !route.request().postData()?.includes(fresh.id)) return route.continue()
+    if (route.request().method() !== 'POST' || !route.request().postData()?.includes('reviewHash'))
+      return route.continue()
     await route.fetch({ maxRetries: 0, timeout: 120_000 })
     await route.abort()
     interrupted = true
@@ -282,7 +276,11 @@ export async function verifyHistoricalCheckout(input: {
   await failureChat.unroute(runAction)
   await failureChat.reload()
   await expect(failureChat).toHaveURL(savedFailureChat)
-  const successorPanel = chatReview.getByRole('region', { name: 'Successor rerun' })
+  const fresh = await prisma.qualityJourneyExecutionConsent.findFirstOrThrow({
+    where: { ...where, id: { not: originalConsent.id } },
+  })
+  expect(fresh.scopeHash).not.toBe(originalConsent.scopeHash)
+  const successorPanel = chatReview.getByRole('region', { name: 'Rerun', exact: true })
   await expect(successorPanel).toBeVisible()
   await standalone.reload()
   await expect(standalone.getByRole('link', { name: 'View rerun' })).toBeVisible()
@@ -324,10 +322,7 @@ export async function verifyHistoricalCheckout(input: {
   ).toEqual(originalSeal)
   const consumed = await prisma.qualityJourneyExecutionConsent.findUniqueOrThrow({ where: { id: fresh.id } })
   expect(consumed).toMatchObject({ executionCycleId: next.id, status: 'CONSUMED', grantSource: 'UI' })
-  const refreshed = successorPanel.getByRole('button', { name: 'Refresh rerun status' })
-  await expect(refreshed).toBeEnabled()
-  await refreshed.click()
-  await expect(successorPanel).toContainText('Recorded result: passed')
+  await expect(successorPanel).toContainText('The rerun passed.')
   const outcome = await ask('What happened to the rerun?')
   await expect(outcome).toContainText(`Original run ${testRunId} recorded failed`)
   await expect(outcome).toContainText(`Successor rerun ${nextRunId}`)

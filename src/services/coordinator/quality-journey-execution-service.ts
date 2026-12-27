@@ -1513,14 +1513,28 @@ export async function rediscoverApprovedRerun(
   client: PrismaClient = prisma,
   session?: CoordinatorSessionCredentials,
 ) {
+  await (
+    await authorizeApprovedRerun(value, client, session)
+  )()
+}
+
+/** Records the person's permission at once. The returned work checks the pages again, then starts the run. */
+export async function authorizeApprovedRerun(
+  value: unknown,
+  client: PrismaClient = prisma,
+  session?: CoordinatorSessionCredentials,
+) {
   if (session !== trustedHumanCoordinatorSession)
     throw new ServiceError('Browser permission requires a UI decision.', 'UNAUTHORIZED', 403)
   const input = qualityJourneyExecutionReconcileSchema
     .extend({ expectedStateHash: qualityJourneyExecutionStartSchema.shape.expectedStateHash })
     .parse(value)
-  const { refreshRetryDiscovery } = await import('./journey-rerun-discovery')
-  await refreshRetryDiscovery(input, client)
-  await runtimeAdapter.start({ executionCycleId: input.cycleId })
+  const { authorizeRetryDiscovery } = await import('./journey-rerun-discovery')
+  const inspect = await authorizeRetryDiscovery(input, client)
+  return async () => {
+    await inspect()
+    await runtimeAdapter.start({ executionCycleId: input.cycleId })
+  }
 }
 
 async function currentRerunReportBinding(

@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
+import { rerunApprovalText, type RerunReview } from '@/lib/conversation/rerun-review'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import { readReportJourneyAssertion } from '@/services/report/journey-assertion-lineage'
 import { ServiceError } from '@/services/shared/errors'
@@ -7,6 +8,7 @@ import {
   readHistoricalRerun,
   readHistoricalRerunSuccessor,
   readJourneyAwaitingRetry,
+  startReviewedRerun,
 } from '@/services/test-run/historical-rerun-service'
 import { listRunFailedSteps } from './run-failure-explanation'
 import { answerRunStatus } from './run-status-request'
@@ -31,6 +33,8 @@ function verifiesSelectedFailure(
     lineage.receiptHash === review.receiptHash,
   )
 }
+
+export const howToAllow = `Check the details, then choose or type “${rerunApprovalText}”.`
 
 const changed =
   'This saved review can no longer verify the selected check and target. Ask for a fresh review from the original failure.'
@@ -64,7 +68,7 @@ export async function answerChatRerun(
     return answerRerunOutcome(targetProjectId, testRunId, client, scope.scenarioRevisionId)
   if (!verifiesSelectedFailure(testRunId, lineage, review)) return { content: changed, records: [] }
   return {
-    content: `Review the approved check from portfolio revision ${review.portfolioRevision}, original attempt ${review.attemptId}. A rerun requires fresh execution permission.`,
+    content: `This runs one approved check again: ${review.scenarioTitle}. ${howToAllow}`,
     records: [
       {
         kind: 'TEST_RUN',
@@ -197,4 +201,30 @@ export async function verifySavedChatRerun(
     !(await readChatRerunReview(scope.targetProjectId, scope.testRunId, record.historicalRerun, client))
   )
     throw new ServiceError(changed, 'CONFLICT', 409)
+}
+
+/** Start the exact rerun shown in this chat. Asking again returns the rerun that already started. */
+export async function startChatRerun(
+  scope: RerunReview & { targetProjectId: string; conversationId: string },
+  client: PrismaClient = prisma,
+) {
+  await verifySavedChatRerun(scope, client)
+  const { targetProjectId, testRunId, scenarioRevisionId, reviewHash } = scope
+  return startReviewedRerun(
+    { targetProjectId, testRunId, reviewHash, ...(scenarioRevisionId && { scenarioRevisionId }) },
+    client,
+  )
+}
+
+/** The reply to a typed permission. The review above it shows the live run. */
+export function rerunStartedReply(testRunId: string, successorRunId?: string): Answer {
+  return {
+    content: 'The rerun has started. Follow it in the review above.',
+    records: [
+      { kind: 'TEST_RUN', id: testRunId, rerunRole: 'source', title: 'Open original run' },
+      ...(successorRunId
+        ? [{ kind: 'TEST_RUN' as const, id: successorRunId, rerunRole: 'successor' as const, title: 'Open rerun' }]
+        : []),
+    ],
+  }
 }

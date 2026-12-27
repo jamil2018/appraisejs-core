@@ -24,6 +24,10 @@ ChatGPT access lasts one hour. Appraise renews it when a status check or a new r
 
 ChatGPT receives the current message, recent eligible turns and small, per-tool views of results when needed to continue. The model cannot set the project. Local editor titles, comments, drafts, raw selectors, report artifacts, logs, credentials, and repository connection details do not enter a tool receipt. Treat any tool data as untrusted. The native editor or review page receives the saved project reference and independently applies its own permission and version checks.
 
+## Reruns
+
+**Rerun that check** opens the exact approved scope of a failed check in Chat, without starting anything. **Allow and rerun**, chosen or typed in full, is the permission. It applies only to the review at the end of the conversation and is checked again against the saved review, the approval and the environment. It covers the page check of an inspected Journey and a single run. Requests that change data keep their own **Allow once** step in the chat unless the Journey uses full autonomy.
+
 ## Feature results
 
 Simple requests such as “Check the latest test results for password reset” resolve locally on Send. For other phrasing, all three providers can discover `investigate_feature_results` under reports or execution. The provider supplies a feature and optionally the project display name. The name is a scope check and cannot switch projects. The local result and links stay in Appraise.

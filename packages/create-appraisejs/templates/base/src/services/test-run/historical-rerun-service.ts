@@ -1,13 +1,12 @@
 import { groupedRunId, preparedRunMembers } from '@/lib/quality-journey/execution-groups'
+import { readJourneyAutonomy } from '@/lib/quality-journey/autonomy'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
-import {
-  hashQualityJourneyExecutionValue,
-  qualityJourneyExecutionConsentScopeSchema,
-} from '@/lib/quality-journey/execution-contracts'
+import { hashQualityJourneyExecutionValue } from '@/lib/quality-journey/execution-contracts'
 import { freezeJourneyExecutionEnvironment } from '@/lib/quality-journey/execution-environment'
 import { trustedHumanCoordinatorSession } from '@/services/coordinator/quality-journey-coordinator-session'
 import {
+  authorizeApprovedRerun,
   historicalRunRerunKey,
   proposeQualityJourneyRerun,
   startQualityJourneyRerun,
@@ -46,7 +45,7 @@ function rerunKey(scope: Scope) {
       : scope.testRunId,
   )
 }
-type Permission = { executionConsentId: string; scopeHash: string }
+type FrozenEffects = { scenarioRevisionId: string; actions?: string[]; nativePreflight?: 'typed-v1' }
 const unavailable = () =>
   new ServiceError('This check or its target changed. Reopen the run to review its saved approval.', 'CONFLICT', 409)
 
@@ -122,20 +121,62 @@ export async function readHistoricalRerunSuccessor(
   return { status: 'started' as const, successorRunId: verified ? binding.testRun.id : undefined }
 }
 
-/** A retry of an inspected Journey stays queued until the person allows discovery on the Journey itself. */
-export async function readJourneyAwaitingRetry(scope: Scope, client: PrismaClient = prisma) {
-  const { targetProjectId, testRunId } = scope
-  const cycle = await client.qualityJourneyExecutionCycle.findFirst({
+function queuedRetry({ targetProjectId, testRunId }: Scope, client: PrismaClient) {
+  return client.qualityJourneyExecutionCycle.findFirst({
     where: {
       targetProjectId,
       status: 'RESERVED',
       predecessorExecutionCycleId: { not: null },
       testRuns: { some: { testRunId, testRun: { targetProjectId, status: 'QUEUED' } } },
-      journey: { designer: { status: 'READY' } },
+      journey: { designer: { isNot: null } },
     },
-    select: { journeyId: true },
+    select: {
+      id: true,
+      journeyId: true,
+      journey: { select: { stateHash: true, designer: { select: { status: true } } } },
+    },
   })
-  return cycle?.journeyId ?? null
+}
+
+/** A retry of an inspected Journey stays queued until the person allows Appraise to check the pages again. */
+export async function readJourneyAwaitingRetry(scope: Scope, client: PrismaClient = prisma) {
+  const cycle = await queuedRetry(scope, client)
+  return cycle?.journey.designer?.status === 'READY' ? cycle.journeyId : null
+}
+
+/** Where a started rerun stands, for the chat that asked for it. */
+export async function readRerunProgress(scope: Scope, client: PrismaClient = prisma) {
+  const { targetProjectId, testRunId } = scope
+  const [run, queued] = await Promise.all([
+    client.testRun.findFirst({
+      where: { id: testRunId, targetProjectId },
+      select: {
+        status: true,
+        result: true,
+        qualityJourneyExecutionBinding: { select: { executionCycle: { select: { journeyId: true } } } },
+        reports: { select: { id: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+      },
+    }),
+    queuedRetry(scope, client),
+  ])
+  if (!run?.qualityJourneyExecutionBinding) return null
+  const design = queued?.journey.designer?.status
+  const stage = design
+    ? design === 'READY'
+      ? ('waiting' as const)
+      : design === 'RUNNING'
+        ? ('checking' as const)
+        : ('stopped' as const)
+    : ['COMPLETED', 'CANCELLED'].includes(run.status)
+      ? ('finished' as const)
+      : ('running' as const)
+  return {
+    stage,
+    status: run.status,
+    result: run.result,
+    journeyId: run.qualityJourneyExecutionBinding.executionCycle.journeyId,
+    reportId: run.reports[0]?.id,
+  }
 }
 
 export async function readHistoricalRerun(scope: Scope, client: PrismaClient = prisma) {
@@ -145,7 +186,7 @@ export async function readHistoricalRerun(scope: Scope, client: PrismaClient = p
   if (!approval) return null
   const { journeyId, environmentId } = approval
   const idempotencyKey = rerunKey(scope)
-  const [journey, environment, receipts] = await Promise.all([
+  const [journey, environment, receipts, source] = await Promise.all([
     client.qualityJourney.findFirst({
       where: { id: journeyId, targetProjectId: scope.targetProjectId },
       select: {
@@ -153,6 +194,8 @@ export async function readHistoricalRerun(scope: Scope, client: PrismaClient = p
         activeCycleId: true,
         stage: true,
         status: true,
+        autonomy: true,
+        designer: { select: { status: true } },
         targetProject: { select: { fingerprint: true, kind: true } },
       },
     }),
@@ -162,10 +205,15 @@ export async function readHistoricalRerun(scope: Scope, client: PrismaClient = p
       select: { id: true },
       orderBy: { id: 'asc' },
     }),
+    client.qualityJourneyExecutionCycle.findUnique({
+      where: { id: approval.sourceCycleId },
+      select: { preparedCapsulesJson: true },
+    }),
   ])
   if (
     !journey ||
     !environment ||
+    !source ||
     journey.status !== 'ACTIVE' ||
     journey.activeCycleId !== approval.cycleId ||
     !['TRIAGE', 'REPORT_REVIEW'].includes(journey.stage) ||
@@ -183,6 +231,11 @@ export async function readHistoricalRerun(scope: Scope, client: PrismaClient = p
   }
   const sourceEvidenceReceiptIds = receipts.map(receipt => receipt.id)
   if (!sourceEvidenceReceiptIds.includes(approval.receiptId)) return null
+  // A rerun repeats these frozen inputs, so its permission covers exactly the effects recorded here.
+  const frozen = (JSON.parse(source.preparedCapsulesJson) as FrozenEffects[]).find(
+    item => item.scenarioRevisionId === approval.scenarioRevisionId,
+  )
+  if (!frozen) return null
   const reviewHash = hashQualityJourneyExecutionValue({
     ...scope,
     ...approval,
@@ -197,26 +250,20 @@ export async function readHistoricalRerun(scope: Scope, client: PrismaClient = p
     stateHash: journey.stateHash,
     idempotencyKey,
     sourceEvidenceReceiptIds,
+    actions: frozen.actions ?? [],
+    nativePreflight: frozen.nativePreflight,
+    checksPagesFirst: Boolean(journey.designer),
+    autonomy: readJourneyAutonomy(journey.autonomy),
     environmentName: environment.name,
     environmentUrl: environment.baseUrl,
   }
 }
 
-export async function submitHistoricalRerun(
-  input: Scope & { reviewHash: string; permission?: Permission },
-  client: PrismaClient = prisma,
-) {
-  const reviewed = await readHistoricalRerun(
-    {
-      testRunId: input.testRunId,
-      targetProjectId: input.targetProjectId,
-      ...(input.scenarioRevisionId && { scenarioRevisionId: input.scenarioRevisionId }),
-    },
-    client,
-  )
-  if (reviewed?.status === 'started') return reviewed
-  if (!reviewed || reviewed.reviewHash !== input.reviewHash) throw unavailable()
-  const scope = { journeyId: reviewed.journeyId, targetProjectId: input.targetProjectId }
+type ReadyRerun = Extract<Awaited<ReturnType<typeof readHistoricalRerun>>, { status: 'ready' }>
+
+/** Requests a fresh single-use permission for the reviewed scope and grants it with the person's decision. */
+async function reserveReviewedRerun(reviewed: ReadyRerun, targetProjectId: string, client: PrismaClient) {
+  const scope = { journeyId: reviewed.journeyId, targetProjectId }
   const proposal = await proposeQualityJourneyRerun(
     {
       ...scope,
@@ -229,37 +276,65 @@ export async function submitHistoricalRerun(
     client,
     trustedHumanCoordinatorSession,
   )
-  const result = await startQualityJourneyRerun(
+  const start = (permission?: { executionConsentId: string; scopeHash: string }) =>
+    startQualityJourneyRerun(
+      {
+        ...scope,
+        proposalId: proposal.id,
+        expectedStateHash: reviewed.stateHash,
+        environmentId: reviewed.environmentId,
+        browserEngine: reviewed.browserEngine,
+        idempotencyKey: reviewed.idempotencyKey,
+        ...(permission && { executionConsentId: permission.executionConsentId }),
+      },
+      client,
+      trustedHumanCoordinatorSession,
+      permission ? { mode: 'CONFIRM', scopeHash: permission.scopeHash } : { mode: 'REQUEST' },
+    )
+  const requested = await start()
+  const result = 'consentRequired' in requested ? await start(requested.consentRequired) : requested
+  if ('consentRequired' in result) throw unavailable()
+  return result.cycles[0]?.testRuns[0]?.testRunId
+}
+
+/**
+ * One decision by the person covers the whole rerun they reviewed: a fresh single-use permission, the page check of an
+ * inspected Journey, and the run. A test that then tries to change data still asks, as the Journey's autonomy says.
+ * The page check takes a while, so the caller runs `work` after it has answered the person.
+ */
+export async function startReviewedRerun(
+  input: Scope & { reviewHash: string },
+  client: PrismaClient = prisma,
+): Promise<{ status: 'started'; successorRunId?: string; work?: () => Promise<void> }> {
+  const { reviewHash, ...scope } = input
+  const { targetProjectId } = scope
+  const reviewed = await readHistoricalRerun(scope, client)
+  if (!reviewed || (reviewed.status === 'ready' && reviewed.reviewHash !== reviewHash)) throw unavailable()
+  const successorRunId =
+    reviewed.status === 'started'
+      ? reviewed.successorRunId
+      : await reserveReviewedRerun(reviewed, targetProjectId, client)
+  const queued = successorRunId ? await queuedRetry({ testRunId: successorRunId, targetProjectId }, client) : null
+  if (queued?.journey.designer?.status !== 'READY') return { status: 'started', successorRunId }
+  const work = await authorizeApprovedRerun(
     {
-      ...scope,
-      proposalId: proposal.id,
-      expectedStateHash: reviewed.stateHash,
-      environmentId: reviewed.environmentId,
-      browserEngine: reviewed.browserEngine,
-      idempotencyKey: reviewed.idempotencyKey,
-      ...(input.permission ? { executionConsentId: input.permission.executionConsentId } : {}),
+      journeyId: queued.journeyId,
+      targetProjectId,
+      cycleId: queued.id,
+      expectedStateHash: queued.journey.stateHash,
+      idempotencyKey: `rerun-discovery:${queued.id}`,
     },
     client,
     trustedHumanCoordinatorSession,
-    input.permission ? { mode: 'CONFIRM', scopeHash: input.permission.scopeHash } : { mode: 'REQUEST' },
   )
-  if ('consentRequired' in result) {
-    const { executionConsentId, scopeHash } = result.consentRequired
-    const permission = { executionConsentId, scopeHash }
-    const consent = await client.qualityJourneyExecutionConsent.findFirstOrThrow({
-      where: { ...scope, id: permission.executionConsentId, scopeHash: permission.scopeHash },
-      select: { scopeJson: true },
-    })
-    const { actions, nativeTarget, nativePreflight } = qualityJourneyExecutionConsentScopeSchema.parse(
-      JSON.parse(consent.scopeJson),
-    )
-    return {
-      status: 'permission' as const,
-      permission,
-      actions,
-      ...(nativeTarget ? { nativeTarget } : {}),
-      ...(nativePreflight ? { nativePreflight } : {}),
-    }
+  return { status: 'started', successorRunId, work }
+}
+
+/** Its outcome is read from the saved page check and run, so a failure here needs no other record. */
+export async function finishRerun(work: () => Promise<void>) {
+  try {
+    await work()
+  } catch (error) {
+    console.error('The page check stopped before the rerun could start.', error)
   }
-  return { status: 'started' as const, successorRunId: result.cycles[0]?.testRuns[0]?.testRunId }
 }

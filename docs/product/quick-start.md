@@ -1,10 +1,22 @@
 # Quick start
 
-## Your first passing test
+## Your first Journey
 
-Complete [installation](installation.md). You don't need an AI provider.
+Complete [installation](installation.md) and open AppraiseJS. While it has no projects, the Projects page leads you
+to a first Journey.
 
-1. Open AppraiseJS. While it has no projects, the Projects page asks for a **Web address**.
+1. Choose **Connect a provider** and [sign in](chat.md#connect-a-provider) to ChatGPT, Claude Code or Grok Build. Then
+   choose **Return to Projects**. The first step shows which provider is connected.
+2. Choose **Register project**. Give your app a name and the web address where it runs.
+3. A new Journey opens. Describe what should work, then [review each step](journey.md#review-the-work).
+
+You can register the project first and connect a provider later, from the new Journey.
+
+## A first test without AI
+
+You don't need an AI provider for this one.
+
+1. While AppraiseJS has no projects, open **Or test one page without AI** on the Projects page.
 2. Paste the address of a page you own or are authorized to test, such as `https://example.com` or `localhost:3000`,
    and choose **Create and run test**.
 3. AppraiseJS opens the page twice as a signed-out visitor and picks a heading that stayed the same. If there is

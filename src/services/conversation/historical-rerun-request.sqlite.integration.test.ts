@@ -207,7 +207,7 @@ describe('historical rerun lookup in project chat', () => {
         historicalRerun: { reviewHash: `sha256:${'a'.repeat(64)}` },
       },
     ])
-    expect(first.content).toContain('exact-attempt')
+    expect(first.content).toContain('Allow and rerun')
     expect(review.mock.calls[0]?.[0]).toEqual({ targetProjectId: target.targetProjectId, testRunId: 'first' })
     expect(await client.qualityJourneyExecutionRerunProposal.count()).toBe(0)
     expect(await client.qualityJourneyExecutionConsent.count()).toBe(0)

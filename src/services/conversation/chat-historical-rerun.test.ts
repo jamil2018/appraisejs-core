@@ -1,6 +1,12 @@
 import type { PrismaClient } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { answerChatRerun, answerRerunOutcome, readChatRerunReview, verifySavedChatRerun } from './chat-historical-rerun'
+import {
+  answerChatRerun,
+  answerRerunOutcome,
+  readChatRerunReview,
+  startChatRerun,
+  verifySavedChatRerun,
+} from './chat-historical-rerun'
 
 const f = vi.hoisted(() => ({
   steps: vi.fn(),
@@ -8,6 +14,7 @@ const f = vi.hoisted(() => ({
   review: vi.fn(),
   successor: vi.fn(),
   waiting: vi.fn(),
+  start: vi.fn(),
   status: vi.fn(),
   source: vi.fn(),
   message: vi.fn(),
@@ -18,6 +25,7 @@ vi.mock('@/services/test-run/historical-rerun-service', () => ({
   readHistoricalRerun: f.review,
   readHistoricalRerunSuccessor: f.successor,
   readJourneyAwaitingRetry: f.waiting,
+  startReviewedRerun: f.start,
 }))
 vi.mock('./run-status-request', () => ({ answerRunStatus: f.status }))
 const client = {
@@ -62,7 +70,6 @@ describe('saved chat rerun review', () => {
     expect(answer.records).toEqual([
       { kind: 'TEST_RUN', id: 'original', title: 'Review approved check · Checkout', historicalRerun: binding },
     ])
-    expect(answer.content).toContain('original attempt attempt')
     expect(f.approval.mock.calls[0][0]).toEqual({
       targetProjectId: 'project',
       reportId: 'report',
@@ -124,6 +131,19 @@ describe('saved chat rerun review', () => {
     f.review.mockResolvedValue(review)
     f.message.mockResolvedValue({ recordsJson: JSON.stringify([{ ...saved, id: 'other' }]) })
     await expect(verifySavedChatRerun(request, client)).rejects.toMatchObject({ code: 'CONFLICT' })
+  })
+  it('starts nothing when the check, approval or target changed after the review was shown', async () => {
+    f.message.mockResolvedValue({
+      recordsJson: JSON.stringify([{ kind: 'TEST_RUN', id: 'original', historicalRerun: binding }]),
+    })
+    const request = { ...scope, reviewHash: binding.reviewHash, conversationId: 'chat', messageId: 'offer' }
+    f.review.mockResolvedValue({ ...review, reviewHash: 'changed' })
+    await expect(startChatRerun(request, client)).rejects.toMatchObject({ code: 'CONFLICT' })
+    expect(f.start).not.toHaveBeenCalled()
+    f.review.mockResolvedValue(review)
+    f.start.mockResolvedValue({ status: 'started', successorRunId: 'successor' })
+    await expect(startChatRerun(request, client)).resolves.toMatchObject({ successorRunId: 'successor' })
+    expect(f.start.mock.calls).toEqual([[{ ...scope, reviewHash: binding.reviewHash }, client]])
   })
   it('reads successor outcome through the scoped successor run and links original failure separately', async () => {
     f.successor.mockResolvedValue({ status: 'started', successorRunId: 'successor' })

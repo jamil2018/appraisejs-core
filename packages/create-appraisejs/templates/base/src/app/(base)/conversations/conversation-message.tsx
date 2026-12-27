@@ -96,9 +96,11 @@ function MessageRecord({
 
 function RecordCards({
   record,
+  inJourney,
   ...scope
 }: {
   record: ConversationMessage['records'][number]
+  inJourney?: boolean
   projectId: string
   conversationId: string
   messageId: string
@@ -108,7 +110,12 @@ function RecordCards({
       {record.savedRun && <ChatSavedRunCard {...scope} record={record} savedRun={record.savedRun} />}
       {record.exportReview && <ChatExportDownload projectId={scope.projectId} review={record.exportReview} />}
       {record.kind === 'TEST_RUN' && record.historicalRerun && (
-        <ChatHistoricalRerunCard {...scope} testRunId={record.id} binding={record.historicalRerun} />
+        <ChatHistoricalRerunCard
+          {...scope}
+          inJourney={inJourney}
+          testRunId={record.id}
+          binding={record.historicalRerun}
+        />
       )}
     </>
   )
@@ -122,6 +129,7 @@ export function ConversationMessageItem({
   nextStepRequest,
   activeOffer = false,
   replySelection,
+  inJourney,
 }: {
   message: ConversationMessage
   projectId: string
@@ -129,6 +137,8 @@ export function ConversationMessageItem({
   providerRead?: React.ReactNode
   nextStepRequest?: string
   activeOffer?: boolean
+  /** Set on the Journey's own page, which shows its current run beside the chat. */
+  inJourney?: boolean
   replySelection?: import('@/lib/conversation/reply-selection').ChatReplySelection
 }) {
   const fromUser = message.role === 'USER'
@@ -226,6 +236,7 @@ export function ConversationMessageItem({
                     projectId={projectId}
                     conversationId={message.conversationId}
                     messageId={message.id}
+                    inJourney={inJourney}
                   />
                 )}
               </li>
