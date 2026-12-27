@@ -360,5 +360,11 @@ it('answers in a Journey’s own chat from the run that just failed, without an 
   })
 
   await execute('fourth', 30, { 'order-4': 'FAILED', 'cart-4': 'FAILED' })
-  expect(await why()).toMatchObject({ status: 'clarify', reply: { records: [{ id: 'cart-4' }, { id: 'order-4' }] } })
+  const several = await why()
+  expect(several).toMatchObject({
+    status: 'clarify',
+    failedRunIds: expect.arrayContaining(['cart-4', 'order-4']),
+    reply: { records: [{ id: 'cart-4' }, { id: 'order-4' }] },
+  })
+  expect(JSON.stringify(several)).toContain('Journey test run · ')
 })
