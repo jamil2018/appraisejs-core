@@ -85,6 +85,23 @@ export const preparedExportJourneyStates = [
 export const allowsPreparedExport = ({ status, stage }: { status: string; stage: string }) =>
   (status === 'ACTIVE' || status === 'CLOSED') && exportStages[status].some(value => value === stage)
 
+/** A rerun opens a new cycle but runs tests that an earlier cycle prepared. Returns the cycle that prepared them. */
+export async function preparationCycleId(
+  tx: Pick<Prisma.TransactionClient, 'qualityJourneyCycle'>,
+  journeyId: string,
+  activeCycleId: string,
+) {
+  let cycleId = activeCycleId
+  for (;;) {
+    const cycle = await tx.qualityJourneyCycle.findFirst({
+      where: { id: cycleId, journeyId },
+      select: { predecessorCycleId: true, scopeJson: true },
+    })
+    if (!cycle?.predecessorCycleId || !JSON.parse(cycle.scopeJson).rerunProposalId) return cycleId
+    cycleId = cycle.predecessorCycleId
+  }
+}
+
 export async function readApprovedPreparedNativeSource(
   tx: Prisma.TransactionClient,
   input: Pick<z.infer<typeof preparedSourceRequest>, 'targetProjectId' | 'journeyId' | 'capsuleId' | 'capsuleHash'>,
@@ -99,7 +116,7 @@ export async function readApprovedPreparedNativeSource(
       id: input.capsuleId,
       journeyId: input.journeyId,
       targetProjectId: input.targetProjectId,
-      cycleId: journey.activeCycleId,
+      cycleId: await preparationCycleId(tx, input.journeyId, journey.activeCycleId),
       status: 'PREPARED',
     },
     include: {

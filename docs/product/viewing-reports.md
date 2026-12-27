@@ -79,6 +79,8 @@ If the environment, approval or permission is stale, cancel the queued run and r
 If discovery stopped during an action, check its outcome before repeating it. A queued run supplies no
 test outcome. Open the final Journey Report to compare the original failure and the retry.
 
+A rerun does not change the approved tests, so you can still export them afterwards.
+
 ## Report structure
 
 The run records the selection, environment, browser and overall outcome. Live progress can help you

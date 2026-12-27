@@ -969,6 +969,10 @@ test('a run pauses before each change, sends only what a person allows, and the 
       expect(site.changes).toEqual([...allowed, '/api/items /cake'])
       expect(page.url()).toBe(chat)
       await picture('6-rerun-passed')
+
+      const again = await downloadTests(page, id, await mkdtemp(join(workspace, 'after-rerun-')))
+      expect(await exportedResults(again, site.origin)).toMatchObject({ code: 0, stats: { expected: 0, skipped: 3 } })
+      await picture('7-export-after-rerun')
     })
   } finally {
     site.close()
