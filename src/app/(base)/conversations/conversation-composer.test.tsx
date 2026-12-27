@@ -52,6 +52,24 @@ it('accepts keyboard input only once the project chat can handle it', () => {
   expect(getByRole('textbox', { name: 'Message the assistant' })).not.toHaveAttribute('readonly')
 })
 
+it('keeps the draft when Escape dismisses commands from the message or a suggestion', async () => {
+  const user = userEvent.setup()
+  render(<ConversationComposer projectId="project-1" allowProviderReply />)
+  const message = screen.getByRole('textbox', { name: 'Message the assistant' })
+  await user.type(message, '/r')
+  expect(screen.getByRole('group', { name: 'Chat commands' })).toBeVisible()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('group', { name: 'Chat commands' })).toBeNull()
+  expect(message).toHaveValue('/r')
+  await user.keyboard('u')
+  screen.getByRole('button', { name: 'Ask agent about /runs' }).focus()
+  await user.keyboard('{Escape}')
+  expect(message).toHaveFocus()
+  expect(message).toHaveValue('/ru')
+  expect(screen.queryByRole('group', { name: 'Chat commands' })).toBeNull()
+  expect(mocks.submit).not.toHaveBeenCalled()
+})
+
 it('suggests slash lookups and lets the user ask the selected agent about one', async () => {
   const user = userEvent.setup()
   render(<ConversationComposer projectId="project-1" allowProviderReply />)

@@ -86,7 +86,8 @@ BeforeAll(async function () {
       case 'chromium':
         return chromium.launch({ headless: process.env.HEADLESS === 'true', handleSIGTERM: false })
       case 'firefox':
-        return firefox.launch({ headless: process.env.HEADLESS === 'true', handleSIGTERM: false })
+        // Let Playwright clean up a stalled Firefox launch before the Cucumber hook times out.
+        return firefox.launch({ headless: process.env.HEADLESS === 'true', handleSIGTERM: false, timeout: 30_000 })
       case 'webkit':
         return webkit.launch({ headless: process.env.HEADLESS === 'true', handleSIGTERM: false })
       default:

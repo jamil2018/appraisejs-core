@@ -226,9 +226,9 @@ export async function updateTestSuiteMetrics(testSuiteId: string, executedAt: Da
  */
 async function updateTestSuitesForTestRun(testRunId: string, executedAt: Date): Promise<void> {
   try {
-    // Get all test cases in the test run
+    // Cancelled and failed runs can contain suites that never executed.
     const testRunTestCases = await prisma.testRunTestCase.findMany({
-      where: { testRunId },
+      where: { testRunId, status: TestRunTestCaseStatus.COMPLETED },
       include: {
         testCase: {
           include: {

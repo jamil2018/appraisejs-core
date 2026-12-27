@@ -17,6 +17,14 @@ suite so no unrelated tests run.
 4. Add a text assertion on that locator with the expected heading, such as `Welcome`. Adapt the value
    to your site. Choose **Save** and reopen the scenario to check the order and inputs.
 
+## Editing and saving
+
+Choose **Enter immersive flow editing** to use the full window. Choose **Exit immersive flow editing**
+or press Escape to return to the form. If a step dialog is open, close it first.
+
+When you save a tag, Appraise trims spaces around its name and expression before checking for duplicates.
+If the connection drops during a save, the form keeps your entries. Check the tag list before retrying.
+
 ## Checkpoint
 
 A saved test case should belong to the intended suite and have an assertion that can fail.

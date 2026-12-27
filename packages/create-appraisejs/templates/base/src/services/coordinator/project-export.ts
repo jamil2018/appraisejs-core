@@ -64,7 +64,8 @@ type Outcome = z.infer<typeof outcome>
 type Ticket = Pick<Evidence, 'id' | 'time'>
 const filename = (s: Selection) => 'case-' + s.slot + '.' + s.target + '.cjs'
 const pathFor = (s: Selection) => outputFolder + '/' + filename(s)
-const change = (e: Evidence) => (e.before === null ? 'Added' : e.before === e.sourceHash ? 'Unchanged' : 'Replaced')
+const change = (e: Evidence): NonNullable<Input['confirmation']>['action'] =>
+  e.before === null ? 'Added' : e.before === e.sourceHash ? 'Unchanged' : 'Replaced'
 function record(e: Evidence, final?: Outcome) {
   const body = final ?? e
   const { journeyId, targetProjectId } = e.selection

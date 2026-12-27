@@ -295,6 +295,8 @@ test.describe('Test authoring @authoring', () => {
     await expect(immersiveEditButton).toBeFocused()
 
     const exitImmersiveButton = page.getByRole('button', { name: 'Exit immersive flow editing' })
+    await exitImmersiveButton.click()
+    await page.getByRole('button', { name: 'Enter immersive flow editing' }).click()
     await exitImmersiveButton.focus()
     await expect(exitImmersiveButton).toBeFocused()
     await page.keyboard.press('Enter')

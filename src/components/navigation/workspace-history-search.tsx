@@ -88,7 +88,7 @@ function HistoryResults({
         {!items.length && (
           <p className="py-8 text-center text-sm text-muted-foreground">
             {query
-              ? 'No matching titles.'
+              ? 'No matching chats or Journeys.'
               : page > 1
                 ? 'No more results.'
                 : filter === 'all'
@@ -176,13 +176,13 @@ export function WorkspaceHistorySearch({
       >
         <DialogTitle className="shrink-0 px-1 pr-9 text-base">{workspaceHistoryLabel}</DialogTitle>
         <DialogDescription className="sr-only">
-          Search titles in this project, including older chats and Journeys.
+          Search titles and messages in this project, including older chats and Journeys.
         </DialogDescription>
         <Input
           ref={input}
           role="searchbox"
-          aria-label="Search titles"
-          placeholder="Search titles"
+          aria-label="Search titles and messages"
+          placeholder="Search titles and messages"
           maxLength={workspaceHistoryQueryLimit}
           value={search.query}
           onChange={event => setSearch({ ...search, page: 1, query: event.target.value })}
