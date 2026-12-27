@@ -259,6 +259,8 @@ type Session = {
   pendingMainFrameRequest?: MainFrameTransition
   /** A validated main-frame response which the browser has not committed yet. */
   pendingMainFrameCommit?: MainFrameTransition
+  /** Page reads that arrived before the browser reported the commit of the page that made them. */
+  mainFrameCommitWaiters: Set<() => void>
   mainFrameDocumentOrigin: string
   /** Status of the admitted, committed main document. Never used as authentication evidence. */
   mainFrameDocumentStatus?: number
@@ -368,6 +370,7 @@ type DiscoveryBrowserSession = Omit<
   | 'operation'
   | 'pendingMainFrameRequest'
   | 'pendingMainFrameCommit'
+  | 'mainFrameCommitWaiters'
   | 'mainFrameDocumentOrigin'
   | 'lastAuthorizedMainFrameCommitHash'
   | 'terminalCause'
@@ -1235,11 +1238,38 @@ function authorizedRedirect(
     ? mainFrameTransition(redirectUrl, effectiveMethod, sourceOrigin, session.authorityEpoch)
     : null
 }
+const mainFrameCommitWaitMs = 5_000
+/**
+ * Chromium can request a page's first images before it reports the page itself. Judging those by the previous document
+ * would deny them. Waiting grants nothing: every rule still applies afterwards. Only anonymous sessions wait, because
+ * all their documents share one origin, so a request from the previous page cannot gain a new one.
+ */
+function precedesMainFrameCommit(session: Session, request: BrowserRequest, kind: ReturnType<typeof requestKind>) {
+  return (
+    session.accessMode === 'ANONYMOUS' &&
+    kind !== 'DOCUMENT' &&
+    Boolean(session.pendingMainFrameCommit) &&
+    request.frame?.() === session.page.mainFrame()
+  )
+}
+function waitForMainFrameCommit(session: Session) {
+  return new Promise<void>(resolve => {
+    const release = () => {
+      clearTimeout(timer)
+      session.mainFrameCommitWaiters.delete(release)
+      resolve()
+    }
+    const timer = setTimeout(release, mainFrameCommitWaitMs)
+    timer.unref?.()
+    session.mainFrameCommitWaiters.add(release)
+  })
+}
 async function handleBrowserRoute(requestRoute: BrowserRoute, session: Session) {
   try {
     const authorityEpoch = session.authorityEpoch
     const request = requestRoute.request()
     const kind = requestKind(request)
+    if (precedesMainFrameCommit(session, request, kind)) await waitForMainFrameCommit(session)
     if (!isActiveAtAuthorityEpoch(session, authorityEpoch)) return denyRouteNotActive(session, requestRoute)
     if (isActiveHumanReturnGrant(session)) {
       await handleHumanReturnRoute(requestRoute, session, kind, authorityEpoch)
@@ -1485,6 +1515,7 @@ async function applyPendingMainFrameCommit(
   session.mainFrameDocumentOrigin = pending.destinationOrigin
   session.mainFrameDocumentStatus = pending.responseStatus
   session.lastAuthorizedMainFrameCommitHash = committedUrlHash(url)
+  for (const release of session.mainFrameCommitWaiters) release()
   if (pending.humanReturnGrantId) {
     if (!completeHumanReturn(session, pending, url)) {
       await revokeLateHumanReturnCommit(session, url)
@@ -1749,6 +1780,7 @@ export async function startQualityJourneyDiscoveryBrowserSession(
       blocked: 0,
       unavailable: 0,
       stillLoading: false,
+      mainFrameCommitWaiters: new Set(),
       mainFrameDocumentOrigin: 'about:blank',
       state: 'ACTIVE',
       expiresAt: new Date(Date.now() + (request.ttlSeconds ?? 300) * 1_000),
