@@ -1065,9 +1065,10 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
       )
     if (testCase.steps.length === 0)
       throw new ServiceError(`Authored test case ${testCase.id} has no executable Step Invocations.`, 'VALIDATION', 400)
-    for (const step of testCase.steps) {
+    for (const [index, step] of testCase.steps.entries()) {
       try {
-        invocations.push(stepInvocationSchema.parse(JSON.parse(step.invocationJson)))
+        const invocation = stepInvocationSchema.parse(JSON.parse(step.invocationJson))
+        invocations.push({ step: invocation.step, title: testCase.title, stepNumber: index + 1 })
       } catch {
         throw new ServiceError(
           `Authored test case ${testCase.id} has an incomplete canonical Step Invocation.`,
@@ -1077,21 +1078,25 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
       }
     }
   }
-  const references = [...new Map(invocations.map(item => [`${item.step.id}@${item.step.version}`, item.step])).values()]
+  const references = [...new Map(invocations.map(item => [`${item.step.id}@${item.step.version}`, item])).values()]
   const definitions = await prisma.stepDefinition.findMany({
     where: {
-      OR: references.map(step => ({ id: step.id, version: step.version, status: { in: ['ready', 'deprecated'] } })),
+      OR: references.map(({ step }) => ({
+        id: step.id,
+        version: step.version,
+        status: { in: ['ready', 'deprecated'] },
+      })),
     },
   })
   const definitionByRef = new Map(definitions.map(row => [`${row.id}@${row.version}`, row]))
-  for (const reference of references) {
+  for (const { step: reference, title, stepNumber } of references) {
     const row = definitionByRef.get(`${reference.id}@${reference.version}`)
     if (
       !row ||
       computeStepReferenceHash(stepDefinitionSchema.parse(JSON.parse(row.definitionJson))) !== reference.definitionHash
     )
       throw new ServiceError(
-        'Authored selection contains a stale or unavailable exact Step Reference.',
+        `Step ${stepNumber} in “${title}” is no longer available. Replace the step and save the scenario, or exclude this scenario from the run.`,
         'VALIDATION',
         400,
       )
