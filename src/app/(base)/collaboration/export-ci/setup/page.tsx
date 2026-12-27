@@ -4,12 +4,9 @@ import PageHeader from '@/components/typography/page-header'
 import { Button } from '@/components/ui/button'
 import { requireActiveProject, requireActiveProjectForMutation } from '@/lib/active-project'
 import { playwrightExportPath, playwrightSetupReviewHref } from '@/lib/project-export/playwright-export-links'
+import { portableTargetVariable } from '@/lib/native-compiler/compiler'
 import { withProjectScope } from '@/lib/project-scope'
-import {
-  playwrightExportDirectory,
-  playwrightWorkflowPath,
-  playwrightWorkflowTrigger,
-} from '@/lib/project-export/playwright-project'
+import { playwrightExportDirectory, playwrightWorkflowPath } from '@/lib/project-export/playwright-project'
 import { confirmCiSetupPr } from '@/services/coordinator/ci-setup-pr'
 import { configuredGithubCiSetup } from '@/services/coordinator/github-ci-setup'
 import { reviewCiSetup } from '@/services/coordinator/ci-setup-review'
@@ -229,7 +226,8 @@ export default async function SetupCiPage({
             <code>{playwrightExportDirectory}/</code>.
           </p>
           <p>
-            Trigger <code>{playwrightWorkflowTrigger}</code> (manual).
+            Runs on every push, once a day and when started in GitHub. Set the repository variable{' '}
+            <code>{portableTargetVariable}</code> to the address of the site to test before the first run.
           </p>
           <p>
             Public variables{' '}

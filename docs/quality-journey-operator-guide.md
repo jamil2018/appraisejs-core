@@ -230,7 +230,8 @@ a separate inventory project. The dynamic search case requires a visible link, s
 first question and checks that the answer causes no repeat visit. Set `E2E_RUN_LOCAL_INVENTORY=1` only to authorize one read-only execution against
 the suite's own inventory listener. The Blogen flow stops at the permission screen.
 One more Journey downloads its approved search tests from **Export & CI**, runs them in a separate Playwright
-process and expects only the header test to fail once the header is removed. This check needs `unzip`.
+process and expects only the header test to fail once the header is removed. It also expects the Cucumber report to
+name the failed step, hold its screenshot and carry the tags of the approved test. This check needs `unzip`.
 
 Compare page loads, controlled provider calls, questions, cache hits and time to review for equivalent examples.
 Verify each supported provider against authorized test data, including an interrupted send, recovery without

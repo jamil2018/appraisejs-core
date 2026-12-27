@@ -161,7 +161,7 @@ function ExactRun({
 }
 
 function CurrentRuns({ status, links }: { status: Observation; links: Links }) {
-  if (status.runs.length === 0) return <p role="status">No manual Appraise workflow run was found for this revision.</p>
+  if (status.runs.length === 0) return <p role="status">No Appraise workflow run was found for this revision.</p>
   return (
     <ul className="space-y-2 border-t pt-3">
       {status.runs.length > 1 && <li className="text-sm">Multiple runs match this revision. Choose an attempt.</li>}
@@ -187,8 +187,7 @@ function StatusSummary({ status, links, selected }: { status: Observation; links
         <CurrentRuns status={status} links={links} />
       )}
       <p className="text-sm text-muted-foreground">
-        GitHub reports the status of this manually dispatched workflow. Test reports and artifacts require separate
-        verification.
+        GitHub reports the status of this workflow. Test reports and artifacts require separate verification.
       </p>
       {status.exact && (
         <a className={linkClass + ' mr-4'} href={selected}>
