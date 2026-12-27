@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/hooks/use-toast'
-import type { CriteriaCheck } from '@/lib/quality-journey/designer'
+import { describeUnsupported, type CriteriaCheck } from '@/lib/quality-journey/designer'
 import { discoveryTargetUrlSchema } from '@/lib/quality-journey/discovery-target-url'
 
 import {
@@ -354,8 +354,12 @@ export function AnalysisReviewControls({
   function requestCheckableCriteria() {
     if (!analysis || !criteriaCheck) return
     const { unsupported } = criteriaCheck
-    const other = unsupported.filter(item => !item.key).map(item => `${checkableCriterionRequest} ${item.statement}`)
-    const items = unsupported.flatMap(({ key }) => (key ? [[key, checkableCriterionRequest]] : []))
+    const other = unsupported
+      .filter(item => !item.key)
+      .map(item => `${checkableCriterionRequest} ${describeUnsupported(item)}`)
+    const items = unsupported.flatMap(({ key, reason }) =>
+      key ? [[key, [checkableCriterionRequest, reason].filter(Boolean).join(' ')]] : [],
+    )
     sendRevision(formatAnalysisFeedback(analysis, other.join('\n'), Object.fromEntries(items)))
   }
 

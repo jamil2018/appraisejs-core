@@ -1,6 +1,16 @@
 import type { Prisma } from '@prisma/client'
-import type { CriteriaCheck, DesignProbe } from '@/lib/quality-journey/designer'
-import { coverageCriteria, criterionPage, type CoverageCharter } from '@/lib/quality-journey/requirement-coverage'
+import {
+  describeUnsupported,
+  expectedTextIssue,
+  type CriteriaCheck,
+  type DesignProbe,
+} from '@/lib/quality-journey/designer'
+import {
+  coverageCriteria,
+  criterionPage,
+  criterionText,
+  type CoverageCharter,
+} from '@/lib/quality-journey/requirement-coverage'
 import { ServiceError } from '../shared/errors'
 import { publicReadPath } from '../../../packages/cucumber-runtime/src/verified-navigation'
 import { currentBrowserPreview } from './analysis-browser-grant'
@@ -67,6 +77,15 @@ function reducedCharter(charter: CoverageCharter, units: Unit[]): CoverageCharte
   }
 }
 
+/** Names the expected text that alone makes a criterion impossible to check. */
+function textIssue(charter: CoverageCharter, unit: Unit) {
+  for (const criterion of coverageCriteria(reducedCharter(charter, [unit]))) {
+    const text = criterionText(criterion)
+    const issue = text && expectedTextIssue(text)
+    if (issue) return { reason: `Appraise can’t look for “${text}”. ${issue}` }
+  }
+}
+
 /**
  * Criteria that name a page are checked there, and the others share one page. Finds the shared page that supports
  * the most criteria, then lists the ones that cannot be checked.
@@ -86,7 +105,9 @@ export function checkCriteria(preview: Preview, charter: CoverageCharter): Crite
     if (supported.length > best.length) best = supported
   }
   return {
-    unsupported: units.filter(unit => !best.includes(unit)).map(({ key, statement }) => ({ key, statement })),
+    unsupported: units
+      .filter(unit => !best.includes(unit))
+      .map(unit => ({ key: unit.key, statement: unit.statement, ...textIssue(charter, unit) })),
   }
 }
 
@@ -127,7 +148,7 @@ export async function assertCriteriaCanBeChecked(tx: Prisma.TransactionClient, s
   const pages = check.pages ?? []
   if (check.unsupported.length)
     throw new ServiceError(
-      `Appraise can’t check every criterion in this Journey: ${check.unsupported.map(item => item.statement).join(' ')} Request a change to these before approving.`,
+      `Appraise can’t check every criterion in this Journey: ${check.unsupported.map(describeUnsupported).join(' ')} Request a change to these before approving.`,
       'CONFLICT',
     )
   if (!requestedPage) return pages
