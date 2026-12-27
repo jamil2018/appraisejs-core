@@ -178,7 +178,8 @@ for evaluation. Live provider qualification is still pending.
    Appraise replaces the unused assignments, rechecks the same pages and keeps your approved criteria.
 4. Journey retries transient page failures up to twice. **Browser check interrupted** explains what failed.
    **Verification blocked** identifies a permission or access limit. **Potential regression** compares the
-   approved result with fresh evidence. Open **Check details** to inspect the observations. **Action observed**
+   approved result with fresh evidence. Expecting different text from a control that an earlier Journey checked is
+   not a regression. Open **Check details** to inspect the observations. **Action observed**
    means Journey recorded the intended interaction and can design a test for the missing or uncertain outcome.
    The original expectation stays in the test. Only the test run can establish a pass. If the browser could
    not perform the action, address the problem and use **Retry design** or **Retry preparation checks**.

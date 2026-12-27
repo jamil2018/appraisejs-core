@@ -134,9 +134,18 @@ function subjectKey(p: DesignProbe) {
   })
 }
 
+/**
+ * A verified check always shows the exact text a person approved. A result saved for other text on the same control
+ * answers another question, so it is neither a candidate nor a contradiction.
+ */
 export async function lookupCandidate(tx: Db, targetProjectId: string, scopeHash: string, probe: DesignProbe) {
   return tx.journeyProductClaim.findFirst({
-    where: { targetProjectId, scopeHash, subjectKey: subjectKey(probe) },
+    where: {
+      targetProjectId,
+      scopeHash,
+      subjectKey: subjectKey(probe),
+      ...(probe.kind !== 'fill' && probe.expected && { signal: probe.expected }),
+    },
     orderBy: { revision: 'desc' },
   })
 }
@@ -392,11 +401,17 @@ async function readEvidence(
 
 // A later human decision alone never clears an earlier contradiction. Only a matching
 // follow-up from the same consuming Journey may discharge it for that Journey.
-async function disputed(tx: Db, scope: DesignScope, scopeHash: string, claimRevisionId: string) {
-  const where = { targetProjectId: scope.targetProjectId, scopeHash, claimRevisionId }
-  const conflict = await tx.journeyVerification.findFirst({
+async function disputed(tx: Db, scope: DesignScope, scopeHash: string, claim: { id: string; signal: string }) {
+  const where = { targetProjectId: scope.targetProjectId, scopeHash, claimRevisionId: claim.id }
+  const conflicts = await tx.journeyVerification.findMany({
     where: { ...where, status: { in: ['MISMATCH', 'INVALIDATED'] } },
     orderBy: { checkedAt: 'desc' },
+  })
+  const conflict = conflicts.find(row => {
+    if (row.reason !== 'STORED_CLAIM_DIFFERS') return true
+    // Earlier versions also saved a conflict when another Journey had verified different approved text.
+    const check: ObserverCheck = JSON.parse(row.resultJson)
+    return check.status !== 'VERIFIED' || check.signal === claim.signal
   })
   if (!conflict) return false
   if (conflict.status === 'INVALIDATED') return true
@@ -495,7 +510,7 @@ export async function recordVerification(
   const answered = !!question && !question.open && (!reviewed || question.verificationId === answeredVerificationId)
   const changing = !reviewed && answered && question.choice === 'Expected change'
   const matching = prior && prior.subject === check.subject && prior.signal === check.signal
-  const dispute = prior && (await disputed(tx, scope, scopeHash, prior.id))
+  const dispute = prior && (await disputed(tx, scope, scopeHash, prior))
   const rechecked = question && !question.open && !question.choice && question.reason !== 'BINDING_CHANGED'
   const reconciled =
     matching && dispute && (rechecked || (answered && (question.choice === 'Different context or data' || !!reviewed)))
@@ -544,6 +559,11 @@ export async function recordVerification(
           },
         })
       : null
+    // Results for other text on this control share its revision numbers.
+    const latest = await tx.journeyProductClaim.aggregate({
+      where: { targetProjectId, scopeHash, subjectKey: subjectKey(probe) },
+      _max: { revision: true },
+    })
     claim = await tx.journeyProductClaim.create({
       data: {
         id: randomUUID(),
@@ -551,7 +571,7 @@ export async function recordVerification(
         targetProjectId,
         scopeHash,
         subjectKey: subjectKey(probe),
-        revision: (prior?.revision ?? 0) + 1,
+        revision: (latest._max.revision ?? 0) + 1,
         predecessorId: source?.claimRevisionId ?? prior?.id,
         subject: check.subject,
         action: probe.kind,
@@ -742,7 +762,7 @@ async function readPinnedObservation(
     claim?.id !== row.claimRevisionId ||
     claim.signal !== check.signal ||
     claim.subject !== check.subject ||
-    (!historical && (await disputed(tx, scope, scopeHash, claim.id)))
+    (!historical && (await disputed(tx, scope, scopeHash, claim)))
   )
     blocked()
   const { states, evidenceHash } = await readEvidence(tx, { ...scope, runId: row.runId }, scopeHash, check, probe)
