@@ -209,6 +209,8 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       await retryCheckout(page, cycles[0].id, targetProjectId, testRunId, steps.length)
       return
     }
+    if (mismatch)
+      await expect(page.getByRole('group', { name: 'What went wrong' }).first()).toContainText('Likely a bug')
     await runExportedCheckout(page, workspace, mismatch)
     await closeAndCheckDecision(page, mismatch)
     await readFromReports(page, targetProjectId, mismatch)

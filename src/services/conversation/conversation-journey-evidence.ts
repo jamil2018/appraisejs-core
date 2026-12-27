@@ -4,6 +4,7 @@ import prisma from '@/config/db-config'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey'
 import { hashRuntimeCapsuleValue } from '@/lib/runtime-capsule'
 import { reportStepEvidenceHref, reportStepScreenshotHref } from '@/lib/report-step-evidence'
+import type { SortedFailure } from '@/lib/test-failure/sort-failure'
 import { ServiceError } from '@/services/shared/errors'
 import { groupedRunId, preparedRunMembers, matchesRunCases } from '@/lib/quality-journey/execution-groups'
 import { sealedScenarioResults } from '@/services/coordinator/quality-journey-triage-members'
@@ -48,6 +49,7 @@ export type ConversationJourneyEvidenceRun = {
   reportId: string | null
   reportHref: string | null
   steps: ConversationJourneyEvidenceStep[]
+  failure?: SortedFailure
 }
 
 type SealedEvidence = {

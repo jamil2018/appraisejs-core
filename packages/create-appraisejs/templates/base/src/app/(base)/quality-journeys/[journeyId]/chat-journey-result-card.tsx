@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 import { withProjectScope } from '@/lib/project-scope'
+import { FailureSummary } from '@/components/test-run/failure-summary'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { selectEvidenceStep } from '@/lib/conversation/journey-evidence'
 import type { ConversationJourneyEvidenceRun } from '@/services/conversation/conversation-journey-evidence'
@@ -58,6 +59,7 @@ export function ChatJourneyResultCard({
                 <span className="min-w-0 break-words font-medium">{run.title ?? `Test run ${index + 1}`}</span>
                 <StatusBadge {...outcomes[run.outcome]} />
               </div>
+              {run.failure && <FailureSummary failure={run.failure} />}
               {failure && (
                 <div className="space-y-1 border-l-2 border-danger-border/60 pl-3">
                   <p className="break-words font-medium">{failure.label}</p>
