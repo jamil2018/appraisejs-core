@@ -355,6 +355,39 @@ describe('StepDefinitionDraftEditor', () => {
     )
   })
 
+  it('names the failed example and clears its diagnostic after a successful correction', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionDraftEditor />)
+    await completeRequiredDefinition()
+    await user.click(screen.getByRole('button', { name: 'Save and continue' }))
+    completeHandler()
+    await user.click(screen.getByRole('button', { name: 'Save and continue' }))
+    mocks.compile.mockResolvedValueOnce({
+      success: true,
+      status: 200,
+      data: {
+        revision: 2,
+        diagnostics: [],
+        conformance: {
+          passed: false,
+          checks: [
+            {
+              id: 'behavioral-examples',
+              examples: [{ name: 'Happy path', passed: false, error: 'Expected Blue label' }],
+            },
+          ],
+        },
+      },
+    })
+    const compile = screen.getByRole('button', { name: 'Compile and run conformance' })
+    await user.click(compile)
+    expect(await screen.findByText(/Happy path.*Expected Blue label/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save and continue' })).toBeDisabled()
+    await user.click(compile)
+    expect(await screen.findByText('Execution checks passed')).toBeInTheDocument()
+    expect(screen.queryByText(/Expected Blue label/)).not.toBeInTheDocument()
+  })
+
   it('keeps intermediate JSON example text editable and reports validity inline', async () => {
     const user = userEvent.setup()
     render(<StepDefinitionDraftEditor />)

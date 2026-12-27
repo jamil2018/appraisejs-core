@@ -31,7 +31,10 @@ its version receipt visible until the user explicitly opens the library or start
 User-owned TypeScript handlers are edited in Monaco with the generated `contract.ts` loaded into the same virtual
 TypeScript workspace. Monaco provides syntax highlighting, completion, and immediate language diagnostics; Appraise
 compilation, static policy, and conformance remain the authoritative readiness gates. Server compilation diagnostics
-are also attached to the editor and retained in the verification phase.
+are also attached to the editor and retained in the verification phase. The server checks the handler against
+the generated input and output types before running examples, including when you use the plain text editor.
+A mismatched assignment shows its source line. If an example fails, Verify readiness shows its name and a
+short error message. Correct the handler or example and run the checks again before review.
 
 Behavioral examples run each handler in a separate Node process started with the permission model and
 `--disallow-code-generation-from-strings`, with no environment variables. The handler cannot read or write files,

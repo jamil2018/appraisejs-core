@@ -37,7 +37,12 @@ export type StepDefinitionEditorDraft = {
 }
 type Proposal = { scope: StepDraftOffer; prefill: Extract<EditorPrefill, { kind: 'step-definition' }> }
 type DraftRecord = { id: string; revision: number; definition?: DraftDefinition }
-type CompileData = { revision?: number; diagnostics?: string[]; conformance?: { passed?: boolean } }
+type ExampleCheck = { name: string; passed: boolean; error?: string }
+type CompileData = {
+  revision?: number
+  diagnostics?: string[]
+  conformance?: { passed?: boolean; checks?: Array<{ id: string; examples?: ExampleCheck[] }> }
+}
 type PublicationData = { step: { id: string; version: string }; definitionHash: string }
 type CompiledDraftState = Pick<CompileData, 'diagnostics' | 'conformance'> & {
   revision: number
@@ -121,6 +126,17 @@ function artifactFingerprint(handlerSource: string, exampleName: string, definit
     handlerSource,
     examples: [{ name: exampleName, inputs: definition.agent.examples[0]?.inputs ?? {} }],
   })
+}
+
+function compilationDiagnostics(compiled: CompileData) {
+  if (compiled.diagnostics?.length) return compiled.diagnostics
+  const check = compiled.conformance?.checks?.find(item => item.id === 'behavioral-examples')
+  return (check?.examples ?? [])
+    .filter(example => !example.passed)
+    .map(
+      example =>
+        `Example “${example.name}” failed. ${example.error?.slice(0, 300) || 'Check its inputs and the handler.'}`,
+    )
 }
 
 async function compileAndReadDraft(draft: DraftRecord): Promise<CompiledDraftState | null> {
@@ -298,7 +314,7 @@ async function compileDraft({
     }
     const compiled = await compileAndReadDraft(saved)
     if (!compiled) return
-    setDiagnostics(compiled.diagnostics ?? [])
+    setDiagnostics(compilationDiagnostics(compiled))
     setConformancePassed(Boolean(compiled.conformance?.passed))
     setDraft({ id: saved.id, revision: compiled.revision, definition: compiled.definition ?? definition })
     setSavedArtifactFingerprint(artifactFingerprint(handlerSource, exampleName, compiled.definition ?? definition))

@@ -12,8 +12,12 @@ import {
   stepDefinitionSchema,
   type StepDefinition,
 } from '../../../packages/cucumber-runtime/src/step-definitions/index.ts'
-import { generateStepDefinitionContract } from '../../../packages/cucumber-runtime/src/step-definitions/artifact-contract.ts'
+import {
+  generateStepDefinitionContract,
+  generateStepDefinitionHandlerBoilerplate,
+} from '../../../packages/cucumber-runtime/src/step-definitions/artifact-contract.ts'
 import { ServiceError } from '@/services/shared/errors'
+import { checkHandlerTypes } from './step-handler-compiler'
 
 const MAX_SOURCE_BYTES = 65_536
 const EXAMPLE_TIMEOUT_MS = 1_000
@@ -50,22 +54,7 @@ const runtimeCapabilityImports: Record<string, readonly string[]> = {
   database: [],
 }
 
-export { generateStepDefinitionContract }
-
-export function generateStepDefinitionHandlerBoilerplate(definition: StepDefinition) {
-  const outputs = definition.outputs.map(output => `${output.name}: undefined as never`).join(', ')
-  return [
-    "import type { StepHandler } from './contract.js'",
-    '',
-    'export const handler: StepHandler = async (input, context) => {',
-    '  void input',
-    '  context.signal.throwIfAborted()',
-    '  // Implement the reviewed behavior here.',
-    `  return { ${outputs} }`,
-    '}',
-    '',
-  ].join('\n')
-}
+export { generateStepDefinitionContract, generateStepDefinitionHandlerBoilerplate }
 
 function inspectSource(source: string, runtime: string) {
   const sourceFile = ts.createSourceFile('handler.ts', source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS)
@@ -99,7 +88,7 @@ function inspectSource(source: string, runtime: string) {
   return { sourceFile, issues: [...new Set(issues)] }
 }
 
-function compileSource(source: string, runtime: string) {
+function compileSource(source: string, runtime: string, contract: string) {
   const inspected = inspectSource(source, runtime)
   if (inspected.issues.length) return { compiledSource: null, diagnostics: inspected.issues }
   const result = ts.transpileModule(source, {
@@ -116,6 +105,7 @@ function compileSource(source: string, runtime: string) {
   const diagnostics = (result.diagnostics ?? [])
     .filter(item => item.category === ts.DiagnosticCategory.Error)
     .map(item => ts.flattenDiagnosticMessageText(item.messageText, '\n'))
+  if (!diagnostics.length) diagnostics.push(...checkHandlerTypes(source, contract, runtime === 'browser'))
   return { compiledSource: diagnostics.length ? null : result.outputText, diagnostics }
 }
 
@@ -271,7 +261,11 @@ function conformanceEvidence(result: CompileResult, examples: DraftExample[], ex
       { id: 'static-policy', passed: result.diagnostics.length === 0 },
       { id: 'typescript-compile', passed: Boolean(result.compiledSource) },
       { id: 'explicit-examples', passed: hasExamples },
-      { id: 'behavioral-examples', passed: hasExamples && examplesPassed, examples: exampleResults },
+      {
+        id: 'behavioral-examples',
+        passed: Boolean(result.compiledSource) && hasExamples && examplesPassed,
+        examples: exampleResults,
+      },
     ],
   }
 }
@@ -351,7 +345,7 @@ export class StepDefinitionExtensionService {
           compiledSource: null,
           diagnostics: ['Replace the generated handler placeholder with an implementation before running conformance.'],
         }
-      : compileSource(artifact.handlerSource, definition.execution.runtime)
+      : compileSource(artifact.handlerSource, definition.execution.runtime, generateStepDefinitionContract(definition))
     const compiledHash = result.compiledSource ? stepDefinitionContentHash(result.compiledSource) : null
     const examples = JSON.parse(artifact.examplesJson) as DraftExample[]
     const exampleResults = await executeExamples(result.compiledSource, definition, examples, signal)
