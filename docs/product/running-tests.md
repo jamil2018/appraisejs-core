@@ -5,6 +5,10 @@
 Check the [saved scenario](creating-tests.md), target base URL and installed browser.
 Use a test environment where you have permission to perform every selected action.
 
+When deleting environments in **Settings → Environments**, refresh the page if a selected environment
+is no longer available. Appraise leaves the other environments in that selection intact. Review the updated
+list before deleting again.
+
 ## Choosing a run type
 
 For an independent run choose **By Test Suites** for an explicit suite selection or **By Tags**
