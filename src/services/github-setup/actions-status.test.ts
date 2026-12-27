@@ -85,12 +85,7 @@ function gh(overrides: Overrides = {}) {
     if (path === '/contents/' + playwrightWorkflowPath + '?ref=' + revision) return overrides.file?.() ?? response(file)
     if (path === '/contents/' + playwrightWorkflowPath + '?ref=' + base)
       return overrides.defaultFile?.() ?? response(file)
-    if (
-      path ===
-      '/actions/workflows/812/runs?branch=release%2Freceipt&head_sha=' +
-        revision +
-        '&event=workflow_dispatch&per_page=100'
-    )
+    if (path === '/actions/workflows/812/runs?branch=release%2Freceipt&head_sha=' + revision + '&per_page=100')
       return overrides.list?.() ?? response({ total_count: 1, workflow_runs: [passing] })
     if (path === '/actions/runs/999/attempts/2') return overrides.exact?.() ?? response(passing)
     throw new Error('Unexpected fixture endpoint')
@@ -166,6 +161,13 @@ it.each<[string, Overrides, string]>([
   await expect(readActionsStatus(project, {})).resolves.toEqual({ state })
 })
 
+it('lists the latest runs when the daily timer has run the same revision more than 100 times', async () => {
+  const workflow_runs = Array.from({ length: 100 }, (_, index) => ({ ...passing, id: 1000 + index, event: 'schedule' }))
+  gh({ list: () => response({ total_count: 130, workflow_runs }) })
+  const status = await readActionsStatus(project, {})
+  expect(status.state === 'observed' && status.runs).toHaveLength(100)
+})
+
 it('keeps the exact run id, attempt, workflow, head and repository bound to the selected scope', async () => {
   const query = { scope: await scope(), run: '999', attempt: '2' }
   await expect(readActionsStatus(project, query)).resolves.toMatchObject({
@@ -180,7 +182,7 @@ it('keeps the exact run id, attempt, workflow, head and repository bound to the 
     { head_repository: { id: 55 } },
     { repository: { id: 55 } },
     { workflow_id: 777 },
-    { event: 'push' },
+    { event: 'pull_request' },
   ]) {
     gh({ exact: () => response({ ...passing, ...drift }) })
     await expect(readActionsStatus(project, query)).resolves.toEqual({ state: 'mismatched-run' })

@@ -39,7 +39,11 @@ function fixture() {
       ...compilePortablePlaywrightPlan(steps),
       scenarioRevisionId,
       journeyId,
+      stableScenarioId: 'test-' + index,
       testCaseId: 'case-' + index,
+      brief: 'Receipts',
+      title,
+      gherkinSteps: steps.map(step => 'Then ' + step.stepId),
       approvedStepIds: steps.map(step => step.stepId),
     }
   })

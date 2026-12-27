@@ -71,7 +71,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
             targetProjectId: true,
             journeyId: true,
             scenarios: {
-              select: { scenarioRevisionId: true, behavioralIntentJson: true },
+              select: { stableScenarioId: true, scenarioRevisionId: true, behavioralIntentJson: true },
               orderBy: { scenarioRevisionId: 'asc' },
               take: maxScenarios + 1,
             },
@@ -140,7 +140,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
       })
       continue
     }
-    for (const { scenarioRevisionId, behavioralIntentJson } of portfolio.scenarios) {
+    for (const { stableScenarioId, scenarioRevisionId, behavioralIntentJson } of portfolio.scenarios) {
       const issue = {
         scenarioId: scenarioRevisionId,
         journeyId: journey.id,
@@ -193,9 +193,15 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
           review.set(scenarioRevisionId, reviewSteps)
           plans.set(scenarioRevisionId, steps)
           approvedContentHashes.set(scenarioRevisionId, source.identity.scenarioContentHash)
+          const { testCase } = source.selection[0]
           compiled.push({
             journeyId: journey.id,
+            stableScenarioId,
             scenarioRevisionId,
+            brief: journeyTitle,
+            title: testCase.title,
+            gherkinSteps: testCase.steps.map(step => step.gherkinStep),
+            reviewSteps,
             testCaseId,
             approvedStepIds,
             planHash,
@@ -203,7 +209,6 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
             source: bytes,
             changesData: source.changesData,
           })
-          const { testCase } = source.selection[0]
           scenarios.push({
             journeyId: journey.id,
             scenarioRevisionId,

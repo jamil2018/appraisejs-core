@@ -39,7 +39,12 @@ async function checkoutFixture(projectId = 'fixture-project', exportBundle?: () 
     : playwrightProjectFiles(projectId, [
         {
           journeyId: 'journey',
+          stableScenarioId: 'test',
           scenarioRevisionId: 'revision',
+          brief: 'Brief',
+          title: 'Test',
+          gherkinSteps: ['Given a step'],
+          reviewSteps: [{ firstLine: 1 }],
           testCaseId: 'scenario',
           approvedStepIds: ['step'],
           planHash: 'plan',

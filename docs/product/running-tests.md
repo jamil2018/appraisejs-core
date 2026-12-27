@@ -47,6 +47,31 @@ They run without AppraiseJS's request checks, so point them at a test deployment
 permission there. Tests that change data are therefore skipped, with the reason in the report, until you set
 `APPRAISE_ALLOW_CHANGES=true`. For the exported GitHub Actions workflow, set it as a repository variable.
 
+### Run them in GitHub Actions
+
+The ZIP also holds `.github/workflows/appraise-playwright.yml`. It needs no AI key.
+
+1. Copy `appraise-playwright` and `.github/workflows/appraise-playwright.yml` into your repository, or use
+   **Set up GitHub Actions** on the same page.
+2. In GitHub, open **Settings**, **Secrets and variables**, **Actions**, **Variables**. Add `APPRAISE_BASE_URL` with the
+   address of the site to test. GitHub must be able to reach it. A run without it fails and says so.
+
+The tests run on every push, once a day at 03:17 UTC and when you start the workflow yourself. GitHub runs the
+timer only on the default branch and pauses it in a public repository after 60 days without activity. You can edit the
+`on` section to change this, but AppraiseJS then no longer shows the workflow’s status in **Test Runs**.
+
+Each run saves an `appraise-playwright-results` artifact, also when a test fails. Anyone who can read the repository
+can download it. `cucumber-report.json` inside is a Cucumber JSON report. For a failed test it names the step and the
+expected and observed values, and holds a screenshot of the page at that moment.
+
+Every test carries three tags in the report:
+
+- `@appraise-brief:…` names the brief the test comes from.
+- `@appraise-test:…` names the test. It stays the same when you revise the test or export it again.
+- `@appraise-revision:…` names the exact approved version that ran.
+
+A single test downloaded from **Test preparation**, for Playwright or Selenium, is one file without a workflow.
+
 ## Updating an exported Playwright workflow
 
 New exports use v7 of GitHub’s checkout, setup-node and upload-artifact actions.
