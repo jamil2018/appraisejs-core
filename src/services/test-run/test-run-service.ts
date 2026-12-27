@@ -1078,23 +1078,21 @@ export async function createIndependentAuthoredCapsuleTestRun(input: Independent
       }
     }
   }
-  const references = [...new Map(invocations.map(item => [`${item.step.id}@${item.step.version}`, item])).values()]
+  // Deduplicate database lookups only. Saved uses of the same version may have different snapshots.
+  const references = [...new Map(invocations.map(({ step }) => [`${step.id}@${step.version}`, step])).values()]
   const definitions = await prisma.stepDefinition.findMany({
     where: {
-      OR: references.map(({ step }) => ({
-        id: step.id,
-        version: step.version,
-        status: { in: ['ready', 'deprecated'] },
-      })),
+      OR: references.map(step => ({ id: step.id, version: step.version, status: { in: ['ready', 'deprecated'] } })),
     },
   })
-  const definitionByRef = new Map(definitions.map(row => [`${row.id}@${row.version}`, row]))
-  for (const { step: reference, title, stepNumber } of references) {
-    const row = definitionByRef.get(`${reference.id}@${reference.version}`)
-    if (
-      !row ||
-      computeStepReferenceHash(stepDefinitionSchema.parse(JSON.parse(row.definitionJson))) !== reference.definitionHash
-    )
+  const hashByReference = new Map(
+    definitions.map(row => [
+      `${row.id}@${row.version}`,
+      computeStepReferenceHash(stepDefinitionSchema.parse(JSON.parse(row.definitionJson))),
+    ]),
+  )
+  for (const { step, title, stepNumber } of invocations) {
+    if (hashByReference.get(`${step.id}@${step.version}`) !== step.definitionHash)
       throw new ServiceError(
         `Step ${stepNumber} in “${title}” is no longer available. Replace the step and save the scenario, or exclude this scenario from the run.`,
         'VALIDATION',

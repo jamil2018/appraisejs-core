@@ -23,7 +23,8 @@ for matching cases across suites. Check the scope before starting. For a managed
 3. Review the target and selection, then choose **Start**. Open the run details and watch progress.
    If a prerequisite is missing, check the active project, saved case, suite membership and environment.
 
-If a saved step is no longer available, **Start** identifies the scenario and step number.
+**Start** checks each saved step before creating the run, even when several steps use the same definition.
+If a saved step is no longer available, the message identifies the scenario and step number.
 Open the scenario, replace that step and save. To run the other scenarios first, choose
 **By Test Suites** and select only the scenarios you want to run.
 
