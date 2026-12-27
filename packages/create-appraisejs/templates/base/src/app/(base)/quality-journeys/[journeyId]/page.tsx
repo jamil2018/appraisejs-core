@@ -62,6 +62,7 @@ import { JourneyActivity, JourneyStageLabel, type ExecutionActivity } from './jo
 import { preparationMessages, executionMessages, browsers, inspectionOnly } from './journey-task-messages'
 import { JourneyStageTimeline } from './journey-stage-timeline'
 import { projectJourneyStageActivity } from '@/services/coordinator/journey-stage-activity'
+import { retryDiscoveryState } from './retry-discovery-state'
 import { JourneyExecutionStatus } from './journey-execution-status'
 import { JourneyRecoveryPanel } from './journey-recovery-panel'
 import { endedRequestHash } from '@/services/coordinator/app-managed-ended-request'
@@ -916,7 +917,10 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
       executionActivity = 'attention'
     else if (activeRunStates.has('CANCELLING')) executionActivity = 'stopping'
     else if (activeRunStates.has('RUNNING')) executionActivity = 'running'
-    else if (activeRunStates.has('RESERVED')) executionActivity = 'reserved'
+    else if (activeRunStates.has('RESERVED')) {
+      const reserved = execution.cycles.find(cycle => cycle.status === 'RESERVED')
+      executionActivity = retryDiscoveryState(reserved?.retryDiscovery) ?? 'reserved'
+    }
   }
   const legacy = journey.journey.hostingMode === 'EXTERNAL_LEGACY'
   const paused = journey.journey.status === 'PAUSED'
@@ -1432,6 +1436,7 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
                 Boolean(detail.designer?.automatic && !detail.designer.permission) ||
                 detail.discoveryCaptureStatus === 'INSPECTING' ||
                 executionActivity === 'running' ||
+                executionActivity === 'retryChecking' ||
                 executionActivity === 'stopping'
               }
               unifiedDesign={Boolean(detail.designer)}

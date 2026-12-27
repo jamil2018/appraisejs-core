@@ -69,8 +69,11 @@ with the target. Reloading the page does not grant permission. The original disc
 scenarios. The new cycle records its own checks and must match the reviewed actions and bindings.
 
 If the environment, approval or permission is stale, cancel the queued run and review the scope again.
-If discovery stopped during an action, check its outcome before repeating it. A queued run supplies no
-test outcome. Open the final Journey Report to compare the original failure and the retry.
+Discovery rechecks the original example even when the test normally picks a current record. If that
+example is gone, discovery can stop before the tests start. Check the latest checkpoint and the outcome
+of any browser action. Choose **Cancel run** and review current examples before requesting fresh approval.
+If the discovery outcome is unknown, confirm what happened before taking another action.
+A queued run supplies no test outcome. Open the final Journey Report to compare the original failure and the retry.
 
 ## Report structure
 

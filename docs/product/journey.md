@@ -24,7 +24,8 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
    changes data, such as adding an item to a cart, says so. Design checks never send that change.
    For a changing catalog, specify how to pick a record and what should match it. For example, search for
    the first visible product name and verify the same product appears. Supported searches and text filters
-   with this rule read the current page on each run. Missing records block the check. Older preparations
+   with this rule read the current page when the tests run. Before a [selective retry](viewing-reports.md#retrying-a-selected-check),
+   discovery can stop if the original example is gone. Missing records block the check. Older preparations
    with literal examples keep those values. For live filtering, say that results change while typing
    without pressing Enter. For an empty result, ask for a term absent from current records. If you name
    a specific search term, Appraise may ask you to confirm public examples before it checks the page.

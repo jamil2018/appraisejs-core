@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { qualityJourneyExecutionAction } from '../quality-journey-execution-actions'
+import { retryDiscoveryState } from './retry-discovery-state'
 import { JourneyEnvironmentSelect } from './journey-environment-select'
 
 type Action = Parameters<typeof qualityJourneyExecutionAction>[0]
@@ -65,11 +66,12 @@ export function JourneyRunObservationControls({
   cycle: { id: string; status: string; retryDiscovery?: string }
   stateHash: string
 }) {
+  const retry = retryDiscoveryState(cycle.retryDiscovery)
   return (
     <div className="flex flex-wrap gap-2">
-      {cycle.retryDiscovery && (
+      {retry && (
         <div className="w-full space-y-2 text-sm" role="status">
-          {cycle.retryDiscovery === 'READY' ? (
+          {retry === 'retryPermission' ? (
             <>
               <p>
                 The retry is queued. Allow Appraise to revisit the approved pages and repeat the selected browser
@@ -82,10 +84,15 @@ export function JourneyRunObservationControls({
                 Allow discovery and run retry
               </JourneyExecutionCommand>
             </>
-          ) : cycle.retryDiscovery === 'RUNNING' ? (
+          ) : retry === 'retryChecking' ? (
             'Checking the approved pages before the retry.'
+          ) : retry === 'retryUnknown' ? (
+            'Appraise cannot confirm whether discovery finished. Review the latest checkpoint and verify the outcome of any browser action before continuing.'
           ) : (
-            'Discovery stopped. Review the saved checkpoint and cancel the queued run before requesting new approval.'
+            <p>
+              Discovery stopped before the tests started. Review the latest checkpoint and check whether any browser
+              action took effect. Choose <strong>Cancel run</strong> before requesting fresh approval.
+            </p>
           )}
         </div>
       )}
