@@ -200,7 +200,27 @@ it.runIf(process.env.APPRAISE_PREPARED_EXPORT_FIXTURE)(
       const receipt = await f.confirm(await localFixtureDraftTransport(f.path))
       expect((await readFile(file)).equals(before)).toBe(true)
       for (const [path, contents] of f.files) expect(f.git('show', receipt.commit + ':' + path)).toBe(contents)
-      expect(f.files.size).toBe(9)
+      const manifest = JSON.parse(f.files.get('appraise-playwright/appraise-project.json')!)
+      expect(manifest.scenarios.length).toBeGreaterThan(0)
+      const expected = [
+        playwrightWorkflowPath,
+        'appraise-playwright/.gitignore',
+        'appraise-playwright/README.md',
+        'appraise-playwright/appraise-project.json',
+        'appraise-playwright/cucumber-reporter.cjs',
+        'appraise-playwright/package-lock.json',
+        'appraise-playwright/package.json',
+        'appraise-playwright/playwright.config.cjs',
+        'appraise-playwright/tests/project.spec.cjs',
+        ...manifest.scenarios.map(({ source }: { source: string }) => 'appraise-playwright/' + source),
+      ].sort()
+      expect([...f.files.keys()].sort()).toEqual(expected)
+      expect(
+        f
+          .git('diff-tree', '-r', '--no-commit-id', '--name-status', receipt.baseCommit, receipt.commit)
+          .trim()
+          .split('\n'),
+      ).toEqual(expected.map(path => 'A\t' + path))
       expect(f.setupRefs()).toHaveLength(2)
       expect(f.git('status', '--porcelain')).toBe('')
       console.log(
