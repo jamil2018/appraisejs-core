@@ -100,7 +100,7 @@ async function exercise() {
     const review = first.url()
     assert.equal(new URL(review).pathname, '/collaboration/setup-ci')
     assert.match(new URL(review).searchParams.get('export') ?? '', /^[a-f0-9]{64}$/)
-    await expect(first.getByText('Trigger', { exact: false }).filter({ hasText: /workflow_dispatch/ })).toBeVisible()
+    await expect(first.getByText('Runs on every push', { exact: false })).toBeVisible()
     const initial = await state()
     assert.deepEqual(initial.writes, [])
 

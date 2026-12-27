@@ -4,7 +4,7 @@ import { z } from 'zod'
 import {
   githubActionsWorkflow,
   playwrightWorkflowPath,
-  playwrightWorkflowTrigger,
+  playwrightWorkflowEvents,
 } from '@/lib/project-export/playwright-project'
 import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
 
@@ -40,10 +40,11 @@ const run = z.object({
   head_repository: z.object({ id }),
   head_branch: z.string(),
   head_sha: sha,
-  event: z.literal(playwrightWorkflowTrigger),
+  event: z.enum(playwrightWorkflowEvents),
   status: z.string(),
   conclusion: z.string().nullable(),
 })
+const runsPerPage = 100
 const count = z.number().int().nonnegative()
 const listWorkflows = z.object({ total_count: count, workflows: z.array(workflow).max(100) })
 const listRuns = z.object({ total_count: count, workflow_runs: z.array(run).max(100) })
@@ -237,15 +238,15 @@ export async function readActionsStatus(
       const params = new URLSearchParams({
         branch,
         head_sha: revision,
-        event: playwrightWorkflowTrigger,
-        per_page: '100',
+        per_page: String(runsPerPage),
       })
       const result = await read(
         api + '/actions/workflows/' + registered.id + '/runs?' + params,
         listRuns,
         'mismatched-run',
       )
-      if (result.total_count !== result.workflow_runs.length) return { state: 'unavailable' }
+      // The daily timer adds runs to an unchanged revision, so only the latest ones are listed.
+      if (result.workflow_runs.length !== Math.min(result.total_count, runsPerPage)) return { state: 'unavailable' }
       for (const item of result.workflow_runs) runs.push(checkRun(item))
       if (new Set(runs.map(item => item.id)).size !== runs.length) return { state: 'mismatched-run' }
     }

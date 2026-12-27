@@ -24,8 +24,12 @@ const files = playwrightProjectFiles(project, [
   {
     ...compile,
     scenarioRevisionId,
+    stableScenarioId: 'test',
     journeyId: 'journey',
     testCaseId: 'case',
+    brief: 'Receipt',
+    title: 'Verify receipt',
+    gherkinSteps: ['Given the page is open', 'Then the title is shown'],
     approvedStepIds: ['open', 'title'],
   },
 ])
