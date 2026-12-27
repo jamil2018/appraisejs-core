@@ -26,8 +26,9 @@ run's technical logs before retrying. A browser startup failure gives no verdict
 
 Open **Technical logs** on the run details page. For more than 500 lines, use **Earlier** and
 **Later** to move through the output. **Search run logs** filters all loaded messages regardless
-of capitalization. Choose **Latest** to follow new lines again. If the stream is interrupted,
-close and reopen **Technical logs** to reconnect.
+of capitalization. Choose **Latest** to follow new lines again. During a reconnect, loaded lines stay visible
+and new output appears when the connection returns. If the stream stays disconnected, close and
+reopen **Technical logs** to reconnect.
 
 ## Checkpoint
 

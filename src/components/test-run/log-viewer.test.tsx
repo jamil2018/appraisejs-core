@@ -165,6 +165,24 @@ describe('LogViewer', () => {
     expect(getTestRunLogsAction).not.toHaveBeenCalled()
   })
 
+  it('skips replayed stream positions while keeping repeated output and messages missed during reconnect', async () => {
+    const sources = captureEventSources()
+    render(<LogViewer testRunId="replay" status={TestRunStatus.RUNNING} />)
+    const source = sources[0]
+    source.emit('connected', { message: 'Connection ready' })
+    source.emit('log', { type: 'stderr', message: 'Warning', position: 0 })
+    source.emit('log', { type: 'stdout', message: 'Progress', position: 0 })
+    source.emit('connected', { message: 'Connection ready' })
+    source.emit('log', { type: 'stdout', message: 'Progress', position: 0 })
+    source.emit('log', { type: 'stdout', message: 'Progress', position: 1 })
+    source.emit('log', { type: 'stderr', message: 'Warning', position: 0 })
+    source.emit('log', { type: 'stderr', message: 'During interruption', position: 1 })
+    expect(await screen.findByText('During interruption')).toBeVisible()
+    expect(screen.getAllByText('Progress')).toHaveLength(2)
+    expect(screen.getAllByText('Warning')).toHaveLength(1)
+    expect(screen.getAllByText('Connection ready')).toHaveLength(1)
+  })
+
   it('limits mounted rows and lets keyboard users find older messages', async () => {
     getTestRunLogsAction.mockResolvedValue({
       data: Array.from({ length: 1001 }, (_, i) => ({
