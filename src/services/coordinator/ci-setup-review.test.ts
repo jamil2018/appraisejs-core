@@ -21,7 +21,12 @@ async function fixture() {
   const files = playwrightProjectFiles(project.id, [
     {
       journeyId: 'journey',
+      stableScenarioId: 'test',
       scenarioRevisionId: 'approved-v1',
+      brief: 'Brief',
+      title: 'Test',
+      gherkinSteps: ['Given a step'],
+      reviewSteps: [{ firstLine: 1 }],
       testCaseId: 'case',
       approvedStepIds: ['step'],
       planHash: 'plan',

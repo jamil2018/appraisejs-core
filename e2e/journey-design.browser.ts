@@ -267,6 +267,13 @@ function runOutside(file: string, args: string[], cwd: string, env: Record<strin
   )
 }
 
+type CucumberFeature = {
+  elements: {
+    tags: { name: string }[]
+    steps: { result: { status: string }; embeddings?: { mime_type: string }[] }[]
+  }[]
+}
+
 async function exportedResults(directory: string, origin: string) {
   const { code, output } = await runOutside(
     process.execPath,
@@ -275,7 +282,17 @@ async function exportedResults(directory: string, origin: string) {
     { APPRAISE_BASE_URL: origin },
   )
   const report = JSON.parse(await readFile(join(directory, 'test-results/report.json'), 'utf8'))
-  return { code, output, stats: report.stats as { expected: number; unexpected: number } }
+  const features: CucumberFeature[] = JSON.parse(
+    await readFile(join(directory, 'test-results/cucumber-report.json'), 'utf8'),
+  )
+  const failedSteps = features.flatMap(({ elements }) =>
+    elements.flatMap(({ tags, steps }) =>
+      steps
+        .filter(step => step.result.status === 'failed')
+        .map(step => ({ tags: tags.map(tag => tag.name), image: step.embeddings?.[0].mime_type })),
+    ),
+  )
+  return { code, output, failedSteps, stats: report.stats as { expected: number; unexpected: number } }
 }
 
 test('an approved search Journey exports tests that run without Appraise and catch a missing header', async ({
@@ -310,11 +327,20 @@ test('an approved search Journey exports tests that run without Appraise and cat
       stats: { expected: 4, unexpected: 0 },
     })
     site.removeHeader()
-    expect(await exportedResults(directory, site.origin)).toMatchObject({
+    const broken = await exportedResults(directory, site.origin)
+    expect(broken).toMatchObject({
       code: 1,
       output: expect.stringContaining('The element did not match the approved expectation.'),
       stats: { expected: 3, unexpected: 1 },
+      failedSteps: [{ tags: expect.arrayContaining(['@appraise-brief:' + journeyId]), image: 'image/png' }],
     })
+    // The test tag leads back to the approved test in AppraiseJS.
+    const tag = broken.failedSteps[0].tags.find(name => name.startsWith('@appraise-test:'))
+    const { portfolioRevision } = await prisma.qualityJourneyScenarioRevision.findFirstOrThrow({
+      where: { stableScenarioId: tag?.replace('@appraise-test:', '') },
+      include: { portfolioRevision: true },
+    })
+    expect(portfolioRevision.journeyId).toBe(journeyId)
     expect(site.counts.denied).toBe(0)
   } finally {
     site.close()

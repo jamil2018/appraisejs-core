@@ -29,14 +29,15 @@ assert.deepEqual(manifest.environmentVariables, ['APPRAISE_BASE_URL'])
 assert.deepEqual(manifest.secretNames, [])
 const workflow = await readFile(join(workspace, '.github', 'workflows', 'appraise-playwright.yml'), 'utf8')
 const document = parse(workflow, { version: '1.2', uniqueKeys: true })
-assert.deepEqual(document.on, { workflow_dispatch: null })
+assert.deepEqual(document.on, { push: null, schedule: [{ cron: '17 3 * * *' }], workflow_dispatch: null })
 assert.deepEqual(document.permissions, { contents: 'read' })
 assert.deepEqual(Object.keys(document.jobs), ['playwright'])
 const job = document.jobs.playwright
 assert.equal(job['runs-on'], 'ubuntu-latest')
 assert.equal(job.defaults.run['working-directory'], 'appraise-playwright')
-const [checkout, setupNode, install, browsers, test, upload] = job.steps
-assert.equal(job.steps.length, 6)
+const [address, checkout, setupNode, install, browsers, test, upload] = job.steps
+assert.equal(job.steps.length, 7)
+assert.equal(address.if, '${{ !vars.APPRAISE_BASE_URL }}')
 assert.deepEqual(checkout, { uses: 'actions/checkout@v7', with: { 'persist-credentials': false } })
 assert.deepEqual(setupNode, {
   uses: 'actions/setup-node@v7',

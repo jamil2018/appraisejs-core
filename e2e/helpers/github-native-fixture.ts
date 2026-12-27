@@ -68,7 +68,7 @@ function run(number, phase, runId = 722) {
 }
 if (path.startsWith('/actions/workflows/610/runs?')) {
   const query = new URLSearchParams(path.split('?')[1])
-  if (query.get('branch') !== 'main' || query.get('head_sha') !== head || query.get('event') !== 'workflow_dispatch')
+  if (query.get('branch') !== 'main' || query.get('head_sha') !== head)
     respond({}, 404)
   const runs = status === 'none' ? [] : [run(attempt, status)]
   if (otherRun) runs.unshift(run(1, otherRun, 811))
