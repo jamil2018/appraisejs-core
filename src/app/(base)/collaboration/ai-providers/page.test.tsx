@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 
 vi.mock('@/services/provider-connection/cursor-cli', async importOriginal => ({
@@ -115,7 +115,7 @@ it.each([
     await renderProviders({ provider })
     expect(screen.getByRole('status')).toHaveTextContent('Checking your ' + name + ' connection')
     expect(screen.getByRole('link', { name })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getAllByRole('link')).toHaveLength(3)
+    expect(within(screen.getByRole('navigation', { name: 'AI providers' })).getAllByRole('link')).toHaveLength(3)
     expect(screen.queryByRole('button', { name: /Connect|Clear local/ })).toBeNull()
     for (const element of [screen.getByRole('link', { name }), screen.getByRole('region', { name })]) {
       expect(element.querySelector('span[aria-hidden]')?.getAttribute('style')).toContain(
