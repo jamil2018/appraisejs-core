@@ -11,6 +11,7 @@ import {
   Clock3,
   Monitor,
 } from 'lucide-react'
+import { FailureSummary } from '@/components/test-run/failure-summary'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { selectEvidenceStep } from '@/lib/conversation/journey-evidence'
 import { withProjectScope } from '@/lib/project-scope'
@@ -161,6 +162,7 @@ function TestDetails({
       </summary>
       <div className="space-y-3 pb-3 sm:pl-6">
         {run.reason && <p className="text-[13px] text-muted-foreground">{unverifiedReasons[run.reason]}</p>}
+        {run.failure && <FailureSummary failure={run.failure} />}
         {failed?.errorMessage && (
           <p className="line-clamp-3 border-l-2 border-danger pl-2 text-[13px] text-danger [overflow-wrap:anywhere]">
             {failed.errorMessage}

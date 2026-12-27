@@ -79,6 +79,26 @@ The **Test Run Reports** list shows the newest 50 reports. Use **Older reports**
 between pages. Search matches report and run names across every report, not only the current page. **Compare
 reports** offers the reports on the current page.
 
+## What went wrong
+
+Each failed test in a report, and in Journey **Results**, says what happened, why Appraise thinks so and what to
+do next. No AI provider is needed. The label is a reading of the recorded evidence and never changes a result.
+
+| Label                     | When it appears                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Likely a bug**          | The page showed the wrong result and the same unchanged test passed before, or the Journey's review found a problem in the app.                  |
+| **Page probably changed** | The test could not find an element it used before, or found several where it expects one.                                                        |
+| **Likely flaky**          | The same step failed, passed and failed again without a change to the test. An app that was fixed and broke again looks the same.                |
+| **Environment problem**   | The site could not be reached, sign-in details or test data were missing, the runner stopped, or the Journey's review found such a problem.      |
+| **Permission needed**     | The test asked to change something and did not get permission.                                                                                   |
+| **Cause unclear**         | The evidence does not point to one cause. A test that has never passed is always here, unless its error or the Journey's review shows the cause. |
+
+A test counts as unchanged when its steps, elements, browser and environment are the same. Appraise compares with
+up to 10 earlier runs and ignores outages. Runs without a saved copy of the test cannot be compared.
+
+The dashboard's **Flaky Tests** count uses the same rule over the last 7 days: a test must fail, pass and fail
+again. A test that broke and stayed broken is not flaky. The count updates the next time a test runs.
+
 ## Step by step procedure for reviewing reports
 
 1. Open the [run](running-tests.md) in **Test Runs**. Verify its identity, target and final status
