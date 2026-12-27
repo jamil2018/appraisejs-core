@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client'
 import prisma from '@/config/db-config'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
+import { howToAllow } from './chat-historical-rerun'
 import { readHistoricalRerun } from '@/services/test-run/historical-rerun-service'
 
 type Context = { kind: string; id: string }
@@ -119,7 +120,7 @@ export async function answerHistoricalRerun(
       records: [runLink(run.id, 'Open historical run')],
     }
   return {
-    content: `Open the run and choose “Rerun this approved check” to review portfolio revision ${review.portfolioRevision} from attempt ${review.attemptId}. Execution requires fresh permission.`,
+    content: `This runs one approved check again: ${review.scenarioTitle}. ${howToAllow}`,
     records: [
       {
         ...runLink(run.id, `Review approved check · ${review.scenarioTitle}`),

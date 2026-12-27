@@ -188,7 +188,7 @@ export function recognizeWorkspaceAction(
     return {
       id: 'GUIDANCE',
       content:
-        'Open the original run and choose “Rerun this approved check”. Review the frozen scope, then choose whether to allow the new execution.',
+        'Ask “Rerun that check” after a failure, or open the original run and choose “Rerun this approved check”. Review what will run, then choose “Allow and rerun”.',
     }
   const outsideNames = text
     .replace(/"[^"\r\n]*"|“[^”\r\n]*”/gu, '')
@@ -214,7 +214,11 @@ export function recognizeWorkspaceAction(
     )
   )
     return action('EXPLAIN_FAILURE', { query: '' })
-  if (/^(?:re-?run|repeat) (?:that|this|the failed) (?:approved )?(?:check|test)$/i.test(text))
+  if (
+    /^(?:(?:re-?run|repeat|retry)(?: (?:it|that|this|(?:that|this|the)(?: failed)?(?: approved)? (?:check|test)))|re-?run|(?:run|try) (?:it|that|this|(?:that|this|the)(?: failed)? (?:check|test)) again)$/i.test(
+      text,
+    )
+  )
     return action('REVIEW_CHECK_RERUN', { query: '' })
   if (
     /^(?:what happened to (?:the|that|this) re-?run|how did (?:the|that|this) re-?run (?:go|do)|show (?:the )?re-?run (?:outcome|result|status))$/i.test(

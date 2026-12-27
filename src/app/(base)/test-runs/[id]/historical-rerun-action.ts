@@ -1,11 +1,12 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { z } from 'zod'
 import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { qualityJourneyIdentifierSchema } from '@/lib/quality-journey/contracts'
-import { verifySavedChatRerun } from '@/services/conversation/chat-historical-rerun'
-import { submitHistoricalRerun } from '@/services/test-run/historical-rerun-service'
+import { startChatRerun } from '@/services/conversation/chat-historical-rerun'
+import { finishRerun, startReviewedRerun } from '@/services/test-run/historical-rerun-service'
 import { ServiceError } from '@/services/shared/errors'
 
 const hash = z.string().regex(/^sha256:[a-f0-9]{64}$/)
@@ -16,7 +17,6 @@ const request = z
     projectId: qualityJourneyIdentifierSchema,
     reviewHash: hash,
     chat: z.object({ conversationId: z.guid(), messageId: z.guid() }).strict().optional(),
-    permission: z.object({ executionConsentId: qualityJourneyIdentifierSchema, scopeHash: hash }).strict().optional(),
   })
   .strict()
 
@@ -25,11 +25,12 @@ export async function historicalRerunAction(input: unknown) {
     const { projectId, chat, ...value } = request.parse(input)
     const project = await requireActiveProjectForMutation()
     if (project.id !== projectId) throw new ServiceError('Reopen the run in its original project.', 'CONFLICT', 409)
-    if (chat) await verifySavedChatRerun({ ...chat, ...value, targetProjectId: project.id })
-    const result = await submitHistoricalRerun({ ...value, targetProjectId: project.id })
+    const scope = { ...value, targetProjectId: project.id }
+    const { work, ...result } = await (chat ? startChatRerun({ ...chat, ...scope }) : startReviewedRerun(scope))
+    if (work) after(() => finishRerun(work))
     revalidatePath('/test-runs')
     revalidatePath(`/test-runs/${value.testRunId}`)
-    if (chat && result.status === 'started') revalidatePath(`/conversations/${chat.conversationId}`)
+    if (chat) revalidatePath(`/conversations/${chat.conversationId}`)
     return result
   } catch (error) {
     return {
