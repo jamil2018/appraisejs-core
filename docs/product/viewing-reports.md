@@ -74,6 +74,9 @@ test outcome. Open the final Journey Report to compare the original failure and 
 
 ## Report structure
 
+Renaming a case while an independent run is in progress keeps the result linked to the original case
+in its selected suite. The report shows the scenario that actually ran. Start a new run to test your edits.
+
 The run records the selection, environment, browser and overall outcome. Live progress can help you
 locate a slow step. The linked saved report supplies recorded step results and failure messages.
 

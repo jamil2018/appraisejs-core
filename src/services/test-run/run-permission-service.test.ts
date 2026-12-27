@@ -21,6 +21,7 @@ const testCase = {
   testCaseId: 'case',
   testSuiteId: 'suite',
   testCase: { title: 'Fill the cart' },
+  reportTestCases: [],
   status: 'RUNNING',
   result: 'UNTESTED',
 }

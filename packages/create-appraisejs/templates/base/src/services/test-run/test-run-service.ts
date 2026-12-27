@@ -41,7 +41,7 @@ import { updateTestCaseMetrics, updateMetricsForTestRun } from '@/lib/metrics/me
 import { ensureTestSuiteIdentifierTags } from '@/lib/test-suite-identifier-service'
 import { getIdentifierTagByPrefix } from '@/lib/tag-filters'
 import {
-  findMatchingTestRunTestCase,
+  independentScenarioMatcher,
   requiresFrozenJourneyMatching,
   validateFrozenJourneySelection,
   matchFrozenJourneyScenario,
@@ -530,7 +530,7 @@ async function updateTestRunTestCaseStatusFromScenario(
     })
   }
 
-  const matchingTestCase = findMatchingTestRunTestCase(testRun.testCases, {
+  const matchingTestCase = independentScenarioMatcher(testRun)({
     scenarioName: scenario.scenarioName,
     scenarioTags: scenario.scenarioTags,
   })

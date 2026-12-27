@@ -11,6 +11,9 @@ export function getConvertedTemplateTestCaseData(templateTestCase: TemplateTestC
   error: string | null
 } {
   const convertedData = templateTestCaseToTestCaseConverter(templateTestCase)
+  // Template block IDs are persistent primary keys. Each generated case needs
+  // its own block identities, while its graph node references stay intact.
+  convertedData.flowBlocks = convertedData.flowBlocks.map(block => ({ ...block, id: crypto.randomUUID() }))
   const validation = validateConvertedTestCaseData(convertedData)
 
   if (!validation.isValid) {

@@ -17,6 +17,13 @@ suite so no unrelated tests run.
 4. Add a text assertion on that locator with the expected heading, such as `Welcome`. Adapt the value
    to your site. Choose **Save** and reopen the scenario to check the order and inputs.
 
+## Reusing a Case Template
+
+To group consecutive steps in the graph, zoom out until both cards are fully visible. Hold Shift and
+drag a selection around them, then choose **Create flow block**, name it and select **Group selected nodes**.
+When you start a case from that template, the step order and flow blocks carry over. Edit the inputs
+in each new case and save it separately.
+
 ## Editing and saving
 
 Choose **Enter immersive flow editing** to use the full window. Choose **Exit immersive flow editing**
