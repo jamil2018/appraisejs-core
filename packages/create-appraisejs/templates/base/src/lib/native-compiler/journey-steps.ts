@@ -11,6 +11,8 @@ export const journeyOperation = {
   press: 'browser.keyboard.press.key.on.element',
   wait: 'browser.synchronization.wait.for.element.state',
   visible: 'browser.assertions.visible',
+  text: 'browser.assertions.text',
+  contains: 'browser.assertions.text-contains',
   equals: 'browser.text.assertion.assert.element.equals.text',
   value: 'browser.assertions.value',
   enabled: 'browser.element.state.assertion.assert.element.enabled',
@@ -41,6 +43,8 @@ const contracts = new Map([
   [journeyOperation.press, contract('elementName', { key: z.string().regex(keyName) })],
   [journeyOperation.wait, contract('elementName', { state: states })],
   [journeyOperation.visible, contract('target', {})],
+  [journeyOperation.text, contract('target', { text })],
+  [journeyOperation.contains, contract('elementName', { shouldContain: z.boolean(), elementText: text })],
   [journeyOperation.equals, contract('elementName', { shouldEqual: z.boolean(), elementText: text })],
   [journeyOperation.value, contract('target', { value: text })],
   [journeyOperation.enabled, contract('elementName', { expected: z.boolean() })],
@@ -160,6 +164,10 @@ export function emitJourneyStep(step: Step, target: NativeTarget, change?: Step)
       )
     case op.visible:
       return verify(describe(inputs[name], 'visible'), 'The element', one(locator, 'isVisible()'))
+    case op.text:
+      return textCheck(locator, inputs.text, true)
+    case op.contains:
+      return textCheck(locator, inputs.elementText, inputs.shouldContain)
     case op.equals:
       return verify(
         inputs.shouldEqual ? inputs.elementText : 'Any text except: ' + inputs.elementText,
@@ -195,6 +203,17 @@ export function emitJourneyStep(step: Step, target: NativeTarget, change?: Step)
     default:
       throw new Error('Unsupported Journey operation.')
   }
+}
+
+function textCheck(locator: string, expected: unknown, contains: unknown) {
+  const read = `(await ${one(locator, 'textContent()')} ?? '')`
+  return contains
+    ? verify('Text containing: ' + expected, 'The text', `${read}.includes(${literal(expected)})`)
+    : verify(
+        'Text without: ' + expected,
+        'The text',
+        `(text => text !== '' && !text.includes(${literal(expected)}))(${read})`,
+      )
 }
 
 function describe(value: unknown, state: string) {

@@ -3,15 +3,25 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 
 import prisma from '@/config/db-config'
 import { canonicalContractJson } from '@/lib/catalog-contracts/canonical-json'
+import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
 import { compileReviewedPortablePlaywright } from '@/lib/runtime-capsule/journey-export-plan'
+import { AuthoredExportError, compileAuthoredPortablePlaywright } from '@/lib/runtime-capsule/authored-export-plan'
+import { resolveAuthoredDefinitions } from '@/lib/runtime-capsule/step-definition-closure'
 import { playwrightProjectFiles } from '@/lib/project-export/playwright-project'
 import { qualityJourneyRequirementSummary } from '@/lib/quality-journey/presentation'
+import { stepInvocationSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 import { ServiceError } from '@/services/shared/errors'
 import { preparedExportJourneyStates, readApprovedPreparedNativeSource } from './prepared-native-export'
 
 const maxScenarios = 50
 
-export type PlaywrightExportIssue = { scenarioId: string; reason: string; title?: string; journeyId?: string }
+export type PlaywrightExportIssue = {
+  scenarioId: string
+  reason: string
+  title?: string
+  journeyId?: string
+  testCaseId?: string
+}
 type Issue = PlaywrightExportIssue
 
 function scenarioTitle(intent: string, fallback: string): string {
@@ -55,6 +65,54 @@ function exactLiveCase(
   )
 }
 
+const liveCaseSelect = (projectId: string) =>
+  ({
+    id: true,
+    title: true,
+    steps: {
+      select: { order: true, gherkinStep: true, label: true, invocationJson: true },
+      orderBy: { order: 'asc' },
+      take: 129,
+    },
+    flowBlocks: { select: { id: true }, take: 1 },
+    TestSuite: {
+      where: {
+        targetProjectId: projectId,
+        archivedAt: null,
+        module: { archivedAt: null, targetProjectId: projectId },
+      },
+      select: { id: true, name: true },
+      orderBy: { id: 'asc' },
+    },
+  }) satisfies Prisma.TestCaseSelect
+type LiveCase = Prisma.TestCaseGetPayload<{ select: ReturnType<typeof liveCaseSelect> }>
+
+/** Compile a saved test that no Journey made. The person who saved it is its author, so it needs no approval. */
+async function readAuthoredCase(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  baseUrls: string[],
+  { id, title, steps, flowBlocks, TestSuite: [suite] }: LiveCase,
+) {
+  if (!suite) throw new AuthoredExportError('It isn’t in a suite. Add it to one first.')
+  if (flowBlocks.length) throw new AuthoredExportError('It groups steps into blocks, which can’t be exported yet.')
+  const invocations = steps.map(step => stepInvocationSchema.parse(JSON.parse(step.invocationJson)))
+  const { sealedDefinitions, locatorIds } = await resolveAuthoredDefinitions({ invocations, prisma: tx })
+  const locators = await tx.locator.findMany({
+    where: { id: { in: [...locatorIds] }, targetProjectId: projectId, archivedAt: null },
+    select: { id: true, name: true, value: true },
+  })
+  const compiled = compileAuthoredPortablePlaywright({
+    invocations,
+    definitions: sealedDefinitions,
+    locators,
+    baseUrls,
+  })
+  const gherkinSteps = steps.map(step => step.gherkinStep.trim() || step.label)
+  const contentHash = hashCanonical({ title, gherkinSteps, planHash: compiled.planHash })
+  return { ...compiled, id, title, suite, gherkinSteps, contentHash, revisionId: id + ':' + contentHash.slice(7, 23) }
+}
+
 async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
   const [project, journeys, liveCases] = await Promise.all([
     tx.targetProject.findUnique({ where: { id: projectId }, select: { id: true, automationFramework: true } }),
@@ -83,20 +141,7 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
       where: { targetProjectId: projectId, archivedAt: null },
       take: maxScenarios + 1,
       orderBy: { id: 'asc' },
-      select: {
-        id: true,
-        title: true,
-        steps: { select: { order: true, invocationJson: true }, orderBy: { order: 'asc' }, take: 129 },
-        flowBlocks: { select: { id: true }, take: 1 },
-        TestSuite: {
-          where: {
-            targetProjectId: projectId,
-            archivedAt: null,
-            module: { archivedAt: null, targetProjectId: projectId },
-          },
-          select: { id: true },
-        },
-      },
+      select: liveCaseSelect(projectId),
     }),
   ])
   if (!project) throw new ServiceError('Project not found.', 'NOT_FOUND', 404)
@@ -112,7 +157,9 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
   const issues: Issue[] = []
   const compiled: Parameters<typeof playwrightProjectFiles>[1] = []
   const scenarios: {
-    journeyId: string
+    journeyId?: string
+    testCaseId: string
+    changesData: boolean
     scenarioRevisionId: string
     title: string
     intent: string[]
@@ -211,6 +258,8 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
           })
           scenarios.push({
             journeyId: journey.id,
+            testCaseId,
+            changesData: source.changesData,
             scenarioRevisionId,
             title: testCase.title,
             intent: testCase.steps.map(({ gherkinStep, invocation }) => {
@@ -237,25 +286,84 @@ async function reviewProject(tx: Prisma.TransactionClient, projectId: string) {
     }
   }
 
-  for (const testCase of liveCases) {
-    if (!preparedCaseIds.has(testCase.id))
+  const uncovered = liveCases.filter(testCase => !preparedCaseIds.has(testCase.id))
+  const [journeyCases, environments] = await Promise.all([
+    tx.qualityJourneyAutomationTargetBinding.findMany({
+      where: { targetProjectId: projectId, testCaseId: { in: uncovered.map(testCase => testCase.id) } },
+      select: { testCaseId: true },
+    }),
+    tx.environment.findMany({ where: { targetProjectId: projectId, archivedAt: null }, select: { baseUrl: true } }),
+  ])
+  const journeyCaseIds = new Set(journeyCases.map(row => row.testCaseId))
+  /** Saved tests that can't run outside AppraiseJS. They never stop the tests that can. */
+  const leftOut: Issue[] = []
+  for (const testCase of uncovered) {
+    if (journeyCaseIds.has(testCase.id)) {
       issues.push({
         scenarioId: testCase.id,
         title: testCase.title,
         reason:
           'Export requires an approved Journey revision with verified Test preparation for this published scenario. Review it in Authoring, then complete the Journey review and preparation.',
       })
+      continue
+    }
+    try {
+      const authored = await readAuthoredCase(
+        tx,
+        projectId,
+        environments.map(row => row.baseUrl),
+        testCase,
+      )
+      const { revisionId, gherkinSteps, changesData } = authored
+      review.set(revisionId, authored.reviewSteps)
+      plans.set(revisionId, authored.steps)
+      approvedContentHashes.set(revisionId, authored.contentHash)
+      compiled.push({
+        suiteId: authored.suite.id,
+        stableScenarioId: testCase.id,
+        scenarioRevisionId: revisionId,
+        brief: authored.suite.name,
+        title: testCase.title,
+        gherkinSteps,
+        reviewSteps: authored.reviewSteps,
+        testCaseId: testCase.id,
+        approvedStepIds: authored.approvedStepIds,
+        planHash: authored.planHash,
+        sourceHash: authored.sourceHash,
+        source: authored.source,
+        changesData,
+      })
+      scenarios.push({
+        testCaseId: testCase.id,
+        changesData,
+        scenarioRevisionId: revisionId,
+        title: testCase.title,
+        intent: gherkinSteps,
+      })
+    } catch (error) {
+      leftOut.push({
+        scenarioId: testCase.id,
+        testCaseId: testCase.id,
+        title: testCase.title,
+        reason:
+          error instanceof AuthoredExportError
+            ? error.message
+            : 'One of its steps is missing or has changed. Open the test, check its steps and save it again.',
+      })
+    }
   }
   if (issues.length) throw blocked(issues)
-  if (!compiled.length)
-    throw blocked([{ scenarioId: projectId, reason: 'Approve and prepare at least one scenario.' }], true)
-  return { compiled, scenarios, review, plans, approvedContentHashes }
+  if (!compiled.length) {
+    if (leftOut.length) throw blocked(leftOut)
+    throw blocked([{ scenarioId: projectId, reason: 'Save a test, or approve and prepare a scenario.' }], true)
+  }
+  return { compiled, scenarios, leftOut, review, plans, approvedContentHashes }
 }
 
 /** Use an existing transaction when the approved read must agree with a later local operation. */
 export async function previewPlaywrightProjectInTransaction(projectId: string, tx: Prisma.TransactionClient) {
-  const { compiled, scenarios, review, plans, approvedContentHashes } = await reviewProject(tx, projectId)
-  return { files: playwrightProjectFiles(projectId, compiled), scenarios, review, plans, approvedContentHashes }
+  const { compiled, ...reviewed } = await reviewProject(tx, projectId)
+  return { files: playwrightProjectFiles(projectId, compiled), ...reviewed }
 }
 
 /** The displayed intent and downloadable files come from the same reviewed project snapshot. */

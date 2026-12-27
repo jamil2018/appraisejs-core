@@ -160,12 +160,16 @@ const failureScreenshot = `
     if (row.status !== 'PASSED' && process.env.${failureScreenshotVariable})
       await page.screenshot({ path: process.env.${failureScreenshotVariable}, timeout: 5000 }).catch(() => {})`
 
-/** The portable entry names the deployment input and never reads the app's environment records. */
-export function compilePortablePlaywrightPlan(steps: NativePlan['steps'], changesData = false) {
+/**
+ * The portable entry names the deployment input and never reads the app's environment records.
+ * An authored test is one that a person saved outside a Journey. It checks what the page shows, not what an action caused.
+ */
+export function compilePortablePlaywrightPlan(steps: NativePlan['steps'], changesData = false, authored = false) {
   const reviewSteps: PortableReviewStep[] = []
   const compiled = compile({ version: 1, baseUrl: portableBaseUrl, steps }, 'playwright', {
     portable: true,
     changesData,
+    authored,
     reviewSteps,
   })
   return { ...compiled, reviewSteps }
@@ -212,7 +216,7 @@ function launchBrowser(target: NativeTarget, portable: boolean, journey: boolean
 type Rendered = { version: CompilerVersion; strict?: CompilerVersion; code: string[] }
 
 /** Each step uses either its original sealed emitter or the Journey emitter. Existing exports keep their exact bytes. */
-function renderSteps(plan: NativePlan, target: NativeTarget): Rendered {
+function renderSteps(plan: NativePlan, target: NativeTarget, changeAfter: typeof expectedChange): Rendered {
   const result: Rendered = { version: '1', code: [] }
   for (const [index, step] of plan.steps.entries()) {
     const journey = step.locatorMode === 'journey'
@@ -220,7 +224,7 @@ function renderSteps(plan: NativePlan, target: NativeTarget): Rendered {
     if (journey) journeyContract(step.operationId)?.inputs.parse(step.inputs)
     if (Number(version) > Number(result.version)) result.version = version
     if (step.locatorMode === 'strict' && Number(version) > Number(result.strict ?? 0)) result.strict = version
-    const code = journey ? emitJourneyStep(step, target, expectedChange(plan.steps, index)) : emitStep(step, target)
+    const code = journey ? emitJourneyStep(step, target, changeAfter(plan.steps, index)) : emitStep(step, target)
     result.code.push(`  await step(${index}, async () => {
     ${code}
   })`)
@@ -242,9 +246,9 @@ function sealedStepVersion(step: Step): CompilerVersion {
 const opensTarget = ({ operationId, locatorMode }: Step) =>
   operationId === nativeOperation.navigate || (locatorMode === 'journey' && operationId === journeyOperation.goto)
 
-const changesCheck = `  if (process.env.${allowChangesVariable} !== 'true') {
+const changesCheck = (authored: boolean) => `  if (process.env.${allowChangesVariable} !== 'true') {
     report.status = 'SKIPPED'
-    report.reason = 'This test changes data on the site. Set ${allowChangesVariable}=true to run it.'
+    report.reason = 'This test ${authored ? 'clicks or presses keys, which can change' : 'changes'} data on the site. Set ${allowChangesVariable}=true to run it.'
     return
   }
 `
@@ -255,9 +259,16 @@ function compile(
   {
     portable = false,
     changesData = false,
+    authored = false,
     localHelperPreview = false,
     reviewSteps,
-  }: { portable?: boolean; changesData?: boolean; localHelperPreview?: boolean; reviewSteps?: PortableReviewStep[] },
+  }: {
+    portable?: boolean
+    changesData?: boolean
+    authored?: boolean
+    localHelperPreview?: boolean
+    reviewSteps?: PortableReviewStep[]
+  },
 ) {
   if (target !== 'playwright' && target !== 'selenium') throw new Error('Unsupported native framework.')
   const plan = planSchema.parse(input)
@@ -274,7 +285,7 @@ function compile(
     ? 'const runtimeRequire = require'
     : "const runtimeRequire = process.argv[2] ? require('node:module').createRequire(process.argv[2]) : require"
   const targetSource = portable ? `process.env.${portableTargetVariable}` : literal(plan.baseUrl)
-  const { version, strict, code: rendered } = renderSteps(plan, target)
+  const { version, strict, code: rendered } = renderSteps(plan, target, authored ? () => undefined : expectedChange)
   const journey = version === '11'
   const launchSource = launchBrowser(target, portable, journey)
   const deploymentCheck = portable
@@ -330,7 +341,7 @@ process.once('SIGTERM', () => {
   closeBrowser().catch(() => {})
 })
 async function run() {
-${changesData ? changesCheck : ''}${deploymentCheck}  proxy = await startOriginProxy(baseUrl)
+${changesData ? changesCheck(authored) : ''}${deploymentCheck}  proxy = await startOriginProxy(baseUrl)
   ${launchSource}${viewportSetup}
   if (interrupted) return
   ${hasText ? textReader(target) : ''}

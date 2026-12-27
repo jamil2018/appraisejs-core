@@ -8,7 +8,7 @@ import { deterministicPlaywrightZip, playwrightProjectFingerprint } from '@/lib/
 import { exportPlaywrightProject, previewPlaywrightProject } from './playwright-project-export'
 
 it.runIf(process.env.APPRAISE_PREPARED_EXPORT_FIXTURE)(
-  'exports the complete approved snapshot and refuses every uncovered or changed active case',
+  'exports the complete approved snapshot and refuses a changed approved case',
   async () => {
     const dir = await mkdtemp(join(tmpdir(), 'appraise-project-export-db-'))
     const db = join(dir, 'copy.db')
@@ -43,23 +43,9 @@ it.runIf(process.env.APPRAISE_PREPARED_EXPORT_FIXTURE)(
       const other = await client.testCase.create({
         data: { title: 'Second independent case', description: '', targetProjectId },
       })
-      await expect(exportPlaywrightProject(targetProjectId, client)).rejects.toMatchObject({
-        code: 'CONFLICT',
-        details: {
-          issues: expect.arrayContaining([
-            {
-              scenarioId: uncovered.id,
-              title: 'Existing independent case',
-              reason: expect.stringContaining('verified Test preparation'),
-            },
-            {
-              scenarioId: other.id,
-              title: 'Second independent case',
-              reason: expect.stringContaining('verified Test preparation'),
-            },
-          ]),
-        },
-      })
+      const beside = await previewPlaywrightProject(targetProjectId, client)
+      expect(beside.files).toEqual(first)
+      expect(beside.leftOut.map(({ testCaseId }) => testCaseId).sort()).toEqual([uncovered.id, other.id].sort())
       await client.testCase.updateMany({
         where: { id: { in: [uncovered.id, other.id] } },
         data: { archivedAt: new Date() },
