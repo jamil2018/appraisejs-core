@@ -167,7 +167,7 @@ test('project chat distinguishes queued, claimed and finished runs without creat
       storagePath: 'fixture-capsule',
     },
   })
-  const attempt = await prisma.runtimeCapsuleExecutionAttempt.create({
+  await prisma.runtimeCapsuleExecutionAttempt.create({
     data: {
       testRunId: starting.id,
       capsuleId: capsule.id,
@@ -215,7 +215,7 @@ test('project chat distinguishes queued, claimed and finished runs without creat
   await expect(queuedAnswer.getByRole('link', { name: /^Test run /i })).toHaveAttribute('href', href(queued.id))
   const startingAnswer = await ask(`What happened to run ${starting.runId}?`)
   await expect(startingAnswer).toContainText('Run status: running. Recorded result: pending. Evidence is pending.')
-  await expect(startingAnswer).toContainText(`Attempt ${attempt.id} was recorded as starting.`)
+  await expect(startingAnswer).toContainText('The execution attempt was recorded as starting.')
   await expect(startingAnswer).toContainText(/browser start has not been observed/i)
   await expect(startingAnswer.getByRole('link', { name: /^Test run /i })).toHaveAttribute('href', href(starting.id))
   const missingAnswer = await ask(`What happened to run ${missing.id}?`)
@@ -227,9 +227,9 @@ test('project chat distinguishes queued, claimed and finished runs without creat
   await expect(missingWhy).toContainText('report evidence is missing')
   await expect(missingWhy.locator(`a[href="${href(missing.id)}"]`)).toBeVisible()
   const beforeRerun = await ask(`What happened to the rerun of run ${missing.id}?`)
-  await expect(beforeRerun).toContainText('no recorded successor')
+  await expect(beforeRerun).toContainText('no recorded rerun')
   const stillPending = await ask('What happened to the rerun?')
-  await expect(stillPending).toContainText('no recorded successor')
+  await expect(stillPending).toContainText('no recorded rerun')
   await expect(stillPending.locator(`a[href="${href(missing.id)}"]`)).toBeVisible()
   const foreignWhy = await ask(`Why did run ${outside.id} fail?`)
   await expect(foreignWhy).not.toContainText(outside.name)

@@ -11,6 +11,7 @@ import {
   startReviewedRerun,
 } from '@/services/test-run/historical-rerun-service'
 import { listRunFailedSteps } from './run-failure-explanation'
+import { runName, runTitleSelect, stepName } from './run-title'
 import { answerRunStatus } from './run-status-request'
 
 type Answer = { content: string; records: ConversationRecord[] }
@@ -55,7 +56,7 @@ export async function answerChatRerun(
         kind: 'REPORT',
         id: step.reportScenario.reportFeature.reportId,
         reportStepId: step.id,
-        title: `${step.id} · ${step.reportScenario.name} · step ${step.order + 1}: ${step.name}`.slice(0, 512),
+        title: `${step.reportScenario.name} · step ${step.order + 1}: ${stepName(step.name)}`.slice(0, 512),
       })),
     }
   const selection = { reportId: steps[0].reportScenario.reportFeature.reportId, reportStepId: steps[0].id }
@@ -88,14 +89,14 @@ export async function answerRerunOutcome(
 ): Promise<Answer> {
   const source = await client.testRun.findFirst({
     where: { id: sourceRunId, targetProjectId },
-    select: { id: true, name: true, result: true },
+    select: { id: true, result: true, ...runTitleSelect },
   })
   if (!source) return { content: 'The original run is unavailable in this project.', records: [] }
   const original: ConversationRecord = {
     kind: 'TEST_RUN',
     id: source.id,
     rerunRole: 'source',
-    title: `Open original run · ${source.name}`.slice(0, 512),
+    title: `Open original run · ${runName(source)}`.slice(0, 512),
   }
   const started = await readHistoricalRerunSuccessor(
     { targetProjectId, testRunId: sourceRunId, ...(scenarioRevisionId && { scenarioRevisionId }) },
@@ -104,8 +105,8 @@ export async function answerRerunOutcome(
   if (!started?.successorRunId)
     return {
       content: started
-        ? 'The rerun was recorded. Its exact successor run is unavailable.'
-        : 'There is no recorded successor rerun for this source in the active project.',
+        ? 'The rerun was recorded. The new run is unavailable.'
+        : 'This run has no recorded rerun in this project.',
       records: [original],
     }
   const waitingJourneyId = await readJourneyAwaitingRetry(
@@ -114,19 +115,15 @@ export async function answerRerunOutcome(
   )
   if (waitingJourneyId)
     return {
-      content: `Original run ${source.id} recorded ${source.result.toLowerCase()}. The rerun is waiting for you. Open its Journey and choose “Allow discovery and run retry”.`,
+      content: `The original run recorded ${source.result.toLowerCase()}. The rerun is waiting for you. Open its Journey and choose “Allow discovery and run retry”.`,
       records: [{ kind: 'QUALITY_JOURNEY', id: waitingJourneyId, title: 'Open Journey to start the rerun' }, original],
     }
   const status = await answerRunStatus(targetProjectId, '', { kind: 'TEST_RUN', id: started.successorRunId }, client)
   const successorRecords: ConversationRecord[] = status.records
     .slice(0, 7)
-    .map(record =>
-      record.kind === 'TEST_RUN'
-        ? { ...record, rerunRole: 'successor', title: `Open successor run · ${record.id}` }
-        : record,
-    )
+    .map(record => (record.kind === 'TEST_RUN' ? { ...record, rerunRole: 'successor', title: 'Open rerun' } : record))
   return {
-    content: `Original run ${source.id} recorded ${source.result.toLowerCase()}. Successor rerun ${started.successorRunId}. ${status.content}`,
+    content: `The original run recorded ${source.result.toLowerCase()}. Its rerun: ${status.content}`,
     records: [original, ...successorRecords],
   }
 }
