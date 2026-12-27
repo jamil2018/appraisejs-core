@@ -37,6 +37,14 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
     readGithubSetupPreference(project).catch(() => null),
   ])
   const scoped = (path: string) => withProjectScope(path, project.id)
+  const source = ({ journeyId, testCaseId }: { journeyId?: string; testCaseId?: string }) =>
+    scoped(
+      journeyId
+        ? '/quality-journeys/' + encodeURIComponent(journeyId)
+        : testCaseId
+          ? '/test-cases/modify/' + encodeURIComponent(testCaseId)
+          : '/authoring',
+    )
   const fingerprint = 'files' in preview ? playwrightProjectFingerprint(preview.files) : null
   const link = 'app-focus rounded text-sm text-primary underline underline-offset-4'
   return (
@@ -54,7 +62,8 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
           Download tests
         </h2>
         <p className="text-sm text-muted-foreground">
-          Export approved tests as a standalone Playwright ZIP. A GitHub connection is optional.
+          Export approved Journey tests and the tests you saved yourself as a standalone Playwright ZIP. A GitHub
+          connection is optional.
         </p>
         {'reason' in preview && preview.reason && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -68,16 +77,27 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
                 ? { status: 'empty' }
                 : {
                     status: 'blocked',
-                    issues: preview.issues.map(({ journeyId, ...issue }) => ({
-                      ...issue,
-                      href: scoped(journeyId ? '/quality-journeys/' + encodeURIComponent(journeyId) : '/authoring'),
+                    issues: preview.issues.map(({ scenarioId, title, reason, ...from }) => ({
+                      scenarioId,
+                      title,
+                      reason,
+                      href: source(from),
                     })),
                   }
               : {
                   status: 'ready',
-                  scenarios: preview.scenarios.map(({ journeyId, ...scenario }) => ({
-                    ...scenario,
-                    href: scoped('/quality-journeys/' + encodeURIComponent(journeyId)),
+                  scenarios: preview.scenarios.map(({ scenarioRevisionId, title, intent, changesData, ...from }) => ({
+                    scenarioRevisionId,
+                    title,
+                    intent,
+                    changesData,
+                    href: source(from),
+                  })),
+                  leftOut: preview.leftOut.map(({ scenarioId, title, reason, ...from }) => ({
+                    scenarioId,
+                    title,
+                    reason,
+                    href: source(from),
                   })),
                 }
           }
@@ -136,7 +156,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
             </Button>
           ) : (
             <p role="status" className="text-sm text-muted-foreground">
-              Setup requires approved tests and a registered local checkout.
+              Setup requires a registered local checkout.
             </p>
           )}
           <Link className={link} prefetch={false} href={scoped('/test-runs/ci')}>

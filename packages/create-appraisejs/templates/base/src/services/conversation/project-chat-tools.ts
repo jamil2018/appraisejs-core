@@ -967,13 +967,17 @@ export function bindProjectChatTools(
       name: 'review_standalone_export',
       kind: 'human handoff',
       description:
-        'Check whether the selected project can download its approved standalone tests and open Export & CI. Does not download files, set up CI, or write to a remote.',
+        'Check whether the selected project can download its standalone tests and open Export & CI. Does not download files, set up CI, or write to a remote.',
       schema: z.object({}).strict(),
       parameters: strictObject(),
       async run() {
         const status = await previewPlaywrightProject(targetProjectId).then(
-          ({ scenarios }) =>
-            `Export & CI found ${scenarios.length} approved, prepared scenarios in the current export.`,
+          ({ scenarios, leftOut }) =>
+            `Export & CI found ${scenarios.length} ready tests in the current export.${
+              leftOut.length
+                ? ` ${leftOut.length} saved tests can’t be exported. Export & CI lists each one and why.`
+                : ''
+            }`,
           (error: unknown) => {
             if (!(error instanceof ServiceError) || error.code !== 'CONFLICT') throw error
             return 'Standalone export is blocked for this project. Open Export & CI for the current preparation, approval, or framework requirement.'
