@@ -14,6 +14,8 @@ suite so no unrelated tests run.
 3. Continue to the flow editor. Choose a published navigation step to open the site's home page.
    Use the environment base URL for a portable test. Add a locator for the heading, for example
    `h1` if there is exactly one. Confirm the locator matches the intended element on the target.
+   To pick it in Chromium, choose a saved environment or select **Direct URL** and enter the page URL.
+   **Launch Chromium** stays disabled until you provide a target.
 4. Add a text assertion on that locator with the expected heading, such as `Welcome`. Adapt the value
    to your site. Choose **Save** and reopen the scenario to check the order and inputs.
 
