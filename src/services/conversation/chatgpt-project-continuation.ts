@@ -172,10 +172,11 @@ export async function settleProjectChat(
       )
       signal.throwIfAborted()
       for (const execution of executions) {
-        if (execution.status === 'invalid')
-          return observations.length
-            ? settle('Appraise rejected an invalid follow-up tool request.')
-            : { status: 'invalid_tool' as const }
+        // The lookup found nothing to show. After an answer, tell ChatGPT so it can correct the request or finish.
+        if (execution.status === 'invalid') {
+          if (!observations.length) return { status: 'invalid_tool' as const }
+          continue
+        }
         if (execution.status === 'scope_unavailable')
           return observations.length
             ? settle('The selected project is no longer available.')
@@ -207,13 +208,13 @@ export async function settleProjectChat(
         history.push({
           type: 'function_call_output',
           call_id: batch.data[index].call_id,
-          output: JSON.stringify(execution.status === 'ok' ? execution.projection : { status: 'unavailable' }),
+          output: JSON.stringify(execution.status === 'ok' ? execution.projection : { status: execution.status }),
         })
       }
-      const successful = executions.every(execution => execution.status === 'ok')
-      const allowTools: boolean = successful && calls.size < projectChatToolLimit
+      const available = executions.every(execution => execution.status !== 'unavailable')
+      const allowTools: boolean = available && calls.size < projectChatToolLimit
       output = await untilAborted<unknown[] | undefined>(signal, () => requestContinuation(history.slice(), allowTools))
-      if (!successful) return settle()
+      if (!available) return settle()
     }
   } catch (error) {
     const failure = signal.aborted ? undefined : asChatGptRequestError(error)

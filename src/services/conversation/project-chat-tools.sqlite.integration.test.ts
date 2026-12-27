@@ -78,7 +78,7 @@ it('returns exact, isolated read evidence and offers a real suite editor before 
       expect(catalogue.discover(invalid)).toBeUndefined()
     for (const group of ['scenarios', 'authoring', 'workspace', 'execution', 'reports', 'journeys', 'changes'])
       expect(catalogue.discover([group])?.length).toBeGreaterThan(0)
-    expect(catalogue.discover(['reports'])).toBeUndefined()
+    expect(catalogue.discover(['reports'])).toBeDefined()
     expect(catalogue.definitions()).toHaveLength(alpha.definitions.length + 1)
     expect(catalogue.allowed('delete_cases')).toBe(false)
     expect(createChatCatalogue(alpha).allowed('draft_test_suite')).toBe(false)
