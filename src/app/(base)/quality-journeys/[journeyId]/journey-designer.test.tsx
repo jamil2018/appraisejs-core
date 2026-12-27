@@ -230,6 +230,20 @@ describe('Journey designer', () => {
     expect(screen.getByText(/tried to send data in the background/)).toBeVisible()
     expect(screen.queryByText('Expected change')).toBeNull()
   })
+  it('distinguishes project exploration access from signed-out design checks', () => {
+    render(
+      <JourneyDesigner
+        {...scope}
+        view={{
+          ...disputed,
+          retryInspection: true,
+          issues: [{ ...question, kind: 'access', reason: 'SIGN_IN_REQUIRED' }],
+        }}
+      />,
+    )
+    expect(screen.getByText(/Design checks start signed out/)).toBeVisible()
+    expect(screen.queryByText(/check the project’s browser access/)).not.toBeInTheDocument()
+  })
   it('explains recovery without asking for new criteria after a blocked request', async () => {
     const user = userEvent.setup()
     render(

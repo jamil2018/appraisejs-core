@@ -219,6 +219,7 @@ describe('Create Test Case From Template page', () => {
 
     expect(screen.getByRole('heading', { name: 'Create Test Case From Template' })).toBeInTheDocument()
     expect(screen.getByText('Mock Test Case Form')).toBeInTheDocument()
+    expect(listReadyStepDefinitionOptionsAction).toHaveBeenCalledWith('project-1')
     expect(listReferencedStepDefinitionOptionsAction).toHaveBeenCalledWith([
       {
         id: 'browser.forms.fill',

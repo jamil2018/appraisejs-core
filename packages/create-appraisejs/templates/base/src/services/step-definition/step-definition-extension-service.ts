@@ -280,13 +280,32 @@ async function executeExamples(
   return Promise.all(examples.map(example => runExample(compiledSource, definition, example, signal)))
 }
 
+const clearReview = {
+  validationReportJson: null,
+  reviewedDraftHash: null,
+  reviewedBy: null,
+  reviewedAt: null,
+  reviewReceiptJson: null,
+  reviewReceiptHash: null,
+}
+function coordinatorScope(targetProjectId?: string) {
+  return targetProjectId ? { targetProjectId, reviewedAt: null } : {}
+}
+function staleArtifact() {
+  return new ServiceError(
+    'The saved Step Definition changed during verification. Reopen it before continuing.',
+    'CONFLICT',
+    409,
+  )
+}
+
 export class StepDefinitionExtensionService {
   constructor(
     private readonly database: PrismaClient,
     private readonly stagingRoot = path.join(process.cwd(), '.appraise', 'step-definitions', 'drafts'),
   ) {}
 
-  async saveDraftArtifact(draftId: string, expectedRevision: number, value: unknown) {
+  async saveDraftArtifact(draftId: string, expectedRevision: number, value: unknown, coordinatorTarget?: string) {
     const input = stepDefinitionArtifactInputSchema.parse(value)
     const draft = await this.database.stepDefinitionDraft.findUnique({ where: { id: draftId } })
     if (!draft) throw new ServiceError(`Step Definition draft ${draftId} was not found.`, 'NOT_FOUND')
@@ -303,33 +322,45 @@ export class StepDefinitionExtensionService {
       'examples.json': canonicalStepDefinitionJson(input.examples),
       'manifest.json': canonicalStepDefinitionJson(manifest),
     })
-    return this.database.stepDefinitionDraftArtifact.upsert({
-      where: { draftId },
-      create: {
-        draftId,
-        contractSource,
-        handlerSource: input.handlerSource,
-        examplesJson: canonicalStepDefinitionJson(input.examples),
-        manifestJson: canonicalStepDefinitionJson(manifest),
-        sourceHash,
-      },
-      update: {
-        contractSource,
-        handlerSource: input.handlerSource,
-        examplesJson: canonicalStepDefinitionJson(input.examples),
-        manifestJson: canonicalStepDefinitionJson(manifest),
-        sourceHash,
-        compiledSource: null,
-        compiledHash: null,
-        diagnosticsJson: null,
-        conformanceJson: null,
-        conformanceHash: null,
-        reviewedArtifactHash: null,
-      },
+    return this.database.$transaction(async tx => {
+      const current = await tx.stepDefinitionDraft.updateMany({
+        where: { id: draftId, revision: expectedRevision, ...coordinatorScope(coordinatorTarget) },
+        data: { ...clearReview, ...(coordinatorTarget ? { revision: { increment: 1 } } : {}) },
+      })
+      if (!current.count) throw staleArtifact()
+      return tx.stepDefinitionDraftArtifact.upsert({
+        where: { draftId },
+        create: {
+          draftId,
+          contractSource,
+          handlerSource: input.handlerSource,
+          examplesJson: canonicalStepDefinitionJson(input.examples),
+          manifestJson: canonicalStepDefinitionJson(manifest),
+          sourceHash,
+        },
+        update: {
+          contractSource,
+          handlerSource: input.handlerSource,
+          examplesJson: canonicalStepDefinitionJson(input.examples),
+          manifestJson: canonicalStepDefinitionJson(manifest),
+          sourceHash,
+          compiledSource: null,
+          compiledHash: null,
+          diagnosticsJson: null,
+          conformanceJson: null,
+          conformanceHash: null,
+          reviewedArtifactHash: null,
+        },
+      })
     })
   }
 
-  async compileDraftArtifact(draftId: string, expectedRevision: number, signal?: AbortSignal) {
+  async compileDraftArtifact(
+    draftId: string,
+    expectedRevision: number,
+    signal?: AbortSignal,
+    coordinatorTarget?: string,
+  ) {
     const artifact = await this.database.stepDefinitionDraftArtifact.findUnique({
       where: { draftId },
       include: { draft: true },
@@ -352,38 +383,51 @@ export class StepDefinitionExtensionService {
     if (result.compiledSource) await stageArtifact(this.stagingRoot, draftId, { 'handler.mjs': result.compiledSource })
     const conformance = conformanceEvidence(result, examples, exampleResults)
     const conformanceHash = stepDefinitionContentHash(conformance)
-    const updated = await this.database.stepDefinitionDraftArtifact.update({
-      where: { draftId },
-      data: {
-        compiledSource: result.compiledSource,
-        compiledHash,
-        diagnosticsJson: canonicalStepDefinitionJson(result.diagnostics),
-        conformanceJson: canonicalStepDefinitionJson(conformance),
-        conformanceHash,
-      },
-    })
-    let revision = artifact.draft.revision
-    if (compiledHash) {
-      const boundDefinition = {
-        ...definition,
-        execution: { ...definition.execution, sourceHash: artifact.sourceHash, compiledHash },
-      }
-      const boundJson = canonicalStepDefinitionJson(boundDefinition)
-      await this.database.stepDefinitionDraft.update({
-        where: { id: draftId },
+    const binding = compiledHash
+      ? {
+          ...definition,
+          execution: { ...definition.execution, sourceHash: artifact.sourceHash, compiledHash },
+        }
+      : null
+    const updated = await this.database.$transaction(async tx => {
+      const current = await tx.stepDefinitionDraft.updateMany({
+        where: {
+          id: draftId,
+          revision: expectedRevision,
+          ...coordinatorScope(coordinatorTarget),
+          artifact: {
+            is: {
+              sourceHash: artifact.sourceHash,
+              examplesJson: artifact.examplesJson,
+              manifestJson: artifact.manifestJson,
+            },
+          },
+        },
         data: {
-          draftJson: boundJson,
-          draftHash: stepDefinitionContentHash(boundDefinition),
-          revision: { increment: 1 },
-          validationReportJson: null,
-          reviewedDraftHash: null,
-          reviewedBy: null,
-          reviewedAt: null,
+          ...clearReview,
+          ...(binding
+            ? {
+                draftJson: canonicalStepDefinitionJson(binding),
+                draftHash: stepDefinitionContentHash(binding),
+                revision: { increment: 1 },
+              }
+            : {}),
         },
       })
-      revision += 1
-    }
-    return { ...updated, revision, diagnostics: result.diagnostics, conformance }
+      if (!current.count) throw staleArtifact()
+      return tx.stepDefinitionDraftArtifact.update({
+        where: { draftId },
+        data: {
+          compiledSource: result.compiledSource,
+          compiledHash,
+          diagnosticsJson: canonicalStepDefinitionJson(result.diagnostics),
+          conformanceJson: canonicalStepDefinitionJson(conformance),
+          conformanceHash,
+          reviewedArtifactHash: null,
+        },
+      })
+    })
+    return { ...updated, revision: expectedRevision + (binding ? 1 : 0), diagnostics: result.diagnostics, conformance }
   }
 
   async readDraftArtifact(draftId: string) {

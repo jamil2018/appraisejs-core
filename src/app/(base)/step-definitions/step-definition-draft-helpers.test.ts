@@ -13,6 +13,20 @@ import {
 } from './step-definition-draft-helpers'
 
 describe('Step Definition draft helpers', () => {
+  it('keeps an agent proposal exact when reopening it in the human editor', () => {
+    const agentDraft = {
+      ...createHumanStepDraft(),
+      identity: { id: 'custom.proposed-id', version: '3', status: 'draft' as const },
+      provenance: {
+        creationMethod: 'agent-command' as const,
+        createdBy: 'coordinator',
+        createdAt: '2026-12-28T00:00:00.000Z',
+      },
+      intent: { ...createHumanStepDraft().intent, title: 'A different title', searchTerms: ['original'] },
+    }
+    expect(applyManagedStepMetadata(agentDraft)).toEqual(agentDraft)
+  })
+
   it.each([
     ['draft helpers', './step-definition-draft-helpers.ts'],
     ['composition authoring', '../../../lib/step-definition/composition-authoring.ts'],

@@ -53,9 +53,20 @@ or press Escape to return to the form. If a step dialog is open, close it first.
 When you save a tag, Appraise trims spaces around its name and expression before checking for duplicates.
 If the connection drops during a save, the form keeps your entries. Check the tag list before retrying.
 
+## Review a proposed step
+
+If a test needs behavior outside the current library, the coordinator can propose a new reusable step.
+Open its review link or select **Resume** under **Your drafts** in the project's **Step Definitions**.
+Check the sentence and inputs. For custom code, read the handler and examples, then choose
+**Compile and run conformance**. Review the exact publication preview before choosing
+**Publish immutable version**. The new version is available for new tests. Existing tests keep their saved versions.
+
 ## Checkpoint
 
 A saved test case should belong to the intended suite and have an assertion that can fail.
+After publishing a custom step such as `custom.visitor.greet`, add it to a scenario, save the case
+and [run its suite](running-tests.md). The run uses the reviewed handler version saved with the step.
+
 A draft alone is insufficient. Reuse [published Step Definitions](../reusable-playwright-step-definitions.md)
 instead of editing generated automation files.
 

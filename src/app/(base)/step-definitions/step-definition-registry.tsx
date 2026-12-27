@@ -71,6 +71,11 @@ function DraftCard({
           <p className="mt-1 break-all font-mono text-xs text-muted-foreground">
             {draft.proposedStepId}@{draft.proposedVersion} · revision {draft.revision}
           </p>
+          {draft.agentProposal && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Agent proposal for this project · Review before publishing
+            </p>
+          )}
           <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
             <Clock3 aria-hidden="true" className="size-3.5" />
             Updated <time dateTime={draft.updatedAt}>{draft.updatedAt.replace('T', ' ').replace('.000Z', ' UTC')}</time>
@@ -358,7 +363,10 @@ export function StepDefinitionRegistry({
                 key={draft.id}
                 draft={draft}
                 onDelete={() => setDialog({ kind: 'delete-draft', draft })}
-                onResume={() => push(`/step-definitions/drafts/${draft.id}`)}
+                onResume={() => {
+                  const href = `/step-definitions/drafts/${draft.id}`
+                  push(projectId ? withProjectScope(href, projectId) : href)
+                }}
               />
             ))}
           </div>

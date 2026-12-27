@@ -28,6 +28,37 @@ appraisejs locator-graph query --target <registered-target> --journey-id <journe
 The MCP `locator_ensure` tool accepts a registered target reference and can create one explicit target-owned module/group/locator closure for that Journey. It is
 local and idempotent; it does not browse, handle credentials, or verify a selector at authoring time.
 
+## Agent-authored Step Definition drafts
+
+The public MCP tools can prepare a target-bound Step Definition draft for later human review. Start with `step_search`
+using the registered `target`, a specific `query`, and `journeyId` when working in a Journey. Read the returned ready matches and use
+an existing Step Reference when it fits. To propose a new draft, copy the search response's `reuseEvidence` object
+exactly and add a short `reuseJustification` explaining why those ready matches do not fit. The search receipt expires
+after 30 minutes and its registry index must still be current; search again if draft creation reports stale evidence.
+
+Call `step_definition_draft_create` with the same `target`, that `reuseEvidence`, and a `definition`. The definition
+starts with `schemaVersion: "1"`, `identity: {id, version: "1", status: "draft"}`, and
+`provenance: {creationMethod: "agent-command", createdBy, createdAt}`. It also needs the registry's `intent`, `inputs`,
+`outputs`, `human`, `agent`, `execution`, and `lifecycle` fields. For example, an initial non-executable draft can use
+`execution: {kind: "unbound"}`. The full field contract is in
+[`stepDefinitionSchema`](../cucumber-runtime/src/step-definitions/contracts.ts). The creation result includes `id`,
+`revision`, and `reviewPath`. The coordinator stamps the creator and creation time.
+
+For custom behavior, set `execution.kind` to `reviewed-extension`, use the new step ID as `extensionId`,
+set `extensionVersion` to `"1"`, `exportName` to `"handler"`, and select a supported runtime such as `node`.
+For an initial draft use `sha256:` followed by 64 zeros for each of `sourceHash` and `compiledHash`.
+Successful compilation replaces those placeholders with the computed hashes. Read the updated draft before
+editing it again. A conformance result describes the supplied examples only.
+
+Use `step_definition_draft_read` with `draftId` and `target` to inspect a project-bound draft. The read tool also
+supports existing unbound drafts without `target`. `step_definition_draft_update`,
+`step_definition_draft_validate`, and `step_definition_draft_preview` each require `target`, `draftId`, and the exact
+`expectedRevision` from create, read, or the previous mutation. Update also takes the revised `definition` and returns
+the new revision. For a `reviewed-extension` binding, `step_definition_draft_artifact_save` takes those same fields
+plus `artifact: {handlerSource, examples: [{name, inputs}]}` and returns an incremented revision. Then
+`step_definition_draft_compile` runs bounded conformance at that new revision. These tools do not delete, review,
+publish, authorize execution, or create Journey approval.
+
 ## Requirements
 
 - Node.js 20.19+

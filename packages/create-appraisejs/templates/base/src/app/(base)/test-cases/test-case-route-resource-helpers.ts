@@ -31,7 +31,7 @@ export type TestCaseFormResourceResponses = {
   editorDefinitionsResponse?: ActionResponse
 }
 
-export async function loadTestCaseFormResourceResponses(): Promise<TestCaseFormResourceResponses> {
+export async function loadTestCaseFormResourceResponses(projectId: string): Promise<TestCaseFormResourceResponses> {
   const [
     stepDefinitionsResponse,
     testSuitesResponse,
@@ -42,7 +42,7 @@ export async function loadTestCaseFormResourceResponses(): Promise<TestCaseFormR
     moduleListResponse,
     environmentsResponse,
   ] = await Promise.all([
-    listReadyStepDefinitionOptionsAction(),
+    listReadyStepDefinitionOptionsAction(projectId),
     getAllTestSuitesAction(),
     getAllLocatorsAction(),
     getAllLocatorGroupsAction(),

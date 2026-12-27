@@ -9,6 +9,8 @@ fragment is an authoring or runtime authority.
 Human authoring clients use the same shared, versioned Step Definition registry as built-in registration and agent
 authoring. The supported draft transition adapters are:
 
+- Coordinator tools for [project-scoped draft proposals](../packages/appraisejs/README.md#agent-authored-step-definition-drafts).
+  Return the review link to the author. An updated definition or handler requires fresh checks and review.
 - Server Actions in `src/actions/step-definition/step-definition-actions.ts`.
 - HTTP routes under `/api/step-definitions/drafts` for bounded create, read, revise, delete, validate, preview, and
   reviewed-artifact staging only. Review, publication, and deprecation compatibility HTTP routes are deleted.
@@ -18,12 +20,18 @@ shared library view. Business rules remain in `StepDefinitionRegistryService`. T
 Step Definition draft editor; incomplete definitions are saved under a resumable draft URL and only exact reviewed,
 conformant drafts become immutable ready versions.
 
-The shared library lists human-authored drafts separately from immutable published versions. A draft can be resumed or
+The shared library lists human drafts and coordinator proposals separately from immutable published versions. A draft can be resumed or
 deleted with its exact optimistic revision. A human-authored published version can be modified only by creating a new
 version draft; source-owned definitions remain versioned through source registration. Deprecation removes a ready
 version from default discovery while preserving exact historical resolution. Published versions are never deleted.
 Give each new version a distinct readable Gherkin sentence. A deprecated version keeps its sentence and existing
 scenarios keep their exact reference. If a sentence is already in use, edit the draft, then validate and review it again.
+
+A project proposal and any version drafts of the resulting step stay in the owning project.
+Publication and subsequent test editing links keep that selection even if another project is active in a different tab.
+
+The code editor loads from the local installation on demand. Choose **Use plain text editor** to keep editing
+the same handler without syntax highlighting. If the editor cannot load, plain text opens automatically.
 
 The human editor separates technical execution checks, exact publication review, and immutable publication into
 distinct actions. Untouched generated handler scaffolds cannot pass execution checks. A successful publication keeps

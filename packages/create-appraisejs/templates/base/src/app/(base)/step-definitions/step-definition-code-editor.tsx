@@ -1,6 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
+import { prepareLocalEditor } from './local-step-editor'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useEffect, useRef, useState } from 'react'
@@ -12,21 +13,8 @@ const handlerUri = 'file:///handler.ts'
 const contractUri = 'file:///contract.ts'
 const markerOwner = 'appraise-server'
 
-type TypeScriptDefaults = {
-  setCompilerOptions: (options: Record<string, unknown>) => void
-  setDiagnosticsOptions: (options: Record<string, unknown>) => void
-}
-
-function typeScriptDefaults(monaco: typeof Monaco) {
-  return (
-    monaco.languages as unknown as {
-      typescript: { typescriptDefaults: TypeScriptDefaults }
-    }
-  ).typescript.typescriptDefaults
-}
-
 function configureTypeScript(monaco: typeof Monaco) {
-  const defaults = typeScriptDefaults(monaco)
+  const defaults = monaco.typescript.typescriptDefaults
   defaults.setCompilerOptions({
     allowNonTsExtensions: true,
     module: 99,
@@ -85,9 +73,24 @@ export function StepDefinitionCodeEditor({
   onChange: (value: string) => void
   value: string
 }) {
-  const [plainText, setPlainText] = useState(false)
+  const [editorMode, setEditorMode] = useState<'loading' | 'monaco' | 'plain'>('loading')
   const monacoRef = useRef<typeof Monaco | null>(null)
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void prepareLocalEditor().then(
+      () => {
+        if (active) setEditorMode(current => (current === 'loading' ? 'monaco' : current))
+      },
+      () => {
+        if (active) setEditorMode(current => (current === 'loading' ? 'plain' : current))
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [])
 
   const beforeMount: BeforeMount = monaco => {
     monacoRef.current = monaco
@@ -109,7 +112,7 @@ export function StepDefinitionCodeEditor({
     if (monaco && model) monaco.editor.setModelMarkers(model, markerOwner, serverMarkers(monaco, diagnostics))
   }, [diagnostics])
 
-  if (plainText)
+  if (editorMode === 'plain')
     return (
       <Textarea
         autoFocus
@@ -120,17 +123,24 @@ export function StepDefinitionCodeEditor({
         onChange={event => onChange(event.target.value)}
       />
     )
+  if (editorMode === 'loading')
+    return (
+      <div className="space-y-3 rounded-lg border border-border bg-card p-4 text-center text-sm">
+        <p>Waiting for the code editor. You can edit offline in plain text.</p>
+        <Button type="button" variant="outline" onClick={() => setEditorMode('plain')}>
+          Use plain text editor
+        </Button>
+      </div>
+    )
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex justify-end border-b border-border px-2 py-1">
+        <Button type="button" size="sm" variant="ghost" onClick={() => setEditorMode('plain')}>
+          Use plain text editor
+        </Button>
+      </div>
       <MonacoEditor
-        loading={
-          <div className="space-y-3 p-4 text-center text-sm">
-            <p>Waiting for the code editor. You can edit offline in plain text.</p>
-            <Button type="button" variant="outline" onClick={() => setPlainText(true)}>
-              Use plain text editor
-            </Button>
-          </div>
-        }
+        loading="Opening code editor…"
         beforeMount={beforeMount}
         height="24rem"
         language="typescript"

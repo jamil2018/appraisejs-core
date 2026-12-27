@@ -14,6 +14,7 @@ import {
 } from 'react'
 import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Code2, Layers3, Save, Settings2 } from 'lucide-react'
 import Link from 'next/link'
+import { withProjectScope } from '@/lib/project-scope'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
@@ -73,6 +74,7 @@ const stageDescriptions = [
 
 type DraftReference = { id: string; revision: number } | null
 type WizardProps = {
+  projectId?: string
   focusTitle?: boolean
   busy: boolean
   canSave: boolean
@@ -224,6 +226,7 @@ function WizardPhase(props: WizardPhaseProps) {
   if (props.stage === 1)
     return (
       <ConnectPhase
+        projectId={props.projectId}
         diagnostics={props.diagnostics}
         definition={props.definition}
         generatedContract={props.generatedContract}
@@ -406,6 +409,7 @@ export function DefinePhase({
 }
 
 export function ConnectPhase({
+  projectId,
   diagnostics,
   definition,
   generatedContract,
@@ -414,6 +418,7 @@ export function ConnectPhase({
   setDefinition,
   setHandlerSource,
 }: {
+  projectId?: string
   diagnostics: string[]
   definition: DraftDefinition
   generatedContract: string
@@ -424,7 +429,12 @@ export function ConnectPhase({
 }) {
   return (
     <>
-      <ExecutionSettings definition={definition} patchDefinition={patchDefinition} setDefinition={setDefinition} />
+      <ExecutionSettings
+        definition={definition}
+        patchDefinition={patchDefinition}
+        projectId={projectId}
+        setDefinition={setDefinition}
+      />
       <details className="rounded-lg border border-border bg-secondary">
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-primary">
           View generated TypeScript contract
@@ -462,10 +472,12 @@ export function ConnectPhase({
 function ExecutionSettings({
   definition,
   patchDefinition,
+  projectId,
   setDefinition,
 }: {
   definition: DraftDefinition
   patchDefinition: PatchDefinition
+  projectId?: string
   setDefinition: SetDefinition
 }) {
   const runtime = executionRuntime(definition)
@@ -487,7 +499,7 @@ function ExecutionSettings({
       </summary>
       <div className="grid gap-4 border-t border-border px-4 py-4 sm:grid-cols-2">
         <ExecutionSource definition={definition} patchDefinition={patchDefinition} />
-        <ExecutionFields definition={definition} setDefinition={setDefinition} />
+        <ExecutionFields definition={definition} projectId={projectId} setDefinition={setDefinition} />
         <RuntimePicker definition={definition} patchDefinition={patchDefinition} runtime={runtime} />
         <p className="text-xs leading-5 text-muted-foreground sm:col-span-2">
           AppraiseJS records the selected run environment as registry metadata. It does not grant code access or require
@@ -559,11 +571,19 @@ function executionForKind(kind: string, definition: DraftDefinition): DraftDefin
   }
 }
 
-function ExecutionFields({ definition, setDefinition }: { definition: DraftDefinition; setDefinition: SetDefinition }) {
+function ExecutionFields({
+  definition,
+  projectId,
+  setDefinition,
+}: {
+  definition: DraftDefinition
+  projectId?: string
+  setDefinition: SetDefinition
+}) {
   if (definition.execution.kind === 'operation')
     return <OperationFields definition={definition} setDefinition={setDefinition} />
   if (definition.execution.kind === 'composition')
-    return <CompositionFields definition={definition} setDefinition={setDefinition} />
+    return <CompositionFields definition={definition} projectId={projectId} setDefinition={setDefinition} />
   return null
 }
 
@@ -611,9 +631,11 @@ function selectedCompositionMapping(value: unknown): string | undefined {
 
 function CompositionFields({
   definition,
+  projectId,
   setDefinition,
 }: {
   definition: DraftDefinition
+  projectId?: string
   setDefinition: SetDefinition
 }) {
   const composition = definition.execution.kind === 'composition' ? definition.execution : null
@@ -627,7 +649,7 @@ function CompositionFields({
     const controller = new AbortController()
     const search = async () => {
       setSearchError('')
-      const response = await searchReadyStepDefinitionContractsAction(query)
+      const response = await searchReadyStepDefinitionContractsAction(query, projectId)
       if (!response.success) throw new Error(response.error ?? 'Ready Step Definition search is unavailable.')
       if (controller.signal.aborted) return
       const payload = response.data as CompositionSearchResponse
@@ -639,7 +661,7 @@ function CompositionFields({
       setSearchError(error instanceof Error ? error.message : 'Ready Step Definition search is unavailable.')
     })
     return () => controller.abort()
-  }, [query])
+  }, [projectId, query])
   useEffect(() => {
     if (!composition) return
     const missing = composition.steps.filter(child => {
@@ -652,7 +674,7 @@ function CompositionFields({
     const hydrate = async () => {
       const responses = await Promise.all(
         missing.map(async child => {
-          const response = await searchReadyStepDefinitionContractsAction(child.step.id)
+          const response = await searchReadyStepDefinitionContractsAction(child.step.id, projectId)
           if (!response.success) return null
           const payload = response.data as CompositionSearchResponse
           return (
@@ -678,7 +700,7 @@ function CompositionFields({
     return () => {
       cancelled = true
     }
-  }, [composition, contracts])
+  }, [composition, contracts, projectId])
   const updateChildren = (children: unknown) =>
     setDefinition(current =>
       current.execution.kind === 'composition'
@@ -1173,10 +1195,13 @@ export function PublishPhase({
 export function PublishedStepSuccess({
   published,
   heading: Heading = 'h2',
+  projectId,
 }: {
   published: { id: string; version: string; signature: string }
   heading?: 'h1' | 'h2'
+  projectId?: string
 }) {
+  const scopedHref = (href: string) => (projectId ? withProjectScope(href, projectId) : href)
   return (
     <Card className="border-success-border bg-card shadow-none">
       <CardContent className="space-y-4 p-4">
@@ -1204,16 +1229,16 @@ export function PublishedStepSuccess({
           </div>
         </dl>
         <div className="flex flex-wrap gap-2">
-          <Button nativeButton={false} render={<Link href="/step-definitions">View in library</Link>} />
+          <Button nativeButton={false} render={<Link href={scopedHref('/step-definitions')}>View in library</Link>} />
           <Button
             variant="outline"
             nativeButton={false}
-            render={<Link href="/step-definitions/create">Create another reusable step</Link>}
+            render={<Link href={scopedHref('/step-definitions/create')}>Create another reusable step</Link>}
           />
           <Button
             variant="secondary"
             nativeButton={false}
-            render={<Link href="/test-cases">Use in a test case</Link>}
+            render={<Link href={scopedHref('/test-cases')}>Use in a test case</Link>}
           />
         </div>
       </CardContent>

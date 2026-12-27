@@ -27,9 +27,9 @@ function getResourceRows<T>(resource: ResourceResponse): T[] {
   return Array.isArray(resource.data) ? (resource.data as T[]) : []
 }
 
-export async function loadCreateTemplateTestCasePageData(): Promise<CreateTemplateTestCasePageData> {
+export async function loadCreateTemplateTestCasePageData(projectId: string): Promise<CreateTemplateTestCasePageData> {
   const [definitions, locators, locatorGroups, environments, modules] = await Promise.all([
-    listReadyStepDefinitionOptionsAction(),
+    listReadyStepDefinitionOptionsAction(projectId),
     getAllLocatorsAction(),
     getAllLocatorGroupsAction(),
     getAllEnvironmentsAction(),

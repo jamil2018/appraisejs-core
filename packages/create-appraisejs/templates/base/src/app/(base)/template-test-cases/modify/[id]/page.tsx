@@ -28,6 +28,7 @@ import {
 import { getAllLocatorsAction } from '@/actions/locator/locator-actions'
 import { Metadata } from 'next'
 import { presentationVocabulary } from '@/lib/presentation-vocabulary'
+import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { stepInvocationSchema } from '../../../../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 
 export const metadata: Metadata = {
@@ -37,6 +38,7 @@ export const metadata: Metadata = {
 
 const ModifyTemplateTestCase = async ({ params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params
+  const project = await requireActiveProjectForMutation()
   if (!id?.trim()) {
     return <div>Error: Invalid template test case id.</div>
   }
@@ -50,7 +52,7 @@ const ModifyTemplateTestCase = async ({ params }: { params: Promise<{ id: string
     { data: modules, error: modulesError },
   ] = await Promise.all([
     getTemplateTestCaseByIdAction(id),
-    listReadyStepDefinitionOptionsAction(),
+    listReadyStepDefinitionOptionsAction(project.id),
     getAllLocatorsAction(),
     getAllLocatorGroupsAction(),
     getAllEnvironmentsAction(),

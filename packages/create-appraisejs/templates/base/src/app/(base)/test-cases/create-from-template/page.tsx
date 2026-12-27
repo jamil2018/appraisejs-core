@@ -33,7 +33,7 @@ const CreateTestCaseFromTemplate = async ({
   const project = await requireActiveProjectForMutation()
 
   const back = authoringReturnTo(resolvedSearchParams.back, project.id)
-  const { templateTestCasesResponse, resourceResponses } = await loadCreateFromTemplateRouteResources()
+  const { templateTestCasesResponse, resourceResponses } = await loadCreateFromTemplateRouteResources(project.id)
   const templateTestCases = getTemplateTestCasesWithSteps(templateTestCasesResponse.data)
   const editorDefinitionsResponse = await listReferencedStepDefinitionOptionsAction(
     collectTemplateStepReferences(templateTestCases),

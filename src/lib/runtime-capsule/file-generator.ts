@@ -1,6 +1,16 @@
+import {
+  stepDefinitionIdSchema,
+  stepDefinitionVersionSchema,
+} from '../../../packages/cucumber-runtime/src/step-definitions/contracts'
 import type { VerifiedRun } from '../../../packages/cucumber-runtime/src/verified-run'
 import { generateRunProgressHooks } from './run-progress-hooks'
 import type { SelectedTestNode } from './selected-test-contract'
+
+// Reviewed handlers use namespaced Step Definition IDs, unlike opaque run and project IDs.
+export function reviewedExtensionPath(id: string, version: string) {
+  const name = stepDefinitionIdSchema.max(80).parse(id)
+  return `extensions/${name}/v${stepDefinitionVersionSchema.parse(version)}.mjs`
+}
 
 function assertSingleLineGherkin(value: string, label: string) {
   if (/\r|\n|\u2028|\u2029/.test(value)) throw new Error(`${label} must be a single Gherkin line.`)

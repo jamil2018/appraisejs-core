@@ -149,8 +149,12 @@ scoped recovery handoff instead.
 For explicitly selected internal managed Journeys, M03 additionally accepts `coordinatorSessionId` with `coordinatorGeneration`. The route supplies the project-authenticated principal and services transactionally validate the current session plus immutable attempt binding. Legacy handoff aliases remain compatible; they cannot authorize a managed session before its first activation. Registration/activation/transfer remain trusted in-process functions, not public MCP capabilities. See [host-neutral session storage](quality-journey-host-sessions.md). Current session persistence does not enable provider dispatch.
 
 `locator_search`, `locator_graph_query`, and `locator_ensure` accept `journeyId`. The coordinator verifies that
-the Journey belongs to the requested target before reading or writing locator resources. `step_search` remains
-generally available and may record optional Journey-bound search evidence.
+the Journey belongs to the requested target before reading or writing locator resources. Use `step_search` with the same `target`
+to see the project's available steps and obtain a search receipt. Include `journeyId` when applicable. An unscoped
+search lists shared entries only. When no result fits, follow the [draft tool contract](../packages/appraisejs/README.md#agent-authored-step-definition-drafts).
+The coordinator accepts POST under `/api/internal/coordinator/step-definitions/drafts` for creation and under
+`drafts/:draftId/{update,artifact,compile,validate,preview}` for exact-revision work. Return the resulting
+`reviewPath` for human review. Only publication makes a new version available to subsequent discovery.
 
 Independent Test Runs use authored snapshots only. They are non-authoritative diagnostics and cannot be promoted into
 Journey evidence.

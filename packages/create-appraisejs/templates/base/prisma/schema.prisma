@@ -75,6 +75,8 @@ model StepDefinition {
 }
 
 model StepDefinitionDraft {
+  targetProjectId      String?
+  targetProject        TargetProject? @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
   id                   String                       @id @default(uuid())
   proposedStepId       String
   proposedVersion      String
@@ -93,10 +95,13 @@ model StepDefinitionDraft {
   updatedAt            DateTime                     @updatedAt
   artifact             StepDefinitionDraftArtifact?
 
+  @@index([targetProjectId])
   @@index([proposedStepId, proposedVersion])
 }
 
 model StepDefinitionSearchReceipt {
+  targetProjectId      String?
+  targetProject        TargetProject? @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
   id                      String   @id @default(uuid())
   indexHash               String
   candidateReferencesJson String
@@ -105,6 +110,7 @@ model StepDefinitionSearchReceipt {
   searchedAt              DateTime @default(now())
   expiresAt               DateTime
 
+  @@index([targetProjectId])
   @@index([expiresAt])
   @@index([journeyId, correlationId])
 }
@@ -619,6 +625,8 @@ enum ProjectAutomationFramework {
 }
 
 model TargetProject {
+  stepDefinitionDrafts StepDefinitionDraft[]
+  stepDefinitionSearchReceipts StepDefinitionSearchReceipt[]
   authoringScenarioPublications AuthoringScenarioPublication[]
   scenarioHelperProposalScopes ScenarioHelperProposalScope[]
   scenarioHelperProposalJobs ScenarioHelperProposalJob[]

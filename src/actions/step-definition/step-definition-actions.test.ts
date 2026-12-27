@@ -17,9 +17,12 @@ const mocks = vi.hoisted(() => ({
   listAllReady: vi.fn(),
   read: vi.fn(),
   revalidatePath: vi.fn(),
+  findDraft: vi.fn(),
+  requireProject: vi.fn(),
 }))
 
-vi.mock('@/config/db-config', () => ({ default: {} }))
+vi.mock('@/config/db-config', () => ({ default: { stepDefinitionDraft: { findUnique: mocks.findDraft } } }))
+vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: mocks.requireProject }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 vi.mock('@/services/coordinator/coordinator-step-definition-service', () => ({
   coordinatorStepDefinitionService: {
@@ -40,6 +43,7 @@ vi.mock('@/services/step-definition/step-definition-registry-service', async imp
 import {
   createStepDefinitionDraftAction,
   createStepDefinitionVersionDraftAction,
+  compileStepDefinitionDraftArtifactAction,
   deprecateStepDefinitionAction,
   deleteStepDefinitionDraftAction,
   listStepDefinitionDraftsAction,
@@ -51,16 +55,26 @@ import {
   searchReadyStepDefinitionContractsAction,
   listReferencedStepDefinitionOptionsAction,
   listReadyStepDefinitionOptionsAction,
+  previewStepDefinitionDraftAction,
+  readStepDefinitionDraftArtifactAction,
+  saveStepDefinitionDraftArtifactAction,
+  validateStepDefinitionDraftAction,
 } from './step-definition-actions'
 import { StepDefinitionRegistryError } from '@/services/step-definition/step-definition-registry-service'
+import { ServiceError } from '@/services/shared/errors'
 import {
   builtInStepDefinitions,
   computeStepReferenceHash,
 } from '../../../packages/cucumber-runtime/src/step-definitions/index'
+import { createHumanStepDraft } from '@/app/(base)/step-definitions/step-definition-draft-helpers'
 
 const draftId = '00000000-0000-4000-8000-000000000001'
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.findDraft.mockResolvedValue(null)
+  mocks.requireProject.mockResolvedValue({ id: 'project-a' })
+})
 
 describe('Step Definition Server Actions', () => {
   it('creates a draft through the registry and invalidates the authoring route', async () => {
@@ -87,6 +101,16 @@ describe('Step Definition Server Actions', () => {
     expect(mocks.readCoordinatorSearch).toHaveBeenCalledWith(
       ['step-definitions', 'search'],
       new URLSearchParams({ query: 'search', limit: '10', surface: 'human' }),
+    )
+  })
+
+  it('passes the selected project into the human ready-definition search', async () => {
+    mocks.readCoordinatorSearch.mockResolvedValue({ body: { matches: [] } })
+    await searchReadyStepDefinitionContractsAction('search', 'project-a')
+    expect(mocks.requireProject).toHaveBeenCalledWith('project-a')
+    expect(mocks.readCoordinatorSearch).toHaveBeenCalledWith(
+      ['step-definitions', 'search'],
+      new URLSearchParams({ query: 'search', limit: '10', surface: 'human', target: 'project-a' }),
     )
   })
 
@@ -160,13 +184,14 @@ describe('Step Definition Server Actions', () => {
   })
 
   it('passes optimistic revisions to revise and delete operations', async () => {
+    const definition = createHumanStepDraft()
     mocks.updateDraft.mockResolvedValue({ id: draftId, revision: 3 })
     mocks.deleteDraft.mockResolvedValue(undefined)
 
-    await reviseStepDefinitionDraftAction({ draftId, expectedRevision: 2, definition: { schemaVersion: '1' } })
+    await reviseStepDefinitionDraftAction({ draftId, expectedRevision: 2, definition })
     await deleteStepDefinitionDraftAction({ draftId, expectedRevision: 3 })
 
-    expect(mocks.updateDraft).toHaveBeenCalledWith(draftId, 2, { schemaVersion: '1' })
+    expect(mocks.updateDraft).toHaveBeenCalledWith(draftId, 2, definition)
     expect(mocks.deleteDraft).toHaveBeenCalledWith(draftId, 3)
   })
 
@@ -186,6 +211,66 @@ describe('Step Definition Server Actions', () => {
       success: true,
       data: [draft],
     })
+    expect(mocks.listHumanDrafts).toHaveBeenCalledWith(undefined)
+  })
+
+  it('scopes project proposals and ready options to the active project', async () => {
+    mocks.listHumanDrafts.mockResolvedValue([])
+    mocks.listAllReady.mockResolvedValue([])
+    await listStepDefinitionDraftsAction('project-a')
+    await listReadyStepDefinitionOptionsAction('project-a')
+    expect(mocks.requireProject).toHaveBeenCalledWith('project-a')
+    expect(mocks.listHumanDrafts).toHaveBeenCalledWith('project-a')
+    expect(mocks.listAllReady).toHaveBeenCalledWith('project-a')
+  })
+
+  it('keeps agent provenance when a bound proposal is revised from the human editor', async () => {
+    const agent = {
+      ...createHumanStepDraft(),
+      provenance: {
+        creationMethod: 'agent-command' as const,
+        createdBy: 'coordinator',
+        createdAt: '2026-12-28T00:00:00.000Z',
+      },
+    }
+    const edited = {
+      ...agent,
+      intent: { ...agent.intent, title: 'Edited step' },
+      provenance: { ...agent.provenance, createdBy: 'changed' },
+    }
+    mocks.findDraft.mockResolvedValue({ targetProjectId: 'project-a' })
+    mocks.readDraft.mockResolvedValue({ definition: agent })
+    mocks.updateDraft.mockResolvedValue({ id: draftId, revision: 2 })
+
+    await reviseStepDefinitionDraftAction({ draftId, expectedRevision: 1, definition: edited })
+
+    expect(mocks.requireProject).toHaveBeenCalledWith('project-a')
+    expect(mocks.updateDraft).toHaveBeenCalledWith(draftId, 1, { ...edited, provenance: agent.provenance })
+  })
+
+  it('checks the active project before every bound draft operation', async () => {
+    mocks.findDraft.mockResolvedValue({ targetProjectId: 'project-a' })
+    mocks.requireProject.mockRejectedValue(new ServiceError('Select the proposal project.', 'CONFLICT', 409))
+    const calls = [
+      () => readStepDefinitionDraftAction(draftId),
+      () => reviseStepDefinitionDraftAction({ draftId, expectedRevision: 1, definition: createHumanStepDraft() }),
+      () => deleteStepDefinitionDraftAction({ draftId, expectedRevision: 1 }),
+      () => validateStepDefinitionDraftAction(draftId),
+      () => previewStepDefinitionDraftAction(draftId),
+      () => readStepDefinitionDraftArtifactAction(draftId),
+      () => saveStepDefinitionDraftArtifactAction({ draftId, expectedRevision: 1, artifact: {} }),
+      () => compileStepDefinitionDraftArtifactAction({ draftId, expectedRevision: 1 }),
+      () => reviewStepDefinitionDraftAction({ draftId, expectedRevision: 1 }),
+      () => publishStepDefinitionDraftAction({ draftId, expectedRevision: 1 }),
+    ]
+    for (const call of calls) {
+      await expect(call()).resolves.toMatchObject({ status: 409, success: false })
+    }
+    expect(mocks.requireProject).toHaveBeenCalledTimes(calls.length)
+    expect(mocks.readDraft).not.toHaveBeenCalled()
+    expect(mocks.updateDraft).not.toHaveBeenCalled()
+    expect(mocks.deleteDraft).not.toHaveBeenCalled()
+    expect(mocks.publishDraft).not.toHaveBeenCalled()
   })
 
   it('creates immutable successor drafts and deprecates ready versions with human authority', async () => {

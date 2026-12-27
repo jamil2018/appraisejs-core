@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { Prisma, type PrismaClient, type StepDefinitionStatus, type StepExecutionKind } from '@prisma/client'
 import { z } from 'zod'
+import { registerProjectResourceOwnership } from '@/services/project-resource/project-resource-ownership-service'
 import { utcTimestamp } from '@/lib/wire-timestamp'
 import {
   canonicalStepDefinitionJson,
@@ -224,6 +225,7 @@ type PersistedDefinition = Awaited<ReturnType<PrismaClient['stepDefinition']['fi
 type DraftDefinition = z.infer<typeof stepDefinitionDraftAuthoringSchema>
 type ReuseEvidence = z.infer<typeof reuseEvidenceSchema>
 type CreateDraftOptions = {
+  targetProjectId?: string
   sourceRegistration?: boolean
   reuseEvidence?: unknown
   chatOffer?: { draftId: string; proposedAt: Date }
@@ -431,6 +433,83 @@ async function publishReviewedExtension(
   })
 }
 
+function draftValidationReport(value: unknown, draftHash: string) {
+  const result = stepDefinitionSchema.safeParse(value)
+  const report: StepDefinitionValidationReport = {
+    valid: result.success,
+    draftHash,
+    blockers: result.success
+      ? []
+      : result.error.issues.map(issue => ({ path: issue.path.join('.'), message: issue.message })),
+  }
+  return report
+}
+
+function assertDraftRevision(current: number, expected?: number) {
+  if (expected !== undefined && current !== expected)
+    throw new StepDefinitionRegistryError('stale_revision', 'The draft changed. Read its latest revision.')
+}
+
+// The pre-existing shared library remains available. Project-owned entries require
+// a matching owner or explicit import, as in the Journey discovery projection.
+async function visibleSteps<T extends { id: string }>(db: PrismaClient, rows: T[], targetProjectId?: string) {
+  const hidden = await db.projectResourceOwnership.findMany({
+    where: {
+      entityType: 'step-definition',
+      scope: 'project',
+      ...(targetProjectId
+        ? { targetProjectId: { not: targetProjectId }, imports: { none: { destinationProjectId: targetProjectId } } }
+        : {}),
+    },
+    select: { entityId: true },
+  })
+  const ids = new Set(hidden.map(row => row.entityId))
+  return rows.filter(row => !ids.has(row.id))
+}
+
+async function ownerOfStep(db: Prisma.TransactionClient, entityId: string) {
+  const owner = await db.projectResourceOwnership.findUnique({
+    where: { entityType_entityId: { entityType: 'step-definition', entityId } },
+  })
+  return owner?.scope === 'project' ? owner.targetProjectId : undefined
+}
+
+async function matchStepOwner(db: Prisma.TransactionClient, entityId: string, project?: string) {
+  const owner = await ownerOfStep(db, entityId)
+  if (owner !== project)
+    throw new StepDefinitionRegistryError('invalid_transition', 'Reopen this Step Definition in its owning project.')
+}
+
+async function registerAgentStep(tx: Prisma.TransactionClient, targetProjectId: string, definition: StepDefinition) {
+  const entityId = definition.identity.id
+  const entityType = 'step-definition'
+  const existing = await tx.stepDefinition.findFirst({ where: { id: entityId }, select: { version: true } })
+  const owner = await tx.projectResourceOwnership.findUnique({
+    where: { entityType_entityId: { entityId, entityType } },
+  })
+  if (
+    existing ||
+    owner ||
+    definition.identity.version !== '1' ||
+    definition.provenance.creationMethod !== 'agent-command'
+  )
+    throw new StepDefinitionRegistryError(
+      'invalid_transition',
+      'Agent drafts must introduce a new Step Definition identity.',
+    )
+  await registerProjectResourceOwnership(
+    {
+      targetProjectId,
+      entityType,
+      entityId,
+      origin: 'coordinator-draft',
+      content: definition,
+      provenance: definition.provenance,
+    },
+    tx,
+  )
+}
+
 export class StepDefinitionRegistryService {
   constructor(private readonly database: PrismaClient) {}
 
@@ -547,10 +626,16 @@ export class StepDefinitionRegistryService {
     assertDraftCreationIsAllowed(parsed, options)
     const reuseEvidence = parseReuseEvidence(parsed, options.reuseEvidence)
     assertReuseEvidenceIsFresh(reuseEvidence)
-    await this.assertReuseEvidenceIsCurrent(reuseEvidence)
+    await this.assertReuseEvidenceIsCurrent(reuseEvidence, options.targetProjectId)
     let created
     try {
-      created = await this.persistDraft(parsed, reuseJustification, reuseEvidence, options.chatOffer?.draftId)
+      created = await this.persistDraft(
+        parsed,
+        reuseJustification,
+        reuseEvidence,
+        options.chatOffer?.draftId,
+        options.targetProjectId,
+      )
     } catch (error) {
       if (!options.chatOffer || !(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002')
         throw error
@@ -566,15 +651,18 @@ export class StepDefinitionRegistryService {
     return created
   }
 
-  private async assertReuseEvidenceIsCurrent(reuseEvidence: ReuseEvidence | undefined) {
+  private async assertReuseEvidenceIsCurrent(reuseEvidence: ReuseEvidence | undefined, targetProjectId?: string) {
     if (!reuseEvidence) return
-    const currentRows = await this.listAllReady()
+    const currentRows = await this.listReadyForSearch(targetProjectId)
     const currentIndexHash = readyStepDefinitionSearchIndexHash(currentRows)
     const receipt = await this.database.stepDefinitionSearchReceipt.findUnique({
       where: { id: reuseEvidence.receiptId },
     })
     const currentReferences = new Set(currentRows.map(item => `${item.id}@${item.version}`))
     this.assertSearchReceiptIsLive(receipt)
+    if (receipt.targetProjectId !== (targetProjectId ?? null)) this.throwInvalidReuseEvidence()
+    if (targetProjectId && receipt.searchedAt.toISOString() !== reuseEvidence.searchedAt)
+      this.throwInvalidReuseEvidence()
     this.assertReuseEvidenceMatchesReceipt(reuseEvidence, receipt, currentIndexHash)
     this.assertCandidateReferencesAreCurrent(reuseEvidence, currentReferences)
   }
@@ -613,10 +701,12 @@ export class StepDefinitionRegistryService {
     reuseJustification: string | undefined,
     reuseEvidence: ReuseEvidence | undefined,
     draftId?: string,
+    targetProjectId?: string,
   ) {
     return this.database.stepDefinitionDraft.create({
       data: {
         id: draftId ?? randomUUID(),
+        targetProjectId,
         proposedStepId: definition.identity.id,
         proposedVersion: definition.identity.version,
         draftJson: canonicalStepDefinitionJson(definition),
@@ -655,17 +745,21 @@ export class StepDefinitionRegistryService {
     return { ...draft, definition: parseDraftJson(draft.draftJson) }
   }
 
-  async listHumanDrafts() {
+  async listHumanDrafts(targetProjectId?: string) {
     const drafts = await this.database.stepDefinitionDraft.findMany({
+      where: { OR: [{ targetProjectId: null }, ...(targetProjectId ? [{ targetProjectId }] : [])] },
       orderBy: { updatedAt: 'desc' },
       take: 100,
     })
     return drafts.flatMap(draft => {
       const projection = draftListProjectionSchema.safeParse(parseDraftJson(draft.draftJson))
-      if (!projection.success || projection.data.provenance.creationMethod !== 'human-form') return []
+      if (!projection.success || (!draft.targetProjectId && projection.data.provenance.creationMethod !== 'human-form'))
+        return []
       return [
         {
           id: draft.id,
+          ...(draft.targetProjectId ? { targetProjectId: draft.targetProjectId } : {}),
+          ...(draft.reuseEvidenceJson ? { agentProposal: true } : {}),
           proposedStepId: draft.proposedStepId,
           proposedVersion: draft.proposedVersion,
           revision: draft.revision,
@@ -676,48 +770,54 @@ export class StepDefinitionRegistryService {
     })
   }
 
-  async updateDraft(draftId: string, expectedRevision: number, definition: unknown) {
+  async updateDraft(draftId: string, expectedRevision: number, definition: unknown, coordinatorTarget?: string) {
     const parsed = stepDefinitionDraftAuthoringSchema.parse(definition)
 
     const draftHash = stepDefinitionContentHash(parsed)
-    const updated = await this.database.stepDefinitionDraft.updateMany({
-      where: { id: draftId, revision: expectedRevision },
-      data: {
-        proposedStepId: parsed.identity.id,
-        proposedVersion: parsed.identity.version,
-        draftJson: canonicalStepDefinitionJson(parsed),
-        draftHash,
-        revision: { increment: 1 },
-        validationReportJson: null,
-        reviewedDraftHash: null,
-        reviewedBy: null,
-        reviewedAt: null,
-        reviewReceiptJson: null,
-        reviewReceiptHash: null,
-      },
-    })
-    if (updated.count === 0) {
-      const exists = await this.database.stepDefinitionDraft.findUnique({
-        where: { id: draftId },
-        select: { id: true },
+    await this.database.$transaction(async tx => {
+      const updated = await tx.stepDefinitionDraft.updateMany({
+        where: {
+          id: draftId,
+          revision: expectedRevision,
+          ...(coordinatorTarget ? { targetProjectId: coordinatorTarget, reviewedAt: null } : {}),
+        },
+        data: {
+          proposedStepId: parsed.identity.id,
+          proposedVersion: parsed.identity.version,
+          draftJson: canonicalStepDefinitionJson(parsed),
+          draftHash,
+          revision: { increment: 1 },
+          validationReportJson: null,
+          reviewedDraftHash: null,
+          reviewedBy: null,
+          reviewedAt: null,
+          reviewReceiptJson: null,
+          reviewReceiptHash: null,
+        },
       })
-      throw new StepDefinitionRegistryError(
-        exists ? 'stale_revision' : 'draft_not_found',
-        exists
-          ? `Step Definition draft ${draftId} revision is stale.`
-          : `Step Definition draft ${draftId} was not found.`,
-      )
-    }
-    await this.database.stepDefinitionDraftArtifact.updateMany({
-      where: { draftId },
-      data: {
-        compiledSource: null,
-        compiledHash: null,
-        diagnosticsJson: null,
-        conformanceJson: null,
-        conformanceHash: null,
-        reviewedArtifactHash: null,
-      },
+      if (updated.count === 0) {
+        const exists = await tx.stepDefinitionDraft.findUnique({
+          where: { id: draftId },
+          select: { id: true },
+        })
+        throw new StepDefinitionRegistryError(
+          exists ? 'stale_revision' : 'draft_not_found',
+          exists
+            ? `Step Definition draft ${draftId} revision is stale.`
+            : `Step Definition draft ${draftId} was not found.`,
+        )
+      }
+      await tx.stepDefinitionDraftArtifact.updateMany({
+        where: { draftId },
+        data: {
+          compiledSource: null,
+          compiledHash: null,
+          diagnosticsJson: null,
+          conformanceJson: null,
+          conformanceHash: null,
+          reviewedArtifactHash: null,
+        },
+      })
     })
     return this.readDraft(draftId)
   }
@@ -730,37 +830,34 @@ export class StepDefinitionRegistryService {
       throw new StepDefinitionRegistryError('stale_revision', `Step Definition draft ${draftId} was missing or stale.`)
   }
 
-  async validateDraft(draftId: string): Promise<StepDefinitionValidationReport> {
+  async validateDraft(draftId: string, expectedRevision?: number): Promise<StepDefinitionValidationReport> {
     const draft = await this.readDraft(draftId)
+    assertDraftRevision(draft.revision, expectedRevision)
     const draftDefinition = stepDefinitionDraftAuthoringSchema.parse(draft.definition)
     const reuseEvidence = draft.reuseEvidenceJson
       ? reuseEvidenceSchema.parse(JSON.parse(draft.reuseEvidenceJson))
       : null
-    const result = stepDefinitionSchema.safeParse(draft.definition)
-    const report: StepDefinitionValidationReport = {
-      valid: result.success,
-      draftHash: draft.draftHash,
-      blockers: result.success
-        ? []
-        : result.error.issues.map(issue => ({ path: issue.path.join('.'), message: issue.message })),
-    }
-    await this.database.stepDefinitionDraft.update({
-      where: { id: draftId },
+    const report = draftValidationReport(draft.definition, draft.draftHash)
+    const saved = await this.database.stepDefinitionDraft.updateMany({
+      where: { id: draftId, revision: draft.revision },
       data: { validationReportJson: canonicalStepDefinitionJson(report) },
     })
+    if (!saved.count)
+      throw new StepDefinitionRegistryError('stale_revision', 'The draft changed. Read its latest revision.')
     await recordStepDefinitionTelemetry(this.database, {
       surface: draftDefinition.provenance.creationMethod === 'agent-command' ? 'agent' : 'human',
-      outcome: result.success ? 'validation_passed' : 'validation_failed',
+      outcome: report.valid ? 'validation_passed' : 'validation_failed',
       step: { id: draftDefinition.identity.id, version: draftDefinition.identity.version },
       ...(reuseEvidence ? { correlationId: reuseEvidence.correlationId } : {}),
       ...(reuseEvidence?.journeyId ? { journeyId: reuseEvidence.journeyId } : {}),
-      payload: result.success ? {} : { reason: 'runtime_readiness' },
+      payload: report.valid ? {} : { reason: 'runtime_readiness' },
     })
     return report
   }
 
-  async previewDraft(draftId: string): Promise<StepDefinitionPreview> {
+  async previewDraft(draftId: string, expectedRevision?: number): Promise<StepDefinitionPreview> {
     const draft = await this.readDraft(draftId)
+    assertDraftRevision(draft.revision, expectedRevision)
     const definition = stepDefinitionSchema.parse(draft.definition)
     return {
       step: { id: definition.identity.id, version: definition.identity.version },
@@ -780,7 +877,7 @@ export class StepDefinitionRegistryService {
     const draft = await this.readDraft(draftId)
     if (draft.revision !== expectedRevision)
       throw new StepDefinitionRegistryError('stale_revision', `Step Definition draft ${draftId} revision is stale.`)
-    const report = await this.validateDraft(draftId)
+    const report = await this.validateDraft(draftId, expectedRevision)
     if (!report.valid)
       throw new StepDefinitionRegistryError(
         'validation_failed',
@@ -796,7 +893,7 @@ export class StepDefinitionRegistryService {
 
     const receipt = reviewReceipt(draft, authority)
     const updated = await this.database.stepDefinitionDraft.update({
-      where: { id: draftId },
+      where: { id: draftId, revision: expectedRevision, draftHash: draft.draftHash },
       data: {
         reviewedDraftHash: draft.draftHash,
         reviewedBy: authority,
@@ -839,6 +936,9 @@ export class StepDefinitionRegistryService {
     await this.assertCompositionCanPublish(transaction, definition)
     await publishReviewedExtension(transaction, draft, definition)
     const publication = await this.createPublicationReceipt(transaction, draft, definition)
+    if (draft.targetProjectId && draft.reuseEvidenceJson)
+      await registerAgentStep(transaction, draft.targetProjectId, definition)
+    else await matchStepOwner(transaction, definition.identity.id, draft.targetProjectId ?? undefined)
     await this.persistPublishedDefinition(transaction, draft, definition, publication)
     await transaction.stepDefinitionDraft.delete({ where: { id: input.draftId } })
     await this.recordPublication(transaction, definition, draft.reuseEvidenceJson)
@@ -1005,6 +1105,12 @@ export class StepDefinitionRegistryService {
     })
   }
 
+  async readForProject(stepId: string, version: string, targetProjectId?: string) {
+    if (!(await visibleSteps(this.database, [{ id: stepId }], targetProjectId)).length)
+      throw new StepDefinitionRegistryError('definition_not_found', 'Step Definition not found.')
+    return this.read(stepId, version)
+  }
+
   async read(stepId: string, version: string) {
     const definition = await this.database.stepDefinition.findUnique({
       where: { id_version: { id: stepId, version } },
@@ -1024,7 +1130,11 @@ export class StepDefinitionRegistryService {
     newVersion: string
     createdBy: string
     expectedReferenceHash?: string
+    targetProjectId?: string
   }) {
+    const owner = await ownerOfStep(this.database, input.stepId)
+    if (owner && input.targetProjectId !== owner)
+      throw new StepDefinitionRegistryError('invalid_transition', 'Create the version draft from the owning project.')
     const current = await this.read(input.stepId, input.version)
     const definition = current.definition
     if (
@@ -1040,17 +1150,21 @@ export class StepDefinitionRegistryService {
         'immutable_definition',
         `Source-owned Step Definition ${input.stepId}@${input.version} must be versioned by source registration.`,
       )
-    return this.createDraft({
-      ...definition,
-      identity: { id: definition.identity.id, version: input.newVersion, status: 'draft' },
-      provenance: {
-        creationMethod: 'human-form',
-        createdBy: input.createdBy,
-        createdAt: new Date().toISOString(),
-        sourceReference: `${input.stepId}@${input.version}`,
+    return this.createDraft(
+      {
+        ...definition,
+        identity: { id: definition.identity.id, version: input.newVersion, status: 'draft' },
+        provenance: {
+          creationMethod: 'human-form',
+          createdBy: input.createdBy,
+          createdAt: new Date().toISOString(),
+          sourceReference: `${input.stepId}@${input.version}`,
+        },
+        lifecycle: { ...definition.lifecycle, supersedes: { id: input.stepId, version: input.version } },
       },
-      lifecycle: { ...definition.lifecycle, supersedes: { id: input.stepId, version: input.version } },
-    })
+      undefined,
+      { targetProjectId: owner },
+    )
   }
 
   async list(input: { status?: 'ready' | 'deprecated'; limit?: number; cursor?: string } = {}) {
@@ -1068,7 +1182,7 @@ export class StepDefinitionRegistryService {
     })
   }
 
-  async listAllReady() {
+  async listAllReady(targetProjectId?: string) {
     const rows = []
     let cursor: string | undefined
     do {
@@ -1077,11 +1191,11 @@ export class StepDefinitionRegistryService {
       const last = page.at(-1)
       cursor = page.length === 100 && last ? `${last.id}@${last.version}` : undefined
     } while (cursor)
-    return rows
+    return targetProjectId ? visibleSteps(this.database, rows, targetProjectId) : rows
   }
 
-  async listReadyForSearch() {
-    return readyStepDefinitionRowsForSearch(this.database)
+  async listReadyForSearch(targetProjectId?: string) {
+    return visibleSteps(this.database, await readyStepDefinitionRowsForSearch(this.database), targetProjectId)
   }
 
   async deprecateFromHumanUi(input: {

@@ -24,7 +24,7 @@ export const metadata: Metadata = {
 
 const CreateTestCase = async () => {
   const project = await requireActiveProjectForMutation()
-  const resourceResponses = await loadTestCaseFormResourceResponses()
+  const resourceResponses = await loadTestCaseFormResourceResponses(project.id)
   const loadError = getTestCaseRouteLoadError(Object.values(resourceResponses))
 
   if (loadError) {

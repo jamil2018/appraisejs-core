@@ -149,6 +149,10 @@ Discovery resource projection retains exact content hashes but supplies only the
 `contentHash` fields; richer legacy bindings are verified in full before the runtime reader projects them to that
 same pair. These projections do not change the reviewed scenario or frozen binding identity.
 
+When no ready step fits, the coordinator can [prepare a draft](reusable-playwright-step-definitions.md)
+for human publication. Draft creation and conformance do not change frozen discovery, approve a scenario,
+or authorize a run. Use a fresh discovery snapshot to consume a subsequently published version.
+
 Discovery freezes ready Step Definitions visible to the target project. A source-owned built-in is also visible when
 its ID, version, definition hash, and provenance exactly match the canonical built-in source, even if the legacy
 registry has no project ownership row for it. Other definitions still require project resource visibility. This

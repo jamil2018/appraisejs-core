@@ -17,13 +17,13 @@ export const metadata: Metadata = {
 const CreateStepDefinition = async ({
   searchParams,
 }: {
-  searchParams?: Promise<{ fromChat?: string; offer?: string }>
+  searchParams?: Promise<{ fromChat?: string; offer?: string; project?: string }>
 } = {}) => {
   const params = await searchParams
+  const project = await requireActiveProjectForMutation(params?.project)
   let proposal
   let projectName: string | undefined
   if (params?.fromChat !== undefined || params?.offer !== undefined) {
-    const project = await requireActiveProjectForMutation()
     const scope = stepDraftOfferSchema.safeParse({
       projectId: project.id,
       conversationId: params.fromChat,
@@ -58,7 +58,7 @@ const CreateStepDefinition = async ({
           Chat proposal from {projectName}. Review or edit the suggested text. This library is shared across projects.
         </p>
       )}
-      <StepDefinitionDraftEditor key={proposal?.scope.messageId} proposal={proposal} />
+      <StepDefinitionDraftEditor key={proposal?.scope.messageId} proposal={proposal} projectId={project.id} />
     </>
   )
 }

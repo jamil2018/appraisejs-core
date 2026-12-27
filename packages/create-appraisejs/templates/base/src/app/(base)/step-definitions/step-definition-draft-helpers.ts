@@ -32,6 +32,7 @@ export function deriveStepSearchTerms(definition: DraftDefinition) {
 }
 
 export function applyManagedStepMetadata(definition: DraftDefinition): DraftDefinition {
+  if (definition.provenance.creationMethod === 'agent-command') return definition
   const isVersionDraft = Boolean(definition.lifecycle.supersedes)
   const id = isVersionDraft ? definition.identity.id : stepDefinitionIdFromTitle(definition.intent.title)
   const version = isVersionDraft ? definition.identity.version : '1'

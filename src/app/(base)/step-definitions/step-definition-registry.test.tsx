@@ -152,4 +152,52 @@ describe('StepDefinitionRegistry', () => {
     })
     expect(mocks.refresh).toHaveBeenCalled()
   })
+
+  it('shows an agent proposal in its project and resumes through the scoped review link', async () => {
+    const user = userEvent.setup()
+    render(
+      <StepDefinitionRegistry
+        definitions={definitions}
+        projectId="project-a"
+        drafts={[
+          {
+            id: '00000000-0000-4000-8000-000000000002',
+            targetProjectId: 'project-a',
+            agentProposal: true,
+            proposedStepId: 'custom.agent-step',
+            proposedVersion: '1',
+            revision: 1,
+            title: 'Agent step',
+            updatedAt: '2026-12-28T00:00:00.000Z',
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText(/Agent proposal for this project/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Resume' }))
+    expect(mocks.push).toHaveBeenCalledWith(
+      '/step-definitions/drafts/00000000-0000-4000-8000-000000000002?project=project-a',
+    )
+  })
+
+  it('does not label a project-bound version draft as an agent proposal', () => {
+    render(
+      <StepDefinitionRegistry
+        definitions={definitions}
+        projectId="project-a"
+        drafts={[
+          {
+            id: '00000000-0000-4000-8000-000000000003',
+            targetProjectId: 'project-a',
+            proposedStepId: 'custom.version',
+            proposedVersion: '2',
+            revision: 1,
+            title: 'Version draft',
+            updatedAt: '2026-12-28T00:00:00.000Z',
+          },
+        ]}
+      />,
+    )
+    expect(screen.queryByText(/Agent proposal for this project/)).not.toBeInTheDocument()
+  })
 })

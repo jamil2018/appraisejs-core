@@ -34,4 +34,6 @@ export type StepDefinitionDraftSummary = {
   revision: number
   title: string
   updatedAt: string
+  targetProjectId?: string
+  agentProposal?: boolean
 }

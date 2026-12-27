@@ -528,6 +528,10 @@
     {
       "name": "20261227130000_scenario_helper_proposal_jobs",
       "checksum": "b0542c89aa8ba5ae6ba2bf231043ac3764aab6400b9162eac401039d8bd7d147"
+    },
+    {
+      "name": "20261228101500_coordinator_step_draft_projects",
+      "checksum": "38d30bdba4a23be1429b2bce1433795cb31a11c1b95583a2265991baf4d29f03"
     }
   ]
 }

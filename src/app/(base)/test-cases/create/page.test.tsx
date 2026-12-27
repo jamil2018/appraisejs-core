@@ -105,6 +105,7 @@ describe('Create Test Case page', () => {
 
     expect(screen.getByRole('heading', { name: 'Create New Test Case' })).toBeInTheDocument()
     expect(screen.getByText('Mock Test Case Form')).toBeInTheDocument()
+    expect(listReadyStepDefinitionOptionsAction).toHaveBeenCalledWith('project-1')
     expect(testCaseFormSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         testCases: [{ id: 'case-1', title: 'Checkout case', steps: [], tags: [] }],

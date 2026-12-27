@@ -58,7 +58,12 @@ export const coordinatorOperationRegistry = createCoordinatorOperationRegistry([
   // Coordinator reads usually use GET. This compact recovery packet needs a
   // strict structured body, but remains read-only and must not be folded into
   // the broad quality-write operation in public contract diagnostics.
-  { id: 'step-definitions-write', method: 'POST', pattern: ['step-definitions', '*'] },
+  { id: 'step-definitions-write', method: 'POST', pattern: ['step-definitions', 'drafts'] },
+  { id: 'step-definitions-write', method: 'POST', pattern: ['step-definitions', 'drafts', ':draftId', 'update'] },
+  { id: 'step-definitions-write', method: 'POST', pattern: ['step-definitions', 'drafts', ':draftId', 'validate'] },
+  { id: 'step-definitions-write', method: 'POST', pattern: ['step-definitions', 'drafts', ':draftId', 'preview'] },
+  { id: 'step-definitions-write', method: 'POST', pattern: ['step-definitions', 'drafts', ':draftId', 'artifact'] },
+  { id: 'step-definitions-write', method: 'POST', pattern: ['step-definitions', 'drafts', ':draftId', 'compile'] },
   { id: 'diagnostic-preflight-write', method: 'POST', pattern: ['diagnostic', 'preflight'] },
   { id: 'quality-write', method: 'POST', pattern: ['quality', '*'] },
   { id: 'environment-write', method: 'POST', pattern: ['environments', 'ensure'] },

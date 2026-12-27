@@ -116,7 +116,7 @@ const ModifyTestCase = async ({
     )
   }
 
-  const resourceResponses = await loadTestCaseFormResourceResponses()
+  const resourceResponses = await loadTestCaseFormResourceResponses(testCase.targetProjectId)
   const defaultNodesOrder = buildNodeOrderFromTestCaseSteps(testCase.steps)
   const editorDefinitionsResponse = await listReferencedStepDefinitionOptionsAction(
     Object.values(defaultNodesOrder).map(node => node.invocation.step),

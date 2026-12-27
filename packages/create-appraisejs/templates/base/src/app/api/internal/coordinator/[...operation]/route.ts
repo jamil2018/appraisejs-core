@@ -987,6 +987,10 @@ async function dispatchPost(
   if (collaborationResponse) return collaborationResponse
   if (operation.length === 2 && operation[0] === 'diagnostic' && operation[1] === 'preflight')
     return Response.json(await recordAgentPreflightReceipt(body), { status: 201 })
+  if (operation[0] === 'step-definitions') {
+    const result = await coordinatorStepDefinitionService.write(operation, body)
+    return Response.json(result.body, { status: result.status ?? 200 })
+  }
   if (operation.length === 1 && operation[0] === 'target-projects') return postTargetProject(body)
   if (operation.length === 2 && operation[0] === 'environments' && operation[1] === 'ensure')
     return postEnvironmentEnsure(body)

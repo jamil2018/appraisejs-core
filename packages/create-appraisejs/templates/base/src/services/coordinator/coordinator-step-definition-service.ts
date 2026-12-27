@@ -6,7 +6,16 @@ import prisma from '@/config/db-config'
 import { normalizeCompositionChildren } from '@/lib/step-definition/composition-authoring'
 import { ServiceError } from '@/services/shared/errors'
 import { StepDefinitionExtensionService } from '@/services/step-definition/step-definition-extension-service'
-import { StepDefinitionRegistryService } from '@/services/step-definition/step-definition-registry-service'
+import {
+  stepDefinitionSchema,
+  canonicalStepDefinitionJson,
+} from '../../../packages/cucumber-runtime/src/step-definitions/index'
+import { resolveTargetProject } from '@/services/target-project/target-project-service'
+import { coordinatorOperationRegistry } from './coordinator-operation-registry'
+import {
+  StepDefinitionRegistryError,
+  StepDefinitionRegistryService,
+} from '@/services/step-definition/step-definition-registry-service'
 import { recordStepDefinitionTelemetry } from '@/services/step-definition/step-definition-telemetry'
 import {
   createReadySearchEvidence,
@@ -45,12 +54,6 @@ type ReadOperationHandler = (
   search: URLSearchParams,
 ) => Promise<StepDefinitionReadResult>
 
-type WriteOperationHandler = (
-  services: StepDefinitionServices,
-  operation: string[],
-  body: unknown,
-) => Promise<StepDefinitionWriteResult>
-
 function operationNotFound(): never {
   throw new ServiceError('Coordinator API operation not found.', 'NOT_FOUND')
 }
@@ -81,6 +84,7 @@ async function recordSearchOutcome(input: {
 async function createSearchReceipt(input: {
   definitions: Awaited<ReturnType<StepDefinitionRegistryService['listReadyForSearch']>>
   matches: ReturnType<typeof searchReadyStepDefinitions>
+  targetProjectId?: string
   correlationId: string
   journeyId: string | null
 }) {
@@ -93,8 +97,10 @@ async function createSearchReceipt(input: {
   })
   const receipt = await prisma.stepDefinitionSearchReceipt.create({
     data: {
+      targetProjectId: input.targetProjectId,
+      searchedAt: new Date(reuseEvidence.searchedAt),
       indexHash: reuseEvidence.indexHash,
-      candidateReferencesJson: JSON.stringify(reuseEvidence.candidateReferences),
+      candidateReferencesJson: canonicalStepDefinitionJson(reuseEvidence.candidateReferences),
       correlationId: input.correlationId,
       ...(input.journeyId ? { journeyId: input.journeyId } : {}),
       expiresAt: new Date(Date.now() + 30 * 60 * 1000),
@@ -135,6 +141,16 @@ function searchResponse(
   }
 }
 
+async function verifySearchJourney(journeyId: string | null, targetProjectId?: string) {
+  if (journeyId && targetProjectId) {
+    const journey = await prisma.qualityJourney.findFirst({
+      where: { id: journeyId, targetProjectId },
+      select: { id: true },
+    })
+    if (!journey) return operationNotFound()
+  }
+}
+
 async function searchDefinitions(
   { registry }: StepDefinitionServices,
   _operation: string[],
@@ -146,7 +162,9 @@ async function searchDefinitions(
   const correlationId = search.get('correlationId')
     ? correlationIdSchema.parse(search.get('correlationId'))
     : randomUUID()
-  const definitions = await registry.listReadyForSearch()
+  const targetProjectId = await searchTarget(search)
+  await verifySearchJourney(journeyId, targetProjectId)
+  const definitions = await registry.listReadyForSearch(targetProjectId)
   const limit = z.coerce.number().int().positive().max(25).catch(5).parse(search.get('limit'))
   const query = search.get('query') ?? ''
   const ranked = searchReadyStepDefinitions(definitions, {
@@ -163,7 +181,13 @@ async function searchDefinitions(
   const offset = cursor ? Number.parseInt(cursor, 10) : 0
   const pageMatches = ranked.slice(offset, offset + limit)
   await recordSearchOutcome({ surface, correlationId, journeyId, candidateCount: pageMatches.length })
-  const reuseEvidence = await createSearchReceipt({ definitions, matches: pageMatches, correlationId, journeyId })
+  const reuseEvidence = await createSearchReceipt({
+    targetProjectId,
+    definitions,
+    matches: pageMatches,
+    correlationId,
+    journeyId,
+  })
   return {
     body: searchResponse(reuseEvidence, pageMatches, {
       cursor: cursor ?? null,
@@ -174,22 +198,42 @@ async function searchDefinitions(
   }
 }
 
+async function searchTarget(params: URLSearchParams) {
+  const target = params.get('target')
+  return target === null ? undefined : (await resolveTargetProject(target)).id
+}
+
+function reviewPath(id: string, project: string) {
+  return '/step-definitions/drafts/' + id + '?' + new URLSearchParams({ project })
+}
+
 async function readDraft(
   { extensions, registry }: StepDefinitionServices,
   operation: string[],
+  params: URLSearchParams,
 ): Promise<StepDefinitionReadResult> {
+  if (operation.length !== 3) return operationNotFound()
   const draftId = z.guid().parse(operation[2])
   const draft = await registry.readDraft(draftId)
-  return { body: { ...draft, artifact: await extensions.readDraftArtifact(draftId) } }
+  if (draft.targetProjectId && draft.targetProjectId !== (await searchTarget(params))) return operationNotFound()
+  return {
+    body: {
+      ...draft,
+      ...(draft.targetProjectId ? { reviewPath: reviewPath(draftId, draft.targetProjectId) } : {}),
+      artifact: await extensions.readDraftArtifact(draftId),
+    },
+  }
 }
 
 async function readDefinition(
   { registry }: StepDefinitionServices,
   operation: string[],
+  params: URLSearchParams,
 ): Promise<StepDefinitionReadResult> {
-  return {
-    body: await registry.read(z.string().min(1).parse(operation[2]), z.string().min(1).parse(operation[3])),
-  }
+  const id = z.string().min(1).parse(operation[2])
+  const version = z.string().min(1).parse(operation[3])
+  const target = await searchTarget(params)
+  return { body: await registry.readForProject(id, version, target) }
 }
 
 const readOperationHandlers: Record<string, ReadOperationHandler> = {
@@ -198,117 +242,121 @@ const readOperationHandlers: Record<string, ReadOperationHandler> = {
   definitions: readDefinition,
 }
 
-async function createDraft(
-  { registry }: StepDefinitionServices,
-  _operation: string[],
-  body: unknown,
-): Promise<StepDefinitionWriteResult> {
-  const input = z
-    .object({
-      definition: z.unknown().optional(),
-      reuseJustification: z.string().trim().min(1).max(2_000).optional(),
-      reuseEvidence: z
-        .object({
-          indexHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-          searchedAt: utcTimestamp,
-          journeyId: z.string().min(1).max(200).optional(),
-          candidateReferences: z.array(telemetryStepSchema).max(25),
-          correlationId: correlationIdSchema,
-          receiptId: z.guid(),
-          reuseJustification: z.string().trim().min(1).max(2_000),
-        })
-        .optional(),
-    })
-    .safeParse(body)
+const target = z.string().trim().min(1).max(1024)
+const createRequest = z
+  .object({
+    target,
+    definition: z.unknown(),
+    reuseEvidence: z
+      .object({
+        indexHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        searchedAt: utcTimestamp,
+        journeyId: z.string().min(1).max(200).optional(),
+        candidateReferences: z.array(telemetryStepSchema).max(25),
+        correlationId: correlationIdSchema,
+        receiptId: z.guid(),
+        reuseJustification: z.string().trim().min(1).max(2000),
+      })
+      .strict(),
+  })
+  .strict()
+
+function agentDefinition(value: unknown, createdAt = new Date().toISOString()) {
+  const source = z
+    .object({ execution: z.object({ kind: z.string() }).passthrough() })
+    .passthrough()
+    .parse(value)
+  const execution =
+    source.execution.kind === 'composition'
+      ? { ...source.execution, steps: normalizeCompositionChildren(source.execution.steps) }
+      : source.execution
+  const definition = stepDefinitionSchema.parse({ ...source, execution })
+  if (
+    definition.provenance.creationMethod !== 'agent-command' ||
+    definition.identity.status !== 'draft' ||
+    definition.identity.version !== '1' ||
+    Object.keys(definition.lifecycle).length
+  )
+    throw new ServiceError('Provide a new agent-command draft at version 1.', 'VALIDATION')
+  definition.provenance = { creationMethod: 'agent-command', createdBy: 'coordinator', createdAt }
+  return definition
+}
+
+function draftResult(draft: { id: string; revision: number; draftHash: string }, project: string) {
   return {
-    body: await registry.createDraft(
-      normalizeDraftComposition(input.success ? input.data.definition : body),
-      input.success ? input.data.reuseJustification : undefined,
-      { reuseEvidence: input.success ? input.data.reuseEvidence : undefined },
-    ),
-    status: 201,
+    id: draft.id,
+    revision: draft.revision,
+    draftHash: draft.draftHash,
+    reviewPath: reviewPath(draft.id, project),
   }
 }
 
-function normalizeDraftComposition(value: unknown) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const draft = value as { execution?: { kind?: unknown; steps?: unknown } }
-  if (draft.execution?.kind !== 'composition') return value
-  return { ...draft, execution: { ...draft.execution, steps: normalizeCompositionChildren(draft.execution.steps) } }
+async function createDraft({ registry }: StepDefinitionServices, body: unknown) {
+  const input = createRequest.parse(body)
+  const project = await resolveTargetProject(input.target)
+  const definition = agentDefinition(input.definition)
+  const draft = await registry.createDraft(definition, undefined, {
+    targetProjectId: project.id,
+    reuseEvidence: input.reuseEvidence,
+  })
+  return { body: draftResult(draft, project.id), status: 201 }
 }
 
-const draftActionInput = z.object({ expectedRevision: z.number().int().positive() }).passthrough()
+const common = { target, expectedRevision: z.number().int().positive() }
+const actionRequest = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('update'), ...common, definition: z.unknown() }).strict(),
+  z.object({ action: z.literal('artifact'), ...common, artifact: z.unknown() }).strict(),
+  z.object({ action: z.enum(['compile', 'validate', 'preview']), ...common }).strict(),
+])
 
-type DraftActionHandler = (
-  services: StepDefinitionServices,
-  draftId: string,
-  input: z.infer<typeof draftActionInput>,
-) => Promise<StepDefinitionWriteResult>
-
-const draftActionHandlers: Record<string, DraftActionHandler> = {
-  update: async ({ registry }, draftId, input) => ({
-    body: await registry.updateDraft(draftId, input.expectedRevision, normalizeDraftComposition(input.definition)),
-  }),
-  delete: async ({ registry }, draftId, input) => {
-    await registry.deleteDraft(draftId, input.expectedRevision)
-    return { body: { draftId, deleted: true } }
-  },
-  validate: async ({ registry }, draftId) => ({ body: await registry.validateDraft(draftId) }),
-  preview: async ({ registry }, draftId) => ({ body: await registry.previewDraft(draftId) }),
-  artifact: async ({ extensions }, draftId, input) => ({
-    body: await extensions.saveDraftArtifact(draftId, input.expectedRevision, input.artifact),
-  }),
-  compile: async ({ extensions }, draftId, input) => ({
-    body: await extensions.compileDraftArtifact(draftId, input.expectedRevision),
-  }),
+async function currentProposal(
+  registry: StepDefinitionRegistryService,
+  id: string,
+  projectId: string,
+  revision: number,
+) {
+  const draft = await registry.readDraft(id)
+  if (draft.targetProjectId !== projectId || !draft.reuseEvidenceJson) return operationNotFound()
+  if (draft.revision !== revision)
+    throw new ServiceError('Read the current draft revision before continuing.', 'CONFLICT', 409)
+  return draft
 }
 
-async function writeDraft(
-  services: StepDefinitionServices,
-  operation: string[],
-  body: unknown,
-): Promise<StepDefinitionWriteResult> {
-  if (operation.length === 2) return createDraft(services, operation, body)
-
-  const draftId = z.guid().parse(operation[2])
-  const input = draftActionInput.parse(body)
-  const handler = draftActionHandlers[operation[3]]
-  if (!handler) return operationNotFound()
-  return handler(services, draftId, input)
+async function changeDraft({ registry, extensions }: StepDefinitionServices, operation: string[], body: unknown) {
+  const id = z.guid().parse(operation[2])
+  const input = actionRequest.parse({ ...z.record(z.string(), z.unknown()).parse(body), action: operation[3] })
+  const project = await resolveTargetProject(input.target)
+  const revision = input.expectedRevision
+  const draft = await currentProposal(registry, id, project.id, revision)
+  if (input.action === 'validate') return registry.validateDraft(id, revision)
+  if (input.action === 'preview') return registry.previewDraft(id, revision)
+  if (draft.reviewedAt) throw new ServiceError('This draft has already been reviewed in AppraiseJS.', 'CONFLICT', 409)
+  if (input.action === 'update') {
+    const current = stepDefinitionSchema.parse(draft.definition)
+    const definition = agentDefinition(input.definition, current.provenance.createdAt)
+    if (definition.identity.id !== draft.proposedStepId)
+      throw new ServiceError('Start a new draft to change the Step Definition ID.', 'VALIDATION')
+    return draftResult(await registry.updateDraft(id, revision, definition, project.id), project.id)
+  }
+  if (input.action === 'artifact') {
+    const saved = await extensions.saveDraftArtifact(id, revision, input.artifact, project.id)
+    return { id, revision: revision + 1, sourceHash: saved.sourceHash, reviewPath: reviewPath(id, project.id) }
+  }
+  const compiled = await extensions.compileDraftArtifact(id, revision, undefined, project.id)
+  return {
+    id,
+    revision: compiled.revision,
+    diagnostics: compiled.diagnostics,
+    conformance: compiled.conformance,
+    reviewPath: reviewPath(id, project.id),
+  }
 }
 
-type DefinitionActionHandler = (
-  services: StepDefinitionServices,
-  stepId: string,
-  version: string,
-  body: unknown,
-) => Promise<StepDefinitionWriteResult>
-
-const definitionActionHandlers: Record<string, DefinitionActionHandler> = {
-  version: async ({ registry }, stepId, version, body) => ({
-    body: await registry.createVersionDraft({
-      stepId,
-      version,
-      ...z.object({ newVersion: z.string(), createdBy: z.string().min(1) }).parse(body),
-    }),
-  }),
-}
-
-async function writeDefinition(
-  services: StepDefinitionServices,
-  operation: string[],
-  body: unknown,
-): Promise<StepDefinitionWriteResult> {
-  const stepId = z.string().min(1).parse(operation[2])
-  const version = z.string().min(1).parse(operation[3])
-  const handler = definitionActionHandlers[operation[4]]
-  if (!handler) return operationNotFound()
-  return handler(services, stepId, version, body)
-}
-
-const writeOperationHandlers: Record<string, WriteOperationHandler> = {
-  drafts: writeDraft,
-  definitions: writeDefinition,
+function registryFailure(error: unknown): never {
+  if (!(error instanceof StepDefinitionRegistryError)) throw error
+  if (error.code === 'draft_not_found' || error.code === 'definition_not_found') return operationNotFound()
+  if (error.code === 'stale_revision') throw new ServiceError(error.message, 'CONFLICT', 409)
+  throw new ServiceError(error.message, 'VALIDATION', 400)
 }
 
 function createCoordinatorStepDefinitionService() {
@@ -321,13 +369,14 @@ function createCoordinatorStepDefinitionService() {
     async read(operation: string[], search: URLSearchParams): Promise<StepDefinitionReadResult> {
       const handler = readOperationHandlers[operation[1]]
       if (!handler) return operationNotFound()
-      return handler(services, operation, search)
+      return handler(services, operation, search).catch(registryFailure)
     },
 
     async write(operation: string[], body: unknown): Promise<StepDefinitionWriteResult> {
-      const handler = writeOperationHandlers[operation[1]]
-      if (!handler) return operationNotFound()
-      return handler(services, operation, body)
+      if (coordinatorOperationRegistry.resolve('POST', operation) !== 'step-definitions-write')
+        return operationNotFound()
+      if (operation.length === 2) return createDraft(services, body).catch(registryFailure)
+      return { body: await changeDraft(services, operation, body).catch(registryFailure) }
     },
 
     async recordSelectionRejected(input: unknown) {

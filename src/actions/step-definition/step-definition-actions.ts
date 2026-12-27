@@ -13,7 +13,10 @@ import { coordinatorStepDefinitionService } from '@/services/coordinator/coordin
 import type { ActionResponse } from '@/types/form/actionHandler'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
-import { stepDefinitionSchema } from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
+import {
+  stepDefinitionDraftAuthoringSchema,
+  stepDefinitionSchema,
+} from '../../../packages/cucumber-runtime/src/step-definitions/contracts.ts'
 import { toStepDefinitionOption } from '@/services/step-definition/step-definition-option'
 import type { StepDefinitionDraftSummary } from '@/types/step-definition-option'
 
@@ -28,6 +31,15 @@ const exactStepReferenceSchema = readyStepReferenceSchema.extend({
 const deprecationReasonSchema = z.string().trim().min(1).max(1_000)
 const registry = new StepDefinitionRegistryService(prisma)
 const extensions = new StepDefinitionExtensionService(prisma)
+
+async function requireDraftProjectScope(draftId: string) {
+  const draft = await prisma.stepDefinitionDraft.findUnique({
+    where: { id: draftId },
+    select: { targetProjectId: true },
+  })
+  if (draft?.targetProjectId) await requireActiveProjectForMutation(draft.targetProjectId)
+  return draft?.targetProjectId
+}
 
 function validationError(error: z.ZodError): ActionResponse {
   return {
@@ -88,17 +100,24 @@ export async function createStepDefinitionDraftAction(
   }, true)
 }
 
-export async function listStepDefinitionDraftsAction(): Promise<ActionResponse> {
-  return respond(async () => (await registry.listHumanDrafts()) satisfies StepDefinitionDraftSummary[])
+export async function listStepDefinitionDraftsAction(targetProjectId?: string): Promise<ActionResponse> {
+  return respond(async () => {
+    const projectId = targetProjectId ? (await requireActiveProjectForMutation(targetProjectId)).id : undefined
+    return (await registry.listHumanDrafts(projectId)) satisfies StepDefinitionDraftSummary[]
+  })
 }
 
-export async function searchReadyStepDefinitionContractsAction(query: string): Promise<ActionResponse> {
+export async function searchReadyStepDefinitionContractsAction(
+  query: string,
+  targetProjectId?: string,
+): Promise<ActionResponse> {
   return respond(async () => {
     const search = new URLSearchParams({
       query: readyDefinitionSearchSchema.parse(query),
       limit: '10',
       surface: 'human',
     })
+    if (targetProjectId) search.set('target', (await requireActiveProjectForMutation(targetProjectId)).id)
     return (await coordinatorStepDefinitionService.read(['step-definitions', 'search'], search)).body
   })
 }
@@ -116,9 +135,10 @@ export async function rejectReadyStepDefinitionSelectionAction(input: {
   )
 }
 
-export async function listReadyStepDefinitionOptionsAction(): Promise<ActionResponse> {
+export async function listReadyStepDefinitionOptionsAction(targetProjectId?: string): Promise<ActionResponse> {
   return respond(async () => {
-    const rows = await registry.listAllReady()
+    const projectId = targetProjectId ? (await requireActiveProjectForMutation(targetProjectId)).id : undefined
+    const rows = await registry.listAllReady(projectId)
     return rows.map(row => toStepDefinitionOption(stepDefinitionSchema.parse(JSON.parse(row.definitionJson))))
   })
 }
@@ -151,7 +171,11 @@ export async function listReferencedStepDefinitionOptionsAction(references: unkn
 }
 
 export async function readStepDefinitionDraftAction(draftId: string): Promise<ActionResponse> {
-  return respond(() => registry.readDraft(draftIdSchema.parse(draftId)))
+  return respond(async () => {
+    const id = draftIdSchema.parse(draftId)
+    await requireDraftProjectScope(id)
+    return registry.readDraft(id)
+  })
 }
 
 export async function reviseStepDefinitionDraftAction(input: {
@@ -159,15 +183,19 @@ export async function reviseStepDefinitionDraftAction(input: {
   expectedRevision: number
   definition: unknown
 }): Promise<ActionResponse> {
-  return respond(
-    () =>
-      registry.updateDraft(
-        draftIdSchema.parse(input.draftId),
-        revisionSchema.parse(input.expectedRevision),
-        input.definition,
-      ),
-    true,
-  )
+  return respond(async () => {
+    const id = draftIdSchema.parse(input.draftId)
+    const targetProjectId = await requireDraftProjectScope(id)
+    const definition = stepDefinitionDraftAuthoringSchema.parse(input.definition)
+    const current = targetProjectId
+      ? stepDefinitionDraftAuthoringSchema.parse((await registry.readDraft(id)).definition)
+      : null
+    return registry.updateDraft(
+      id,
+      revisionSchema.parse(input.expectedRevision),
+      current ? { ...definition, provenance: current.provenance } : definition,
+    )
+  }, true)
 }
 
 export async function deleteStepDefinitionDraftAction(input: {
@@ -175,21 +203,35 @@ export async function deleteStepDefinitionDraftAction(input: {
   expectedRevision: number
 }): Promise<ActionResponse> {
   return respond(async () => {
-    await registry.deleteDraft(draftIdSchema.parse(input.draftId), revisionSchema.parse(input.expectedRevision))
+    const id = draftIdSchema.parse(input.draftId)
+    await requireDraftProjectScope(id)
+    await registry.deleteDraft(id, revisionSchema.parse(input.expectedRevision))
     return { draftId: input.draftId }
   }, true)
 }
 
 export async function validateStepDefinitionDraftAction(draftId: string): Promise<ActionResponse> {
-  return respond(() => registry.validateDraft(draftIdSchema.parse(draftId)))
+  return respond(async () => {
+    const id = draftIdSchema.parse(draftId)
+    await requireDraftProjectScope(id)
+    return registry.validateDraft(id)
+  })
 }
 
 export async function previewStepDefinitionDraftAction(draftId: string): Promise<ActionResponse> {
-  return respond(() => registry.previewDraft(draftIdSchema.parse(draftId)))
+  return respond(async () => {
+    const id = draftIdSchema.parse(draftId)
+    await requireDraftProjectScope(id)
+    return registry.previewDraft(id)
+  })
 }
 
 export async function readStepDefinitionDraftArtifactAction(draftId: string): Promise<ActionResponse> {
-  return respond(() => extensions.readDraftArtifact(draftIdSchema.parse(draftId)))
+  return respond(async () => {
+    const id = draftIdSchema.parse(draftId)
+    await requireDraftProjectScope(id)
+    return extensions.readDraftArtifact(id)
+  })
 }
 
 export async function saveStepDefinitionDraftArtifactAction(input: {
@@ -197,45 +239,47 @@ export async function saveStepDefinitionDraftArtifactAction(input: {
   expectedRevision: number
   artifact: unknown
 }): Promise<ActionResponse> {
-  return respond(() =>
-    extensions.saveDraftArtifact(
-      draftIdSchema.parse(input.draftId),
-      revisionSchema.parse(input.expectedRevision),
-      input.artifact,
-    ),
-  )
+  return respond(async () => {
+    const id = draftIdSchema.parse(input.draftId)
+    await requireDraftProjectScope(id)
+    return extensions.saveDraftArtifact(id, revisionSchema.parse(input.expectedRevision), input.artifact)
+  })
 }
 
 export async function compileStepDefinitionDraftArtifactAction(input: {
   draftId: string
   expectedRevision: number
 }): Promise<ActionResponse> {
-  return respond(() =>
-    extensions.compileDraftArtifact(draftIdSchema.parse(input.draftId), revisionSchema.parse(input.expectedRevision)),
-  )
+  return respond(async () => {
+    const id = draftIdSchema.parse(input.draftId)
+    await requireDraftProjectScope(id)
+    return extensions.compileDraftArtifact(id, revisionSchema.parse(input.expectedRevision))
+  })
 }
 
 export async function reviewStepDefinitionDraftAction(input: {
   draftId: string
   expectedRevision: number
 }): Promise<ActionResponse> {
-  return respond(() =>
-    registry.issueHumanReviewReceipt(draftIdSchema.parse(input.draftId), revisionSchema.parse(input.expectedRevision)),
-  )
+  return respond(async () => {
+    const id = draftIdSchema.parse(input.draftId)
+    await requireDraftProjectScope(id)
+    return registry.issueHumanReviewReceipt(id, revisionSchema.parse(input.expectedRevision))
+  })
 }
 
 export async function publishStepDefinitionDraftAction(input: {
   draftId: string
   expectedRevision: number
 }): Promise<ActionResponse> {
-  return respond(
-    () =>
-      registry.publishDraft({
-        draftId: draftIdSchema.parse(input.draftId),
-        expectedRevision: revisionSchema.parse(input.expectedRevision),
-      }),
-    true,
-  )
+  return respond(async () => {
+    const id = draftIdSchema.parse(input.draftId)
+    await requireDraftProjectScope(id)
+    return registry.publishDraft({
+      draftId: id,
+      expectedRevision: revisionSchema.parse(input.expectedRevision),
+    })
+  }, true)
 }
 
 export async function createStepDefinitionVersionDraftAction(input: {
@@ -260,6 +304,7 @@ export async function createStepDefinitionVersionDraftAction(input: {
     }
     return registry.createVersionDraft({
       ...identity,
+      ...(input.expectedProjectId ? { targetProjectId: input.expectedProjectId } : {}),
       expectedReferenceHash: z
         .string()
         .regex(/^sha256:[a-f0-9]{64}$/)

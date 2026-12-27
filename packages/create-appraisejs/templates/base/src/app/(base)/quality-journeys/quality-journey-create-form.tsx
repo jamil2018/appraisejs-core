@@ -41,6 +41,13 @@ import { useQualityJourneyCreateIntake, type ChatJourneyOffer } from './use-qual
 
 const emptyProviderChoices: JourneyProviderChoices = { readiness: {}, availableModels: {}, refreshing: false }
 
+function briefGuidance(objective: string) {
+  if (/(?:^|[\s("“'])\/[a-z]/i.test(objective) && !/https?:\/\//i.test(objective)) {
+    return 'To start on a specific page, include its full URL. A path alone starts exploration at the environment URL.'
+  }
+  return 'Describe what should happen and any risks to check.'
+}
+
 function BriefContext({ draft, recordContext }: { draft?: DraftSnapshot; recordContext?: JourneyRecordContext }) {
   const attachment = recordContext ?? getBriefRecordContext(draft?.requirement.context)
   if (attachment) {
@@ -230,7 +237,7 @@ export function QualityJourneyCreateForm({
             </div>
           ) : (
             <p className="mb-2 px-2 text-xs leading-5 text-muted-foreground" id="quality-journey-brief-help">
-              Describe what should happen and any risks to check.
+              {briefGuidance(state.objective)}
             </p>
           )}
         </>
@@ -496,7 +503,7 @@ export function QualityJourneyCreateForm({
         <div className="space-y-1.5">
           {editor}
           <p className="px-2 text-xs text-muted-foreground" id="quality-journey-brief-help">
-            Describe what should happen and any risks to check.
+            {briefGuidance(state.objective)}
           </p>
           <div className="flex min-w-0 items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
             {projectSelector ?? <p className="truncate">{projectName}</p>}

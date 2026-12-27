@@ -202,6 +202,7 @@ async function saveChangedArtifact({
 
 type PersistDraftInput = {
   canSave: boolean
+  projectId?: string
   draft: DraftRecord | null
   definition: DraftDefinition
   exampleName: string
@@ -217,8 +218,21 @@ type PersistDraftInput = {
   manageBusy?: boolean
 }
 
+function draftResumeHref(
+  id: string,
+  targetStage: number | undefined,
+  projectId: string | undefined,
+  offer?: StepDraftOffer,
+) {
+  const stageQuery = targetStage === undefined ? '' : `?stage=${targetStage}`
+  const href = `/step-definitions/drafts/${id}${stageQuery}`
+  const linkProjectId = offer?.projectId ?? projectId
+  return linkProjectId ? withProjectScope(href, linkProjectId) : href
+}
+
 async function persistDraftData({
   draft,
+  projectId,
   definition,
   exampleName,
   handlerSource,
@@ -244,11 +258,7 @@ async function persistDraftData({
       setSavedArtifactFingerprint,
     }))
   if (!artifactSaved) return null
-  if (!draft) {
-    const stageQuery = targetStage === undefined ? '' : `?stage=${targetStage}`
-    const href = `/step-definitions/drafts/${record.id}${stageQuery}`
-    router.push(offer ? withProjectScope(href, offer.projectId) : href)
-  }
+  if (!draft) router.push(draftResumeHref(record.id, targetStage, projectId, offer))
   toast({ title: 'Draft saved', description: `Revision ${record.revision} is ready to resume.` })
   return record
 }
@@ -361,12 +371,14 @@ async function preparePublicationReview({
 async function publishReviewedDraft({
   definition,
   draft,
+  projectId,
   router,
   setBusy,
   setPublished,
 }: {
   definition: DraftDefinition
   draft: DraftRecord | null
+  projectId?: string
   router: Router
   setBusy: BooleanSetter
   setPublished: PublishedSetter
@@ -405,7 +417,8 @@ async function publishReviewedDraft({
       version: receiptData.step.version,
       definitionHash: receiptData.definitionHash,
     })
-    router.replace(`/step-definitions/published?${receipt.toString()}`)
+    const href = `/step-definitions/published?${receipt.toString()}`
+    router.replace(projectId ? withProjectScope(href, projectId) : href)
   } catch {
     toast({
       title: 'Publication failed',
@@ -419,6 +432,7 @@ async function publishReviewedDraft({
 
 function useEditorActions({
   offer,
+  projectId,
   canSave,
   definition,
   draft,
@@ -438,6 +452,7 @@ function useEditorActions({
   setSavedArtifactFingerprint,
 }: {
   offer?: StepDraftOffer
+  projectId?: string
   canSave: boolean
   definition: DraftDefinition
   draft: DraftRecord | null
@@ -462,6 +477,7 @@ function useEditorActions({
   const persist = (targetStage?: number) =>
     persistDraft({
       offer,
+      projectId,
       canSave,
       definition,
       draft,
@@ -478,6 +494,7 @@ function useEditorActions({
   const persistForCompile = () =>
     persistDraft({
       offer,
+      projectId,
       canSave,
       definition,
       draft,
@@ -505,7 +522,7 @@ function useEditorActions({
       setSavedArtifactFingerprint,
     })
   const prepareReview = () => preparePublicationReview({ draft, setBusy, setPreview })
-  const publish = () => publishReviewedDraft({ draft, definition, router, setBusy, setPublished })
+  const publish = () => publishReviewedDraft({ draft, definition, projectId, router, setBusy, setPublished })
   return { compile, patchDefinition, patchIntent, persist, prepareReview, publish }
 }
 
@@ -609,11 +626,13 @@ function useDraftEditorState(initialDraft?: StepDefinitionEditorDraft, initialSt
 export function StepDefinitionDraftEditor({
   initialDraft,
   initialStage,
+  projectId,
   proposal,
 }: {
   proposal?: Proposal
   initialDraft?: StepDefinitionEditorDraft
   initialStage?: number
+  projectId?: string
 }) {
   const router = useRouter()
   const [editorState, editorActions] = useDraftEditorState(initialDraft, initialStage, proposal)
@@ -668,6 +687,7 @@ export function StepDefinitionDraftEditor({
 
   const { compile, patchDefinition, patchIntent, persist, prepareReview, publish } = useEditorActions({
     offer: proposal?.scope,
+    projectId,
     canSave,
     definition,
     draft,
@@ -687,12 +707,13 @@ export function StepDefinitionDraftEditor({
     setSavedArtifactFingerprint,
   })
 
-  if (published) return <PublishedStepSuccess published={published} />
+  if (published) return <PublishedStepSuccess published={published} projectId={projectId} />
 
   return (
     <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
       <WizardSidebar draft={draft} stage={stage} stageReady={stageReady} onStageChange={setStage} />
       <WizardPanel
+        projectId={projectId}
         focusTitle={Boolean(proposal && !draft)}
         busy={busy}
         canSave={canSave}

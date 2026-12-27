@@ -1,5 +1,6 @@
 import PageHeader from '@/components/typography/page-header'
 import { notFound } from 'next/navigation'
+import { requireActiveProjectForMutation } from '@/lib/active-project'
 
 import {
   readStepDefinitionDraftAction,
@@ -22,10 +23,12 @@ export default async function ResumeStepDefinitionDraftPage({
   searchParams,
 }: {
   params: Promise<{ draftId: string }>
-  searchParams: Promise<{ stage?: string }>
+  searchParams: Promise<{ stage?: string; project?: string }>
 }) {
   const { draftId } = await params
-  const initialStage = initialStageFrom((await searchParams).stage)
+  const query = await searchParams
+  const project = await requireActiveProjectForMutation(query.project)
+  const initialStage = initialStageFrom(query.stage)
   const [draftResponse, artifactResponse] = await Promise.all([
     readStepDefinitionDraftAction(draftId),
     readStepDefinitionDraftArtifactAction(draftId),
@@ -36,6 +39,7 @@ export default async function ResumeStepDefinitionDraftPage({
     <div className="space-y-4">
       <PageHeader>Resume reusable step</PageHeader>
       <StepDefinitionDraftEditor
+        projectId={project.id}
         initialStage={initialStage}
         initialDraft={{
           ...draft,

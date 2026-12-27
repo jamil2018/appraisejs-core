@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { canonicalRuntimeCapsuleJson } from './contracts'
-import { generateCucumberConfig, generateReviewedFeature, generateSupportFiles } from './file-generator'
+import {
+  generateCucumberConfig,
+  generateReviewedFeature,
+  generateSupportFiles,
+  reviewedExtensionPath,
+} from './file-generator'
 
 describe('runtime capsule file generators', () => {
+  it('keeps the published namespaced handler ID and exact version in the run', () => {
+    expect(reviewedExtensionPath('custom.visitor.greet6', '1')).toBe('extensions/custom.visitor.greet6/v1.mjs')
+    expect(reviewedExtensionPath('legacy-handler', '1.2.3')).toBe('extensions/legacy-handler/v1.2.3.mjs')
+  })
+
   it('generates exact reviewed tags and rejects multiline Gherkin fields', () => {
     const node: Parameters<typeof generateReviewedFeature>[0] = {
       id: 'validation',

@@ -209,12 +209,7 @@ function protectedIntent(record: CollaborationRecord) {
   return block('Only scenario titles and locator names can be proposed.')
 }
 
-export async function proposeLandReview(
-  path: string,
-  observation: LandObservation,
-  revisionRequest?: { previous: string; choice: 'feature' },
-  selection: 'base' | 'feature' = 'base',
-): Promise<LandProposal> {
+async function reviewedTrees(path: string, observation: LandObservation) {
   const identity = landObservation.parse(observation)
   if (identity.headRef === identity.baseRef) block('The pull request does not have distinct feature and base branches.')
   const featureTree = await verifyLandCheckout(path, identity.head)
@@ -235,7 +230,16 @@ export async function proposeLandReview(
     block('A changed path is outside the scenario and locator review scope.')
   const records = changed.filter(file => file !== root + 'manifest.json')
   if (records.length !== 1) block('This rehearsal needs exactly one disputed scenario or locator record.')
-  const pathName = records[0].slice(root.length)
+  return { identity, featureTree, baseTree, ancestorTree, mergeBase, pathName: records[0].slice(root.length) }
+}
+
+async function deriveLandReview(
+  path: string,
+  observation: LandObservation,
+  revisionRequest?: { previous: string; choice: 'feature' },
+  selection: 'base' | 'feature' = 'base',
+): Promise<{ proposal: LandProposal; files: Map<string, string> }> {
+  const { identity, featureTree, baseTree, ancestorTree, mergeBase, pathName } = await reviewedTrees(path, observation)
   const scratch = await mkdtemp(join(tmpdir(), 'appraise-land-data-'))
   try {
     const read = (tree: Entries, side: string) => snapshot(path, tree, join(scratch, side), identity.portableProjectId)
@@ -270,7 +274,7 @@ export async function proposeLandReview(
       ancestorSnapshot: ancestor.snapshotHash,
     }
     const intent = collaborationHash(protectedIntent(original))
-    async function proposal(selected: 'base' | 'feature', previous: string | null): Promise<LandProposal> {
+    async function proposal(selected: 'base' | 'feature', previous: string | null) {
       const winner = selected === 'base' ? left : right
       const candidate = { ...winner, version: Math.max(original.version, left.version, right.version) + 1 }
       const collection = feature.records.map(record =>
@@ -294,23 +298,57 @@ export async function proposeLandReview(
       if (winner.kind !== 'test-case' && winner.kind !== 'locator') return block('Unsupported record kind.')
       const validation = { snapshot: proposed.snapshotHash, intent, changedPaths: diff, tests: 'not-run' as const }
       return {
-        revision: collaborationHash({ evidence, selected, previous, validation }),
-        previous,
-        selected,
-        kind: winner.kind,
-        label: label(winner),
-        featureLabel,
-        baseLabel,
-        validation,
-        evidence,
+        proposal: {
+          revision: collaborationHash({ evidence, selected, previous, validation }),
+          previous,
+          selected,
+          kind: winner.kind,
+          label: label(winner),
+          featureLabel,
+          baseLabel,
+          validation,
+          evidence,
+        } satisfies LandProposal,
+        files: proposed.files,
       }
     }
     if (!revisionRequest) return await proposal(selection, null)
     const first = await proposal('base', null)
-    if (revisionRequest.choice !== 'feature' || revisionRequest.previous !== first.revision)
+    if (revisionRequest.choice !== 'feature' || revisionRequest.previous !== first.proposal.revision)
       block('This proposal is stale. Review the current conflict again.')
-    return await proposal('feature', first.revision)
+    return await proposal('feature', first.proposal.revision)
   } finally {
     await rm(scratch, { recursive: true, force: true })
   }
+}
+
+export async function proposeLandReview(
+  path: string,
+  observation: LandObservation,
+  revisionRequest?: { previous: string; choice: 'feature' },
+  selection: 'base' | 'feature' = 'base',
+): Promise<LandProposal> {
+  return (await deriveLandReview(path, observation, revisionRequest, selection)).proposal
+}
+
+/** Recompute the reviewed snapshot from Git objects before a local resolution is written. */
+export async function prepareLandResolution(
+  path: string,
+  observation: LandObservation,
+  selected: 'base' | 'feature',
+  expected: Pick<LandProposal, 'revision' | 'previous' | 'validation'>,
+) {
+  const { proposal, files } = await deriveLandReview(path, observation, undefined, selected)
+  if (
+    proposal.validation.snapshot !== expected.validation.snapshot ||
+    proposal.validation.intent !== expected.validation.intent ||
+    !same(proposal.validation.changedPaths, expected.validation.changedPaths) ||
+    proposal.evidence.head !== observation.head ||
+    proposal.evidence.base !== observation.base
+  )
+    block('The reviewed resolution no longer matches the current pull request.')
+  // Revisions after the initial proposal are lineage receipts. The materialized
+  // bytes and choice are independently recomputed above; the service verifies
+  // the exact durable receipt before invoking this function.
+  return { proposal, files }
 }

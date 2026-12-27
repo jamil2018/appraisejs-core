@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { requireActiveProjectForMutation } from '@/lib/active-project'
 
 import prisma from '@/config/db-config'
 import { StepDefinitionRegistryService } from '@/services/step-definition/step-definition-registry-service'
@@ -15,8 +16,10 @@ type PublishedReceiptPageProps = {
 }
 
 export default async function PublishedReceiptPage({ searchParams }: PublishedReceiptPageProps) {
-  const params = parsePublishedReceiptParams(await searchParams)
+  const query = await searchParams
+  const params = parsePublishedReceiptParams(query)
   if (!params) notFound()
+  const project = await requireActiveProjectForMutation(typeof query.project === 'string' ? query.project : undefined)
   const { id, version, definitionHash } = params
 
   const published = await (async () => {
@@ -27,5 +30,5 @@ export default async function PublishedReceiptPage({ searchParams }: PublishedRe
     }
   })()
   if (!published) notFound()
-  return <PublishedStepSuccess published={published} heading="h1" />
+  return <PublishedStepSuccess published={published} heading="h1" projectId={project.id} />
 }

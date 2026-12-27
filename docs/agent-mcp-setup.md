@@ -127,3 +127,8 @@ qualified by these deterministic fixtures. Product managed dispatch remains disa
 ## Internal managed-session credentials
 
 M03's [host-neutral sessions](quality-journey-host-sessions.md) use a durable session ID and generation for explicitly selected internal managed Journeys. The coordinator route derives the principal from the authenticated project context; model payloads cannot select it. Existing desktop handoff credentials remain compatibility aliases. No new session activation MCP tool or public managed opt-in is registered by this storage change; restarting a client does not activate a session, change hosting mode or authorize provider dispatch.
+
+## Propose a missing step
+
+Use the [Step Definition draft tools](../packages/appraisejs/README.md#agent-authored-step-definition-drafts) with a registered
+target. Keep the project fixed from search through preview and return the review link to the human author.

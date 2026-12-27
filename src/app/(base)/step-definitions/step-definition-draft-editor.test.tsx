@@ -86,6 +86,14 @@ beforeEach(() => {
 })
 
 describe('StepDefinitionDraftEditor', () => {
+  it('keeps the selected project when a human draft is first saved', async () => {
+    const user = userEvent.setup()
+    render(<StepDefinitionDraftEditor projectId="project-a" />)
+    await completeRequiredDefinition(user)
+    await user.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(mocks.push).toHaveBeenCalledWith('/step-definitions/drafts/draft-1?project=project-a')
+  })
+
   async function completeRequiredDefinition(user?: ReturnType<typeof userEvent.setup>) {
     const fields = [
       ['Title', 'Send Account Notification'],

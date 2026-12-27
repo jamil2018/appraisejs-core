@@ -11,10 +11,11 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
    catalog and see the Products heading. Do not change data.” Check the project, environment, provider,
    model and brief. **Start journey** confirms that brief and enables browser exploration.
 2. In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
-   criteria only if they describe success. Sign-in for exploration does not sign tests in.
+   criteria only if they describe success. Design checks and tests start signed out, even after you sign in for exploration.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**
    below the reply and use **Request change** for edits or **Approve criteria** to accept that revision.
-   A Journey can cover up to eight pages of one site. Name them in the brief, such as “Check the cart at
+   A Journey can cover up to eight pages of one site. Give the full URL of the first page. A path alone
+   starts exploration at the environment URL. Add other paths from that site, such as “Check the cart at
    https://shop.example/cart, /cart/empty and /cart/full”. Each criterion names its page, and **Pages to
    check** lists them all before you approve. Each test starts on one page and takes one action, which can
    follow a link to another page. If the review lists criteria Appraise can’t check, choose **Ask for

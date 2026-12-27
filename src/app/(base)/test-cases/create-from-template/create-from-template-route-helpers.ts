@@ -23,10 +23,10 @@ export function collectTemplateStepReferences(templateTestCases: TemplateTestCas
   )
 }
 
-export async function loadCreateFromTemplateRouteResources() {
+export async function loadCreateFromTemplateRouteResources(projectId: string) {
   const [templateTestCasesResponse, resourceResponses] = await Promise.all([
     getAllTemplateTestCasesAction(),
-    loadTestCaseFormResourceResponses(),
+    loadTestCaseFormResourceResponses(projectId),
   ])
 
   return { templateTestCasesResponse, resourceResponses }

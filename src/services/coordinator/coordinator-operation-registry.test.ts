@@ -14,12 +14,13 @@ describe('coordinator operation registry', () => {
     ['GET', ['workspace', 'records'], 'workspace-records-read'],
     ['GET', ['environments'], 'environment-read'],
     ['POST', ['diagnostic', 'preflight'], 'diagnostic-preflight-write'],
-    ['POST', ['quality', 'journeys', 'journey-1', 'analysis', 'publish'], 'quality-write'],
+    ['POST', ['quality', 'journeys', 'journey-1', 'analysis', 'update'], 'quality-write'],
     ['POST', ['environments', 'ensure'], 'environment-write'],
     ['POST', ['locators', 'ensure'], 'locator-write'],
+    ['POST', ['step-definitions', 'drafts'], 'step-definitions-write'],
     [
       'POST',
-      ['step-definitions', 'drafts', '7aee2494-01ac-45c4-ada7-528eaba27fe1', 'publish'],
+      ['step-definitions', 'drafts', '7aee2494-01ac-45c4-ada7-528eaba27fe1', 'update'],
       'step-definitions-write',
     ],
   ] satisfies Array<[CoordinatorMethod, string[], string]>)('resolves %s /%s', (method, operation, expected) => {
@@ -28,6 +29,7 @@ describe('coordinator operation registry', () => {
 
   it.each([
     ['GET', []],
+    ['POST', ['step-definitions', 'drafts', 'draft-1', 'publish']],
     ['GET', ['providers']],
     ['POST', ['diagnostic']],
     ['POST', ['unknown-surface', 'run-1']],

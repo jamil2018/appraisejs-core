@@ -6,8 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   listDrafts: vi.fn(),
   listReady: vi.fn(),
+  requireProject: vi.fn(),
 }))
 
+vi.mock('@/lib/active-project', () => ({ requireActiveProjectForMutation: mocks.requireProject }))
 vi.mock('@/actions/step-definition/step-definition-actions', () => ({
   listReadyStepDefinitionOptionsAction: mocks.listReady,
   listStepDefinitionDraftsAction: mocks.listDrafts,
@@ -22,7 +24,10 @@ vi.mock('./step-definition-registry', () => ({
 
 import StepDefinitionsPage from './page'
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.requireProject.mockResolvedValue({ id: 'project-a' })
+})
 
 describe('StepDefinitionsPage', () => {
   it('renders ready definitions and resumable drafts together', async () => {
@@ -32,6 +37,8 @@ describe('StepDefinitionsPage', () => {
     render(await StepDefinitionsPage())
 
     expect(screen.getByText('Registry: 1 ready, 1 drafts')).toBeInTheDocument()
+    expect(mocks.listReady).toHaveBeenCalledWith('project-a')
+    expect(mocks.listDrafts).toHaveBeenCalledWith('project-a')
   })
 
   it('renders the creation empty state only when both collections are empty', async () => {

@@ -106,6 +106,12 @@ push finishes. Once GitHub matches the reviewed commit, confirm **Open pull requ
 a draft. Neither action merges a branch. If AppraiseJS cannot confirm the result, check the branch and
 open pull requests on GitHub before taking any further action.
 
+### Resolve one competing label on a hosted pull request
+
+With GitHub CLI reads enabled, open **Collaboration → Changes** from the registered, clean feature checkout. Choose **Review GitHub branch**. When an open pull request into the connected base branch changes exactly one scenario title or locator name on both sides, **Conflict review** shows the base and feature labels. AppraiseJS checks that the scenario steps, expected behavior, or locator value remain the same and that the exchange files are canonical. If either side changes behavior, the label choice is unavailable.
+
+Choose the base or feature label, inspect the proposal history and snapshot evidence, then select **Review local resolution** and explicitly confirm. The host must also enable `APPRAISE_GITHUB_BRANCH_WRITE_ENABLED=1`. AppraiseJS creates a separate local `appraise/land-resolution/...` branch containing a two-parent resolution commit. The active checkout, tracked branch, pull request and remote are unchanged. Tests are not run. The resolution branch can then be inspected and handled through the team's normal Git review process. Canceling a pending proposal preserves earlier choices; revising a choice creates another durable history entry.
+
 ## Recovery steps
 
 - **A publish stopped after the commit:** the review says which step stopped and why. Fix the cause, then press

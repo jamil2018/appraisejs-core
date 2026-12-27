@@ -190,18 +190,20 @@ export function registerProjectOperations(context: McpRegistryContext): void {
     'step_search',
     {
       description:
-        'Search ready Step Definitions by one actionable versioned identity. Results are paginated; limit defaults to 5 and cannot exceed 25.',
+        'Search ready Step Definitions before drafting. For an agent-command draft pass target and optional journeyId when working in a Journey, then copy the exact returned reuseEvidence receipt into step_definition_draft_create and add reuseJustification. Results are paginated; limit defaults to 5 and cannot exceed 25.',
       inputSchema: {
         query: z.string().min(1),
         parameterNames: z.array(z.string().min(1)).default([]),
+        target: z.string().min(1).max(1024).optional(),
+        journeyId: z.string().min(1).max(200).optional(),
         limit: z.number().int().positive().max(25).default(5),
         cursor: z.string().regex(/^\d+$/).optional(),
       },
     },
-    async ({ query, parameterNames, limit, cursor }) =>
+    async ({ query, parameterNames, target, journeyId, limit, cursor }) =>
       text(
         await api.request(
-          `step-definitions/search?query=${encodeURIComponent(query)}&parameterNames=${encodeURIComponent(parameterNames.join(','))}&limit=${limit}&surface=agent${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+          `step-definitions/search?query=${encodeURIComponent(query)}&parameterNames=${encodeURIComponent(parameterNames.join(','))}&limit=${limit}&surface=agent${target ? `&target=${encodeURIComponent(target)}` : ''}${journeyId ? `&journeyId=${encodeURIComponent(journeyId)}` : ''}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
         ),
       ),
   )
