@@ -65,6 +65,7 @@
     "build:appraisejs": "tsc -p packages/appraisejs/tsconfig.json",
     "build": "npm run build:cucumber-runtime && npm run build:locator-picker-companion && npm run build:appraisejs && next build",
     "start": "node scripts/start-local.mjs start",
+    "launcher": "node scripts/launcher.mjs",
     "lint": "eslint .",
     "lint:step-definitions": "eslint automation/steps --max-warnings 0",
     "install-playwright": "tsx scripts/install-playwright.ts",

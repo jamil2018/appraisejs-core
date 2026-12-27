@@ -39,6 +39,19 @@ describe('CLI E2E', () => {
         expect(await exists('automation/steps')).toBe(false)
       }
       const { scripts } = await fs.readJson(path.join(destDir, 'package.json'))
+      expect(scripts.launcher).toBe('node scripts/launcher.mjs')
+      for (const file of [
+        'scripts/launcher.mjs',
+        'scripts/lib/launcher.mjs',
+        'scripts/lib/shortcut.mjs',
+        'scripts/start-local.mjs',
+        'src/app/api/launcher/route.ts',
+      ]) {
+        expect(await fs.readFile(path.join(destDir, file), 'utf8')).toBe(
+          await fs.readFile(path.resolve('../../', file), 'utf8'),
+        )
+      }
+      expect(await exists('.appraisejs/launcher.id')).toBe(false)
       expect(scripts.setup).toContain(`${manager} run setup:db`)
       expect(scripts['generate-db-client']).toContain(`${exec}prisma generate`)
       expect(scripts['install-playwright']).toContain(`${exec}playwright install`)

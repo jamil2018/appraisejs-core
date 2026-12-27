@@ -7,6 +7,36 @@ apply guarded migrations, seed canonical Step Definitions, build the app and pro
 `npm run start`. Use `npm run dev` for local development. Setup upgrades storage; it does not reset user data.
 Install desired browsers with `npm run install-playwright -- chromium` before browser execution.
 
+## Open from a shortcut
+
+After production setup, opt in to a project shortcut in the Windows **Start menu** or the Mac's
+**Applications** folder under your home directory. Search for **AppraiseJS** and your folder name.
+Keep Node and npm installed. The shortcut uses the Node installation that created it.
+
+From the installed app folder you can also run these commands.
+
+```sh
+npm run launcher -- install  # create or repair the shortcut
+npm run launcher -- open     # open directly, also available on Linux
+npm run launcher -- stop     # request shutdown of this launcher-started server
+npm run launcher -- remove   # remove the shortcut only
+```
+
+Opening starts the local production server if needed. Another click reuses the server and opens
+the workspace in your default browser. Select an existing target under **Projects** if prompted.
+Closing a tab leaves the server running. Finish active work before stopping. For a manual
+`npm run start`, use Ctrl+C in its terminal. No login item or machine startup service is installed.
+
+The launcher checks this installation and its SQLite file on `127.0.0.1:3000`. It uses the project's
+`.env` database setting. For a custom port or shell-only database setting, keep using manual startup.
+If another app owns the port, check it and close it yourself when safe. The launcher won't switch projects.
+If startup fails, check `.appraisejs/launcher.log` and try `npm run start` for diagnostics. After a crash,
+only when the server and startup have both ended, remove the stale `.appraisejs/launcher.lock` directory.
+If the app moved, locate the original folder and database, verify the configuration and run
+`npm run launcher -- install` there. Delete any obsolete shortcut from the OS menu. Never scaffold
+a replacement over existing data. For older installations without the launcher command, keep using
+`npm run start` until you back up your data and upgrade the application.
+
 ## MCP and agent setup
 
 Run `npm run setup:agent` for the expected capability inventory and `npm run setup:mcp` for connection settings.

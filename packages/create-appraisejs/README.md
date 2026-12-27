@@ -22,6 +22,11 @@ The CLI will ask for:
 4. Whether to run the production setup immediately.
 5. Which Playwright browsers you want available: `chromium`, `firefox`, and/or `webkit`.
 
+After successful setup on Windows or macOS, choose whether to add a shortcut to your Start menu or
+user Applications folder. This defaults to no. Run `npm run launcher -- install` in the generated folder
+to add or repair it later, or `npm run launcher -- remove` to remove just the shortcut.
+See [opening and stopping a project](../../docs/product/installation.md#open-from-a-shortcut).
+
 ## What The Scaffolder Does
 
 By default, `create-appraisejs` composes the bundled base template with the `starter` flavor overlay shipped inside the

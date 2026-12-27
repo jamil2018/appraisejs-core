@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import path from 'path'
+import { spawnSync } from 'node:child_process'
+import { confirm } from '@inquirer/prompts'
 import { runPrompts, type PlaywrightBrowser } from './prompts.js'
 import { createProject } from './create-project.js'
 import { getInstallCommand } from './install.js'
@@ -22,7 +24,8 @@ export function getSuccessMessageLines(
   playwrightBrowsers: PlaywrightBrowser[],
 ): string[] {
   const relativePath = path.relative(process.cwd(), targetDir)
-  const cdPath = relativePath.startsWith('..') ? targetDir : `./${relativePath}`
+  const location = relativePath.startsWith('..') ? targetDir : `./${relativePath}`
+  const cdPath = /\s/.test(location) ? `"${location}"` : location
   const browserInstallStep = formatBrowserInstallStep(packageManager, playwrightBrowsers)
   const lines = [
     '\n\u2713 Appraise app created successfully!\n',
@@ -82,6 +85,25 @@ async function main(): Promise<void> {
   try {
     await createProject({ directory, template, packageManager, runInstall: shouldRunInstall, playwrightBrowsers })
     printSuccessMessage(directory, template, packageManager, shouldRunInstall, playwrightBrowsers)
+    if (process.platform === 'darwin' || process.platform === 'win32') {
+      console.log(
+        `  Use ${packageManager} run launcher -- install to add or repair a shortcut, or replace install with remove to delete it.\n`,
+      )
+      if (
+        shouldRunInstall &&
+        (await confirm({
+          message: `Add an AppraiseJS shortcut to your ${process.platform === 'darwin' ? 'Applications folder' : 'Start menu'} to start this project and open it in your browser?`,
+          default: false,
+        }))
+      ) {
+        const result = spawnSync(process.execPath, ['scripts/launcher.mjs', 'install'], {
+          cwd: directory,
+          stdio: 'inherit',
+        })
+        if (result.status !== 0)
+          console.warn('Shortcut setup failed. Your project is ready. Use the start command above.')
+      }
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     console.error('\n\u2717', message)
