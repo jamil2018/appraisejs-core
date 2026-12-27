@@ -28,7 +28,13 @@ function ManagedScenarioAutomationControlContent({
   provider?: ManagedWorkerProvider
   role: 'TEST_SCENARIO_DESIGNER' | 'AUTOMATOR'
   recovery?: { attemptId: string; candidateHash: string; detail: string } | null
-  correction?: { attemptId: string; failureHash: string; detail: string; interrupted?: boolean } | null
+  correction?: {
+    attemptId: string
+    failureHash: string
+    detail: string
+    interrupted?: boolean
+    limitReached?: boolean
+  } | null
 }) {
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -36,6 +42,17 @@ function ManagedScenarioAutomationControlContent({
   const consumed = useRef(false)
   const [submitted, setSubmitted] = useState(false)
   const retry = correction?.interrupted
+  if (correction?.limitReached) {
+    return (
+      <div className="space-y-2 text-sm text-muted-foreground">
+        <p>
+          This design assignment has used its available attempts. Appraise cannot create another corrected design
+          request from it.
+        </p>
+        <p>{correction.detail}</p>
+      </div>
+    )
+  }
   return (
     <div className="space-y-2">
       <Button

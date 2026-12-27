@@ -2324,9 +2324,28 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
           issues: [{ code: 'custom', path: 'behavioralIntent.coverageChecks', message: 'Missing a direct check' }],
         },
       }
+      const indexedFailure = {
+        ...failure,
+        rejection: {
+          ...failure.rejection,
+          issues: [{ ...failure.rejection.issues[0], path: 'scenarios[0].behavioralIntent.coverageChecks' }],
+        },
+      }
+      await f.client.qualityJourneyWorkAttempt.update({
+        where: { id: attempt.id },
+        data: { failureJson: canonicalContractJson(indexedFailure) },
+      })
+      expect(await getAppManagedScenarioDesignCorrection(f.scope, f.client)).toMatchObject({
+        attemptId: attempt.id,
+        limitReached: true,
+      })
       await f.client.qualityJourneyWorkAttempt.update({
         where: { id: attempt.id },
         data: { failureJson: canonicalContractJson(failure) },
+      })
+      expect(await getAppManagedScenarioDesignCorrection(f.scope, f.client)).toMatchObject({
+        attemptId: attempt.id,
+        limitReached: false,
       })
       await expect(requestAppManagedScenarioDesignCorrection(request, f.client)).rejects.toThrow()
       const exact = { ...request, expectedFailureHash: hashCanonical(failure) }
@@ -2354,6 +2373,7 @@ describe('app-managed Scenario Designer and Automator dispatch', () => {
         startAppManagedScenarioAutomation(await f.input('TEST_SCENARIO_DESIGNER'), f.client),
       ).rejects.toThrow('UNKNOWN')
       const correction = await getAppManagedScenarioDesignCorrection(f.scope, f.client)
+      expect(correction).toMatchObject({ limitReached: index === 2 })
       const request = {
         ...(await f.input('TEST_SCENARIO_DESIGNER')),
         attemptId: correction!.attemptId,

@@ -5,6 +5,8 @@
 Open **Reports** in the project and select a closed Journey under **Journey Reports**. Closing or reopening
 the Journey also opens this report. Choose **View Journey timeline** to return to the conversation and approvals.
 Until a person approves closure, the results remain a draft.
+For a Journey that used a saved template, the report shows the original template and stage versions
+even after you archive the template.
 
 The **Original brief** shows the saved objective and context from brief revision 1. Follow **View full
 saved brief** for additional intake details. The approved requirements and their revision appear separately.

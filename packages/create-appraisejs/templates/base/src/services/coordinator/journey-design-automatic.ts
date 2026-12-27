@@ -306,6 +306,18 @@ function approvedSearchData(
   return { title, unresolved, emptyQuery, fixedInput, repeatLong, first: /\bfirst\b/i.test(unquoted), instructions }
 }
 
+// Keep the approved page separate from the action used for timing and literal input selection.
+function searchActions(criteria: Criteria, route: string) {
+  const actions: Criteria = []
+  for (const criterion of criteria) {
+    const prefix =
+      criterion.searchCase && /^On (\/[a-zA-Z0-9_/-]*) as a signed-out visitor,\s+(?=type )/i.exec(criterion.behavior)
+    if (prefix && prefix[1] !== route) return
+    actions.push(prefix ? { ...criterion, behavior: criterion.behavior.slice(prefix[0].length) } : criterion)
+  }
+  return actions
+}
+
 // Recompute the field, route, environment and requirement links from the approved server-side snapshot.
 export function searchDesign(
   preview: Preview,
@@ -366,8 +378,11 @@ export function searchDesign(
   if (candidates.length !== 1) return
   const [{ route, field }] = candidates
   const allCriteria = coverageCriteria(charter)
-  const criteria = allCriteria.filter(c => requirements.some(r => r.id === c.requirementId))
-  const other = allCriteria.filter(c => !criteria.includes(c))
+  const assignedCriteria = allCriteria.filter(c => requirements.some(r => r.id === c.requirementId))
+  const actions = searchActions(assignedCriteria, route)
+  if (!actions) return
+  const criteria = actions
+  const other = allCriteria.filter(c => !assignedCriteria.includes(c))
   if (other.length && !other.some(c => interactionIntent(c) || criterionPage(c))) return
   const variants = charter.obligations?.flatMap(o => (o.searchCase ? [o.searchCase] : [])) ?? []
   if (variants.length > 16 || new Set(variants).size !== variants.length) return
@@ -390,7 +405,11 @@ export function searchDesign(
       /\b(?:first |visible |available )+(?:[\p{L}]+)(?:['’]s)? (?:body|content|contents)\b/iu.test(c.behavior),
   )
   const messageFor = (index: number) => {
-    const outcome = criteria.find(c => c.criterionIndex === index)?.outcome ?? ''
+    const criterion = criteria.find(c => c.criterionIndex === index)
+    if (!criterion) return
+    const outcome = liveSearchTyping(criterion.behavior)
+      ? criterion.outcome.replace(/ while typing(?: the generated term)?(?:, before Enter is pressed)?\.?$/i, '')
+      : criterion.outcome
     // An explicit no-match condition may follow the quoted message.
     const signal = outcome.replace(
       /(?: immediately)? when (?:the )?(?:typed )?(?:term|query|search) (?:matches|finds|returns) no [\p{L} -]+\.?$/iu,

@@ -40,3 +40,30 @@ it('only queues a new design request on explicit retry and ignores repeated clic
     expectedFailureHash: 'proof',
   })
 })
+
+it.each([false, true])('reflects the corrected-design attempt limit (limitReached = %s)', limitReached => {
+  mocks.issue.mockClear()
+  render(
+    <ManagedScenarioAutomationControl
+      journeyId="journey"
+      stateHash="state"
+      enabled
+      role="TEST_SCENARIO_DESIGNER"
+      correction={{
+        attemptId: 'rejected',
+        failureHash: 'proof',
+        detail: 'The completed proposal was rejected at scenarios[0].behavioralIntent.coverageChecks (custom).',
+        limitReached,
+      }}
+    />,
+  )
+  if (limitReached) {
+    expect(screen.queryByRole('button', { name: 'Create corrected design assignment' })).not.toBeInTheDocument()
+    expect(screen.getByText(/used its available attempts/)).toBeVisible()
+    expect(screen.queryByText(/new design request uses your existing inspection/)).not.toBeInTheDocument()
+  } else {
+    expect(screen.getByRole('button', { name: 'Create corrected design assignment' })).toBeVisible()
+    expect(screen.queryByText(/used its available attempts/)).not.toBeInTheDocument()
+  }
+  expect(mocks.issue).not.toHaveBeenCalled()
+})

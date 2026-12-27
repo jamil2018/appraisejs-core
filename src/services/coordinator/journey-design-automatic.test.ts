@@ -191,6 +191,56 @@ it('treats an original-page reset followed by typing as a live search', () => {
   expect(submittedPlan.probes.find(probe => probe.kind === 'empty')?.live).toBeUndefined()
 })
 
+it('preserves live timing and named inputs with a signed-out page prefix', () => {
+  const products = [{ role: 'item' as const, title: 'Amber folder' }]
+  const shop = {
+    ...preview,
+    pages: [
+      {
+        path: '/',
+        observed: true,
+        controls: [{ role: 'searchbox', region: 'main', enabled: true, name: 'Search products' }],
+        examples: products,
+      },
+    ],
+  }
+  const check = (route: string, term: string) =>
+    searchDesign(shop, ['/'], env, {
+      requirements: [
+        {
+          requirementId: 'a',
+          statement:
+            'As a signed-out visitor, see “No matching products” while typing a term absent from the current product sample without pressing Enter.',
+        },
+      ],
+      obligations: [
+        {
+          requirementId: 'a',
+          caseType: 'NEGATIVE',
+          searchCase: 'NO_MATCH',
+          statement: `On ${route} as a signed-out visitor, type ${term} into “Search products” in the main area without pressing Enter.`,
+          acceptanceSignals: [
+            '“No matching products” appears while typing the generated term, before Enter is pressed.',
+          ],
+        },
+      ],
+    })
+  const term = 'a generated term confirmed absent from the product sample visible at execution'
+  const design = check('/', term)!
+  expect(design.source).toMatchObject({ needsAbsent: true, needsMessage: false })
+  const plan = design.fromContentExamples(products, undefined, undefined, 'dggavsnkwwojtgpm')!
+  expect(plan.probes[0]).toMatchObject({
+    route: '/',
+    kind: 'empty',
+    live: true,
+    expected: 'No matching products',
+    dataRule: { variant: 'NO_MATCH' },
+  })
+  expect(plan.probes[0].pressEnter).toBeUndefined()
+  expect(check('/elsewhere', term)).toBeUndefined()
+  expect(check('/', 'ZZZ-404')!.source).toBeUndefined()
+})
+
 it('keeps dynamic product data when the approved action says without pressing Enter', () => {
   const products = [{ role: 'item' as const, title: 'Cedar pencil' }]
   const catalog = {

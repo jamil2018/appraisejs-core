@@ -209,14 +209,35 @@ export async function getAppManagedScenarioDesignCorrection(input: Omit<Scope, '
     !failure.rejection.issues.length
   )
     return null
-  const issues = failure.rejection.issues as Array<{ path: string; code: string }>
+  return rejectedDesignCorrection(attempt, failure.rejection.issues, hashCanonical(failure), client)
+}
+
+async function rejectedDesignCorrection(
+  attempt: QualityJourneyWorkAttempt,
+  issues: Array<{ path: string; code: string }>,
+  failureHash: string,
+  client: PrismaClient,
+) {
+  const bareCoverageCorrection =
+    issues.length === 1 && issues[0].path === 'behavioralIntent.coverageChecks' && issues[0].code === 'custom'
+  const authorization = attempt.authorizationId
+    ? await client.qualityJourneyWorkAuthorization.findUnique({
+        where: { id: attempt.authorizationId },
+        select: { id: true, workItemId: true, maxAttempts: true },
+      })
+    : null
+  if (!authorization || authorization.workItemId !== attempt.workItemId) return null
+  const authorizationAttempts = await client.qualityJourneyWorkAttempt.count({
+    where: { authorizationId: authorization.id },
+  })
+  const limitReached = !bareCoverageCorrection && authorizationAttempts >= authorization.maxAttempts
   return {
     attemptId: attempt.id,
-    failureHash: hashCanonical(failure),
-    detail:
-      issues.length === 1 && issues[0].path === 'behavioralIntent.coverageChecks' && issues[0].code === 'custom'
-        ? 'The draft missed a direct check for an approved criterion. Request a corrected draft using the approved requirements. After a runtime update, Appraise repeats the saved public searches and refreshes inspection first.'
-        : `The completed proposal was rejected at ${issues.map(issue => `${issue.path} (${issue.code})`).join(', ')}. Its original attempt remains consumed.`,
+    failureHash,
+    limitReached,
+    detail: bareCoverageCorrection
+      ? 'The draft missed a direct check for an approved criterion. Request a corrected draft using the approved requirements. After a runtime update, Appraise repeats the saved public searches and refreshes inspection first.'
+      : `The completed proposal was rejected at ${issues.map(issue => `${issue.path} (${issue.code})`).join(', ')}. Its original attempt remains consumed.`,
   }
 }
 

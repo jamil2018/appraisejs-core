@@ -22,6 +22,8 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
 3. In **Scenario design**, compare each proposed action and assertion with the criteria. Resolve unclear
    questions and check exclusions. Approve only the scenarios you intend. A scenario that
    changes data, such as adding an item to a cart, says so. Design checks never send that change.
+   If a rejected draft has used all available attempts and no correction is available, Appraise explains
+   the limit. The assignment cannot issue another request. Your earlier approvals stay on the timeline.
    For a changing catalog, specify how to pick a record and what should match it. For example, search for
    the first visible product name and verify the same product appears. Supported searches and text filters
    with this rule read the current page when the tests run. Before a [selective retry](viewing-reports.md#retrying-a-selected-check),
