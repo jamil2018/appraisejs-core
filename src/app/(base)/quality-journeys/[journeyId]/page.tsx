@@ -960,7 +960,13 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
   const canReply = !paused && !legacy && !journey.blockers.length && !beforeOrdinal
   const chatExecution =
     canReply && thread && ['AUTOMATION', 'EXECUTION'].includes(stage)
-      ? await readJourneyChatFocus({ projectId: project.id, journeyId, savedConversationId: thread.conversation.id })
+      ? await readJourneyChatFocus({
+          projectId: project.id,
+          journeyId,
+          savedConversationId: thread.conversation.id,
+          // JourneyCurrentWork already includes the preparation count and recovery details.
+          showPreparationStatus: false,
+        })
       : null
   const showChatRun =
     chatExecution &&

@@ -399,6 +399,8 @@ async function prepare(page: Page, journeyId: string, count: number) {
   expect(await prisma.qualityJourneyPreparedRuntimeCapsule.count({ where })).toBe(0)
   await page.getByRole('button', { name: 'Approve pending scenarios' }).click()
   await expect(page.getByText('Inspect prepared actions', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Test preparation', exact: true })).toHaveCount(1)
+  await expect(page.getByText(`${count} of ${count} approved scenarios ready to run.`, { exact: true })).toBeVisible()
   const prepared = await prisma.qualityJourneyPreparedRuntimeCapsule.findMany({ where })
   expect(prepared).toHaveLength(count)
   expect(
