@@ -211,6 +211,9 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
     if (retry) {
       displayed = confirmation
       await retry(page, cycles[0].id, targetProjectId, testRunId, steps.length)
+      // The rerun used the prepared test again, so that test can still be exported.
+      await page.goto(journeyUrl)
+      await runExportedCheckout(page, workspace, false)
       return
     }
     if (mismatch) {
