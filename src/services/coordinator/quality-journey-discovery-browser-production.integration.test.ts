@@ -71,6 +71,7 @@ async function fixture(
   configure?: (servers: Awaited<ReturnType<typeof productionFixtureServers>>) => void,
   delayWebSocketObservation = false,
   anonymous = false,
+  requestBeforeCommit = false,
 ) {
   const owner = caseOwner
   const startedAt = performance.now()
@@ -151,6 +152,8 @@ async function fixture(
           }
         },
         events(handler) {
+          const held: Parameters<typeof handler>[0][] = []
+          let heldRequest = false
           transport.events(event => {
             if (
               [
@@ -192,6 +195,16 @@ async function fixture(
               (event.method === 'Network.webSocketCreated' || event.method === 'Runtime.bindingCalled')
             ) {
               const timer = setTimeout(() => handler(event), 300)
+              owner.clearTimerOnCleanup(timer)
+            } else if (requestBeforeCommit && (held.length || event.method === 'Page.frameNavigated')) {
+              // A busy machine can report the page's first request before its navigation. Everything else keeps its order.
+              if (heldRequest || event.method !== 'Fetch.requestPaused') return void held.push(event)
+              heldRequest = true
+              handler(event)
+              const timer = setTimeout(() => {
+                requestBeforeCommit = false
+                for (const item of held) handler(item)
+              }, 50)
               owner.clearTimerOnCleanup(timer)
             } else handler(event)
           })
@@ -296,6 +309,16 @@ it(
     expect(
       readAnonymousDiscoveryBrowserPreview({ ...productionScope, discoveryRevisionId: 'another-revision' }),
     ).toBeNull()
+  },
+  nativeCaseTimeoutMs,
+)
+
+it(
+  'loads an allowed image that the page requests before its navigation is reported',
+  async () => {
+    const f = await fixture(true, servers => servers.setHtml('<img src="/image-independent">'), false, true, true)
+    expect(readAnonymousDiscoveryBrowserPreview(productionScope)).toMatchObject({ blocked: 0 })
+    expect(f.servers.hits.map(hit => hit.path)).toEqual(['/checkout', '/image-independent'])
   },
   nativeCaseTimeoutMs,
 )
