@@ -2,7 +2,7 @@ import { checkProjectExport, checkExportReport } from './helpers/project-export-
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { createServer, type ServerResponse } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -137,7 +137,7 @@ test('a historical checkout retains its reviewed failure and rerun evidence', as
   const databaseUrl = process.env.DATABASE_URL
   if (!databaseUrl?.startsWith('file:') || databaseUrl.includes('project.db'))
     throw new Error('The pilot requires a disposable SQLite database.')
-  const workspace = await mkdtemp(path.join(os.tmpdir(), 'appraise-chat-pilot-'))
+  const workspace = await mkdtemp(path.join(await realpath(os.tmpdir()), 'appraise-chat-pilot-'))
   const targetProjectId = portableProject ?? randomUUID()
   const typedPreflight = Boolean(
     expectsNative && process.env.APPRAISE_NATIVE_TYPED_PREFLIGHT_PROJECT === targetProjectId,

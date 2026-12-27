@@ -194,7 +194,10 @@ export function DataTable<TData, TValue>({
     onPaginationChange: update('pagination'),
     onRowSelectionChange: update('rowSelection'),
     onColumnVisibilityChange: update('columnVisibility'),
-    state: searchToolbar ? { ...state, columnFilters: [] } : state,
+    // Server search already filtered these rows. A fresh empty filter array
+    // on each render makes TanStack repeatedly reset pagination after polling.
+    manualFiltering: Boolean(searchToolbar),
+    state,
     getRowId: (row, index) => getResolvedRowId(row, index, getRowId),
   })
 

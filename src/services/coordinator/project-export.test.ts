@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { JourneyProjectExport } from '@prisma/client'
@@ -50,7 +50,7 @@ async function preview() {
   return state.confirmation
 }
 it('uses actual local bytes, rejects stale source or destination and keeps separate redacted receipts', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'appraise-export-'))
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-export-'))
   try {
     const rows: JourneyProjectExport[] = []
     mocks.insert.mockImplementation(({ data }) => rows.push(data))

@@ -26,6 +26,8 @@ credentials and a framework. If a step cannot be exported, the page names it and
 unavailable when it cannot find one of the test's elements in the same way.
 **Download prepared source** saves through the browser. **Export to project**
 offers one of 20 named files per framework under `appraise-tests/` in the registered local project.
+On macOS, Appraise verifies the project folder in a separate local process before reading or writing each file.
+If the folder has moved, check the registered project path before previewing again.
 Preview the exact relative path and changes, then choose **Create file**, **Confirm replacement** or
 **Record no changes**. Replacement requires acknowledging that all local edits to that file will be lost.
 Preview again if the reviewed source, destination or environment changes. Previews expire after ten minutes.
