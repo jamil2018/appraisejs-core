@@ -209,6 +209,7 @@ function PullSelection({ project, query }: { project: ActiveProjectContext; quer
     <HostedCodeReview
       project={project}
       selection={{ number: query.pr, scope: query.project === project.id ? query.pullScope : undefined }}
+      grouping={{ group: query.group === 'scenario', revision: query.snapshot, scenario: query.scenario }}
     />
   )
 }

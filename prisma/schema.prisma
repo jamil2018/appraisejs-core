@@ -250,6 +250,56 @@ model AuthoringScenarioDraft {
   @@index([targetProjectId, suiteId, updatedAt])
 }
 
+/// Human-published Authoring draft through the guarded manual case writer. This is not a Journey or signed-install proof.
+model AuthoringScenarioPublication {
+  id              String        @id @default(uuid())
+  targetProjectId String
+  targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  requestId       String
+  requestHash     String
+  draftId         String
+  draftVersion    Int
+  suiteId         String
+  reviewHash      String
+  testCaseId      String        @unique
+  createdAt       DateTime      @default(now())
+
+  @@unique([targetProjectId, requestId])
+  @@unique([targetProjectId, draftId])
+  @@unique([targetProjectId, draftId, draftVersion])
+}
+
+model ScenarioHelperProposalScope {
+  targetProjectId String
+  targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  sourceRevision  String
+  previewHash     String
+  latestRevision  String?
+  activeAttempt   String?
+
+  @@id([targetProjectId, sourceRevision])
+}
+
+model ScenarioHelperProposalJob {
+  id              String        @id
+  targetProjectId String
+  targetProject   TargetProject @relation(fields: [targetProjectId], references: [id], onDelete: Cascade)
+  sourceRevision  String
+  previewHash     String
+  view            String
+  previousRevision String?
+  proposedName    String
+  status          String
+  resultRevision  String?
+  proposalJson    String?
+  position        Int?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([targetProjectId, sourceRevision, createdAt, id])
+  @@unique([targetProjectId, sourceRevision, position])
+}
+
 /// Standalone immutable V2 evidence. It carries no V1 coverage or execution permission.
 model FirstPublicationProofV2 {
   digest                String                             @id
@@ -569,6 +619,9 @@ enum ProjectAutomationFramework {
 }
 
 model TargetProject {
+  authoringScenarioPublications AuthoringScenarioPublication[]
+  scenarioHelperProposalScopes ScenarioHelperProposalScope[]
+  scenarioHelperProposalJobs ScenarioHelperProposalJob[]
   scenarioHelperReviewDecisions ScenarioHelperReviewDecision[]
 
   savedScenarioProposals                SavedScenarioProposal[]

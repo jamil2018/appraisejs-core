@@ -19,6 +19,17 @@ suite so no unrelated tests run.
 4. Add a text assertion on that locator with the expected heading, such as `Welcome`. Adapt the value
    to your site. Choose **Save** and reopen the scenario to check the order and inputs.
 
+## Publish a saved scenario draft
+
+In **Authoring**, open a suite and choose **New scenario**. Add the test steps and choose **Save draft**.
+Open the saved draft, then choose **Review saved draft for publication**. Review the saved version, destination
+suite and step inputs. Unsaved changes in the editor are not included.
+
+Choose **Publish to suite** to create one test case using the same checks as a manual save. If the draft or
+destination changed, choose **Refresh review** and inspect the new version before publishing. A published
+draft is read-only. Choose **Open published scenario** to view or edit the test case. Publishing does not run
+the test or approve a Journey.
+
 ## Reusing a Case Template
 
 To group consecutive steps in the graph, zoom out until both cards are fully visible. Hold Shift and

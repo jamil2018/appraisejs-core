@@ -20,6 +20,8 @@ function fixture() {
   const scenarios = ['Receipt', 'Guest receipt', 'Other receipt'].map((title, index) => ({
     title,
     journeyId: 'fixture-journey',
+    testCaseId: 'case-' + index,
+    changesData: false,
     scenarioRevisionId: 'scenario-' + index,
     intent: [title],
   }))

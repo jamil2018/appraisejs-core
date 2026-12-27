@@ -10,6 +10,7 @@ import {
 } from '@/lib/project-export/playwright-project'
 import type { ReviewSnapshot } from '@/lib/repository-collaboration/review-text'
 
+import { pullExportObservation } from './pull-scenario-review'
 import { bindScenarioReview } from './scenario-review'
 
 const project = 'fixture-project'
@@ -35,7 +36,16 @@ const files = playwrightProjectFiles(project, [
 ])
 const exported = {
   files,
-  scenarios: [{ scenarioRevisionId, journeyId: 'journey', title: 'Verify receipt', intent: ['Receipt is shown'] }],
+  scenarios: [
+    {
+      scenarioRevisionId,
+      testCaseId: 'case',
+      changesData: false,
+      journeyId: 'journey',
+      title: 'Verify receipt',
+      intent: ['Receipt is shown'],
+    },
+  ],
   review: new Map([[scenarioRevisionId, compile.reviewSteps]]),
 }
 const blob = (path: string) => {
@@ -181,4 +191,52 @@ it('leaves an unlinked runner visible in raw changes and binds changing retained
   )
   expect(result?.runner).toBeNull()
   expect(result?.other).toEqual(expect.arrayContaining([{ path: playwrightRunnerPath, count: 1 }]))
+})
+
+it('uses the common ancestor for removed lines and HEAD for new lines in a pull request', async () => {
+  const base = '1'.repeat(40)
+  const head = '2'.repeat(40)
+  const oldTree = '3'.repeat(40)
+  const newTree = '4'.repeat(40)
+  const snapshot = sourceSnapshot()
+  snapshot.head = head
+  snapshot.files[0].state = 'modified'
+  const entry = (path: string, sha: string) => ({ path, sha, type: 'blob', mode: '100644' })
+  const tree = (sha: string, source: string) => ({
+    sha,
+    truncated: false,
+    tree: [entry(playwrightManifestPath, blob(playwrightManifestPath)), entry(sourcePath, source)],
+  })
+  const answers = new Map<string, unknown>([
+    [
+      'repo/compare/' + base + '...' + head + '?per_page=1',
+      { base_commit: { sha: base }, merge_base_commit: { commit: { tree: { sha: oldTree } } } },
+    ],
+    ['repo/git/commits/' + head, { sha: head, tree: { sha: newTree } }],
+    ['repo/git/trees/' + oldTree + '?recursive=1', tree(oldTree, '5'.repeat(40))],
+    ['repo/git/trees/' + newTree + '?recursive=1', tree(newTree, blob(sourcePath))],
+  ])
+  const read: Parameters<typeof pullExportObservation>[0] = async (path, schema) => schema.parse(answers.get(path))
+  const evidence = await pullExportObservation(read, 'repo', base, snapshot)
+  expect(evidence?.sources[0]).toEqual(['5'.repeat(40), blob(sourcePath)])
+  expect(evidence && bindScenarioReview(snapshot, evidence, exported)?.scenarios[0].id).toBe(scenarioRevisionId)
+  expect(evidence && bindScenarioReview(snapshot, evidence, exported)?.other).toEqual([{ path: 'notes.ts', count: 1 }])
+})
+
+it('keeps unrelated changes in file view without querying extra GitHub data', async () => {
+  const snapshot = sourceSnapshot()
+  snapshot.files.shift()
+  let requests = 0
+  expect(
+    await pullExportObservation(
+      async () => {
+        requests++
+        throw new Error('unexpected request')
+      },
+      'repo',
+      snapshot.base,
+      snapshot,
+    ),
+  ).toBeNull()
+  expect(requests).toBe(0)
 })

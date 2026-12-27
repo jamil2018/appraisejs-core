@@ -9,6 +9,7 @@ import {
 } from '@/lib/repository-collaboration/review-text'
 import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
 
+import { readPullScenarios } from './pull-scenario-review'
 import { cliReply } from './gh-draft'
 import { githubCliExecutable, localCheckout, validBranch, type GithubSetupPreference } from './github-setup'
 import { readGithubSetupPreference } from './preferences'
@@ -296,9 +297,13 @@ async function readConnectedPull(
   const first = await read(repo + '/pulls/' + number, pull)
   if (!matchesPull(first, number, saved)) return problem('out-of-scope')
   const details = await readPullDetails(read, repo, first)
+  const status = observedPull(project, stamp, saved, first, details)
+  const scenarios = status.fileListVerified
+    ? await readPullScenarios(project.id, read, repo, first.base.sha, status.snapshot).catch(() => null)
+    : null
   const latest = await latestIdentity(read, repo, project, path, saved, first)
   if (!sameReading(latest, [first, stamp, saved])) return problem('stale')
-  return observedPull(project, stamp, saved, first, details)
+  return { ...status, scenarios }
 }
 
 function pullLocation(project: ActiveProjectContext, selection: Selection) {

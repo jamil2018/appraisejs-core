@@ -1,3 +1,5 @@
+import type { z } from 'zod'
+import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
 import { evaluateLocalRequestBoundary } from '@/lib/local-request-boundary'
 
 const loopbackHost = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::[1-9]\d{0,4})?$/i
@@ -35,4 +37,32 @@ export async function readSmallJson(request: Request, byteLimit: number) {
 
 export function localProposalJson(value: unknown) {
   return Response.json(value, { headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } })
+}
+
+function projectRequestId(request: Request) {
+  const search = new URL(request.url).searchParams
+  const id = search.get('project')
+  return id && search.size === 1 && expectsLocalJson(request) ? id : null
+}
+
+async function parseLocalBody<T extends z.ZodTypeAny>(request: Request, schema: T, byteLimit: number) {
+  return schema.safeParse(await readSmallJson(request, byteLimit).catch(() => null))
+}
+
+function matchingProject<T>(id: string, project: ActiveProjectContext | null, input: T) {
+  return project?.id === id ? { project, input } : null
+}
+
+export async function parseLocalProjectJson<T extends z.ZodTypeAny>(
+  request: Request,
+  schema: T,
+  byteLimit: number,
+  resolve: (id: string) => Promise<ActiveProjectContext>,
+): Promise<{ project: ActiveProjectContext; input: z.output<T> } | null> {
+  const id = projectRequestId(request)
+  if (!id) return null
+  const parsed = await parseLocalBody(request, schema, byteLimit)
+  if (!parsed.success) return null
+  const project = await resolve(id).catch(() => null)
+  return matchingProject(id, project, parsed.data)
 }

@@ -81,7 +81,9 @@ function SharedImpact({
   runner,
   choices,
   selected,
+  readOnly = false,
 }: {
+  readOnly?: boolean
   runner: Runner
   choices: { id: string; title: string; href: string }[]
   selected: string
@@ -99,7 +101,14 @@ function SharedImpact({
         ))}
       </ul>
       <ScenarioDetails title="Runner code and source">
-        <ScenarioCode path={runner.path} lines={runner.code.filter(line => !runner.registration.includes(line))} />
+        {readOnly ? (
+          <>
+            <p className="font-mono text-xs">{runner.path}</p>
+            <PullLines lines={runner.code} />
+          </>
+        ) : (
+          <ScenarioCode path={runner.path} lines={runner.code.filter(line => !runner.registration.includes(line))} />
+        )}
       </ScenarioDetails>
     </ScenarioDetails>
   )
@@ -127,6 +136,62 @@ function OtherChanges({ review, rawHref }: { review: ScenarioReview; rawHref: st
   )
 }
 
+function scenarioChoices(review: ScenarioReview, rawHref: string) {
+  return review.scenarios.map(({ id, title }) => {
+    const [path, search] = rawHref.split('?')
+    const query = new URLSearchParams(search)
+    query.set('group', 'scenario')
+    query.set('scenario', id)
+    return { id, title, href: path + '?' + query }
+  })
+}
+
+// A pull request is a read-only view of remote commits. Never attach a local proposal or thread to it.
+function PullLines({ lines }: { lines: Runner['code'] }) {
+  return (
+    <ol className="overflow-x-auto rounded bg-muted/40 p-2 font-mono text-xs">
+      {lines.map(item => (
+        <li className="whitespace-pre" key={[item.file, item.hunk, item.side, item.line].join(':')}>
+          <span className="mr-3 inline-block w-16 text-muted-foreground">
+            {item.side} {item.line}
+          </span>
+          {item.text}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+export function PullWalkthrough({
+  review,
+  selected,
+  rawHref,
+}: {
+  review: ScenarioReview
+  selected: Scenario
+  rawHref: string
+}) {
+  const choices = scenarioChoices(review, rawHref)
+  const runner = scenarioRunner(review, selected.id)
+  const changed = selected.steps.filter(step => step.code.length)
+  return (
+    <section aria-label="Pull request scenario" className="min-w-0 space-y-3 text-sm">
+      <ScenarioCarousel items={choices} selected={selected.id} />
+      <h3 className="font-semibold [overflow-wrap:anywhere]">{selected.title}</h3>
+      <p className="text-muted-foreground">Only lines matching this project’s exact exported test are grouped here.</p>
+      {changed.length > 0 && <p className="font-mono text-xs [overflow-wrap:anywhere]">{selected.path}</p>}
+      {changed.map((step, index) => (
+        <ScenarioDetails key={step.id} title={step.title} open={index === 0}>
+          <p>{step.explanation}</p>
+          <PullLines lines={step.code} />
+        </ScenarioDetails>
+      ))}
+      {runner && <SharedImpact runner={runner} choices={choices} selected={selected.id} readOnly />}
+      <OtherChanges review={review} rawHref={rawHref} />
+    </section>
+  )
+}
+
 export function ScenarioWalkthrough({
   review,
   selected,
@@ -144,13 +209,7 @@ export function ScenarioWalkthrough({
   initial?: ScenarioReference
   helper?: HelperReview | null
 }) {
-  const choices = review.scenarios.map(({ id, title }) => {
-    const [path, search] = rawHref.split('?')
-    const query = new URLSearchParams(search)
-    query.set('group', 'scenario')
-    query.set('scenario', id)
-    return { id, title, href: path + '?' + query }
-  })
+  const choices = scenarioChoices(review, rawHref)
   const runner = scenarioRunner(review, selected.id)
   return (
     <div className="min-w-0 space-y-3">

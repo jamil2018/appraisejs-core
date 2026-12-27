@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { stat } from 'node:fs/promises'
+import { open, stat, unlink } from 'node:fs/promises'
+import { join } from 'node:path'
 import { z } from 'zod'
 
 import { runGit, runGitAllowFailure } from '@/lib/repository-collaboration/git-runner'
@@ -7,7 +8,7 @@ import type { ActiveProjectContext } from '@/services/target-project/target-proj
 
 import { cliReply } from './gh-draft'
 import { githubCliExecutable, localCheckout } from './github-setup'
-import { readGithubSetupPreference } from './preferences'
+import { privateGithubDirectory, readGithubSetupPreference } from './preferences'
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/)
 const id = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
@@ -25,6 +26,13 @@ const side = z.object({ ref: z.string(), sha, repo: z.object({ id }) })
 const prs = z
   .array(z.object({ number: id, state: z.literal('open'), head: side, base: side, body: z.string().nullable() }))
   .max(1)
+const createdPull = z.object({
+  number: id,
+  state: z.literal('open'),
+  draft: z.literal(true),
+  head: side,
+  base: side,
+})
 type Action = 'push' | 'open-pr'
 type Relation = 'equal' | 'ahead' | 'behind' | 'diverged' | 'unknown'
 
@@ -33,6 +41,7 @@ export type BranchCard = {
   branch?: string
   repository?: string
   base?: string
+  tips?: { local: string; remote?: string; base: string }
   dirty?: boolean
   pull?: number
   next?: Action
@@ -132,7 +141,12 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
     throw new Error('Checkout changed')
   const state = head ? await classifyGitTips(path, checkout.head, head.commit.sha) : 'unpublished'
   const baseRelation = await classifyGitTips(path, checkout.head, base.commit.sha)
-  const eligible = !dirty && branch !== preference.branch && branch !== remote.default_branch && !head?.protected
+  const eligible =
+    !dirty &&
+    remote.permissions?.push === true &&
+    branch !== preference.branch &&
+    branch !== remote.default_branch &&
+    !head?.protected
   const next: Action | undefined =
     eligible && baseRelation === 'ahead'
       ? state === 'ahead' || state === 'unpublished'
@@ -141,6 +155,7 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
           ? 'open-pr'
           : undefined
       : undefined
+  const writeEnabled = process.env.APPRAISE_GITHUB_BRANCH_WRITE_ENABLED === '1'
   const fingerprint = createHash('sha256')
     .update(
       JSON.stringify({
@@ -154,6 +169,7 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
         dirty,
         pull,
         next,
+        writeEnabled,
       }),
     )
     .digest('hex')
@@ -162,10 +178,11 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
     branch,
     repository: name,
     base: preference.branch,
+    tips: { local: checkout.head, remote: head?.commit.sha, base: base.commit.sha },
     dirty,
     pull,
-    next: undefined,
-    held: Boolean(next),
+    next: writeEnabled ? next : undefined,
+    held: Boolean(next) && !writeEnabled,
     blocked:
       branch === preference.branch || branch === remote.default_branch
         ? 'base-branch'
@@ -175,11 +192,14 @@ async function inspect(project: ActiveProjectContext, verifyClean?: (path: strin
             ? 'base-history'
             : undefined,
   }
+  if (card.next) card.claimed = await branchClaimed(project, fingerprint)
+  if (card.claimed) card.next = undefined
   return {
     card,
     fingerprint,
     repositoryId: remote.id,
     accountId: user.id,
+    executable,
     head,
     base,
     local: checkout.head,
@@ -221,9 +241,160 @@ export async function reviewBranchChanges(
   }
 }
 
-export const confirmBranchChange: (
+function claimName(project: ActiveProjectContext, fingerprint: string) {
+  return createHash('sha256')
+    .update(JSON.stringify([project.id, project.canonicalIdentity, fingerprint]))
+    .digest('hex')
+}
+
+async function branchClaimed(project: ActiveProjectContext, fingerprint: string) {
+  try {
+    const directory = await privateGithubDirectory('github-branch-receipts', false)
+    const receipt = await stat(join(directory, claimName(project, fingerprint)))
+    return receipt.isFile() && (receipt.mode & 0o077) === 0
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
+async function claimBranch(project: ActiveProjectContext, fingerprint: string) {
+  const directory = await privateGithubDirectory('github-branch-receipts', true)
+  try {
+    const receipt = await open(join(directory, claimName(project, fingerprint)), 'wx', 0o600)
+    try {
+      await receipt.sync()
+    } finally {
+      await receipt.close()
+    }
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    throw error
+  }
+}
+
+async function releaseBranchClaim(project: ActiveProjectContext, fingerprint: string) {
+  const directory = await privateGithubDirectory('github-branch-receipts', false)
+  await unlink(join(directory, claimName(project, fingerprint)))
+}
+
+async function intendedPushOrigin(path: string, repository: string) {
+  const { stdout } = await runGit(path, { kind: 'remote-push-urls', remote: 'origin' })
+  const urls = stdout.trim().split(/\r?\n/)
+  if (urls.length !== 1) return false
+  const canonical = urls[0]
+    .replace(/\.git\/?$/i, '')
+    .replace(/\/$/, '')
+    .toLowerCase()
+  return [
+    'https://github.com/' + repository,
+    'git@github.com:' + repository,
+    'ssh://git@github.com/' + repository,
+  ].includes(canonical)
+}
+
+function sameProject(left: ActiveProjectContext, right: ActiveProjectContext) {
+  return (
+    left.id === right.id &&
+    left.kind === right.kind &&
+    left.canonicalIdentity === right.canonicalIdentity &&
+    left.canonicalPath === right.canonicalPath
+  )
+}
+
+type InspectedBranch = NonNullable<Awaited<ReturnType<typeof inspect>>>
+
+async function requestedReview(
+  project: ActiveProjectContext,
+  expected: string,
+  decision: Action,
+  activeProject: () => Promise<ActiveProjectContext>,
+) {
+  if (!sameProject(project, await activeProject())) return null
+  const review = await inspect(project)
+  return review?.fingerprint === expected && review.card.next === decision ? review : null
+}
+
+async function claimedReview(
+  project: ActiveProjectContext,
+  expected: string,
+  activeProject: () => Promise<ActiveProjectContext>,
+) {
+  if (!sameProject(project, await activeProject())) return null
+  const review = await inspect(project)
+  if (!review || review.fingerprint !== expected || !review.card.claimed || review.card.next) return null
+  return sameProject(project, await activeProject()) ? review : null
+}
+
+async function pushReviewedBranch(project: ActiveProjectContext, review: InspectedBranch): Promise<BranchActionResult> {
+  const path = project.canonicalPath!
+  const branch = review.card.branch!
+  const repository = review.card.repository!
+  try {
+    await runGit(path, { kind: 'push-commit', remote: 'origin', branch, commit: review.local })
+  } catch {
+    // The command can report failure after the remote accepted the push; read its tip either way.
+  }
+  const result = await inspect(project)
+  return result?.head?.commit.sha === review.local ? { status: 'pushed', branch, repository } : { status: 'unknown' }
+}
+
+function matchesCreatedPull(pull: z.infer<typeof createdPull>, review: InspectedBranch) {
+  return (
+    pull.head.ref === review.card.branch &&
+    pull.head.sha === review.local &&
+    pull.head.repo.id === review.repositoryId &&
+    pull.base.ref === review.card.base &&
+    pull.base.sha === review.base.commit.sha &&
+    pull.base.repo.id === review.repositoryId
+  )
+}
+
+async function openReviewedPull(project: ActiveProjectContext, review: InspectedBranch): Promise<BranchActionResult> {
+  const branch = review.card.branch!
+  const repository = review.card.repository!
+  const response = await cliReply(review.executable, '/repos/' + repository + '/pulls', {
+    title: 'Review ' + branch,
+    head: branch,
+    base: review.card.base,
+    body: 'Draft pull request opened from the reviewed AppraiseJS branch.',
+    draft: true,
+  })
+  if (response.status !== 201) return { status: 'unknown' }
+  const pull = createdPull.parse(JSON.parse(response.body))
+  if (!matchesCreatedPull(pull, review)) return { status: 'unknown' }
+  const result = await inspect(project)
+  return result?.card.pull === pull.number
+    ? { status: 'opened', branch, repository, pull: pull.number }
+    : { status: 'unknown' }
+}
+
+export async function confirmBranchChange(
   project: ActiveProjectContext,
   expected: string,
   decision: unknown,
   activeProject: () => Promise<ActiveProjectContext>,
-) => Promise<BranchActionResult> = async () => ({ status: 'stale' })
+): Promise<BranchActionResult> {
+  if (!/^[a-f0-9]{64}$/.test(expected) || (decision !== 'push' && decision !== 'open-pr')) return { status: 'stale' }
+  let claimed = false
+  let dispatched = false
+  try {
+    const reviewed = await requestedReview(project, expected, decision, activeProject)
+    if (!reviewed || !(await claimBranch(project, expected))) return { status: 'stale' }
+    claimed = true
+    const current = await claimedReview(project, expected, activeProject)
+    if (!current) return { status: 'stale' }
+    if (decision === 'push' && !(await intendedPushOrigin(project.canonicalPath!, reviewed.card.repository!)))
+      return { status: 'stale' }
+    dispatched = true
+    return decision === 'push' ? await pushReviewedBranch(project, reviewed) : await openReviewedPull(project, current)
+  } catch {
+    return { status: 'unknown' }
+  } finally {
+    if (claimed && !dispatched) {
+      // No Git or GitHub write was attempted; a fresh confirmation can safely retry this review.
+      await releaseBranchClaim(project, expected).catch(() => {})
+    }
+  }
+}

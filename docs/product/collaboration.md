@@ -71,6 +71,41 @@ either side changed and whether it passed since. Two tests can expect different 
 **Local code review** shows changed files in your checkout, including new files that Git does not track yet. It names
 conflicted files, and files it cannot show, such as large or binary ones. Files that may hold secrets are only counted.
 
+### Review a pull request by scenario
+
+After verifying GitHub read access in **Repository**, open **Changes**, enter a pull request number and
+choose **Open pull request**. Use an open pull request into your saved base branch in the same repository.
+
+**By scenario** appears when AppraiseJS can match changed lines to the current project's exact Playwright
+export. It checks the manifest and source on each available side of the diff. Expand **Shared Playwright
+runner** to see the affected scenarios. Use **Other changes → Open exact file diff** to inspect unlinked
+lines. If the export or revision cannot be verified, use **By file**. Comments and checks remain available
+in both views. Reviewing the pull request does not change it.
+
+### Review a shared helper proposal
+
+In a local **By scenario** review with two or more matching route and title checks, open **Verify route and
+title**. Check the affected scenarios, choose separate arguments or named fields and select **Request shared helper proposal**.
+The job stays queued until you choose **Generate proposal** or **Cancel job**. You can reopen the same
+review after a reload.
+
+Inspect the proposed signature and each caller. To compare the other call style, choose **Revise proposal**
+and generate the next revision. Each review holds up to 12 revisions. Canceling a pending job leaves completed revisions intact. Proposals are
+local review drafts. They do not edit files, publish changes or start tests.
+
+### Push a feature branch and open a draft pull request
+
+The host must enable GitHub CLI reads with `APPRAISE_GITHUB_CLI_ENABLED=1` and separately opt in with
+`APPRAISE_GITHUB_BRANCH_WRITE_ENABLED=1`. Restart the app after changing these settings. Verify GitHub
+read access in **Repository**. Git must be able to push to the connected origin and the signed-in GitHub
+account must have push access.
+
+In **Changes**, choose **Review GitHub branch**. Check the repository, branch and base. Expand **Reviewed commits** to compare the local, GitHub and base revisions. For a
+clean feature branch ahead of its base, confirm **Push branch** if offered. Recheck the branch when the
+push finishes. Once GitHub matches the reviewed commit, confirm **Open pull request** separately to create
+a draft. Neither action merges a branch. If AppraiseJS cannot confirm the result, check the branch and
+open pull requests on GitHub before taking any further action.
+
 ## Recovery steps
 
 - **A publish stopped after the commit:** the review says which step stopped and why. Fix the cause, then press

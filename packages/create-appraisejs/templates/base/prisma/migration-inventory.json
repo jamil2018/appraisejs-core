@@ -520,6 +520,14 @@
     {
       "name": "20261226120000_journey_autonomy",
       "checksum": "35afad5abf2c1ed72eb9ce2b0b093c6230bc892a50b31b4d49e8d12e9e74fa66"
+    },
+    {
+      "name": "20261227120000_authoring_manual_publication",
+      "checksum": "bbe3e828444f6e9dc1f9f80e9ffb4246c8d37dfa4a1dc66ff4d253affca0ed4e"
+    },
+    {
+      "name": "20261227130000_scenario_helper_proposal_jobs",
+      "checksum": "b0542c89aa8ba5ae6ba2bf231043ac3764aab6400b9162eac401039d8bd7d147"
     }
   ]
 }

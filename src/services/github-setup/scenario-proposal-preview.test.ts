@@ -35,8 +35,18 @@ const files = playwrightProjectFiles(project.id, [
   },
 ])
 const exported = {
+  leftOut: [],
   files,
-  scenarios: [{ scenarioRevisionId, journeyId: 'journey', title: 'Receipt', intent: ['Verify the title'] }],
+  scenarios: [
+    {
+      scenarioRevisionId,
+      testCaseId: 'case',
+      changesData: false,
+      journeyId: 'journey',
+      title: 'Receipt',
+      intent: ['Verify the title'],
+    },
+  ],
   review: new Map([[scenarioRevisionId, compiled.reviewSteps]]),
   plans: new Map([[scenarioRevisionId, steps]]),
   approvedContentHashes: new Map([[scenarioRevisionId, 'sha256:' + '7'.repeat(64)]]),

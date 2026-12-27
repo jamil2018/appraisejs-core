@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import type { HelperReview } from '@/services/github-setup/scenario-helper-review'
+import { ScenarioHelperProposalJobs } from './scenario-helper-proposal-jobs'
 
 export function ScenarioHelpers({
   helper,
@@ -155,6 +156,7 @@ export function ScenarioHelpers({
               {error}
             </p>
           )}
+          <ScenarioHelperProposalJobs helper={helper} projectId={projectId} view={view} />
           <div className="space-y-2">
             <p className="text-xs text-muted-foreground">
               Sharing requires independent review of this exact revision and its callers.

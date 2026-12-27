@@ -5,7 +5,7 @@ import { requireActiveProjectForMutation } from '@/lib/active-project'
 import { withProjectScope } from '@/lib/project-scope'
 import { authoringHref, withAuthoringReturn } from '@/lib/authoring-location'
 import { readEditorHandoff } from '@/services/conversation/editor-handoff'
-import { getScenarioDraft } from '@/services/authoring/scenario-draft-service'
+import { getScenarioDraft, reviewManualScenarioDraft } from '@/services/authoring/scenario-draft-service'
 import { listAuthoringModules } from '@/services/authoring/authoring-browser'
 import { createTagAction } from '@/actions/tags/tag-actions'
 import { createTestSuiteAction } from '@/actions/test-suite/test-suite-actions'
@@ -28,6 +28,7 @@ import {
   getTestCaseRouteLoadError,
   loadTestCaseFormResourceResponses,
 } from '../../../test-cases/test-case-route-resource-helpers'
+import { PublishScenarioDraftReview } from './publish-scenario-draft-review'
 
 async function loadScenarioCopy(projectId: string, scenarioId: string, suiteId?: string) {
   if (!isSharedResourceId(scenarioId)) notFound()
@@ -62,7 +63,14 @@ export default async function ScenarioDraftPage({
   searchParams,
 }: {
   params: Promise<{ draftId: string }>
-  searchParams: Promise<{ suite?: string; module?: string; fromScenario?: string; fromChat?: string; offer?: string }>
+  searchParams: Promise<{
+    suite?: string
+    module?: string
+    fromScenario?: string
+    fromChat?: string
+    offer?: string
+    review?: string
+  }>
 }) {
   const [project, { draftId }, query] = await Promise.all([requireActiveProjectForMutation(), params, searchParams])
   if (query.fromScenario !== undefined && draftId !== 'new') notFound()
@@ -131,10 +139,100 @@ export default async function ScenarioDraftPage({
       </div>
     )
   }
+  if (draft && query.review === '1') {
+    const review = selectedSuite
+      ? await reviewManualScenarioDraft(project.id, draft.id).catch(error => {
+          if (error instanceof ServiceError && (error.code === 'CONFLICT' || error.code === 'NOT_FOUND')) return null
+          throw error
+        })
+      : null
+    if (!review) {
+      return (
+        <div className="space-y-3">
+          <PageHeader>Saved review unavailable</PageHeader>
+          <p role="status">
+            The saved draft or its intended suite changed. Reload the draft before reviewing it again.
+          </p>
+          <Link
+            href={withProjectScope('/authoring/drafts/' + encodeURIComponent(draft.id), project.id)}
+            className="app-focus inline-block text-sm text-info underline"
+          >
+            Return to saved draft
+          </Link>
+        </div>
+      )
+    }
+    return (
+      <div className="space-y-4">
+        <Link
+          href={withProjectScope('/authoring/drafts/' + encodeURIComponent(draft.id), project.id)}
+          className="app-focus inline-block text-sm text-info underline"
+        >
+          Back to draft editor
+        </Link>
+        <PageHeader>Review saved scenario</PageHeader>
+        <p className="text-sm text-muted-foreground">
+          Review version {review.selection.draftVersion} as saved. Editor changes must be saved before they can appear
+          here.
+        </p>
+        <section aria-label="Saved scenario review" className="app-subtle-surface space-y-3 rounded-xl border p-4">
+          <div>
+            <h2 className="font-semibold">{review.content.title}</h2>
+            <p className="text-sm">{review.content.description || 'No description'}</p>
+          </div>
+          <p className="text-sm">
+            Suite: {review.suite.module.name} / {review.suite.name}
+          </p>
+          <p className="text-sm">
+            {review.content.tagIds.length} tags · {review.content.steps.length} steps ·{' '}
+            {review.content.flowBlocks.length} groups
+          </p>
+          {review.content.tagIds.length > 0 && (
+            <p className="break-all text-xs">Tag references: {review.content.tagIds.join(', ')}</p>
+          )}
+          <ol className="space-y-2">
+            {review.content.steps
+              .toSorted((a, b) => a.order - b.order)
+              .map(step => (
+                <li key={step.nodeId} className="rounded-lg border p-3 text-sm">
+                  <p className="font-medium">{step.label}</p>
+                  <p>{step.gherkinStep}</p>
+                  <p className="break-all text-xs text-muted-foreground">
+                    Definition: {step.invocation.step.id} · {step.invocation.step.version}
+                  </p>
+                  <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all text-xs">
+                    {JSON.stringify({ inputs: step.invocation.inputs, parameters: step.parameters }, null, 2)}
+                  </pre>
+                </li>
+              ))}
+          </ol>
+          {review.content.flowBlocks.map(block => (
+            <p key={block.id} className="text-xs">
+              Group: {block.name} · {block.nodeIds.length} steps
+            </p>
+          ))}
+          <details className="text-xs">
+            <summary className="app-focus cursor-pointer">Exact saved content</summary>
+            <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all">
+              {JSON.stringify(review.content, null, 2)}
+            </pre>
+          </details>
+        </section>
+        <PublishScenarioDraftReview
+          key={review.reviewHash}
+          selection={review.selection}
+          reviewHash={review.reviewHash}
+          canPublish={review.content.steps.length > 0}
+        />
+      </div>
+    )
+  }
   const steps = details?.steps ?? []
   const defaultNodesOrder: NodeOrderMap = Object.fromEntries(steps.map(step => [step.nodeId, step]))
-  const responses = await loadTestCaseFormResourceResponses()
-  const definitions = await listReferencedStepDefinitionOptionsAction(steps.map(step => step.invocation.step))
+  const [responses, definitions] = await Promise.all([
+    loadTestCaseFormResourceResponses(),
+    listReferencedStepDefinitionOptionsAction(steps.map(step => step.invocation.step)),
+  ])
   const resources = getTestCaseFormRouteResources({ ...responses, editorDefinitionsResponse: definitions })
   const loadError = getTestCaseRouteLoadError([...Object.values(responses), definitions])
   const moduleNames = new Map(modules.map(module => [module.id, module.label]))
@@ -160,6 +258,14 @@ export default async function ScenarioDraftPage({
         )}
         <p className="text-sm text-muted-foreground">This scenario can run after it is published to a suite.</p>
       </div>
+      {draft && selectedSuite && (
+        <Link
+          href={withProjectScope('/authoring/drafts/' + encodeURIComponent(draft.id) + '?review=1', project.id)}
+          className="app-focus inline-block text-sm text-info underline"
+        >
+          Review saved draft for publication
+        </Link>
+      )}
       {query.fromScenario === undefined && draftId === 'new' && (
         <Link
           href={withAuthoringReturn(withProjectScope('/test-cases/create-from-template', project.id), back)}

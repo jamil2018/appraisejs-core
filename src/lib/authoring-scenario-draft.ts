@@ -53,3 +53,14 @@ export const saveScenarioDraftSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
 ])
+
+export const publishManualScenarioDraftSchema = z
+  .object({
+    projectId: id,
+    draftId: z.guid(),
+    draftVersion: z.number().int().positive(),
+    suiteId: id,
+    requestId: z.guid(),
+    reviewHash: z.string().regex(/^[0-9a-f]{64}$/),
+  })
+  .strict()

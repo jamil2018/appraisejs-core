@@ -13,7 +13,7 @@ import { readPullCodeReview, readPullReviewScope } from '@/services/github-setup
 import type { ActiveProjectContext } from '@/services/target-project/target-project-service'
 
 import { ReviewFiles } from './review-files'
-import { ScenarioWalkthrough } from './scenario-walkthrough'
+import { PullWalkthrough, ScenarioWalkthrough } from './scenario-walkthrough'
 
 const card = 'min-w-0 space-y-3 rounded-xl border border-border/60 bg-card/35 p-4 sm:p-5'
 const path = '/collaboration/changes'
@@ -69,9 +69,13 @@ function verifiedScenario(review: ScenarioReview | null, selection: ScenarioSele
 
 function scenarioHref(projectId: string, view: string, review: ScenarioReview | null, selected: Scenario | undefined) {
   const params = new URLSearchParams({ view })
-  if (review) params.set('snapshot', review.revision)
-  if (selected) params.set('scenario', selected.id)
+  if (review) appendScenario(params, review, selected)
   return withProjectScope(path + '?' + params, projectId)
+}
+
+function appendScenario(params: URLSearchParams, review: ScenarioReview, selected: Scenario | undefined) {
+  params.set('snapshot', review.revision)
+  if (selected) params.set('scenario', selected.id)
 }
 
 function ReviewGrouping({ href, scenario }: { href?: string; scenario: boolean }) {
@@ -374,7 +378,28 @@ function PullComments({ notes, notesComplete }: Pick<PullObservation, 'notes' | 
   )
 }
 
-function PullFacts({ status, projectId }: { status: PullObservation; projectId: string }) {
+function pullGrouping(href: string, review: ScenarioReview | null, grouping: ScenarioSelection) {
+  if (!review) return {}
+  const selected = verifiedScenario(review, grouping)
+  const query = new URLSearchParams()
+  appendScenario(query, review, selected)
+  const rawHref = href + '&' + query
+  const walkthrough = grouping.group && selected ? { review, selected, rawHref } : undefined
+  return { rawHref, walkthrough }
+}
+
+function PullFacts({
+  status,
+  projectId,
+  grouping,
+  href,
+}: {
+  status: PullObservation
+  projectId: string
+  grouping: ScenarioSelection
+  href: string
+}) {
+  const { rawHref, walkthrough } = pullGrouping(href, status.scenarios, grouping)
   return (
     <>
       <p className="text-sm [overflow-wrap:anywhere]">
@@ -382,7 +407,13 @@ function PullFacts({ status, projectId }: { status: PullObservation; projectId: 
       </p>
       <h3 className="text-base font-medium [overflow-wrap:anywhere]">{status.title}</h3>
       {status.summary && <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{status.summary}</p>}
-      <ReviewFiles projectId={projectId} selection={'pull:' + status.number} snapshot={status.snapshot} />
+      <ReviewGrouping href={rawHref} scenario={Boolean(walkthrough)} />
+      <ReviewNotice group={grouping.group} showing={Boolean(walkthrough)} matched={Boolean(walkthrough)} />
+      {walkthrough ? (
+        <PullWalkthrough {...walkthrough} />
+      ) : (
+        <ReviewFiles projectId={projectId} selection={'pull:' + status.number} snapshot={status.snapshot} />
+      )}
       {!status.fileListVerified && (
         <p role="status" className="text-sm">
           The complete changed-file list could not be verified for this pull request.
@@ -429,10 +460,12 @@ function PullLinks({
 
 export async function HostedCodeReview({
   project,
+  grouping,
   selection,
 }: {
   project: ActiveProjectContext
   selection: { number: unknown; scope: unknown }
+  grouping: ScenarioSelection
 }) {
   const status = await readPullCodeReview(project, selection)
   return (
@@ -441,7 +474,12 @@ export async function HostedCodeReview({
         GitHub pull request
       </h2>
       {status.state === 'observed' ? (
-        <PullFacts projectId={project.id} status={status} />
+        <PullFacts
+          projectId={project.id}
+          status={status}
+          grouping={grouping}
+          href={checkedPullHref(project.id, selection)}
+        />
       ) : (
         <p role="status" className="text-sm">
           {recovery[status.state]}

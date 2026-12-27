@@ -43,8 +43,9 @@ Changes. Agent delivery, shared-helper edits, new locator-based text assertions,
 are unavailable. **Preview revision request** lists queued notes and the declared shared impact without
 launching work.
 
-Use the pull-request number
-to read an open PR from the connected repository into the saved base branch, including available files,
+See [Git collaboration](product/collaboration.md#review-a-pull-request-by-scenario) for scenario grouping,
+local shared helper proposal jobs and the separate opt-in for GitHub branch writes. Use the pull-request
+number to read an open PR from the connected repository into the saved base branch, including available files,
 comments, and check runs for the PR head. See GitHub for required checks and merge readiness. Open saved
 collaboration operations from Changes or Chat.
 
