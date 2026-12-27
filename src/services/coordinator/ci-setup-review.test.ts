@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -8,7 +8,7 @@ import { playwrightProjectFiles, playwrightProjectFingerprint } from '@/lib/proj
 import { reviewCiSetup } from './ci-setup-review'
 
 async function fixture() {
-  const path = await mkdtemp(join(tmpdir(), 'ci-checkout-review-'))
+  const path = await mkdtemp(join(await realpath(tmpdir()), 'ci-checkout-review-'))
   const git = (...args: string[]) => execFileSync('git', args, { cwd: path, encoding: 'utf8' })
   git('init', '-q', '-b', 'main')
   await mkdir(join(path, '.github/workflows'), { recursive: true })
