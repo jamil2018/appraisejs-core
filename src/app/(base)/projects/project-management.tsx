@@ -128,8 +128,8 @@ export default function ProjectManagement({
             </Button>
           </CollectionEmpty>
         ) : (
-          <Table scrollLabel="Projects" role="table" className="block min-w-0 lg:table">
-            <TableHeader role="rowgroup" className="sr-only lg:not-sr-only">
+          <Table scrollLabel="Projects" role="table" className="block min-w-0 xl:table">
+            <TableHeader role="rowgroup" className="sr-only xl:not-sr-only">
               <TableRow role="row">
                 <TableHead role="columnheader" scope="col">
                   Project
@@ -150,7 +150,7 @@ export default function ProjectManagement({
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody role="rowgroup" className="block lg:table-row-group">
+            <TableBody role="rowgroup" className="block xl:table-row-group">
               {filteredProjects.map(project => (
                 <ProjectRow
                   key={project.id + (settingsProjectId === project.id ? '-settings' : '')}
@@ -189,8 +189,8 @@ function ProjectRow({
   const [isPending, startTransition] = useTransition()
 
   return (
-    <TableRow role="row" className="grid gap-2 px-1 py-3 hover:bg-transparent lg:table-row lg:hover:bg-accent/40">
-      <TableCell role="cell" className="min-w-0 p-0 lg:min-w-48 lg:px-3 lg:py-2">
+    <TableRow role="row" className="grid gap-2 px-1 py-3 hover:bg-transparent xl:table-row xl:hover:bg-accent/40">
+      <TableCell role="cell" className="min-w-0 p-0 xl:min-w-48 xl:px-3 xl:py-2">
         <div className="break-words font-medium">
           {project.displayName}
           {active && (
@@ -203,28 +203,28 @@ function ProjectRow({
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{project.description}</p>
         ) : null}
       </TableCell>
-      <TableCell role="cell" className="min-w-0 max-w-md p-0 lg:min-w-56 lg:px-3 lg:py-2">
-        <span aria-hidden="true" className="mb-0.5 block text-xs text-muted-foreground lg:hidden">
+      <TableCell role="cell" className="min-w-0 max-w-md p-0 xl:min-w-56 xl:px-3 xl:py-2">
+        <span aria-hidden="true" className="mb-0.5 block text-xs text-muted-foreground xl:hidden">
           Target identity
         </span>
         <span className="font-mono text-xs [overflow-wrap:anywhere]">{projectIdentityLabel(project)}</span>
       </TableCell>
       <TableCell
         role="cell"
-        className="p-0 text-xs text-muted-foreground lg:whitespace-nowrap lg:px-3 lg:py-2 lg:text-sm"
+        className="p-0 text-xs text-muted-foreground xl:whitespace-nowrap xl:px-3 xl:py-2 xl:text-sm"
       >
-        <span aria-hidden="true" className="mr-1 lg:hidden">
+        <span aria-hidden="true" className="mr-1 xl:hidden">
           Last detected
         </span>
         {projectDateFormatter.format(new Date(project.lastDetectedAt))}
       </TableCell>
       {showPreflight ? (
-        <TableCell role="cell" className="p-0 lg:px-3 lg:py-2">
+        <TableCell role="cell" className="p-0 xl:px-3 xl:py-2">
           <AgentPreflightDialog receipt={project.preflight} initiallyOpen={highlightPreflight} />
         </TableCell>
       ) : null}
-      <TableCell role="cell" className="p-0 lg:px-3 lg:py-2">
-        <div className="flex flex-wrap gap-2 lg:flex-nowrap lg:justify-end">
+      <TableCell role="cell" className="p-0 xl:px-3 xl:py-2">
+        <div className="flex flex-wrap gap-2 xl:flex-nowrap xl:justify-end">
           <EditProjectDialog
             project={project}
             initiallyOpen={openSettings}

@@ -83,7 +83,7 @@ export const reportViewTableCols: ColumnDef<ReportTestCaseWithRelations>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Test Case Title" />,
     cell: ({ row }) => {
       return (
-        <div>
+        <div className="min-w-48 [overflow-wrap:anywhere]">
           <div className="font-medium">{row.original.testRunTestCase.testCase.title}</div>
           {row.original.testRunTestCase.testSuite && (
             <div className="mt-1 text-xs text-muted-foreground">

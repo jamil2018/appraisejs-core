@@ -381,7 +381,7 @@ function ScenarioFilters({
           </SelectContent>
         </Select>
       </div>
-      <div className="min-w-28 flex-1 sm:max-w-36">
+      <div className="min-w-36 flex-1 sm:max-w-40">
         <label className="sr-only" htmlFor="authoring-outcome-filter">
           Last result
         </label>
@@ -465,7 +465,7 @@ function ScenarioTable({
                 </Link>
                 {!row._count.steps && <p className="text-xs text-muted-foreground">No steps yet</p>}
               </TableCell>
-              <TableCell className="min-w-56">
+              <TableCell className="min-w-48">
                 {row.TestSuite.length ? (
                   <ul>
                     {row.TestSuite.map(suite => (
