@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PrismaClient } from '@prisma/client'
@@ -16,7 +16,7 @@ import { reviewCiSetup } from './ci-setup-review'
 import { exportPlaywrightProject } from './playwright-project-export'
 
 async function checkoutFixture(projectId = 'fixture-project', exportBundle?: () => Promise<Map<string, string>>) {
-  const path = await mkdtemp(join(tmpdir(), 'ci-draft-transaction-'))
+  const path = await mkdtemp(join(await realpath(tmpdir()), 'ci-draft-transaction-'))
   const git = (...args: string[]) =>
     execFileSync('git', args, {
       cwd: path,
@@ -188,7 +188,7 @@ it('preserves a conflicting draft branch and creates no receipt', async () => {
 it.runIf(process.env.APPRAISE_PREPARED_EXPORT_FIXTURE)(
   'commits the exact existing approved Playwright project in a disposable Git repository',
   async () => {
-    const storage = await mkdtemp(join(tmpdir(), 'ci-draft-evidence-'))
+    const storage = await mkdtemp(join(await realpath(tmpdir()), 'ci-draft-evidence-'))
     const file = join(storage, 'copy.db')
     await copyFile(process.env.APPRAISE_PREPARED_EXPORT_FIXTURE!, file)
     const client = new PrismaClient({ datasources: { db: { url: 'file:' + file } } })

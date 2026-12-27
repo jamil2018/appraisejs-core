@@ -1,9 +1,9 @@
 import { it, expect, vi } from 'vitest'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { JourneyProjectExport } from '@prisma/client'
-import { digestBytes } from './project-export-file'
+import { digestBytes, publishSingle, withOutput } from './project-export-file'
 import { projectDiff } from './project-export-diff'
 import { projectExport, exportHistory } from './project-export'
 
@@ -50,7 +50,7 @@ async function preview() {
   return state.confirmation
 }
 it('uses actual local bytes, rejects stale source or destination and keeps separate redacted receipts', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'appraise-export-'))
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-export-'))
   try {
     const rows: JourneyProjectExport[] = []
     mocks.insert.mockImplementation(({ data }) => rows.push(data))
@@ -79,6 +79,24 @@ it('uses actual local bytes, rejects stale source or destination and keeps separ
     expect(exportHistory([])).toEqual([])
     rows[1].evidenceHash = 'invalid'
     expect(exportHistory(rows)[0]).toBeNull()
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+it('keeps writing to the reviewed folder when it is swapped, and refuses a linked folder', async () => {
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), 'appraise-export-'))
+  try {
+    const dest = path.join(root, 'appraise-tests')
+    const source = Buffer.from('// reviewed')
+    await mkdir(path.join(root, 'elsewhere'))
+    await withOutput(root, 'case-1.playwright.cjs', true, async file => {
+      await rename(dest, path.join(root, 'moved'))
+      await symlink(path.join(root, 'elsewhere'), dest)
+      await publishSingle(file!, source, null)
+    })
+    expect(await readdir(path.join(root, 'moved'))).toEqual(['case-1.playwright.cjs'])
+    expect(await readdir(path.join(root, 'elsewhere'))).toEqual([])
+    await expect(withOutput(root, 'case-1.playwright.cjs', true, async () => null)).rejects.toThrow()
   } finally {
     await rm(root, { recursive: true, force: true })
   }

@@ -1,4 +1,5 @@
 import { constants as flags, promises as fs } from 'node:fs'
+import type { FileHandle } from 'node:fs/promises'
 import { randomUUID, createHash } from 'node:crypto'
 import path from 'node:path'
 
@@ -41,8 +42,27 @@ async function directory(root: string, create: boolean) {
   return dest
 }
 
+// Name the opened directory itself, so a later rename or link swap cannot
+// redirect a write. macOS cannot resolve names below /dev/fd, but it opens
+// a directory by device and inode, which the open handle keeps in use.
+async function anchorOf(handle: FileHandle, dest: string) {
+  if (process.platform !== 'darwin') {
+    const anchor = (process.platform === 'linux' ? '/proc/self/fd/' : '/dev/fd/') + handle.fd
+    if ((await fs.realpath(anchor)) !== dest) throw invalid()
+    return anchor
+  }
+  const opened = await handle.stat({ bigint: true })
+  const anchor = `/.vol/${opened.dev}/${opened.ino}`
+  for (const name of [dest, anchor]) {
+    const found = await fs.lstat(name, { bigint: true })
+    if (!found.isDirectory() || found.dev !== opened.dev || found.ino !== opened.ino) throw invalid()
+  }
+  if ((await fs.realpath(dest)) !== dest) throw invalid()
+  return anchor
+}
+
 // Pin the directory during rename and link. Refuse writes where this
-// platform does not expose an anchored directory descriptor.
+// platform does not expose an anchored directory.
 export async function withOutput<T>(
   root: string,
   name: string,
@@ -54,9 +74,7 @@ export async function withOutput<T>(
   if (!dest) return fn(null)
   const handle = await fs.open(dest, flags.O_DIRECTORY | flags.O_NOFOLLOW | flags.O_RDONLY)
   try {
-    const anchor = process.platform === 'linux' ? '/proc/self/fd/' + handle.fd : '/dev/fd/' + handle.fd
-    if ((await fs.realpath(anchor)) !== dest) throw invalid()
-    return await fn(path.join(anchor, name))
+    return await fn(path.join(await anchorOf(handle, dest), name))
   } finally {
     await handle.close()
   }
