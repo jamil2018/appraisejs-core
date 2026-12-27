@@ -107,6 +107,8 @@ again. A test that broke and stayed broken is not flaky. The count updates the n
    before following the report link. Avoid relying on the newest report if several runs overlap.
 2. Find the suite and scenario. Check the navigation result, then the heading assertion.
    On failure, read the first failing step and compare the expected text with the observed page.
+   A screenshot may be unavailable. If only a setup or cleanup hook failed, check the run logs for that hook.
+   A previous pass alone cannot tell you why a hook failed.
    A skipped check leaves that behavior unverified.
 3. If the report is missing, inspect the technical logs on the run details page. Record the run ID
    and any setup error. Treat missing evidence as unresolved. Preserve the original run when retesting.

@@ -208,7 +208,7 @@ function earlierSummary(earlier: readonly EarlierRun[]) {
   return `It passed in ${passed} of its last ${earlier.length} runs before this one`
 }
 
-const step = 'Open the failed step and compare its screenshot and error with the page.'
+const step = 'Open the failed step and compare the recorded error with the page.'
 
 /**
  * Sort one failure. Every label except an environment or permission problem needs an earlier pass of the same

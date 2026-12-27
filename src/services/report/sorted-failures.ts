@@ -84,7 +84,7 @@ const failureSelect = {
         orderBy: { order: 'asc' },
         select: { id: true, keyword: true, name: true, order: true, status: true, errorMessage: true },
       },
-      hooks: { where: { status: 'FAILED' }, select: { errorMessage: true } },
+      hooks: { where: { status: 'FAILED' }, select: { keyword: true, errorMessage: true } },
     },
   },
 } satisfies Prisma.ReportTestCaseSelect
@@ -95,10 +95,34 @@ function readFailedStep(recorded: RecordedCase | undefined) {
   const steps = recorded?.reportScenario?.steps ?? []
   const index = steps.findIndex(step => step.status === 'FAILED')
   const step = steps[index]
-  const message = step ? step.errorMessage : recorded?.reportScenario?.hooks[0]?.errorMessage
+  if (!step) {
+    const hook = recorded?.reportScenario?.hooks[0]
+    return { hook: hook?.keyword, key: null, message: hook?.errorMessage, checkingStep: false }
+  }
   // "And" and "But" continue the step before them.
   const keyword = steps.slice(0, index + 1).findLast(item => item.keyword !== 'AND' && item.keyword !== 'BUT')?.keyword
-  return { id: step?.id, key: step ? `${step.order} ${step.name}` : null, message, checkingStep: keyword === 'THEN' }
+  return {
+    id: step.id,
+    key: `${step.order} ${step.name}`,
+    message: step.errorMessage,
+    checkingStep: keyword === 'THEN',
+  }
+}
+
+function describeHookFailure(
+  failure: SortedFailure,
+  hook: string | undefined,
+  reviewed: ReviewedCause | null,
+): SortedFailure {
+  if (hook !== 'BEFORE' && hook !== 'AFTER') return failure
+  if (failure.kind === 'PERMISSION' || failure.kind === 'ENVIRONMENT') return failure
+  const stage = hook === 'BEFORE' ? 'setup' : 'cleanup'
+  return {
+    kind: failure.kind,
+    why: reviewed ? failure.why : 'No test step failed. The hook error alone does not establish the cause.',
+    happened: `The ${stage} hook failed.`,
+    next: `Check the ${stage} hook error in the run logs before retrying.`,
+  }
 }
 
 async function readEarlierLinks(
@@ -226,7 +250,8 @@ export async function readSortedFailures(
       const { testCaseId } = item.testRunTestCase
       const failed = readFailedStep(item)
       const earlier = links.flatMap((link): EarlierRun[] => {
-        if (link.testCaseId !== testCaseId) return []
+        // The test identity does not cover setup and cleanup code.
+        if (failed.hook || link.testCaseId !== testCaseId) return []
         if (testIdentity(snapshots.get(link.testRunId) ?? null, testCaseId) !== identities.get(testCaseId)) return []
         if (link.result === 'PASSED') return ['PASSED']
         const previous = readFailedStep(link.reportTestCases[0])
@@ -241,7 +266,11 @@ export async function readSortedFailures(
       return {
         testRunTestCaseId: item.testRunTestCaseId,
         reportStepId: failed.id,
-        failure: reviewed ? sortFailure({ ...failed, earlier, reviewed }) : recorded,
+        failure: describeHookFailure(
+          reviewed ? sortFailure({ ...failed, earlier, reviewed }) : recorded,
+          failed.hook,
+          reviewed,
+        ),
       }
     }),
   )
