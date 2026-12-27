@@ -22,6 +22,8 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
 3. In **Scenario design**, compare each proposed action and assertion with the criteria. Resolve unclear
    questions and check exclusions. Approve only the scenarios you intend. A scenario that
    changes data, such as adding an item to a cart, says so. Design checks never send that change.
+   Use **Comment** to leave a note with **Add comment** on a scenario or **Add portfolio comment**
+   for the whole set. Mark it as a **Blocking comment** if it must be addressed before approval.
    If a rejected draft has used all available attempts and no correction is available, Appraise explains
    the limit. The assignment cannot issue another request. Your earlier approvals stay on the timeline.
    For a changing catalog, specify how to pick a record and what should match it. For example, search for
