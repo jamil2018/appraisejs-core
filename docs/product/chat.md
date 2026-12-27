@@ -11,6 +11,12 @@ and a validated summary to the selected provider. See [command data boundaries](
 
 Select the project, then ask “Check the latest test results for password reset”. Use a saved module, suite or scenario name for the most precise match. Chat shows matching test counts separately from the whole run and links to available records. A newer pending run can appear before an older completed run. A title-only match cannot establish a feature pass. See [feature results](../chat-project-tools.md#feature-results).
 
+## Ask why a run failed
+
+Ask “Why did it fail?” in the Journey’s own chat. Appraise answers from that Journey’s latest finished run, so you do
+not need to attach anything. If you asked about an older run and a newer one has since finished, the answer is about
+the newer one. In a project chat, ask “Show recent failed runs” first, or attach the run.
+
 ## Connect a provider
 
 Provider workflows are previews. Live qualification is pending. Use authorized test data only.
