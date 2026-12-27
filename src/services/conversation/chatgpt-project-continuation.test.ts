@@ -241,3 +241,63 @@ it('finishes the reply when a discovery uses the last call', async () => {
   expect(result).toMatchObject({ status: 'grounded', text: names.join('\n\n') })
   expect(continuation.mock.calls.map(([, allowTools]) => allowTools)).toEqual([true, true, true, false])
 })
+
+it('accepts a repeated discovery of a group that is already open', async () => {
+  const { createChatCatalogue } = await import('./chat-catalogue')
+  const name = 'latest_saved_report'
+  const execute = vi.fn<ProjectChatTools['execute']>().mockResolvedValue(reply('Report'))
+  const tools: ProjectChatTools = {
+    execute,
+    capabilities: [{ name, kind: 'read', output: 'local only' }],
+    definitions: [
+      {
+        type: 'function',
+        name,
+        description: name,
+        strict: true,
+        parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+      },
+    ],
+  }
+  const catalogue = createChatCatalogue(tools)
+  // An earlier message can leave the group open before this turn starts.
+  catalogue.discover(['reports'])
+  const steps = [[call('2', 'discover_tools', '{"categories":["reports"]}')], [message('done')]]
+  const result = await settleProjectChat(
+    [call('1', name)],
+    [],
+    tools,
+    async () => true,
+    new AbortController().signal,
+    async () => steps.shift(),
+    undefined,
+    catalogue,
+  )
+  expect(result).toMatchObject({ status: 'grounded', text: 'Report' })
+})
+
+it('lets ChatGPT correct or drop a follow-up with invalid arguments', async () => {
+  const { run, execute, continuation } = setup()
+  execute
+    .mockResolvedValueOnce(reply('Found four tests.'))
+    .mockResolvedValueOnce({ status: 'invalid' })
+    .mockResolvedValueOnce(reply('Found one test.'))
+  continuation
+    .mockResolvedValueOnce([call('second', 'lookup', '{"query":""}')])
+    .mockResolvedValueOnce([call('third', 'lookup', '{"query":"Express"}')])
+    .mockResolvedValueOnce([message('done')])
+  expect(await run([call('first', 'lookup')])).toMatchObject({
+    status: 'grounded',
+    text: 'Found four tests.\n\nFound one test.',
+  })
+  expect(continuation.mock.calls[1]![0].at(-1)).toEqual({
+    type: 'function_call_output',
+    call_id: 'second',
+    output: '{"status":"invalid"}',
+  })
+  expect(continuation.mock.calls.map(([, allowTools]) => allowTools)).toEqual([true, true, true])
+
+  const first = setup()
+  first.execute.mockResolvedValueOnce({ status: 'invalid' })
+  expect(await first.run([call('first', 'lookup')])).toEqual({ status: 'invalid_tool' })
+})

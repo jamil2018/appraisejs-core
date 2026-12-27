@@ -83,7 +83,7 @@ if (endpoint === 'user') {
     remote.workflowId +
     '/runs?branch=main&head_sha=' +
     remote.revision +
-    '&event=workflow_dispatch&per_page=100'
+    '&per_page=100'
 ) {
   respond({ total_count: remote.runs.length, workflow_runs: remote.runs })
 } else if (path.startsWith('/actions/runs/')) {

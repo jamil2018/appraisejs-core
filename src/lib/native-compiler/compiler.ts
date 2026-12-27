@@ -152,6 +152,13 @@ const portableBaseUrl = 'https://appraise-export.invalid/'
 export const portableTargetVariable = 'APPRAISE_BASE_URL'
 /** Nobody can be asked during an exported run, so a test that changes data needs this set to “true”. */
 export const allowChangesVariable = 'APPRAISE_ALLOW_CHANGES'
+/** The exported project sets this to the file where a failed step's screenshot belongs. */
+export const failureScreenshotVariable = 'APPRAISE_FAILURE_SCREENSHOT'
+
+const failureScreenshot = `
+    row.durationMs = Date.now() - startedAt
+    if (row.status !== 'PASSED' && process.env.${failureScreenshotVariable})
+      await page.screenshot({ path: process.env.${failureScreenshotVariable}, timeout: 5000 }).catch(() => {})`
 
 /** The portable entry names the deployment input and never reads the app's environment records. */
 export function compilePortablePlaywrightPlan(steps: NativePlan['steps'], changesData = false) {
@@ -329,7 +336,7 @@ ${changesData ? changesCheck : ''}${deploymentCheck}  proxy = await startOriginP
   ${hasText ? textReader(target) : ''}
   ${strictRuntime}${interactions}async function step(index, execute) {
     if (report.status !== 'PASSED') return
-    const row = report.steps[index]
+    const row = report.steps[index]${portable ? '\n    const startedAt = Date.now()' : ''}
     try {
       if (index > 0 && new URL(await currentUrl()).origin !== new URL(baseUrl).origin) throw new Error('scope')
       const result = await execute()
@@ -338,7 +345,7 @@ ${changesData ? changesCheck : ''}${deploymentCheck}  proxy = await startOriginP
     } catch {
       row.status = 'ERROR'
       row.observed = 'The browser could not complete the reviewed operation within its target and time limit.'
-    }
+    }${portable ? failureScreenshot : ''}
     report.status = interrupted ? 'ERROR' : row.status
   }
 `

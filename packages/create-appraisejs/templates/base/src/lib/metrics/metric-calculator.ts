@@ -1,4 +1,5 @@
 import prisma from '@/config/db-config'
+import { failedAgainAfterPassing } from '@/lib/test-failure/sort-failure'
 import { RECENT_PERIOD_DAYS } from '@/services/shared/constants'
 import { TestRunTestCaseResult, TestRunTestCaseStatus, type PrismaClient } from '@prisma/client'
 
@@ -6,11 +7,6 @@ import { TestRunTestCaseResult, TestRunTestCaseStatus, type PrismaClient } from 
  * Threshold for consecutive failures to be considered "repeatedly failing"
  */
 const REPEATEDLY_FAILING_THRESHOLD = 3
-
-/**
- * Threshold for failure rate to be considered "flaky" (5%)
- */
-const FLAKY_THRESHOLD = 0.05
 
 type CompletedTestRunTestCase = {
   result: TestRunTestCaseResult | null
@@ -65,7 +61,11 @@ function summarizeRecentTestCaseRuns(recentTestRunTestCases: CompletedTestRunTes
     totalRecentRuns,
     failedRecentRuns,
     failureRate,
-    isFlaky: failureRate > FLAKY_THRESHOLD && failureRate < 1.0,
+    isFlaky: failedAgainAfterPassing(
+      recentTestRunTestCases,
+      run => run.result === TestRunTestCaseResult.FAILED,
+      run => run.result === TestRunTestCaseResult.PASSED,
+    ),
     consecutiveFailures,
     isRepeatedlyFailing: consecutiveFailures >= REPEATEDLY_FAILING_THRESHOLD,
   }

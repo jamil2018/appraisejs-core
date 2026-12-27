@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import type { CriteriaCheck } from '@/lib/quality-journey/designer'
+import { describeUnsupported, type CriteriaCheck } from '@/lib/quality-journey/designer'
 
 export const checkableCriterionRequest =
   'Appraise can’t check this as written. Rewrite it as one click, typed entry or search, with the exact text that appears. If it belongs on another page Appraise explored, start it with that page, such as “On /cart, click …”. On a cart, checkout or account page, ask only for what is visible. If that isn’t possible, move it to risks.'
@@ -18,7 +18,10 @@ export function UnsupportedCriteria({ check, children }: { check: CriteriaCheck;
       <h3 className="font-medium">Appraise can’t check these criteria</h3>
       <ul className="list-disc space-y-1 ps-5">
         {check.unsupported.map((item, index) => (
-          <li key={item.key ?? index}>{item.statement}</li>
+          <li key={item.key ?? index}>
+            {item.statement}
+            {item.reason ? <p className="text-muted-foreground">{item.reason}</p> : null}
+          </li>
         ))}
       </ul>
       <p className="text-muted-foreground">
@@ -85,7 +88,9 @@ export function ApprovedCriteriaChange({
     return (
       <UnsupportedCriteria check={check}>
         <ChangeForm
-          initial={[checkableCriterionRequest, ...check.unsupported.map(item => '- ' + item.statement)].join('\n')}
+          initial={[checkableCriterionRequest, ...check.unsupported.map(item => '- ' + describeUnsupported(item))].join(
+            '\n',
+          )}
           disabled={disabled}
           onSend={onSend}
         />

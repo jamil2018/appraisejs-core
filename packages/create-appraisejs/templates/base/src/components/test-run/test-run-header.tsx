@@ -1,5 +1,7 @@
 'use client'
 
+import { FailureSummary } from '@/components/test-run/failure-summary'
+import { runnerFailure } from '@/lib/test-failure/sort-failure'
 import { DiscussRecordLink } from '@/components/navigation/discuss-record-link'
 
 import { EntityHeader } from '@/components/data-state/entity-screen'
@@ -28,6 +30,10 @@ function attemptDescription(summary: NonNullable<TestRunDetailsData['runSummary'
   if (ownershipUnconfirmed) return `${attempt.id} · last recorded as ${state}`
   if (neverStarted && attempt.state === 'FAILED') return `${attempt.id} · preflight blocked`
   return `${attempt.id} · ${state}`
+}
+
+function runnerStopped({ evidenceHealth, runSummary }: TestRunHeaderProps['initialTestRun']) {
+  return evidenceHealth === 'infrastructure_failure' && !runSummary?.ownershipUnconfirmed
 }
 
 export function TestRunHeader({
@@ -107,6 +113,7 @@ export function TestRunHeader({
         <p className="mt-1 text-sm text-muted-foreground">
           {passedCount} passed · {failedCases.length} failed · {untestedCount} {untestedLabel}
         </p>
+        {runnerStopped(testRun) && <FailureSummary failure={runnerFailure} />}
         {summary && (
           <dl className="mt-3 grid min-w-0 gap-3 text-sm sm:grid-cols-3">
             <div>

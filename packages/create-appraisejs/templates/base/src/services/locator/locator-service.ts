@@ -335,6 +335,22 @@ const savePickedLocatorSchema = z.object({
   moduleId: z.string().optional(),
 })
 
+/** Add a new locator to a group of the same project inside the caller's transaction. */
+export async function createLocatorInTransaction(
+  tx: Tx,
+  value: { name: string; value: string; locatorGroupId: string },
+  targetProjectId: string,
+) {
+  const id = randomUUID()
+  const existing = await collectLocatorEffects(tx, targetProjectId, [], value.locatorGroupId)
+  await prepareSharedResourceMutationInTransaction(tx, targetProjectId, {
+    existing,
+    newRoots: [{ kind: 'LOCATOR', resourceId: id }],
+    deleted: [],
+  })
+  return tx.locator.create({ data: { id, ...value, targetProjectId } })
+}
+
 export type SavePickedLocatorOutcome =
   | {
       kind: 'success'

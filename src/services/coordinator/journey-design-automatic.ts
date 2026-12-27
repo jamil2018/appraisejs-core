@@ -9,7 +9,7 @@ import {
 import {
   coverageCriteria,
   criterionPage,
-  excluded,
+  excludedSearchField,
   interactionIntent,
   pageText,
   matchesSearchField,
@@ -180,8 +180,10 @@ export function automaticChecks(
       const candidates = controls
         .filter(
           c =>
-            !excluded(charter, c.name) &&
-            (!needs || (c.role === 'searchbox' && (!needs.header || c.region === 'header'))),
+            !needs ||
+            (c.role === 'searchbox' &&
+              !excludedSearchField(charter, needs.text, c.name) &&
+              (!needs.header || c.region === 'header')),
         )
         .map(control => ({ control, score: relevance(req.label, control) }))
         .filter(c => c.score > 0)
@@ -346,7 +348,7 @@ export function searchDesign(
               c.enabled &&
               c.role === 'searchbox' &&
               c.name &&
-              !excluded(charter, c.name) &&
+              !requirements.some(r => r.needs && excludedSearchField(charter, r.needs.text, c.name)) &&
               requirements.every(r => !r.needs?.header || c.region === 'header') &&
               page.controls.filter(other => other.region === c.region && other.role === 'searchbox').length === 1 &&
               requirements.every(r => r.needs && matchesSearchField(r.needs.text, c.name)) &&
@@ -498,7 +500,7 @@ export function searchDesign(
         (variant && !['MATCH', 'NO_MATCH'].includes(variant) && query === example.query)
       )
         return
-      if (excluded(charter, example.expected) || example.expected === field.name) return
+      if (example.expected === field.name) return
       const probe = designProbeSchema.safeParse({
         id: 'search_' + (variant?.toLowerCase() ?? key),
         ...(assigned.length && { criterionIndices: assigned.map(c => c.criterionIndex) }),

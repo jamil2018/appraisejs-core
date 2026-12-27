@@ -20,6 +20,7 @@ import type { RunPermissionReview } from '@/lib/conversation/workspace-request'
 import { chatScenarioReviewSchema, type ChatScenarioReview } from '@/lib/conversation/scenario-review'
 import { readConversationExecution } from '@/services/conversation/conversation-execution-service'
 import { readConversationJourneyEvidence } from '@/services/conversation/conversation-journey-evidence'
+import { withSortedFailures } from '@/services/report/sorted-failures'
 
 import { AnalysisApprovalReceipt } from './analysis-approval-receipt'
 import { AutomationMaterializationStatus } from './automation-materialization-status'
@@ -97,7 +98,8 @@ export async function readJourneyChatFocus({
     savedConversationId && latestCycle && ['COMPLETED', 'FAILED', 'CANCELLED'].includes(latestCycle.status)
       ? await readConversationJourneyEvidence({ ...scope, conversationId: savedConversationId })
       : null
-  const evidenceRuns = evidence && evidence.latestCycleId === latestCycle?.id ? evidence.runs : []
+  const evidenceRuns =
+    evidence && evidence.latestCycleId === latestCycle?.id ? await withSortedFailures(evidence.runs, projectId) : []
   const result = evidenceRuns.length ? (
     <ChatJourneyResultCard runs={evidenceRuns} scope={{ projectId, journeyId }} journeyHref={resultsHref} />
   ) : null

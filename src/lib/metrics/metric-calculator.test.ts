@@ -120,7 +120,7 @@ describe('recalculateTestCaseMetrics', () => {
         failedRecentRuns: 2,
         totalRecentRuns: 3,
         failureRate: 2 / 3,
-        isFlaky: true,
+        isFlaky: false,
         isRepeatedlyFailing: false,
       }),
       update: expect.objectContaining({
@@ -131,10 +131,22 @@ describe('recalculateTestCaseMetrics', () => {
         failedRecentRuns: 2,
         totalRecentRuns: 3,
         failureRate: 2 / 3,
-        isFlaky: true,
+        isFlaky: false,
         isRepeatedlyFailing: false,
       }),
     })
+  })
+
+  it('flags a test as flaky only when it fails again after passing', async () => {
+    const at = new Date('2026-05-11T00:00:00.000Z')
+    const { FAILED, PASSED } = TestRunTestCaseResult
+    mockTestRunTestCaseFindMany.mockResolvedValue([FAILED, PASSED, FAILED].map(result => completedCase(result, at)))
+
+    await recalculateTestCaseMetrics('tc-1')
+
+    expect(mockTestCaseMetricsUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ update: expect.objectContaining({ isFlaky: true }) }),
+    )
   })
 
   it('falls back to older executions when recent runs do not provide dates', async () => {

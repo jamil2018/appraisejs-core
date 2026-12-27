@@ -24,7 +24,9 @@ if (args.length && args.join(' ') !== '--list') {
   try {
     const journeys = 'quality-journey-.*\\.spec\\.ts'
     const suites = [
-      ['app', '--grep-invert', journeys + '|chat-first-checkout-pilot\\.spec\\.ts'],
+      ['app', '--grep-invert', journeys + '|(first-test|chat-first-checkout-pilot)\\.spec\\.ts'],
+      // The first-test flow starts from an app that has no projects yet.
+      ['first-test', 'first-test.spec.ts'],
       ['journeys', journeys],
     ]
     // The scaffold omits the checkout pilot and its disposable provider.

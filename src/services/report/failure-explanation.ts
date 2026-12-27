@@ -11,6 +11,11 @@ import { readReportJourneyAssertion } from './journey-assertion-lineage'
 
 type Scope = Parameters<typeof readReportJourneyAssertion>[0]
 type Assertion = NonNullable<Awaited<ReturnType<typeof readReportJourneyAssertion>>>
+/** The exact sealed execution of one scenario that a review finding must refer to. */
+type ReviewedExecution = Pick<
+  Assertion,
+  'journeyId' | 'executionCycleId' | 'testRunId' | 'scenarioRevisionId' | 'evidenceReceiptId' | 'receiptHash'
+>
 type PublishedTriage = NonNullable<Awaited<ReturnType<typeof readPublishedTriage>>>
 const frozenAssignment = z.object({
   targetProjectId: z.string(),
@@ -28,7 +33,11 @@ const frozenAssignment = z.object({
 })
 
 /** Triage is optional. Only the terminal published revision of the exact execution can annotate its runner evidence. */
-async function readPublishedTriage(scope: Scope, assertion: Assertion, client: PrismaClient) {
+export async function readPublishedTriage(
+  scope: Pick<Scope, 'targetProjectId'>,
+  assertion: ReviewedExecution,
+  client: PrismaClient,
+) {
   const rows = await client.qualityJourneyTriageReport.findMany({
     where: {
       journeyId: assertion.journeyId,
@@ -57,7 +66,11 @@ type TriageRecord = {
 }
 
 /** Apply the publisher's hash contract to historical findings, without depending on the active Journey. */
-export function verifiedReportTriage(row: TriageRecord, scope: Scope, assertion: Assertion) {
+export function verifiedReportTriage(
+  row: TriageRecord,
+  scope: Pick<Scope, 'targetProjectId'>,
+  assertion: ReviewedExecution,
+) {
   try {
     const raw: unknown = JSON.parse(row.assignment.inputJson)
     const source = frozenAssignment.parse(raw)

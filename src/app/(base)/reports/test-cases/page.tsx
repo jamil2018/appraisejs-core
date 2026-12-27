@@ -39,7 +39,7 @@ const TestCasesMetricsReport = async ({ searchParams }: ReportProps) => {
         </PageHeader>
         <HeaderSubtitle>
           {filter === 'flaky'
-            ? 'Cases flagged for inconsistent results. Compare the failure rate with the number of recent runs.'
+            ? 'Cases that failed, passed and failed again in the last 7 days. A case that broke and stayed broken is not listed.'
             : 'Cases flagged for repeated failures. Check the consecutive failure count for each case.'}
         </HeaderSubtitle>
       </div>

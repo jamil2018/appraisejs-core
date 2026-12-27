@@ -60,12 +60,14 @@ const shopPlan = {
   ask: false,
   dynamic: false,
   criteria: [
-    ['sizes', 'On /products, click “Show sizes” in the main area.', '“Small and large” appears.'],
+    ['sizes', 'On /products, click “Show sizes” in the main area.', '“Total: $25 (50% off)” appears.'],
     ['cart', 'On /products, click “View cart” in the main area.', '“Your cart” appears.'],
     ['empty', 'Open /cart/empty.', '“Your cart is empty” appears.'],
-    ['full', 'Open /cart/full.', '“Two pens in your cart” appears.'],
+    ['full', 'Open /cart/full.', '“Pens: 2 / Total: $5.00” appears.'],
   ],
   included: ['/products', '/cart', '/cart/empty', '/cart/full'],
+  // Mentions the controls under test, the way a provider words an exclusion.
+  excluded: ['Page controls other than Show sizes and View cart', 'Changing the price of small and large pens'],
   constraints: ['Only anonymous read-only browsing on the specified local fixture.'],
 }
 
@@ -132,7 +134,9 @@ function charter(task: z.infer<typeof analysis>) {
   const objective = task.immutableRequirement.data.objective
   const followup = Boolean(task.followup)
   const cart = objective.startsWith('Check the cart')
-  const { ask, dynamic, criteria, included, constraints } = planFor(objective, followup)
+  const plan = planFor(objective, followup)
+  const { ask, dynamic, criteria, included, constraints } = plan
+  const excluded = 'excluded' in plan ? plan.excluded : ['Sign-in']
   const sourceRefs = Object.keys(task.immutableRequirement.data).map(field => 'intake.' + field)
   const requirements = criteria.map(([requirementId, statement]) => ({ requirementId, statement, sourceRefs }))
   return {
@@ -148,7 +152,7 @@ function charter(task: z.infer<typeof analysis>) {
         objectives: [objective],
         scope: {
           included,
-          excluded: ['Sign-in'],
+          excluded,
         },
         actors: ['Anonymous visitor'],
         requirements,

@@ -44,12 +44,14 @@ the pending attempt and lets you reconnect. It does not clear a saved account.
   Anthropic's installer or `winget install Anthropic.ClaudeCode`. Start the server with
   `APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED=true npm run start` after building. In PowerShell run
   `$env:APPRAISE_LOCAL_CLAUDE_JOURNEY_ENABLED='true'; npm run start`. Connect Claude Code in Appraise. The sign-in is
-  kept in macOS Keychain or Windows Credential Manager, separate from your own Claude Code sign-in.
+  kept in macOS Keychain or Windows Credential Manager, separate from your own Claude Code sign-in. Claude
+  Code renews it there while you use it.
 - **Grok Build** — On macOS or Windows connect from Appraise so it can stage and verify its CLI bundle.
   An existing desktop sign-in alone does not establish the Appraise connection.
 
 Appraise runs Claude Code with its tools turned off. On both systems the operating system also stops it from starting
-other programs and from writing outside its own folders. On macOS the system additionally blocks it from reading your
+other programs and from writing outside its own folders. The one exception is on macOS, where it can use Apple's Keychain
+tool and save its renewed sign-in in your login keychain. On macOS the system additionally blocks it from reading your
 other files and from connecting anywhere except Anthropic. Windows has no equivalent, so there Appraise relies on
 Claude Code to respect those two limits. Appraise accepts only a copy that Anthropic signed.
 

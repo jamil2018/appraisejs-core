@@ -112,9 +112,15 @@ for evaluation. Live provider qualification is still pending.
    observed and lists any it can’t check, such as criteria for a page it could not open. For “Open
    /cart/empty.”, it looks for the approved text on the page after approval. On protected pages,
    including a cart, checkout or account, it checks only what is visible. A plain link can open a cart, but
-   never a checkout, an account or a cart command. Choose **Ask for criteria Appraise can check**, or use
+   never a checkout, an account or a cart command. Expected text can include symbols, such as “Total: $25”.
+   It can't include quotation marks, @, \\, >>, a number of six or more digits, or words such as “password”.
+   When that is the problem, the list names the text and the reason. Choose **Ask for criteria Appraise can check**, or use
    **Request change** on a criterion. If approved criteria still have no usable check, **Change the criteria** in
    Scenario design sends them back for review. The earlier approval stays in the history.
+
+   **Excluded** lists what this Journey leaves out. Read it before approving: Appraise doesn't compare criteria that
+   name their button, field or expected text with it. When criteria only say to use the search, Appraise picks the
+   search box and skips one that an excluded line names.
 
    With **Autonomy** above **Ask at each step**, Appraise approves supported criteria and scenarios and starts the
    first run in the environment the brief explored. It records these as your decisions, because you chose the
@@ -174,7 +180,8 @@ for evaluation. Live provider qualification is still pending.
    Appraise replaces the unused assignments, rechecks the same pages and keeps your approved criteria.
 4. Journey retries transient page failures up to twice. **Browser check interrupted** explains what failed.
    **Verification blocked** identifies a permission or access limit. **Potential regression** compares the
-   approved result with fresh evidence. Open **Check details** to inspect the observations. **Action observed**
+   approved result with fresh evidence. Expecting different text from a control that an earlier Journey checked is
+   not a regression. Open **Check details** to inspect the observations. **Action observed**
    means Journey recorded the intended interaction and can design a test for the missing or uncertain outcome.
    The original expectation stays in the test. Only the test run can establish a pass. If the browser could
    not perform the action, address the problem and use **Retry design** or **Retry preparation checks**.
@@ -226,7 +233,8 @@ a separate inventory project. The dynamic search case requires a visible link, s
 first question and checks that the answer causes no repeat visit. Set `E2E_RUN_LOCAL_INVENTORY=1` only to authorize one read-only execution against
 the suite's own inventory listener. The Blogen flow stops at the permission screen.
 One more Journey downloads its approved search tests from **Export & CI**, runs them in a separate Playwright
-process and expects only the header test to fail once the header is removed. This check needs `unzip`.
+process and expects only the header test to fail once the header is removed. It also expects the Cucumber report to
+name the failed step, hold its screenshot and carry the tags of the approved test. This check needs `unzip`.
 
 Compare page loads, controlled provider calls, questions, cache hits and time to review for equivalent examples.
 Verify each supported provider against authorized test data, including an interrupted send, recovery without

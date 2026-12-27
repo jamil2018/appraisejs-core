@@ -27,11 +27,22 @@ const display = /\b(visible|visibility|enabled|locate|displayed|present|appears?
 const interaction = /\b(enter|type|submit|press|run|perform|use|returns?|results?|matching|matches|filters?)\b/i
 const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
-export function excluded(charter: CoverageCharter, name: string) {
+/**
+ * Criteria that only say “use the search” leave the choice of search box to Appraise, which must not pick one that an
+ * Excluded line mentions. This only compares words, so it never overrules criteria that name their search box. Whether
+ * the criteria themselves are in scope is for the person who approves them.
+ */
+export function excludedSearchField(charter: CoverageCharter, criteria: string, name: string) {
   const label = words(name).join(' ')
-  return (
-    !!label && !!charter.scope?.excluded.some(line => (' ' + words(line).join(' ') + ' ').includes(' ' + label + ' '))
+  if (!label) return false
+  const quoted = (criteria.match(/"[^"“”]+"|“[^"“”]+”/g) ?? []).some(text => words(text).join(' ') === label)
+  const text = ' ' + words(criteria).join(' ') + ' '
+  const described = ['field', 'box', 'input'].some(kind => text.includes(` ${label} ${kind} `))
+  const used = ['in', 'into', 'use', 'using'].some(verb =>
+    [' ', ' the '].some(gap => criteria.includes(verb + gap + name)),
   )
+  if (quoted || described || (used && name !== name.toLowerCase())) return false
+  return !!charter.scope?.excluded.some(line => (' ' + words(line).join(' ') + ' ').includes(' ' + label + ' '))
 }
 
 /**
@@ -55,6 +66,14 @@ export function criterionPage(criterion: { behavior: string }) {
 export function pageText(criterion: { behavior: string; outcome: string }) {
   if (pageInstruction(criterion.behavior).rest) return
   return /^["“]([^"“”]+)["”] (?:appears|is (?:visible|shown|displayed))\.?$/i.exec(criterion.outcome)?.[1]
+}
+
+/** The approved text a criterion looks for, whether or not Appraise can look for it. */
+export function criterionText(criterion: Criterion) {
+  return (
+    interactionIntent(criterion)?.expected ??
+    /^["“]([^"“”]+)["”] (?:appears|is (?:visible|shown|displayed))\b/i.exec(criterion.outcome)?.[1]
+  )
 }
 
 // A visibility check needs a named subject in the approved criteria. It
@@ -192,8 +211,7 @@ function coversInteraction(charter: CoverageCharter, criteria: Criterion[], prob
       !designProbeSchema.safeParse(probe).success ||
       probe.pressEnter ||
       probe.retainQuery ||
-      !probe.expected ||
-      excluded(charter, probe.expected)
+      !probe.expected
     )
       return false
     const page = criterionPage(criterion)
@@ -207,6 +225,7 @@ function coversInteraction(charter: CoverageCharter, criteria: Criterion[], prob
         needs &&
         (probe.targetRole !== 'searchbox' ||
           !matchesSearchField(needs.text, probe.expected) ||
+          excludedSearchField(charter, needs.text, probe.expected) ||
           (needs.header && probe.region !== 'header'))
       )
         return false
@@ -223,9 +242,7 @@ function coversInteraction(charter: CoverageCharter, criteria: Criterion[], prob
         : !!probe.dataRule || probe.query !== intent.query) ||
       probe.expected !== intent.expected ||
       !probe.region ||
-      (intent.region && probe.region !== intent.region) ||
-      excluded(charter, intent.fieldName) ||
-      (intent.query && excluded(charter, intent.query))
+      (intent.region && probe.region !== intent.region)
     )
       return false
   }
@@ -270,11 +287,10 @@ function parseSearchInstruction(criterion: Criterion) {
 }
 
 function inSearchScope(charter: CoverageCharter, probe: DesignProbe) {
-  const { fieldName, query, expected, route, detailRoute } = probe
+  const { route, detailRoute } = probe
   return (
     charter.scope?.included.every(path => /^\/(?!\/)[a-z0-9_/-]*$/.test(path)) &&
-    [route, detailRoute].every(path => !path || charter.scope?.included.includes(path)) &&
-    ![fieldName, query, expected, route, detailRoute].some(value => value && excluded(charter, value))
+    [route, detailRoute].every(path => !path || charter.scope?.included.includes(path))
   )
 }
 
@@ -345,7 +361,7 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
   return charter.requirements.some(({ requirementId: id }) => {
     if (localIds.has(id)) return false
     const linked = probes.filter(p => p.requirementIds.includes(id))
-    if (!linked.length || linked.some(p => p.expected && excluded(charter, p.expected))) return true
+    if (!linked.length) return true
     const assigned = criteria.filter(c => c.requirementId === id)
     if (explicit.has(id)) return !matchesSearchProbe(explicitSearch(charter, assigned), linked)
     const cases = assigned.filter(c => c.searchCase)
@@ -394,6 +410,8 @@ export function missingDesignCoverage(charter: CoverageCharter, probes: DesignPr
     )
       return true
     const needs = searchNeeds(charter, id)
+    if (needs && linked.some(p => excludedSearchField(charter, needs.text, p.fieldName ?? p.expected ?? '')))
+      return true
     if (!needs) return linked.some(p => p.kind !== 'inspect' || !passiveTarget(charter, id, p.expected ?? ''))
     if (!needs.match && !needs.empty)
       return linked.some(
@@ -648,7 +666,10 @@ export function coverageGaps(input: { analysis: { content: CoverageCharter }; sc
       for (const step of steps) {
         const action = String(step?.action ?? '')
         const target = /^Find (?:the )?“([^”]+)”/.exec(action)?.[1]
-        if (target && (excluded(charter, target) || (!needs && !passiveTarget(charter, requirementId, target))))
+        if (
+          target &&
+          (needs ? excludedSearchField(charter, needs.text, target) : !passiveTarget(charter, requirementId, target))
+        )
           unrelated = true
         if (!needs) continue
         if (/^Find the “.+” field$/.test(action) && search.test(action)) field = true
@@ -674,8 +695,7 @@ export function coverageGaps(input: { analysis: { content: CoverageCharter }; sc
           continue
         }
         const signal = /^“([^”]+)” is visible/.exec(expected)?.[1]
-        if (!signal || excluded(charter, signal) || (needs.retain && !expected.includes('query remains visible')))
-          continue
+        if (!signal || (needs.retain && !expected.includes('query remains visible'))) continue
         if (expected.includes('no unrelated results appear')) noMatch = true
         else if (!empty.test(signal)) match = true
       }

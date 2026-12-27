@@ -8,13 +8,19 @@ import { authoringReturnTo } from '@/lib/authoring-location'
 import { NativeSourcePanel } from './native-source-panel'
 import { HistoricalRerunControl } from './historical-rerun-control'
 import Link from 'next/link'
-import { historicalRunChoices, readHistoricalRerun } from '@/services/test-run/historical-rerun-service'
+import {
+  historicalRunChoices,
+  readHistoricalRerun,
+  readJourneyAwaitingRetry,
+} from '@/services/test-run/historical-rerun-service'
 import { getTestRunByIdAction } from '@/actions/test-run/test-run-actions'
+import { FirstTestNextSteps } from '@/components/first-test/first-test-next-steps'
 import { TestRunDetails } from '@/components/test-run/test-run-details'
 import { TestRunHeader } from '@/components/test-run/test-run-header'
 import { TestRunLiveProvider } from '@/components/test-run/test-run-live-provider'
 import { getTestRunDetailsData } from '@/components/test-run/test-run-details-helpers'
 import { TestRunLogPanel } from '@/components/test-run/test-run-log-panel'
+import { workspaceRecordHref } from '@/lib/conversation/workspace-records'
 import { journeyArtifactView } from '@/lib/quality-journey/artifact-viewer'
 import { Metadata } from 'next'
 
@@ -34,12 +40,13 @@ interface TestRunDetailPageProps {
     q?: string
     scenario?: string
     cursor?: string
+    firstTest?: string
   }>
 }
 
 export default async function TestRunDetailPage({ params, searchParams }: TestRunDetailPageProps) {
   const { id } = await params
-  const { scenario, project, view, back: returnTo, module: moduleId, filter, q, cursor } = await searchParams
+  const { scenario, project, view, back: returnTo, module: moduleId, filter, q, cursor, firstTest } = await searchParams
   const activeProject = await requireActiveProject(project)
   const selectedModule = await requireExecutionModule(activeProject.id, moduleId)
   if (selectedModule) await requireModuleRun(activeProject.id, selectedModule.id, id)
@@ -82,6 +89,8 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
     completedJourneyRun && (!grouped || selected)
       ? await readHistoricalRerun({ ...scope, ...(selected && { scenarioRevisionId: selected.scenarioRevisionId }) })
       : null
+  const waitingJourneyId =
+    testRun.intent === 'QUALITY_JOURNEY' && testRun.status === 'QUEUED' ? await readJourneyAwaitingRetry(scope) : null
   return (
     <TestRunLiveProvider key={testRun.id} initialTestRun={testRun}>
       <TestRunHeader
@@ -105,12 +114,29 @@ export default async function TestRunDetailPage({ params, searchParams }: TestRu
       />
 
       <div className="flex min-w-0 flex-col gap-4">
+        {firstTest === '1' && <FirstTestNextSteps initialTestRun={testRun} />}
         {typeof response.data === 'object' &&
           response.data !== null &&
           'reportVerificationNote' in response.data &&
           typeof response.data.reportVerificationNote === 'string' && (
             <p className="text-sm text-muted-foreground">{response.data.reportVerificationNote}</p>
           )}
+        {waitingJourneyId && (
+          <p role="status" className="text-sm">
+            This rerun is waiting for you.{' '}
+            <Link
+              className="app-focus underline underline-offset-4"
+              href={workspaceRecordHref(testRun.targetProjectId, {
+                kind: 'QUALITY_JOURNEY',
+                id: waitingJourneyId,
+                title: 'Journey',
+              })}
+            >
+              Open its Journey
+            </Link>{' '}
+            and choose “Allow discovery and run retry”.
+          </p>
+        )}
         <TemplateProvenance projectId={testRun.targetProjectId} testRunId={testRun.id} />
         <TestRunDetails testRun={testRun} />
         {choices.length > 0 && (

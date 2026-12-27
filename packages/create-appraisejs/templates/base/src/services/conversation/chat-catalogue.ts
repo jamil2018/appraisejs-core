@@ -90,7 +90,6 @@ const recent = new Map<string, { keys: Category[]; expires: number }>()
 // every call again. Discovery state belongs to a single send, including retries.
 export function createChatCatalogue(tools: ProjectChatTools, scope?: string) {
   const names = new Set(independentProjectReads(tools).map(item => item.name))
-  const opened = new Set<Category>()
   const allowed = (name: string) => names.has(name)
   function discover(request: string[], restoring = false) {
     if (
@@ -99,8 +98,8 @@ export function createChatCatalogue(tools: ProjectChatTools, scope?: string) {
       request.length > 2 ||
       new Set(request).size !== request.length ||
       !request.every(
-        (key): key is Category =>
-          typeof key === 'string' && Object.hasOwn(categories, key) && !opened.has(key as Category),
+        // A group may already be open, often from an earlier message. Asking again is harmless.
+        (key): key is Category => typeof key === 'string' && Object.hasOwn(categories, key),
       )
     )
       return undefined
@@ -122,7 +121,6 @@ export function createChatCatalogue(tools: ProjectChatTools, scope?: string) {
         recent.set(scope, { keys: [...request], expires: Date.now() + 5 * 60_000 })
       }
     }
-    request.forEach(key => opened.add(key))
     selected.forEach(tool => names.add(tool.name))
     if (!restoring) completeChatActivity('discovering')
     return selected

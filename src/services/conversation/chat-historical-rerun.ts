@@ -3,7 +3,11 @@ import prisma from '@/config/db-config'
 import type { ConversationRecord } from '@/lib/conversation/workspace-records'
 import { readReportJourneyAssertion } from '@/services/report/journey-assertion-lineage'
 import { ServiceError } from '@/services/shared/errors'
-import { readHistoricalRerun, readHistoricalRerunSuccessor } from '@/services/test-run/historical-rerun-service'
+import {
+  readHistoricalRerun,
+  readHistoricalRerunSuccessor,
+  readJourneyAwaitingRetry,
+} from '@/services/test-run/historical-rerun-service'
 import { listRunFailedSteps } from './run-failure-explanation'
 import { answerRunStatus } from './run-status-request'
 
@@ -99,6 +103,15 @@ export async function answerRerunOutcome(
         ? 'The rerun was recorded. Its exact successor run is unavailable.'
         : 'There is no recorded successor rerun for this source in the active project.',
       records: [original],
+    }
+  const waitingJourneyId = await readJourneyAwaitingRetry(
+    { targetProjectId, testRunId: started.successorRunId },
+    client,
+  )
+  if (waitingJourneyId)
+    return {
+      content: `Original run ${source.id} recorded ${source.result.toLowerCase()}. The rerun is waiting for you. Open its Journey and choose “Allow discovery and run retry”.`,
+      records: [{ kind: 'QUALITY_JOURNEY', id: waitingJourneyId, title: 'Open Journey to start the rerun' }, original],
     }
   const status = await answerRunStatus(targetProjectId, '', { kind: 'TEST_RUN', id: started.successorRunId }, client)
   const successorRecords: ConversationRecord[] = status.records

@@ -97,6 +97,7 @@ import { chatScenarioReviewSchema } from '@/lib/conversation/scenario-review'
 import { runStopReviewSchema } from '@/lib/conversation/run-stop-review'
 import { readJourneyConversation } from '@/services/conversation/journey-conversation-service'
 import { readJourneyRunEvidence } from '@/services/conversation/conversation-journey-evidence'
+import { withSortedFailures } from '@/services/report/sorted-failures'
 import { withProjectScope } from '@/lib/project-scope'
 import { ChatLiveTurnProvider } from '../../conversations/chat-live-turn'
 import { ConversationComposer } from '../../conversations/conversation-composer'
@@ -987,7 +988,8 @@ export default async function QualityJourneyDetailPage({ params, searchParams }:
     showingResults && latestCycle && ['COMPLETED', 'FAILED', 'CANCELLED'].includes(latestCycle.status)
       ? await readJourneyRunEvidence({ journeyId, targetProjectId: project.id })
       : null
-  const recordedResults = evidence?.latestCycleId === latestCycle?.id ? (evidence?.runs ?? []) : []
+  const recordedResults =
+    evidence && evidence.latestCycleId === latestCycle?.id ? await withSortedFailures(evidence.runs, project.id) : []
   const hasReport = recordedResults.length > 0
   const reportItem = detail.triage?.reports.find(
     item =>

@@ -30,6 +30,8 @@ import { cn } from '@/lib/utils'
 import { requireActiveProject } from '@/lib/active-project'
 import { moduleExecutionHref } from '@/lib/module-execution-location'
 import { requireExecutionModule, requireModuleReport } from '@/services/module/module-execution-scope'
+import { readSortedFailures } from '@/services/report/sorted-failures'
+import { FailureSummary } from '@/components/test-run/failure-summary'
 import { FailureExplanation } from './failure-explanation'
 import { ApprovedAssertion } from './approved-assertion'
 import { ReportEvidenceFocus } from './report-evidence-focus'
@@ -147,6 +149,10 @@ const ViewReport = async ({
   const { totalTests, passedTests, failedTests, untestedTests } = getReportMetrics(report)
   const outcome = getReportOutcome(report)
   const failedCases = report.testCases.filter(item => item.testRunTestCase.result === 'FAILED')
+  const sortedFailures = failedCases.length
+    ? await readSortedFailures({ reportId: report.id, targetProjectId: testRun.targetProjectId })
+    : []
+  const selectedFailure = sortedFailures.find(({ reportStepId }) => reportStepId === selectedStep?.id)
   const overviewData = getOverviewData(report)
   const featureData = getFeatureData(report)
   const durationData = getDurationData(report)
@@ -234,14 +240,15 @@ const ViewReport = async ({
               }
             />
           </div>
-          {selectedStep.status === 'FAILED' && (
+          {selectedStep.status === 'FAILED' && testRun.intent === 'QUALITY_JOURNEY' && (
             <ApprovedAssertion
               reportId={report.id}
               reportStepId={selectedStep.id}
               targetProjectId={testRun.targetProjectId}
             />
           )}
-          {selectedStep.status === 'FAILED' && (
+          {selectedStep.status === 'FAILED' && selectedFailure && <FailureSummary failure={selectedFailure.failure} />}
+          {selectedStep.status === 'FAILED' && testRun.intent === 'QUALITY_JOURNEY' && (
             <FailureExplanation
               reportId={report.id}
               reportStepId={selectedStep.id}
@@ -301,10 +308,14 @@ const ViewReport = async ({
             <ul className="mt-2 space-y-2 text-sm">
               {failedCases.map(item => {
                 const failedStep = item.reportScenario?.steps.find(step => step.status === 'FAILED')
+                const sorted = sortedFailures.find(
+                  ({ testRunTestCaseId }) => testRunTestCaseId === item.testRunTestCaseId,
+                )
                 const failedHook = item.reportScenario?.hooks.find(hook => hook.status === 'FAILED')
                 return (
                   <li key={item.id} className="rounded-lg border border-danger-border bg-danger-surface/50 px-3 py-2">
                     <span className="font-medium">{item.testRunTestCase.testCase.title}</span>
+                    {sorted && <FailureSummary failure={sorted.failure} />}
                     {failedStep ? (
                       <Link
                         id={`failed-report-step-${failedStep.id}`}
@@ -320,7 +331,7 @@ const ViewReport = async ({
                     ) : failedHook ? (
                       <span className="block text-muted-foreground">Failed hook: {failedHook.keyword}</span>
                     ) : null}
-                    {failedStep && selectedStep?.id !== failedStep.id && (
+                    {testRun.intent === 'QUALITY_JOURNEY' && failedStep && selectedStep?.id !== failedStep.id && (
                       <FailureExplanation
                         reportId={report.id}
                         reportStepId={failedStep.id}

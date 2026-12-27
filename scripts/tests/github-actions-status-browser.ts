@@ -166,7 +166,7 @@ async function exercise() {
     remote.unregistered = false
     await save()
     await page.reload()
-    await expect(section).toContainText('No manual Appraise workflow run was found')
+    await expect(section).toContainText('No Appraise workflow run was found')
     const passed = hostedRun(remote, 7100, 2, 'completed', 'success')
     remote.runs = [
       hostedRun(remote, 7104, 1, 'queued', null),

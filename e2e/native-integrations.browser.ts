@@ -85,7 +85,7 @@ test('connects the registered checkout explicitly and tracks the exact Actions a
   await expect(page.getByRole('main').getByRole('status')).toContainText('permissions are checked separately')
   await openDetails(page.getByText('GitHub & CI links', { exact: true }))
   await page.getByRole('link', { name: 'GitHub Actions status' }).click()
-  await expect(page.getByRole('main').getByRole('status')).toContainText('No manual Appraise workflow run')
+  await expect(page.getByRole('main').getByRole('status')).toContainText('No Appraise workflow run')
   await expect(page.getByText(a.repository, { exact: true })).toBeVisible()
   await page.getByText('Resolved revision', { exact: true }).click()
   await expect(page.getByText(a.head, { exact: true })).toBeVisible()

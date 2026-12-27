@@ -22,7 +22,17 @@ const steps: NativePlan['steps'] = [
 ]
 const compiled = compilePortablePlaywrightPlan(steps)
 const files = playwrightProjectFiles(project.id, [
-  { ...compiled, scenarioRevisionId, journeyId: 'journey', testCaseId: 'case', approvedStepIds: ['open', 'title'] },
+  {
+    ...compiled,
+    scenarioRevisionId,
+    stableScenarioId: 'test',
+    journeyId: 'journey',
+    testCaseId: 'case',
+    brief: 'Receipt',
+    title: 'Receipt',
+    gherkinSteps: ['Given the page is open', 'Then the title is shown'],
+    approvedStepIds: ['open', 'title'],
+  },
 ])
 const exported = {
   files,

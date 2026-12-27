@@ -793,6 +793,33 @@ it('checks both header search outcomes despite decorative failures and prefetche
   expect(wrong.checks[0].status).not.toBe('VERIFIED')
 }, 30000)
 
+it('finds approved text that contains symbols after a click', async () => {
+  const probe = (id: string, expected: string) => ({
+    id,
+    kind: 'activate' as const,
+    region: 'main' as const,
+    targetRole: 'button' as const,
+    fieldName: id,
+    expected,
+    route: '/explore',
+  })
+  const texts = { Express: 'Total: $25', Sale: "50% off / 2 & more: $& '#1'" }
+  const { checks } = await run(
+    `<main>${Object.entries(texts)
+      .map(([name, text]) => `<button data-text="${text.replaceAll('&', '&amp;')}">${name}</button>`)
+      .join('')}<output></output></main><script>
+      for (const button of document.querySelectorAll('button'))
+        button.onclick = () => { document.querySelector('output').textContent = button.dataset.text }
+    </script>`,
+    [probe('Express', texts.Express), probe('Sale', texts.Sale), { ...probe('Express', 'Total: $26'), id: 'wrong' }],
+  )
+  expect(checks.map(check => [check.status, check.signal])).toEqual([
+    ['VERIFIED', texts.Express],
+    ['VERIFIED', texts.Sale],
+    ['UNRESOLVED', 'No reliable observation'],
+  ])
+}, 30000)
+
 it('uses the approved assertion when a catalog action worked but the result was missing at design time', async () => {
   const { guardVerifiedRun, expectedTextSelector } = await import('../../../packages/cucumber-runtime/src/verified-run')
   const probe = {

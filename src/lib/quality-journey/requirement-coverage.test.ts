@@ -290,9 +290,6 @@ it.each(searches)(
       example.kind === 'detail',
     )
     expect(missingDesignCoverage(content, [probe, { ...probe, id: 'duplicate' }])).toBe(true)
-    expect(missingDesignCoverage({ ...content, scope: { ...content.scope, excluded: ['Catalog'] } }, [probe])).toBe(
-      true,
-    )
     expect(missingDesignCoverage({ ...content, scope: { ...content.scope, included: [] } }, [probe])).toBe(true)
     for (const change of [
       { fieldName: 'Products' },

@@ -28,6 +28,16 @@ function charter(criteria: [id: string, action: string, outcome: string][], extr
 const add: [string, string, string] = ['add', 'Click “Add one” in the main area.', '“2 pens” appears.']
 const remove: [string, string, string] = ['remove', 'Click “Remove” in the main area.', '“Your cart is empty” appears.']
 
+it('accepts criteria for named buttons and texts that an Excluded line also mentions', () => {
+  const excluded = [
+    'Stock changes other than Add one and Remove.',
+    'Changing the price of 2 pens',
+    'How Your cart is empty is translated',
+  ]
+  const named = { ...charter([add, remove]), scope: { included: [], excluded } }
+  expect(checkCriteria(preview, named)).toEqual({ pages: [origin + '/shelf'], unsupported: [] })
+})
+
 it('names the page that can check every criterion', () => {
   expect(checkCriteria(preview, charter([add, remove]))).toEqual({ pages: [origin + '/shelf'], unsupported: [] })
 })
@@ -91,4 +101,22 @@ it('checks each criterion on the page it names, and still reports a page nobody 
   // Exploration does not keep every text on a page. The browser looks for the approved text after approval.
   expect(checkCriteria(shop, charter([open('/cart/empty', 'Nothing here yet')])).unsupported).toEqual([])
   expect(checkCriteria(shop, charter([['vague', 'Open /cart/empty.', 'It works.']])).unsupported).toHaveLength(1)
+})
+
+it('accepts approved text with ordinary symbols, and says which text it cannot look for', () => {
+  const total = (text: string): [string, string, string] => [
+    text,
+    'Click “Add one” in the main area.',
+    `“${text}” appears.`,
+  ]
+  for (const text of ['Total: $25', '20% off', 'Step 1/3', 'Tea & cake + milk = €4.50', 'Home > Pens #7 [new]'])
+    expect(checkCriteria(preview, charter([total(text)])).unsupported).toEqual([])
+  for (const [text, reason] of [
+    ['Sent to ann@shop.test', '@'],
+    ['Order 1234567', 'long number'],
+    ['Password: reset', '“Password”'],
+  ])
+    expect(checkCriteria(preview, charter([total(text), remove])).unsupported).toEqual([
+      { key: 'obligation:' + text, statement: total(text)[1], reason: expect.stringContaining(reason) },
+    ])
 })

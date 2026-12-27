@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -7,6 +9,7 @@ import {
   claudeCodeRuntimePaths,
   assertClaudeCodeJourneyRequest,
   journeyArguments,
+  lookupSandboxArguments,
   runOwnedJourneyCommand,
 } from './claude-code-cli'
 
@@ -207,4 +210,50 @@ it('keeps Claude configuration isolated when using the macOS login home', () => 
   } finally {
     vi.unstubAllEnvs()
   }
+})
+
+// Claude Code saves a renewed sign-in with this macOS tool, from inside the lookup sandbox.
+describe.runIf(process.platform === 'darwin')('macOS sign-in renewal', () => {
+  const security = '/usr/bin/security'
+
+  function throwawayKeychain() {
+    const root = mkdtempSync(path.join(realpathSync(tmpdir()), 'appraise-keychain-test-'))
+    const [keychains, profile, scratch] = ['Keychains', 'profile', 'scratch'].map(name => path.join(root, name))
+    for (const directory of [keychains, profile, scratch]) mkdirSync(directory, { mode: 0o700 })
+    // macOS adds a new keychain called “login” to the user's search list, so this one has another name.
+    const loginKeychain = path.join(keychains, 'test.keychain-db')
+    const password = randomUUID()
+    for (const args of [['create-keychain'], ['unlock-keychain']])
+      expect(spawnSync(security, [...args, '-p', password, loginKeychain]).status).toBe(0)
+    const sandboxed = (args: string[]) =>
+      spawnSync(
+        '/usr/bin/sandbox-exec',
+        [
+          ...lookupSandboxArguments({ executable: security, profile, loginKeychain, scratch, egress: 'localhost:9' }),
+          ...args,
+        ],
+        { cwd: scratch, encoding: 'utf8', timeout: 10_000 },
+      )
+    return { root, keychains, loginKeychain, sandboxed }
+  }
+
+  it('saves to the login keychain and nowhere else beside it', () => {
+    const { root, keychains, loginKeychain, sandboxed } = throwawayKeychain()
+    try {
+      const item = ['-a', 'tester', '-s', 'Appraise sandbox test']
+      for (const value of ['first', 'renewed']) {
+        const saved = sandboxed(['add-generic-password', '-U', ...item, '-w', value, loginKeychain])
+        expect(saved.stderr).toBe('')
+        expect(saved.status).toBe(0)
+      }
+      expect(sandboxed(['find-generic-password', ...item, '-w', loginKeychain]).stdout).toBe('renewed\n')
+
+      const other = path.join(keychains, 'other.keychain-db')
+      expect(sandboxed(['create-keychain', '-p', 'unused', other]).status).not.toBe(0)
+      expect(existsSync(other)).toBe(false)
+    } finally {
+      spawnSync(security, ['delete-keychain', loginKeychain])
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })
