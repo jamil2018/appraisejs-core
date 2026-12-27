@@ -156,7 +156,7 @@ export default async function PlaywrightExportPage({ searchParams }: { searchPar
             </Button>
           ) : (
             <p role="status" className="text-sm text-muted-foreground">
-              Setup requires approved tests and a registered local checkout.
+              Setup requires a registered local checkout.
             </p>
           )}
           <Link className={link} prefetch={false} href={scoped('/test-runs/ci')}>
