@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { ArrowRight, CheckCircle2, CircleDashed, Wrench } from 'lucide-react'
 
+import FirstTestForm from '@/components/first-test/first-test-form'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { EntityMetrics } from '@/services/dashboard/dashboard-service'
@@ -36,10 +37,13 @@ export function DashboardStartPanel({
   entityMetrics,
   projectId,
   unfinishedJourneyId,
+  firstTestAddress,
 }: {
   entityMetrics: EntityMetrics
   projectId: string
   unfinishedJourneyId?: string
+  /** An address this project can already test, offered while it has no tests. */
+  firstTestAddress?: string
 }) {
   const state = getDashboardExperienceState(entityMetrics)
   const copy = stateCopy[state]
@@ -77,6 +81,12 @@ export function DashboardStartPanel({
           <Wrench aria-hidden="true" /> Manual test design
         </Button>
       </CardContent>
+      {state === 'empty' && firstTestAddress && (
+        <CardContent className="space-y-2 border-t border-border p-0 pt-4">
+          <h3 className="text-sm font-medium">Or get a first passing test without AI</h3>
+          <FirstTestForm projectId={projectId} defaultAddress={firstTestAddress} />
+        </CardContent>
+      )}
     </Card>
   )
 }

@@ -1,12 +1,13 @@
 'use client'
 
-import { ArrowRight, CircleCheck, CircleHelp, CircleX, FolderGit2, Pencil, Search, Trash2 } from 'lucide-react'
+import { ArrowRight, CircleCheck, CircleHelp, CircleX, Pencil, Search, TestTubeDiagonal, Trash2 } from 'lucide-react'
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { deleteTargetProjectAction, selectTargetProjectAction } from '@/actions/target-project/target-project-actions'
 import { Button } from '@/components/ui/button'
 import { CollectionEmpty } from '@/components/data-state/collection-layout'
+import FirstTestForm from '@/components/first-test/first-test-form'
 import EditProjectDialog from '@/components/projects/edit-project-dialog'
 import RegisterProjectDialog from '@/components/projects/register-project-dialog'
 import { Badge } from '@/components/ui/badge'
@@ -77,7 +78,7 @@ export default function ProjectManagement({
 
   const registration = (
     <RegisterProjectDialog
-      defaultOpen={projects.length === 0}
+      triggerVariant={projects.length ? 'default' : 'outline'}
       onRegistered={
         registrationReturnTo === undefined
           ? undefined
@@ -88,10 +89,12 @@ export default function ProjectManagement({
   if (!projects.length) {
     return (
       <CollectionEmpty
-        title="Register your first project"
-        description="Choose a local or remote app. Its chats, Journeys and test results stay together in this project."
-        icon={<FolderGit2 />}
+        title="Get your first passing test"
+        description="Paste the address of a page. AppraiseJS opens it, saves a test for its heading and runs it. You don’t need an AI provider."
+        icon={<TestTubeDiagonal />}
       >
+        <FirstTestForm />
+        <p className="text-sm text-muted-foreground">Or set up a project without a test.</p>
         {registration}
       </CollectionEmpty>
     )
