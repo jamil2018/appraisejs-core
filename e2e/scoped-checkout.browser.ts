@@ -210,8 +210,10 @@ test('one saved brief keeps its Journey identity through revision, approval, pre
       await retry(page, cycles[0].id, targetProjectId, testRunId, steps.length)
       return
     }
-    if (mismatch)
+    if (mismatch) {
       await expect(page.getByRole('group', { name: 'What went wrong' }).first()).toContainText('Likely a bug')
+      await askInJourneyChat(page, confirmation)
+    }
     await runExportedCheckout(page, workspace, mismatch)
     await closeAndCheckDecision(page, mismatch)
     await readFromReports(page, targetProjectId, mismatch)
@@ -234,6 +236,17 @@ async function checkRunSteps(testRunId: string, targetProjectId: string, stepCou
     expect(results.filter(step => step.status === 'FAILED')).toMatchObject([
       { name: expect.stringContaining('assert element equals text') },
     ])
+}
+
+/** The Journey's own chat already knows which run just failed. */
+async function askInJourneyChat(page: Page, expected: string) {
+  const question = page.getByRole('textbox', { name: 'Message the assistant' })
+  await question.fill('Why did it fail?')
+  await question.press('Enter')
+  const answer = page.locator('li[data-role="APPRAISE"]').last()
+  await expect(answer).toContainText(expected)
+  await expect(answer).not.toContainText('Which run')
+  await expect(answer).toBeInViewport()
 }
 
 /** One approved step became several browser actions here. Its failure must stay explainable and rerunnable. */

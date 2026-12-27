@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { PrismaClient } from '@prisma/client'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { copyMigratedTestDatabase, createTargetProjectFixture } from '@/test/migrated-test-database'
+import { seedPreparedJourneyExecution } from '@/test/prepared-journey-execution-fixture'
 import { createQualityJourney } from '@/services/coordinator/quality-journey-service'
+import { appendJourneyNote, openJourneyConversation } from './journey-conversation-thread-storage'
 import { answerRecentFailures, resolveFailureReference } from './failure-chat-references'
 
 let client: PrismaClient
@@ -54,7 +56,7 @@ beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), 'appraise-chat-references-'))
   const database = join(directory, 'test.db')
   await copyMigratedTestDatabase(database)
-  client = new PrismaClient({ datasources: { db: { url: `file:${database}` } } })
+  client = new PrismaClient({ datasources: { db: { url: `file:${database}?connection_limit=1` } } })
   for (const id of [projectId, 'other']) {
     await createTargetProjectFixture(client, {
       id,
@@ -259,4 +261,104 @@ it('does not take an unrelated saved failure as the attached Journey’s check',
     runId: 'a',
     selected: { reportId: 'report-a', reportStepId: 'step-a' },
   })
+})
+
+it('answers in a Journey’s own chat from the run that just failed, without an attachment or an ID', async () => {
+  const seed = await seedPreparedJourneyExecution(client, directory, { label: 'Order number', capsuleCount: 2 })
+  const { journeyId, targetProjectId, cycleId } = seed
+  const capsules = seed.preparedRuntimeCapsuleIds
+  const context = { kind: 'QUALITY_JOURNEY', id: journeyId }
+  const conversationId = await openJourneyConversation({ journeyId, targetProjectId }, client)
+  const why = () => resolve({ projectId: targetProjectId, conversationId, context })
+  const execute = async (cycle: string, minutes: number, runs: Record<string, 'PASSED' | 'FAILED' | 'PENDING'>) => {
+    const at = new Date(Date.now() + minutes * 60_000)
+    await client.qualityJourneyExecutionCycle.create({
+      data: {
+        id: cycle,
+        journeyId,
+        targetProjectId,
+        cycleId,
+        preparedCapsulesJson: JSON.stringify(capsules.map(preparedCapsuleId => ({ preparedCapsuleId }))),
+        preparedCapsulesHash: cycle,
+        environmentId: 'environment-execution',
+        environmentSnapshotJson: '{}',
+        environmentSnapshotHash: 'fixture',
+        environmentSnapshotVersion: 1,
+        targetFingerprint: cycle,
+        stateHash: cycle,
+        idempotencyKey: cycle,
+        requestHash: cycle,
+        startedAt: at,
+      },
+    })
+    for (const [index, [id, result]] of Object.entries(runs).entries()) {
+      const finished = result !== 'PENDING'
+      await client.testRun.create({
+        data: {
+          id,
+          name: id,
+          runId: id,
+          intent: 'QUALITY_JOURNEY',
+          environmentSnapshotJson: '{}',
+          environmentSnapshotHash: 'fixture',
+          environmentSnapshotVersion: 1,
+          targetProjectId,
+          environmentId: 'environment-execution',
+          status: finished ? 'COMPLETED' : 'QUEUED',
+          result,
+          completedAt: finished ? at : null,
+        },
+      })
+      await client.qualityJourneyExecutionTestRun.create({
+        data: {
+          id: 'link-' + id,
+          executionCycleId: cycle,
+          preparedCapsuleId: capsules[index]!,
+          testRunId: id,
+          runId: id,
+        },
+      })
+    }
+  }
+  const answered = async (ordinal: number, records: unknown[], minutes: number) =>
+    client.projectConversationMessage.create({
+      data: {
+        conversationId,
+        ordinal,
+        role: 'APPRAISE',
+        turnId: randomUUID(),
+        content: 'Saved answer',
+        recordsJson: JSON.stringify(records),
+        createdAt: new Date(Date.now() + minutes * 60_000),
+      },
+    })
+
+  expect(await why()).toMatchObject({ status: 'clarify', reply: { content: expect.stringContaining('no test runs') } })
+  await execute('first', -10, { 'order-1': 'FAILED', 'cart-1': 'PASSED' })
+  expect(await why()).toEqual({ status: 'resolved', runId: 'order-1' })
+
+  // A rerun that waits for permission has not failed yet.
+  await execute('second', 10, { 'order-2': 'PENDING' })
+  expect(await why()).toEqual({ status: 'resolved', runId: 'order-1' })
+
+  // A follow-up stays on the run it is about, whatever Appraise adds in between.
+  await answered(100, [runRef('cart-1')], -5)
+  await appendJourneyNote({ journeyId, targetProjectId }, { key: 'k', content: 'Reviewing' }, client)
+  expect(await why()).toEqual({ status: 'resolved', runId: 'cart-1' })
+
+  // A newer failure replaces the run an earlier answer was about.
+  await client.testRun.update({
+    where: { id: 'order-2' },
+    data: { status: 'COMPLETED', result: 'FAILED', completedAt: new Date(Date.now() + 11 * 60_000) },
+  })
+  expect(await why()).toEqual({ status: 'resolved', runId: 'order-2' })
+
+  await execute('third', 20, { 'order-3': 'PASSED' })
+  expect(await why()).toMatchObject({
+    status: 'clarify',
+    reply: { content: expect.stringContaining('Nothing failed'), records: [{ id: 'order-3' }] },
+  })
+
+  await execute('fourth', 30, { 'order-4': 'FAILED', 'cart-4': 'FAILED' })
+  expect(await why()).toMatchObject({ status: 'clarify', reply: { records: [{ id: 'cart-4' }, { id: 'order-4' }] } })
 })

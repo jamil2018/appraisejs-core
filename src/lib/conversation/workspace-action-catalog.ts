@@ -209,7 +209,7 @@ export function recognizeWorkspaceAction(
   )
     return action('RECENT_FAILURES', {})
   if (
-    /^(?:why did (?:it|(?:this|that|the) (?:run|check|test)) fail|explain (?:this|that|the) failure|what failed)$/i.test(
+    /^(?:why did (?:it|this|that|(?:this|that|the) (?:run|check|test|journey)) fail|explain (?:this|that|the) failure|what failed)$/i.test(
       text,
     )
   )

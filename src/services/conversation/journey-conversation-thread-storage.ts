@@ -10,6 +10,9 @@ import { ServiceError } from '@/services/shared/errors'
 
 export type JourneyConversationScope = { journeyId: string; targetProjectId: string }
 const agentMessagePrefix = 'journey-agent:'
+const notePrefix = 'journey-note:'
+/** Messages Appraise adds on its own while a Journey works. They answer no question. */
+export const journeyCommentaryPrefixes = [agentMessagePrefix, notePrefix]
 
 function journeyConversationKey({ journeyId, targetProjectId }: JourneyConversationScope) {
   return { targetProjectId, initialIdempotencyKey: `${journeyConversationPrefix}${journeyId}` }
@@ -117,7 +120,7 @@ export async function appendJourneyNote(
   client: PrismaClient = prisma,
 ) {
   const conversationId = await openJourneyConversation(scope, client)
-  await appendMessage(scope, conversationId, { id: `journey-note:${key}`, content, turnId: randomUUID() }, client)
+  await appendMessage(scope, conversationId, { id: notePrefix + key, content, turnId: randomUUID() }, client)
 }
 
 async function appendMessage(

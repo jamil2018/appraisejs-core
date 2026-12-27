@@ -1,7 +1,7 @@
 'use client'
 
 import { ArrowDown } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -81,6 +81,19 @@ export function ConversationViewport({
     if (!scroller) return
     scroller.scrollTop = scroller.scrollHeight
   }, [followRevision, followLatest])
+
+  // A Journey shows its review cards below the saved discussion. Bring the new answer into view, not the cards.
+  const promptId = live?.turn?.savedPromptId
+  const answered = Boolean(journeyArtifacts && promptId && savedPromptIds?.includes(promptId))
+  useLayoutEffect(() => {
+    const scroller = viewport.current
+    const question = [...(content.current?.querySelectorAll('li[data-role="USER"]') ?? [])].at(-1)
+    if (!answered || !scroller || !question) return
+    const offset = question.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12
+    if (offset >= 0) return
+    following.current = false
+    scroller.scrollTop += offset
+  }, [answered, promptId])
 
   const conversation = (
     <div
