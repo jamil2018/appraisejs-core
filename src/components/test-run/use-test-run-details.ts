@@ -18,15 +18,16 @@ import {
 
 type UseTestRunDetailsParams = {
   initialTestRun: TestRunDetailsData
+  initialRunningTraceViewers?: string[]
 }
 
-export function useTestRunDetails({ initialTestRun }: UseTestRunDetailsParams) {
+export function useTestRunDetails({ initialTestRun, initialRunningTraceViewers }: UseTestRunDetailsParams) {
   const testRun = useLiveTestRun(initialTestRun)
   const [loadingTraceViewer, setLoadingTraceViewer] = useState<string | null>(null)
-  const [runningTraceViewers, setRunningTraceViewers] = useState<Set<string>>(new Set())
+  const [runningTraceViewers, setRunningTraceViewers] = useState(() => new Set(initialRunningTraceViewers))
   const [isCancelling, setIsCancelling] = useState(false)
 
-  const runningTraceViewersRef = useRef<Set<string>>(new Set())
+  const runningTraceViewersRef = useRef(runningTraceViewers)
 
   useEffect(() => {
     runningTraceViewersRef.current = runningTraceViewers

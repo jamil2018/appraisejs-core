@@ -150,6 +150,25 @@ describe('TestRunDetails', () => {
     expect(screen.getAllByText('Completed').length).toBeGreaterThan(0)
   })
 
+  it('resumes polling viewers already open when the run page loads', async () => {
+    const testCase = {
+      ...createTestRunDetails().testCases[0],
+      status: TestRunTestCaseStatus.COMPLETED,
+      result: TestRunTestCaseResult.FAILED,
+    }
+    checkTraceViewerStatusAction.mockResolvedValue({ status: 200, data: { isRunning: false } })
+    render(
+      <TestRunDetails
+        testRun={createTestRunDetails({ testCases: [testCase] })}
+        initialRunningTraceViewers={[testCase.id]}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Running' })).toBeDisabled()
+    expect(checkTraceViewerStatusAction).toHaveBeenCalledWith('run-1', 'tc-1')
+    expect(await screen.findByRole('button', { name: /view trace/i })).toBeEnabled()
+    expect(spawnTraceViewerAction).not.toHaveBeenCalled()
+  })
+
   it('handles trace viewer launches and cancellation actions', async () => {
     const user = userEvent.setup()
 

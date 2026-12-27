@@ -39,6 +39,10 @@ of capitalization. Choose **Latest** to follow new lines again. During a reconne
 and new output appears when the connection returns. If the stream stays disconnected, close and
 reopen **Technical logs** to reconnect.
 
+For a failed case with a recorded trace, choose **View Trace** to open Playwright Trace Viewer.
+The button shows **Running** while that viewer is open, including after a page reload.
+Close the viewer to open the same trace again.
+
 ## Checkpoint
 
 Check the recorded selection and wait for the final result. The run captures its inputs.
