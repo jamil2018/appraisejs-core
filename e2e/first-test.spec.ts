@@ -252,6 +252,12 @@ test('Chat runs and exports tests that are already saved, without a provider', a
   await expect(reply.getByRole('status')).toHaveText('1 passed, 1 failed on Staging', { timeout: 60_000 })
   await expect(reply.getByRole('group', { name: 'What went wrong' })).toContainText('Sale')
 
+  // “It” is the run that just failed, and the answer names the test instead of its ID.
+  await send('Why did it fail?')
+  await expect(reply).toContainText('The shop is on sale')
+  await expect(reply).toContainText('Sale')
+  await expect(reply).not.toContainText(/[0-9a-f]{8}-[0-9a-f]{4}-/)
+
   // A test that clicks waits for the person, and nothing reaches the site before that.
   await send('Run “Checkout smoke” on Staging')
   await expect(reply).toContainText('May change data')
