@@ -46,6 +46,9 @@ that you can open **Workspace**. A project can start empty.
 
 ## Recovery steps
 
+If project registration reports a read-only database, check that Appraise can write to the database
+file and its containing folder. Retry registration in the same dialog once storage is writable.
+
 If the browser is missing, run `npm run install-playwright -- chromium` in the project.
 For an existing database, back it up before applying a known upgrade with `npm run migrate-db`.
 If startup refuses the database, preserve it and check [storage compatibility](../quality-journey-compatibility.md#storage-upgrades-and-refusal)

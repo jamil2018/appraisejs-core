@@ -22,6 +22,8 @@ The shared library lists human-authored drafts separately from immutable publish
 deleted with its exact optimistic revision. A human-authored published version can be modified only by creating a new
 version draft; source-owned definitions remain versioned through source registration. Deprecation removes a ready
 version from default discovery while preserving exact historical resolution. Published versions are never deleted.
+Give each new version a distinct readable Gherkin sentence. A deprecated version keeps its sentence and existing
+scenarios keep their exact reference. If a sentence is already in use, edit the draft, then validate and review it again.
 
 The human editor separates technical execution checks, exact publication review, and immutable publication into
 distinct actions. Untouched generated handler scaffolds cannot pass execution checks. A successful publication keeps

@@ -85,7 +85,15 @@ export default function FlowDiagram(props: FlowDiagramWithControllerProps) {
   const detailsFallbackRef = useRef<HTMLButtonElement>(null)
   const detailsCloseRef = useRef<HTMLButtonElement>(null)
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
-  const revealDetails = useCallback(() => setIsDetailsOpen(true), [])
+  const detailsTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const revealDetails = useCallback(() => {
+    const trigger = document.activeElement
+    detailsTriggerRef.current =
+      trigger instanceof HTMLButtonElement && trigger.matches('[data-invocation-edit], [data-invocation-insert]')
+        ? trigger
+        : null
+    setIsDetailsOpen(true)
+  }, [])
   const { flow, editor, graph, blocks } = useFlowDiagramModel(props, revealDetails)
   const { search } = useFlowDiagramInteractions(flow, editor, revealDetails)
   const revealNewStepDetails = useCallback(() => {
@@ -193,7 +201,10 @@ export default function FlowDiagram(props: FlowDiagramWithControllerProps) {
       <Drawer direction="right" open={isDetailsOpen} onOpenChange={setIsDetailsOpen}>
         <DrawerContent
           initialFocus={detailsCloseRef}
-          finalFocus={() => detailsFallbackRef.current}
+          finalFocus={() => {
+            const trigger = detailsTriggerRef.current
+            return trigger?.isConnected && !trigger.disabled ? trigger : detailsFallbackRef.current
+          }}
           onOverlayClick={() => setIsDetailsOpen(false)}
           className="inset-y-0 left-auto right-0 mt-0 h-full w-[min(24rem,calc(100vw-1rem))] rounded-l-xl rounded-tr-none"
         >

@@ -23,14 +23,6 @@ for matching cases across suites. Check the scope before starting. For a managed
 3. Review the target and selection, then choose **Start**. Open the run details and watch progress.
    If a prerequisite is missing, check the active project, saved case, suite membership and environment.
 
-**Start** checks each saved step before creating the run, even when several steps use the same definition.
-If a saved step is no longer available, the message identifies the scenario and step number.
-Open the scenario, replace that step and save. To run the other scenarios first, choose
-**By Test Suites** and select only the scenarios you want to run.
-
-Firefox has 30 seconds to launch. If startup times out, check the browser installation and the
-run's technical logs before retrying. A browser startup failure gives no verdict on the target page.
-
 ## Following a run
 
 Open **Technical logs** on the run details page. For more than 500 lines, use **Earlier** and
@@ -42,6 +34,16 @@ reopen **Technical logs** to reconnect.
 For a failed case with a recorded trace, choose **View Trace** to open Playwright Trace Viewer.
 The button shows **Running** while that viewer is open, including after a page reload.
 Close the viewer to open the same trace again.
+
+## If a run cannot start
+
+**Start** checks each saved step before creating the run, even when several steps use the same definition.
+If a saved step is no longer available, the message identifies the scenario and step number.
+Open the scenario, replace that step and save. To run the other scenarios first, choose
+**By Test Suites** and select only the scenarios you want to run.
+
+Firefox has 30 seconds to launch. If startup times out, check the browser installation and the
+run's technical logs before retrying. A browser startup failure gives no verdict on the target page.
 
 ## Checkpoint
 

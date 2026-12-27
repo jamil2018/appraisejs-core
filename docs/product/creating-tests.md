@@ -33,6 +33,9 @@ to keep your text. Reopening the step preserves line breaks, quotes and leading 
 The generated step description shows each line break as `↵`. The test uses the original text.
 Optional fields containing only whitespace are treated as blank.
 
+Press Escape in a step field to cancel unsaved edits and return to the control that opened the editor.
+If a picker is open, press Escape once to close the picker and again to cancel the edit.
+
 Choose **Enter immersive flow editing** to use the full window. Choose **Exit immersive flow editing**
 or press Escape to return to the form. If a step dialog is open, close it first.
 

@@ -163,6 +163,34 @@ describe('typed locator and environment references', () => {
     modules: [{ id: 'auth', name: 'Auth', parentId: null }],
   }
 
+  it('cancels on Escape after the open picker closes and text composition ends', () => {
+    const onCancel = vi.fn()
+    const onSave = vi.fn()
+    render(
+      <StepInvocationEditor
+        title="Edit step invocation"
+        definition={locatorDefinition}
+        resources={resources}
+        values={{}}
+        errors={{}}
+        onCancel={onCancel}
+        onChange={vi.fn()}
+        onErrorsChange={vi.fn()}
+        onSave={onSave}
+      />,
+    )
+
+    const field = screen.getByLabelText('Gherkin label (optional)')
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+    const select = screen.getByRole('combobox', { name: 'Locator group' })
+    fireEvent.click(select)
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
+    expect(onCancel).not.toHaveBeenCalled()
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(onCancel).toHaveBeenCalledOnce()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   it('selects locator IDs within a group and retains environment reference IDs', () => {
     const onChange = vi.fn()
     render(
