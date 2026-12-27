@@ -26,6 +26,7 @@ import {
   type ChatReplySelection,
 } from '@/lib/conversation/reply-selection'
 import { isRerunApprovalRequest, type RerunReview } from '@/lib/conversation/rerun-review'
+import { typedControl } from '@/lib/conversation/typed-control'
 import { isRunStopRequest, type RunStopReview } from '@/lib/conversation/run-stop-review'
 import {
   parseConversationCollaborationRequest,
@@ -264,10 +265,22 @@ export function ConversationComposer({
       if (answer && analysisQuestion) submit('Answer: ' + answer, 'analysis')
       return
     }
-    const approvesFromCard =
-      button?.getAttribute('name') === 'analysisIntent' && button.getAttribute('value') === 'approve'
+    if (button?.getAttribute('name') === 'analysisIntent' && button.getAttribute('value') === 'approve')
+      return submit(chatApprovalText, 'analysis')
     const message = content.trim() || (attachedFile ? 'See the attached file.' : '')
-    submit(approvesFromCard ? chatApprovalText : message, approvesFromCard ? 'analysis' : 'typed')
+    if (!pressTypedControl(message)) submit(message, 'typed')
+  }
+
+  function pressTypedControl(message: string) {
+    const control = inFlight.current || attachedFile ? undefined : typedControl(message)
+    if (!control) return false
+    control.press?.()
+    setError(control.unavailable ?? '')
+    if (control.press) {
+      setContent('')
+      draft.current = null
+    }
+    return true
   }
 
   function submit(message: string, source: 'typed' | 'analysis' | 'collaboration') {
