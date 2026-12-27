@@ -122,6 +122,22 @@ export async function readHistoricalRerunSuccessor(
   return { status: 'started' as const, successorRunId: verified ? binding.testRun.id : undefined }
 }
 
+/** A retry of an inspected Journey stays queued until the person allows discovery on the Journey itself. */
+export async function readJourneyAwaitingRetry(scope: Scope, client: PrismaClient = prisma) {
+  const { targetProjectId, testRunId } = scope
+  const cycle = await client.qualityJourneyExecutionCycle.findFirst({
+    where: {
+      targetProjectId,
+      status: 'RESERVED',
+      predecessorExecutionCycleId: { not: null },
+      testRuns: { some: { testRunId, testRun: { targetProjectId, status: 'QUEUED' } } },
+      journey: { designer: { status: 'READY' } },
+    },
+    select: { journeyId: true },
+  })
+  return cycle?.journeyId ?? null
+}
+
 export async function readHistoricalRerun(scope: Scope, client: PrismaClient = prisma) {
   const started = await readHistoricalRerunSuccessor(scope, client)
   if (started) return started

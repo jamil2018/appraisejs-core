@@ -7,6 +7,7 @@ const f = vi.hoisted(() => ({
   approval: vi.fn(),
   review: vi.fn(),
   successor: vi.fn(),
+  waiting: vi.fn(),
   status: vi.fn(),
   source: vi.fn(),
   message: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock('@/services/report/journey-assertion-lineage', () => ({ readReportJourne
 vi.mock('@/services/test-run/historical-rerun-service', () => ({
   readHistoricalRerun: f.review,
   readHistoricalRerunSuccessor: f.successor,
+  readJourneyAwaitingRetry: f.waiting,
 }))
 vi.mock('./run-status-request', () => ({ answerRunStatus: f.status }))
 const client = {
@@ -141,6 +143,10 @@ describe('saved chat rerun review', () => {
       ['successor', 'successor'],
       ['new-report', undefined],
     ])
+    f.waiting.mockResolvedValue('journey')
+    const waiting = await answerRerunOutcome('project', 'original', client)
+    expect(waiting.content).toContain('Allow discovery and run retry')
+    expect(waiting.records[0]).toMatchObject({ kind: 'QUALITY_JOURNEY', id: 'journey' })
     f.successor.mockResolvedValue(null)
     const pending = await answerRerunOutcome('project', 'original', client)
     expect(pending.records).toEqual([answer.records[0]])
