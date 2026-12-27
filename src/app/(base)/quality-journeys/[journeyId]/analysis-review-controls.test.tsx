@@ -143,6 +143,23 @@ describe('AnalysisReviewControls', () => {
     )
   })
 
+  it.each([false, true])('shows what is excluded without opening anything, compact %s', compact => {
+    render(
+      <AnalysisReviewControls
+        compact={compact}
+        analysis={{ ...analysis, questions: [], scope: { included: ['Checkout'], excluded: ['Gift cards'] } }}
+        analysisReviewHash={digest('b')}
+        answerable
+        journeyId="journey-1"
+        stage="ANALYSIS_REVIEW"
+        stateHash={digest('c')}
+        unresolvedQuestionIds={[]}
+      />,
+    )
+    expect(screen.getByRole('heading', { name: 'Excluded' })).toBeVisible()
+    expect(screen.getByText('Gift cards')).toBeVisible()
+  })
+
   it('blocks approval for missing Discovery setup while allowing a revision request', async () => {
     render(
       <AnalysisReviewControls

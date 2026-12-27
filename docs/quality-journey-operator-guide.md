@@ -116,6 +116,10 @@ for evaluation. Live provider qualification is still pending.
    **Request change** on a criterion. If approved criteria still have no usable check, **Change the criteria** in
    Scenario design sends them back for review. The earlier approval stays in the history.
 
+   **Excluded** lists what this Journey leaves out. Read it before approving: Appraise doesn't compare criteria that
+   name their button, field or expected text with it. When criteria only say to use the search, Appraise picks the
+   search box and skips one that an excluded line names.
+
    With **Autonomy** above **Ask at each step**, Appraise approves supported criteria and scenarios and starts the
    first run in the environment the brief explored. It records these as your decisions, because you chose the
    setting, and notes each one in the conversation. Unanswered questions, unsupported criteria and blocking comments

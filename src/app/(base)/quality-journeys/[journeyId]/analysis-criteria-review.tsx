@@ -236,10 +236,7 @@ export function AnalysisCriteriaReview({
         <summary className="cursor-pointer text-sm font-medium">Scope and context</summary>
         <div className="mt-4 space-y-5">
           <DocumentList title="Objectives" items={analysis.objectives} />
-          <div className="grid gap-4 md:grid-cols-2">
-            <DocumentList title="In scope" items={analysis.scope.included} />
-            <DocumentList title="Excluded" items={analysis.scope.excluded} />
-          </div>
+          <DocumentList title="In scope" items={analysis.scope.included} />
           <DocumentList title="Constraints" items={analysis.constraints} />
           <DocumentList title="Assumptions" items={analysis.assumptions} />
 
@@ -275,6 +272,8 @@ export function AnalysisCriteriaReview({
         ) : (
           criteria
         )}
+        {/* Appraise doesn't compare the criteria with these lines, so keep them in view where a person approves. */}
+        <DocumentList title="Excluded" items={analysis.scope.excluded} />
         {reviewAction}
       </CardContent>
     </Card>
