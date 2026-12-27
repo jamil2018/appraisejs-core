@@ -174,6 +174,20 @@ it('runs what the person reviewed and refuses a list that changed since', async 
   ])
 })
 
+it('lets a provider offer saved tests, even reading ones, without starting them', async () => {
+  const { bindProjectChatTools } = await import('./project-chat-tools')
+  const before = await client.testRun.count()
+  const offer = await bindProjectChatTools(targetProjectId).execute(
+    'offer_saved_test_run',
+    JSON.stringify({ scope: 'suite', name: 'Reading', environment: '' }),
+  )
+  expect(offer).toMatchObject({
+    requiresReview: true,
+    result: { records: [{ kind: 'TEST_SUITE', id: 'Reading', savedRun: { environmentId: 'staging' } }] },
+  })
+  expect(await client.testRun.count()).toBe(before)
+})
+
 it('keeps the reason and lets the person try again when a run cannot be created', async () => {
   const [record] = (await service.answerSavedTestRun(targetProjectId, { scope: 'suite', name: 'Reading' })).records
   const reply = await saveReply([record!])
