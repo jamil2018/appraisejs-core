@@ -9,7 +9,7 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
 
 1. Open a new Journey or review a proposed brief in Chat. Try “As a signed-out visitor I can open the
    catalog and see the Products heading. Do not change data.” Check the project, environment, provider,
-   model and brief. **Start journey** confirms that brief and enables browser exploration.
+   model and brief. **Start journey** confirms that brief and enables browser exploration. In Chat you can also type **Start journey**.
 2. In **Requirements**, inspect **Browser exploration**, answer open questions and approve the revised
    criteria only if they describe success. Sign-in for exploration does not sign tests in.
    Ask questions in **Message the assistant**. Discussion leaves approval pending. Expand **Review criteria**
@@ -26,7 +26,7 @@ unsubmitted edits. Choose an active environment on an owned, disposable site whe
    the first visible product name and verify the same product appears. Supported searches and text filters
    with this rule read the current page on each run. Missing records block the check. Older preparations
    with literal examples keep those values.
-4. After preparation, open **Review run permission**. Verify the environment, effects and prepared tests.
+4. After preparation, choose **Review run permission**, or type it in the Journey's chat. Verify the environment, effects and prepared tests.
    If a binding changed, request a fresh review. Consent only to the reviewed selection.
    Ordinary steps run on their own. When a test is about to change data, the run pauses and shows the exact
    request in the **Run cockpit**. Choose **Allow once** to send it or **Don’t allow** to stop that test.

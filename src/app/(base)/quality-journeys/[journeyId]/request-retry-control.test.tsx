@@ -42,5 +42,6 @@ it('offers nothing while the outcome is unknown, and says why a retry was not ac
   rerender(<RequestRetryControl journeyId="journey" />)
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByText('The Journey changed.')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
+  // The reason can show a moment before the button is ready again.
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeEnabled()
 })
