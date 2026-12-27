@@ -110,7 +110,9 @@ for evaluation. Live provider qualification is still pending.
    observed and lists any it can’t check, such as criteria for a page it could not open. For “Open
    /cart/empty.”, it looks for the approved text on the page after approval. On protected pages,
    including a cart, checkout or account, it checks only what is visible. A plain link can open a cart, but
-   never a checkout, an account or a cart command. Choose **Ask for criteria Appraise can check**, or use
+   never a checkout, an account or a cart command. Expected text can include symbols, such as “Total: $25”.
+   It can't include quotation marks, @, \\, >>, a number of six or more digits, or words such as “password”.
+   When that is the problem, the list names the text and the reason. Choose **Ask for criteria Appraise can check**, or use
    **Request change** on a criterion. If approved criteria still have no usable check, **Change the criteria** in
    Scenario design sends them back for review. The earlier approval stays in the history.
 

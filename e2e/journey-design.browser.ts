@@ -637,11 +637,11 @@ async function shopSite() {
   const pages: Record<string, string> = {
     '/products': `<h1>Pens</h1><button>Show sizes</button><a href="/cart">View cart</a><p></p>
       <script>document.querySelector('button').onclick = () => {
-        document.querySelector('p').textContent = 'Small and large'
+        document.querySelector('p').textContent = 'Total: $25 (50% off)'
       }</script>`,
     '/cart': '<h1>Your cart</h1>',
     '/cart/empty': '<h1>Your cart is empty</h1>',
-    '/cart/full': '<h1>Your cart</h1><p>Two pens in your cart</p>',
+    '/cart/full': '<h1>Your cart</h1><p>Pens: 2 / Total: $5.00</p>',
   }
   const denied: string[] = []
   const server = createServer((req, res) => {

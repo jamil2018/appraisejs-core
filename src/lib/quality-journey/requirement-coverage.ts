@@ -57,6 +57,14 @@ export function pageText(criterion: { behavior: string; outcome: string }) {
   return /^["“]([^"“”]+)["”] (?:appears|is (?:visible|shown|displayed))\.?$/i.exec(criterion.outcome)?.[1]
 }
 
+/** The approved text a criterion looks for, whether or not Appraise can look for it. */
+export function criterionText(criterion: Criterion) {
+  return (
+    interactionIntent(criterion)?.expected ??
+    /^["“]([^"“”]+)["”] (?:appears|is (?:visible|shown|displayed))\b/i.exec(criterion.outcome)?.[1]
+  )
+}
+
 // A visibility check needs a named subject in the approved criteria. It
 // cannot stand in for changing data, navigation, submission or other actions.
 function passiveTarget(charter: CoverageCharter, id: string, name: string) {
