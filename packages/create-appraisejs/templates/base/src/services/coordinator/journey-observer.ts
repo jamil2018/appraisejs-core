@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Page } from 'playwright'
 import { z } from 'zod'
 import { hashCanonical } from '@/lib/quality-journey/analysis-contracts'
+import { expectedTextIssue } from '@/lib/quality-journey/designer'
 import {
   observerProbeSchema,
   observerScopeSchema,
@@ -268,7 +269,7 @@ async function verify(
     return end('PUBLIC_EXAMPLE_REQUIRED')
   if (kind !== 'inspect' && !scope.allowSearch) return end('SEARCH_NOT_APPROVED', 'PERMISSION')
   if (
-    (kind !== 'fill' && !discoverEmpty && !publicLiteral(probe.expected ?? '')) ||
+    (kind !== 'fill' && !discoverEmpty && (!probe.expected || expectedTextIssue(probe.expected))) ||
     (!['inspect', 'blank', 'activate'].includes(kind) && !publicLiteral(query)) ||
     (kind === 'blank' && query)
   )
@@ -638,7 +639,9 @@ export async function observeJourney(
       : undefined,
   )
   const cdp = await page.context().newCDPSession(page)
-  const approved = probes.flatMap(p => [p.expected, p.fieldName].filter((s): s is string => !!s && publicLiteral(s)))
+  const approved = probes.flatMap(p =>
+    [p.expected, p.fieldName].filter((s): s is string => !!s && !expectedTextIssue(s)),
+  )
   const discoverEmpty =
     hooks.discoverEmpty === true &&
     probes.length === 1 &&

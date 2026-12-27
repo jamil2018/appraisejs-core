@@ -60,10 +60,10 @@ const shopPlan = {
   ask: false,
   dynamic: false,
   criteria: [
-    ['sizes', 'On /products, click “Show sizes” in the main area.', '“Small and large” appears.'],
+    ['sizes', 'On /products, click “Show sizes” in the main area.', '“Total: $25 (50% off)” appears.'],
     ['cart', 'On /products, click “View cart” in the main area.', '“Your cart” appears.'],
     ['empty', 'Open /cart/empty.', '“Your cart is empty” appears.'],
-    ['full', 'Open /cart/full.', '“Two pens in your cart” appears.'],
+    ['full', 'Open /cart/full.', '“Pens: 2 / Total: $5.00” appears.'],
   ],
   included: ['/products', '/cart', '/cart/empty', '/cart/full'],
   // Mentions the controls under test, the way a provider words an exclusion.

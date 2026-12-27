@@ -102,3 +102,21 @@ it('checks each criterion on the page it names, and still reports a page nobody 
   expect(checkCriteria(shop, charter([open('/cart/empty', 'Nothing here yet')])).unsupported).toEqual([])
   expect(checkCriteria(shop, charter([['vague', 'Open /cart/empty.', 'It works.']])).unsupported).toHaveLength(1)
 })
+
+it('accepts approved text with ordinary symbols, and says which text it cannot look for', () => {
+  const total = (text: string): [string, string, string] => [
+    text,
+    'Click “Add one” in the main area.',
+    `“${text}” appears.`,
+  ]
+  for (const text of ['Total: $25', '20% off', 'Step 1/3', 'Tea & cake + milk = €4.50', 'Home > Pens #7 [new]'])
+    expect(checkCriteria(preview, charter([total(text)])).unsupported).toEqual([])
+  for (const [text, reason] of [
+    ['Sent to ann@shop.test', '@'],
+    ['Order 1234567', 'long number'],
+    ['Password: reset', '“Password”'],
+  ])
+    expect(checkCriteria(preview, charter([total(text), remove])).unsupported).toEqual([
+      { key: 'obligation:' + text, statement: total(text)[1], reason: expect.stringContaining(reason) },
+    ])
+})

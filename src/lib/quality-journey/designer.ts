@@ -6,13 +6,33 @@ const path = z
   .regex(/^\/(?!\/)[a-zA-Z0-9_/-]*$/)
   .max(300)
 const id = z.string().min(1).max(200)
+const privateDigits = /\d{6}|[\w-]{32}/
+const privateWord = /password|secret|bearer|token/i
 const publicText = z
   .string()
   .min(1)
   .max(120)
   .regex(/^[\p{L}\p{N} .,!?_'’()–-]+$/u)
-  .refine(text => !/\d{6}|[\w-]{32}|password|secret|bearer|token/i.test(text))
+  .refine(text => !privateDigits.test(text) && !privateWord.test(text))
 const publicExample = z.string().trim().pipe(publicText)
+
+/**
+ * Says why Appraise can't look for this approved text on a page. A person approves the text, so ordinary symbols
+ * are fine, as in “Total: $25”. Text read from a page without approval keeps the stricter rule above.
+ */
+export function expectedTextIssue(text: string) {
+  if (text.length > 120) return 'It is longer than 120 characters.'
+  if (/["“”@\\]|>>|\p{C}|(?! )\p{Z}/u.test(text))
+    return 'It contains a quotation mark, @, \\, >> or a hidden character.'
+  if (privateDigits.test(text)) return 'It contains a long number or code, which could be private.'
+  const word = privateWord.exec(text)
+  if (word) return `It contains “${word[0]}”, which could be private.`
+}
+const expectedText = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(text => !expectedTextIssue(text))
 // Issued only by the server from approved, public discovery. A client may
 // submit a fixed example but cannot supply its own runtime selection rule.
 export const publicDataRuleSchema = z
@@ -44,7 +64,7 @@ export const designProbeSchema = z
     retainQuery: z.literal(true).optional(),
     // A generated boundary query may end in a space. Preserve it through plan replay.
     query: publicText.refine(value => !!value.trim()).optional(),
-    expected: publicExample.optional(),
+    expected: expectedText.optional(),
     detailRoute: path.optional(),
     dataRule: publicDataRuleSchema.optional(),
   })
@@ -82,7 +102,7 @@ export const publicExampleSchema = z
   })
   .strict()
 export type PublicExample = z.infer<typeof publicExampleSchema>
-const example = z.object({ query: publicExample.refine(value => value.length <= 80), expected: publicExample }).strict()
+const example = z.object({ query: publicExample.refine(value => value.length <= 80), expected: expectedText }).strict()
 export const designerCommandSchema = z.discriminatedUnion('type', [
   z
     .object({
@@ -106,7 +126,7 @@ export const designerCommandSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('discoverExamples'),
-      emptyMessage: publicExample.optional(),
+      emptyMessage: expectedText.optional(),
     })
     .strict(),
   z.object({ type: z.literal('chooseTarget'), fingerprint: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).strict(),
@@ -119,7 +139,10 @@ export const designerCommandSchema = z.discriminatedUnion('type', [
 ])
 export type DesignerCommand = z.infer<typeof designerCommandSchema>
 /** Before approval: every page that Scenario design would check, or the criteria it could not check on any page. */
-export type CriteriaCheck = { pages?: string[]; unsupported: { key?: string; statement: string }[] }
+export type CriteriaCheck = { pages?: string[]; unsupported: { key?: string; statement: string; reason?: string }[] }
+export function describeUnsupported({ statement, reason }: CriteriaCheck['unsupported'][number]) {
+  return reason ? `${statement} ${reason}` : statement
+}
 export type DesignerView = {
   criteriaCheck?: CriteriaCheck
   canReviseCriteria?: boolean
