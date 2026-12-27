@@ -58,13 +58,16 @@ function journeyStep(manifest: PreparedManifest, step: PreparedStep): ExportStep
   return parsed.success ? { inputs: parsed.data as ExportStep['inputs'], locatorMode: 'journey' } : undefined
 }
 
+// These checks were exported before the Journey emitter could read them, so approved tests keep that source.
+const keepsNativeSource = new Set<string>([journeyOperation.text, journeyOperation.contains])
+
 /** Prefer the Journey emitter, which waits for the page to respond. Page and storage checks keep their own. */
 function exportStep(manifest: PreparedManifest, step: PreparedStep): ExportStep | undefined {
   const journey = journeyStep(manifest, step)
-  if (journey) return journey
+  if (journey && !keepsNativeSource.has(step.operation.id)) return journey
   const contract = nativeContracts.get(step.operation.id)
   const inputs = contract && nativeStepInputs(manifest, step)
-  if (!inputs || !contract.inputs.safeParse(inputs).success) return
+  if (!inputs || !contract.inputs.safeParse(inputs).success) return journey
   return { inputs: inputs as ExportStep['inputs'], ...(contract.locator && { locatorMode: 'strict' as const }) }
 }
 
@@ -166,7 +169,7 @@ export function compileReviewedPortablePlaywright(input: ReviewedNativeSource & 
   return { ...compilePortablePlaywrightPlan(steps, input.changesData), approvedStepIds, steps }
 }
 
-function isPortable({ operationId, inputs }: NativePlan['steps'][number]) {
+export function isPortable({ operationId, inputs }: NativePlan['steps'][number]) {
   if (operationId === nativeOperation.fullUrl) return false
   return (
     operationId !== nativeOperation.urlContains ||

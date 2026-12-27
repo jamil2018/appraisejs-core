@@ -22,7 +22,7 @@ import type { ActiveProjectContext } from '@/services/target-project/target-proj
 import { readLocalReviewWithExport, type LocalExportObservation } from './local-code-review'
 import { bindScenarioReview } from './scenario-review'
 
-type Export = Awaited<ReturnType<typeof previewPlaywrightProjectInTransaction>>
+type Export = Omit<Awaited<ReturnType<typeof previewPlaywrightProjectInTransaction>>, 'leftOut'>
 type View = 'working' | 'staged'
 const hash = (value: unknown) => createHash('sha256').update(canonicalContractJson(value)).digest('hex')
 const revision = z.string().regex(/^[0-9a-f]{64}$/)
